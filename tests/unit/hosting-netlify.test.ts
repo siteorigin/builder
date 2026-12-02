@@ -419,34 +419,167 @@ describe('Netlify: sites', () => {
   });
 });
 
-describe('Netlify: who can see a site (#2815)', () => {
-  it('reads a site private to its team from its Project visibility, and nothing else as private', () => {
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: false })).toBe('team');
-    expect(netlifyVisitorAccess({ sso_login: false, sso_login_context: 'all' })).toBe('public');
-    // A sign-in asked in another way Netlify names (on previews alone, say) is no warning.
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'non_production', has_password: false })).toBe('unknown');
-    // Behind its own password, the author's choice (#2620): not said here, with or without the team's sign-in.
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all', has_password: true })).toBe('unknown');
-    expect(netlifyVisitorAccess({ sso_login: false, has_password: true })).toBe('unknown');
-    // Team only when the password is not said either: its sign-in alone keeps visitors out.
-    expect(netlifyVisitorAccess({ sso_login: true, sso_login_context: 'all' })).toBe('team');
-    // Not said at all, or said in another way: not known.
-    expect(netlifyVisitorAccess({ id: 'site_1' })).toBe('unknown');
-    expect(netlifyVisitorAccess({ sso_login: true })).toBe('unknown');
-    expect(netlifyVisitorAccess({ sso_login: 'true', sso_login_context: 'all' })).toBe('unknown');
-    expect(netlifyVisitorAccess(null)).toBe('unknown');
+describe('Netlify: who can see a site (#2815, #2990)', () => {
+  const HOME = 'https://bookshop.netlify.app/';
+  /** A visitor's requests answered in turn by `answers`, each a status and its headers, or a request that fails. */
+  const visitor = (...answers: Array<[number, Record<string, string>?] | 'lost'>) => {
+    const asked: Array<{ url: string; init: RequestInit }> = [];
+    const visit = async (url: string, init: RequestInit) => {
+      asked.push({ url, init });
+      const answer = answers[asked.length - 1];
+      if (!answer || answer === 'lost') throw new TypeError('fetch failed');
+      return new Response(answer[0] === 200 ? '<!doctype html><title>Books</title>' : null, { status: answer[0], headers: answer[1] });
+    };
+    return { visit, asked };
+  };
+  const HOSTS = ['bookshop.netlify.app', 'books.example', 'www.books.example'];
+  const access = (...answers: Parameters<typeof visitor>) => netlifyVisitorAccess(HOME, HOSTS, visitor(...answers).visit);
+
+  it('says private to the team only where Netlify’s sign-in answers before anything of the site’s', async () => {
+    expect(await access([401])).toBe('team');
+    expect(await access([401, { location: 'https://app.netlify.com/edge-access?site=bookshop' }])).toBe('team');
+    expect(await access([302, { location: 'https://app.netlify.com/edge-access?site=bookshop' }])).toBe('team');
+    expect(await access([302, { location: 'https://app.netlify.com/login' }])).toBe('team');
+    expect(await access([307, { location: 'https://app.netlify.com/authorize?site=bookshop' }])).toBe('team');
+    // Another host's sign-in is no sign-in of Netlify's team, nor is one not over HTTPS.
+    expect(await access([302, { location: 'https://vercel.com/login' }])).toBe('unknown');
+    expect(await access([302, { location: 'http://app.netlify.com/edge-access' }])).toBe('unknown');
+    // Basic-Auth the author set in the site's own _headers: not the team's sign-in.
+    expect(await access([401, { 'www-authenticate': 'Basic realm="Books"' }])).toBe('unknown');
   });
 
-  it('asks the site who can see it, and changes nothing there', async () => {
+  it('says public only for a page a visitor gets, and never guesses', async () => {
+    expect(await access([200])).toBe('public');
+    // Nothing published yet, no page, limited or failing: not known.
+    expect(await access([404])).toBe('unknown');
+    expect(await access([204])).toBe('unknown');
+    expect(await access([429])).toBe('unknown');
+    expect(await access([503])).toBe('unknown');
+    // A move that leads nowhere it can follow, or that a browser does not follow.
+    expect(await access([301])).toBe('unknown');
+    expect(await access([304, { location: '/home/' }], [200])).toBe('unknown');
+    const plain = visitor([301, { location: 'http://books.example/' }], [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, plain.visit)).toBe('unknown');
+    expect(plain.asked).toHaveLength(1);
+    // Three moves are followed, and no more.
+    const moves = (n: number) => Array.from({ length: n }, (_, i): [number, Record<string, string>] => [302, { location: `/step-${i}/` }]);
+    const three = visitor(...moves(3), [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, three.visit)).toBe('public');
+    const four = visitor(...moves(4), [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, four.visit)).toBe('unknown');
+    expect(four.asked).toHaveLength(4);
+    // After a move, the same answers say the same.
+    expect(await access([301, { location: 'https://books.example/' }], [401, { 'www-authenticate': 'Basic' }])).toBe('unknown');
+    expect(await access([301, { location: 'https://books.example/' }], [302])).toBe('unknown');
+    // Off the site, a page may be another service's sign-in (an access gateway in front of a custom domain).
+    expect(await access([302, { location: 'https://books.cloudflareaccess.com/cdn-cgi/access/login' }], [200])).toBe('unknown');
+    expect(await access([301, { location: 'https://books.example:8443/' }], [200])).toBe('unknown');
+  });
+
+  it('follows the site on to its primary domain, and sees the sign-in there', async () => {
+    const v = visitor([301, { location: 'https://www.books.example/' }], [302, { location: 'https://app.netlify.com/edge-access' }]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, v.visit)).toBe('team');
+    expect(v.asked.map((a) => a.url)).toEqual([HOME, 'https://www.books.example/']);
+    expect(await access([301, { location: 'https://www.books.example/' }], [302, { location: '/en/' }], [200])).toBe('public');
+    expect(await access([301, { location: 'https://www.books.example/' }], [401])).toBe('team');
+    // A name written fully qualified, or in capitals, is still the site's own.
+    expect(await access([301, { location: 'https://WWW.Books.Example./' }], [401])).toBe('team');
+    // Moves are read against the address they came from.
+    const relative = visitor([301, { location: 'https://books.example/shop/' }], [302, { location: 'next/' }], [200]);
+    expect(await netlifyVisitorAccess(HOME, HOSTS, relative.visit)).toBe('public');
+    expect(relative.asked.map((a) => a.url)).toEqual([HOME, 'https://books.example/shop/', 'https://books.example/shop/next/']);
+    // As a visitor: no moves followed for it, nothing of the author's sent.
+    for (const { init } of v.asked) {
+      expect(init).toMatchObject({ method: 'GET', redirect: 'manual', credentials: 'omit' });
+      expect(new Headers(init.headers).has('authorization')).toBe(false);
+    }
+  });
+
+  it('says a site that does not answer is not known, and stops when called off', async () => {
+    const hang = (_url: string, init: RequestInit) => new Promise<Response>((_, reject) => (init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))));
+    // No answer is a failure, never an answer: a warning already shown stays.
+    await expect(netlifyVisitorAccess(HOME, HOSTS, hang, undefined, 5)).rejects.toMatchObject({ code: 'failed', message: expect.stringMatching(/bookshop\.netlify\.app did not answer/) });
+    await expect(netlifyVisitorAccess(HOME, HOSTS, hang, new AbortController().signal, 5)).rejects.toMatchObject({ code: 'failed' });
+    await expect(netlifyVisitorAccess(HOME, HOSTS, visitor('lost').visit)).rejects.toMatchObject({ code: 'failed' });
+    const thrown = () => {
+      throw new TypeError('bad request');
+    };
+    await expect(netlifyVisitorAccess(HOME, HOSTS, thrown)).rejects.toMatchObject({ code: 'failed' });
+    // A page that comes only after its time ran out is not taken as one.
+    await expect(netlifyVisitorAccess(HOME, HOSTS, () => new Promise((done) => setTimeout(() => done(new Response(null, { status: 200 })), 30)), undefined, 5)).rejects.toMatchObject({ code: 'failed' });
+    const stop = new AbortController();
+    const asking = netlifyVisitorAccess(HOME, HOSTS, hang, stop.signal, 60_000);
+    stop.abort();
+    await expect(asking).rejects.toBeDefined();
+    // An answer that comes in as it is called off is not given.
+    const late = new AbortController();
+    await expect(netlifyVisitorAccess(HOME, HOSTS, async () => (late.abort(), new Response(null, { status: 200 })), late.signal)).rejects.toBeDefined();
+  });
+
+  it('says a site that follows its team’s sign-in is private, whatever its own record says (#2990)', async () => {
     const net = fakeNetlify();
-    const { a } = adapter(net);
+    const visited: string[] = [];
+    const { a } = adapter(net, { visit: async (url) => (visited.push(url), new Response('', { status: 401, headers: { location: 'https://app.netlify.com/edge-access?site=bookshop' } })) });
     const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
-    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
+    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', sso_login: false, has_password: false } } : undefined);
     expect(await a.visitorAccess!(TOKEN, target)).toBe('team');
+    expect(visited).toEqual(['https://bookshop.netlify.app/']);
+  });
+
+  it('asks the site as a visitor, and changes nothing there', async () => {
+    const net = fakeNetlify();
+    const v = visitor([200]);
+    const { a } = adapter(net, { visit: v.visit });
+    const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+    // Said private to the team by its record while a visitor gets its page: the visitor's answer is what counts.
+    net.intercept = (r) => (r.path === '/sites/site_1' && r.method === 'GET' ? { status: 200, json: { id: 'site_1', name: 'bookshop', default_domain: 'bookshop.netlify.app', ssl_url: 'https://books.example', sso_login: true, sso_login_context: 'all', has_password: false } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('public');
+    // At its own netlify.app address, which reaches it before any custom domain points there.
+    expect(v.asked.map((x) => x.url)).toEqual([HOME]);
+    expect(JSON.stringify(v.asked)).not.toContain(TOKEN);
     expect(net.requests.filter((r) => r.method !== 'GET')).toEqual([]);
     net.intercept = (r) => (r.path === '/sites/site_9' ? { status: 404, json: { message: 'Not Found' } } : undefined);
     expect(await failing(a.visitorAccess!(TOKEN, { ...target, siteId: 'site_9' }))).toMatchObject({ code: 'not-found' });
     expect(await failing(a.visitorAccess!(TOKEN, { ...target, kind: 'pages' as never }))).toMatchObject({ code: 'not-found' });
+    expect(v.asked).toHaveLength(1);
+    // On to its primary domain and its aliases, its own, where the team's sign-in may be asked.
+    const moved = visitor([301, { location: 'https://books.example/' }], [301, { location: 'https://shop.example/' }], [302, { location: 'https://app.netlify.com/edge-access' }]);
+    const b = adapter(net, { visit: moved.visit }).a;
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', custom_domain: 'books.example.', domain_aliases: ['shop.example', 7] } } : undefined);
+    expect(await b.visitorAccess!(TOKEN, target)).toBe('team');
+    expect(moved.asked.map((x) => x.url)).toEqual([HOME, 'https://books.example/', 'https://shop.example/']);
+    // No answer is said as Netlify's failure, not as a site nobody can see.
+    const c = adapter(net, { visit: visitor('lost').visit }).a;
+    expect(await failing(c.visitorAccess!(TOKEN, target))).toMatchObject({ code: 'failed' });
+  });
+
+  it('says nothing of a site behind its own password, or with no address of its own', async () => {
+    const net = fakeNetlify();
+    const v = visitor([401], [401]);
+    const { a } = adapter(net, { visit: v.visit });
+    const target = { accountId: 'acc_books', kind: 'site' as const, siteId: 'site_1' };
+    // The author's choice (#2620): its password page answers visitors.
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop', has_password: true } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1' } } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: null } : undefined);
+    expect(await a.visitorAccess!(TOKEN, target)).toBe('unknown');
+    expect(v.asked).toEqual([]);
+  });
+
+  it('says a site called off while it is asked was stopped', async () => {
+    const net = fakeNetlify();
+    const stop = new AbortController();
+    const { a } = adapter(net, { visit: (_url, init) => (stop.abort(), new Promise((_, reject) => (init.signal!.aborted ? reject(init.signal!.reason) : init.signal!.addEventListener('abort', () => reject(init.signal!.reason))))) });
+    net.intercept = (r) => (r.path === '/sites/site_1' ? { status: 200, json: { id: 'site_1', name: 'bookshop' } } : undefined);
+    expect(await failing(a.visitorAccess!(TOKEN, { accountId: 'acc_books', kind: 'site', siteId: 'site_1' }, stop.signal))).toMatchObject({ code: 'cancelled' });
+    // Called off before it is asked: the site is never visited.
+    const before = visitor([200]);
+    const early = new AbortController();
+    early.abort();
+    await expect(netlifyVisitorAccess(HOME, [], before.visit, early.signal)).rejects.toBeDefined();
+    expect(before.asked).toEqual([]);
   });
 });
 
