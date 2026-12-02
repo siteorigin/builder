@@ -48,7 +48,8 @@ describe('the part of an element that shows', () => {
 
 describe('where the hovered element’s name goes', () => {
   it('is where it always was with no header in the way', () => {
-    expect(tagPlace(box(40, 100, 600, 400), true, [])).toEqual({ at: 'inside', top: 4 });
+    // Its top in view: the name hangs from the box's top edge, on its 1px-inset keyline.
+    expect(tagPlace(box(40, 100, 600, 400), true, [])).toEqual({ at: 'inside', top: 1 });
     expect(tagPlace(box(40, -50, 600, 400), true, [])).toEqual({ at: 'inside', top: 54 });
     expect(tagPlace(box(40, 100, 200, 30), false, [])).toEqual({ at: 'above' });
     expect(tagPlace(box(40, 10, 200, 30), false, [])).toEqual({ at: 'below' });
@@ -82,10 +83,11 @@ describe('where the hovered element’s name goes', () => {
   it('looks for a header across the name, which can be wider than its element', () => {
     // A 40px icon beside a header that ends at x 100: the name, wider, reaches it.
     expect(tagPlace(box(60, 100, 40, 30), false, [box(100, 0, 500, 90)])).toEqual({ at: 'below' });
-    expect(tagPlace(box(60, 100, 40, 30), false, [box(210, 0, 500, 90)])).toEqual({ at: 'below' });
-    expect(tagPlace(box(60, 100, 40, 30), false, [box(230, 0, 500, 90)])).toEqual({ at: 'above' });
+    // The name is taken to be 220px wide: it reaches a header starting at x 270, not one at x 290.
+    expect(tagPlace(box(60, 100, 40, 30), false, [box(270, 0, 500, 90)])).toEqual({ at: 'below' });
+    expect(tagPlace(box(60, 100, 40, 30), false, [box(290, 0, 500, 90)])).toEqual({ at: 'above' });
     // Anchored right, the name runs left from the element's right edge, away from a header past it.
     expect(tagPlace(box(860, 100, 40, 30), false, [box(0, 0, 800, 90)], true)).toEqual({ at: 'below' });
-    expect(tagPlace(box(860, 100, 40, 30), false, [box(0, 0, 700, 90)], true)).toEqual({ at: 'above' });
+    expect(tagPlace(box(860, 100, 40, 30), false, [box(0, 0, 660, 90)], true)).toEqual({ at: 'above' });
   });
 });

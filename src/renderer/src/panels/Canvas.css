@@ -47,10 +47,10 @@
      holds at 3:1 on any page, including one that uses the same blue. All of it is drawn inside the box, so a
      full-width section keeps its ink edge where the page clips it. Hover is thinner than selection; related
      repeated items get a dashed outline. */
-  /* Hover is a 2px hairline pair: white outside, a deep shade of the hover colour inside. On any page colour one of
-     the two holds 3:1, it stays lighter than the 4px selection, and the white outer edge keeps it a separate ring
-     where it meets a selection (whose ink is outside). */
-  .ov-hover { --hover-c: #1766c0; --hover-edge: color-mix(in srgb, var(--hover-c) 55%, #101828); box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 2px var(--hover-edge); }
+  /* Hover is a 2px hairline pair: white outside, a deep shade of the hover colour inside (3:1 on a mid-grey #8d8d8d,
+     the white on anything darker). On any page colour one of the two holds 3:1, it stays lighter than the 4px
+     selection, and the white outer edge keeps it a separate ring where it meets a selection (whose ink is outside). */
+  .ov-hover { --hover-c: #1766c0; --hover-edge: color-mix(in srgb, var(--hover-c) 45%, #101828); box-shadow: inset 0 0 0 1px #fff, inset 0 0 0 2px var(--hover-edge); }
   .editor.defining .ov-hover { --hover-c: var(--select); }
   .ov-selected { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 3px var(--select), inset 0 0 0 4px #fff; }
   .ov-selected.dim { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 1.5px dashed var(--select); outline-offset: -2.5px; }
@@ -76,7 +76,7 @@
   .ov-selected.moving { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 2px dashed var(--select); outline-offset: -3px; background: color-mix(in srgb, var(--select) 8%, transparent); }
   /* Forced colours remove box-shadows, so the marks are drawn as outlines in system colours: the selection a solid
      SelectedItem ring (double while text is edited, dashed while dimmed or moved, as above; kept while the page scrolls,
-     as the page's own ring is a shadow too), hover a thin CanvasText one. */
+     as the page's own ring is a shadow too), hover a thin CanvasText one, its label a CanvasText-edged tab. */
   @media (forced-colors: active) {
     .ov-hover { outline: 2px solid CanvasText; outline-offset: -2px; }
     .ov-selected { outline: 3px solid SelectedItem; outline-offset: -3px; }
@@ -134,16 +134,31 @@
   /* The list item open in the inspector: a dashed outline on a faint tint, so it reads as "being edited" inside the
      selected section without competing with the selection itself. */
   .ov-revealed { box-shadow: inset 0 0 0 1px #101828, inset 0 0 0 4px #fff; outline: 2px dashed var(--select); outline-offset: -3px; background: color-mix(in srgb, var(--select) 7%, transparent); }
-  /* The hover label names what a click would select. It sits inside the hovered element's top-left corner, so
-     the pointer can rest on it without leaving that element, and it is a light tag (solid fill is the
-     selection's). It is the editor's blue (plum while defining), never the selection's scope colour, edged in the
-     hover outline's own deep shade so its edge holds 3:1 on a mid-grey page as well as a pale one. */
-  .ov-label { position: absolute; top: 4px; left: 4px; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--r-xs); font-size: 12px; font-weight: 600; color: var(--hover-c); background: #fff; box-shadow: inset 0 0 0 1px var(--hover-edge), 0 1px 3px rgb(16 24 40 / 0.18); white-space: nowrap; pointer-events: none; }
-  /* A short element's name sits just outside it, above (or below, at the top of the page), so it covers nothing. */
-  .ov-label.outside { left: 0; pointer-events: auto; cursor: default; }
-  /* A bridge over the gap to its element, so the pointer reaches the name without crossing other parts of the page. */
-  .ov-label.outside::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 8px; }
+  /* The hover label names what a click would select: the kind glyph Layers and the chip use, then the name. It is a
+     tab on the hover outline, not a badge beside it: its 1px edge lies on the outline's inner keyline and continues it,
+     the corners where it meets the outline are square and the one free corner is --r-xs, and it casts no shadow.
+     Inside a tall container it hangs from the top edge (kept in view under a sticky header it hangs from the side edge
+     alone, `pinned`); outside a short element or a leaf it stands on the top edge, or hangs from the bottom one.
+     It is a light tag, a pale tint of the editor's blue (plum while defining) with ink in the outline's own deep shade,
+     because a solid fill is the selection's. The deep edge holds 3:1 on a pale or mid-grey page, the pale face on a
+     dark one. It is never wider than the room its side of the frame (or, inside, its box) leaves (Canvas.tsx), and a
+     name too long for it ends in an ellipsis. */
+  .ov-label { position: absolute; display: inline-flex; align-items: center; gap: 4px; max-width: 220px; height: 20px; padding: 0 6px 0 5px; border: 1px solid var(--hover-edge); border-radius: 0 0 var(--r-xs) 0; font-size: 12px; font-weight: 600; line-height: 1; color: var(--hover-edge); background: color-mix(in srgb, var(--hover-c) 8%, #fff); white-space: nowrap; pointer-events: none; }
+  .ov-label > svg { width: 12px; height: 12px; flex: none; stroke-width: 2; }
+  /* A line tall enough for descenders, which the ellipsis's clip would otherwise shave. */
+  .ov-label-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 16px; }
+  .ov-label.right { border-radius: 0 0 0 var(--r-xs); }
+  .ov-label.pinned { border-radius: 0 var(--r-xs) var(--r-xs) 0; }
+  .ov-label.pinned.right { border-radius: var(--r-xs) 0 0 var(--r-xs); }
+  /* Outside its element it is hoverable (WCAG 1.4.13). */
+  .ov-label.outside { border-radius: var(--r-xs) var(--r-xs) 0 0; pointer-events: auto; cursor: default; }
+  .ov-label.outside.below { border-radius: 0 0 var(--r-xs) var(--r-xs); }
+  /* A bridge from the tab into its element, across the room a part's outline keeps round it, so the pointer reaches
+     the name without crossing other parts of the page. */
+  .ov-label.outside::after { content: ''; position: absolute; left: -1px; right: -1px; top: 100%; height: 8px; }
   .ov-label.outside.below::after { top: auto; bottom: 100%; }
+  /* Forced colours drop the tint: a CanvasText-edged tab, after the rules above so it wins. */
+  @media (forced-colors: active) { .ov-label { border-color: CanvasText; color: CanvasText; background: Canvas; } }
   /* The canvas's Add buttons (#387): a small + on a section's top or bottom edge, or inset in a container's lower
      trailing corner (outside it, off that corner, where the box is too small to hold one without hiding it), opening
      a short list of what fits there. The kind is told by shape before it is pressed: an edge + is a round dot on the

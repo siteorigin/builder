@@ -63,14 +63,14 @@ export function shownTop(b: AddBox, headers: AddBox[]): number {
   return y;
 }
 
-/** The hovered element's name: inside its box (`top` from the box's top), above it, below it, or not shown. */
+/** The hovered element's name: inside its box (`top` from the box's top: 1 when it hangs from the box's top edge), above it, below it, or not shown. */
 export type TagPlace = { at: 'inside'; top: number } | { at: 'above' } | { at: 'below' } | null;
 
 /** The name's height, and how far it keeps from an edge it sits inside. */
-const TAG_H = 20;
+export const TAG_H = 20;
 const TAG_INSET = 4;
 /** The widest a name is taken to be when looking for a header in its way: the box's own width at the least. */
-const TAG_W = 160;
+const TAG_W = 220;
 
 /**
  * Where the hovered element's name goes. A tall container (`tall`) carries it inside its top left, kept in view below
@@ -84,8 +84,11 @@ export function tagPlace(b: AddBox, tall: boolean, headers: AddBox[], right = fa
   const bottom = b.top + b.height;
   const w = Math.max(b.width, TAG_W);
   const left = right ? b.left + b.width - w : b.left;
-  const inside = (): TagPlace => (bottom - shown >= TAG_H + TAG_INSET * 2 ? { at: 'inside', top: shown - b.top + TAG_INSET } : null);
-  if (tall) return bottom > shown + 30 ? { at: 'inside', top: shown - b.top + TAG_INSET } : null;
+  // With the box's top in view the name hangs from it, on its 1px-inset keyline; kept in view under a header or the
+  // page's top, it stands a little clear of that edge.
+  const top = shown > b.top ? shown - b.top + TAG_INSET : 1;
+  const inside = (): TagPlace => (bottom - shown >= TAG_H + TAG_INSET * 2 ? { at: 'inside', top } : null);
+  if (tall) return bottom > shown + 30 ? { at: 'inside', top } : null;
   // Wholly under the header, or out of the page (a box with no height, below the page's top and clear of the header, keeps its name).
   if (bottom <= 0 || bottom < shown || (bottom === shown && b.height > 0)) return null;
   if (b.top >= 24 && !crosses(left, w, b.top - 19, b.top + 1, headers)) return { at: 'above' };
