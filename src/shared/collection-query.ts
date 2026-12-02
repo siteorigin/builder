@@ -71,6 +71,11 @@ export function mayReadToday(query: Pick<CollectionQuery, 'where'>): boolean {
 export interface QueryOptions {
   /** The date `today` names, as YYYY-MM-DD. Absent: this computer's date. */
   today?: string;
+  /**
+   * The drafts it leaves out instead: every draft its filters match, in its order, before its offset and limit, which
+   * say how many of the published entries show (#3018).
+   */
+  drafts?: boolean;
 }
 
 export type SortDirection = 'asc' | 'desc';
@@ -412,7 +417,7 @@ export function queryEntries(state: ProjectState, raw: unknown, rawPlace: QueryP
   // The place is read only when the query reads it.
   const place = query.collectionId === CURRENT_COLLECTION || query.excludeCurrent ? normalizePlace(rawPlace) : {};
   try {
-    return evaluate(state, query, place, mayReadToday(query) ? (opts.today ?? todayDate()) : TODAY);
+    return evaluate(state, query, place, mayReadToday(query) ? (opts.today ?? todayDate()) : TODAY, opts.drafts === true);
   } catch {
     // Documents damaged past what the readers expect (rich text holding no words where words go) find nothing,
     // rather than stopping whatever asked.
@@ -420,7 +425,7 @@ export function queryEntries(state: ProjectState, raw: unknown, rawPlace: QueryP
   }
 }
 
-function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace, today: string): EntryDoc[] {
+function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace, today: string, drafts = false): EntryDoc[] {
   const collection = queryCollection(state, query, place);
   if (!collection) return [];
 
@@ -472,7 +477,7 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
   }
 
   const except = query.excludeCurrent ? place.entry?.entryId : undefined;
-  let found = candidates(state, collection, ordered).filter((e) => !isDraftEntry(e) && e.id !== except && filters.every((f) => f(e)));
+  let found = candidates(state, collection, ordered).filter((e) => isDraftEntry(e) === drafts && e.id !== except && filters.every((f) => f(e)));
   if (keys.length) {
     const rows = found.map((e) => ({ e, k: keys.map((key) => key.read(e)), title: entryTitleKey(e) }));
     rows.sort((a, b) => {
@@ -494,6 +499,7 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
   } else {
     found.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
   }
+  if (drafts) return found;
   const start = query.offset ?? 0;
   return found.slice(start, query.limit === undefined ? undefined : start + query.limit);
 }

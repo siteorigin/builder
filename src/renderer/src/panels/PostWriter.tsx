@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -16,6 +16,7 @@ import { newId } from '@shared/ids';
 import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
+import { backFromContent, backLabel } from '../lib/collection-jumps';
 import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
@@ -207,6 +208,8 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
   // writer says what it is waiting for. A new entry's text can be typed meanwhile, in a field of its own (lib/typed-ahead),
   // focused at once and where a click on the writer goes.
   const opening = useStore((s) => s.postOpening);
+  // The page or layout a jump from a section to its collection began on (#3018): Back saves what is open and returns there.
+  const back = useStore(backLabel);
   const ahead = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = ahead.current;
@@ -241,6 +244,13 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
         if (el && e.currentTarget.contains(e.target as Node) && !el.contains(e.target as Node)) (e.preventDefault(), el.focus({ preventScroll: true }));
       }}
     >
+      {back && (
+        <div className="post-back">
+          <button type="button" className="btn btn-sm btn-ghost" disabled={!!opening} onClick={() => void backFromContent()}>
+            <ArrowLeft aria-hidden="true" /> {back}
+          </button>
+        </div>
+      )}
       <div className="post-hold" inert={!!opening} aria-busy={opening ? true : undefined}>
         {post && keep ? (
           <PostEditor key={`${post.collectionId}/${post.entryId}`} post={post} hidden={hidden} />
