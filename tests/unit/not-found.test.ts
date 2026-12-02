@@ -798,7 +798,7 @@ describe('exporting the not-found page', () => {
     expect(notFoundHostNote('').startsWith(
       'Addresses your site does not have show its not-found page, 404.html. Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 /404.html). On another host, set the 404 error document to /404.html. On cPanel hosting,'
     )).toBe(true);
-    expect(notFoundHostNote('/studio')).toContain('have the host show /studio/404.html for missing addresses under /studio/. The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 /studio/404.html).');
+    expect(notFoundHostNote('/studio')).toContain('have those hosts show /studio/404.html for missing addresses under /studio/. The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 /studio/404.html).');
     expect(notFoundHostNote('/a/b-c')).toContain('ErrorDocument 404 /a/b-c/404.html');
   });
 
@@ -816,7 +816,7 @@ describe('exporting the not-found page', () => {
     expect(root).not.toMatch(/GitHub/);
     // Under a sub-path no host finds the page on its own: the note never says one does.
     expect(notFoundHostNote('/studio')).not.toMatch(/automatically/);
-    expect(notFoundHostNote('/studio')).toContain('where Cloudflare Pages, Netlify and Vercel don’t find it on their own');
+    expect(notFoundHostNote('/studio')).toContain('where Cloudflare Pages finds it on its own (it shows the nearest 404.html), but Netlify and Vercel don’t');
   });
 
   it('#2291: under a sub-path, says the host rules and robots.txt work only at a root', () => {

@@ -1442,7 +1442,7 @@ describe('each host’s own redirect and header files (#2642)', () => {
   const delivered = (host: ReturnType<typeof fakeHost>, path: string) => host.deploys.at(-1)!.files.find((f) => f.path === path)?.bytes.toString('utf8');
   const rules = (text: string | undefined) => (text ?? '').split('\n').filter((l) => l && !l.startsWith('#'));
   /** The one _redirects Cloudflare Pages and Netlify both read (#3101), without the draft's rule. */
-  const COMBINED = ['/old/ /contact/ 301!', '/brochure.pdf /about/ 301!', '/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301'];
+  const COMBINED = ['/old/ /contact/ 301!', '/old/ /contact/ 301', '/old /contact/ 301', '/brochure.pdf /about/ 301'];
 
   for (const provider of ['netlify', 'cloudflare'] as const)
     it(`publishes to ${provider} the one _redirects both hosts read, and no other host’s files (#3101)`, async () => {
@@ -1550,12 +1550,16 @@ describe('each host’s own redirect and header files (#2642)', () => {
     expect(await hostRulesStop(project, live, 'netlify')).toBeNull();
     listed({ files: { 'static/_redirects': hash } });
     expect(await hostRulesStop(project, live, 'netlify')).toBeNull();
-    // Vercel's go with the website, the author's own web server reads none, and a site keeping no old address needs none.
+    // Vercel's go with the website, and a site keeping no old address needs none.
     listed({ files: {} });
     expect(await hostRulesStop(project, live, 'vercel')).toBeNull();
-    expect(await hostRulesStop(project, live, 'web-server')).toBeNull();
     expect(await hostRulesStop(project, createStarterState('business', 'Bookshop', false), 'netlify')).toBeNull();
     expect(await hostRulesStop(project, live, 'cloudflare')).toMatch(/writes for Cloudflare Pages/);
+    // The author's own web server reads .htaccess, which an author's own takes the place of in turn (#3101).
+    writeFileSync(join(project, 'static/.htaccess'), 'php_value upload_max_filesize 64M\n');
+    expect(await hostRulesStop(project, live, 'web-server')).toBe('The website has its own static/.htaccess, which would take the place of the redirect rules SiteOrigin Builder writes for Apache and LiteSpeed, so nothing was published. Delete or rename it (moving the lines you need into the host’s own settings), then publish again.');
+    listed({ files: { 'static/.htaccess': 'hash' } });
+    expect(await hostRulesStop(project, live, 'web-server')).toBeNull();
   });
 });
 

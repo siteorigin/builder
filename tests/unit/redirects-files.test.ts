@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, generateSiteHandle, publishedState, redirectFile, redirectModuleFile } from '@generator/index';
-import { CLOUDFLARE_RULES_MAX, EXCESS_RULES_MESSAGE, excessHostRules, generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, hostRuleMessages, HTACCESS_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { CLOUDFLARE_RULES_MAX, EXCESS_RULES_MESSAGE, excessHostRules, generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, hostRuleMessages, HTACCESS_FILE, overlongHostRules, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publicationPlan } from '@generator/checks';
 import { resolveRedirects } from '@shared/redirects';
 import { runSeoAudit } from '@engine/seo-audit';
@@ -120,12 +120,11 @@ describe('a file as an old address', () => {
       { from: '/about.html', to: 'https://shop.example.com/' },
       { from: '/team/', to: '/about/' }
     ]);
-    // One _redirects for Cloudflare Pages and Netlify: every forced rule first (Netlify's, ahead of the page an old
-    // address keeps), then the plain ones Cloudflare Pages reads, a page's with and without its trailing slash.
+    // One _redirects for Cloudflare Pages and Netlify: a page's forced rule first (Netlify's, ahead of the page an old
+    // address keeps), then the plain ones Cloudflare Pages reads, a page's with and without its trailing slash, and a
+    // file's address, which has no page there, written once.
     const rules = (st: ProjectState) => generateHostRedirects(st)!.split('\n').filter((l) => l && !l.startsWith('#'));
     expect(rules(state)).toEqual([
-      '/studio/s/Wedding%20Pricing.pdf /studio/about/ 301!',
-      '/studio/about.html https://shop.example.com/ 301!',
       '/studio/team/ /studio/about/ 301!',
       '/studio/s/Wedding%20Pricing.pdf /studio/about/ 301',
       '/studio/about.html https://shop.example.com/ 301',
@@ -154,22 +153,32 @@ describe('a file as an old address', () => {
   });
 
   it('warns in Project health and the export once _redirects holds more rules than Cloudflare Pages reads', () => {
-    const at = (pages: number) => {
-      const state = withRedirects(site(), [...Array.from({ length: pages }, (_, n) => ({ from: `/old-${n}/`, to: '/about/' })), { from: '/s/brochure.pdf', to: '/about/' }]);
+    const at = (pages: number, files: number, extra: SiteRedirect[] = []) => {
+      const state = withRedirects(site(), [...Array.from({ length: pages }, (_, n) => ({ from: `/old-${n}/`, to: '/about/' })), ...Array.from({ length: files }, (_, n) => ({ from: `/s/brochure-${n}.pdf`, to: '/about/' })), ...extra]);
       return { state, lines: generateHostRedirects(state)!.split('\n').filter((l) => l && !l.startsWith('#')).length };
     };
-    // A page's old address takes three rules (forced, with and without its slash), a file's two: 666 and 1 fill 2,000.
-    const full = at(666);
+    // A page's old address takes three rules (forced, with and without its slash), a file's one: 666 and 2 fill 2,000.
+    const full = at(666, 2);
     expect(full.lines).toBe(CLOUDFLARE_RULES_MAX);
     expect(excessHostRules(full.state)).toBeNull();
     expect(validateState(full.state).filter((d) => d.code === 'REDIRECT_TOO_MANY_RULES')).toEqual([]);
-    const over = at(667);
-    expect(over.lines).toBe(2003);
-    expect(excessHostRules(over.state)).toBe(2003);
+    // One more is one past what Pages reads.
+    const over = at(666, 3);
+    expect(over.lines).toBe(2001);
+    expect(excessHostRules(over.state)).toBe(2001);
     expect(validateState(over.state).filter((d) => d.code === 'REDIRECT_TOO_MANY_RULES').map((d) => [d.severity, d.message, d.site])).toEqual([['warning', EXCESS_RULES_MESSAGE, 'redirect:']]);
     expect(hostRuleMessages(over.state)).toContain(EXCESS_RULES_MESSAGE);
     // The whole file is still written, for Netlify, which reads every rule.
-    expect(generateHostRedirects(over.state)).toContain('/old-666/ /about/ 301\n');
+    expect(generateHostRedirects(over.state)).toContain('/s/brochure-2.pdf /about/ 301\n');
+    // A line too long for Pages to read is never counted: Project health names it on its own (overlongHostRules). A
+    // chain through an address with a long section makes three: 665 pages, 2 files and the address it leads through
+    // fill 2,000 with them.
+    const tail = 'x'.repeat(440);
+    const chained = `/${'a'.repeat(60)}/${'b'.repeat(60)}/`;
+    const long = at(665, 2, [{ from: '/next/', to: `/about/#${tail}` }, { from: chained, to: `/next/?q=${tail}` }]);
+    expect(overlongHostRules(long.state)).toEqual([chained]);
+    expect(long.lines).toBe(2003);
+    expect(excessHostRules(long.state)).toBeNull();
     // A Node.js server answers its old addresses itself.
     expect(excessHostRules(published(over.state, { deployTarget: 'node' }))).toBeNull();
   });

@@ -1538,9 +1538,20 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const locked = { ...start, site: { ...start.site, visibility: 'password' as const, password } };
     await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, state: locked });
     const gate = page.getByTestId('export-pages-gate').getByRole('switch', { name: 'Check the password on Cloudflare Pages' });
+    const status = page.locator('#export-site-visibility-line');
     expect(await gate.getAttribute('aria-checked')).toBe('false');
+    // Off, the files check no password, and the dialog never says visitors need one.
+    expect(await status.innerText()).toContain('the website’s files check no password unless they are exported for Cloudflare Pages');
     await gate.click();
     expect(await gate.getAttribute('aria-checked')).toBe('true');
+    expect(await status.innerText()).toBe('Password protected is on: visitors need the password to see the site.');
+    // Chosen, it lasts only while the site is a Password protected static website.
+    const project = (site: object) => `window.__setProject(${JSON.stringify({ ...locked, site: { ...locked.site, ...site } }).replace(/</g, '\\u003c')})`;
+    await page.evaluate(project({ visibility: 'public' }));
+    expect(await page.getByTestId('export-pages-gate').count()).toBe(0);
+    await page.evaluate(project({}));
+    expect(await gate.getAttribute('aria-checked')).toBe('false');
+    await gate.click();
     await page.locator('.export-card:not(.secondary)').click();
     await expect.poll(() => page.evaluate<unknown[][]>('window.__calls.length')).toBe(1);
     // The website export, asked for with the check that holds the password's hash.

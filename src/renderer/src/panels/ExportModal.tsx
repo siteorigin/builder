@@ -895,8 +895,10 @@ export function ExportModal() {
   // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
   // alone, so a later export starts from the complete project again.
   const [publishedOnly, setPublishedOnly] = useState(false);
-  // A Password protected static website exported with the check Cloudflare Pages runs (#3101), asked for each time.
+  // A Password protected static website exported with the check Cloudflare Pages runs (#3101), asked for each time:
+  // never carried over to another project, or past the site leaving Password protected or becoming a Node.js server.
   const [forPages, setForPages] = useState(false);
+  useEffect(() => setForPages(false), [workspaceKey, pagesGateOffer]);
   const assetUsage = useStore((s) => s.snapshot?.assetUsage);
   // What the complete editable project carries beyond the website, said on its card before it goes.
   const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);
@@ -1309,7 +1311,13 @@ export function ExportModal() {
   }, [wentLive]);
   const hostPassword = passwordHost ? { provider: passwordHost, confirmed: confirmedFor === confirmKey, onConfirm: (on: boolean) => setConfirmedFor(on ? confirmKey : null) } : null;
   // A full site published to such a host has no check of its own there: the line doesn't promise one.
-  const statusLine = passwordHost && tab === 'publish' && mode === 'full' ? `Password protected is on: published to ${HOSTING_PROVIDER_LABELS[passwordHost]}, only ${HOSTING_PROVIDER_LABELS[passwordHost]}’s own protection checks a password.` : holdingStatus(state?.site);
+  // Nor do a static website's files exported for any host but Cloudflare Pages (#3101).
+  const statusLine =
+    passwordHost && tab === 'publish' && mode === 'full'
+      ? `Password protected is on: published to ${HOSTING_PROVIDER_LABELS[passwordHost]}, only ${HOSTING_PROVIDER_LABELS[passwordHost]}’s own protection checks a password.`
+      : pagesGateOffer && tab === 'files' && !forPages
+        ? 'Password protected is on, but the website’s files check no password unless they are exported for Cloudflare Pages: anywhere else, only the host’s own protection checks one.'
+        : holdingStatus(state?.site);
   // How the last Publish was pressed: a publish resumed from the Public URL asked for goes the same way.
   const lastPress = useRef<PublishPress>({});
   /**

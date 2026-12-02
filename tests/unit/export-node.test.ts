@@ -422,7 +422,13 @@ describe('a Node.js server that is Password protected (#2618)', () => {
     rmSync(join(dest, '_redirects'));
     expect(await c.buildStaticTo(dest, 'folder', undefined, undefined, PAGES)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
     expect(isWorkerGate(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8'))).toBe(true);
-    // Updated for any host, the check goes, with the password's hash and the session key it holds (#3101).
+    // Updated for any host, a check changed since is never kept: the update stops, changing nothing (#3101).
+    const gate = readFileSync(join(dest, PAGES_GATE_FILE), 'utf8');
+    writeFileSync(join(dest, PAGES_GATE_FILE), `${gate}// edited\n`);
+    expect(await c.buildStaticTo(dest)).toMatchObject({ ok: false, message: expect.stringContaining(`still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE})`) });
+    expect(readFileSync(join(dest, PAGES_GATE_FILE), 'utf8')).toBe(`${gate}// edited\n`);
+    // As it was exported, the check goes, with the password's hash and the session key it holds.
+    writeFileSync(join(dest, PAGES_GATE_FILE), gate);
     expect(await c.buildStaticTo(dest)).toMatchObject({ ok: true, message: expect.stringContaining('Updated the website folder') });
     expect(existsSync(join(dest, PAGES_GATE_FILE))).toBe(false);
   });

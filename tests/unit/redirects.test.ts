@@ -788,18 +788,19 @@ describe('vercel.json in an exported website', () => {
     return d;
   };
 
-  it('goes beside the website only when SiteOrigin Builder generated it, and never over a file already there', async () => {
+  it('goes beside the website as the site makes it, beside the author’s own project vercel.json too, and never over a file already there (#3101)', async () => {
     const project = temp();
     const live = site();
     const manifest = (files: Record<string, string>) => writeFileSync(join(project, 'siteorigin/generated-manifest.json'), JSON.stringify({ files }));
     mkdirSync(join(project, 'siteorigin'));
     writeFileSync(join(project, VERCEL_CONFIG_FILE), '{"redirects":[]}\n');
-    // The author's own vercel.json configures their project, not the website.
+    // The author's own vercel.json configures their project, not the website, which still carries the site's rules.
     manifest({});
-    const out = temp();
-    expect(await deliverVercelConfig(project, out, live)).toBeNull();
-    expect(existsSync(join(out, VERCEL_CONFIG_FILE))).toBe(false);
+    const own = temp();
+    expect(await deliverVercelConfig(project, own, live)).toBeNull();
+    expect(readFileSync(join(own, VERCEL_CONFIG_FILE), 'utf8')).toBe(generateVercelConfig(live));
     manifest({ [VERCEL_CONFIG_FILE]: 'hash' });
+    const out = temp();
     // A publish straight to another host never carries it.
     expect(await deliverVercelConfig(project, out, live, 'netlify')).toBeNull();
     expect(existsSync(join(out, VERCEL_CONFIG_FILE))).toBe(false);
@@ -868,6 +869,7 @@ describe('the author’s own host files (#1487)', () => {
     reopened.settleMs = 0;
     expect((await reopened.apply({ operations: [{ type: 'redirect.add', from: '/crew/', to: '/about/' }] }, { label: 'Host' })).ok).toBe(true);
     expect(reopened.conflicts).toContainEqual(expect.objectContaining({ path: HOST_REDIRECTS_FILE, kind: 'generated' }));
+    expect(readFileSync(join(dir, HOST_REDIRECTS_FILE), 'utf8')).toBe('/team/ /elsewhere/ 302\n');
     await reopened.close();
   });
 });

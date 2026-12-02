@@ -40,7 +40,7 @@ import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
 import { hasFeedEntries, isRssPath, xmlText } from '@generator/rss';
 import type { HostingProviderId } from '@shared/hosting';
-import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { generateHostRedirects, generateVercelConfig, HOST_REDIRECTS_FILE, HTACCESS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
@@ -2085,8 +2085,11 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
   } catch {
     return null;
   }
-  if (!Object.hasOwn(manifest.files ?? {}, VERCEL_CONFIG_FILE) || !isPlainFile(join(project, VERCEL_CONFIG_FILE))) return null;
-  const config = await readExportFile(join(project, VERCEL_CONFIG_FILE));
+  // A vercel.json of the author's own beside package.json configures their Vercel project (yieldsToOwnFile): the
+  // exported website still carries the rules the site makes (#3101).
+  const listed = Object.hasOwn(manifest.files ?? {}, VERCEL_CONFIG_FILE) && isPlainFile(join(project, VERCEL_CONFIG_FILE));
+  const config = listed ? await readExportFile(join(project, VERCEL_CONFIG_FILE)) : generateVercelConfig(live);
+  if (config === null) return null;
   const there = join(out, VERCEL_CONFIG_FILE);
   // One of the author's own (from static/) takes the place of a vercel.json that only tunes caching.
   if (existsSync(there) && tunesCachingOnly(config.toString('utf8'))) return null;
@@ -2096,24 +2099,27 @@ export async function deliverVercelConfig(project: string, out: string, live: Pr
 }
 
 /**
- * Why the `_redirects` a publish straight to Cloudflare Pages or Netlify (`provider`) needs (#2642) is not in the staged
- * project at `project`, or null when it is, or the publish goes to another host. A file of the author's own there is
- * never written over (leaveOutDrafts), and the host would then serve the old addresses as pages that are there, or not
- * at all: the publish stops instead of going out without them. Vercel's go with the website (deliverVercelConfig).
+ * Why the redirect rules a publish straight to a host (`provider`) needs (#2642) are not in the staged project at
+ * `project`, or null when they are: `_redirects` for Cloudflare Pages and Netlify, `.htaccess` for the author's own web
+ * server (#3101). A file of the author's own there is never written over (leaveOutDrafts), and the host would then serve
+ * the old addresses as pages that are there, or not at all: the publish stops instead of going out without them.
+ * Vercel's go with the website (deliverVercelConfig).
  */
 export async function hostRulesStop(project: string, live: ProjectState, provider: HostingProviderId): Promise<string | null> {
-  if ((provider !== 'cloudflare' && provider !== 'netlify') || generateHostRedirects(live) === null) return null;
+  if (provider === 'vercel' || generateHostRedirects(live) === null) return null;
+  const file = provider === 'web-server' ? HTACCESS_FILE : HOST_REDIRECTS_FILE;
+  const host = provider === 'web-server' ? 'Apache and LiteSpeed' : provider === 'netlify' ? 'Netlify' : 'Cloudflare Pages';
   let manifest: { files?: Record<string, string>; pending?: Record<string, string> } = {};
   try {
     manifest = JSON.parse((await readExportText(join(project, MANIFEST_PATH))) ?? '{}');
   } catch {
     // Read as listing nothing: the rules are then the author's.
   }
-  const staged = isPlainFile(join(project, HOST_REDIRECTS_FILE)) ? await readExportText(join(project, HOST_REDIRECTS_FILE)) : null;
+  const staged = isPlainFile(join(project, file)) ? await readExportText(join(project, file)) : null;
   // The app's own: listed as generated, or written and waiting to be listed (a restore whose list was not saved).
-  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, HOST_REDIRECTS_FILE) || (Object.hasOwn(manifest.pending ?? {}, HOST_REDIRECTS_FILE) && manifest.pending![HOST_REDIRECTS_FILE] === sha(staged)));
+  const ours = staged !== null && (Object.hasOwn(manifest.files ?? {}, file) || (Object.hasOwn(manifest.pending ?? {}, file) && manifest.pending![file] === sha(staged)));
   if (ours) return null;
-  return `The website has its own ${HOST_REDIRECTS_FILE}, which would take the place of the redirect rules SiteOrigin Builder writes for ${provider === 'netlify' ? 'Netlify' : 'Cloudflare Pages'}, so nothing was published. Delete or rename it, then publish again.`;
+  return `The website has its own ${file}, which would take the place of the redirect rules SiteOrigin Builder writes for ${host}, so nothing was published. ${provider === 'web-server' ? 'Delete or rename it (moving the lines you need into the host’s own settings)' : 'Delete or rename it'}, then publish again.`;
 }
 
 /** Where an exported project's sync script is (#680), and the package script that runs it. */
@@ -3550,8 +3556,9 @@ function notFoundPlacementNote(base: string): string {
   const path = notFoundPath(base);
   const page = `Addresses your site does not have show its not-found page, ${NOT_FOUND_FILE}.`;
   const apache = `The .htaccess beside it, which Apache and LiteSpeed read, sets it as the 404 error document (ErrorDocument 404 ${path}).`;
-  // The hosts find 404.html on their own only at the root they publish: under a sub-path, the author has to point them at it.
-  if (base) return `${page} The website is built to be served under ${base}/, where Cloudflare Pages, Netlify and Vercel don’t find it on their own: have the host show ${path} for missing addresses under ${base}/. ${apache}`;
+  // Netlify and Vercel find 404.html on their own only at the root they publish: under a sub-path, the author has to
+  // point them at it. Cloudflare Pages looks for the nearest one up the address.
+  if (base) return `${page} The website is built to be served under ${base}/, where Cloudflare Pages finds it on its own (it shows the nearest 404.html), but Netlify and Vercel don’t: have those hosts show ${path} for missing addresses under ${base}/. ${apache}`;
   return `${page} Cloudflare Pages, Netlify and Vercel use it automatically when they publish the exported website as it is. ${apache} On another host, set the 404 error document to ${path}.`;
 }
 

@@ -724,8 +724,11 @@ function templateFiles(): string {
   return join(resourcesDir(), 'templates', 'sveltekit-brochure', 'files');
 }
 
-/** What a new project's session writes at the top of its folder: the manifest, the documents, and the generated site. */
-const SESSION_ENTRIES = [MANIFEST_FILE, DOC_DIR, 'src', 'static'];
+/**
+ * What a new project's session writes at the top of its folder: the manifest, the documents, and the generated site,
+ * with the vercel.json every static website carries (#3101).
+ */
+const SESSION_ENTRIES = [MANIFEST_FILE, DOC_DIR, 'src', 'static', VERCEL_CONFIG_FILE];
 
 /**
  * Undo a creation that stopped part way, so the same name and folder can be used again. Only the top-level entries the
@@ -7549,6 +7552,10 @@ export class Controller {
         const one = plan.conflicts.length === 1;
         return refused(`${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`);
       }
+      // The only _worker.js an export delivers is the password check for Cloudflare Pages, which holds the password's
+      // hash and the session key: one changed since, which an update for any host would keep, could go out to a host
+      // that serves it as a public file (#3101).
+      if (plan.kept.includes(PAGES_GATE_FILE)) return refused(`${name} still holds the password check exported for Cloudflare Pages (${PAGES_GATE_FILE}), changed since, with the password’s hash in it. Delete it, or export for Cloudflare Pages again; nothing in the folder was changed.`);
       // The folder's earlier proofs (by identity, whatever the path was spelled as), found before the last check.
       const earlier: RecentExport[] = [];
       for (const old of this.recentExports) if (old.format === 'folder' && (await folderIdentity(old.path)) === id) earlier.push(old);
