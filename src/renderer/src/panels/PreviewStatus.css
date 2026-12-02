@@ -44,5 +44,19 @@
   .starting-mark > svg { position: absolute; }
   .starting-mark .spinner.lg { width: 52px; height: 52px; border-width: 2px; border-color: color-mix(in srgb, var(--accent) 18%, transparent); border-top-color: var(--accent); }
 
+  /* The steps of a start under way (#3264): one row each, its mark, its name and its time in a column of their own, so
+     a running time ticks without moving anything. Done in the card's secondary ink, the one under way in full ink, the
+     ones to come quietest. */
+  .start-steps { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45; }
+  .start-step { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 8px; color: var(--text-3); }
+  .start-step.done { color: var(--text-2); }
+  .start-step.current { color: var(--text); font-weight: 500; }
+  .start-step-icon { display: grid; place-items: center; width: 14px; height: 14px; }
+  .start-step-icon svg { width: 13px; height: 13px; }
+  .start-step.done .start-step-icon { color: var(--accent); }
+  .start-step.next .start-step-icon svg { width: 8px; height: 8px; }
+  .start-step-icon .spinner { width: 11px; height: 11px; border-width: 1.5px; }
+  .start-step-time { font-variant-numeric: tabular-nums; color: var(--text-3); font-weight: 400; }
+
   @media (forced-colors: active) { .status-card { border-color: CanvasText; } }
 }

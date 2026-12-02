@@ -94,7 +94,7 @@ const BRIDGE = `
       leaveResult() {},
       inspectResult() {},
       componentPreviewResult() {},
-      project: ns({ feed: async () => null }),
+      project: ns({ feed: async () => null, retryPreview: (attempt) => void window.calls.push(['retryPreview', attempt ?? null]) }),
       app: ns({ releaseMemory: () => void window.calls.push('releaseMemory') }),
       projects: ns({
         recents: async () => recents,
@@ -470,7 +470,7 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     // Not outlined, the start keeps its own card, as before.
     await so('status', { runtime: { state: 'starting' }, outlined: false, slow: false });
     await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('Starting preview');
-    await so('status', { runtime: { state: 'error', message: 'The preview server failed to start.' }, outlined: true, slow: false });
+    await so('status', { runtime: { state: 'error', message: 'The preview hit an error while loading Vite: Cannot find module \'vite\'' }, outlined: true, slow: false });
     await expect.poll(async () => (await card().count()) ? await card().first().textContent() : '').toContain('The preview couldn’t start');
     // A preview that cannot run from the project's folder (#1366) says why, and the project it is in is still edited.
     const why = 'The preview can’t run from this project’s location, because the folder “Client #47” has “#” in its name.';
@@ -480,6 +480,40 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(text).toContain('Preview unavailable');
     expect(text).toContain('You can keep editing in Layers and the Inspector.');
     expect(text).not.toContain('look through it');
+  });
+
+  it('lists a start’s steps with how long each took and the running time of the one under way, and restarts it once it runs long (#3264)', async () => {
+    const card = () => page.locator('#status .status-card');
+    const rows = () => page.locator('#status .start-step').allTextContents();
+    const now = await page.evaluate(() => Date.now());
+    const steps = [
+      { step: 'process', at: now - 60_000 },
+      { step: 'loading', at: now - 59_000 },
+      { step: 'creating', at: now - 20_000 }
+    ];
+    await so('status', { runtime: { state: 'starting', attempt: 7, steps }, outlined: false, slow: false });
+    expect(await rows()).toEqual(['Starting the preview process, done1 s', 'Loading Vite, done39 s', 'Setting up the dev server, under way20 s', 'Starting the dev server', 'Rendering the home page']);
+    expect(await page.locator('#status .start-step[aria-current="step"]').textContent()).toContain('Setting up the dev server');
+    // Not run long: nothing to restart yet.
+    expect(await card().getByRole('button').count()).toBe(0);
+    // The step under way keeps time while the card is up.
+    await page.clock.runFor(45_000);
+    expect((await rows())[2]).toBe('Setting up the dev server, under way1 min 5 s');
+    // Run long: the start can be restarted at once, naming the start it means; Project health is no way on here.
+    await so('status', { runtime: { state: 'starting', attempt: 7, steps }, outlined: true, slow: true });
+    expect(await card().textContent()).toContain('This is taking longer than usual.');
+    expect(await card().getByRole('button', { name: 'Project health' }).count()).toBe(0);
+    await card().getByRole('button', { name: 'Restart preview' }).click();
+    expect((await calls()).filter((c) => Array.isArray(c) && c[0] === 'retryPreview')).toEqual([['retryPreview', 7]]);
+    // A start no process speaks for yet has no steps and nothing to restart.
+    await so('status', { runtime: { state: 'starting' }, outlined: false, slow: true });
+    expect(await page.locator('#status .start-step').count()).toBe(0);
+    expect(await card().getByRole('button').count()).toBe(0);
+    // A start that stalled says so plainly, with where.
+    const message = 'The preview timed out while setting up the dev server: that step went 2 min without finishing.';
+    await so('status', { runtime: { state: 'error', message, detail: message }, outlined: false, slow: false });
+    expect(await card().textContent()).toContain('The preview couldn’t start');
+    expect(await card().textContent()).toContain(message);
   });
 
   it('times a start as slow 15 seconds after it began, afresh for each wait', async () => {

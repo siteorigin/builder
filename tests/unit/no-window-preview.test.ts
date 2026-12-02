@@ -50,13 +50,16 @@ vi.mock('../../src/main/runtime/manager', () => ({
     async hold() {
       return () => {};
     }
+    /** Ends a start still waiting, as the real server's stop does. */
+    private settle = () => {};
     async start() {
       this.started = true;
       if (behaviour.starting) {
-        // A start held by the test: starting until it lets it go (and fails, when it says so).
-        this.status = { state: 'starting' };
+        // A start held by the test: starting until it lets it go (and fails, when it says so), or the server is stopped.
+        this.status = { state: 'starting', attempt: servers.indexOf(this) + 1 } as never;
         for (const fn of this.statusFns) fn(this.status);
-        await behaviour.starting;
+        await Promise.race([behaviour.starting, new Promise<void>((r) => (this.settle = r))]);
+        if (this.stopped) return;
       }
       this.status = behaviour.fail ? { state: 'error', message: 'The preview could not start.' } as never : { state: 'ready', url: 'http://127.0.0.1:9' };
       this.url = this.status.url ?? null;
@@ -64,6 +67,7 @@ vi.mock('../../src/main/runtime/manager', () => ({
     }
     async stop() {
       this.stopped = true;
+      this.settle();
       await behaviour.stopping;
       // As the real server: idle once its process has gone.
       this.status = { state: 'idle' };
@@ -356,5 +360,43 @@ describe('an open project with no window', () => {
     c.windowOpened();
     await queued();
     expect(servers).toHaveLength(1);
+  });
+});
+
+describe('restarting a slow start (#3264)', () => {
+  it('ends the start it names at once, says the preview is starting throughout, and ignores a stale or repeated click', async () => {
+    const c = await opened('ready', true);
+    let release = () => {};
+    behaviour.starting = new Promise<void>((r) => (release = r));
+    const slow = c.startRuntime();
+    await until(() => servers.length === 2 && c.snapshot()?.runtime.state === 'starting');
+    const held = servers[1];
+    const attempt = (held.status as unknown as { attempt: number }).attempt;
+    // A click meant for another start changes nothing.
+    await c.retryPreview(attempt + 1);
+    await queued();
+    expect(held.stopped).toBe(false);
+    expect(servers).toHaveLength(2);
+    sent.length = 0;
+    const restarted = c.retryPreview(attempt);
+    // A second click on the same card while it restarts changes nothing more.
+    const again = c.retryPreview(attempt);
+    // Ended now, not once its own start gives up: the replacement starts while the slow one would still be held.
+    await until(() => servers.length === 3 && servers[2].started);
+    expect(held.stopped).toBe(true);
+    await slow;
+    await again;
+    // The canvas never heard the preview was paused in between.
+    const states = sent.filter(([channel]) => channel === 'runtime:status').map(([, s]) => (s as { state: string }).state);
+    expect(states).not.toContain('idle');
+    expect(c.snapshot()?.runtime.state).toBe('starting');
+    release();
+    await restarted;
+    await until(() => c.snapshot()?.runtime.state === 'ready');
+    expect(servers).toHaveLength(3);
+    // Once it is up, a click left over from the slow start's card changes nothing.
+    await c.retryPreview(attempt);
+    await queued();
+    expect(servers).toHaveLength(3);
   });
 });
