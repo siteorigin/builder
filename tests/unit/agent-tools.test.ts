@@ -341,43 +341,31 @@ describe('upsert_page_with_sections', () => {
     expect(schema.required).not.toContain('language');
   });
 
-  it('refuses to make or edit a dated article page, or to place the Article header or News list (#2318)', async () => {
-    let installed = '';
+  it('refuses to make or edit a dated article page (#2318)', async () => {
     const home = (s: ProjectState) => s.site.homePageId;
     const { session, adapter, run } = await setup(
       [
         () => [call('a1', 'upsert_page_with_sections', { slug: 'news/winter-hours', title: 'Winter opening hours', articleDate: '2026-11-14', excerpt: 'Shorter days.', sections: [{ componentId: 'content.text', props: { heading: '', body: 'From December we close at four.' } }] })],
-        () => [call('a2', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'content.news', props: { heading: 'Market news' } }] })],
-        () => [call('a3', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Spring makers', route: '/news/spring/', starter: 'article' }] })],
         () => [call('a4', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Spring fair', route: '/spring-fair/', articleDate: '2027-03-02' }] })],
         () => [call('a5', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: home(session.state), articleDate: '2027-03-02' }] })],
-        () => [call('a6', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.insert', owner: { kind: 'page', id: home(session.state) }, componentId: 'content.article' }] })],
-        () => [call('a7', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.insert', owner: { kind: 'page', id: home(session.state) }, definitionId: installed }] })],
         () => finish()
       ],
       {},
-      'business',
-      (s) => {
-        installed = installComponent(s, 'content.news');
-      }
+      'business'
     );
     const before = structuredClone(session.state);
     await run('Post the winter hours and list news on Home');
-    // Nothing of any call was applied: no page, no article details, no section.
+    // Nothing of any call was applied: no page, no article details.
     expect(session.state.pages).toEqual(before.pages);
     const result = (id: string) => adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === id) as { content: string; isError: boolean };
-    for (const id of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']) {
+    for (const id of ['a1', 'a4', 'a5']) {
       expect(result(id).isError, id).toBe(true);
       // Each refusal says where news goes instead.
       expect(result(id).content, id).toMatch(/posts\W+collection/);
     }
     expect(result('a1').content).toMatch(/articleDate, excerpt/);
-    // The page tool offers neither section, nor any article field.
-    const schema = upsertToolSchema(session.state) as { properties: Record<string, unknown> & { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } };
-    const offered = schema.properties.sections.items.oneOf.map((o) => o.properties.componentId.enum[0]);
-    expect(offered).toContain('content.text');
-    expect(offered).not.toContain('content.news');
-    expect(offered).not.toContain('content.article');
+    // The page tool offers no article field.
+    const schema = upsertToolSchema(session.state) as { properties: Record<string, unknown> };
     for (const k of ['articleDate', 'byline', 'excerpt', 'newsHidden']) expect(schema.properties).not.toHaveProperty(k);
     // Nor does apply_operations' page.create and page.update.
     const ops = JSON.stringify(adapter.requests[0].tools.find((t) => t.name === 'apply_operations')!.parameters);

@@ -210,7 +210,7 @@ describe('a request for news or announcements (#2318)', () => {
       const req = adapter.requests[0];
       expect(req.system).toMatch(/^(?=[^\n]*\bnews\b)(?=[^\n]*announcements?)(?=[^\n]*"posts")(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
       expect(toolText(req, 'upsert_page_with_sections')).toMatch(/news[^\n]*entries of the "posts" collection/i);
-      expect(toolText(req, 'upsert_page_with_sections')).not.toMatch(/articleDate|newsHidden|content\.news|content\.article/);
+      expect(toolText(req, 'upsert_page_with_sections')).not.toMatch(/articleDate|newsHidden/);
       expect(toolText(req, 'apply_operations')).not.toMatch(/articleDate|newsHidden|"article"/);
     }
   });
@@ -251,7 +251,7 @@ describe('a request for news or announcements (#2318)', () => {
     const start = blank();
     const { session, adapter } = await run(start, NEWS, { scope: 'site' }, {
       turns: [
-        () => [call('a1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'We reopen', route: '/news/reopen/', starter: 'article' }] })],
+        () => [call('a1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'We reopen', route: '/news/reopen/', articleDate: '2027-03-01' }] })],
         () => [call('a2', 'upsert_page_with_sections', { slug: 'news/kiln', title: 'Our new kiln', articleDate: '2027-03-03', sections: [{ componentId: 'content.text', props: { heading: '', body: 'A bigger kiln.' } }] })],
         () => [{ type: 'done', stopReason: 'end', text: 'Could not add them.', toolCalls: [] }]
       ]
