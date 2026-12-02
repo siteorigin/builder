@@ -851,9 +851,11 @@ describe('the review kept on disk', () => {
     const root = mkdtempSync(join(scratch, 'reviews-'));
     const stored = await storePlan(plan, root);
     expect(readdirSync(root)).toEqual([basename(stored.dir)]);
-    // Only this app's user can read it.
-    expect(statSync(stored.dir).mode & 0o777).toBe(0o700);
-    expect(statSync(stored.file).mode & 0o777).toBe(0o600);
+    // Only this app's user can read it (Windows keeps no such modes).
+    if (process.platform !== 'win32') {
+      expect(statSync(stored.dir).mode & 0o777).toBe(0o700);
+      expect(statSync(stored.file).mode & 0o777).toBe(0o600);
+    }
     const back = await loadPlan<typeof plan>(stored);
     expect(back).toStrictEqual(plan);
     const ids = new Map(plan.media.map((m) => [m.key, `a_${m.key}`]));

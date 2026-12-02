@@ -11,6 +11,9 @@ import { editorView } from './editor-feed';
 import { SECOND_THEME_ID, registerSecondTheme } from './second-theme';
 import { restorePacks } from './fixtures/packs';
 
+/** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
+const ODD = process.platform === 'win32' ? '#' : '?';
+
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
   BrowserWindow: class {},
@@ -818,7 +821,7 @@ describe('the folder a new project is made in (#808)', () => {
   it('is never in a folder whose path the preview cannot run under, and says which folder before making anything (#1366)', async () => {
     const { c, parent } = setup();
     const hashed = join(parent, 'Archive #8');
-    const asked = join(parent, 'Client ?47');
+    const asked = join(parent, `Client ${ODD}47`);
     mkdirSync(hashed);
     mkdirSync(asked);
     symlinkSync(hashed, join(parent, 'linked'));
@@ -829,7 +832,7 @@ describe('the folder a new project is made in (#808)', () => {
     symlinkSync(join(hashed, 'target'), join(sites, 'meadow-studio'));
     for (const [where, folder, char] of [
       [hashed, 'Archive #8', '#'],
-      [join(asked, 'clients', 'new'), 'Client ?47', '?'],
+      [join(asked, 'clients', 'new'), `Client ${ODD}47`, ODD],
       [join(parent, 'linked'), 'Archive #8', '#'],
       [join(parent, 'linked', 'clients', 'new'), 'Archive #8', '#'],
       [sites, 'Archive #8', '#']

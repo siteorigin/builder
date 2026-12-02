@@ -82,11 +82,14 @@ describe('a source’s sync status', () => {
     const path = local();
     writeFileSync(path, JSON.stringify({ sources: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'from-a-later-app' } } } }));
     expect(await readSourceSyncStatus(path)).toEqual({ statuses: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'failed' } } } });
-    chmodSync(path, 0o000);
-    try {
-      expect(await readSourceSyncStatus(path)).toEqual({ statuses: {}, unread: true });
-    } finally {
-      chmodSync(path, 0o600);
+    // Windows keeps no read permission a mode can take away.
+    if (process.platform !== 'win32') {
+      chmodSync(path, 0o000);
+      try {
+        expect(await readSourceSyncStatus(path)).toEqual({ statuses: {}, unread: true });
+      } finally {
+        chmodSync(path, 0o600);
+      }
     }
   });
 });

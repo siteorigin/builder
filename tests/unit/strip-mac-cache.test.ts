@@ -86,7 +86,8 @@ function cachedTarball(name: string, files: Record<string, Buffer>): void {
   }
   const out = join(cache, '_cacache', 'content-v2', 'sha512', 'aa', 'bb', name);
   mkdirSync(dirname(out), { recursive: true });
-  execFileSync('tar', ['-czf', out, '-C', src, 'package']);
+  // The archive named from its own folder: GNU tar (Git for Windows') reads `D:\…` as a remote host.
+  execFileSync('tar', ['-czf', name, '-C', src, 'package'], { cwd: dirname(out) });
   rmSync(src, { recursive: true, force: true });
 }
 

@@ -236,7 +236,8 @@ describe('ZIP export', () => {
     const zip = join(temp(), 'p.zip');
     await zipDirectory(src, zip);
     const list = spawnSync('unzip', ['-Z', zip], { encoding: 'utf8' });
-    if (!list.error) {
+    // Windows keeps no executable bit for a file to carry into the archive.
+    if (!list.error && process.platform !== 'win32') {
       expect(list.stdout).toMatch(/-rwxr-xr-x.*run\.sh/);
       expect(list.stdout).toMatch(/-rw-r--r--.*index\.html/);
     }

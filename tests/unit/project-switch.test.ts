@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { denyAccess } from './deny-access';
 import { editorView } from './editor-feed';
 
+/** A character the preview refuses in a folder's path that this system lets a folder's name have: Windows allows no “?”. */
+const ODD = process.platform === 'win32' ? '#' : '?';
+
 /** A stand-in for Electron's utility process that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
   stdout = new EventEmitter();
@@ -671,7 +674,7 @@ describe('the preview started while a project opens (#960)', () => {
 
   it('judges the whole path: a project in a folder of its own inside one with a “?” has no preview (#1366)', async () => {
     const made = await makeProject('plain');
-    const asked = join(dirname(made), `Client ?47 ${basename(made)}`);
+    const asked = join(dirname(made), `Client ${ODD}47 ${basename(made)}`);
     mkdirSync(asked);
     dirs.push(asked);
     const dir = join(asked, 'site');
@@ -679,7 +682,7 @@ describe('the preview started while a project opens (#960)', () => {
     const { c } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await until(() => c.snapshot()?.runtime.state === 'unavailable', 'the preview to be unavailable');
-    expect(c.snapshot()!.runtime).toEqual({ state: 'unavailable', message: unavailable(basename(asked), '?') });
+    expect(c.snapshot()!.runtime).toEqual({ state: 'unavailable', message: unavailable(basename(asked), ODD) });
     expect(workers).toHaveLength(0);
   });
 

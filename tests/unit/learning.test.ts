@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
@@ -99,7 +99,7 @@ describe('learning mode configuration (#1566)', () => {
     expect(readLearningConfig({ SITEORIGIN_LEARNING: '' }, '/data/learning')).toBeNull();
     expect(readLearningConfig({ SITEORIGIN_LEARNING_DIR: '/elsewhere', SITEORIGIN_LEARNING_LABELS: 'a=b' }, '/data/learning')).toBeNull();
     expect(readLearningConfig({ SITEORIGIN_LEARNING: '1' }, '/data/learning')).toEqual({ dir: '/data/learning', labels: {}, problems: [] });
-    expect(readLearningConfig({ SITEORIGIN_LEARNING: 'true', SITEORIGIN_LEARNING_DIR: '/elsewhere/rec' }, '/data/learning')?.dir).toBe('/elsewhere/rec');
+    expect(readLearningConfig({ SITEORIGIN_LEARNING: 'true', SITEORIGIN_LEARNING_DIR: '/elsewhere/rec' }, '/data/learning')?.dir).toBe(resolve('/elsewhere/rec'));
   });
 
   it('reads labels as key=value pairs and reports what it cannot read', () => {

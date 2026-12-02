@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
 import { ExistingSiteError, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_TEMP, privateKeyLines, reasonOf, credentialSecrets, uploadToWebServer, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
@@ -307,7 +307,7 @@ describe('the backup on this computer', () => {
     ]);
     expect(b.files).toBe(2);
     expect(dirname(b.path)).toBe(root);
-    expect(b.path.split('/').pop()).toMatch(/^ftp\.example\.com-\d{8}-\d{6}Z-[0-9a-f]{6}$/);
+    expect(basename(b.path)).toMatch(/^ftp\.example\.com-\d{8}-\d{6}Z-[0-9a-f]{6}$/);
     expect(tree(b.path)).toEqual(['.htaccess', 'about/index.html']);
     expect(readFileSync(join(b.path, 'about/index.html'), 'utf8')).toBe('old about');
     if (process.platform !== 'win32') {
@@ -319,7 +319,7 @@ describe('the backup on this computer', () => {
     expect(more).toEqual({ path: b.path, files: 4 });
     expect(readFileSync(join(b.path, '.htaccess'), 'utf8')).toBe('old rules');
     expect(readFileSync(join(b.path, '.htaccess (2)'), 'utf8')).toBe('newer');
-    expect(readdirSync(root)).toEqual([b.path.split('/').pop()]);
+    expect(readdirSync(root)).toEqual([basename(b.path)]);
   });
 
   it('keeps two names a case-insensitive disk takes as one, side by side', async () => {

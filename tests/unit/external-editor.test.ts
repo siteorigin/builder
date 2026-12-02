@@ -52,10 +52,10 @@ describe('checkEditorApp', () => {
 describe('openInEditor', () => {
   it('opens with the system’s default app, and says why it could not', async () => {
     const ok = recorder();
-    expect(await openInEditor({ kind: 'system' }, '/site/src/a.js', ok.handOff)).toEqual({ ok: true });
+    expect(await openInEditor({ kind: 'system' }, '/site/src/a.js', ok.handOff, 'darwin')).toEqual({ ok: true });
     expect(ok.calls).toEqual([['openPath', '/site/src/a.js']]);
     const failed = recorder({ open: 'No application knows how to open this file' });
-    expect(await openInEditor({ kind: 'system' }, '/site/src/a.js', failed.handOff)).toEqual({ ok: false, message: 'Your computer could not open a.js: No application knows how to open this file' });
+    expect(await openInEditor({ kind: 'system' }, '/site/src/a.js', failed.handOff, 'darwin')).toEqual({ ok: false, message: 'Your computer could not open a.js: No application knows how to open this file' });
   });
 
   it('never asks Windows to open a script, which it would run: it is shown in File Explorer instead', async () => {
