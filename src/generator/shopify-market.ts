@@ -204,11 +204,13 @@ export function provideShopifyMarket(config, cart) {
 		busy = true;
 		failed = false;
 		let moved = false;
+		// The cart's notice as this move's own turn found it: one set after it is this move's.
+		let noticeBefore;
 		const move = () => {
+			noticeBefore = cart?.state?.notice;
 			keep(next);
 			moved = true;
 		};
-		const noticeBefore = cart?.state?.notice;
 		try {
 			const outcome = cart ? await cart.changeCountry(next.country, move, still) : (!still || still()) && (move(), { ok: true });
 			if (!outcome?.ok) {
@@ -222,7 +224,8 @@ export function provideShopifyMarket(config, cart) {
 			if (notice !== noticeBefore && notice?.kind === 'market' && (notice.unavailable.length || notice.repriced.length)) cart.show();
 			if (cart && was?.language !== next.language) cart.refresh();
 			await reload();
-			await load();
+			// The countries and languages, named in the new market, come when they come: no later choice waits for them.
+			load();
 			return true;
 		} finally {
 			busy = false;
@@ -319,7 +322,7 @@ export function provideShopifyMarket(config, cart) {
  */
 export function marketSelectorSvelte(): string {
   return `<script>
-	import { countryLanguages, marketWithin, sameMarket } from '../shopify/index';
+	import { countryLanguages, countryOf, marketWithin, sameMarket } from '../shopify/index';
 	import { visitorText } from './visitor-text.js';
 	let { market } = $props();
 	const text = visitorText();
@@ -375,6 +378,9 @@ export function marketSelectorSvelte(): string {
 					{/each}
 				</select>
 			</label>
+		{/if}
+		{#if stale && countries.length <= 1 && languages.length <= 1}
+			<p class="so-market__field">{priced(countryOf(localization, shown.country) ?? localization.country)} · {(languages[0] ?? localization.language).endonymName || shown.language}</p>
 		{/if}
 		<button type="submit" class="so-btn so-btn--secondary so-market__apply" disabled={market.busy || (!picked && !stale) || (!!picked && !stale && sameMarket(picked, current))}>{text().storeMarketApply}</button>
 		<p class="so-market__status" role="status">{market.failed ? text().storeMarketFailed : ''}</p>

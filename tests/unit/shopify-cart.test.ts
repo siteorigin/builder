@@ -650,6 +650,17 @@ describe('the buyer’s market (#3223)', () => {
     expect(await later.changeCountry('GB', moved, () => false)).toEqual({ ok: true, warnings: [] });
     expect(first.shop.calls).toEqual([]);
     expect(moved).toHaveBeenCalledTimes(1);
+    // Wanted when its turn came, and left behind while the cart was read, which failed: dropped too.
+    const last = cartController({ run, checkout: 'live' });
+    let wanted = true;
+    first.shop.hold();
+    first.shop.fault('getCart', { kind: 'throttled', commit: false });
+    const move = last.changeCountry('GB', moved, () => wanted);
+    await vi.waitFor(() => expect(first.shop.calls).toContain('getCart'));
+    wanted = false;
+    first.shop.release();
+    expect(await move).toEqual({ ok: true, warnings: [] });
+    expect(first.shop.calls).not.toContain('setBuyerIdentity');
   });
 });
 
