@@ -836,10 +836,14 @@ export function PostsPanel() {
       return void toast('This entry could not be written as Markdown.', 'error');
     }
     if (!md) return void toast('That entry is no longer in the project.', 'error');
-    const copied = await (navigator.clipboard?.writeText(md.text) ?? Promise.reject(new Error('No clipboard'))).then(
-      () => true,
-      () => false
-    );
+    // A clipboard that throws rather than refusing is said the same way.
+    const { text } = md;
+    const copied = await Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => true,
+        () => false
+      );
     if (!here()) return;
     if (!copied) return void toast('The Markdown could not be copied. Try again.', 'error');
     toast(md.mediaOmitted ? 'Copied as Markdown. Image files are not included.' : 'Copied as Markdown.', 'success');
