@@ -391,7 +391,7 @@ function inGeneratedEnv(parts: string[]): boolean {
 }
 
 /** Whether a path in `root` is part of its source by its name alone (inProjectSource, without looking at what it is). */
-function sourcePathKept(root: string, p: string): boolean {
+export function sourcePathKept(root: string, p: string): boolean {
   const rel = relative(root, p);
   if (!rel) return true;
   const top = rel.split(sep)[0];

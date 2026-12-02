@@ -10,6 +10,7 @@ import { lstatSync, promises as fs, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, endpointStarter, isEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointDelete, type EndpointLanguage, type EndpointWrite } from '@shared/endpoints';
 import { atomicWrite, safeJoin } from './fsutil';
+import { hashFileAt } from './stable-read';
 
 export type { EndpointDelete, EndpointWrite };
 
@@ -18,6 +19,8 @@ const MANIFEST_PATH = 'siteorigin/generated-manifest.json';
 const API_FOLDER = 'src/routes/api';
 /** How deep below src/routes the list looks, and how many endpoints it lists at most. */
 const MAX_DEPTH = 12;
+/** How deep below src/routes the digests of a website export look (endpointDigests): every endpoint it builds with. */
+const MAX_EXPORT_DEPTH = 64;
 export const MAX_LISTED = 500;
 
 /** The hash an endpoint's text is known by, so a save can tell it was not changed meanwhile. */
@@ -63,14 +66,15 @@ export async function endpointInventory(dir: string): Promise<{ endpoints: Endpo
  * The paths of the project's own endpoint files, in the order the walk met them (see endpointInventory), and whether
  * that is all of them.
  */
-async function endpointFiles(dir: string): Promise<{ files: string[]; complete: boolean }> {
+async function endpointFiles(dir: string, opts: { all?: boolean; kept?: (abs: string) => boolean } = {}): Promise<{ files: string[]; complete: boolean }> {
   const generated = await generatedFiles(dir);
   const files: string[] = [];
   let complete = true;
+  const [maxDepth, maxListed] = opts.all ? [MAX_EXPORT_DEPTH, Infinity] : [MAX_DEPTH, MAX_LISTED];
   // Routes reached through a link (src, or src/routes, a link to somewhere else) are not the project's own.
   if (!(await isPlainFolder(dir, 'src/routes'))) return { files, complete };
   const walk = async (rel: string, depth: number): Promise<void> => {
-    if (depth > MAX_DEPTH || files.length >= MAX_LISTED) {
+    if (depth > maxDepth || files.length >= maxListed) {
       complete = false;
       return;
     }
@@ -83,13 +87,14 @@ async function endpointFiles(dir: string): Promise<{ files: string[]; complete: 
     }
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       const path = `${rel}/${e.name}`;
+      if (opts.kept && !opts.kept(join(dir, path))) continue;
       if (e.isDirectory() && !e.name.startsWith('.')) await walk(path, depth + 1);
       else if (e.isFile() && isEndpointFile(path) && !generated.has(folded(path))) files.push(path);
-      if (files.length >= MAX_LISTED) return;
+      if (files.length >= maxListed) return;
     }
   };
   await walk('src/routes', 0);
-  return { files, complete: complete && files.length < MAX_LISTED };
+  return { files, complete: complete && files.length < maxListed };
 }
 
 /** One of the project's own endpoint files as the website it builds has it (#3052): its path, route and content's digest. */
@@ -101,21 +106,35 @@ export interface EndpointDigest {
 
 /**
  * Every endpoint file of the project's in `dir` (the project, or the staged copy an export builds from) with a digest
- * of its bytes (#3052), so the website's export can tell an endpoint added, edited or deleted since. Null when one could
- * not be read, or a folder could not be looked in: what is there is then not known.
+ * of its bytes (#3052), so the website's export can tell an endpoint added, edited or deleted since: with no limit on
+ * how many, and only those `kept` keeps (the paths a website export copies). Null when what is there is not known: a
+ * folder could not be looked in, or a file could not be read.
  */
-export async function endpointDigests(dir: string): Promise<EndpointDigest[] | null> {
-  const { files, complete } = await endpointFiles(dir);
-  if (!complete && files.length < MAX_LISTED) return null;
+export async function endpointDigests(dir: string, kept?: (abs: string) => boolean): Promise<EndpointDigest[] | null> {
+  // src/routes that cannot be looked at is not known, where one that is not there (or is a link) has no endpoints.
+  for (const rel of ['src', 'src/routes']) {
+    const problem = await fs.lstat(join(dir, rel)).then(
+      () => null,
+      (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : e)
+    );
+    if (problem) return null;
+  }
+  const { files, complete } = await endpointFiles(dir, { all: true, ...(kept ? { kept } : {}) });
+  if (!complete) return null;
   const found: EndpointDigest[] = [];
   for (const file of files) {
-    const { abs, kind } = lookPlain(dir, file);
-    if (kind === 'missing') continue;
-    if (kind === 'other') return null;
-    const bytes = await fs.readFile(abs).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? undefined : null));
-    if (bytes === undefined) continue;
-    if (bytes === null) return null;
-    found.push({ file, route: endpointRoute(file), hash: createHash('sha256').update(bytes).digest('base64').slice(0, 22) });
+    let at: ReturnType<typeof lookPlain>;
+    try {
+      at = lookPlain(dir, file);
+    } catch {
+      return null;
+    }
+    if (at.kind === 'missing') continue;
+    if (at.kind === 'other') return null;
+    const read = await hashFileAt(at.abs, () => undefined);
+    if (read === 'missing') continue;
+    if (typeof read === 'string') return null;
+    found.push({ file, route: endpointRoute(file), hash: read.hash });
   }
   return found;
 }

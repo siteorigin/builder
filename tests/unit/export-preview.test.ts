@@ -22,6 +22,7 @@ vi.mock('electron', () => ({
 
 const { StaticPreviews } = await import('../../src/main/static-preview');
 const { Controller } = await import('../../src/main/controller');
+const { websitePrint } = await import('../../src/main/later-edits');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { P, item } = await import('@catalogue/dsl');
@@ -222,7 +223,7 @@ describe('recent exports', () => {
   type Internals = {
     previews: InstanceType<typeof StaticPreviews>;
     recordExport(s: unknown, r: object): boolean;
-    previewAndRecord(s: unknown, r: object, base: string, snapshot: unknown): Promise<{ previewUrl?: string; later: { laterEdits?: true } }>;
+    previewAndRecord(s: unknown, r: object, base: string, exported: unknown): Promise<{ previewUrl?: string; later: { laterEdits?: true } }>;
   };
 
   it('warns that an exported source project leaves out buttons without a link', async () => {
@@ -292,7 +293,7 @@ describe('recent exports', () => {
     const { c } = await openProject();
     const internals = c as unknown as Internals;
     const record = (path: string) => ({ kind: 'site', format: 'folder', path, revision: 1, exportedAt: new Date().toISOString() });
-    const { previewUrl: live, later } = await internals.previewAndRecord(c.session, record(site('Open')), '', c.session!.state);
+    const { previewUrl: live, later } = await internals.previewAndRecord(c.session, record(site('Open')), '', websitePrint(c.session!.state));
     expect(live).toBeTruthy();
     expect(later).toEqual({});
     await expectProof(live!, 'Open');
@@ -301,7 +302,7 @@ describe('recent exports', () => {
     const stale = c.session;
     await c.close();
     const size = internals.previews.size;
-    expect(await internals.previewAndRecord(stale, record(site('Closed')), '', stale!.state)).toEqual({ later: {} });
+    expect(await internals.previewAndRecord(stale, record(site('Closed')), '', websitePrint(stale!.state))).toEqual({ later: {} });
     expect(internals.previews.size).toBe(size);
     expect(await refused(live!)).toBe('ECONNREFUSED');
   });

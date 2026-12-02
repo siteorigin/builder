@@ -61,7 +61,8 @@ vi.mock('../../src/main/runtime/stage', async (original) => {
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { laterWebsiteEdits } = await import('../../src/main/later-edits');
+const { endpointParts, laterWebsiteEdits, unexportedChanges, withEndpoints } = await import('../../src/main/later-edits');
+const { endpointDigests } = await import('../../src/main/project/endpoints');
 const { applyOperations } = await import('@engine/apply');
 const { updateSettings } = await import('../../src/main/settings');
 
@@ -416,6 +417,23 @@ describe('API endpoints not exported yet (#3052)', () => {
     await vi.waitFor(() => expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/reservations', added: true }] }), { timeout: 5000 });
   });
 
+  it('says nothing of an endpoint in a folder the export leaves out', async () => {
+    const c = await openProject();
+    env.pick = async () => temp('out');
+    const dir = c.session!.dir;
+    const skipped = 'src/routes/api/health.tmp/+server.ts';
+    mkdirSync(join(dir, dirname(skipped)), { recursive: true });
+    writeFileSync(join(dir, skipped), handler('Up'));
+    expect((await c.exportStatic('folder')).ok).toBe(true);
+    expect(c.snapshot()!.unexported).toBeNull();
+    // A file the export copies is seen beside it.
+    mkdirSync(join(dir, 'src/routes/api/hours'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/api/hours/+server.ts'), handler('9 to 5'));
+    c.windowFocused();
+    await vi.waitFor(() => expect(c.snapshot()!.unexported).toMatchObject({ shared: [{ kind: 'endpoint', route: '/api/hours', added: true }] }), { timeout: 5000 });
+    expect(c.snapshot()!.unexported!.shared).toHaveLength(1);
+  });
+
   it('says an endpoint edited while the website was built is missing from it, and names it', async () => {
     const c = await openProject();
     const dir = c.session!.dir;
@@ -428,5 +446,33 @@ describe('API endpoints not exported yet (#3052)', () => {
     const r = await c.exportStatic('folder');
     expect(r, r.message).toMatchObject({ ok: true, laterEdits: true });
     expect(c.snapshot()!.unexported).toMatchObject({ pages: [], shared: [{ kind: 'endpoint', route: '/api/reservations' }] });
+  });
+});
+
+describe('endpoint parts of a website print (#3052)', () => {
+  const print = (...files: Array<[string, string]>) => withEndpoints({}, endpointParts(files.map(([file, hash]) => ({ file, route: file.replace(/^src\/routes|\/\+server\.(ts|js)$/g, ''), hash }))));
+
+  it('says a route whose file changed language as one endpoint changed, and one moved as removed and added', () => {
+    expect(unexportedChanges(print(['src/routes/api/a/+server.ts', 'h1']), print(['src/routes/api/a/+server.js', 'h1']))?.shared).toEqual([{ kind: 'endpoint', route: '/api/a' }]);
+    expect(unexportedChanges(print(['src/routes/api/a/+server.ts', 'h1']), print(['src/routes/api/b/+server.ts', 'h1']))?.shared).toEqual([
+      { kind: 'endpoint', route: '/api/a', removed: true },
+      { kind: 'endpoint', route: '/api/b', added: true }
+    ]);
+    expect(unexportedChanges(print(['src/routes/api/a/+server.ts', 'h1']), print(['src/routes/api/a/+server.ts', 'h1']))).toBeNull();
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reads endpoints as not known when a folder of them cannot be looked in', async () => {
+    const dir = temp('digests');
+    mkdirSync(join(dir, 'src/routes/api/a'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/api/a/+server.ts'), 'export const GET = () => new Response();');
+    expect(await endpointDigests(dir)).toEqual([{ file: 'src/routes/api/a/+server.ts', route: '/api/a', hash: expect.any(String) }]);
+    const { chmodSync } = await import('node:fs');
+    chmodSync(join(dir, 'src/routes/api'), 0o000);
+    try {
+      expect(await endpointDigests(dir)).toBeNull();
+    } finally {
+      chmodSync(join(dir, 'src/routes/api'), 0o755);
+    }
+    expect(await endpointDigests(temp('none'))).toEqual([]);
   });
 });
