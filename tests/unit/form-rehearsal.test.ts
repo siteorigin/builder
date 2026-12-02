@@ -514,7 +514,7 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   }, 30_000);
 
   it('still practises a component’s send to the site’s own API in a frame the editor only shows or measures it in (#3039)', async () => {
-    await withPreview(async ({ page, frame, service, preview }) => {
+    await withPreview(async ({ page, frame, service, preview, toFrame }) => {
       /** Submits a component's form, with no method or action, whose code posts the answers to its own endpoint. */
       const send = (f: typeof frame) =>
         f.evaluate(`new Promise((done) => {
@@ -528,7 +528,9 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
           });
           form.requestSubmit();
         })`);
-      // Shown in a frame of the editor's own (Insert, the Inspector): in Preview, but never told it is the canvas.
+      // Shown in a frame of the editor's own (Insert, the Inspector): in Preview, but not told it is the canvas. Each
+      // mode says it afresh.
+      await toFrame('mode', { mode: 'preview', canvas: true });
       await preview();
       await frame.evaluate(`window.__siteoriginPreview = { key: 'abcdefabcdefabcdef', mounted: true }`);
       expect(await send(frame)).toBe('200 {"ok":true}');

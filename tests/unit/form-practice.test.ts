@@ -149,6 +149,7 @@ describe('forms in Preview, as the editor reads the preview bridge (issue #193)'
       // The theme's form that says it sends to the site's own API (#1879) still practises in Studio.
       expect(practiceSentNote([OWN], PREVIEW, true)).toBe('Nothing is sent.');
       expect(practiceSentNote([OWN, code], PREVIEW, true)).toBe(REAL);
+      expect(practiceSentNote([code, FORM], PREVIEW, true)).toBe(REAL);
     });
   });
 });
