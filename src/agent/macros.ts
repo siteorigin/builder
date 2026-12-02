@@ -11,7 +11,7 @@ import { slotChildren } from '@shared/types';
 import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
-import { collectionIndexRoutes } from '@shared/archives';
+import { archivePages, collectionIndexRoutes, termArchiveRoutes } from '@shared/archives';
 import { newId } from '@shared/ids';
 import { isLanguageCode, pageLanguage, translationPeers } from '@shared/languages';
 import { showsPart } from '@shared/page-shell';
@@ -358,6 +358,8 @@ function resolveRouteLink(v: unknown, state: ProjectState): { value: unknown; pe
     const { newTab } = (v && typeof v === 'object' ? v : {}) as Partial<LinkValue>;
     return { value: { type: 'collection', target: index, ...(newTab ? { newTab } : {}) } };
   }
+  // Nor is a category's or tag's archive (#3140): the value normalizer reads its address.
+  if (Object.values(termArchiveRoutes(archivePages(state))).some((r) => r.toLowerCase() === route.toLowerCase())) return { value: v };
   return { value: { type: 'none', target: '' }, pendingRoute: route };
 }
 

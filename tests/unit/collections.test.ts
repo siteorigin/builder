@@ -24,6 +24,7 @@ import { blocksFromDom } from '@shared/richtext-tree';
 import { collectionIndexRoutes, linkRoutes, linkShown } from '@shared/archives';
 import { keepUnshownLinks } from '../../src/renderer/src/lib/richtext';
 import { toolDefinitions } from '@agent/tools';
+import { checkProps } from '@agent/macros';
 
 const image = (id: string): AssetRecord => ({ id, name: `Photo ${id}`, file: `static/assets/${id}-1a2b3c4d.png`, mime: 'image/png', bytes: 10, hash: `hash-${id}`, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
 const doc = (id: string): AssetRecord => ({ id, name: `Guide ${id}`, file: `static/assets/${id}-1a2b3c4d.pdf`, mime: 'application/pdf', bytes: 10, hash: `hash-${id}`, kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' });
@@ -520,8 +521,17 @@ describe('collections', () => {
     expect(normalizeLink('collection:posts/categories/clay', s, 'Link')).toEqual({ type: 'collection', target: 'posts' });
     expect(() => normalizeLink({ ...soil, term: 'soil' }, s, 'Link')).toThrow(/\{ taxonomy, id \}/);
     expect(() => normalizeLink('collection:nothing/categories/soil', s, 'Link')).toThrow(/collection "nothing" does not exist/);
+    expect(() => normalizeLink('collection:posts/categories/', s, 'Link')).toThrow(/collection:<ID>\/<grouping>\/<term>/);
+    // By the archive's address too, as a browser copies it.
+    expect(normalizeLink('/blog/category/soil/', s, 'Link')).toEqual(soil);
+    expect(normalizeLink('/blog/tag/tools', s, 'Link')).toEqual(tools);
+    // The assistant's section writes take the archive's address too, never as a page still to come.
     const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+    const issues: Array<{ field: string; message: string }> = [];
     const ctaOf = (state: ProjectState) => (state.site.shell.header.nodes[header.id] as InstanceNode).props.ctaLink;
+    const checked = checkProps(s.components[header.definitionId], { ctaLink: '/blog/category/soil/' }, s, 'props', issues);
+    expect([checked.props.ctaLink, checked.deferred, issues]).toEqual(['/blog/category/soil/', [], []]);
+    expect(ctaOf(run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: checked.props.ctaLink }))).toEqual(soil);
     s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'ctaLink', value: soil });
     expect(ctaOf(s)).toEqual(soil);
     expect(validateState(s).filter((d) => d.code === 'LINK_BROKEN')).toEqual([]);

@@ -27,9 +27,12 @@ const ENTRY = [
   `import { useStore } from ${src('renderer/src/store')};`,
   "const snapshot = (state) => ({ workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, diagnostics: [], recoveryNotes: [], aiBusy: false, assetUsage: {}, missingAssets: [], conflicts: [], localState: {}, recentExports: [], runtime: { state: 'ready', url: " + JSON.stringify(DEV) + ' } });',
   'window.writes = [];',
-  'function Host({ state, start }) {',
+  'function Host({ state: first, start }) {',
   '  const [value, setValue] = useState(start);',
+  '  const [state, setState] = useState(first);',
   '  window.value = () => value;',
+  // Another change to the project (a collection moved), heard while the editor is open.
+  '  window.restate = (s) => flushSync(() => setState(s));',
   '  return h(LinkEditor, { value, state, label: "Button link", onChange: (v) => { window.writes.push(v); setValue(v); } });',
   '}',
   'window.link = (state, start) => {',
@@ -117,7 +120,12 @@ describe.skipIf(!browserInstalled)('The link picker goes to a category’s or ta
 
   const writes = () => page.evaluate<LinkValue[]>('window.writes');
   const archive = () => page.getByRole('combobox', { name: 'Button archive' });
-  const options = () => archive().evaluate((el: HTMLSelectElement) => [...el.querySelectorAll('optgroup, select > option')].map((o) => (o.tagName === 'OPTGROUP' ? `[${(o as HTMLOptGroupElement).label}] ${[...o.querySelectorAll('option')].map((x) => x.textContent).join(' | ')}` : o.textContent)));
+  /** The Archive list's options, each grouping's as "[Grouping] a | b". */
+  const options = () =>
+    page.evaluate<string[]>(
+      `[...document.querySelector('select[aria-label="Button archive"]').querySelectorAll('optgroup, select > option')].map((o) => o.tagName === 'OPTGROUP' ? '[' + o.label + '] ' + [...o.querySelectorAll('option')].map((x) => x.textContent).join(' | ') : o.textContent)`
+    );
+  const note = () => page.evaluate<string>(`document.getElementById(document.querySelector('select[aria-label="Button archive"]').getAttribute('aria-describedby') || '')?.textContent ?? ''`);
 
   it('offers the whole index and each live category and tag archive, and links to the one chosen', async () => {
     await open({ type: 'none', target: '' });
@@ -143,7 +151,17 @@ describe.skipIf(!browserInstalled)('The link picker goes to a category’s or ta
     await open({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'clay' } });
     expect(await archive().inputValue()).toBe('categories/clay');
     expect(await options()).toEqual(['Whole index', '[Categories] Soil (/blog/category/soil/) | Clay (no archive)', '[Tags] Tools (/blog/tag/tools/)']);
-    await expect.poll(() => archive().evaluate((el) => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '')).toMatch(/^Clay has no archive on the website right now .* so the link shows its words alone\.$/);
+    await expect.poll(note).toMatch(/^Clay has no archive on the website right now .* so the link goes nowhere until it has one\.$/);
+    expect(await writes()).toEqual([]);
+  });
+
+  it('follows the project: a moved collection shows its archives at their new addresses, the linked one still chosen', async () => {
+    await open({ type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'tools' } });
+    expect(await archive().inputValue()).toBe('tags/tools');
+    const moved = applyOperations(project(), [{ type: 'collection.update', collectionId: 'posts', route: '/journal/' }]).state;
+    await page.evaluate((s) => (globalThis as unknown as { restate(s: unknown): void }).restate(s), moved as unknown);
+    expect(await options()).toEqual(['Whole index', '[Categories] Soil (/journal/category/soil/)', '[Tags] Tools (/journal/tag/tools/)']);
+    expect(await archive().inputValue()).toBe('tags/tools');
     expect(await writes()).toEqual([]);
   });
 });

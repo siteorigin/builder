@@ -13,6 +13,20 @@ function pagesRead(state: ProjectState): string {
 
 /** The last list worked out for each collections record, while the record is held (an editor's copy, a draft). */
 const kept = new WeakMap<object, { site: ProjectState['site']; pages: string; indexes: Indexes }>();
+/** Likewise the addresses of the terms' archives, which read the same parts of the project (see linkIndexes). */
+const keptTerms = new WeakMap<object, { site: ProjectState['site']; pages: string; routes: Record<string, string> }>();
+
+/** termArchiveRoutes of the project, worked out again only when what it reads has changed, as linkIndexes is. */
+function termRoutes(state: ProjectState): Record<string, string> {
+  const collections: unknown = state.collections;
+  if (typeof collections !== 'object' || collections === null) return termArchiveRoutes(archivePages(state));
+  const pages = pagesRead(state);
+  const last = keptTerms.get(collections);
+  if (last && last.site === state.site && last.pages === pages) return last.routes;
+  const routes = termArchiveRoutes(archivePages(state));
+  keptTerms.set(collections, { site: state.site, pages, routes });
+  return routes;
+}
 
 /**
  * The collections a link can go to the index of (`linkableIndexes`), worked out again only when what it reads has
@@ -49,7 +63,7 @@ export function linkTerms(state: ProjectState, collectionId: string): Array<{ ta
   if (!c) return [];
   const groupings = archiveGroupings(c);
   if (!groupings.length) return [];
-  const routes = termArchiveRoutes(archivePages(state));
+  const routes = termRoutes(state);
   return groupings
     .map((taxonomy) => ({
       taxonomy,

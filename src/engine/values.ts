@@ -41,6 +41,13 @@ function indexAt(state: ProjectState, path: string): string | undefined {
   return Object.keys(routes).find((id) => routes[id].toLowerCase() === wanted);
 }
 
+/** The term archive at `path` (as written, or escaped as a browser copies it), while the website has it (#3140). */
+function archiveAt(state: ProjectState, path: string): LinkValue | undefined {
+  if (!path.startsWith('/') || path.startsWith('//')) return undefined;
+  const found = own(linkRoutes(state), `/${readablePath(path).replace(/^\/+|\/+$/g, '')}/`.toLowerCase());
+  return found?.type === 'collection' && found.term ? found : undefined;
+}
+
 /** A page link's section, written after its route or ID: empty or not an ID, there is no section to go to. */
 function anchorOf(anchor: string, label: string): string {
   if (!/^[A-Za-z][\w-]*$/.test(anchor)) fail(`${label}: "${anchor.slice(0, 40)}" is not a valid anchor.`);
@@ -72,7 +79,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     if (v.startsWith(COLLECTION_LINK_PREFIX)) {
       const [target, taxonomy, term, ...rest] = v.slice(COLLECTION_LINK_PREFIX.length).split('/');
       if (taxonomy === undefined) return normalizeLink({ type: 'collection', target }, state, label, scope);
-      if (term === undefined || rest.length) fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
+      if (!target || !taxonomy || !term || rest.length) fail(`${label}: "${v.slice(0, 60)}" is not collection:<ID> or collection:<ID>/<grouping>/<term>.`);
       return normalizeLink({ type: 'collection', target, term: { taxonomy, id: term } }, state, label, scope);
     }
     if (v.startsWith(DOCUMENT_LINK_PREFIX)) return normalizeLink({ type: 'document', target: v.slice(DOCUMENT_LINK_PREFIX.length) }, state, label);
@@ -88,6 +95,9 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     // Or a collection's index, by its address: the list of posts at /blog/.
     const index = hash < 0 ? indexAt(state, path) : undefined;
     if (index) return { type: 'collection', target: index };
+    // Or a category's or tag's archive, by its address (#3140).
+    const archive = hash < 0 ? archiveAt(state, path) : undefined;
+    if (archive) return normalizeLink(archive, state, label, scope);
     fail(`${label}: "${v}" is not a page ID, route (with an optional #anchor), the address of a collection's index, entry:<entry ID>, https URL, mailto:, tel: or #anchor.`);
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);

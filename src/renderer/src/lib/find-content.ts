@@ -571,7 +571,7 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
       // A term's archive by its address, while the website has it (#3140).
       if (link.term) {
         const route = termRoute(state, link.target, link.term);
-        return route ? { path, kind: 'link', text: route, blocked: 'This goes to a category’s or tag’s archive. Choose another destination for it in the inspector.' } : null;
+        return route ? { path, kind: 'link', text: route, blocked: 'This goes to the archive of one of a collection’s categories, tags or other terms. Choose another destination for it in the inspector.' } : null;
       }
       // Found by the index's address, while the website has one; the collection is chosen in the inspector.
       const route = indexRoute(state, link.target);

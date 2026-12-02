@@ -898,7 +898,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
               </select>
               {linkedTerm && !linkedTerm.route && (
                 <div className="field-hint" id={termNoteId}>
-                  {`${linkedTerm.label} has no archive on the website right now (no published entry is filed under it, or the collection’s archives for it are off), so the link shows its words alone.`}
+                  {`${linkedTerm.label} has no archive on the website right now (no published entry is filed under it, or the collection’s archives for it are off), so the link goes nowhere until it has one.`}
                 </div>
               )}
             </div>
@@ -1130,7 +1130,7 @@ function savedDestination(v: LinkValue, state: ProjectState, sectionGone: boolea
     const index = linkIndexes(state).find((x) => x.id === v.target);
     if (!index) return 'goes nowhere';
     const term = v.term ? linkTerms(state, v.target).flatMap((g) => g.terms).find((t) => t.taxonomy === v.term!.taxonomy && t.id === v.term!.id) : undefined;
-    return term ? (term.route ? `goes to the ${term.label} archive` : 'shows its words alone') : `goes to the ${index.name} index`;
+    return term ? (term.route ? `goes to the ${term.label} archive` : 'goes nowhere') : `goes to the ${index.name} index`;
   }
   if (v.type === 'entry') {
     const found = findEntry(state, v.target);
