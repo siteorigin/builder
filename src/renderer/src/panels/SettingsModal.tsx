@@ -7,7 +7,7 @@ import { providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
-import { checkLocalBaseURL, keyDoubt, localKeyProblem } from '@shared/local';
+import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
 import { AskAiShortcut, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { sendOnEnterHint } from '../lib/shortcut-keys';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
@@ -438,7 +438,7 @@ export function SettingsModal() {
         server.proposedHost ? `If you switch, Local model sends your requests and page content${keySaved ? ', and your saved server key,' : ''} to ${server.proposedHost}. Current server: ${server.url ? hostOf(server.url) : 'none'}.` : server.url ? `Still using ${server.url}.` : 'Apply it to connect.',
         server.proposedHost ? <TriangleAlert /> : undefined
       );
-    if (testingNow) return busy('Testing the connection…', isLocal ? `Listing the models at ${server?.url}, then sending ${model || 'the first one'} a short chat request.` : testedName);
+    if (testingNow) return busy('Testing the connection…', isLocal ? `Listing the models at ${server?.url}, then sending ${model ? localModelName(model) : 'the first one'} a short chat request.` : testedName);
     if (notice?.kind === 'failed') return problem('Could not update the key', notice.message);
     if (server?.phase === 'checking') return busy('Checking the server…', server.url);
     if (replacing[provider] && !unsavedKey && !server) return neutral(`Replacing your ${label} key`, `Chat keeps using ${currentKey} until you save a new one.`, <KeyRound />);
@@ -463,7 +463,7 @@ export function SettingsModal() {
     }
     if (server?.phase === 'empty') return problem('No models loaded', 'Load a model in your server app, then refresh.');
     if (server?.phase === 'ready') {
-      if (server.missing) return problem('Your saved model isn’t on this server', `${hostOf(server.url)} doesn’t list ${model}. Choose one of its models.`);
+      if (server.missing) return problem('Your saved model isn’t on this server', `${hostOf(server.url)} doesn’t list ${localModelName(model)}. Choose one of its models.`);
       return neutral('Server reachable, not tested yet', `${hostOf(server.url)} lists ${server.models} ${server.models === 1 ? 'model' : 'models'}. Test the connection to check the model replies.`, <Server />);
     }
     if (notice?.kind === 'removed' && !status?.configured) return neutral(`${label} key removed`, 'Add a key to use the assistant.', <KeyRound />);

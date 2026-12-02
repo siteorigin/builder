@@ -1,5 +1,5 @@
 import type { ProviderId } from './api';
-import { checkLocalBaseURL, localModelName, localServerKey } from './local';
+import { checkLocalBaseURL, localModelName, localModelNames, localServerKey } from './local';
 
 /**
  * The provider and model that handled one AI turn, frozen when the turn started. Settings may name another model by
@@ -105,9 +105,15 @@ export function fullModelId(t: { provider: ProviderId; id?: string | null; label
 /**
  * `turnModelText` for several recipients said together. Two local servers on this computer (different ports) read the
  * same, so when the plain text of recipients on different servers collides, each local one names its address:
- * "Local model (127.0.0.1:8080) · studio-a".
+ * "Local model (127.0.0.1:8080) · studio-a". Two models on one server whose file names read the same say the folders
+ * that tell them apart (`localModelNames`).
  */
-export function turnModelTexts(list: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }>): string[] {
+export function turnModelTexts(input: ReadonlyArray<Pick<TurnModel, 'provider' | 'label'> & { id?: string | null; localServer?: string | null }>): string[] {
+  const list = input.map((t, i) => {
+    if (t.provider !== 'local' || !t.id) return t;
+    const ids = input.filter((o, j) => j !== i && o.provider === 'local' && o.id && o.id !== t.id && o.label === t.label && (o.localServer ?? null) === (t.localServer ?? null)).map((o) => o.id as string);
+    return ids.length ? { ...t, label: localModelNames([t.id, ...ids]).get(t.id) ?? t.id } : t;
+  });
   const plain = list.map(turnModelText);
   const clashes = (i: number): typeof list => list.filter((o, j) => j !== i && plain[j] === plain[i] && (o.localServer ?? null) !== (list[i].localServer ?? null));
   return list.map((t, i) => {

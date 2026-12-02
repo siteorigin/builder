@@ -1,7 +1,7 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { newId } from '@shared/ids';
 import type { LocalCheck, TokenUsage } from '@shared/api';
-import { checkLocalBaseURL, localContextWindow, localKeyProblem, type LocalToolMode, type LocalURLCheck } from '@shared/local';
+import { checkLocalBaseURL, localContextWindow, localKeyProblem, localModelName, type LocalToolMode, type LocalURLCheck } from '@shared/local';
 import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
@@ -221,7 +221,7 @@ function httpError(status: number, body: string, model: string, retryAfterMs?: n
   const message = serverMessage(body, apiKey);
   if (status === 401 || status === 403) return { code: 'auth', message: 'The local server rejected the API key. Check it in Settings.' };
   if (CONTEXT_FULL.test(message)) return { code: 'invalid_request', message: contextMessage, context: contextOverflow(body) };
-  if (status === 404) return { code: 'invalid_request', message: message ? `The local server could not use ${model}: ${message}` : `The local server has no model called ${model}.` };
+  if (status === 404) return { code: 'invalid_request', message: message ? `The local server could not use ${localModelName(model)}: ${message}` : `The local server has no model called ${localModelName(model)}.` };
   if (status === 429) return { code: 'rate_limit', message: 'The local server is busy.', retryAfterMs };
   // llama-server answers 503 while the model is still loading.
   if (status >= 500) return { code: 'overloaded', message: /loading/i.test(message) ? LOADING : `The local server reported an error${message ? `: ${message}` : '.'}`, retryAfterMs };
@@ -1041,7 +1041,7 @@ export async function openLocalAdapter(
 export function listedProblem(r: { ok: boolean; models: string[]; message?: string }, model: string): string | null {
   if (!r.ok) return r.message ?? 'Could not reach the local server.';
   if (!r.models.length) return 'Connected, but the server has no models loaded.';
-  if (model && !r.models.includes(model)) return `Connected, but the server does not list ${model}. Choose one of its models.`;
+  if (model && !r.models.includes(model)) return `Connected, but the server does not list ${localModelName(model)}. Choose one of its models.`;
   return null;
 }
 
@@ -1083,12 +1083,12 @@ export async function testLocal(
     opts.signal?.removeEventListener('abort', stop);
   }
   if (opts.signal?.aborted) return { ok: false, stage: 'server', model, message: TEST_STOPPED };
-  const failed = (why: string) => ({ ok: false, stage: 'chat' as const, model, message: `The server lists ${model}, but a test chat request failed: ${why}` });
+  const failed = (why: string) => ({ ok: false, stage: 'chat' as const, model, message: `The server lists ${localModelName(model)}, but a test chat request failed: ${why}` });
   if (late) return failed(`the model did not finish a short reply within ${Math.round(deadlineMs / 1000)} seconds.`);
   if (!reply) return failed(failure || 'the model did not answer.');
   if (reply.stopReason === 'refusal') return failed('the model declined it.');
   // A reply cut off at the small budget still came from the model: a reasoning model may spend all of it thinking.
-  const replied = `Connected. ${model} ${reply.text.trim() ? 'answered' : 'started answering'} a test chat request`;
+  const replied = `Connected. ${localModelName(model)} ${reply.text.trim() ? 'answered' : 'started answering'} a test chat request`;
   const discovered = await discoverLocalContext({ ...endpoint, model }, { fetch: opts.fetch, lookup: opts.lookup, signal: opts.signal });
   if (opts.signal?.aborted) return { ok: false, stage: 'server', model, message: TEST_STOPPED };
   // The size a run will use: a size set in Settings below the loaded one holds the run to it.

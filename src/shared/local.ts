@@ -138,24 +138,60 @@ export function keyDoubt(provider: 'openai' | 'anthropic' | 'local', key: string
   return /^sk-\S{16,}$/.test(k) ? null : 'OpenAI keys start with sk- and have no spaces, and this text does not look like one.';
 }
 
-/**
- * A local model's name as the app shows it. Some servers (llama.cpp given a file) list a model by the path of its file,
- * which says only its folders in the room a picker or a turn has: such an ID is shown by its file name, and the full ID
- * is what requests send. Any other ID, an `org/model` name included, is shown as it is.
- */
-export function localModelName(id: string): string {
+/** The folders and file of a model ID that is a file path, or null for any other ID. */
+function modelPath(id: string): string[] | null {
   const t = id.trim();
-  if (!/^(\/|~[\\/]|\.{1,2}[\\/]|[A-Za-z]:[\\/]|\\\\)/.test(t)) return id;
-  const name = t.split(/[\\/]/).filter(Boolean).at(-1);
-  return name && name !== '~' && name !== '.' && name !== '..' && !/^[A-Za-z]:$/.test(name) ? name : id;
+  // Rooted at `/`, a POSIX path, where a backslash is part of a name; the other forms may be Windows paths.
+  const sep = t.startsWith('/') ? '/' : /^(~|\.{1,2})\/|^[A-Za-z]:[\\/]|^~\\|^\.{1,2}\\|^\\\\/.test(t) ? /[\\/]/ : null;
+  if (!sep) return null;
+  const parts = t.split(sep).filter(Boolean);
+  const name = parts.at(-1);
+  return name && name !== '~' && name !== '.' && name !== '..' && !/^[A-Za-z]:$/.test(name) ? parts : null;
 }
 
 /**
- * `localModelName` for every model a server lists, by ID. Two IDs with the same file name in different folders would
- * read the same, so those keep their full ID.
+ * A local model's name as the app shows it. Some servers (llama.cpp given a file) list a model by the path of its file,
+ * which says only its folders in the room a picker or a turn has: such an ID is shown by its file name, and the full ID
+ * is what requests send. Any other ID, an `org/model` name or a relative `models/x.gguf` included, is shown as it is.
+ */
+export function localModelName(id: string): string {
+  return modelPath(id)?.at(-1) ?? id;
+}
+
+/**
+ * `localModelName` for the models offered together, by ID. Two files of the same name in different folders would read
+ * the same, so those say as many of their folders as tell them apart: "model.gguf (a/q4)". IDs that are not paths
+ * stay as they are.
  */
 export function localModelNames(ids: readonly string[]): Map<string, string> {
-  const counts = new Map<string, number>();
-  for (const id of new Set(ids)) counts.set(localModelName(id), (counts.get(localModelName(id)) ?? 0) + 1);
-  return new Map(ids.map((id) => [id, (counts.get(localModelName(id)) ?? 0) > 1 ? id : localModelName(id)]));
+  const unique = [...new Set(ids)];
+  const groups = new Map<string, string[]>();
+  for (const id of unique) groups.set(localModelName(id), [...(groups.get(localModelName(id)) ?? []), id]);
+  const names = new Map<string, string>();
+  for (const [name, group] of groups) {
+    if (group.length < 2) {
+      names.set(group[0], name);
+      continue;
+    }
+    for (const id of group) {
+      const parts = modelPath(id);
+      if (!parts) {
+        names.set(id, id);
+        continue;
+      }
+      const folders = parts.slice(0, -1);
+      // The fewest trailing folders that no other path of the group shares; the whole ID when none do.
+      let shown = id;
+      for (let k = 1; k <= folders.length; k++) {
+        const tail = folders.slice(-k).join('/');
+        const clash = group.some((o) => o !== id && (modelPath(o)?.slice(0, -1).slice(-k).join('/') ?? null) === tail);
+        if (!clash) {
+          shown = `${name} (${tail})`;
+          break;
+        }
+      }
+      names.set(id, shown);
+    }
+  }
+  return names;
 }
