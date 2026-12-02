@@ -175,4 +175,22 @@ describe.skipIf(!browserInstalled)('Page Address field (#3096)', { timeout: 60_0
     await expect.poll(() => field.inputValue()).toBe('/services/garden-care/');
     expect(await drafting()).toBe(0);
   });
+
+  it('puts the saved address back while the field is still being typed in, sending nothing', async () => {
+    await open('pg_garden');
+    const field = page.getByLabel('Page address');
+    await field.fill('/services/');
+    await field.press('Enter');
+    const back = page.getByRole('button', { name: 'Put back /services/garden-care/' });
+    await expect.poll(() => back.isVisible()).toBe(true);
+    // Back in the field, still refused text: the button is pressed with the caret in it.
+    await field.focus();
+    await field.press('End');
+    await back.click();
+    await expect.poll(() => field.inputValue()).toBe('/services/garden-care/');
+    await expect.poll(drafting).toBe(0);
+    await expect.poll(() => back.count()).toBe(0);
+    await page.waitForTimeout(500);
+    expect(await updates()).toEqual([]);
+  });
 });

@@ -58,8 +58,9 @@ function AddressField({ page, state, upd, id, lockedBecause }: Props) {
             <span className="field-saved">
               Not saved: <bdi>{page.route}</bdi> is still saved.
             </span>{' '}
-            {/* The way back to the saved address, in sight wherever the refused text is kept (#3096): Esc does it too. */}
-            <button type="button" className="link-btn field-fix" aria-label={`Put back ${page.route}`} onClick={() => handle.current?.discard()}>
+            {/* The way back to the saved address, in sight wherever the refused text is kept (#3096): Esc does it too.
+                Pressed, it leaves the caret where it is, so a field still being typed in is never left (and saved) first. */}
+            <button type="button" className="link-btn field-fix" aria-label={`Put back ${page.route}`} onMouseDown={(e) => e.preventDefault()} onClick={() => handle.current?.discard()}>
               Put it back
             </button>
           </span>

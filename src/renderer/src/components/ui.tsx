@@ -1903,21 +1903,32 @@ function DraftField({
   /** Revert: what was typed goes, the saved text is back, and a blur that follows commits nothing. Text kept for being
    *  too long or refused by the check goes too, with its mark. */
   const discard = () => {
+    // Text of its place a newer control has taken up is that control's: only this one's own text goes, and the kept
+    // text, its reason and its mark stay with the other.
+    const theirs = !!field && !mine();
     stopAutosave();
     inflight.current = null;
     forget();
-    release();
+    if (theirs) {
+      kept.current = false;
+      shown.current = null;
+      onProblem?.(null);
+      tooLongRef.current = false;
+      setTooLongState(false);
+    } else {
+      release();
+      if (tooLongRef.current) setTooLong(false);
+    }
     held.current = false;
     refusedLast.current = false;
     projectRefused.current = false;
-    if (tooLongRef.current) setTooLong(false);
     draftRef.current = valueRef.current;
     setDraft(valueRef.current);
     const el = input.current;
     if (focused.current && el) {
       cancelled.current = true;
       el.blur();
-    } else mark(false);
+    } else if (!theirs) mark(false);
   };
   if (handle)
     handle.current = {
