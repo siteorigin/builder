@@ -3467,6 +3467,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const question = page.getByRole('dialog', { name: 'PUBLIC_FEED_URL has no value on this computer' });
       await question.waitFor();
       expect(await question.innerText()).toContain('built in from .env on this computer');
+      expect(await question.innerText()).toContain('Set it in Site settings › API endpoints, then publish.');
       await question.getByRole('button', { name: 'Review variables' }).click();
       await expect.poll(() => question.count()).toBe(0);
       expect(await page.evaluate('window.__publishes.length')).toBe(0);
@@ -3478,16 +3479,27 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await row('PUBLIC_FEED_URL').getAttribute('data-place')).toBe('local');
     });
 
-    it('asks before publishing when they couldn’t be read, and goes ahead only when told to', async () => {
-      await open({ setup: `${PUBLIC} window.__publicEnvAnswer = { ok: false, message: '.env is too large to read here.' };` });
-      await page.getByTestId('publish-env').locator('.publish-env-problem').waitFor();
+    it('says why they couldn’t be read, offering no Publish anyway the build would refuse, and says where they are set with Developer mode off', async () => {
+      await open({ setup: `${PUBLIC} window.__publicEnvAnswer = { ok: false, message: '.env is too large to read here.' };`, developer: false });
+      const problem = page.getByTestId('publish-env').getByRole('alert');
+      await problem.waitFor();
+      expect(await problem.innerText()).toContain('.env is too large to read here.');
+      // API endpoints shows only with Developer mode on.
+      expect(await page.getByTestId('publish-env').locator('.publish-env-intro').innerText()).toContain('Site settings › API endpoints, with Developer mode on');
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      // The build reads .env again, and says why it can't if it still can't: nothing is asked first.
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await page.getByRole('dialog', { name: /public variables/ }).count()).toBe(0);
+      // Read, with one missing: the question says where to set it.
+      await page.context().close();
+      await open({ setup: PUBLIC, developer: false });
+      await expect.poll(() => row('PUBLIC_FEED_URL').getAttribute('data-place')).toBe('none');
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       await publishButton().click();
-      const question = page.getByRole('dialog', { name: 'The site’s public variables couldn’t be checked' });
+      const question = page.getByRole('dialog', { name: 'PUBLIC_FEED_URL has no value on this computer' });
       await question.waitFor();
-      expect(await question.innerText()).toContain('.env is too large to read here.');
-      await question.getByRole('button', { name: 'Publish anyway' }).click();
-      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await question.innerText()).toContain('Set it in Site settings › API endpoints, with Developer mode on, then publish.');
     });
 
     it('opens from Publish changes at the first one with no value, and shows nothing for a site that has none', async () => {

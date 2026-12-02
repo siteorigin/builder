@@ -192,6 +192,26 @@ describe('an export’s staging folder', () => {
     });
     await node.exportStatic('folder');
     expect(env.builds).toEqual([{ publicEnv: {}, dotenv: false }]);
+
+    // The whole site can't be built without knowing them: a .env that can't be read stops the export, which says why.
+    const unreadable = (dir: string) => {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['PUBLIC_MAP_KEY']));
+      mkdirSync(join(dir, '.env'));
+    };
+    env.builds = [];
+    const refused = await (await openProject(false, unreadable)).exportStatic('folder');
+    expect(refused).toMatchObject({ ok: false, message: expect.stringContaining('The website’s public variables could not be read from this project’s .env, so it wasn’t built.') });
+    expect(env.builds).toEqual([]);
+    // Held (Maintenance, #2616), the website is its holding page alone: none is read, so the same .env stops nothing,
+    // and none is said to be missing. (The stand-in build writes no holding page, which the export then looks for.)
+    const held = await openProject(false, (dir, state) => {
+      unreadable(dir);
+      state.site.visibility = 'maintenance';
+    });
+    const heldDone = await held.exportStatic('folder');
+    expect(env.builds).toEqual([{ publicEnv: {}, dotenv: false }]);
+    expect(JSON.stringify(heldDone)).not.toMatch(/PUBLIC_MAP_KEY|public variables/);
   });
 
   it('is removed when the export ends, whether it worked or not', async () => {

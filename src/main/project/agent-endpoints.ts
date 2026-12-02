@@ -60,7 +60,8 @@ export interface EndpointDiagnostic {
  * or else each variable a static named import from `$app/env/private` or `$app/env/public` reads that `declared` (the
  * names the project declares, when the panel manages its declarations; null when it does not, or they are not known)
  * leaves out of that module, which SvelteKit refuses as it builds the endpoint: one never declared, or one declared in
- * the other module (#3041), a name starting with PUBLIC_ being public and every other private. The text is parsed as
+ * the other module (#3041), a name starting with PUBLIC_ being public and every other private; and a default import
+ * of either, which has none. The text is parsed as
  * a module of its own, by acorn (with TypeScript for a `.ts` endpoint); nothing is run or resolved.
  */
 export function endpointDiagnostics(language: EndpointLanguage, text: string, declared: readonly string[] | null): EndpointDiagnostic[] {
@@ -82,6 +83,8 @@ export function endpointDiagnostics(language: EndpointLanguage, text: string, de
     if (n.type !== 'ImportDeclaration' || n.importKind === 'type' || (from !== '$app/env/private' && from !== '$app/env/public')) continue;
     const wantsPublic = from === '$app/env/public';
     for (const s of n.specifiers ?? []) {
+      // Each variable is a named export of its own: the module has no default one.
+      if (s.type === 'ImportDefaultSpecifier' && s.loc) found.push({ message: `${from} has no default export: import each variable by its name, as in import { ${wantsPublic ? 'PUBLIC_MAP_KEY' : 'CRM_KEY'} } from '${from}'.`, line: s.loc.start.line, column: s.loc.start.column, severity: 'error' });
       if (s.type !== 'ImportSpecifier' || s.importKind === 'type' || !s.loc) continue;
       const name = String(s.imported?.name ?? s.imported?.value ?? '');
       if (!name) continue;

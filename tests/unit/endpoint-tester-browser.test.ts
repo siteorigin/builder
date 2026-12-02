@@ -432,10 +432,14 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     await page.getByRole('textbox', { name: 'Variable name' }).fill('PUBLIC_MAP_KEY');
     await note.waitFor();
     expect(await note.innerText()).toContain('PUBLIC_MAP_KEY is public: its value is sent to every visitor’s browser');
+    // Read with the value it would be given, which a screen reader reaches next.
+    const valueField = page.getByRole('textbox', { name: 'Value on this computer (optional)' });
+    expect(await valueField.getAttribute('aria-describedby')).toBe(await note.getAttribute('id'));
     // Not for a private name, nor for one a public variable can't take.
     for (const typed of ['MAP_KEY', 'public_map_key']) {
       await page.getByRole('textbox', { name: 'Variable name' }).fill(typed);
       expect(await note.count(), typed).toBe(0);
+      expect(await valueField.getAttribute('aria-describedby'), typed).toBeNull();
     }
     await page.getByRole('textbox', { name: 'Variable name' }).fill('PUBLIC_MAP_KEY');
     await page.getByRole('button', { name: 'Add variable' }).click();
@@ -449,6 +453,21 @@ describe.skipIf(!browserInstalled)('the API endpoint tester and Add endpoint (#3
     const intro = await page.locator('.ep-env .ep-intro').innerText();
     expect(intro).toContain("from '$app/env/private'");
     expect(intro).toContain("from '$app/env/public'");
+  });
+
+  it('lists a project’s own declarations as one, since its src/env.js says which are public, whatever their names (#3041)', async () => {
+    await openPanel("window.__declared = ['SEARCH_KEY', 'PUBLIC_MAP_KEY']; window.__declarations = 'own'");
+    const all = page.getByRole('list', { name: 'Variables environment variables' });
+    await all.locator('.ep-var-name', { hasText: 'PUBLIC_MAP_KEY' }).waitFor();
+    expect(await all.locator('.ep-var-name').allInnerTexts()).toEqual(['SEARCH_KEY', 'PUBLIC_MAP_KEY']);
+    // Neither is promised to stay private, or said to be public, by its name alone.
+    expect(await page.getByTestId('ep-vars-private').count()).toBe(0);
+    expect(await page.getByTestId('ep-vars-public').count()).toBe(0);
+    expect(await page.getByTestId('ep-vars-own').innerText()).toContain('your src/env.js says which are public');
+    expect(await page.locator('.ep-env .ep-note[role="note"]').first().innerText()).toContain('has the values of those named PUBLIC_… built in');
+    await page.getByRole('textbox', { name: 'Variable name' }).fill('PUBLIC_FEED_URL');
+    await page.waitForTimeout(100);
+    expect(await page.getByTestId('ep-var-public-note').count()).toBe(0);
   });
 
   it('leaves imports to a project that declares its variables itself (#3050)', async () => {

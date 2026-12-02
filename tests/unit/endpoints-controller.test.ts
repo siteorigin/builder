@@ -126,6 +126,14 @@ describe('the Endpoints panel', () => {
     expect(r).toEqual({ ok: true, variables: [{ name: 'PUBLIC_MAP_KEY', local: true }, { name: 'PUBLIC_FEED_URL', local: false }, { name: 'PUBLIC_MADE', local: false }] });
     expect(JSON.stringify(r)).not.toMatch(/sk_live_secret|pk_123|CRM_KEY/);
     expect(await c.publicEnv('another opening')).toEqual({ ok: false, message: 'No project is open.' });
+    // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none: nothing to
+    // review, and a .env that can't be read stops nothing.
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'maintenance' }] })).ok).toBe(true);
+    rmSync(join(dir, '.env'));
+    mkdirSync(join(dir, '.env'));
+    expect(await c.publicEnv(opening)).toEqual({ ok: true, variables: [] });
+    expect((await c.apply({ operations: [{ type: 'site.update', visibility: 'public' }] })).ok).toBe(true);
+    expect(await c.publicEnv(opening)).toMatchObject({ ok: false, message: expect.stringContaining('The site’s public variables could not be read.') });
   });
 
   it('names the project’s own server hook beside the endpoints, never the generated one every site has (#2798)', async () => {

@@ -84,6 +84,27 @@ describe('the version a build of the starter is named', () => {
     expect(await name(project({ 'kit-output/output/client/_app/version.json': '{"version":"1"}', 'kit-output/output/client/app.js': 'x', 'vite.config.js.timestamp-1733000000000-abc.mjs': 'x' }))).toBe(first);
   });
 
+  it('changes with a public variable the build is given in its environment, as with one its .env sets (#3041)', async () => {
+    const name = async (env: Record<string, string>) => {
+      const was = { ...process.env };
+      Object.assign(process.env, env);
+      try {
+        return (await kitOptions(project())).version?.name;
+      } finally {
+        for (const k of Object.keys(env)) if (was[k] === undefined) delete process.env[k];
+        Object.assign(process.env, was);
+      }
+    };
+    const none = await name({});
+    const one = await name({ PUBLIC_MAP_KEY: 'pk_1' });
+    // A static website built by SiteOrigin Builder has them built in from its environment, .env being on another computer.
+    expect(one).not.toBe(none);
+    expect(await name({ PUBLIC_MAP_KEY: 'pk_2' })).not.toBe(one);
+    expect(await name({ PUBLIC_MAP_KEY: 'pk_1' })).toBe(one);
+    // Any other variable is no input of the website's.
+    expect(await name({ SOME_TOOL_SETTING: 'x' })).toBe(none);
+  });
+
   it('is left to SvelteKit while the site is previewed or tested, which never publishes', async () => {
     const root = project();
     expect((await kitOptions(root, 'serve')).version).toBeUndefined();

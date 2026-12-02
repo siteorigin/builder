@@ -13,7 +13,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
 import { connectedAccount, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvVariable, type HostingPublishMode, type HostingSetEnvRequest } from '@shared/hosting';
 import { isPublicEnvName } from '@shared/endpoint-env';
-import { api, confirmDialog, withdrawConfirm } from '../store';
+import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
+import { siteSectionShown } from '../lib/site-settings';
 import type { HostingState } from './PublishPanel';
 
 /** Where a variable is set, as the dialog says it. */
@@ -278,24 +279,17 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   return { active, review, host, variables: active ? variables : null, problem: active ? problem : '', saving, changed: scope && changed.key === scope ? changed.names : [], failures: active ? failures : {}, refresh, set, confirmMissing };
 }
 
+/** Where a static website's public variables are set, said so it can be found: API endpoints shows with Developer mode on. */
+const endpointsPlace = (shown: boolean): string => (shown ? 'Site settings › API endpoints' : 'Site settings › API endpoints, with Developer mode on');
+
 /**
  * Before a static website is published (#3041): its public variables as just read (`r`), and if .env on this computer
- * gives one no value, or they couldn't be read, whether the author goes ahead. True to publish while `still()` holds.
+ * gives one no value, whether the author goes ahead. True to publish while `still()` holds. Ones that couldn't be read
+ * ask nothing: the build reads them again from the same .env, and says why it can't if it still can't, so going ahead
+ * anyway is no choice to offer; the dialog's section says what went wrong meanwhile.
  */
 async function confirmLocal(r: EnvRead | null, key: string, still: () => boolean): Promise<boolean> {
-  if (!r || !r.ok) {
-    const answer = await confirmDialog({
-      title: 'The site’s public variables couldn’t be checked',
-      body: `${(r && !r.ok && r.message) || 'The public variables could not be read.'} Publish anyway, or check them first.`,
-      details: [{ kind: 'risk', text: 'A static website has its public variables built in from .env on this computer: one without a value there goes out without it.' }],
-      confirmLabel: 'Publish anyway',
-      cancelLabel: 'Check variables',
-      tone: 'caution',
-      icon: 'warning',
-      key
-    });
-    return answer === true && still();
-  }
+  if (!r || !r.ok) return still();
   const missing = r.variables.filter((v) => envMissing('local', v)).map((v) => v.name);
   if (!missing.length) return true;
   const one = missing.length === 1;
@@ -303,7 +297,7 @@ async function confirmLocal(r: EnvRead | null, key: string, still: () => boolean
     title: localMissingTitle(missing),
     body: `The site’s code reads ${one ? 'it' : 'them'} in the browser, and a static website has ${one ? 'it' : 'them'} built in from .env on this computer, so the website would go out without ${one ? 'it' : 'them'}.`,
     subject: missing.join(', '),
-    details: [{ kind: 'note', text: `Set ${one ? 'it' : 'them'} in Site settings › API endpoints, then publish. Or publish now, and publish again once ${one ? 'it is' : 'they are'} set.` }],
+    details: [{ kind: 'note', text: `Set ${one ? 'it' : 'them'} in ${endpointsPlace(siteSectionShown('site-endpoints'))}, then publish. Or publish now, and publish again once ${one ? 'it is' : 'they are'} set.` }],
     confirmLabel: 'Publish anyway',
     cancelLabel: 'Review variables',
     tone: 'caution',
@@ -435,6 +429,7 @@ function LocalEnvRow({ variable }: { variable: HostingEnvVariable }) {
  */
 export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; disabled: boolean }) {
   const titleId = useId();
+  const endpointsShown = useStore((s) => siteSectionShown('site-endpoints', s));
   if (!env.active) return null;
   const { variables, host } = env;
   if (env.review === 'local') {
@@ -443,7 +438,7 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
     return (
       <section className="publish-env" aria-labelledby={titleId} data-testid="publish-env" data-review="local">
         <h4 id={titleId}>Public variables</h4>
-        <p className="publish-env-intro">The site’s code reads these in the browser. A static website has them built in from .env on this computer as it is published, so every visitor gets their values. Set them in Site settings › API endpoints, then publish again to change them.</p>
+        <p className="publish-env-intro">The site’s code reads these in the browser. A static website has them built in from .env on this computer as it is published, so every visitor gets their values. Set them in {endpointsPlace(endpointsShown)}, then publish again to change them.</p>
         {env.problem ? (
           <p className="publish-env-problem" role="alert">
             <CircleAlert size={13} aria-hidden /> <span>{env.problem}</span>{' '}

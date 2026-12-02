@@ -6542,6 +6542,8 @@ export class Controller {
   async publicEnv(opening: unknown): Promise<PublicEnvResult> {
     const s = this.session;
     if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+    // Held (Coming soon or Maintenance, #2616), the website is its holding page alone, built with none of them.
+    if (holdingMode(s.state.site) !== null) return { ok: true, variables: [] };
     try {
       const names = (await readDeclaredEnvNames(s.dir)).filter(isPublicEnvName);
       const { missing } = await readPublicEnvValues(s.dir, names);
@@ -11423,9 +11425,9 @@ export class Controller {
     // A static website has its public variables built in (#3041): those the copy's declarations name (src/env-names.json)
     // with the values .env on this computer gives them, read from the project, as the copy has no .env. Only public ones:
     // no private value ever reaches the build this way. A site with a server, a Node.js server's included, reads them
-    // where it runs, as it does its private ones.
+    // where it runs, as it does its private ones; a holding page reads none.
     let publicEnv: { values: Record<string, string>; missing: string[] } = { values: {}, missing: [] };
-    if (!runsOnNode(live.site)) {
+    if (!runsOnNode(live.site) && !holding) {
       try {
         publicEnv = await readPublicEnvValues(s.dir, await readDeclaredEnvNames(project));
       } catch (e) {

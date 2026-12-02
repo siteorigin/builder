@@ -57,7 +57,7 @@ vi.stubGlobal('window', {
           else answer();
         }),
       hostingEnv: async () => host.env,
-      publicEnv: async (opening: string) => (host.publicEnvReads.push(opening), host.publicEnv),
+      publicEnv: async (opening: string) => (host.publicEnvReads.push(opening), host.publicEnv instanceof Error ? Promise.reject(host.publicEnv) : host.publicEnv),
       hostingProductionUrl: async (bindingId: string) => (host.productionReads.push(bindingId), host.production),
       staticExportEndpoints: () =>
         new Promise((resolve) => {
@@ -420,6 +420,12 @@ describe('Publish changes', () => {
     // Read for the project it publishes, once the edits were saved.
     expect(host.publicEnvReads).toEqual([store.getState().snapshot.workspaceKey]);
     host.publicEnv = { ok: false, message: '.env is too large to read here.' };
+    open(clean);
+    changes.publishChanges();
+    await until(() => store.getState().modal !== null);
+    expect(store.getState().modal).toEqual({ kind: 'export', focus: 'env' });
+    // Nor when the read itself fails.
+    host.publicEnv = new Error('The app is closing.');
     open(clean);
     changes.publishChanges();
     await until(() => store.getState().modal !== null);
