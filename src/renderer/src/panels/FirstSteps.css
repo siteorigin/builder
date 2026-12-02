@@ -5,6 +5,15 @@
   .side-panel-view:has(> .get-started) > .pages-panel {
     flex: 0 1 auto;
   }
+  /* The list ends at the card: while rows run on past its foot, a hairline there says so (as the one under Find does at
+     its top), so a row cut off against the card reads as scrolled rather than covered. Transparent at rest, so nothing
+     shifts. */
+  .side-panel-view:has(> .get-started) > .pages-panel > .panel-body {
+    border-bottom: 1px solid transparent;
+  }
+  .side-panel-view:has(> .get-started) > .pages-panel > .panel-body.more {
+    border-bottom-color: var(--border);
+  }
   .get-started {
     container-type: inline-size;
     flex: none;

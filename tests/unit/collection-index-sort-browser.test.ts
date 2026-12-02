@@ -133,13 +133,16 @@ describe.skipIf(!existsSync(chromium.executablePath()))('the Sort choice in Inde
       expect(await direction(page).locator('option').allTextContents()).toEqual(['Smallest first', 'Largest first']);
       expect(await direction(page).inputValue()).toBe('asc');
 
-      // While a change is on its way, the controls wait for it.
+      // While a change is on its way, the controls wait for it, and say so without taking focus from the one used.
       await page.evaluate('window.holdNextApply = true');
+      await direction(page).focus();
       await direction(page).selectOption('desc');
       await expect.poll(() => field(page).isDisabled()).toBe(true);
-      expect(await direction(page).isDisabled()).toBe(true);
+      expect(await direction(page).getAttribute('aria-disabled')).toBe('true');
+      expect(await direction(page).evaluate((el) => el === document.activeElement)).toBe(true);
       await page.evaluate('window.releaseApply()');
       await expect.poll(() => field(page).isDisabled()).toBe(false);
+      expect(await direction(page).getAttribute('aria-disabled')).toBe(null);
 
       await field(page).selectOption('field.starts');
       await expect.poll(() => direction(page).locator('option').allTextContents()).toEqual(['Earliest first', 'Latest first']);

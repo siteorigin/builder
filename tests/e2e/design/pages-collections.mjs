@@ -119,6 +119,8 @@ await apply(
     },
     ...posts.map(([title, publishedAt, cat], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post0${i}`, title, publishedAt, draft: false, body: ['A short note.'], terms: { categories: [cat] } })),
     { type: 'collection.create', collectionId: 'events', name: 'Workshops & open studio evenings', route: '/workshops-and-open-evenings/', pageSize: 9, termArchives: false, archiveTemplate: 'start' },
+    // Sorted by a field, so its index settings show the sort's direction too.
+    { type: 'collection.update', collectionId: 'events', archiveSort: { field: 'publishedAt', direction: 'asc' } },
     ...events.map(([title, publishedAt], i) => ({ type: 'entry.create', collectionId: 'events', entryId: `en_event0${i}`, title, publishedAt, draft: false, body: ['Come along.'] })),
     { type: 'collection.create', collectionId: 'projects', name: 'Case studies', route: '/case-studies/', pages: { detail: true, archive: false } },
     { type: 'entry.create', collectionId: 'projects', entryId: 'en_proj01', title: 'Kōwhai Street apartment', publishedAt: '2026-06-01', draft: false, body: ['A calm flat.'] },
@@ -136,14 +138,39 @@ await shot('panel-rest', '.pages-collections');
 await shot('block-rest', '.pages-collections', BOTH, { clip: 'block' });
 
 // Every index's settings open (any disclosure the block has), the state the remaining captures keep.
-for (let i = 0; i < 10 && (await block.locator('button[aria-expanded="false"]').count()); i++) await block.locator('button[aria-expanded="false"]').first().click();
+const closed = block.locator('.pages-collection-toggle[aria-expanded="false"]');
+for (let i = 0; i < 10 && (await closed.count()); i++) await closed.first().click();
 await pause(300);
 await block.scrollIntoViewIfNeeded();
 await shot('block-settings', '.pages-collections', BOTH, { clip: 'block' });
-// The end of the block, scrolled down: the last collection (Team, whose entries have no pages).
-await block.locator('li').last().scrollIntoViewIfNeeded();
-await pause(200);
-await shot('panel-settings-end', '.pages-collections li:last-child', LIGHT);
+// Each open index's whole settings at once, in a window tall enough to hold them: the form's rhythm, top to bottom.
+await win.setViewportSize({ width: 1440, height: 2400 });
+await pause(400);
+for (const [state, id] of [['form-journal', 'posts'], ['form-events', 'events']]) {
+  const row = win.locator('.pages-collection', { has: win.locator(`#pages-collection-index-${id}`) });
+  await row.scrollIntoViewIfNeeded();
+  for (const theme of BOTH) {
+    await setTheme(theme);
+    await win.mouse.move(900, 2300);
+    await pause(150);
+    if (!(await win.locator(`#pages-collection-index-${id}`).isVisible())) throw new Error(`state "${state}" (${theme}) has no open index settings; refusing to write`);
+    const side = await win.locator('.side-panel').boundingBox();
+    const box = await row.boundingBox();
+    const port = await win.locator('.side-panel-view:not([hidden]) .panel-body').boundingBox();
+    if (box.y < port.y - 1 || box.y + box.height > port.y + port.height + 1) throw new Error(`state "${state}" (${theme}) is not wholly in view; refusing to write`);
+    const path = join(OUT, `${state}--${theme}.png`);
+    await win.screenshot({ path, clip: { x: Math.floor(side.x), y: Math.floor(box.y - 10), width: Math.ceil(side.width), height: Math.ceil(box.height + 20) } });
+    written.push(path);
+    console.log('wrote', path);
+  }
+  await setTheme('light');
+}
+await win.setViewportSize({ width: 1440, height: 900 });
+await pause(400);
+// The end of the block, scrolled all the way down (the last collection's settings, by name).
+await win.locator('.side-panel-view:not([hidden]) .panel-body').evaluate((el) => (el.scrollTop = el.scrollHeight));
+await pause(300);
+await shot('panel-settings-end', '.pages-collections li:last-child', BOTH);
 await block.scrollIntoViewIfNeeded();
 
 // Keyboard: Tab from the last page row into the block, to the first control in it.
@@ -192,21 +219,22 @@ const resize = async (dx) => {
 if (!(await handle.boundingBox())) throw new Error('no sidebar resizer for the narrow capture');
 await resize(-60);
 await block.scrollIntoViewIfNeeded();
-await shot('block-narrow', '.pages-collections', LIGHT, { clip: 'block' });
+await shot('block-narrow', '.pages-collections', BOTH, { clip: 'block' });
 await resize(60);
 await block.scrollIntoViewIfNeeded();
 
-// Going back to the ready-made cards on the designed events index: what one click does (a question, or the change).
-const readyMade = block.getByRole('button', { name: /ready-made/i }).first();
-if (!(await readyMade.count())) {
+// The designed events index: its settings from their top (what it shows, and its actions), then going back to a
+// ready-made layout through the Layout choice: what that does (a question, or the change).
+const eventsLayout = block.locator('[data-testid="index-layout-events"]');
+if (!(await eventsLayout.count())) {
   // Collapsed behind a disclosure: open the events collection's settings first.
-  const more = block.locator('li', { hasText: 'Workshops' }).locator('button[aria-expanded="false"]').first();
-  if (await more.count()) await more.click();
+  await block.locator('li', { hasText: 'Workshops' }).locator('.pages-collection-toggle[aria-expanded="false"]').click();
   await pause(300);
 }
-await block.getByRole('button', { name: /ready-made/i }).first().scrollIntoViewIfNeeded();
-await shot('block-designed', '.pages-collections', LIGHT, { clip: 'block' });
-await block.getByRole('button', { name: /ready-made/i }).first().click();
+await eventsLayout.evaluate((el) => el.closest('.pages-collection')?.scrollIntoView({ block: 'start' }));
+await pause(300);
+await shot('block-designed', '.pages-collections', BOTH, { clip: 'block' });
+await eventsLayout.selectOption('grid');
 await pause(500);
 const asked = await win.locator('.modal').isVisible().catch(() => false);
 await shot(asked ? 'ready-made-ask' : 'ready-made-click', asked ? '.modal' : '.pages-collections', LIGHT, { clip: asked ? 'full' : 'block' });
