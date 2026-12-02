@@ -353,13 +353,14 @@ export function LocalModelSettings({
   const ready = server.phase === 'ready';
   // The options are models and nothing else: what the server is doing is the status's job, and why the list is
   // unavailable is the row's note. No choice means the first model the server lists, which is named when known.
-  // A model listed by the path of its file is named by the file, with its full ID as the option's tooltip.
+  // A model listed by the path of its file is named by the file, with its full ID in the field's tooltip.
   const names = localModelNames(model && !models.includes(model) ? [...models, model] : models);
   const nameOf = (id: string) => names.get(id) ?? localModelName(id);
   const automatic = ready && models.length ? `Automatic (${nameOf(models[0])})` : 'Automatic';
   const showSaved = !!model && (!ready || missing);
   // The model the field reads as, chosen or Automatic's, whose full ID is the field's tooltip when it is shortened.
   const shownModel = (ready || showSaved) && model ? model : ready && models.length ? models[0] : null;
+  const fullModel = shownModel && nameOf(shownModel) !== shownModel ? shownModel : undefined;
   const modelNote = ready
     ? null
     : !settled
@@ -469,30 +470,31 @@ export function LocalModelSettings({
       )}
       <StackedRow controlId="settings-local-model" label="Model" hint={modelNote} error={modelError}>
         <div className="row">
-          <select
-            id="settings-local-model"
-            className="select grow"
-            disabled={!ready}
-            aria-invalid={modelError ? true : undefined}
-            aria-describedby={modelNote || modelError ? 'settings-local-model-note' : undefined}
-            value={ready || showSaved ? model : ''}
-            title={shownModel && nameOf(shownModel) !== shownModel ? shownModel : undefined}
-            onChange={(e) => chooseModel(e.target.value)}
-          >
-            <option value="">{automatic}</option>
-            {/* Shown so the field says what is saved, but not offered again: it is not one the server can use. */}
-            {showSaved && (
-              <option value={model} disabled={ready} title={nameOf(model) !== model ? model : undefined}>
-                {nameOf(model)}
-              </option>
-            )}
-            {ready &&
-              models.map((id) => (
-                <option key={id} value={id} title={nameOf(id) !== id ? id : undefined}>
-                  {nameOf(id)}
+          <Tooltip state={fullModel} silent={!fullModel}>
+            <select
+              id="settings-local-model"
+              className="select grow"
+              disabled={!ready}
+              aria-invalid={modelError ? true : undefined}
+              aria-describedby={modelNote || modelError ? 'settings-local-model-note' : undefined}
+              value={ready || showSaved ? model : ''}
+              onChange={(e) => chooseModel(e.target.value)}
+            >
+              <option value="">{automatic}</option>
+              {/* Shown so the field says what is saved, but not offered again: it is not one the server can use. */}
+              {showSaved && (
+                <option value={model} disabled={ready}>
+                  {nameOf(model)}
                 </option>
-              ))}
-          </select>
+              )}
+              {ready &&
+                models.map((id) => (
+                  <option key={id} value={id}>
+                    {nameOf(id)}
+                  </option>
+                ))}
+            </select>
+          </Tooltip>
           {/* Only with a list to refresh: otherwise the status above already offers the retry. */}
           {models.length > 0 && (
             <button
