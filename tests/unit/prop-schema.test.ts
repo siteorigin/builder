@@ -22,6 +22,7 @@ import {
   removeProperties,
   starterUntouched,
   defaultsForCode,
+  previewDefaults,
   unsavedDefaults,
   writeDefaultsToCode,
   type SchemaRow
@@ -464,6 +465,8 @@ describe('writing the properties’ defaults into the code (#3152)', () => {
     };
     expect(await write(source, properties)).toBeNull();
     expect(await write(source, { ...properties, count: { ...properties.count, default: 10 } })).toBe(script(`count = $bindable(10), tone = 'light', day = '2026-01-01', title`));
+    // An icon's default is its name, written as text.
+    expect(await write(script(`icon = 'star', title`), { icon: { type: 'icon', label: 'Icon', default: 'heart' } })).toBe(script(`icon = 'heart', title`));
   });
 
   it('writes nothing while two properties share a code name, and keeps offsets apart from line endings', async () => {
@@ -503,11 +506,29 @@ describe('the defaults edited and not saved yet, for the preview (#3152)', () =>
     expect(unsavedDefaults(rows, saved)).toEqual({});
   });
 
-  it('leaves out a default edited together with the rest of its property, which the saved one would refuse', () => {
+  it('keeps a default edited together with the property’s label or range', () => {
     const ranged = { minutes: { type: 'number', label: 'Minutes', default: 5, max: 10 }, title: { type: 'string', label: 'Title', default: 'Old' } };
     let rows = rowsFromProperties(ranged);
     rows = edit(rows, 'minutes', { schema: { ...ranged.minutes, max: 60, default: 50 } });
-    rows = edit(rows, 'title', { schema: { ...ranged.title, default: 'New' } });
-    expect(unsavedDefaults(rows, ranged)).toEqual({ title: 'New' });
+    rows = edit(rows, 'title', { schema: { ...ranged.title, label: 'Heading', default: 'New' } });
+    expect(unsavedDefaults(rows, ranged)).toEqual({ minutes: 50, title: 'New' });
+  });
+
+  it('previews only the defaults the saved properties take, each on its own', () => {
+    const { state } = applyOperations(createStarterState('blank', 'Test', false), [{ type: 'component.createCode', name: 'Timer', source: '<p>Hi</p>\n' }]);
+    const def = Object.values(state.components).find((d) => d.name === 'Timer')!;
+    def.properties = normalizeProperties(
+      {
+        minutes: { type: 'number', label: 'Minutes', default: 5, max: 10 },
+        title: { type: 'string', label: 'Title', default: 'Old' },
+        tone: { type: 'enum', label: 'Tone', default: 'light', options: [{ value: 'light', label: 'Light' }] }
+      },
+      state
+    );
+    // A number past the saved range and a choice the saved property lacks wait for the save; the title shows now.
+    expect(previewDefaults(def, state, { minutes: 50, title: 'New', tone: 'dark', gone: 1 })).toEqual({ title: 'New' });
+    expect(previewDefaults(def, state, { minutes: 8, title: 'Old' })).toEqual({ minutes: 8 });
+    expect(previewDefaults(def, state, { title: 'Old' })).toBeNull();
+    expect(previewDefaults(def, state, undefined)).toBeNull();
   });
 });

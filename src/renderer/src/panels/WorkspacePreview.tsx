@@ -20,6 +20,7 @@ import { MEASURING_SESSION_PREFIX } from '../lib/measuring-frame';
 import { StudioLoads } from '../lib/studio';
 import { shownView } from '../lib/template-view';
 import type { WorkspaceFile } from './CodeWorkspace';
+import { previewDefaults } from '../lib/prop-schema';
 
 /** An error the previewed page reported (it threw), for the workspace's checks to list. */
 export interface PreviewIssue {
@@ -32,19 +33,6 @@ export interface PreviewIssue {
 const PREPARE_MS = 15_000;
 /** How long edited defaults settle before the preview is prepared with them, so a run of edits prepares it once. */
 export const DEFAULTS_SETTLE_MS = 300;
-
-/**
- * The unsaved defaults a component's preview shows in place of its saved ones (#3152): those of properties it has
- * saved, with the same type, that differ from the saved default. Null when there are none.
- */
-export function previewDefaults(properties: Record<string, unknown>, defaults: Record<string, unknown> | undefined): Record<string, unknown> | null {
-  const out: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(defaults ?? {})) {
-    const saved = Object.hasOwn(properties, name) ? (properties[name] as { type?: unknown; default?: unknown } | undefined) : undefined;
-    if (saved && value !== undefined && value !== null && JSON.stringify(value) !== JSON.stringify(saved.default)) out[name] = value;
-  }
-  return Object.keys(out).length ? out : null;
-}
 
 /** A site address as typed: a path that starts at the site's root, or null when it is not one. */
 export function sitePath(typed: string): string | null {
@@ -105,7 +93,8 @@ export function WorkspacePreview({ file, saves, defaults, onIssues, tools }: {
   const [retries, setRetries] = useState(0);
   // The unsaved defaults it shows, once they have settled for a moment; none at once when they are gone (saved or
   // put back), so a save prepares it only once.
-  const wanted = component ? previewDefaults(component.properties, defaults) : null;
+  const project = useStore((s) => s.snapshot?.state);
+  const wanted = component && project ? previewDefaults(component, project, defaults) : null;
   const wantedKey = wanted ? JSON.stringify(wanted) : null;
   // Until new ones settle, those shown before stay.
   const [calm, setCalm] = useState<string | null>(wantedKey);

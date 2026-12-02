@@ -1,8 +1,8 @@
-import type { PropSchema, TokenGroup } from '@shared/types';
+import type { ComponentDefinition, ProjectState, PropSchema, TokenGroup } from '@shared/types';
 import type { CodePropsTaken } from '@shared/api';
 import { CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 import { checkPropName } from '@engine/schema';
-import { DEFAULT_TEXT_MAX } from '@engine/values';
+import { DEFAULT_TEXT_MAX, normalizeProp } from '@engine/values';
 
 /** Text as a valid code name, or null when it makes none: "Hero Title" becomes heroTitle. */
 export function toCodeName(text: string): string | null {
@@ -453,7 +453,9 @@ export function defaultsForCode(rows: SchemaRow[], taken: CodePropsTaken, source
     if (!row || !written?.at || !isPrimitive(value) || !isPrimitive(written.value) || typeof value !== typeof written.value || value === written.value) return [];
     const [start, end] = written.at;
     if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < end && end <= source.length)) return [];
-    if (!takesLiteral(row.schema, value) || codeLiteral(value, source.slice(start, end)) === null) return [];
+    // An icon's default is an icon's name, which the code is handed as text.
+    const takes = row.schema.type === 'icon' ? typeof value === 'string' && value !== '' : takesLiteral(row.schema, value);
+    if (!takes || codeLiteral(value, source.slice(start, end)) === null) return [];
     return [{ name, value, code: written.value, at: written.at }];
   });
 }
@@ -497,8 +499,7 @@ function codeLiteral(value: string | number | boolean, written: string): string 
 
 /**
  * The defaults edited in the rows that differ from the saved ones (`saved`, the schema the rows were made from), by
- * property name: only of properties kept under their saved name with nothing else about them changed, and only
- * defaults that are set.
+ * property name: only of properties kept under their saved name and type, and only defaults that are set.
  */
 export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -507,19 +508,31 @@ export function unsavedDefaults(rows: SchemaRow[], saved: Record<string, unknown
     const was = row.orig === name && Object.hasOwn(saved, name) ? (saved[name] as Record<string, unknown> | undefined) : undefined;
     const schema = schemaOf(row);
     const value = schema.default;
-    if (!was || value === undefined || JSON.stringify(value) === JSON.stringify(was.default)) continue;
-    // Only where nothing but the default changed: the saved property is what the preview checks it against, so a
-    // range widened or a choice added in the same edit would have it refused.
-    const { default: _now, ...rest } = schema;
-    const { default: _was, ...savedRest } = was;
-    if (JSON.stringify(sorted(rest)) !== JSON.stringify(sorted(savedRest))) continue;
+    if (!was || value === undefined || was.type !== schema.type || JSON.stringify(value) === JSON.stringify(was.default)) continue;
     out[name] = value;
   }
   return out;
 }
 
-/** An object with its keys in order, for comparing two schemas however their keys were written. */
-const sorted = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+/**
+ * The unsaved defaults a component's preview shows in place of its saved ones (#3152): those of properties it has
+ * saved that differ from the saved default and that the saved property takes as a value, as the preview checks them
+ * (a number past a range widened in the same edit, or a choice added, waits for the save). Null when there are none.
+ */
+export function previewDefaults(def: ComponentDefinition, state: ProjectState, defaults: Record<string, unknown> | undefined): Record<string, unknown> | null {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(defaults ?? {})) {
+    const saved = Object.hasOwn(def.properties, name) ? def.properties[name] : undefined;
+    if (!saved || value === undefined || value === null || JSON.stringify(value) === JSON.stringify(saved.default)) continue;
+    try {
+      normalizeProp(saved, value, state, name);
+    } catch {
+      continue;
+    }
+    out[name] = value;
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 /** The rows without the properties named. */
 export function removeProperties(rows: SchemaRow[], names: string[]): SchemaRow[] {
