@@ -1,5 +1,5 @@
 import type { AppSettings, ProviderId, ProviderStatus, SettingsPatch } from '@shared/api';
-import { localServerKey } from '@shared/local';
+import { localModelName, localModelNames, localServerKey } from '@shared/local';
 import { providerLabel, remoteServerHost } from '@shared/turn-model';
 
 /** What the composer's model menu knows about the local server's models: still being asked, or its answer. */
@@ -65,10 +65,13 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
     const server = local.server ? localServerKey(local.server) : null;
     const choose = (model: string): SettingsPatch => (server ? { ai: { provider: 'local', local: { modelsByServer: { [server]: model } } } } : { ai: { provider: 'local', models: { local: model } } });
     const saved = ai.models.local?.trim() ?? '';
-    rows.push({ kind: 'model', provider: id, id: null, label: 'Automatic', description: `The server’s first model, now ${local.models[0]}`, checked: active && !saved, patch: choose('') });
-    for (const m of local.models) rows.push({ kind: 'model', provider: id, id: m, label: m, checked: active && saved === m, patch: choose(m) });
+    // A model listed by the path of its file is named by the file (`localModelNames`); the menu sends its full ID.
+    const names = localModelNames(local.models);
+    const name = (m: string) => names.get(m) ?? localModelName(m);
+    rows.push({ kind: 'model', provider: id, id: null, label: 'Automatic', description: `The server’s first model, now ${name(local.models[0])}`, checked: active && !saved, patch: choose('') });
+    for (const m of local.models) rows.push({ kind: 'model', provider: id, id: m, label: name(m), checked: active && saved === m, patch: choose(m) });
     // A saved model the server no longer lists stays chosen, and shown, until another is picked.
-    if (saved && !local.models.includes(saved)) rows.push({ kind: 'model', provider: id, id: saved, label: saved, description: 'Not listed by the server now', checked: active, patch: choose(saved) });
+    if (saved && !local.models.includes(saved)) rows.push({ kind: 'model', provider: id, id: saved, label: localModelNames([...local.models, saved]).get(saved) ?? saved, description: 'Not listed by the server now', checked: active, patch: choose(saved) });
   }
   return rows;
 }

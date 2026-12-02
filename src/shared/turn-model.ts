@@ -1,5 +1,5 @@
 import type { ProviderId } from './api';
-import { checkLocalBaseURL, localServerKey } from './local';
+import { checkLocalBaseURL, localModelName, localServerKey } from './local';
 
 /**
  * The provider and model that handled one AI turn, frozen when the turn started. Settings may name another model by
@@ -9,7 +9,7 @@ export interface TurnModel {
   provider: ProviderId;
   /** The model ID the request was sent with. */
   id: string;
-  /** The model's name as Settings showed it then (the ID for a local or custom model). */
+  /** The model's name as Settings showed it then: the ID for a custom model, `localModelName` for a local one. */
   label: string;
   /** Settings named no local model, so the server's own model took the request. */
   auto?: true;
@@ -87,7 +87,7 @@ export function readTurnModel(raw: unknown): TurnModel | null {
   const m = raw as Partial<Record<keyof TurnModel, unknown>>;
   if (typeof m.provider !== 'string' || !Object.hasOwn(PROVIDER_LABELS, m.provider)) return null;
   if (typeof m.id !== 'string' || !m.id.trim()) return null;
-  const label = typeof m.label === 'string' && m.label.trim() ? m.label : m.id;
+  const label = typeof m.label === 'string' && m.label.trim() ? m.label : m.provider === 'local' ? localModelName(m.id) : m.id;
   const localServer = m.provider === 'local' ? readLocalServer(m.localServer) : null;
   return { provider: m.provider as ProviderId, id: m.id, label, ...(m.auto === true && m.provider === 'local' ? { auto: true as const } : {}), ...(localServer ? { localServer } : {}), ...(m.unanswered === true ? { unanswered: true as const } : {}) };
 }
@@ -95,6 +95,11 @@ export function readTurnModel(raw: unknown): TurnModel | null {
 /** "Local model · studio-a" or "Remote server (10.0.0.5:8080) · studio-a": where the request went, then the model. */
 export function turnModelText(t: Pick<TurnModel, 'provider' | 'label'> & { localServer?: string | null }): string {
   return `${providerLabel(t.provider, t.localServer)} · ${t.label}`;
+}
+
+/** A local model's full ID where its name is shortened to a file name (`localModelName`), for a tooltip; else undefined. */
+export function fullModelId(t: { provider: ProviderId; id?: string | null; label: string }): string | undefined {
+  return t.provider === 'local' && t.id && t.id !== t.label ? t.id : undefined;
 }
 
 /**

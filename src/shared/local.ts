@@ -137,3 +137,25 @@ export function keyDoubt(provider: 'openai' | 'anthropic' | 'local', key: string
   if (anthropic) return 'This looks like an Anthropic key, but OpenAI keys start with sk-.';
   return /^sk-\S{16,}$/.test(k) ? null : 'OpenAI keys start with sk- and have no spaces, and this text does not look like one.';
 }
+
+/**
+ * A local model's name as the app shows it. Some servers (llama.cpp given a file) list a model by the path of its file,
+ * which says only its folders in the room a picker or a turn has: such an ID is shown by its file name, and the full ID
+ * is what requests send. Any other ID, an `org/model` name included, is shown as it is.
+ */
+export function localModelName(id: string): string {
+  const t = id.trim();
+  if (!/^(\/|~[\\/]|\.{1,2}[\\/]|[A-Za-z]:[\\/]|\\\\)/.test(t)) return id;
+  const name = t.split(/[\\/]/).filter(Boolean).at(-1);
+  return name && name !== '~' && name !== '.' && name !== '..' && !/^[A-Za-z]:$/.test(name) ? name : id;
+}
+
+/**
+ * `localModelName` for every model a server lists, by ID. Two IDs with the same file name in different folders would
+ * read the same, so those keep their full ID.
+ */
+export function localModelNames(ids: readonly string[]): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const id of new Set(ids)) counts.set(localModelName(id), (counts.get(localModelName(id)) ?? 0) + 1);
+  return new Map(ids.map((id) => [id, (counts.get(localModelName(id)) ?? 0) > 1 ? id : localModelName(id)]));
+}
