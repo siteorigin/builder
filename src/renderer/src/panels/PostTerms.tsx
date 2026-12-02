@@ -7,7 +7,7 @@ import { assignedTermIds, entriesWithTerm, hasArchivePages, isArchiveGrouping, t
 import { archiveRoute, defaultArchiveDescription } from '@shared/archives';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { termFeedUses } from '@engine/terms';
-import { commitOps, confirmDialog, getState, toast, undoAction, useStore } from '../store';
+import { commitOps, confirmDialog, getState, shownAt, toast, undoAction, useStore } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { DraftInput, Modal, Tabs } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
@@ -47,8 +47,21 @@ const termCalled = (collection: Collection | undefined, taxonomyId: string, labe
 
 const posts = (n: number) => (n === 1 ? '1 post' : `${n} posts`);
 
-/** The answer to a change sent at a revision: applied (with the revision it made), the project moved on, or refused. */
-type Sent = { ok: boolean; revision: number; error?: { code: string } } | null;
+/**
+ * The answer to a change sent at a revision: applied (with the revision it made), the project moved on
+ * (`STALE_REVISION`, at the revision the project has reached), or refused, with why when it is known (`message`).
+ */
+type Sent = { ok: boolean; revision: number; error?: { code: string; message?: string } } | null;
+
+/** How long a change keeps being worked out again while other saves move the project on, before it is refused. */
+const STALE_FOR_MS = 10_000;
+/** Said beside a change the project kept moving on from for all that time. */
+const KEPT_CHANGING = 'The project kept changing while it was saving.';
+/** Said beside a change whose project, changed meanwhile, never reached the editor to work it out again from. */
+const NOT_SHOWN = 'The latest changes to the project didn’t reach the editor in time.';
+/** Why a change was not saved, beside it: the project's own words when it said why. */
+export const refusalReason = (r: Sent | undefined): string | undefined => (r && !r.ok ? r.error?.message : undefined);
+const refusedFor = (message: string, revision = getState().snapshot?.revision ?? 0): Sent => ({ ok: false, revision, error: { code: 'REFUSED', message } });
 
 /**
  * The categories and tags of the post open in the writer: each term a checkbox, and a name typed below adds a term
@@ -83,15 +96,21 @@ export function PostTermFields({
   const sent = useRef<Record<string, { ids: string[]; revision: number }>>({});
   /**
    * Send the change `make` works out from the post's terms of a grouping as the project has them, again if the project
-   * moved on meanwhile. Undefined when there was nothing to change; null when it was refused.
+   * moved on meanwhile. Undefined when there was nothing to change; not ok, with why, when it was refused.
    */
   const change = (taxonomyId: string, make: (c: Collection, ids: string[]) => { ops: EditOperation[]; label: string } | null): Promise<Sent | undefined> => {
     const attempt = async (): Promise<Sent | undefined> => {
-      for (let tries = 0; tries < 4; tries++) {
+      const until = performance.now() + STALE_FOR_MS;
+      const opening = getState().snapshot?.workspaceKey;
+      /** Whether the project's copy came after the last answer that it had moved on. */
+      let shown = true;
+      for (let tries = 0; ; tries++) {
         const now = getState().snapshot;
-        const c = now?.state.collections[post.collectionId];
-        const e = now ? postAt(now.state, post) : undefined;
-        if (!now || !c || !e) return null;
+        // The project closed (or another opened) meanwhile: nothing is sent to it.
+        if (!now || now.workspaceKey !== opening) return refusedFor('The project was closed before it was saved.');
+        const c = now.state.collections[post.collectionId];
+        const e = postAt(now.state, post);
+        if (!c || !e) return refusedFor(`This ${entryNounLower(collection)} is no longer in the project.`, now.revision);
         const stored: unknown = e.terms && Object.hasOwn(e.terms, taxonomyId) ? e.terms[taxonomyId] : [];
         // The project's copy without this writer's last change yet: worked out from that change, at the revision it made.
         const mine = sent.current[taxonomyId];
@@ -99,33 +118,42 @@ export function PostTermFields({
         const ids = behind ? mine.ids : Array.isArray(stored) ? (stored as string[]) : [];
         const planned = make(c, ids);
         if (!planned) return undefined;
-        const r = await sendAt(planned.ops, planned.label, behind ? mine.revision : now.revision);
+        const at = behind ? mine.revision : now.revision;
+        const r = await sendAt(planned.ops, planned.label, at);
         if (r?.ok) {
           const update = planned.ops.find((o) => o.type === 'entry.update');
           const next = update?.type === 'entry.update' ? update.terms?.[taxonomyId] : undefined;
           if (next) sent.current[taxonomyId] = { ids: next, revision: r.revision };
         }
-        if (!r || r.ok) return r;
-        // The project moved on (its copy may still be on its way here): worked out again from it.
-        await new Promise((done) => setTimeout(done, 50 * (tries + 1)));
+        if (!r || r.ok || r.error?.code !== 'STALE_REVISION') return r;
+        // The project moved on: other saves of the post (a field saved as the author pauses, a picture stored) landed
+        // first. Worked out again once the project's copy with them is here, however long it takes to come, rather
+        // than again from the copy it was refused at; a pause too, after the first few, while saves keep landing.
+        // At least a revision past the one it was sent at: an answer that names no newer one (a live session's guest
+        // whose copy could not be fetched) is never sent again at once.
+        const left = until - performance.now();
+        shown = left > 0 && (await shownAt(Math.max(r.revision, at + 1), now.workspaceKey, left));
+        if (performance.now() >= until) break;
+        if (tries >= 3) await new Promise((done) => setTimeout(done, Math.min(50 * (tries - 2), 250)));
       }
       // Said beside the picker, with a way to try again (TermChecks), rather than in a toast that goes.
-      refused();
-      return null;
+      return refusedFor(shown ? KEPT_CHANGING : NOT_SHOWN);
     };
     const run = async (): Promise<Sent | undefined> => {
       try {
-        return await attempt();
+        const r = await attempt();
+        if (r && !r.ok) refused();
+        return r;
       } catch {
         refused();
-        return null;
+        return refusedFor('It could not be saved.');
       }
     };
     const p = chain.current.then(run, run);
     chain.current = p.catch(() => undefined);
     // Followed from the moment it is asked for: Publish, Save draft and closing the project wait for it, and closing
     // hears when it was not saved.
-    trackApply(p.then((r) => (r === null ? { ok: false, message: 'A category or tag change was not saved.' } : { ok: true }), () => ({ ok: false, message: 'A category or tag change was not saved.' })));
+    trackApply(p.then((r) => (r === null || (r && !r.ok) ? { ok: false, message: `A category or tag change was not saved.${refusalReason(r) ? ` ${refusalReason(r)}` : ''}` } : { ok: true }), () => ({ ok: false, message: 'A category or tag change was not saved.' })));
     return track(p.catch(() => null));
   };
   const toggle = (taxonomyId: string, termId: string, on: boolean, label: string) =>
@@ -223,7 +251,7 @@ function TermChecks({
         if (p[id]?.seq !== seq) return p;
         // Refused: the project's own state shows again. Landed: shown until the project's copy has caught up with it.
         if (r === null || (r && !r.ok)) {
-          fail({ kind: 'toggle', id, on, label });
+          fail({ kind: 'toggle', id, on, label, why: refusalReason(r) });
           const { [id]: _gone, ...rest } = p;
           return rest;
         }
@@ -274,7 +302,7 @@ function TermChecks({
     const hadFocus = !!group.current?.querySelector('.post-terms-add')?.contains(document.activeElement);
     const r = existing ? await onToggle(existing.id, true, existing.label) : onAdd ? await onAdd(label) : null;
     // Kept when refused, to try again, and said beside the field; anything typed meanwhile is never cleared.
-    if (r === null || (r && !r.ok)) return (fail({ kind: 'add', label, termId: existing?.id }), false);
+    if (r === null || (r && !r.ok)) return (fail({ kind: 'add', label, termId: existing?.id, why: refusalReason(r) }), false);
     settle(`add:${label.toLowerCase()}`);
     // Filed under an existing term this way: a refused tick of its box is answered too.
     if (existing) settle(`toggle:${existing.id}`);
@@ -373,7 +401,11 @@ function TermChecks({
   );
   const failedLine = (f: Failure) => (
     <p key={failureKey(f)} id={failedId(f)} className="field-error post-terms-failed" role="alert">
-      <span>{f.kind === 'add' && !f.termId ? `“${f.label}” could not be added.` : f.kind === 'add' || f.on ? `This ${entry} could not be filed under “${f.label}”.` : `This ${entry} could not be taken out of “${f.label}”.`}</span>
+      {/* What was not saved, then why: the note the bar above the writer points to ("The note beside it says why"). */}
+      <span>
+        {f.kind === 'add' && !f.termId ? `“${f.label}” could not be added.` : f.kind === 'add' || f.on ? `This ${entry} could not be filed under “${f.label}”.` : `This ${entry} could not be taken out of “${f.label}”.`}
+        {` ${f.why ?? 'It was not saved.'}`}
+      </span>
       <span className="post-terms-failed-actions">
         <button type="button" className="link-btn" aria-disabled={retrying.includes(failureKey(f)) || undefined} onClick={(e) => void retry(f, e.currentTarget)}>
           Try again<span className="sr-only"> with “{f.label}”</span>
@@ -453,8 +485,8 @@ function TermChecks({
   );
 }
 
-/** A refused change: a box ticked or unticked, or a name added. */
-type Failure = { kind: 'toggle'; id: string; on: boolean; label: string } | { kind: 'add'; label: string; termId?: string };
+/** A refused change: a box ticked or unticked, or a name added, with why it was refused when that is known. */
+type Failure = ({ kind: 'toggle'; id: string; on: boolean; label: string } | { kind: 'add'; label: string; termId?: string }) & { why?: string };
 const failureKey = (f: Failure) => (f.kind === 'toggle' ? `toggle:${f.id}` : `add:${f.label.toLowerCase()}`);
 
 /**

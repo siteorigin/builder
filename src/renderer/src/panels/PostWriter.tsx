@@ -17,7 +17,7 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
-import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
@@ -699,11 +699,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * Change what the post is filed under, worked out from the project at `revision`: an answer that the project has
    * moved on since comes back (not ok) to be worked out again, so no other change to the post is written over.
    */
-  const sendAt = (ops: EditOperation[], label: string, revision: number) =>
-    commitOps(ops, label, undefined, revision, { replanStale: true }).then((r) => {
-      if (!r) fieldRefusedAt.current = performance.now();
-      return r;
+  // A refusal is said beside the box or name it was about (the note the bar above points to), never only in a toast:
+  // the project's own words, or that the AI was working (its toast, with Stop AI, still shows).
+  const sendAt = (ops: EditOperation[], label: string, revision: number) => {
+    let why: string | undefined;
+    return claimRefusals(
+      (error) => ((why = error.message), true),
+      () => commitOps(ops, label, undefined, revision, { replanStale: true })
+    ).then((r) => {
+      if (r) return r;
+      fieldRefusedAt.current = performance.now();
+      const s = getState().snapshot;
+      return { ok: false, revision: s?.revision ?? revision, error: { code: 'REFUSED', message: why ?? (s?.aiBusy ? 'The AI is making changes. Stop it to edit manually.' : 'It was not saved.') } };
     });
+  };
   const refused = () => void (fieldRefusedAt.current = performance.now());
   /** A field's text the writer refuses itself (an empty title, a date that is not one): said, and counted. */
   const refuse = () => {

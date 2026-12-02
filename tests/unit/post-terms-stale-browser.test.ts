@@ -53,6 +53,8 @@ const ENTRY = [
   '  main,',
   // Another save of the post landing in main (a field, a picture), its copy on its way.
   '  elsewhere: (title) => { main.state = applyOperations(main.state, [{ type: "entry.update", collectionId: "posts", entryId: "en_spring", title }]).state; main.revision++; deliver(); },',
+  // The post filed under a category somewhere else (another window, a live session's guest), its copy on its way.
+  '  fileElsewhere: (id) => { const e = main.state.collections.posts.entries.en_spring; main.state = applyOperations(main.state, [{ type: "entry.update", collectionId: "posts", entryId: "en_spring", terms: { categories: [...(e.terms?.categories ?? []), id] } }]).state; main.revision++; deliver(); },',
   '  terms: () => main.state.collections.posts.entries.en_spring.terms?.categories ?? [],',
   '  toasts: () => useStore.getState().toasts.map((t) => t.text)',
   '};'
@@ -94,11 +96,12 @@ const site = (): ProjectState =>
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' },
     { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Events', termId: 'events' },
+    { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'Sport', termId: 'sport' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_spring', title: 'Spring classes', draft: true }
   );
 
 type Main = { revision: number; lag: number; refuse: { code: string; message: string } | null; sent: Array<{ expectedRevision?: number }> };
-type So = { main: Main; elsewhere(title: string): void; terms(): string[]; toasts(): string[] };
+type So = { main: Main; elsewhere(title: string): void; fileElsewhere(id: string): void; terms(): string[]; toasts(): string[] };
 
 describe.skipIf(!browserInstalled)('a post’s category boxes while other saves of it land (#3114)', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -166,6 +169,20 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('events'), undefined, { timeout: 6_000 });
     expect(await failed().count()).toBe(0);
     expect(await box('Events').isChecked()).toBe(true);
+  });
+
+  it('keeps a category filed elsewhere while its own last change is still on its way here', async () => {
+    await mount();
+    await so((s) => (s.main.lag = 700));
+    await box('News').check();
+    // News has landed (its copy not here yet) when the post is filed under Events elsewhere, and then Sport is ticked.
+    await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('news'));
+    await so((s) => s.fileElsewhere('events'));
+    await box('Sport').check();
+    await page.waitForFunction(() => (globalThis as unknown as { so: So }).so.terms().includes('sport'), undefined, { timeout: 4_000 });
+    expect([...(await so((s) => s.terms()))].sort()).toEqual(['events', 'news', 'sport']);
+    await page.waitForFunction(() => document.querySelectorAll('#writer .post-terms[data-taxonomy="categories"] input:checked').length === 3);
+    expect(await failed().count()).toBe(0);
   });
 
   it('says beside the box why the project refused a change, and says it there only', async () => {
