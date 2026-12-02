@@ -228,7 +228,11 @@ export function footerCopyPlan(state: ProjectState, footerId?: string): FooterCo
   const shown = (it: MenuItem, menu: NonNullable<ReturnType<typeof shellMenu>>, key: 'label' | 'link') => (Object.hasOwn(it, key) ? it[key] : (menu.schema.fields[key] as { default?: unknown }).default);
   const copied = top.slice(0, footer.schema.max ?? top.length).map((it) => ({ label: structuredClone(shown(it, header, 'label')), link: structuredClone(shown(it, header, 'link')) }));
   if (footer.schema.min !== undefined && copied.length < footer.schema.min) return null;
-  const same = (want: (typeof copied)[number], have: MenuItem) => !!have && typeof have === 'object' && want.label === shown(have, footer, 'label') && linkKey(want.link, true) === linkKey(shown(have, footer, 'link'), false);
+  // A footer link matches when copying would leave it as it is: its label and destination, and every other field at the
+  // default a copied link starts with (a link in another of the footer's columns, #3274, would move to the first).
+  const atDefault = (have: Record<string, unknown>) =>
+    Object.entries(footer.schema.fields).every(([key, field]) => key === 'label' || key === 'link' || !Object.hasOwn(have, key) || JSON.stringify(have[key]) === JSON.stringify(field.default));
+  const same = (want: (typeof copied)[number], have: MenuItem) => !!have && typeof have === 'object' && want.label === shown(have, footer, 'label') && linkKey(want.link, true) === linkKey(shown(have, footer, 'link'), false) && atDefault(have);
   return {
     op: { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.node.id, prop: 'links', value: copied },
     count: copied.length,

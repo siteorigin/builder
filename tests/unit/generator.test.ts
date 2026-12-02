@@ -145,7 +145,7 @@ describe('the blank starter (#15)', () => {
     const layout = files.get('src/routes/+layout.svelte')!;
     const footerTag = /<C_foundation_shell_footer_\w+[^]*?\/>/.exec(layout)?.[0] ?? '';
     expect(footerTag).toContain('copyright={"© " + new globalThis.Date().getFullYear() + " Kloof."}');
-    expect(footerTag).toMatch(/links=\{\[\{[^}]*"label":"Home","link":\{"href":"\/"\}\}\]\}/);
+    expect(footerTag).toMatch(/links=\{\[\{[^}]*"label":"Home","link":\{"href":"\/"\},"column":"1"\}\]\}/);
     expect(footerTag).toContain('contact={[]}');
   });
 });
@@ -551,11 +551,13 @@ describe('links and buttons', () => {
     expect(placeholderImageCount(s)).toBe(before + 2 * placements);
   });
 
-  it('labels the footer’s navigation region by its heading', () => {
+  it('labels each of the footer’s navigation regions by its column’s heading', () => {
     const files = generateProject(fresh());
     const footer = [...files.entries()].find(([p]) => p.endsWith('shell-footer.svelte'))![1];
-    // A cleared heading is not rendered, so the landmark falls back to the heading's default name.
-    expect(footer).toMatch(/<nav [^>]*aria-label=\{has\(linksHeading\) \? linksHeading : 'Explore'\}>/);
+    // A cleared heading is not rendered, so the landmark falls back to a name of its own: the first column's heading's
+    // default, or its column's number.
+    expect(footer).toMatch(/<nav [^>]*aria-label=\{has\(column\.heading\) \? column\.heading : column\.name\}>/);
+    expect(footer).toContain("{ key: '1', prop: 'linksHeading', heading: linksHeading, name: 'Explore' }");
   });
 });
 

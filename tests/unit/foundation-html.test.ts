@@ -383,6 +383,52 @@ describe('shell.footer', () => {
     expect(neither).not.toContain('<h2');
   });
 
+  it('shows each column of links that has some under its own heading, as its own navigation, in column order (#3274)', () => {
+    const at = (label: string, column?: string) => ({ ...link(label), ...(column ? { column } : {}) });
+    // Stored in any order: each link goes to its column, in list order within it; one with no column is in the first.
+    const links = [at('policies', '4'), at('about', '1'), at('ledger', '2'), at('home'), at('privacy', '4'), at('payroll', '2'), at('stray', '9')];
+    const headings = { linksHeading: 'Company', links2Heading: 'Products', links3Heading: 'Account', links4Heading: 'Policies' };
+    const out = html('shell.footer', { links, contact: [link('email')], ...headings });
+    expect(groups(out)).toEqual([
+      { tag: 'nav', label: 'Company', heading: 'Company', links: ['about', 'home', 'stray'] },
+      { tag: 'nav', label: 'Products', heading: 'Products', links: ['ledger', 'payroll'] },
+      { tag: 'nav', label: 'Policies', heading: 'Policies', links: ['policies', 'privacy'] },
+      { tag: 'div', label: undefined, heading: 'Contact', links: ['email'] }
+    ]);
+    // The column with no links (Account) shows nothing, not even its heading.
+    expect(out).not.toContain('Account');
+    expect(tags(out, 'h2')).toHaveLength(4);
+    // Every column the links fill: the brand, four of links and the contact details, as one footer of several columns.
+    const four = html('shell.footer', { links: ['1', '2', '3', '4'].map((c) => at(`l${c}`, c)), contact: [link('email')], ...headings });
+    expect(groups(four).map((g) => [g.tag, g.label, g.links])).toEqual([
+      ['nav', 'Company', ['l1']],
+      ['nav', 'Products', ['l2']],
+      ['nav', 'Account', ['l3']],
+      ['nav', 'Policies', ['l4']],
+      ['div', undefined, ['email']]
+    ]);
+    expect(four).toMatch(/class="[^"]*\bfooter--columns\b/);
+    // One column stays the compact footer it always was.
+    expect(html('shell.footer', { links: [at('about'), at('team', '1')], contact: [link('email')], ...headings })).not.toContain('footer--columns');
+  });
+
+  it('names a column of links without a heading by its number, apart from the others (#3274)', () => {
+    const at = (label: string, column: string) => ({ ...link(label), column });
+    const found = groups(html('shell.footer', { links: [at('about', '1'), at('ledger', '2'), at('help', '3')], contact: [], linksHeading: '', links2Heading: ' ' }));
+    expect(found.map((g) => [g.label, g.heading])).toEqual([
+      ['Explore', undefined],
+      ['Links, column 2', undefined],
+      ['Links, column 3', undefined]
+    ]);
+  });
+
+  it('shows every link in one row, in list order, as one navigation in its one-row layout (#3274)', () => {
+    const at = (label: string, column: string) => ({ ...link(label), column });
+    const out = html('shell.footer', { links: [at('policies', '4'), at('about', '1'), at('ledger', '2')], contact: [], linksHeading: 'Company', links2Heading: 'Products', links4Heading: 'Policies', variant_layout: 'minimal' });
+    expect(groups(out)).toEqual([{ tag: 'nav', label: 'Company', heading: 'Company', links: ['policies', 'about', 'ledger'] }]);
+    expect(out).not.toContain('footer--columns');
+  });
+
   it('shows the year it is built in, from its own default copyright line (#828)', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
