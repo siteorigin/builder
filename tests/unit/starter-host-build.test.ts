@@ -298,7 +298,10 @@ describe('a website built as a server, for each host', () => {
     try {
       // No node_modules in it, nor in any folder above it, for a package to be found in.
       expect(filesIn(apart).filter((f) => f.split('/').includes('node_modules'))).toEqual([]);
-      for (let dir = dirname(apart); dir !== dirname(dir); dir = dirname(dir)) expect(existsSync(join(dir, 'node_modules')), dir).toBe(false);
+      for (let dir = dirname(apart); ; dir = dirname(dir)) {
+        expect(existsSync(join(dir, 'node_modules')), dir).toBe(false);
+        if (dir === dirname(dir)) break;
+      }
       const got = await answers(apart, join(apart, 'functions/sveltekit-render.mjs'), '(r) => m.default(r, { ip: "127.0.0.1" })');
       expectServerCode(got);
       expect(got['/venue/nowhere/']).toMatchObject({ status: 404, hook: 'on' });

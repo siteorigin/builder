@@ -254,10 +254,18 @@ describe('Netlify full site: packaging', () => {
     // A file of the build it does not have, or one outside it however it is spelled.
     expect((await refused(netlifyPayload(withChunk("import './gone.js';"), opts))).message).toMatch(/imports \.\/gone\.js \(in bundle\/chunks\/answer-a1b2\.js\), a file its build does not have/);
     expect((await refused(netlifyPayload(withChunk("export const later = () => import('./gone.js');"), opts))).message).toMatch(/imports \.\/gone\.js /);
-    for (const out of ['../../../outside.js', './%2e%2e/%2e%2e/%2e%2e/x.js']) expect((await refused(netlifyPayload(withChunk(`import '${out}';`, { 'x.js': '' }), opts))).message, out).toMatch(/a file its build does not have/);
+    // Out by a folder's name and back in, or with a slash Node.js refuses encoded.
+    for (const out of ['../../../outside.js', './%2e%2e/%2e%2e/%2e%2e/x.js', '../../../bundle/x.js', '../../../other/root/x.js', './%2e%2e%2Fdata.json'])
+      expect((await refused(netlifyPayload(withChunk(`import '${out}';`, { 'x.js': '', 'bundle/x.js': '', 'bundle/chunks/data.json': '{}' }), opts))).message, out).toMatch(/a file its build does not have/);
+    // Nor a URL or a module of Node.js's that is not there, even later.
+    for (const later of ['node:nonesuch', 'file:///var/task/x.js']) expect((await refused(netlifyPayload(withChunk(`export const later = () => import('${later}');`), opts))).message, later).toMatch(/which is nowhere in what is sent to Netlify/);
     // Every function is followed, not only the first.
     const second = { 'fn/api.mjs': "export { default } from '../bundle/api.mjs';\nexport const config = { \"path\": \"/api/*\" };\n", 'bundle/api.mjs': "import 'cookie';\nexport default () => new Response('');\n" };
-    expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, ...second }, entries: [FUNCTION, 'fn/api.mjs'] }), opts))).message).toMatch(/imports the package cookie \(in bundle\/api\.mjs\)/);
+    for (const entries of [
+      [FUNCTION, 'fn/api.mjs'],
+      ['fn/api.mjs', FUNCTION]
+    ])
+      expect((await refused(netlifyPayload(netlifyArtifact({ server: { ...SERVER, ...second }, entries }), opts))).message).toMatch(/imports the package cookie \(in bundle\/api\.mjs\)/);
     // Node.js's own modules, either spelling; a data: URL; a file named as a URL names it, with a query; the bundle's
     // package.json, as zipped; a file that is no module, which need only be there; a package loaded only later, which
     // fails or is done without as it is in the preview; a computed import, which cannot be followed; modules that load
@@ -270,6 +278,8 @@ describe('Netlify full site: packaging', () => {
         "import './space%20name.js?v=1#h';",
         "import { back } from './cycle.js';",
         "import 'data:text/javascript,export default 1';",
+        "import 'DATA:text/javascript,export default 2';",
+        "import { answer as again } from './/answer-a1b2.js';",
         "export const later = (name) => import(name);",
         "export const optional = () => import('@opentelemetry/api').catch(() => null);",
         "export const c = () => import('node:crypto');"

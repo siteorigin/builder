@@ -258,23 +258,25 @@ export function moduleLoads(file: string, source: string): ModuleLoad[] {
   return out;
 }
 
-/** The bundle's root, as a URL each module's relative specifiers resolve against as Node.js resolves them. */
-const BUNDLE_ROOT = 'file:///bundle/';
-
-/** Where a relative specifier of `file` leads in the bundle, by Node.js's own resolution, or null when it leads out of it. */
+/**
+ * Where a relative specifier of `file` leads in the bundle, by Node.js's own resolution, or null when it leads out of it
+ * or Node.js would refuse it. It is resolved from two roots: a path that climbs out and back in by a folder's name lands
+ * apart from one of them.
+ */
 function bundlePath(file: string, spec: string): string | null {
-  let url: URL;
-  try {
-    url = new URL(spec, new URL(file.split('/').map(encodeURIComponent).join('/'), BUNDLE_ROOT));
-  } catch {
-    return null;
-  }
-  if (!url.href.startsWith(BUNDLE_ROOT)) return null;
-  try {
-    return decodeURIComponent(url.pathname.slice(new URL(BUNDLE_ROOT).pathname.length));
-  } catch {
-    return null;
-  }
+  // Node.js refuses an encoded slash or backslash in a specifier.
+  if (/%2f|%5c/i.test(spec)) return null;
+  const at = (root: string): string | null => {
+    try {
+      const url = new URL(spec, new URL(file.split('/').map(encodeURIComponent).join('/'), root));
+      if (!url.href.startsWith(root)) return null;
+      return decodeURIComponent(url.pathname.slice(new URL(root).pathname.length)).replace(/\/{2,}/g, '/');
+    } catch {
+      return null;
+    }
+  };
+  const one = at('file:///bundle/');
+  return one !== null && one === at('file:///other/root/') ? one : null;
 }
 
 /**
@@ -302,11 +304,11 @@ export function unloadable(entries: string[], modules: Map<string, Buffer>, stop
         const target = bundlePath(file, spec);
         if (target === null || !modules.has(target)) return new HostingError('failed', `The website’s server code for Netlify imports ${shown}, a file its build does not have, so it would fail on Netlify and nothing was published. Publish again.`);
         queue.push(target);
-      } else if (isBuiltin(spec) || spec.startsWith('data:') || dynamic) {
+      } else if (isBuiltin(spec) || /^data:/i.test(spec)) {
         continue;
       } else if (spec.startsWith('/') || spec.startsWith('#') || /^[a-z][a-z0-9+.-]*:/i.test(spec)) {
         return new HostingError('failed', `The website’s server code for Netlify imports ${shown}, which is nowhere in what is sent to Netlify, so it would fail there and nothing was published.`);
-      } else {
+      } else if (!dynamic) {
         return new HostingError(
           'failed',
           `The website’s server code for Netlify imports the package ${shown}, which its function does not hold, so it would fail on Netlify and nothing was published. The project’s vite.config.js must bundle its server code for Netlify, as a new project’s does.`
