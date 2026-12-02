@@ -10,6 +10,7 @@ import type { EditorDestination } from '@shared/api';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { CollectionIndexLayout, confirmReadyMade } from './CollectionIndexLayout';
+import { CollectionIndexSort } from './CollectionIndexSort';
 import { resolveArchivePreset } from '@shared/archive-presets';
 import { redirectRecords } from '@shared/redirects';
 import { aiActivity, api, applyOps, commitDraft, commitOps, getState, markDraft, renamePage, setState, toast, undoAction, useStore } from '../store';
@@ -1556,6 +1557,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
         </button>
       </div>
       <CollectionIndexLayout collectionId={collectionId} name={name} settings={settings} />
+      <CollectionIndexSort collectionId={collectionId} name={name} settings={settings} />
       <div className="pages-collection-size">
         <Field label="Entries per page">
           {/* A choice made at once, so no typed value is ever held while the project changes under it. */}
