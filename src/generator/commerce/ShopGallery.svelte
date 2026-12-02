@@ -25,8 +25,8 @@
 
 {#if product}
 	<div class={['shop-gallery', beside && 'shop-gallery--beside', rootClass]}>
-		<div class={['shop-gallery__frame', imageClass]}>
-			{#if shown}<img class="shop-gallery__image" {...picture(shown, '(min-width: 768px) 50vw, 100vw')} alt={shown.altText || product.title} />{/if}
+		<div class="shop-gallery__frame">
+			{#if shown}<img class={['shop-gallery__image', imageClass]} {...picture(shown, '(min-width: 768px) 50vw, 100vw')} alt={shown.altText || product.title} />{:else}<div class={['shop-gallery__image', imageClass]}></div>{/if}
 		</div>
 		{#if showThumbnails && images.length > 1}
 			<ul class={['shop-gallery__thumbnails', thumbnailsClass]}>
@@ -50,16 +50,16 @@
 		min-width: 0;
 	}
 	.shop-gallery__frame {
-		overflow: hidden;
-		aspect-ratio: 1;
-		border-radius: var(--so-radius-lg, 0);
-		background: var(--so-color-surface-alt, color-mix(in srgb, currentColor 6%, transparent));
+		min-width: 0;
 	}
 	.shop-gallery__image {
 		display: block;
 		width: 100%;
-		height: 100%;
+		height: auto;
+		aspect-ratio: 1;
 		object-fit: cover;
+		border-radius: var(--so-radius-lg, 0);
+		background: var(--so-color-surface-alt, color-mix(in srgb, currentColor 6%, transparent));
 	}
 	.shop-gallery__thumbnails {
 		display: flex;
@@ -78,6 +78,7 @@
 		border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
 		border-radius: var(--so-radius-sm, 0);
 		background: none;
+		color: inherit;
 		cursor: pointer;
 	}
 	.shop-gallery__thumbnail:where([aria-pressed='true']) {

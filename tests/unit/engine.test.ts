@@ -1169,7 +1169,7 @@ describe('definition editing operations (§2.5)', () => {
       }
       inst.slots!.content = [];
       s.components[id].slots!.content.categories = ['banner' as never];
-      expect(errors(s).map((d) => d.message)).toEqual(['Section: the slot "content" lists categories other than hero, content, social-proof, conversion, media, layout, shell, primitive, custom.']);
+      expect(errors(s).map((d) => d.message)).toEqual(['Section: the slot "content" lists categories other than hero, content, social-proof, conversion, commerce, media, layout, shell, primitive, custom.']);
     });
 
     it('lets a component be made from content in a slot already over its limit, since it only takes that content’s place', () => {

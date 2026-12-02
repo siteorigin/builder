@@ -241,6 +241,9 @@ const OUTLINES: Readonly<Record<string, Build>> = {
     ]),
   // The search form's own words are controls; its results are found as the visitor searches.
   'site.search': (b) => b.el('root', 'section', {}, intro(b)),
+  // What they list is read from the store as the page opens.
+  'shop.collection-grid': (b) => b.el('root', 'section', {}, [chosenHeading(b, 'heading', prop('heading')), b.text('lead', 'p', prop('lead'))]),
+  'shop.search': (b) => b.el('root', 'section', {}, [chosenHeading(b, 'heading', prop('heading')), b.text('lead', 'p', prop('lead'))]),
   'block.feature': (b) => b.el('root', 'div', {}, [chosenHeading(b, 'title', prop('title')), b.el('md-badge', 'p', {}, [b.text('badge', 'span', prop('badge'))]), b.text('description', 'p', prop('description')), b.el('md-foot', 'div', { when: prop('link') }, [b.link('link', prop('link'), prop('linkLabel'), 'text', { when: prop('linkLabel') })])]),
   'block.stat': (b) =>
     b.el('root', 'div', {}, [b.el('md-figure', 'dl', {}, [b.el('label', 'dt', {}, [b.text('md-label', 'span', prop('label'))]), b.el('md-value-row', 'dd', {}, [b.text('value', 'span', prop('value')), b.text('unit', 'span', prop('unit'))])]), b.text('footnote', 'p', prop('footnote'))]),

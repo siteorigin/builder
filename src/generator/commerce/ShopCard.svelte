@@ -66,8 +66,8 @@
 </script>
 
 <article class={['shop-card', featured && 'shop-card--featured', cardClass]}>
-	<div class={['shop-card__frame', imageClass]}>
-		{#if image}<img class="shop-card__image" {...image} alt={product.featuredImage.altText || ''} loading="lazy" decoding="async" />{/if}
+	<div class="shop-card__frame">
+		{#if image}<img class={['shop-card__image', imageClass]} {...image} alt={product.featuredImage.altText || ''} loading="lazy" decoding="async" />{:else}<div class={['shop-card__image', imageClass]}></div>{/if}
 		{#if showBadge && !product.availableForSale}<span class={['shop-card__badge', badgeClass]}>{text().shopSoldOut}</span>{:else if showBadge && sale}<span class={['shop-card__badge', badgeClass]}>{text().shopSale}</span>{/if}
 	</div>
 	<div class="shop-card__body">
@@ -92,16 +92,15 @@
 	}
 	.shop-card__frame {
 		position: relative;
-		overflow: hidden;
-		aspect-ratio: 4 / 5;
-		border-radius: var(--so-radius-md, 0);
-		background: var(--so-color-surface-alt, color-mix(in srgb, currentColor 6%, transparent));
 	}
 	.shop-card__image {
 		display: block;
 		width: 100%;
-		height: 100%;
+		height: auto;
+		aspect-ratio: 4 / 5;
 		object-fit: cover;
+		border-radius: var(--so-radius-md, 0);
+		background: var(--so-color-surface-alt, color-mix(in srgb, currentColor 6%, transparent));
 	}
 	.shop-card__badge {
 		position: absolute;

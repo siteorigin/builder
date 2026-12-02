@@ -298,6 +298,16 @@ describe('where Image focus is offered', () => {
           if (!p.styleControls?.includes('aspectRatio')) continue;
           seen++;
           const at = `${file} ${c.id}: ${part}`;
+          // A shop component's picture is the store's, not an SoImage: its own <img>, or that of the runtime helper
+          // given the part's class, each covering its box.
+          if (c.source?.includes('../runtime/shop.svelte.js')) {
+            const helper = [...c.source.matchAll(/<(Shop[A-Z]\w*)\b[^>]*?\bimageClass=\{so_o\?\.(\w+)\}/g)].find((m) => m[2] === part)?.[1];
+            const source = helper ? readFileSync(`src/generator/commerce/${helper}.svelte`, 'utf8') : c.source;
+            const own = new RegExp(`<img class=\\{\\['([\\w-]+)', ${helper ? 'imageClass' : `so_o\\?\\.${part}`}\\]`).exec(source)?.[1];
+            expect(own, at).toBeDefined();
+            expect(new RegExp(`\\.${own} \\{[^}]*object-fit: cover;`).test(source), at).toBe(true);
+            continue;
+          }
           const cls = new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['([\\w-]+)', so_o\\?\\.${part}\\b`, 's').exec(c.source ?? '')?.[1];
           expect(cls, at).toBeDefined();
           expect(new RegExp(`:global\\(\\.${cls}\\) \\{[^}]*object-fit: cover;`).test(c.source!), at).toBe(true);

@@ -60,6 +60,8 @@ export function showcaseKind(def: ComponentDefinition): ShowcaseKind | null {
   const id = def.componentId;
   const tags = new Set(def.tags);
   if (def.category === 'shell') return null;
+  // What a store sells, beside its prices. The shop's blocks work inside its sections only, so they go with them.
+  if (def.category === 'commerce') return 'pricing';
   // Blocks, and the layouts that hold them.
   if (def.insertAs === 'element') return 'blocks';
   if (def.category === 'layout' && Object.keys(def.slots ?? {}).length) return 'blocks';
@@ -242,12 +244,7 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
   for (const k of kinds) {
     const id = ids.get(k.kind)!;
     const place = placeOn(id);
-    if (k.kind !== 'blocks') {
-      const nodes = k.components.map((c) => place(c.componentId));
-      pages.push(sitePage(id, k.title, k.route, nodes, nodes.map((n) => n.id)));
-      continue;
-    }
-    pages.push(blocksPage(state, id, k, place));
+    pages.push(k.kind === 'blocks' ? blocksPage(state, id, k, place) : sectionsPage(id, k, place));
   }
 
   // Entry feeds list a collection's published posts: a few sample ones, at an address of their own.
@@ -261,6 +258,36 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
     pages,
     nav: [{ label: 'Home', pageId: homeId }, ...kinds.map((k) => ({ label: k.title, pageId: ids.get(k.kind)! }))]
   };
+}
+
+/** The shop section and slot each of the shop's blocks works in. */
+const SHOP_SLOTS: Readonly<Record<string, readonly [section: string, slot: string]>> = {
+  'shop.collection-filters': ['shop.product-grid', 'filters'],
+  'shop.product-gallery': ['shop.product-details', 'gallery'],
+  'shop.price': ['shop.product-details', 'details'],
+  'shop.variant-selector': ['shop.product-details', 'details'],
+  'shop.purchase': ['shop.product-details', 'details']
+};
+
+/** A kind's page: its sections in the theme's order, with each of the shop's blocks in the section it works in. */
+function sectionsPage(id: string, k: { title: string; route: string; components: ComponentDefinition[] }, place: (componentId: string) => InstanceNode): PageDoc {
+  const sections = new Map(k.components.filter((c) => c.insertAs !== 'element').map((c) => [c.componentId, place(c.componentId)]));
+  const nodes: GraphNode[] = [...sections.values()];
+  const roots = nodes.map((n) => n.id);
+  for (const c of k.components.filter((c) => c.insertAs === 'element')) {
+    const block = place(c.componentId);
+    nodes.push(block);
+    const [section, slot] = Object.hasOwn(SHOP_SLOTS, c.componentId) ? SHOP_SLOTS[c.componentId] : ['', ''];
+    const host = sections.get(section);
+    if (!host) {
+      roots.push(block.id);
+      continue;
+    }
+    host.slots = { ...host.slots, [slot]: [...(host.slots?.[slot] ?? []), block.id] };
+    // Its own blocks in place of the built-in arrangement.
+    if (section === 'shop.product-details') host.variants = { ...host.variants, content: 'blocks' };
+  }
+  return sitePage(id, k.title, k.route, nodes, roots);
 }
 
 /**

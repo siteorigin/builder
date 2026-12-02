@@ -16,7 +16,7 @@ import { generateProject, SHOPIFY_DIR } from '@generator/index';
 import { SHOPIFY_LIBRARY } from '@generator/shopify-files.generated';
 import GENERATED from '../../src/generator/shopify-files.generated.ts?raw';
 // @ts-expect-error A plain script, without types.
-import { embeddedShopifyLibrary } from '../../scripts/embed-shopify-client.mjs';
+import { embeddedShopRuntime, embeddedShopifyLibrary } from '../../scripts/embed-shopify-client.mjs';
 // Imported so a change to any file of the library reruns this test (`vitest --changed` follows imports).
 import * as library from '@shared/shopify/index';
 import * as serverLibrary from '@shared/shopify/client.server';
@@ -75,6 +75,10 @@ describe('the embedded copy', () => {
     for (const [name, text] of onDisk) expect(SHOPIFY_LIBRARY.find(([n]) => n === name)![1] === text, `${name} is stale in src/generator/shopify-files.generated.ts`).toBe(true);
     // The whole module, as the script writes it now.
     expect(GENERATED === embeddedShopifyLibrary(), 'src/generator/shopify-files.generated.ts is not what the script writes').toBe(true);
+  });
+
+  it('holds the shop components’ runtime as it is now, the same way', () => {
+    expect(readFileSync(resolve('src/generator/commerce-files.generated.ts'), 'utf8') === embeddedShopRuntime(), 'src/generator/commerce-files.generated.ts is not what the script writes').toBe(true);
   });
 
   it('imports nothing but its own files, and nothing a browser loads imports the server’s', () => {
