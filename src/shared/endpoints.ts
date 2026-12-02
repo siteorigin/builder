@@ -5,7 +5,7 @@
  * and writes them (src/main/project/endpoints.ts); nothing here touches the disk.
  */
 
-export type EndpointLanguage = "ts" | "js";
+export type EndpointLanguage = 'ts' | 'js';
 
 /** An endpoint file of the project's, as the editor lists it. */
 export interface EndpointFile {
@@ -34,14 +34,9 @@ const PARAM = /^\[[^\]]+\]$/;
  */
 export function endpointAnswers(route: string, address: string): boolean {
   // SvelteKit's escapes for a character a folder name cannot hold (`[x+2d]`, `[u+0041]`) are that character.
-  const unescaped = (part: string) =>
-    part.replace(
-      /\[(?:x\+([0-9a-f]{2})|u\+([0-9a-f]{4,6}))\]/gi,
-      (_all, x: string | undefined, u: string | undefined) =>
-        String.fromCodePoint(parseInt(x ?? u!, 16)),
-    );
-  const parts = route.split("/").filter(Boolean).map(unescaped);
-  const want = address.split("/").filter(Boolean);
+  const unescaped = (part: string) => part.replace(/\[(?:x\+([0-9a-f]{2})|u\+([0-9a-f]{4,6}))\]/gi, (_all, x: string | undefined, u: string | undefined) => String.fromCodePoint(parseInt(x ?? u!, 16)));
+  const parts = route.split('/').filter(Boolean).map(unescaped);
+  const want = address.split('/').filter(Boolean);
   const at = (i: number, j: number): boolean => {
     if (i === parts.length) return j === want.length;
     const p = parts[i];
@@ -49,18 +44,11 @@ export function endpointAnswers(route: string, address: string): boolean {
       for (let k = j; k <= want.length; k++) if (at(i + 1, k)) return true;
       return false;
     }
-    if (OPTIONAL.test(p))
-      return at(i + 1, j) || (j < want.length && at(i + 1, j + 1));
+    if (OPTIONAL.test(p)) return at(i + 1, j) || (j < want.length && at(i + 1, j + 1));
     if (j >= want.length) return false;
     if (PARAM.test(p)) return at(i + 1, j + 1);
-    if (p.includes("[")) {
-      const text = new RegExp(
-        `^${p
-          .split(/\[[^\]]+\]/)
-          .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-          .join(".+")}$`,
-        "u",
-      );
+    if (p.includes('[')) {
+      const text = new RegExp(`^${p.split(/\[[^\]]+\]/).map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`, 'u');
       return text.test(want[j]) && at(i + 1, j + 1);
     }
     return p === want[j] && at(i + 1, j + 1);
@@ -69,19 +57,11 @@ export function endpointAnswers(route: string, address: string): boolean {
 }
 
 /** The request methods an endpoint can answer, as the tester offers them. */
-export const ENDPOINT_METHODS = [
-  "GET",
-  "POST",
-  "PUT",
-  "PATCH",
-  "DELETE",
-  "OPTIONS",
-  "HEAD",
-] as const;
+export const ENDPOINT_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'HEAD'] as const;
 export type EndpointMethod = (typeof ENDPOINT_METHODS)[number];
 
 /** Where every endpoint the editor makes lives: the first part of the address no page can have (shared/routes.ts). */
-export const ENDPOINT_PREFIX = "/api/";
+export const ENDPOINT_PREFIX = '/api/';
 
 /** An endpoint file's path: under src/routes, through folders of plain names, named +server.js or +server.ts. */
 const ENDPOINT_FILE = /^src\/routes(?:\/[^/\\\0]+)*\/\+server\.(js|ts)$/;
@@ -97,27 +77,18 @@ export const MAX_ENDPOINT_BYTES = 512 * 1024;
 
 /** Whether `file` names an endpoint file of the project's (see ENDPOINT_FILE), with no part that is `.` or `..`. */
 export function isEndpointFile(file: unknown): file is string {
-  return (
-    typeof file === "string" &&
-    file.length <= 400 &&
-    ENDPOINT_FILE.test(file) &&
-    !file.split("/").some((p) => p === "." || p === "..")
-  );
+  return typeof file === 'string' && file.length <= 400 && ENDPOINT_FILE.test(file) && !file.split('/').some((p) => p === '.' || p === '..');
 }
 
 /** Where the assistant's endpoints live (#1974): the site's own /api/ folder, never a page's route or a group above it. */
-export const API_ENDPOINT_DIR = "src/routes/api/";
+export const API_ENDPOINT_DIR = 'src/routes/api/';
 
 /**
  * Whether `file` is an endpoint the assistant may read and write: an endpoint file under src/routes/api/, through no
  * folder whose name starts with a dot.
  */
 export function isApiEndpointFile(file: unknown): file is string {
-  return (
-    isEndpointFile(file) &&
-    file.startsWith(API_ENDPOINT_DIR) &&
-    !file.split("/").some((p) => p.startsWith("."))
-  );
+  return isEndpointFile(file) && file.startsWith(API_ENDPOINT_DIR) && !file.split('/').some((p) => p.startsWith('.'));
 }
 
 /**
@@ -127,18 +98,13 @@ export function isApiEndpointFile(file: unknown): file is string {
  */
 export function endpointOrigins(text: string): string[] {
   const found = new Set<string>();
-  for (const m of text.matchAll(
-    /\b(?:https?|wss?):\/\/[^\s'"`<>()\\{}[\]]+/gi,
-  )) {
+  for (const m of text.matchAll(/\b(?:https?|wss?):\/\/[^\s'"`<>()\\{}[\]]+/gi)) {
     let address = m[0];
     // A template literal's `${...}` stops the match at its `$`: an address whose host is interpolated names no
     // origin, and one interpolated further along is cut back to what is written before the `$`.
-    if (
-      address.endsWith("$") &&
-      text[(m.index ?? 0) + address.length] === "{"
-    ) {
+    if (address.endsWith('$') && text[(m.index ?? 0) + address.length] === '{') {
       address = address.slice(0, -1);
-      if (!/^[a-z]+:\/\/[^/?#]+[/?#]/i.test(address)) continue;
+      if (!/^[a-z]+:\/+[^/?#]+[/?#]/i.test(address)) continue;
     }
     try {
       const url = new URL(address);
@@ -152,16 +118,15 @@ export function endpointOrigins(text: string): string[] {
 
 /** An endpoint file's route: its folders below src/routes, groups left out. */
 export function endpointRoute(file: string): string {
-  const parts = file.split("/").slice(2, -1);
+  const parts = file.split('/').slice(2, -1);
   const kept = parts.filter((p) => !/^\(.*\)$/.test(p));
-  return `/${kept.join("/")}`;
+  return `/${kept.join('/')}`;
 }
 
 /** The language of an endpoint file, by its extension. */
-export const endpointLanguage = (file: string): EndpointLanguage =>
-  file.endsWith(".ts") ? "ts" : "js";
+export const endpointLanguage = (file: string): EndpointLanguage => (file.endsWith('.ts') ? 'ts' : 'js');
 
-const METHOD_NAMES = new Set<string>([...ENDPOINT_METHODS, "fallback"]);
+const METHOD_NAMES = new Set<string>([...ENDPOINT_METHODS, 'fallback']);
 
 /**
  * The handlers an endpoint's text appears to export: `export function GET`, `export async function POST`,
@@ -170,20 +135,13 @@ const METHOD_NAMES = new Set<string>([...ENDPOINT_METHODS, "fallback"]);
  */
 export function endpointMethods(source: string): string[] {
   const found = new Set<string>();
-  for (const m of source.matchAll(
-    /\bexport\s+(?:async\s+)?(?:function\s*\*?\s*|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)/g,
-  ))
-    if (METHOD_NAMES.has(m[1])) found.add(m[1]);
+  for (const m of source.matchAll(/\bexport\s+(?:async\s+)?(?:function\s*\*?\s*|const\s+|let\s+|var\s+)([A-Za-z_$][\w$]*)/g)) if (METHOD_NAMES.has(m[1])) found.add(m[1]);
   for (const list of source.matchAll(/\bexport\s*\{([^}]*)\}/g))
-    for (const part of list[1].split(",")) {
-      const name = part
-        .trim()
-        .split(/\s+as\s+/)
-        .pop()
-        ?.trim();
+    for (const part of list[1].split(',')) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim();
       if (name && METHOD_NAMES.has(name)) found.add(name);
     }
-  return [...ENDPOINT_METHODS, "fallback"].filter((m) => found.has(m));
+  return [...ENDPOINT_METHODS, 'fallback'].filter((m) => found.has(m));
 }
 
 /**
@@ -193,43 +151,33 @@ export function endpointMethods(source: string): string[] {
 export function newEndpointRoute(typed: string): string | null {
   let route = typed.trim();
   if (!route) return null;
-  if (!route.startsWith("/")) route = `/${route}`;
-  if (!route.startsWith(ENDPOINT_PREFIX) && route !== "/api")
-    route = `/api${route}`;
-  route = route.replace(/\/+$/, "");
+  if (!route.startsWith('/')) route = `/${route}`;
+  if (!route.startsWith(ENDPOINT_PREFIX) && route !== '/api') route = `/api${route}`;
+  route = route.replace(/\/+$/, '');
   return newEndpointProblem(route) ? null : route;
 }
 
 /** Why `route` cannot be a new endpoint's address, in the editor's words, or null when it can. */
 export function newEndpointProblem(route: string): string | null {
-  if (!route.startsWith(ENDPOINT_PREFIX))
-    return "An endpoint’s address starts with /api/, which no page of the site can have.";
-  const parts = route.slice(ENDPOINT_PREFIX.length).split("/");
-  if (!parts[0]) return "Name the endpoint after /api/, as in /api/search.";
-  if (parts.length > MAX_SEGMENTS)
-    return `An endpoint’s address can have at most ${MAX_SEGMENTS} parts after /api/.`;
+  if (!route.startsWith(ENDPOINT_PREFIX)) return 'An endpoint’s address starts with /api/, which no page of the site can have.';
+  const parts = route.slice(ENDPOINT_PREFIX.length).split('/');
+  if (!parts[0]) return 'Name the endpoint after /api/, as in /api/search.';
+  if (parts.length > MAX_SEGMENTS) return `An endpoint’s address can have at most ${MAX_SEGMENTS} parts after /api/.`;
   for (const part of parts) {
-    if (!NEW_SEGMENT.test(part) || part.includes(".."))
-      return `“${part}” cannot be part of an endpoint’s address: use lower-case letters, numbers, hyphens and underscores, starting with a letter or number.`;
+    if (!NEW_SEGMENT.test(part) || part.includes('..')) return `“${part}” cannot be part of an endpoint’s address: use lower-case letters, numbers, hyphens and underscores, starting with a letter or number.`;
   }
   return null;
 }
 
 /** Where a new endpoint at `route` is written. */
-export const endpointFileFor = (
-  route: string,
-  language: EndpointLanguage,
-): string => `src/routes${route}/+server.${language}`;
+export const endpointFileFor = (route: string, language: EndpointLanguage): string => `src/routes${route}/+server.${language}`;
 
 /** What a new endpoint starts with: a GET that answers with JSON from the query, and a POST that reads a JSON body. */
-export function endpointStarter(
-  route: string,
-  language: EndpointLanguage,
-): string {
-  const ts = language === "ts";
-  const handler = ts ? `: RequestHandler` : "";
+export function endpointStarter(route: string, language: EndpointLanguage): string {
+  const ts = language === 'ts';
+  const handler = ts ? `: RequestHandler` : '';
   return `import { json } from '@sveltejs/kit';
-${ts ? `import type { RequestHandler } from './$types';\n` : ""}
+${ts ? `import type { RequestHandler } from './$types';\n` : ''}
 // ${route}: an API endpoint of the site's own. It runs on the server, so Publish to web publishes the site with a
 // server, and an export as a Node.js server needs Site with server (Site settings, Deployment), unless it answers the
 // same every time and says so with \`export const prerender = true\`.
@@ -253,7 +201,7 @@ export const POST${handler} = async ({ request }) => {
  * A form's answers: a question with several (a group of checkboxes) as a list, and a file by its name, size and type.
  * A file chooser left empty sends an unnamed, empty file, which is no answer.
  */
-function answers(data${ts ? ": FormData" : ""}) {
+function answers(data${ts ? ': FormData' : ''}) {
 	return Object.fromEntries(
 		[...new Set(data.keys())].flatMap((key) => {
 			const values = data
@@ -268,14 +216,10 @@ function answers(data${ts ? ": FormData" : ""}) {
 }
 
 /** What saving or making an endpoint did: its new hash and listing, or why not (`conflict`: it changed meanwhile). */
-export type EndpointWrite =
-  | { ok: true; hash: string; endpoint: EndpointFile; text?: string }
-  | { ok: false; message: string; conflict?: true };
+export type EndpointWrite = { ok: true; hash: string; endpoint: EndpointFile; text?: string } | { ok: false; message: string; conflict?: true };
 
 /** What deleting an endpoint did: the folders it left empty, removed with it, or why nothing was deleted. */
-export type EndpointDelete =
-  | { ok: true; removed: string[] }
-  | { ok: false; message: string; conflict?: true };
+export type EndpointDelete = { ok: true; removed: string[] } | { ok: false; message: string; conflict?: true };
 
 /** A test request the Endpoints panel sends to the project's preview server. */
 export interface EndpointRequest {
@@ -310,18 +254,14 @@ export function parseHeaderLines(text: string): Array<[string, string]> {
     .map((l) => l.trim())
     .filter(Boolean)
     .flatMap((l): Array<[string, string]> => {
-      const at = l.indexOf(":");
+      const at = l.indexOf(':');
       return at > 0 ? [[l.slice(0, at).trim(), l.slice(at + 1).trim()]] : [];
     });
 }
 
 /** A body laid out for reading: JSON indented when it is JSON, anything else as it came. */
-export function shownBody(
-  body: string,
-  headers: Array<[string, string]>,
-): { text: string; json: boolean } {
-  const type =
-    headers.find(([n]) => n.toLowerCase() === "content-type")?.[1] ?? "";
+export function shownBody(body: string, headers: Array<[string, string]>): { text: string; json: boolean } {
+  const type = headers.find(([n]) => n.toLowerCase() === 'content-type')?.[1] ?? '';
   const looks = /json/i.test(type) || /^\s*[[{]/.test(body);
   if (!looks) return { text: body, json: false };
   try {
