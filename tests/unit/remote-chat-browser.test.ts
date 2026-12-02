@@ -361,8 +361,8 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     })()`);
     const choices = page!.getByRole('list', { name: 'Pictures to choose from' });
     await choices.waitFor();
-    // A guest has no image button of its own, so it is never told of one.
-    expect(await page!.locator('#remote-question-hint').textContent()).not.toContain('image button');
+    // A guest has no image button of its own, so it is never told of one: the card adds no line about answering.
+    expect(await page!.locator('#remote-question-hint').count()).toBe(0);
     // Told apart by their IDs, since they share a name.
     expect(await choices.locator('.image-chip-id').allTextContents()).toEqual(['img-1', 'img-2']);
     await choices.getByRole('listitem').nth(1).getByRole('button', { name: /^Choose/ }).click();
@@ -392,8 +392,8 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
       })()`);
     const note = page!.locator('#remote-question-scope');
     await ask(['Yes, allow changes across the whole site', 'Just Our Story', 'No, only change the selection']);
-    await expect.poll(() => note.textContent()).toBe(' Allowing the whole site lets this request change any part of it. Just Our Story allows that page alone, for this request only.');
+    await expect.poll(() => note.textContent()).toBe(' Yes lets this request change the whole site. Just Our Story allows that page alone, for this request only.');
     await ask(['Yes, allow changes across the whole site', 'No, only change Home']);
-    await expect.poll(() => note.textContent()).toBe(' Allowing it lets this request change the whole site.');
+    await expect.poll(() => note.textContent()).toBe(' Yes lets this request change the whole site.');
   });
 });
