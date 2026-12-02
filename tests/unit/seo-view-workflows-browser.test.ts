@@ -435,6 +435,13 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await editor(page)).toMatchObject({ leftTab: 'posts', mode: 'edit', postView: 'write', post: { collectionId: 'posts', entryId: 'en_spring' } });
   });
 
+  /** Move to drafts, from the writer bar's More menu, by the keyboard: this page has no stylesheet, so the menu sits below the window. */
+  const moveToDrafts = async (page: Page) => {
+    await page.locator('#writer').getByRole('button', { name: 'More post actions' }).click();
+    await page.getByRole('menuitem', { name: /^Move to drafts/ }).focus();
+    await page.keyboard.press('Enter');
+  };
+
   it('keeps the writer from moving a post to drafts over a slug the view could not save', async () => {
     // The post holding the slug is a draft, so its address is free again once it moves.
     const page = await open(spring, run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', draft: true } as EditOperation));
@@ -443,8 +450,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.evaluate(() => (globalThis as unknown as Win).choose(null));
     await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write' }));
     await page.evaluate(() => (globalThis as unknown as Win).writer());
-    await page.locator('#writer').getByRole('button', { name: 'More post actions' }).click();
-    await page.getByRole('menuitem', { name: /^Move to drafts/ }).click();
+    await moveToDrafts(page);
     await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('See its search settings in the SEO view.')));
     expect(await applied(page)).toEqual([]);
     // Going somewhere else is not held up by it, even while the view that refused it is still there, put away.
@@ -457,8 +463,7 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     // Once the post has that very slug, there is nothing left unsaved to wait for.
     await page.evaluate(() => (globalThis as unknown as Win).fakeApply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_summer', slug: 'high-summer' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', slug: 'summer-glazing' }] }));
     expect((await applied(page)).length).toBe(2);
-    await page.locator('#writer').getByRole('button', { name: 'More post actions' }).click();
-    await page.getByRole('menuitem', { name: /^Move to drafts/ }).click();
+    await moveToDrafts(page);
     await page.waitForFunction(() => (globalThis as unknown as Win).applied.some((op) => op.draft === true));
   });
 
