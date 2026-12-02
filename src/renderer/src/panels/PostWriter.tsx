@@ -1737,7 +1737,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         <ContentCrumbs collection={collection} entryTitle={entry.title} noun={nounLower} />
         {/* A deleted entry is neither: the band says what it is. */}
         {!gone && (
-          <span className={`badge ${published ? 'green' : 'amber'}`}>
+          <span className="badge">
             {published && <Check aria-hidden="true" />}
             {published ? 'Published' : 'Draft'}
           </span>

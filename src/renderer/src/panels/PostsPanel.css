@@ -170,15 +170,18 @@
      up to two lines over a quieter line with Draft (published is unmarked) and the date. Its … sits at the end of that
      line, so the title has the row's whole width (#1520); a row with no such line keeps the … in a slot of its own. */
   .posts-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; container: posts / inline-size; }
-  /* A collection's head is two lines: ‹ Content (the way up, named) and the collection's options, then the collection's
-     name as the panel's title with New <entry> beside it, named at every width the head has room for. */
-  .posts-panel .panel-head.posts-head { flex-direction: column; align-items: stretch; gap: 0; height: auto; padding: 5px 8px 7px 8px; }
-  .posts-head-nav { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 26px; }
-  .posts-back.btn { gap: 2px; padding: 0 8px 0 3px; color: var(--text-2); font-size: 12px; font-weight: 500; }
+  /* A collection's head keeps the Content level's ruled 44px band, so the rule never moves between levels: the band
+     holds ‹ Content (the way up, named, its word where the top level's title is), and under it the collection's name
+     is the list's title, with New <entry> (named at every width the head has room for) and its options at the end. */
+  .posts-panel .panel-head.posts-head { flex-direction: column; align-items: stretch; gap: 0; height: auto; padding: 0; border-bottom: 0; margin-bottom: 0; }
+  .posts-head-nav { display: flex; align-items: center; height: 44px; padding: 0 10px 0 6px; border-bottom: 1px solid var(--border); }
+  /* The chevron's ink starts on the 14px inset the title and the rows' glyphs share. */
+  .posts-back.btn { gap: 2px; padding: 0 8px 0 2px; color: var(--text-2); font-size: 13px; font-weight: 500; }
   .posts-back.btn svg { width: 15px; height: 15px; }
   .posts-back.btn:hover { color: var(--text); }
-  .posts-head-main { display: flex; align-items: center; gap: 6px; min-height: 30px; padding-left: 6px; }
-  .posts-head-main h3 { flex: 1; min-width: 0; font-size: 15px; line-height: 20px; letter-spacing: -0.005em; }
+  /* 40px with or without New beside the title, so making a collection's first entry never moves its name. */
+  .posts-head-main { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 8px 8px 6px 14px; }
+  .posts-head-main h3 { flex: 1; min-width: 0; margin-right: 4px; font-size: 15px; line-height: 20px; letter-spacing: -0.005em; }
   /* Beside New, the title gives way last: whole up to half the line, so New's label is what shortens. */
   .posts-head-main:has(> .posts-head-add) h3 { flex: 0 0 auto; max-width: 50%; }
   .posts-panel .panel-head .btn.posts-head-add { flex: 0 1 auto; min-width: 0; margin-left: auto; gap: 5px; padding: 0 7px 0 5px; font-size: 12px; color: var(--text-2); }
@@ -191,9 +194,8 @@
   .content-collection.list-item { align-items: flex-start; gap: 8px; min-height: 42px; padding: 3px 6px 3px 8px; font-size: 13px; cursor: default; }
   .content-collection .post-title { font-weight: 500; }
   .content-collection.current .post-title { font-weight: 600; }
-  .content-collection.current .post-glyph { background: var(--accent-fill); color: var(--on-accent); }
+  .content-collection.current .post-glyph { color: var(--accent-text); }
   .content-collection .post-glyph svg { width: 15px; height: 15px; color: inherit; }
-  .content-collection.current .post-glyph svg { width: 14px; height: 14px; }
   /* A collection's counts wrap under its name rather than run into the chevron; no row menu needs their end. */
   .content-collection .post-meta { padding-right: 0; white-space: normal; overflow-wrap: anywhere; }
   /* A collection's whole name, however long: two that share their opening words still differ. */
@@ -366,13 +368,23 @@
   .posts-add-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .posts-note { margin: 4px 12px; font-size: 12px; color: var(--text-3); }
   /* What stays put above the list: the find, then the status filter, with a rule under them the list scrolls beneath. */
-  .posts-tools { flex: none; padding-bottom: 6px; }
-  /* Once the list is scrolled under them, a hairline says rows run on underneath (as Pages does under Find); its edge is
-     always there, transparent at rest, so nothing shifts. */
-  .posts-panel:has(> .posts-tools) > .panel-body { border-top: 1px solid transparent; }
-  .posts-panel:has(> .posts-tools) > .panel-body.scrolled { border-top-color: var(--border); }
+  .posts-tools { flex: none; padding: 2px 0 6px; }
+  /* Find and the filters share the rows' 6px box edge on both sides. Find keeps 8px under it, so its focus ring clears
+     the tray. */
+  .posts-panel .posts-find { margin: 0 6px 8px; }
+  /* Once the list is scrolled under the collection's title (and its tools), a hairline says rows run on underneath (as
+     Pages does under Find); its edge is always there, transparent at rest, so nothing shifts. */
+  .posts-panel:not(.posts-index) > .panel-body { border-top: 1px solid transparent; }
+  .posts-panel:not(.posts-index) > .panel-body.scrolled { border-top-color: var(--border); }
+  /* The list's scrollbar is a 6px thumb in a 6px gutter, and the list keeps no right padding of its own, so a row's box
+     sits 6px in from both sides of the sidebar, scrolling or not, with Find and the filters on the same edges. */
+  .posts-panel > .panel-body { scrollbar-width: auto; scrollbar-color: auto; }
+  .posts-panel > .panel-body::-webkit-scrollbar { width: 6px; background: transparent; }
+  /* A 3px thumb, 2px clear of a row's ring beside it. */
+  .posts-panel > .panel-body::-webkit-scrollbar-thumb { border: solid transparent; border-width: 1px 1px 1px 2px; border-radius: 3px; background: var(--border-control) padding-box; }
+  .posts-panel :is(.posts-list, .content-collections).list { padding-right: 0; }
   /* A category filter takes its own line when the status filter leaves it too little room. */
-  .posts-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 10px; }
+  .posts-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 0 6px; }
   /* The tray never runs past the sidebar: should its options not fit even with their counts under their labels (larger
      text spacing), whole options go to a second line of the same tray. */
   .posts-filters .segmented { flex: 1 1 100%; max-width: 100%; flex-wrap: wrap; }
@@ -383,10 +395,12 @@
   .posts-filter-option { display: inline-flex; align-items: baseline; gap: 0 5px; }
   /* A row too narrow for each count beside its label (measured: PostsPanel.tsx countsNeedStacking) puts each count
      under its label, rather than dropping any (#1520). The options keep their side padding, so the measure holds. */
-  .posts-filters.stacked .segmented button { height: auto; min-height: 22px; padding: 2px 7px; }
+  .posts-filters.stacked .segmented button { height: auto; min-height: 22px; padding: 3px 7px; }
   .posts-filters.stacked .posts-filter-option { flex-direction: column; align-items: center; line-height: 14px; }
-  .posts-filter-count { font-variant-numeric: tabular-nums; color: var(--text-3); }
-  .posts-filters .segmented button[aria-checked='true'] .posts-filter-count { color: var(--text-2); }
+  /* --text-3 falls under 4.5:1 on the tray's ground, so a count takes its label's --text-2, and the regular weight keeps
+     it apart from its label (the chosen option's included). */
+  .posts-filter-count { font-variant-numeric: tabular-nums; color: var(--text-2); }
+  .posts-filters .segmented button .posts-filter-count, .posts-filters .segmented .posts-filter-count::after { font-weight: 400; }
   .posts-category { flex: 1 1 90px; min-width: 90px; }
   .posts-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 14px 12px; color: var(--text-2); font-size: 13px; }
   .posts-empty p { margin: 0 0 2px; line-height: 18px; overflow-wrap: anywhere; text-wrap: pretty; }
@@ -403,16 +417,20 @@
   /* 2px more under the Draft and date line than over the title: the badge fills its line, the title's leading doesn't,
      so the two insets read the same, and the … centred on that line clears the row's edge. */
   .posts-list .post-row:has(.post-meta) { padding-block: 3px 5px; }
-  .posts-list .post-row.selected { font-weight: 400; }
+  /* The open entry is the shared row's one shape, its tint and 1px ring, with the title in ink at its own weight (a
+     heavier one would re-break a two-line title as it opens). The glyph only takes the accent's colour. */
+  .posts-list .post-row.selected { font-weight: 400; color: var(--text); }
   /* A row with no Draft or date line keeps its … in a slot of its own, level with the title's first line; it overhangs
      that 18px line so a one-line row stays 30px. */
   .posts-list .post-row > .actions { align-self: flex-start; margin-block: -2px; }
-  /* The glyph says what the entry is (a draft, an article, a record); on the open entry it sits in a filled tile. Its
-     20px box is centred on the title's first 18px line. */
+  /* The glyph says what the entry is (a draft, an article, a record). Its 20px box is centred on the title's first 18px
+     line. */
   .post-glyph { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); color: var(--text-3); }
+  /* A 15px glyph in its 20px box would start its ink 2.5px in from the 14px rail the head's title and pictures start on:
+     the box sits 2px out, and gives the 2px back on the title's side. */
+  :is(.posts-list:not(.pictured), .content-collections) .post-glyph { margin-inline: -2px 2px; }
   .posts-list .post-glyph svg { width: 15px; height: 15px; color: inherit; }
-  .posts-list .post-row.selected .post-glyph:not(.pictured) { background: var(--accent-fill); color: var(--on-accent); }
-  .posts-list .post-row.selected .post-glyph svg { width: 14px; height: 14px; }
+  .posts-list .post-row.selected .post-glyph { color: var(--accent-text); }
   /* A collection with pictures shows each entry by its own (its featured image, or its first image field): a 36px tile
      on the title's edge, and a quiet tile with the glyph for an entry without one, so every title starts on one edge.
      The open entry keeps its picture (the row's fill and ring say it is open); a picked one shows its check. */
@@ -423,7 +441,9 @@
   .posts-list.pictured .post-row:not(:has(.post-meta)) { align-items: center; }
   .posts-list.pictured .post-row:not(:has(.post-meta)) > .actions { align-self: center; margin-block: 0; }
   .posts-list.pictured .post-glyph { width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--active); overflow: hidden; }
-  .posts-list.pictured .post-glyph.pictured { background: var(--seg-tray); box-shadow: inset 0 0 0 1px var(--border); }
+  /* The tile's hairline is drawn over its picture, so a pale or a dark one still has its edge. */
+  .posts-list.pictured .post-glyph.pictured { position: relative; background: var(--seg-tray); }
+  .posts-list.pictured .post-row:not(.picked) .post-glyph.pictured::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--border); pointer-events: none; }
   .posts-list.pictured .post-glyph img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .posts-list.pictured .post-glyph.pictured .asset-noimg { width: 15px; height: 15px; }
   .posts-list.pictured .post-row.picked .post-glyph { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
@@ -431,7 +451,6 @@
   /* Two lines before a title is cut, so titles that share their opening words still differ on screen (#1520). The whole
      title is the row's name and tooltip, and keyboard focus on a row cut short shows it in the peek card. */
   .post-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; line-height: 20px; padding-right: 4px; }
-  .posts-list .post-row.selected .post-title { font-weight: 600; }
   /* Draft and the date on one line, with room kept at its end for the row's …, which never takes the title's width. */
   .post-meta { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; min-width: 0; padding-right: 26px; font-size: 12px; line-height: 16px; color: var(--text-3); white-space: nowrap; }
   /* Centred on the line, level with Draft and the date. */
@@ -440,11 +459,12 @@
   /* A record's facts (#2869): one line beside its Draft badge, cut with an ellipsis; a zero basis keeps a long line
      from wrapping under the badge, and the whole of it is in the row's description. */
   .post-summary { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  /* The badge size (11px, 600) on the meta line's 16px, on an opaque ground so a hovered row's tint cannot thin it. */
-  .post-status.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
+  /* Draft is the neutral badge (11px, 600) on the meta line's 16px: a status, not a warning, so it takes no hue, and its
+     ground is the ink tint, so it sits on the open row's blue and a hovered row's grey alike. */
+  .post-status.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; }
   .posts-list .post-row:is(.selected, .picked) :is(.post-meta, .post-found) { color: var(--text-2); }
   /* While finding, what matched when it is not in the title: the byline, the address or the excerpt around it. */
-  .post-found { font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .post-found { margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--text-3); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .posts-list.finding .post-title { display: block; -webkit-line-clamp: none; overflow-wrap: anywhere; }
   /* Show full titles (the collection's options): every title whole. */
   .posts-list.full-titles .post-title { display: block; -webkit-line-clamp: none; }
@@ -453,20 +473,26 @@
   .posts-list mark { background: none; color: inherit; font-weight: 600; }
   .posts-list :is(.post-found, .post-meta) mark { color: var(--text-2); }
   .posts-list .post-row:is(.selected, .picked) :is(.post-found, .post-meta) mark { color: var(--text); }
-  .posts-list.finding .post-row.selected .post-title:has(mark) { font-weight: 400; }
   .posts-list .post-row.selected .actions .icon-btn.hover-only,
   .posts-list .post-row.menu-open .actions .icon-btn.hover-only { opacity: 1; }
+  /* A row focus came to by a click or a level change, with no ring showing, shows no … either: only the pointer, a
+     visible focus, the open entry or its own menu bring it up. */
+  .posts-list .post-row:focus:not(:focus-visible, :hover, .selected, .menu-open) .actions .icon-btn.hover-only { opacity: 0; }
   /* Focus on the open entry's row: the 2px focus outline, a 1px gap of panel, then the fill (as in Pages). */
   .posts-list .post-row.selected:focus-visible { box-shadow: inset 0 0 0 3px var(--panel); }
-  /* Forced colours drop the fill, so the open and picked entries keep an outline in the system's selected colour. */
+  /* Forced colours drop the fill, so the open and picked entries keep an outline in the system's selected colour. With
+     focus on one, the outline is the focus colour and the selected colour moves to a 1px ring 2px inside it, as the
+     panel's moat does in the normal themes. */
   @media (forced-colors: active) {
     .posts-list .post-row:is(.selected, .picked), .content-collection.current { outline: 2px solid SelectedItem; outline-offset: -2px; }
+    .posts-list .post-row:is(.selected, .picked):focus-visible, .content-collection.current:focus-visible { outline-color: Highlight; }
+    .posts-filters .segmented button[aria-checked='true'] .posts-filter-count { color: inherit; }
+    .posts-list .post-row:is(.selected, .picked):focus-visible::after, .content-collection.current:focus-visible::after { content: ''; position: absolute; inset: 4px; border: 1px solid SelectedItem; border-radius: var(--r-xs); pointer-events: none; }
   }
   .posts-list-wrap { position: relative; }
   /* Picked to change together (#1507): a tint, and a check in the glyph's tile, apart from the open entry's fill. */
   .posts-list .post-row.picked:not(.selected) { background: var(--accent-soft); color: var(--accent-text); }
   .posts-list .post-row.picked .post-glyph { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); }
-  .posts-list .post-row.picked.selected .post-glyph { color: var(--on-accent); }
   /* What the picked posts can do, above the list: how many, their actions, and clearing them. */
   .posts-picked { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 10px 4px; padding: 4px 4px 4px 10px; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font-size: 12px; font-variant-numeric: tabular-nums; }
   .posts-picked-count { margin-right: auto; font-weight: 600; white-space: nowrap; }
@@ -483,10 +509,14 @@
     .posts-list.pictured .post-row { gap: 8px; min-height: 40px; }
     .posts-list.pictured .post-glyph { width: 28px; height: 28px; }
     .posts-panel .panel-head .btn.posts-head-add { width: 26px; padding: 0; justify-content: center; gap: 0; }
-    /* New is only its icon here, so the title has the rest of the line. */
-    .posts-head-main:has(> .posts-head-add) h3 { max-width: calc(100% - 32px); }
-    .posts-panel .posts-list { padding-inline: 4px; }
-    .posts-list .post-row { padding-left: 6px; gap: 6px; }
+    /* New is only its icon here, so the title has the rest of the line beside it and the options. */
+    .posts-head-main:has(> .posts-head-add) h3 { max-width: calc(100% - 56px); }
+    .posts-list .post-row { gap: 6px; }
+    /* The options give up their side room first (the same in either layout, so the measure holds), which keeps two-digit
+       counts beside their labels down to the narrowest sidebar; longer ones still stack (countsNeedStacking). */
+    .posts-filters .segmented button { padding: 0 2px; }
+    .posts-filters.stacked .segmented button { padding: 3px 2px; }
+    .posts-filter-option { gap: 0 3px; }
   }
 
   .posts-previewing { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 2px 6px 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--accent-soft); font-size: 12px; color: var(--text-2); }

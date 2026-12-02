@@ -5,6 +5,8 @@
  * light, the brand sky in dark) is the only accent: selection, focus, the selected row and the primary action.
  * Other hues carry meaning only, always with an icon and words: green = shared header/footer, amber = site-wide,
  * plum = component definition, red = danger. AI has no hue of its own (it uses the accent and the Sparkles icon).
+ * A plain status (Draft, Published, Read-only) is the neutral badge, never a hue: it says what something is, not
+ * that anything needs care, and it sits on any ground, the selected row's tint included.
  * The canvas stays neutral so the user's website keeps its own colours.
  *
  * Contrast floors (WCAG 2.2): every text token is at least 4.5:1 on --panel, --panel-2 and --raised in its

@@ -136,7 +136,7 @@ export function SeoPanel() {
                       <span className="seo-row-meta">
                         <span className="seo-row-address ellipsis">{d.address}</span>
                         {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
-                        {d.draft && <span className="badge amber">Draft</span>}
+                        {d.draft && <span className="badge">Draft</span>}
                       </span>
                     </button>
                     </Tooltip>
@@ -471,7 +471,7 @@ function SeoOverview({
                       <span className="seo-ov-name">
                         {r.home && <House role="img" aria-label="Home page" />}
                         <span dir="auto">{r.name}</span>
-                        {r.draft && <span className="badge amber">Draft</span>}
+                        {r.draft && <span className="badge">Draft</span>}
                       </span>
                       <span className="seo-ov-where ellipsis">{where}</span>
                     </button>
