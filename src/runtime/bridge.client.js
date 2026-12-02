@@ -1835,6 +1835,11 @@ document.addEventListener(
       if (a && a.origin !== location.origin) {
         e.preventDefault();
         send('externalLink', { href: a.href });
+      } else if (a && /\/rss(?:\/[^/]+)?\.xml$/i.test(a.pathname)) {
+        // A feed (#3139) is XML for a feed reader, not a page: loaded here it would leave the preview with no page and
+        // nothing to step back from, so it opens in the browser instead, as a link that leaves the site does.
+        e.preventDefault();
+        send('externalLink', { href: a.href });
       } else if (a && a.hasAttribute('download')) {
         // The preview downloads nothing; the editor says what visitors get instead.
         e.preventDefault();

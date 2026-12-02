@@ -14,7 +14,6 @@ import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchive
 import { hasTerm } from './entry-feed';
 import { archiveEntries } from './archive-sort';
 import { validateRoute } from './routes';
-import { siteHasFeed } from './rss-files';
 import { collectionLanguage } from './languages';
 import { visitorTextFor } from './visitor-text';
 
@@ -298,15 +297,15 @@ export function linkRoutes(state: ProjectState): RichRoutes {
 
 /**
  * Whether a page shows a link as one, reading it back by its address (see linkRoutes): false for a link to an entry
- * with no page of its own, to a term's archive the website has not got, or to a feed it has not got, which the page shows as words alone.
+ * with no page of its own, to a term's archive the website has not got, or to a feed it has not got (as `hasFeed` says: generator/rss.ts siteFeedGap), which the page shows as words alone.
  */
-export function linkShown(state: ProjectState): (link: LinkValue) => boolean {
+export function linkShown(state: ProjectState, hasFeed: () => boolean = () => true): (link: LinkValue) => boolean {
   const routes = Object.values(linkRoutes(state));
   const entries = new Set(routes.flatMap((l) => (l.type === 'entry' ? [l.target] : [])));
   const terms = new Set(routes.flatMap((l) => (l.term ? [termArchiveKey(l.target, l.term)] : [])));
   // And a link to the site's feed while the site has none (#3139).
   let feed: boolean | undefined;
-  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : l.type === 'feed' ? (feed ??= siteHasFeed(state)) : true);
+  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : l.type === 'feed' ? (feed ??= hasFeed()) : true);
 }
 
 /** The collections a link can go to the index of, by ID, each with its name and its index's address. */

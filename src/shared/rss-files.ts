@@ -3,9 +3,7 @@
  * `/rss/<collection ID>.xml`. Kept apart from the generator so the main process can tell a feed's file by its path alone.
  */
 
-import type { ProjectState } from './types';
-import { hasDetailPages, inSiteFeed, isCollectionId, isDraftEntry, siteEntries } from './collections';
-import { publicUrl } from './public-url';
+import { hasDetailPages, inSiteFeed, isCollectionId } from './collections';
 
 /** The site's feed's file name, at the root of the website. */
 export const RSS_FILE = 'rss.xml';
@@ -30,17 +28,3 @@ export function isRssPath(path: string): boolean {
 /** Whether a collection's entries go in the site's feed: they have pages of their own, and it lists them. */
 export const listedInFeed = (settings: { pages?: unknown; kind?: unknown; rss?: unknown } | undefined): boolean => hasDetailPages(settings) && inSiteFeed(settings);
 
-/**
- * Whether the site has its feed, as the editor reads it (generator/rss.ts feedLink says it for the website): a public
- * URL to give its addresses, and a published entry it lists. A `feed` link goes to it only then, and shows its words
- * alone otherwise (#3139).
- */
-export function siteHasFeed(state: ProjectState): boolean {
-  return siteFeedGap(state) === null;
-}
-
-/** What the site's feed still waits for (a public URL, then a published entry it lists), or null when it has one. */
-export function siteFeedGap(state: ProjectState): 'public-url' | 'entries' | null {
-  if (!publicUrl(state.site)) return 'public-url';
-  return siteEntries(state).some(({ collection, entry }) => !isDraftEntry(entry) && inSiteFeed(collection.settings)) ? null : 'entries';
-}

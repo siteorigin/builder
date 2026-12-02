@@ -47,7 +47,8 @@ import { effectiveItem, teaserPage } from '@shared/page-teasers';
 import { isCalendarDate } from '@shared/dates';
 import { ENTRY_QUERY_PROPS, entryQuery, feedCollection, feedLimit, hasCollections, listedEntries, pinState, publishedEntries, termsNamed, type EntryQuery, type PinState } from '@shared/entry-feed';
 import { entryPickerLabel, entryTitleCounts, findEntry, hasDetailPages, isDraftEntry } from '@shared/collections';
-import { RSS_HREF, listedInFeed, siteFeedGap } from '@shared/rss-files';
+import { RSS_HREF, listedInFeed } from '@shared/rss-files';
+import { siteFeedGap } from '@generator/rss';
 import { linkIndexes, linkTerms } from '../lib/link-indexes';
 import { linkableEntries } from '../lib/linkable-entries';
 import { openPost, selectPage } from '../lib/actions';
@@ -637,7 +638,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
   // Whether the site lists any collection in its RSS feed, which decides whether the feed is offered (#3139), and what
   // a feed link still waits for before it goes anywhere.
   const anyFeed = useMemo(() => Object.values(state.collections ?? {}).some((c) => listedInFeed(c?.settings)), [state.collections]);
-  const feedGap = type === 'feed' && !pending ? siteFeedGap(state) : null;
+  const feedGap = useMemo(() => (type === 'feed' && !pending ? siteFeedGap(state) : null), [state, type, pending]);
   const lastEntry = useRef<string | null>(null);
   if (v.type === 'entry' && linkable.some((e) => e.id === v.target)) lastEntry.current = v.target;
   const pickType = (t: LinkValue['type']) => {
@@ -689,7 +690,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
       {/* The kind of link is named by the field's own label ("Link"), so it takes no second name on screen; each
           control after it is named above it, and what is wrong with a control is said under that control, once. */}
       <div className="insp-link-grid">
-        <select id={kindId} className="select sm" value={type} aria-label={caption && !named('Link type').toLowerCase().includes(caption.toLowerCase()) ? `${caption}, ${named('Link type').toLowerCase()}` : named('Link type')} aria-invalid={(invalid && !pending) || undefined} aria-describedby={describedBy} onChange={(e) => pickType(e.target.value as LinkValue['type'])}>
+        <select id={kindId} className="select sm" value={type} aria-label={caption && !named('Link type').toLowerCase().includes(caption.toLowerCase()) ? `${caption}, ${named('Link type').toLowerCase()}` : named('Link type')} aria-invalid={(invalid && !pending) || undefined} aria-describedby={[describedBy, feedGap ? missingId : ''].filter(Boolean).join(' ') || undefined} onChange={(e) => pickType(e.target.value as LinkValue['type'])}>
           <option value="none">No link</option>
           <optgroup label="On this site">
             <option value="page">Page</option>

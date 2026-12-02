@@ -226,6 +226,7 @@ describe.skipIf(!browserInstalled)('The link picker goes to the site’s RSS fee
     const none = createStarterState('business', 'No feed', false);
     await open(none, { type: 'none', target: '' });
     expect(await kinds()).not.toContain('feed');
+    expect(errors).toEqual([]);
     await context.close();
     await open(none, { type: 'feed', target: '/rss.xml' });
     expect(await kinds()).toContain('feed');

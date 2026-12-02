@@ -9,7 +9,7 @@ import { applyOperations } from '@engine/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { linkFromTarget, linkToTarget } from '@shared/richtext';
 import { linkShown } from '@shared/archives';
-import { siteFeedGap, siteHasFeed } from '@shared/rss-files';
+import { hasSiteFeed, siteFeedGap } from '@generator/rss';
 import { generateProject, publishedState, resolveLink } from '@generator/index';
 import { siteLinks } from '@generator/checks';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
@@ -48,15 +48,19 @@ describe('a link to the site’s RSS feed', () => {
 
   it('goes to /rss.xml while the site has a feed, and nowhere without a Public URL or a published post', () => {
     const { state } = seoSite();
-    expect(siteHasFeed(state)).toBe(true);
+    expect(siteFeedGap(state)).toBeNull();
+    expect(hasSiteFeed(state)).toBe(true);
     expect(resolveLink(FEED, { state })).toEqual({ href: '/rss.xml' });
     expect(resolveLink({ ...FEED, newTab: true }, { state })).toEqual({ href: '/rss.xml', newTab: true });
-    expect(linkShown(state)(FEED)).toBe(true);
+    expect(linkShown(state, () => !siteFeedGap(state))(FEED)).toBe(true);
+    // A stored target other than the feed's (a hand edit) goes nowhere.
+    expect(resolveLink({ type: 'feed', target: '/other.xml' }, { state })).toBeNull();
     for (const [s, gap] of [[noUrl(state), 'public-url'], [noPost(state), 'entries']] as const) {
       expect(siteFeedGap(s)).toBe(gap);
       expect(resolveLink(FEED, { state: s })).toBeNull();
       expect(resolveLink(FEED, { state: publishedState(s) })).toBeNull();
-      expect(linkShown(s)(FEED)).toBe(false);
+      expect(hasSiteFeed(s)).toBe(false);
+      expect(linkShown(s, () => !siteFeedGap(s))(FEED)).toBe(false);
     }
   });
 
@@ -77,5 +81,18 @@ describe('a link to the site’s RSS feed', () => {
     expect(none.get('src/routes/+layout.svelte')).toContain('{"id":"i_feed","label":"Subscribe","link":null');
     expect(none.get('src/routes/+layout.svelte')).not.toContain('/rss.xml');
     expect(siteLinks(off).some((l) => l.link.type === 'feed')).toBe(false);
+  });
+});
+
+describe('Collection settings', () => {
+  it('say the feed is not made while the site has no Public URL, for a collection listed in it', async () => {
+    const { draftFeedNote, schemaDraftOf } = await import('../../src/renderer/src/lib/content');
+    const { state } = seoSite();
+    const draft = schemaDraftOf(state.collections.posts);
+    expect(draftFeedNote(draft, state.site)).toBeNull();
+    expect(draftFeedNote(draft, noUrl(state).site)).toBe('The site has no RSS feed at /rss.xml yet: set a Public URL in Site details, and it is made with each published entry listed.');
+    // Nothing to say of a collection the feed leaves out, or whose entries have no pages.
+    expect(draftFeedNote({ ...draft, rss: false }, noUrl(state).site)).toBeNull();
+    expect(draftFeedNote({ ...draft, detail: false }, noUrl(state).site)).toBeNull();
   });
 });

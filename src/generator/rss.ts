@@ -415,3 +415,18 @@ function feedEntries(live: ProjectState) {
 export function hasFeedEntries(state: ProjectState): boolean {
   return feedEntries(publishedState(state)).length > 0;
 }
+
+/**
+ * What the site's feed still waits for, a public URL and then a published entry it lists, or null when the website has
+ * it: a `feed` link goes to it only then, and the link picker says which (#3139).
+ */
+export function siteFeedGap(state: ProjectState): 'public-url' | 'entries' | null {
+  if (!publicUrl(state.site)) return 'public-url';
+  return hasFeedEntries(state) ? null : 'entries';
+}
+
+/** Whether the website has its feed, worked out once per state in a run, however many links go to it. */
+export function hasSiteFeed(state: ProjectState): boolean {
+  const has = (s: ProjectState) => siteFeedGap(s) === null;
+  return isTracked(state) ? derived(state, 'rss-has-feed', has) : perRun(state, 'rss-has-feed', has);
+}

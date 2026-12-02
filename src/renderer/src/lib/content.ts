@@ -3,7 +3,9 @@
  * record) made from a starter or from scratch, what each one's entries are called, and the schema settings its dialog
  * edits, turned into the operations the engine takes. Plain functions over the project, tested without a renderer.
  */
-import type { Collection, CollectionFieldSchema, CollectionKind, ListFieldCellSchema, ListFieldSchema, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState, RssContent } from '@shared/types';
+import { publicUrl } from '@shared/public-url';
+import { RSS_HREF } from '@shared/rss-files';
+import type { Collection, CollectionFieldSchema, CollectionKind, ListFieldCellSchema, ListFieldSchema, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState, RssContent, SiteDoc } from '@shared/types';
 import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES, LIST_FIELD_CELL_TYPES, MAX_LIST_FIELD_CELLS } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
@@ -482,6 +484,12 @@ export const draftFactFields = (draft: SchemaDraft, fact: EntryStructuredFact): 
 
 /** Whether the draft's entries would be in the site's RSS feed: its own choice, or its kind's as the draft has it. */
 export const draftInFeed = (draft: SchemaDraft): boolean => inSiteFeed({ kind: draft.kind, rss: draft.rss });
+/**
+ * What Collection settings say of a feed the collection is listed in but the site does not make yet (#3139): the feed
+ * needs a Public URL to give its entries full addresses. Null while there is nothing to say.
+ */
+export const draftFeedNote = (draft: SchemaDraft, site: Pick<SiteDoc, 'baseUrl'>): string | null =>
+  draft.detail && draftInFeed(draft) && !publicUrl(site) ? `The site has no RSS feed at ${RSS_HREF} yet: set a Public URL in Site details, and it is made with each published entry listed.` : null;
 
 /**
  * The draft's choice once the feed switch is set: the collection's own, kept whatever its kind becomes, until the
