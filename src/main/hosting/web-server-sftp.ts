@@ -134,6 +134,8 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
   };
   conn.on('close', lost);
   sftp.on('close', lost);
+  // The server ended the channel: nothing more sent on it is answered.
+  sftp.on('end', lost);
   /** Run one SFTP request: a connection that is gone becomes ConnectionLost, and so does any request once it is. */
   const call = <T>(run: (cb: (e: (Error & { code?: number }) | null | undefined, v?: T) => void) => void) =>
     new Promise<T>((resolve, reject) => {
@@ -155,19 +157,31 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
   const missing = (e: unknown) => (e as { code?: unknown })?.code === NO_SUCH_FILE;
   /**
    * Write `bytes` into the file at `path` from `offset`, through a handle of its own opened with `flags`: its pieces all
-   * under way together, then the handle closed, also after a failure (once every write has settled).
+   * under way together, then the handle closed, also after a failure (once every write has settled). After a failure
+   * the file is cut back to where the first piece that failed began, so it holds only what was written whole, as
+   * writing the pieces in turn would leave it: never its full size with a gap in it.
    */
   const writeThrough = async (path: string, flags: 'w' | 'r+', bytes: Buffer, offset: number) => {
     // Opened as writeFile opens one (mode 0666, less the server's umask); a file that is there keeps its own.
     const handle = await call<Buffer>((cb) => (flags === 'w' ? sftp.open(path, flags, 0o666, cb as never) : sftp.open(path, flags, cb as never)));
     // Smaller still on a server that said its largest write is smaller (`limits@openssh.com`).
     const said = (sftp as unknown as { _maxWriteLen?: unknown })._maxWriteLen;
-    const piece = typeof said === 'number' && said >= 1024 ? Math.min(WRITE_CHUNK, said) : WRITE_CHUNK;
+    const piece = Number.isSafeInteger(said) && (said as number) > 0 ? Math.min(WRITE_CHUNK, said as number) : WRITE_CHUNK;
     const pieces: number[] = [];
     for (let at = 0; at < bytes.length; at += piece) pieces.push(at);
+    // Where the first piece that failed begins: every piece before it was written whole.
+    let cut = Infinity;
     try {
-      await inParallel(pieces, WRITES_PER_FILE, (at) => call<void>((cb) => sftp.write(handle, bytes, at, Math.min(piece, bytes.length - at), offset + at, cb as never)));
+      await inParallel(pieces, WRITES_PER_FILE, async (at) => {
+        try {
+          await call<void>((cb) => sftp.write(handle, bytes, at, Math.min(piece, bytes.length - at), offset + at, cb as never));
+        } catch (e) {
+          cut = Math.min(cut, at);
+          throw e;
+        }
+      });
     } catch (e) {
+      if (Number.isFinite(cut)) await call<void>((cb) => sftp.fsetstat(handle, { size: offset + cut }, cb as never)).catch(() => {});
       await call<void>((cb) => sftp.close(handle, cb as never)).catch(() => {});
       throw e;
     }

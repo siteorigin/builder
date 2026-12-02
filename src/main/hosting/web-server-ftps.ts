@@ -169,10 +169,14 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
  * The folder over `first` and, once requests wait for a connection, up to FTPS_CONNECTIONS in all: `openSpare` signs
  * one more in. Each request has a connection to itself from its first command to its last (a rename's RNFR and RNTO
  * together). A spare that can't be opened (the server allows no more, say) leaves the upload to those it has. Any
- * connection found gone ends them all, as the one connection going did before: the upload picks up from its record.
+ * connection found gone ends the folder, as the one connection going did before, and the upload picks up from its
+ * record: no request starts after it, and every one waiting is told, but those already under way on other connections
+ * finish first, so none of their files is cut off part way by Builder itself. Closing the folder ends them all at once.
  */
 function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], openSpare: (signal: AbortSignal) => Promise<Client>): RemoteFolder {
   let closed = false;
+  /** A connection was found gone: no request starts any more, and each connection closes once its request is done. */
+  let ending = false;
   const idle: Client[] = [first];
   const busy = new Set<Client>();
   let opening: AbortController | null = null;
@@ -180,20 +184,27 @@ function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], ope
   const waiting: { take: (client: Client) => void; fail: (e: Error) => void }[] = [];
 
   const gone = () => new ConnectionLost('the connection was closed');
-  /** Every connection closed, those being opened called off, and every request waiting for one told. */
+  /** No request starts any more: those waiting are told, idle connections and any being opened go. */
+  const end = () => {
+    if (ending) return;
+    ending = true;
+    opening?.abort();
+    for (const client of idle.splice(0)) client.close();
+    for (const w of waiting.splice(0)) w.fail(gone());
+  };
+  /** Every connection closed at once, those under way included. */
   const shut = () => {
+    end();
     if (closed) return;
     closed = true;
-    opening?.abort();
-    for (const client of [...idle.splice(0), ...busy]) client.close();
+    for (const client of busy) client.close();
     busy.clear();
-    for (const w of waiting.splice(0)) w.fail(gone());
   };
   /** A connection free again: to the request waiting longest, else kept for the next. */
   const release = (client: Client) => {
     busy.delete(client);
-    if (closed) return void client.close();
-    if (client.closed) return shut();
+    if (ending) return void client.close();
+    if (client.closed) return end();
     const next = waiting.shift();
     if (next) {
       busy.add(client);
@@ -202,7 +213,7 @@ function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], ope
   };
   /** One more connection, one at a time, while requests wait for one. */
   const grow = () => {
-    if (!mayOpen || opening || closed || !waiting.length || idle.length + busy.size >= FTPS_CONNECTIONS) return;
+    if (!mayOpen || opening || ending || !waiting.length || idle.length + busy.size >= FTPS_CONNECTIONS) return;
     const controller = new AbortController();
     opening = controller;
     openSpare(controller.signal).then(
@@ -218,7 +229,7 @@ function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], ope
     );
   };
   const lease = (): Promise<Client> => {
-    if (closed) return Promise.reject(gone());
+    if (ending) return Promise.reject(gone());
     const client = idle.pop();
     if (!client) {
       return new Promise<Client>((take, fail) => {
@@ -227,7 +238,7 @@ function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], ope
       });
     }
     if (client.closed) {
-      shut();
+      end();
       return Promise.reject(gone());
     }
     busy.add(client);
@@ -241,8 +252,11 @@ function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], ope
       release(client);
       return result;
     } catch (e) {
-      if (e instanceof ConnectionLost) shut();
-      else release(client);
+      if (e instanceof ConnectionLost) {
+        busy.delete(client);
+        client.close();
+        end();
+      } else release(client);
       throw e;
     }
   };

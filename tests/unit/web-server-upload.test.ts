@@ -4,12 +4,12 @@
  * the host key and certificate checks, and plain FTP refused.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { inParallel, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import { ConnectionLost, inParallel, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { sftpParallel } from '../../src/main/hosting/web-server-sftp';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
@@ -259,16 +259,18 @@ describe.each(protocols)('uploading a site over $protocol', ({ protocol, start }
 
   it('keeps a file it put in place before the drop as its own, so a later build without it deletes it', async () => {
     const host = await open();
-    // Dropped right after the first file (about/index.html) was put in place, before the record says so.
+    // Dropped right after the first file was put in place, before the record says so. Files go in place several at a
+    // time (#3290), so which one landed first is the server's to say.
     host.dropAfterRenames = 3;
     const e = await failure(upload(host, build(v1), { reconnects: 0 }));
     expect(e.code).toBe('outcome-unknown');
-    expect(existsSync(join(served(host), 'about/index.html'))).toBe(true);
+    const landed = Object.keys(v1).filter((p) => existsSync(join(served(host), p)));
+    expect(landed).toHaveLength(1);
 
-    const { 'about/index.html': _gone, ...v2 } = v1;
+    const v2 = Object.fromEntries(Object.entries(v1).filter(([p]) => p !== landed[0]));
     const result = await upload(host, build(v2));
     expect(result.deleted).toBe(1);
-    expect(tree(served(host))).toEqual([PUBLISH_RECORD, 'assets/site.css', 'index.html']);
+    expect(tree(served(host))).toEqual([PUBLISH_RECORD, ...Object.keys(v2)].sort());
     // The two files still waiting were put in place without being sent again.
     expect(sent(host).sort()).toEqual(['about/index.html', 'assets/site.css', 'index.html']);
   });
@@ -427,7 +429,7 @@ describe('the server identity', () => {
  * `peak` has the most under way at once, of each kind and in all. `far.parallel` is how many the folder says it takes.
  * `requests` has each request, as `kind path`.
  */
-function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; links?: Set<string>; noOverwrite?: boolean; noRenameInto?: Set<string>; far?: { parallel?: number } } = {}) {
+function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; unlistable?: Set<string>; links?: Set<string>; noOverwrite?: boolean; noRenameInto?: Set<string>; far?: { parallel?: number } } = {}) {
   const key = (p: string) => (opts.ignoreCase ? p.toLowerCase() : p);
   const files = new Map<string, { path: string; bytes: Buffer }>();
   const dirs = new Map<string, string>([['.', '.']]);
@@ -460,7 +462,7 @@ function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; li
   });
   const remote: RemoteFolder = timed({
     async list(dir) {
-      if (!dirs.has(key(dir))) return null;
+      if (!dirs.has(key(dir)) || opts.unlistable?.has(dir)) return null;
       const out = new Map<string, RemoteEntry>();
       for (const f of files.values()) if (key(parentOf(f.path)) === key(dir)) out.set(f.path.split('/').pop()!, { type: 'file', size: f.bytes.length });
       for (const d of dirs.values()) if (d !== '.' && key(parentOf(d)) === key(dir)) out.set(d.split('/').pop()!, { type: opts.links?.has(d) ? 'other' : 'dir', size: 0 });
@@ -666,20 +668,72 @@ describe('the upload against a folder in memory', () => {
         return f.read();
       }
     }));
-    expect(await run(m.remote, files)).toMatchObject({ uploaded: 3 });
+    // Nor are they put in place together.
+    let placing = 0;
+    let most = 0;
+    const remote: RemoteFolder = {
+      ...m.remote,
+      rename: async (from, to) => {
+        const mine = to.toLowerCase() === 'about.html';
+        if (mine) most = Math.max(most, ++placing);
+        try {
+          return await m.remote.rename(from, to);
+        } finally {
+          if (mine) placing--;
+        }
+      }
+    };
+    expect(await run(remote, files)).toMatchObject({ uploaded: 3 });
     expect(written).toEqual(['upper']);
+    expect(most).toBe(1);
     expect(m.files.get('about.html')?.bytes.toString()).toBe('lower');
     expect(m.files.get('About.html')?.bytes.toString()).toBe('upper');
   });
 
-  it('deletes the files a build no longer has several at a time on a far server (#3290)', async () => {
-    const m = memoryFolder({ far: { parallel: 6 } });
+  it('deletes the files a build no longer has several at a time on a far server, as many as it takes (#3290)', async () => {
+    const m = memoryFolder({ far: { parallel: 3 } });
     await run(m.remote, blog(20));
     m.peak.clear();
     expect(await run(m.remote, build({ 'index.html': 'home' }))).toEqual({ uploaded: 1, unchanged: 0, deleted: 21, kept: [] });
     expect([...m.files.keys()].sort()).toEqual([PUBLISH_RECORD, 'index.html']);
-    expect(m.peak.get('remove')).toBeGreaterThan(1);
-    expect(m.peak.get('all')).toBeLessThanOrEqual(6);
+    expect(m.peak.get('remove')).toBe(3);
+    expect(m.peak.get('all')).toBe(3);
+  });
+
+  it('deletes a file of its last publish below a folder the server will not list (#3290)', async () => {
+    const unlistable = new Set<string>();
+    const m = memoryFolder({ far: { parallel: 6 }, unlistable });
+    await run(m.remote, build({ 'index.html': 'home', 'private/docs/a.html': 'a' }));
+    // The folder above can't be listed, but the one the file is in can: what the first can't show is asked of the second.
+    unlistable.add('private');
+    expect(await run(m.remote, build({ 'index.html': 'home' }))).toMatchObject({ deleted: 1, kept: [] });
+    expect(m.files.has('private/docs/a.html')).toBe(false);
+  });
+
+  it('puts no more of a group of same-case files in place once another file was refused (#3290)', async () => {
+    const m = memoryFolder({ far: { parallel: 2 }, noRenameInto: new Set(['B.html']) });
+    let refused!: () => void;
+    const refusal = new Promise<void>((resolve) => (refused = resolve));
+    const renamed: string[] = [];
+    const remote: RemoteFolder = {
+      ...m.remote,
+      rename: async (from, to) => {
+        // A.html goes in place only once B.html has been refused, beside it.
+        if (to === 'A.html') await refusal;
+        try {
+          await m.remote.rename(from, to);
+          renamed.push(to);
+        } catch (e) {
+          if (to === 'B.html') setTimeout(refused, 5);
+          throw e;
+        }
+      }
+    };
+    const e = (await run(remote, build({ 'A.html': 'A', 'B.html': 'B', 'a.html': 'a' })).catch((x: unknown) => x)) as WebServerError;
+    expect(e).toBeInstanceOf(WebServerError);
+    expect(e.message).toContain('B.html');
+    expect(renamed).toContain('A.html');
+    expect(renamed).not.toContain('a.html');
   });
 
   it('can be canceled while files go into place several at a time, and the next publish finishes (#3290)', async () => {
@@ -687,16 +741,23 @@ describe('the upload against a folder in memory', () => {
     await run(m.remote, blog(12));
     const controller = new AbortController();
     const rename = m.remote.rename;
+    let closed = 0;
+    let startedAfter = 0;
     const canceling: RemoteFolder = {
       ...m.remote,
       rename: async (from, to) => {
+        if (controller.signal.aborted) startedAfter++;
         // Called off as the third page goes into place, with others under way beside it.
         if (to.startsWith('blog/post-2/')) controller.abort();
         return rename(from, to);
-      }
+      },
+      close: () => void closed++
     };
     const e = (await uploadToWebServer({ target, files: blog(12, 'edited'), signal: controller.signal }, async () => canceling).catch((x: unknown) => x)) as WebServerError;
     expect(e.code).toBe('outcome-unknown');
+    // The connection is closed at once, and nothing more is put in place after it.
+    expect(closed).toBeGreaterThan(0);
+    expect(startedAfter).toBe(0);
     const before = m.requests.length;
     const result = await run(m.remote, blog(12, 'edited'));
     // Those already in place are found so by their bytes; the rest go in place without being sent again.
@@ -738,8 +799,46 @@ describe('sending several files at a time (#3290)', () => {
     await intact(host, files);
     expect(host.signIns).toEqual(['password']);
     for (const kind of ['OPEN', 'RENAME']) expect(host.waiting.get(kind), kind).toBeGreaterThan(1);
-    // Each file being sent holds one handle: never more than 16 at once.
-    expect(host.waiting.get('OPEN')).toBeLessThanOrEqual(16);
+    // Each file being sent holds one handle, closed once it is written: never more than 16 open at once.
+    expect(host.peakHandles).toBeGreaterThan(1);
+    expect(host.peakHandles).toBeLessThanOrEqual(16);
+  });
+
+  it('cuts a file back to its whole part when a piece of it is refused over SFTP, and the next publish finishes it', async () => {
+    const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
+    hosts.push(host);
+    const files = build({ 'media/clip.mp4': clip() });
+    // The fourth piece is refused while the pieces after it, already sent, are written.
+    host.failWriteAt = { name: 'clip.mp4', offset: 3 * 31 * 1024 };
+    const e = (await publish(host, 'sftp', files).catch((x: unknown) => x)) as WebServerError;
+    expect(e).toBeInstanceOf(WebServerError);
+    expect(e.step).toBe('upload');
+    const media = join(host.root, 'site', 'media');
+    const part = readdirSync(media).find((n) => n.endsWith('.so-part'))!;
+    // Never its full size with a gap in it: only the three pieces before the refused one.
+    expect(statSync(join(media, part)).size).toBe(3 * 31 * 1024);
+    await publish(host, 'sftp', files);
+    await intact(host, files);
+  });
+
+  it('reconnects when the SFTP server ends the channel without closing it, rather than waiting on it', async () => {
+    const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
+    hosts.push(host);
+    const files = build({ 'media/clip.mp4': clip(), 'index.html': 'home' });
+    host.endChannelAfterBytes = 200 * 1024;
+    expect(await publish(host, 'sftp', files)).toMatchObject({ uploaded: 2 });
+    await intact(host, files);
+    expect(host.signIns).toEqual(['password', 'password']);
+  }, 15_000);
+
+  it('fails a file whose close the SFTP server refuses, naming it', async () => {
+    const host = Object.assign(await startSftpHost(), { protocol: 'sftp' as const });
+    hosts.push(host);
+    host.failCloseOf = 'site.css';
+    const e = (await publish(host, 'sftp', blog(3)).catch((x: unknown) => x)) as WebServerError;
+    expect(e).toBeInstanceOf(WebServerError);
+    expect(e.step).toBe('upload');
+    expect(e.message).toContain('assets/site.css');
   });
 
   it('sends the pieces of a large file together over SFTP, a few at a time', async () => {
@@ -779,6 +878,25 @@ describe('sending several files at a time (#3290)', () => {
     expect(await publish(host, 'ftps', files)).toMatchObject({ uploaded: 17 });
     await intact(host, files);
     expect(host.signIns).toBe(2);
+    // Turned away once, it asks for no more.
+    expect(host.turnedAway).toBe(1);
+  });
+
+  it.skipIf(!FTPS_HOST_AVAILABLE)('finishes the files under way on its other FTPS connections when one drops, and picks the cut one up where it stopped', async () => {
+    const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
+    hosts.push(host);
+    // One connection drops part way through a clip while another is receiving one too.
+    host.dropOneConnection = true;
+    host.dropAfterBytes = 200 * 1024;
+    const clips = Object.fromEntries(['a', 'b', 'c', 'd'].map((n, i) => [`media/${n}.mp4`, clip().map((b) => b ^ i)]));
+    const files = build({ ...clips, 'index.html': 'home' });
+    expect(await publish(host, 'ftps', files)).toMatchObject({ uploaded: 5 });
+    await intact(host, files);
+    // Only the clip the drop cut is picked up where it stopped: every other went on to the end on its own connection.
+    expect(host.commands.filter((c) => c.startsWith('APPE '))).toHaveLength(1);
+    const sends = sent(host);
+    expect(new Set(sends).size).toBe(sends.length);
+    for (const n of ['a', 'b', 'c', 'd']) expect(bytesFor(host, `${n}.mp4`), n).toBe(600 * 1024);
   });
 });
 
@@ -810,11 +928,11 @@ describe('inParallel (#3290)', () => {
   });
 
   it('holds no more weight under way than its budget, and runs one item over it alone', async () => {
-    const gates = Array.from({ length: 4 }, gate);
+    const gates = Array.from({ length: 5 }, gate);
     const started: number[] = [];
-    const weights = [10, 10, 50, 10];
+    const weights = [10, 10, 10, 50, 10];
     const all = inParallel(
-      [0, 1, 2, 3],
+      [0, 1, 2, 3, 4],
       8,
       async (i) => {
         started.push(i);
@@ -823,18 +941,22 @@ describe('inParallel (#3290)', () => {
       { weight: (i) => weights[i], max: 25 }
     );
     await tick();
+    // Two of 10 fit in 25; a third waits for one of them.
     expect(started).toEqual([0, 1]);
     gates[0].open();
     await tick();
-    // The 50 waits for every other to finish, and nothing starts beside it.
-    expect(started).toEqual([0, 1]);
+    expect(started).toEqual([0, 1, 2]);
     gates[1].open();
     await tick();
+    // The 50 waits for every other to finish, and nothing starts beside it.
     expect(started).toEqual([0, 1, 2]);
     gates[2].open();
     await tick();
     expect(started).toEqual([0, 1, 2, 3]);
     gates[3].open();
+    await tick();
+    expect(started).toEqual([0, 1, 2, 3, 4]);
+    gates[4].open();
     await all;
   });
 
@@ -847,23 +969,37 @@ describe('inParallel (#3290)', () => {
       await gates[i].done;
     }).catch((e: unknown) => ((settled = true), e));
     await tick();
-    gates[0].shut(new Error('first'));
+    // The second item fails first: its failure is the one thrown.
+    gates[1].shut(new Error('first'));
     await tick();
     expect(settled).toBe(false);
-    gates[1].shut(new Error('second'));
+    gates[0].shut(new Error('second'));
     expect(((await all) as Error).message).toBe('first');
     expect(started).toEqual([0, 1]);
+  });
+
+  it('throws a lost connection in place of another failure, so the upload reconnects', async () => {
+    const gates = Array.from({ length: 2 }, gate);
+    const all = inParallel([0, 1], 2, (i) => gates[i].done).catch((e: unknown) => e);
+    await tick();
+    gates[0].shut(new Error('refused'));
+    await tick();
+    gates[1].shut(new ConnectionLost('the connection was closed'));
+    expect(await all).toBeInstanceOf(ConnectionLost);
   });
 
   it('runs nothing for no items, and one at a time for a limit below one', async () => {
     expect(await inParallel([], 4, async () => 1)).toEqual([]);
     let underWay = 0;
     let peak = 0;
-    await inParallel([1, 2, 3], 0, async () => {
-      peak = Math.max(peak, ++underWay);
-      await tick();
-      underWay--;
-    });
+    expect(
+      await inParallel([1, 2, 3], 0, async (n) => {
+        peak = Math.max(peak, ++underWay);
+        await tick();
+        underWay--;
+        return n;
+      })
+    ).toEqual([1, 2, 3]);
     expect(peak).toBe(1);
   });
 });

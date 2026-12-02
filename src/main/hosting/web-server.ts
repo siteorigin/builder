@@ -620,6 +620,8 @@ async function uploadOnce(
    * can't hold both of.
    */
   const togetherByCase = async <T>(items: readonly T[], path: (item: T) => string, work: (item: T) => Promise<void>, weight?: (item: T) => number) => {
+    // One at a time: in the order given, as before.
+    if (parallel <= 1) return void (await together(items, work, weight));
     const folded = new Set(items.map((item) => path(item).toLowerCase()));
     const groups = new Map<string, T[]>();
     for (const item of items) {
@@ -636,10 +638,20 @@ async function uploadOnce(
       if (group) group.push(item);
       else groups.set(key, [item]);
     }
+    // Once any item has failed, a group starts no more of its own, as the pool starts no more groups.
+    let failed = false;
     await together(
       [...groups.values()],
       async (group) => {
-        for (const item of group) await work(item);
+        for (const item of group) {
+          if (failed) return;
+          try {
+            await work(item);
+          } catch (e) {
+            failed = true;
+            throw e;
+          }
+        }
       },
       weight && ((group) => Math.max(...group.map(weight)))
     );
@@ -746,28 +758,43 @@ async function uploadOnce(
   const owned = byPath<RecordedFile>(record.files);
   const leftovers = new Set(record.leftovers ?? []);
   const staged = new Map<string, PendingPut>();
+  /** The folders files are in; with each folder on the way to them, which plainWay looks at too, in `dirs`. */
+  const holding = new Set<string>(['.']);
   const dirs = new Set<string>(['.']);
-  // Each folder on the way, too: plainWay looks at every one.
-  for (const p of [...files.map((f) => f.path), ...Object.keys(owned), ...Object.keys(record.pending?.puts ?? {}), ...leftovers]) for (let dir = posix.dirname(p); !dirs.has(dir); dir = posix.dirname(dir)) dirs.add(dir);
+  for (const p of [...files.map((f) => f.path), ...Object.keys(owned), ...Object.keys(record.pending?.puts ?? {}), ...leftovers]) {
+    holding.add(posix.dirname(p));
+    for (let dir = posix.dirname(p); !dirs.has(dir); dir = posix.dirname(dir)) dirs.add(dir);
+  }
   const entryOf = async (path: string) => {
     const dir = await listing(posix.dirname(path));
     return dir?.get(posix.basename(path)) ?? null;
   };
   try {
-    // Parent first, a level at a time: a folder its parent doesn't name, in any case, isn't there, so it is never asked
-    // for, which on a first publish leaves only the target folder itself to list.
+    // Parent first, a level at a time: a folder the server listed its parent without, in any case, isn't there, nor is
+    // anything below it, so none of them is asked for. On a first publish that leaves only the target folder to list. A
+    // folder the server wouldn't list (or said isn't there) tells nothing of those below it: each is listed itself.
     const levels: string[][] = [];
     for (const dir of dirs) (levels[dir === '.' ? 0 : dir.split('/').length] ??= []).push(dir);
+    const absent = new Set<string>();
     for (const level of levels) {
       if (!level) continue;
       await together(level, async (dir) => {
-        const parent = dir === '.' ? undefined : listings.get(posix.dirname(dir));
-        const name = posix.basename(dir).toLowerCase();
-        if (parent === null || (parent && ![...parent.keys()].some((n) => n.toLowerCase() === name))) {
-          if (!listings.has(dir)) listings.set(dir, null);
-          return;
+        if (dir !== '.') {
+          const up = posix.dirname(dir);
+          const parent = listings.get(up);
+          const name = posix.basename(dir).toLowerCase();
+          if (absent.has(up) || (parent && ![...parent.keys()].some((n) => n.toLowerCase() === name))) {
+            absent.add(dir);
+            if (!listings.has(dir)) listings.set(dir, null);
+            return;
+          }
         }
-        await listing(dir);
+        try {
+          await listing(dir);
+        } catch (e) {
+          // A folder only on the way to others is looked at again when a file needs it (plainWay), as before.
+          if (e instanceof ConnectionLost || holding.has(dir)) throw e;
+        }
       });
     }
   } catch (e) {
@@ -1102,7 +1129,8 @@ const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex
  * Run `work` on each of `items`, at most `limit` at once (#3290) and, given a `budget`, with no more than `budget.max`
  * of their weight under way at once (an item over it runs alone). Resolves to the results in the items' order. The
  * first failure stops any more starting, and is thrown once those under way have settled, so nothing is still running
- * on the connection when the caller goes on (to close it, or to reconnect).
+ * on the connection when the caller goes on (to close it, or to reconnect). A lost connection among the failures is
+ * thrown in place of any other, so the upload reconnects and finds what the others left.
  */
 export function inParallel<T, R>(items: readonly T[], limit: number, work: (item: T, index: number) => Promise<R>, budget?: { weight: (item: T) => number; max: number }): Promise<R[]> {
   const cap = limit >= 1 ? Math.floor(limit) : 1;
@@ -1113,15 +1141,14 @@ export function inParallel<T, R>(items: readonly T[], limit: number, work: (item
   let failure: { error: unknown } | null = null;
   return new Promise<R[]>((resolve, reject) => {
     const pump = () => {
-      if (failure || next >= items.length) {
-        if (running === 0) {
-          if (failure) reject(failure.error);
-          else resolve(results);
+      while (!failure && next < items.length && running < cap) {
+        let weight = 0;
+        try {
+          weight = budget ? Math.max(0, budget.weight(items[next])) : 0;
+        } catch (e) {
+          failure = { error: e };
+          break;
         }
-        return;
-      }
-      while (next < items.length && running < cap) {
-        const weight = budget ? Math.max(0, budget.weight(items[next])) : 0;
         if (running > 0 && held + weight > (budget?.max ?? Infinity)) break;
         const i = next++;
         running++;
@@ -1135,13 +1162,19 @@ export function inParallel<T, R>(items: readonly T[], limit: number, work: (item
         void run
           .then(
             (r) => void (results[i] = r),
-            (e: unknown) => void (failure ??= { error: e })
+            (e: unknown) => {
+              if (!failure || (e instanceof ConnectionLost && !(failure.error instanceof ConnectionLost))) failure = { error: e };
+            }
           )
           .finally(() => {
             running--;
             held -= weight;
             pump();
           });
+      }
+      if (running === 0 && (failure || next >= items.length)) {
+        if (failure) reject(failure.error);
+        else resolve(results);
       }
     };
     pump();
