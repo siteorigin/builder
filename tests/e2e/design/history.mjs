@@ -23,7 +23,8 @@ mkdirSync(OUT, { recursive: true });
 const BOTH = ['light', 'dark'];
 
 const { WORK, cleanup } = scratch('design-history');
-const { app, win, errors } = await launch(WORK);
+// The window the owner works in: a laptop-sized 1180×760.
+const { app, win, errors } = await launch(WORK, {}, { viewport: { width: 1180, height: 760 } });
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
 await win.emulateMedia({ reducedMotion: 'reduce' });
 const pause = (ms) => win.waitForTimeout(ms);
@@ -60,7 +61,12 @@ const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 /** Show the project as `change` makes it, through the channel the project reports its snapshot on. */
 async function show(change) {
   const s = await snapshot();
-  await app.evaluate(({ BrowserWindow }, next) => BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: next.revision, snapshot: next }), change(s));
+  const send = (next) => app.evaluate(({ BrowserWindow }, n) => BrowserWindow.getAllWindows()[0].webContents.send('project:changed', { seq: 0, base: null, revision: n.revision, snapshot: n }), next);
+  const next = change(s);
+  await send(next);
+  // Sent again once the project's own late reports (a save settling) have gone by, so they can't replace it.
+  await pause(600);
+  await send(next);
   await pause(300);
   // Every state starts at the top of its list, as it does when the dialog opens.
   await win.evaluate(() => document.querySelectorAll('.modal *').forEach((el) => el.scrollTop && (el.scrollTop = 0)));
@@ -137,9 +143,52 @@ function longHistory(s, n, undone) {
   return { ...s.history, canUndo: n - undone > 0, canRedo: undone > 0, entries };
 }
 
+/** A project worked on only by you, with the runs a real session makes: the same change made over and over (an image's
+ *  focus nudged into place, a heading retyped), newest last; the newest `undone` are undone. */
+const RUNS = [
+  ['Edit heading “Calm, considered interiors” on Home', 1],
+  ['Change Primary color in Site styles', 1],
+  ['Replace image in Split hero on Hannah Wells', 1],
+  ['Set image focus for Image in Split hero on Hannah Wells', 24],
+  ['Edit text in Split hero on Hannah Wells', 4],
+  ['Move Testimonials up on Home', 1],
+  ['Set image focus for Image in Split hero on Hannah Wells', 6]
+];
+function yourHistory(s, undone) {
+  const entries = [];
+  const labels = RUNS.flatMap(([label, n]) => Array.from({ length: n }, () => label));
+  labels.forEach((label, i) => {
+    const age = (labels.length - i) * 0.04 * H;
+    entries.push({ id: `h_you${i}`, label, source: 'user', time: new Date(now - age).toISOString(), revision: i + 1, applied: i < labels.length - undone });
+  });
+  return { ...s.history, canUndo: labels.length - undone > 0, canRedo: undone > 0, entries };
+}
+
 // ---- Changes ----
 await projectMenu('Version history…');
 await shot('changes-real', '.history-step');
+// Only you, with runs of the same change: what most History lists look like.
+await show((s) => ({ ...s, history: yourHistory(s, 0) }));
+const repeats = history.locator('.history-step', { hasText: 'Set image focus' }).first();
+await shot('changes-repeats', repeats);
+// A run opened, to reach each change in it.
+const runToggle = history.locator('.history-run-toggle').first();
+if (await runToggle.count()) {
+  await runToggle.click();
+  await pause(250);
+  await shot('changes-run-open', '.history-run-steps .history-step', { themes: ['light'] });
+  await runToggle.click();
+  await pause(150);
+} else console.log('skipped changes-run-open: no runs');
+// Undone into the middle of a run, with Redo to come back.
+await show((s) => ({ ...s, history: yourHistory(s, 8) }));
+await shot('changes-repeats-undone', repeats);
+// Every change undone: History stands before them all.
+await show((s) => ({ ...s, history: yourHistory(s, RUNS.reduce((n, [, k]) => n + k, 0)) }));
+await shot('changes-all-undone', history.locator('.history-start'), { themes: ['light'] });
+// At the latest change of a long, mixed History.
+await show((s) => ({ ...s, history: longHistory(s, 36, 0) }));
+await shot('changes-latest', '.history-step');
 await show((s) => ({ ...s, history: longHistory(s, 36, 3) }));
 await shot('changes-populated', '.history-step');
 await shot('context', '.history-step', { full: true, themes: ['light'] });
@@ -229,7 +278,7 @@ await pause(500);
 await shot('versions-review', '[data-testid="version-review"]');
 // The same review while the AI works: Restore waits, and says why.
 await show((s) => ({ ...s, aiBusy: true, aiRunId: 'r_capture' }));
-await shot('versions-review-ai-busy', '[data-testid="version-review"] .history-note', { themes: ['light'] });
+await shot('versions-review-ai-busy', '[data-testid="version-review"] .blocked-note', { themes: ['light'] });
 await real();
 await close();
 
