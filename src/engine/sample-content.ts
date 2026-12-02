@@ -378,12 +378,21 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
       found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index], naming(itemShort, lead.words));
       continue;
     }
+    // A new item's sample figure (a plan's "$0", a stat's "100") is also a real value an author writes: it is the
+    // sample's only while another sample field of the item still holds the words a new item starts with (#3153).
+    // Only the fields the row shows count, and an item with no sample words to go by keeps the figure named.
+    const lettered = (v: unknown) => /\p{L}/u.test(wordsOf(v));
+    const sampleWords = (field: string) => {
+      const fs = own(schema.fields, field);
+      return !!fs?.sampleDefault && lettered(fs.default);
+    };
+    const stillNew = !Object.keys(schema.fields).some(sampleWords) || row.fields.some((f) => sampleWords(f.field) && same(f.value, own(schema.fields, f.field)!.default));
     for (const f of row.fields) {
       const fs = own(schema.fields, f.field);
       const name = `${item} → ${fs?.label ?? f.field}`;
       const short = naming(`${itemShort} → ${fs?.label ?? f.field}`, f.words);
       if (starter.has(f)) found('SAMPLE_STARTER_COPY', `${name} still shows sample text, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
-      else if (fs?.sampleDefault && same(f.value, fs.default)) found('SAMPLE_DEFAULT', `${name} still shows the sample text a new item starts with, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
+      else if (fs?.sampleDefault && same(f.value, fs.default) && (lettered(fs.default) || stillNew)) found('SAMPLE_DEFAULT', `${name} still shows the sample text a new item starts with, ${quoted(f.words)}. Write your own, or keep it as it is.`, row.nodeId, at(f.field), f.value, short);
     }
   }
 
