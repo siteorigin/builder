@@ -1220,7 +1220,15 @@ function OwnerScope({ owner, state, aside, reach }: { owner: OwnerRef; state: Pr
           <>
             Changes show on {n === 1 ? 'the 1 page' : `all ${n} pages`} that use it:{' '}
             <Tooltip label={names.all} silent={names.all === names.text}>
-              <span className="insp-scope-pages">{names.text}</span>
+              <span className="insp-scope-pages">
+                {/* Each name is isolated, so an RTL page title keeps the commas and "and" between names in place. */}
+                {names.listed.map((name, i) => (
+                  <Fragment key={i}>
+                    {i === 0 ? '' : i === names.listed.length - 1 ? ' and ' : ', '}
+                    <bdi>{name}</bdi>
+                  </Fragment>
+                ))}
+              </span>
             </Tooltip>
             .
           </>
