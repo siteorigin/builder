@@ -100,6 +100,8 @@ async function storeCatalogue(settings) {
 	const hash = createHash('sha256');
 	const list = async (field) => {
 		const handles = new Set();
+		// Counted only once the whole list is in: a list given up says nothing of this build.
+		const rows = [];
 		for (let after = null; handles.size < CATALOGUE_LIMIT; ) {
 			// Which products a store shows depends on the country, so it is asked as the pages ask it.
 			const response = await answered(endpoint, {
@@ -108,17 +110,18 @@ async function storeCatalogue(settings) {
 				body: JSON.stringify({ query: `query ($after: String, $country: CountryCode, $language: LanguageCode) @inContext(country: $country, language: $language) { ${field}(first: 100, after: $after) { nodes { handle updatedAt } pageInfo { hasNextPage endCursor } } }`, variables: { after, country: market?.country, language: market?.language } }),
 				redirect: 'error'
 			});
-			const page = response.ok ? (await response.json()).data?.[field] : null;
-			if (!page) throw new Error(`it answered ${response.status}`);
+			const page = response.data?.[field];
+			if (!page) throw new Error('it did not answer with a list');
 			for (const { handle, updatedAt } of page.nodes) {
 				if (handles.size >= CATALOGUE_LIMIT || typeof handle !== 'string' || !/^[\p{L}\p{N}\p{M}_-]+$/u.test(handle)) continue;
 				handles.add(handle);
-				hash.update(`${field}\0${handle}\0${updatedAt}\0`);
+				rows.push(`${field}\0${handle}\0${updatedAt}\0`);
 			}
 			if (!page.pageInfo.hasNextPage || page.pageInfo.endCursor === after) break;
 			after = page.pageInfo.endCursor;
 		}
 		if (handles.size >= CATALOGUE_LIMIT) console.warn(`The build makes pages of the first ${CATALOGUE_LIMIT} ${field} of the store. The others are made in the visitor’s browser.`);
+		for (const row of rows) hash.update(row);
 		return [...handles];
 	};
 	// One list the store does not give leaves the other's pages as they are.
@@ -135,17 +138,29 @@ async function storeCatalogue(settings) {
 	return { ...found, digest };
 }
 
-// A request to the store, sent again after a moment when it fails in a way that can pass.
+// The store's answer, asked for again after a moment when it fails in a way that can pass: a busy store says so with HTTP
+// 429 or 5xx, or in the answer itself.
 async function answered(endpoint, request) {
 	for (let tries = 1; ; tries++) {
 		try {
 			const response = await fetch(endpoint, { ...request, signal: AbortSignal.timeout(15000) });
-			if (tries === 3 || (response.status !== 429 && response.status < 500)) return response;
+			const passing = response.status === 429 || response.status >= 500;
+			if (!response.ok) throw Object.assign(new Error(`it answered ${response.status}`), { passing });
+			const body = await response.json();
+			if (body.errors?.some((e) => e.extensions?.code === 'THROTTLED')) throw Object.assign(new Error('it is busy'), { passing: true });
+			return body;
 		} catch (e) {
-			if (tries === 3) throw e;
+			if (tries === 3 || e.passing === false) throw e;
 		}
 		await new Promise((done) => setTimeout(done, tries * 500));
 	}
+}
+
+// A product or collection the build does not make ahead is no broken link: the visitor's browser makes it.
+function notAhead(base) {
+	return ({ status, path, message }) => {
+		if (status !== 404 || !/^\/(?:products|collections)\/[^/]+\/?$/.test(path.slice(base.length))) throw new Error(message);
+	};
 }
 
 // The routes a build may find no page of: the store had no product or no collection, or did not answer.
@@ -363,7 +378,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 				adapter: await adapter(settings, command === 'build'),
 				paths: { base: publishedBase(settings) },
 				...(command === 'build' ? { version: { name: buildVersion(day, catalogue) } } : {}),
-				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes, concurrency: 8 } } : {}),
+				...(command === 'build' && settings.storefront && settings.deployTarget !== 'node' ? { prerender: { handleUnseenRoutes: unseenRoutes, handleHttpError: notAhead(publishedBase(settings)), concurrency: 8 } } : {}),
 				...(testing ? { outDir: '.svelte-kit/vitest' } : {})
 			})
 		],

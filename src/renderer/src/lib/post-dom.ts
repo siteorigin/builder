@@ -484,9 +484,10 @@ function pastedLinks(state: ProjectState): ArticleRead {
   return {
     link: (href, newTab, rel) => {
       const kept = links.link(href, newTab, rel);
-      if (kept) return kept;
+      // An index or entry of the site's at a storefront address is the one its page shows.
+      if (kept && kept.type !== 'storefront') return kept;
       const t = href.trim();
-      if (!t.startsWith('/') || t.startsWith('//') || t.includes('#')) return null;
+      if (!t.startsWith('/') || t.startsWith('//') || t.includes('#')) return kept;
       const at = t.indexOf('?');
       let path = at < 0 ? t : t.slice(0, at);
       try {
@@ -498,7 +499,8 @@ function pastedLinks(state: ProjectState): ArticleRead {
       const query = at < 0 ? '' : linkQuery(t.slice(at));
       // Only a link to a post keeps a query.
       // One too long to keep would stop the post from saving.
-      if (!found || (query && (found.type !== 'entry' || query.length > MAX_LINK_QUERY))) return null;
+      if (!found) return kept;
+      if (query && (found.type !== 'entry' || query.length > MAX_LINK_QUERY)) return null;
       return { ...found, ...(query ? { query } : {}), ...(newTab ? { newTab: true } : {}) };
     }
   };

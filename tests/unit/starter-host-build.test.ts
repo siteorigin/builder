@@ -666,6 +666,8 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
 
   it('makes no product page ahead when that is turned off, whatever the shop links to', async () => {
     write('static', { prerender: false });
+    // A page that links straight to a product is crawled too.
+    put('src/routes/links/+page.svelte', '<a href="/venue/products/deep-orange-soy-candle/">Candle</a>\n');
     const { code, out } = await npmBuild(withStore());
     expect(code, out).toBe(0);
     expect(existsSync(join(site, 'build/products'))).toBe(false);
@@ -677,6 +679,7 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     const { code, out } = await npmBuild(withStore({ STORE_PART: 'collections', STORE_MISSING: 'rust-red-campfire-candle' }));
     expect(code, out).toBe(0);
     expect(out).toContain('did not give its collections');
+    expect(existsSync(join(site, 'build/collections'))).toBe(false);
     expect(read('build/products/deep-orange-soy-candle/index.html')).toContain('Deep Orange Soy Candle');
     expect(read('build/products/rust-red-campfire-candle/index.html')).not.toContain('"@type":"Offer"');
     const listed = JSON.parse(readFileSync(join(__dirname, 'fixtures/shopify/product.multi-variant.json'), 'utf8'));

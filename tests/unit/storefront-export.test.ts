@@ -9,7 +9,7 @@ import { customTemplate, storefrontTemplate, TEMPLATE_KINDS } from '@engine/stor
 import { normalizeLink } from '@engine/values';
 import { holdingState } from '@generator/holding';
 import { defFile, draftOnlyComponents, generateProject } from '@generator/index';
-import { isStorefrontModule } from '@generator/storefront';
+import { importsStorefront } from '@generator/storefront';
 import { validateState } from '@engine/validate';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { choosesDeployTarget, publishDeployTarget } from '@shared/deploy-target';
@@ -64,6 +64,7 @@ describe('the storefront’s files', () => {
     expect(text(files, 'src/routes/shop/+page.svelte')).not.toContain('StorefrontPage');
     expect(validateState(own).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toMatchObject([{ severity: 'warning', message: expect.stringContaining('“About” is at /shop/') }]);
     const moved = run(s, { type: 'redirect.add', from: '/search/', to: '/contact/' });
+    expect(() => validateState({ ...s, site: { ...s.site, redirects: {} as never } })).not.toThrow();
     expect(validateState(moved).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toMatchObject([{ message: expect.stringContaining('A redirect is at /search/') }]);
     expect(validateState(s).filter((d) => d.code === 'STOREFRONT_PAGE_REPLACED')).toEqual([]);
     expect(text(files, 'src/routes/cart/+page.svelte')).toContain('StorefrontPage');
@@ -137,12 +138,15 @@ describe('a link to the storefront', () => {
   });
 });
 
-describe('the route modules a site’s other way of being built does not have', () => {
-  it('are claimed while they are edited, so a build never meets one left behind', () => {
-    for (const deployTarget of ['node', 'static'] as const)
-      for (const path of (generateProject(site({ deployTarget })) as Map<string, string>).keys())
-        if (/^src\/routes\/(products|collections|shop|search|cart|sitemap-shop)/.test(path) && path.endsWith('.js')) expect(isStorefrontModule(path), path).toBe(true);
-    expect(isStorefrontModule('src/routes/about/+page.js')).toBe(false);
+describe('a route file edited outside the app and no longer generated', () => {
+  it('is claimed while it imports the storefront, whose library went with the store or the way the site was built', () => {
+    for (const deployTarget of ['node', 'static'] as const) {
+      const files = [...(generateProject(site({ deployTarget })) as Map<string, string>)].filter(([path]) => /^src\/routes\/(products|collections|shop|search|sitemap-shop)/.test(path));
+      expect(files.length).toBeGreaterThan(6);
+      for (const [path, body] of files) expect(importsStorefront(path, `${body}\n// edited`), path).toBe(true);
+    }
+    // A page of the author's own at the same address is not the store's.
+    expect(importsStorefront('src/routes/shop/+page.svelte', '<h1>Shop</h1>')).toBe(false);
   });
 });
 

@@ -48,7 +48,7 @@ import { contentFieldHolding, type ContentField } from './content-field';
 import { collectionSourceProblems, loopMembers } from './collection-sources';
 import { formDestinationLookup } from './form-destinations';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
-import { effectiveTokens, isDraftEntry, isDraftPage, publishedState, siteEntries } from '@generator/index';
+import { liveRedirects, effectiveTokens, isDraftEntry, isDraftPage, publishedState, siteEntries } from '@generator/index';
 import { componentReusabilityDiagnostics } from './reusability';
 import { layoutGuardrailDiagnostics } from './layout-guardrails';
 import { elementContrastDiagnostics } from './element-contrast';
@@ -358,7 +358,8 @@ function storefrontDiagnostics(state: ProjectState): Diagnostic[] {
   for (const p of Object.values(state.pages)) if (!isDraftPage(state, p)) add(`The page “${p.title}”`, p.route, { owner: { kind: 'page', id: p.id } });
   for (const e of siteEntries(state)) if (!isDraftEntry(e.entry)) add(`“${e.entry.title}”`, e.route, { entryId: e.entry.id });
   for (const [id, route] of Object.entries(collectionIndexRoutes(state))) add(`The index of “${state.collections[id]?.settings.name ?? id}”`, route, { owner: { kind: 'collection', id } });
-  for (const r of state.site.redirects ?? []) if (typeof r?.from === 'string') add(`A redirect`, r.from, { site: 'redirects' });
+  // As the website has them: one a hand edit broke, or that leads nowhere, is none.
+  for (const r of Array.isArray(state.site.redirects) ? liveRedirects(state) : []) add('A redirect', r.from, { site: 'redirects' });
   return out;
 }
 

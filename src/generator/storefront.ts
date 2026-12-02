@@ -52,14 +52,10 @@ function config(state: ProjectState, image: string | null, ownShop: boolean): st
     ownShop
   };
   const seconds = site.storefront?.cacheSeconds;
-  const ahead = site.storefront?.prerender !== false;
   return `${NOTE}// Sent to visitors' browsers: the store's public connection, and never a private token.
 export const CONNECTION = ${JSON.stringify(site.shopify, null, '\t')};
 
 export const SITE = ${JSON.stringify(own, null, '\t')};
-
-/** Whether a static website's build asks the store for its pages; off, the visitor's browser asks for each. */
-export const AHEAD = ${ahead};
 
 /** How many seconds a server keeps a catalogue answer; 0 asks Shopify on every visit. */
 export const KEEP_SECONDS = ${typeof seconds === 'number' && seconds >= 0 ? seconds : CACHE_SECONDS};
@@ -168,7 +164,7 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 		</section>
 	{:else}
 		{#if shown.kind === 'search'}
-			<form class="so-container so-store-search" method="get" action={resolve('/search/')} role="search">
+			<form class="so-container so-store-search" method="get" action={resolve('/search/')} role="search" data-so-store-search>
 				<label for="so-store-q">{text().searchLabel}</label>
 				<input id="so-store-q" name="q" type="search" maxlength="200" value={shown.query} />
 				<button type="submit">{text().searchButton}</button>
@@ -217,8 +213,11 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 const ASK_JS = `${NOTE}import { building } from '$app/env';
 import { error } from '@sveltejs/kit';
 import { createStorefrontClient } from '../shopify/client';
-import { AHEAD, CONNECTION } from './config.js';
+import { CONNECTION } from './config.js';
 import { loadCollection, loadProduct, loadSearch, loadShop } from './pages';
+
+// The handles the build makes pages of, in the build alone: a browser's code never holds them.
+const LISTED = import.meta.env.SSR && typeof __SO_CATALOGUE__ !== 'undefined' ? __SO_CATALOGUE__ : null;
 
 /**
  * Whether the page a visitor arrived at holds what the build was answered, which SvelteKit reads again in place of asking.
@@ -244,11 +243,16 @@ export function ask(kind, { handle, url, fetch, signal }) {
  */
 export async function page(kind, { params, url, fetch }) {
 	const about = { handle: params.handle, url, fetch };
-	if (building) return { storefront: AHEAD ? await ask(kind, about).catch(() => null) : null };
+	if (building) {
+		// Only the pages the build was told to make, whatever links to others: those are made in the visitor's browser.
+		if ((kind === 'product' || kind === 'collection') && !LISTED?.[kind + 's'].includes(params.handle)) error(404, 'Not built ahead');
+		return { storefront: await ask(kind, about).catch(() => null) };
+	}
 	const storefront = await ask(kind, about).catch(() => undefined);
 	if (storefront === undefined) return { storefront: null, failed: true };
 	// A page built while the store had no such product replays that answer: only the store's word now is the last one.
-	const now = storefront ?? (await ask(kind, { handle: params.handle, url }).catch(() => null));
+	const now = storefront ?? (replayed ? await ask(kind, { handle: params.handle, url }).catch(() => undefined) : null);
+	if (now === undefined) return { storefront: null, failed: true };
 	if (now === null) error(404, 'Not found');
 	return { storefront: now };
 }
@@ -358,8 +362,8 @@ const ROUTES: ReadonlyArray<{ kind: RouteKind; dir: string }> = [
   ...(Object.keys(STOREFRONT_PAGES) as Array<keyof typeof STOREFRONT_PAGES>).map((kind) => ({ kind, dir: `src/routes${STOREFRONT_PAGES[kind].replace(/\/$/, '')}` }))
 ];
 
-/** Whether a generated file is one of the storefront's route modules, which import what only the same kind of build has. */
-export const isStorefrontModule = (path: string): boolean => ROUTES.some(({ dir }) => path === `${dir}/+page.js` || path === `${dir}/+page.server.js`) || path === `src/routes/${STOREFRONT_SITEMAP}/+server.js`;
+/** Whether a route file imports the storefront's library, which goes when the store does or the site is built another way. */
+export const importsStorefront = (path: string, text: string): boolean => /^src\/routes\/(?:[^/]+\/)+\+(?:page|server)(?:\.server)?\.(?:js|svelte)$/.test(path) && text.includes('lib/siteorigin/storefront/');
 
 const routePage = (kind: RouteKind, node: boolean) =>
   node || kind === 'cart'
@@ -414,7 +418,9 @@ export function addStorefront(state: ProjectState, files: Map<string, string>, f
   if (!hasStorefront(state.site)) return;
   const { node } = parts;
   for (const [name, source] of STOREFRONT_LIBRARY) files.set(`${STOREFRONT_DIR}/${name}`, NOTE + source);
-  files.set(`${STOREFRONT_DIR}/config.js`, file('storefront-config', (s) => config(s, parts.image(s), files.has(parts.pageFile(STOREFRONT_PAGES.shop)))));
+  // Part of what the kept text is kept under: it depends on a page, and not on the site's settings alone.
+  const ownShop = files.has(parts.pageFile(STOREFRONT_PAGES.shop));
+  files.set(`${STOREFRONT_DIR}/config.js`, file(ownShop ? 'storefront-config-own-shop' : 'storefront-config', (s) => config(s, parts.image(s), ownShop)));
   files.set(`${STOREFRONT_DIR}/Head.svelte`, HEAD_SVELTE);
   files.set(`${STOREFRONT_DIR}/StorefrontPage.svelte`, pageSvelte(parts.template(storefrontTemplate(state, 'product')), parts.template(storefrontTemplate(state, 'collection'))));
   if (node) files.set(`${STOREFRONT_DIR}/storefront.server.js`, SERVER_JS);
