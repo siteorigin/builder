@@ -33,7 +33,7 @@ import { Disclosure as Fold, DisclosureMark, Modal, Spinner, claimDialogFocus, d
 import { useTransitionAnnouncement } from '../lib/announce';
 import { GENERATED_DIR, defFile } from '@generator/index';
 import { instancesOf } from '@engine/tree';
-import { auditForHealth, matchesSeoFilter, needsFixing, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES, type SeoAuditResult, type SeoPillarFilter, type SeoSeverityFilter } from '../lib/seo-health';
+import { auditForHealth, matchesSeoFilter, needsFixing, seoCheckBeforePublishText, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES, type SeoAuditResult, type SeoPillarFilter, type SeoSeverityFilter } from '../lib/seo-health';
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** "2 problems and 1 warning", or whichever of them there are. */
@@ -1462,7 +1462,7 @@ export function HealthModal() {
         : 'Each one says what happened and how to fix it.'
     : warnings.length
       ? seoDue.length
-        ? `Worth checking before you publish, as are ${seoCountsText(seoDue)} in Search & AI readiness.`
+        ? seoCheckBeforePublishText(seoDue)
         : 'Worth checking before you publish.'
       : starting
         ? 'The preview is still starting. This list updates once it’s running.'

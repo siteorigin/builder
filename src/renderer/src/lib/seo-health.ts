@@ -55,6 +55,11 @@ export function seoCountsText(findings: readonly SeoFinding[]): string {
   return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 }
 
+/** The project health line that points at the readiness findings, with a verb that agrees with how many there are. */
+export function seoCheckBeforePublishText(findings: readonly SeoFinding[]): string {
+  return `Worth checking before you publish, as ${findings.length === 1 ? 'is' : 'are'} ${seoCountsText(findings)} in Search & AI readiness.`;
+}
+
 /** Whether a finding keeps the website from being found or shared, as against a suggestion. */
 export const needsFixing = (f: SeoFinding) => f.severity !== 'info';
 
