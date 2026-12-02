@@ -27,6 +27,7 @@ import type { LayerSet } from './lib/layer-set';
 import { slotTargetHolds, type SlotTarget } from './lib/slot-target';
 import { leaveField } from './lib/leave-field';
 import type { PostRef } from './lib/posts';
+import type { ContentRequest, ContentReturn } from './lib/entry-source';
 import { perfCount, perfMark, perfOn, perfSelector } from './lib/perf';
 import type { HostingRunView } from './lib/hosting-run';
 import type { PublishFocus } from './lib/publish-readiness';
@@ -332,6 +333,16 @@ export interface State {
    * (`label`). With `field`, the new entry's text can be typed meanwhile, in a field of that name (lib/typed-ahead).
    */
   postOpening: { label: string; field?: string } | null;
+  /**
+   * Where a jump from a section to its collection or one of its entries began (#3018), for Content's Back to return
+   * to: kept while Content shows, let go once it is left (lib/collection-jumps).
+   */
+  contentReturn: ContentReturn | null;
+  /**
+   * What a jump asks of Content's list once it shows the collection (#3018): its new-entry form, ready and focused, or
+   * its drafts. The Posts panel takes it once, in the opening it was asked in.
+   */
+  contentRequest: ContentRequest | null;
   /**
    * The page, post or archive the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.
@@ -669,6 +680,8 @@ const live = create<State>((set) => ({
   postPreviewAt: null,
   postReveal: null,
   postOpening: null,
+  contentReturn: null,
+  contentRequest: null,
   seoSubject: null,
   seoFilter: null,
   selection: null,
@@ -1049,6 +1062,8 @@ export const setState = (p: Partial<State>) => {
   const outerAsked = aiAsked;
   aiAsked = 'aiOpen' in p;
   p = withWorkspace(p);
+  // Content left: the way back to where a jump to it began, and what that jump asked of its list, go with it (#3018).
+  if ('workspace' in p && p.workspace !== 'posts' && (before.contentReturn || before.contentRequest) && !('contentReturn' in p)) p = { ...p, contentReturn: null, contentRequest: null };
   const win = typeof window !== 'undefined';
   p = dockStepsAside(before, p, { fresh: 'screen' in p, layout: layoutDriven, compact: win && compactSidePanels(window.innerWidth) });
   const one = oneRightPanel(before, p);

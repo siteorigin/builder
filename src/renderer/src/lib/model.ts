@@ -381,15 +381,18 @@ export function isCodePart(state: ProjectState, ref: ElementRef | null | undefin
   if (!ref || ref.instancePath.length !== 1 || !ref.partId || ref.partId === 'root') return false;
   const r = resolveRef(state, ref);
   if (r.node || !r.instance || r.def?.kind !== 'code' || own(r.def.parts, ref.partId)?.nodeId !== ref.nodeId) return false;
-  return !ref.itemPath?.length || codeItemShown(r.def, r.instance, ref.partId, ref.itemPath);
+  return !ref.itemPath?.length || codeItemShown(state, ref.owner, r.def, r.instance, ref.partId, ref.itemPath);
 }
 
-/** Whether a code placement's part is shown for the one item `itemPath` names: the part repeats over a list that has it. */
-function codeItemShown(def: ComponentDefinition, inst: InstanceNode, partId: string, itemPath: string[]): boolean {
+/**
+ * Whether a code placement's part is shown for the one item `itemPath` names: the part repeats over a list that has it.
+ * A list connected to a collection shows entries, each named by its entry's ID (#3018).
+ */
+function codeItemShown(state: ProjectState, owner: OwnerRef, def: ComponentDefinition, inst: InstanceNode, partId: string, itemPath: string[]): boolean {
   const list = itemPath.length === 1 ? repeatedPartList(def, partId) : undefined;
-  // A list connected to a collection shows entries, not its own items (the preview marks none of them).
-  if (!list || Object.hasOwn(inst.listSources ?? {}, list)) return false;
-  return placementItems(def, inst, list).some((i) => i.id === itemPath[0]);
+  if (!list) return false;
+  const items = Object.hasOwn(inst.listSources ?? {}, list) ? (connectedListItems(state, def, inst, list, layoutPlace(owner)) ?? []) : placementItems(def, inst, list);
+  return items.some((i) => i.id === itemPath[0]);
 }
 
 /**
@@ -726,7 +729,7 @@ export function refExists(state: ProjectState, ref: ElementRef): boolean {
   const r = resolveRef(state, ref);
   // A code component has no tree: its parts are the ones its contract declares, and one item of a list it declares a
   // part repeats over.
-  if (!r.node) return !!r.instance && r.def?.kind === 'code' && !!ref.partId && own(r.def.parts, ref.partId)?.nodeId === ref.nodeId && (!ref.itemPath?.length || codeItemShown(r.def, r.instance, ref.partId, ref.itemPath));
+  if (!r.node) return !!r.instance && r.def?.kind === 'code' && !!ref.partId && own(r.def.parts, ref.partId)?.nodeId === ref.nodeId && (!ref.itemPath?.length || codeItemShown(state, ref.owner, r.def, r.instance, ref.partId, ref.itemPath));
   if (r.node.kind === 'instance' && !own(state.components, r.node.definitionId)) return false;
   // A part is named by the component it belongs to: the one placed, or the one edited everywhere.
   const partOf = ref.instancePath.length ? r.def : ref.owner.kind === 'component' ? own(state.components, ref.owner.id) : undefined;

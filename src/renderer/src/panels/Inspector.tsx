@@ -148,7 +148,9 @@ import { PlacedSlotsSection } from './PlacedSlotsSection';
 import { LivePreview } from './InsertPanel';
 import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
 import { FormEndpointPicks } from './FormEndpointPicks';
-import { ListSourceSwitch, LoopSourceControls } from './CollectionListControls';
+import { EntrySourceNote, ListSourceSwitch, LoopSourceControls, PlacementSourceJumps } from './CollectionListControls';
+import { connectedListItems } from '@generator/collection-loops';
+import { entryAt, listSourceCollection } from '../lib/entry-source';
 import { loopMembers } from '@engine/collection-sources';
 import { formServiceHostWarning } from '@engine/website-forms';
 import { sampleEntries } from '../lib/template-view';
@@ -788,6 +790,9 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
           {!text && !props.length && !lists.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
         </Section>
       </LockedFields>
+      {/* The collections the section shows, and the entry a card shows, are written in Content, which a copy editor has (#3018). */}
+      {selection?.itemPath?.length ? <EntrySourceNote state={state} selection={selection} /> : null}
+      {node.kind === 'instance' && <PlacementSourceJumps state={state} owner={ref.owner} node={node} />}
     </div>
   );
 }
@@ -2064,7 +2069,12 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
   const feedRows = listSchema?.feed ? placedFeedRows(state, listSchema, parent?.owner, def.properties, inst.props as Record<string, unknown>, sample) : undefined;
   // A list the outer design fills in from one of its own properties is not this placement's to list here.
   const ownList = listProp ? (inst.props[listProp] ?? listSchema?.default) : undefined;
-  const listItems = feedRows ?? (Array.isArray(ownList) ? (ownList as Array<Record<string, unknown>>) : []);
+  // A list connected to a collection shows its entries (#3018): each card is one entry, changed in Content's writer, so
+  // none has fields, a style or a place in the list of its own here.
+  const connectedRows = !nested && !feedRows && listProp && Object.hasOwn(inst.listSources ?? {}, listProp) ? (connectedListItems(state, def, inst, listProp, owner.kind === 'template' || owner.kind === 'archive' ? { entry: { collectionId: owner.id, entryId: owner.kind === 'template' ? (templateMode?.entryId ?? '') : '' } } : {}) ?? []) : undefined;
+  const listItems = feedRows ?? connectedRows ?? (Array.isArray(ownList) ? (ownList as Array<Record<string, unknown>>) : []);
+  // The entry the selected card or row shows, when it shows one.
+  const fromEntry = !everywhere ? entryAt(state, selection, templateMode && !templateMode.archive ? templateMode.entryId : null) : null;
   const itemLabel = listSchema?.itemLabel.toLowerCase() ?? 'item';
   const listLabel = listSchema?.label.toLowerCase() ?? 'items';
   const itemIndex = itemId ? listItems.findIndex((x) => x.id === itemId) : -1;
@@ -2079,10 +2089,10 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
   const { claim, refused } = useFieldRefusals(`${instOwner.kind}:${instOwner.id}:${instNodeId}`);
   // A part shown once per item of the list (a card) can also be styled for the selected item alone.
   const itemList = !nested && partId && owner.kind !== 'component' ? repeatedPartList(def, partId) : undefined;
-  const canStyleItem = !!itemList && itemList === listProp && !!itemId && itemIndex >= 0;
+  const canStyleItem = !!itemList && itemList === listProp && !!itemId && itemIndex >= 0 && !connectedRows;
   // The selected item has left the list (removed, or an undo took it back): neither its own style nor the shared
-  // one is what the author picked, so nothing is offered until they select again.
-  const itemGone = !!itemList && itemList === listProp && !!itemId && itemIndex < 0;
+  // one is what the author picked, so nothing is offered until they select again. An entry's card is never one.
+  const itemGone = !!itemList && itemList === listProp && !!itemId && itemIndex < 0 && !connectedRows;
   const ownItemStyles = canStyleItem ? itemStylesOf(def, inst, partId!, itemId!) : undefined;
   // Another part of the same card keeps the choice made there: "This card" stays this card.
   const reachKey = canStyleItem ? itemReachKey(owner, selection.instancePath[0], itemId!) : '';
@@ -2102,7 +2112,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
   };
   const thisItem = itemIndex >= 0 ? itemName(listItems[itemIndex], itemIndex) : '';
   // Items of this placement that keep styles of their own, listed under the shared style so they can be found again.
-  const styledItems = itemList && itemList === listProp && partId ? Object.keys(liveItemStyles(def, inst, partId)?.items ?? {}).map((id) => ({ id, index: listItems.findIndex((x) => x.id === id) })).filter((x) => x.index >= 0) : [];
+  const styledItems = itemList && itemList === listProp && partId && !connectedRows ? Object.keys(liveItemStyles(def, inst, partId)?.items ?? {}).map((id) => ({ id, index: listItems.findIndex((x) => x.id === id) })).filter((x) => x.index >= 0) : [];
   // Style reach, worded the same in the header and on the Style heading.
   const styleReach = oneItem ? `this ${partName} only` : n === 1 ? `the 1 ${partName}` : `all ${n} ${partName}s`;
   const kind = elementKind(node);
@@ -2162,7 +2172,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
   const mixedReach = !!listSchema && !nested && perItem && bindings.some((b) => b.prop);
   // The item this part belongs to stays revealed on the page while it is selected: picking an answer inside a question
   // the inspector opened must not close that question under the pointer.
-  const reveal = useRevealedItem(!nested && listProp && !feedRows && itemIndex >= 0 ? { ref: parent, list: listProp } : undefined, itemIndex >= 0 ? (listItems[itemIndex] as ListItem) : undefined, true);
+  const reveal = useRevealedItem(!nested && listProp && !feedRows && !connectedRows && itemIndex >= 0 ? { ref: parent, list: listProp } : undefined, itemIndex >= 0 ? (listItems[itemIndex] as ListItem) : undefined, true);
   // A cropped image part chooses its focal point on its own picture (the selected item's, for a repeated one),
   // over the rules the exported site puts under this placement's: the selected variants, then the design.
   const partImage =
@@ -2216,11 +2226,16 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
           </Problem>
         )}
       </Problems>
+      {fromEntry && (
+        <Section title="Entry" id="part-entry" level={LEVEL}>
+          <EntrySourceNote state={state} selection={selection} />
+        </Section>
+      )}
       {nested ? (
         <Section title="Content" id="part-content" level={LEVEL}>
           <p className="muted insp-note">This belongs to a component inside {def.name}. Change it with Edit everywhere on that component, or make {def.name} unique.</p>
         </Section>
-      ) : bindings.length ? (
+      ) : fromEntry && connectedRows && !bindings.some((b) => b.prop) ? null : bindings.length ? (
         // When some of this part's words are the card's own and some every card shares, each field says which instead.
         <Section title="Content" id="part-content" level={LEVEL} scope={mixedReach ? undefined : listSchema ? (perItem ? (itemId ? `This ${itemLabel} only` : `Each ${itemLabel}`) : `Every ${itemLabel}`) : everywhere ? 'Same in every placement' : undefined}>
           {/* The placement this part belongs to: the same place its whole-section fields have. */}
@@ -2264,8 +2279,8 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   </div>
                 );
               }
-              // A computed row's fields come from its page: said once, below.
-              if (feedRows) return null;
+              // A computed row's fields come from its page, and an entry's card's from its entry: said once, below.
+              if (feedRows || connectedRows) return null;
               if (listProp && listSchema && itemId) {
                 const field = listSchema.fields[b.item!];
                 const item = listItems.find((x) => x.id === itemId);
@@ -2292,8 +2307,9 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
             <ContactMismatch text={pairedItem[linkPair.text]} link={pairedItem[linkPair.link]} onRepair={(link, label, revision) => applyListOp(instOwner, instNodeId, listProp!, { kind: 'repair', itemId, field: linkPair.link, value: link, label, revision }, label)} />
           )}
           {feedRows && perItem && <ComputedItemNote state={state} pageId={itemId && feedRows.some((r) => r.id === itemId) ? itemId : undefined} listLabel={listLabel} />}
-          {listSchema && !feedRows && perItem && !itemId && <p className="muted insp-note">Each {itemLabel} has its own text. {everywhere ? (Array.isArray(ownList) ? 'Open the list to edit them.' : `Each placement of ${everywhere.name} fills them in.`) : 'Click one on the page to change it, or open the list to edit them all.'}</p>}
-          {listSchema && !feedRows && Array.isArray(ownList) && (
+          {connectedRows && perItem && !fromEntry && <p className="muted insp-note">Each {itemLabel} shows one entry of {listSourceCollection(state, owner, inst, listProp!)?.settings.name ?? 'a collection'}, and is changed in that entry. Click one on the page to see which.</p>}
+          {listSchema && !feedRows && !connectedRows && perItem && !itemId && <p className="muted insp-note">Each {itemLabel} has its own text. {everywhere ? (Array.isArray(ownList) ? 'Open the list to edit them.' : `Each placement of ${everywhere.name} fills them in.`) : 'Click one on the page to change it, or open the list to edit them all.'}</p>}
+          {listSchema && !feedRows && !connectedRows && Array.isArray(ownList) && (
             <button className="btn btn-sm insp-inline-btn" onClick={() => openList(parent, listProp!, itemId ?? (listItems[0]?.id as string | undefined), !!itemId)}>
               <List /> {itemId ? `Show in ${listLabel} list` : `Open ${listLabel} list`}
             </button>
@@ -2464,6 +2480,9 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
   // A list connected to a collection shows its entries, which are styled together (see codeItemMarks).
   const repeated = repeatedPartList(def, partId);
   const itemList = repeated && !Object.hasOwn(inst.listSources ?? {}, repeated) ? repeated : undefined;
+  // The entry the selected card shows, for one of a list connected to a collection (#3018).
+  const sample = useStore((s) => (s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null));
+  const fromEntry = repeated && !itemList ? entryAt(state, selection, sample) : null;
   const listSchema = itemList ? (def.properties[itemList] as ListProp) : undefined;
   const listItems = itemList ? placementItems(def, inst, itemList) : [];
   const itemId = itemList && selection.itemPath?.length === 1 ? selection.itemPath[0] : undefined;
@@ -2558,6 +2577,11 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
           }
         />
       </Header>
+      {fromEntry && (
+        <Section title="Entry" id="part-entry" level={LEVEL}>
+          <EntrySourceNote state={state} selection={selection} />
+        </Section>
+      )}
       {textProps.length > 0 && (
         <Section title="Text" id="part-text" level={LEVEL}>
           {textProps.map(({ prop, schema }) => (
@@ -2668,6 +2692,17 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
   );
 }
 
+/** The entry a selected element is shown for, in a section of its own, when it is one row of a collection loop (#3018). */
+function EntryNoteSection({ state, selection }: { state: ProjectState; selection: ElementRef }) {
+  const sample = useStore((s) => (s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null));
+  if (!entryAt(state, selection, sample)) return null;
+  return (
+    <Section title="Entry" id="prim-entry" level={LEVEL}>
+      <EntrySourceNote state={state} selection={selection} />
+    </Section>
+  );
+}
+
 function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: ProjectState; owner: OwnerRef; node: GraphNode; tokens: Tokens; selection: ElementRef }) {
   // Layers selected together with this one (the menu's Duplicate and Delete act on them all): followed so the menu
   // is rebuilt when they change, and planned with it, so what the menu says is what it does.
@@ -2727,6 +2762,10 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           </Problem>
         )}
       </Problems>
+      {/* One row of a collection loop, picked on the canvas: the entry it shows, changed in Content (#3018). */}
+      {selection.itemPath?.length ? (
+        <EntryNoteSection state={state} selection={selection} />
+      ) : null}
       {node.kind === 'repeat' && isRowLoop(node) && (
         <Section title={isEntryListLoop(node) ? 'Rows' : 'Entries'} id="loop-source" level={LEVEL}>
           <LoopSourceControls state={state} owner={owner} node={node} />

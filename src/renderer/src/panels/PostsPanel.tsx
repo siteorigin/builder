@@ -421,6 +421,31 @@ export function PostsPanel() {
     setStatus('all');
     setQuery('');
   }, [listedId]);
+  // What a jump from a section on the page asks of the list once it shows that collection (#3018), taken once: its
+  // drafts, or its new-entry form ready and focused (nothing is made until the form is sent). A form with a title typed
+  // is resumed as it is, for the collection it was opened for, as the New button resumes it.
+  const request = useStore((s) => s.contentRequest);
+  useEffect(() => {
+    const now = getState().snapshot?.workspaceKey;
+    if (!request) return;
+    if (request.opening !== now) return void setState({ contentRequest: null });
+    if (request.collectionId !== listedId) return;
+    setState({ contentRequest: null });
+    if (request.kind === 'drafts') {
+      setGroup('');
+      setQuery('');
+      setStatus('drafts');
+      return;
+    }
+    if (!(adding && title.trim())) {
+      addTarget.current = { collectionId: request.collectionId, workspaceKey: now };
+      setAdding(true);
+    }
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ block: 'nearest' });
+      addInput.current?.focus();
+    });
+  }, [request?.seq, listedId]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every grouping with terms to choose (categories, tags, the collection's own), each a group of the filter's options.
   const filterGroups = (collection ? postTaxonomies(collection) : []).map((g) => ({ ...g, terms: termsOf(collection, g.id) })).filter((g) => g.terms.length > 0);
   // A term renamed, deleted or undone away, or one of another collection, filters nothing.

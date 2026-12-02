@@ -37,6 +37,7 @@ import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTex
 import { NEW_STUDIO, type StudioView } from './studio';
 import { forgetPlace, placeOn, selectionBack } from './page-place';
 import { sampleEntries, templateOwner } from './template-view';
+import { entryAt } from './entry-source';
 import { duplicateOps, groupOf, layerRef, liveSet, moveIntoOps, moveStepOps, moveToPageOps, removeOps, type Group, type LayerSet } from './layer-set';
 import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
@@ -1228,6 +1229,8 @@ export function canInlineEdit(ref: ElementRef): boolean {
   // In a collection's layout, what shows an entry's field shows each entry's own words, never words typed here.
   if (!ref.instancePath.length) return !isBinding(target.value);
   if (ref.instancePath.length !== 1 || !isBinding(target.value)) return false;
+  // A card of a list showing a collection shows its entry's words, changed only in that entry (#3018).
+  if ('$item' in target.value && entryAt(s.snapshot.state, ref, s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null)) return false;
   const inst = resolveRef(s.snapshot.state, { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] }).node;
   const placed = '$prop' in target.value && inst?.kind === 'instance' ? inst.props[target.value.$prop] : undefined;
   return !(placed && typeof placed === 'object' && '$entry' in placed);
@@ -2106,12 +2109,19 @@ export const contentChoiceCount = () => contentChoices;
  * go first, as choosing another collection in Content does; it stays when it could not be saved. `still` says whether
  * the click is still the one to follow once that save is done.
  */
-export async function openCollectionList(collectionId: string, still: () => boolean) {
+export async function openCollectionList(collectionId: string, still: () => boolean): Promise<boolean> {
   const saved = !getState().post || (await saveOpenPost());
-  if (!still()) return;
-  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so its collection stays open. See the note beside it.', 'error');
-  if (!Object.hasOwn(getState().snapshot?.state.collections ?? {}, collectionId)) return toast('That collection is no longer in the site.', 'info');
+  if (!still()) return false;
+  if (!saved) {
+    toast('The entry you are writing has a change that is not saved yet, so its collection stays open. See the note beside it.', 'error');
+    return false;
+  }
+  if (!Object.hasOwn(getState().snapshot?.state.collections ?? {}, collectionId)) {
+    toast('That collection is no longer in the site.', 'info');
+    return false;
+  }
   setState({ leftTab: 'posts', contentCollection: collectionId, post: null, postView: 'write', postReveal: null });
+  return true;
 }
 
 /**
@@ -2120,8 +2130,23 @@ export async function openCollectionList(collectionId: string, still: () => bool
  * that save runs (another entry or page, a dialog, another project) takes its place.
  */
 export async function openFromMenu(collectionId: string, entryId?: string) {
+  await openInContent(collectionId, entryId);
+}
+
+/** What the command menu says when the entry open in the writer could not save everything it holds. */
+export const OPEN_ENTRY_NOT_SAVED = 'The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.';
+
+/**
+ * A collection's list or one of its entries, opened in Content as openFromMenu opens them, guarded the same way for
+ * every way there (the command menu, a section's way to its collection, #3018). `then` is what goes with the change
+ * that opens it, worked out once the save is done: where the jump began, what it asks of the list. True when it opened.
+ */
+export async function openInContent(collectionId: string, entryId?: string, then?: () => Partial<State>): Promise<boolean> {
   // A new or duplicated entry on its way holds what is typed ahead for it.
-  if (getState().postOpening) return toast('A new entry is still opening. Try again once it has.', 'info');
+  if (getState().postOpening) {
+    toast('A new entry is still opening. Try again once it has.', 'info');
+    return false;
+  }
   noteContentChoice();
   const choice = contentChoiceCount();
   const start = getState();
@@ -2134,15 +2159,26 @@ export async function openFromMenu(collectionId: string, entryId?: string) {
   const still = () => view(getState()) === from && !moved() && contentChoiceCount() === choice && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]:not(.cmdk)');
   // Everything held, then the text once more: what was typed while a field saved is not covered by the first.
   const saved = (entryId !== undefined && start.post?.entryId === entryId) || ((await saveOpenPost()) && (await flushOpenPost()));
-  if (!still()) return;
-  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
-  if (!entryId) return openCollectionList(collectionId, still);
+  if (!still()) return false;
+  if (!saved) {
+    toast(OPEN_ENTRY_NOT_SAVED, 'error');
+    return false;
+  }
+  if (!entryId) {
+    if (!(await openCollectionList(collectionId, still))) return false;
+    if (then) setState(then());
+    return true;
+  }
   // One started while that save ran takes its place.
-  if (getState().postOpening) return;
+  if (getState().postOpening) return false;
   const ref = { collectionId, entryId };
   const state = getState().snapshot?.state;
-  if (!state || !postAt(state, ref)) return toast('That entry is no longer in the site.', 'info');
-  setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null });
+  if (!state || !postAt(state, ref)) {
+    toast('That entry is no longer in the site.', 'info');
+    return false;
+  }
+  setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null, ...then?.() });
+  return true;
 }
 
 /**
