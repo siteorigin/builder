@@ -13,7 +13,7 @@ import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } f
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
 import { insert, insertionPoint, insertPlan, openComponentStudio, openLayout, selectPage, type InsertSpec, type Where } from '../lib/actions';
 import { canDuplicate } from '../lib/duplicate-component';
-import { catalogueRole, elementWhere, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '../lib/insert-at';
+import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '../lib/insert-at';
 import { BASICS, basicHay, basicSpec, projectInsertDefinitions, searchItems } from '../lib/insert-search';
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
 import { carriesAcross, exportComponentFile, exportSavedFile, insertSaved, removeFromLibrary, saveToLibrary, updateInLibrary } from '../lib/saved-components';
@@ -1434,6 +1434,13 @@ export function InsertPanel() {
       // A theme's block goes where an element goes, into the selected layout.
       const as = it.kind === 'saved' ? it.saved!.role : it.spec.primitive === 'slot' ? 'slot' : it.kind === 'block' ? 'element' : it.kind;
       const { role, at } = as === 'section' ? { role: 'section' as const, at: sectionAt } : as === 'element' ? { role: 'element' as const, at: elementAt } : insertPlan(it.spec, snap);
+      // A list goes beside a selected repeat, never into it: one list cannot hold another.
+      const list = as === 'element' ? listPlace(st, at, it.spec) : at;
+      if (list !== at) {
+        p = { role, at: list, where: elementWhere(st, list) };
+        plans.set(it.key, p);
+        return p;
+      }
       // A picked slot takes components too; a slot's placeholder keeps its own place.
       p = { role, at, where: as === 'section' ? sectionTo : as === 'element' ? elementTo : as === 'slot' ? whereFor(st, at, role) : (slotTo ?? whereFor(st, at, role)) };
       plans.set(it.key, p);
