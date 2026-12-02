@@ -4,8 +4,6 @@
    * One place says what a run is doing: the run strip above the composer (phase, frozen target, Stop).
    * A finished turn leads with its outcome; its steps fold into the result card's header. */
   .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  /* A conversation action that cannot run yet is drawn in the disabled ink at rest, not on a fill that reads as pressed. */
-  .chat-head .icon-btn:is(:disabled, [aria-disabled='true']) { background: none; }
   /* The column's sub-row (the same 36px as Site styles' jump links), its buttons on the column head's 10px right inset. */
   .chat-head { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border); }
   .chat-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--text-2); }

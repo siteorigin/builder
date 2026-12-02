@@ -98,7 +98,7 @@ export type StyleProps = Record<string, StyleValue>;
  */
 export type ResponsiveStyles = Partial<Record<StyleScopeKey, StyleProps>>;
 
-export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection';
+export type LinkType = 'none' | 'page' | 'url' | 'email' | 'tel' | 'anchor' | 'document' | 'entry' | 'collection' | 'feed';
 /** The relationships an author can declare on a link to another site, in the order they are stored and written. */
 export const LINK_RELS = ['nofollow', 'sponsored', 'ugc'] as const;
 export type LinkRel = (typeof LINK_RELS)[number];
@@ -106,7 +106,7 @@ export interface LinkValue {
   type: LinkType;
   /**
    * Page ID, URL, email address, telephone number, anchor ID, a document's asset ID, a collection entry's ID or (for
-   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. Entry IDs are
+   * a link to a collection's index, the first page of its list) the collection's ID, depending on `type`. A `feed` link's target is the site's RSS feed's address, `/rss.xml`. Entry IDs are
    * unique across the project, so an entry link names no collection.
    */
   target: string;
@@ -784,6 +784,23 @@ export interface InstanceNode extends NodeBase {
    * shared/collection-rows.ts), and the manual items kept in `props` wait unused until the list is disconnected.
    */
   listSources?: Record<string, ListConnection>;
+  /**
+   * For a contact form: the questions whose answers are a collection's entries, by the question's row ID in the
+   * form's own `fields` (see shared/form-choice-sources.ts). Each such question offers the choices its connection
+   * finds each time the site is generated; the choices kept in its `options` wait unused until it is disconnected.
+   */
+  choiceSources?: Record<string, ChoiceConnection>;
+}
+
+/**
+ * Where a form question's answers come from (#3183): one choice for each entry `query` finds, labelled with the entry's
+ * `labelField` (`title`, `field.<name>`...) and sent as that label, followed by `extras`, the question's own choices
+ * ("Help me choose"), which keep the values they are sent as.
+ */
+export interface ChoiceConnection {
+  query: CollectionQuery;
+  labelField: string;
+  extras?: ChoiceOption[];
 }
 
 /**
@@ -1878,6 +1895,8 @@ export interface SourceConfig {
   graphql?: string;
   /** GraphQL: its variables. */
   variables?: Record<string, unknown>;
+  /** GraphQL: which operation of a document with several is run, by its name. Absent: the server runs the only one. */
+  operationName?: string;
   /** Contentful. */
   spaceId?: string;
   /** Contentful. Absent: master. */
@@ -2097,6 +2116,18 @@ export interface CollectionDoc {
    * design's loops over the page's entries.
    */
   browse?: CollectionBrowse;
+  /**
+   * The field its index and term archives list its published entries by, and which way (see shared/archive-sort.ts):
+   * the title, publishedAt, or field.<name> of a text, number or date field. Absent: the collection's own order
+   * (`entryOrder` when set, otherwise newest first). Holds whichever layout the index shows. Archives only.
+   */
+  archiveSort?: ArchiveSort;
+}
+
+/** How a collection's index and term archives order its entries: by one field, ascending or descending. */
+export interface ArchiveSort {
+  field: string;
+  direction: 'asc' | 'desc';
 }
 
 /**

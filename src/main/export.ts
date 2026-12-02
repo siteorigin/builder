@@ -43,6 +43,7 @@ import type { HostingProviderId } from '@shared/hosting';
 import { generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, HTACCESS_FILE, IMMUTABLE_CACHE_CONTROL, tunesCachingOnly, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
+import { readDeclaredEnvNames } from './project/endpoint-env';
 import { converterDocPath, MANIFEST_FILE, sourceDocPath, storedSourceDoc } from './project/documents';
 import { HANDOVER_FILE, handoverPublicationOf } from '@shared/handover-note';
 import { packageNameFor } from '@shared/project-name';
@@ -387,8 +388,9 @@ export function inProjectSource(root: string, p: string): boolean {
 
 /** Whether a path's parts are SvelteKit's generated environment modules with values in them (`…/generated/dev/env/config.js`). */
 function inGeneratedEnv(parts: string[]): boolean {
-  // Only what holds values: env/config.js and env/private/, never anything else a project keeps in such a folder.
-  return parts.some((part, i) => part.toLowerCase() === 'generated' && /^(dev|build)$/i.test(parts[i + 1] ?? '') && parts[i + 2]?.toLowerCase() === 'env' && ((parts[i + 3]?.toLowerCase() === 'config.js' && parts.length === i + 4) || (parts[i + 3]?.toLowerCase() === 'private' && parts.length > i + 4)));
+  // Only what holds values: env/config.js, env/service-worker.js (the public ones, #3041) and env/private/, never anything
+  // else a project keeps in such a folder.
+  return parts.some((part, i) => part.toLowerCase() === 'generated' && /^(dev|build)$/i.test(parts[i + 1] ?? '') && parts[i + 2]?.toLowerCase() === 'env' && ((/^(config|service-worker)\.js$/i.test(parts[i + 3] ?? '') && parts.length === i + 4) || (parts[i + 3]?.toLowerCase() === 'private' && parts.length > i + 4)));
 }
 
 /** Whether a path in `root` is part of its source by its name alone (inProjectSource, without looking at what it is). */
@@ -2347,7 +2349,7 @@ const README_INTRO = 'This website was created with [SiteOrigin Builder](https:/
 /** The import steps of each host that builds a website from its Git repository, which the starter's vite.config.js tells apart. */
 const hostedBuilds = (node: boolean) => `### When a host builds from the repository
 
-Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ' Set the variables the endpoints read (declared in \`src/env.js\`) in the host’s settings.' : ''}
+Vercel, Netlify and Cloudflare can build this website from its Git repository. Import the repository there, choosing the branch the website is on: the build detects the host, so there are no environment variables to set for it.${node ? ' Set the variables the site’s code reads (declared in \`src/env.js\`) in the host’s settings.' : ''}
 
 - **Vercel**: Add New > Project, then Import. Keep what Vercel detects for SvelteKit and leave Output Directory unset. If asked for a build command, it is \`npm run build\`.
 - **Netlify**: Add new project > Import an existing project. Build command \`npm run build\`, publish directory \`build\`.
@@ -3571,7 +3573,7 @@ const NODE_ENGINES = { node: '>=22.17.0' };
  * What a website built as a Node.js server says about itself, beside its server (writeNodeServerFiles): how to start
  * it, where it listens, and what it reads from its environment. `dependencies`: it lists packages to install first.
  */
-export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false, locked = false): string {
+export function nodeServerReadme(name: string, dependencies: false | 'locked' | 'unlocked' = false, locked = false, envNames: readonly string[] = []): string {
   return `# ${name}
 
 This folder is the website built as a Node.js server by [SiteOrigin Builder](https://siteorigin.com/) with SvelteKit's [adapter-node](https://svelte.dev/docs/kit/adapter-node). Its pages are prerendered; the server sends them, the site's files, and the answers of its own API endpoints. It answers each old address the site keeps (of a page that has moved, say) with a permanent redirect (HTTP 301), or a temporary one (302), to where it leads now, keeping the query of a move within the site unless the redirect names its own, so the host needs no redirect rules.
@@ -3589,11 +3591,31 @@ It listens on port 3000 unless \`PORT\` names another, and on every address unle
 ## Environment
 
 - \`ORIGIN\`: the public address it is reached at, such as \`https://example.com\`. Without it, forms sent to the site's endpoints may be refused as coming from another site.
-- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
-
+${envNames.length ? `- The variables the site's API endpoints read: set the ones it needs on the host. \`${NODE_ENV_EXAMPLE_FILE}\`, beside this file, lists them with empty values: copy it to fill in rather than editing it, since exporting the site again into this folder replaces it. Values kept for local testing in SiteOrigin Builder (the project's \`.env\`) are never exported.
+${envNames.map((n) => `  - \`${n}\`
+`).join('')}` : "- The site's own variables, such as API keys its endpoints read: set them on the host. Values kept for local testing in SiteOrigin Builder (the project's `.env`) are never exported.\n"}
 See [adapter-node's documentation](https://svelte.dev/docs/kit/adapter-node#Environment-variables) for the rest, such as \`BODY_SIZE_LIMIT\` and running behind a proxy.
 ${locked ? PASSWORD_README : ''}`;
 }
+
+/** The template of a Node.js server's environment, beside its README: the names its endpoints read, never a value. */
+export const NODE_ENV_EXAMPLE_FILE = '.env.example';
+
+/**
+ * `.env.example` for a Node.js server whose endpoints read `envNames` (src/env-names.json, #3055): each name with an
+ * empty value, for whoever runs it to fill in on the host. Only names: the project's .env is never read for it.
+ */
+export function nodeServerEnvExample(envNames: readonly string[]): string {
+  return `# The environment variables this site's API endpoints read. Set each on the host where the server runs.
+# The values used for local testing in SiteOrigin Builder are never exported.
+${envNames.map((n) => `${n}=\n`).join('')}`;
+}
+
+/**
+ * The variables a Node.js server's endpoints read, as the staged project declares them (src/env-names.json): names
+ * only, never .env. One that cannot be read declares none.
+ */
+export const nodeServerEnvNames = (project: string): Promise<string[]> => readDeclaredEnvNames(project).catch(() => []);
 
 /** What the README of a Password protected site's server says about its password (#2618). */
 const PASSWORD_README = `
@@ -3662,9 +3684,10 @@ async function copyNodeTarballs(out: string, project: string, dependencies: Reco
  * package.json that runs it as the ES modules it is (`npm start`), with the Node.js it needs, and a README that says
  * how. A project whose server code imports packages at run time (its own `dependencies`, which adapter-node leaves out
  * of its bundle) gives them with its lockfile, the manifest listing what the lockfile does, so `npm ci --omit=dev`
- * installs exactly the versions the build used. `project` is the staged project it was built from.
+ * installs exactly the versions the build used. `project` is the staged project it was built from; `envNames`, the
+ * variables its endpoints declare (nodeServerEnvNames), named in the README and a .env.example (#3055).
  */
-export async function writeNodeServerFiles(out: string, live: ProjectState, project: string, locked = false): Promise<string | null> {
+export async function writeNodeServerFiles(out: string, live: ProjectState, project: string, locked = false, envNames: readonly string[] = []): Promise<string | null> {
   let own: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse((await readExportText(join(project, 'package.json'))) ?? '{}');
@@ -3693,7 +3716,14 @@ export async function writeNodeServerFiles(out: string, live: ProjectState, proj
   };
   await fs.writeFile(join(out, 'package.json'), JSON.stringify(manifest, null, '\t') + '\n');
   if (lock !== null) await fs.writeFile(join(out, 'package-lock.json'), lock);
-  await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false, locked));
+  await fs.writeFile(join(out, 'README.md'), nodeServerReadme(live.site.name, deps ? (lock !== null ? 'locked' : 'unlocked') : false, locked, envNames));
+  // A template only when there is something to fill in: a site whose endpoints read nothing goes without one.
+  // Written new, never through whatever the build may have left at that name.
+  if (envNames.length) {
+    const example = join(out, NODE_ENV_EXAMPLE_FILE);
+    await fs.rm(example, { force: true, recursive: true });
+    await fs.writeFile(example, nodeServerEnvExample(envNames), { flag: 'wx' });
+  }
   return null;
 }
 
@@ -3710,12 +3740,19 @@ export function nodeUncleanedMessage(files: string[], host?: string): string {
   return `${host ? `The website’s build for ${host}` : 'The Node.js server’s build'} has ${files.length === 1 ? 'a file' : 'files'} with location or device details (such as where a photo was taken or a video recorded) that the export cannot remove from it: ${named}. ${files.length === 1 ? 'It comes' : 'They come'} from a package or code rather than the Assets library. Remove the details from the file, or add it to Assets, then export again.`;
 }
 
+/** The most variables the export's note names: the rest are in .env.example and the README. */
+const NOTE_ENV_NAMES = 8;
+
 /**
  * How a website built as a Node.js server is started where it is published, for the export's success screen; `locked`:
  * it is Password protected (#2618), and says where its password is kept.
  */
-export function nodeServerHostNote(locked = false): string {
-  const start = `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.`;
+export function nodeServerHostNote(locked = false, envNames: readonly string[] = []): string {
+  // The variables its endpoints declare (#3055) are named, as its README and .env.example name them.
+  const env = envNames.length
+    ? `Set ORIGIN to the address it is published at, and on the host set the environment variable${envNames.length === 1 ? '' : 's'} its API endpoints read: ${envNames.length > NOTE_ENV_NAMES ? `${envNames.slice(0, NOTE_ENV_NAMES).join(', ')} and ${envNames.length - NOTE_ENV_NAMES} more` : listNames([...envNames])} (${envNames.length > NOTE_ENV_NAMES ? 'all ' : ''}listed in ${NODE_ENV_EXAMPLE_FILE} beside it). Your .env stays on this computer.`
+    : 'Set ORIGIN to the address it is published at, and set the environment variables its API endpoints read on the host: your .env stays on this computer.';
+  const start = `This is a Node.js server: start it with ${NODE_START_COMMAND} in its folder, on a host with Node.js 22.17 or newer. ${env}`;
   return locked ? `${start} It asks every visitor for the password set under Site visibility, kept only as a salted hash in ${PASSWORD_CONFIG_FILE} beside the server: keep that file with it. To change the password, set a new one and export again.` : start;
 }
 

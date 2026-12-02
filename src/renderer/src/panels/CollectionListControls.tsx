@@ -58,8 +58,11 @@ function typedValue(raw: string, type: string | undefined, op: QueryOperator, da
 }
 
 /** Which entries, in what order and how many: the controls of one collection query. */
-export function QueryControls({ state, owner, query, onChange, note }: { state: ProjectState; owner: OwnerRef; query: CollectionQuery; onChange: (q: CollectionQuery) => void; note?: ReactNode }) {
+export function QueryControls({ state, owner, query, onChange, note, fixed }: { state: ProjectState; owner: OwnerRef; query: CollectionQuery; onChange: (q: CollectionQuery) => void; note?: ReactNode; /** Its entries are fixed when the site is generated, the same wherever it shows (a form's choices): it names its collection, never compares with today and never leaves out the page's entry. */ fixed?: boolean }) {
   const id = useId();
+  /** Whether a date comparison can be with today's date. */
+  const todayFor = (op: QueryOperator) => !fixed && TODAY_OPERATORS.includes(op);
+  const choices = fixed ? collectionChoices(state, owner).filter((c) => c.value !== CURRENT_COLLECTION) : collectionChoices(state, owner);
   const collectionId = query.collectionId === CURRENT_COLLECTION && (owner.kind === 'template' || owner.kind === 'archive') ? owner.id : query.collectionId;
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const fields = collection ? rowFieldSchemas(collection) : {};
@@ -79,8 +82,8 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
     <div className="cq" data-query={query.collectionId}>
       <Field label="Collection" controlId={`${id}-c`}>
         <select id={`${id}-c`} className="select sm" value={query.collectionId} onChange={(e) => onChange({ collectionId: e.target.value })}>
-          {!collectionChoices(state, owner).some((c) => c.value === query.collectionId) && <option value={query.collectionId}>{query.collectionId} (missing)</option>}
-          {collectionChoices(state, owner).map((c) => (
+          {!choices.some((c) => c.value === query.collectionId) && <option value={query.collectionId}>{query.collectionId} (missing)</option>}
+          {choices.map((c) => (
             <option key={c.value} value={c.value}>
               {c.label}
             </option>
@@ -177,7 +180,7 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
                     </select>
                   ) : (
                     // Kept as typed until it is committed: a list's trailing comma, or a number half typed, is never read back over it.
-                    <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? (TODAY_OPERATORS.includes(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date') })} />
+                    <DraftInput className="input sm" ariaLabel={`Filter ${i + 1} value`} aria-describedby={c.op === 'in' || kind === 'date' ? `${id}-hint-${i}` : undefined} placeholder={kind === 'date' ? (todayFor(c.op) ? 'YYYY-MM-DD or today' : 'YYYY-MM-DD') : undefined} value={typed} onCommit={(v) => replace({ field: c.field, op: c.op, value: typedValue(v, type, c.op, kind === 'date') })} />
                   )}
                   <Tooltip label="Remove filter">
                     <button className="icon-btn sm" aria-label={`Remove filter ${i + 1}`} onClick={() => set({ where: where.filter((_, j) => j !== i) })}>
@@ -208,7 +211,7 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
                   </div>
                 ) : kind === 'date' && c.op !== 'exists' ? (
                   <div className="field-hint" id={`${id}-hint-${i}`}>
-                    {TODAY_OPERATORS.includes(c.op) ? 'A date written as 2026-05-01, or today for the date the list is seen on.' : 'A date written as 2026-05-01.'}
+                    {todayFor(c.op) ? 'A date written as 2026-05-01, or today for the date the list is seen on.' : 'A date written as 2026-05-01.'}
                   </div>
                 ) : null}
               </div>
@@ -236,7 +239,7 @@ export function QueryControls({ state, owner, query, onChange, note }: { state: 
       <Field label="Show at most" controlId={`${id}-l`} hint="Leave empty to show every entry it finds.">
         <input id={`${id}-l`} className="input sm cq-limit" type="number" min={0} placeholder="All" value={query.limit ?? ''} onChange={(e) => set({ limit: e.target.value === '' ? undefined : Math.max(0, Math.floor(Number(e.target.value))) })} />
       </Field>
-      {owner.kind === 'template' && (
+      {owner.kind === 'template' && !fixed && (
         <label className="cq-check">
           <input type="checkbox" checked={!!query.excludeCurrent} onChange={(e) => set({ excludeCurrent: e.target.checked || undefined })} /> Leave out the entry whose page it is on
         </label>

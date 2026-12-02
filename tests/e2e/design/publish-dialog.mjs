@@ -9,7 +9,7 @@
 import { mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, withTimeout } from '../harness.mjs';
+import { MOD, createProject, eventually, launch, scratch, setDeveloperMode, withTimeout } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('publish dialog capture: set DESIGN_CAPTURE=1 to run');
@@ -67,14 +67,7 @@ async function closeDialog() {
 /** Developer mode, from Settings as an author turns it on: the Publish dialog is closed around it and opened again. */
 async function devMode(on) {
   await closeDialog();
-  await win.locator('[aria-label="Settings"]').click();
-  const toggle = win.getByRole('switch', { name: 'Developer mode' });
-  if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
-  await eventually(async () => {
-    if ((await win.evaluate(() => window.builder.app.getSettings())).developerMode !== on) throw new Error('not saved yet');
-  }, 30000);
-  await win.keyboard.press('Escape');
-  await win.locator('.modal').waitFor({ state: 'detached' });
+  await setDeveloperMode(win, on);
   await openDialog();
 }
 /** A site already at the host, chosen from its fold ("Use a site already on …"), by its row's one button. */
@@ -142,6 +135,7 @@ await app.evaluate(() => {
     },
     listEnv: async () => [],
     setEnv: async () => undefined,
+    removeEnv: async () => undefined,
     // A token that starts "bad" is refused, as Netlify refuses a mistyped one.
     verifyToken: async (token) => {
       if (String(token).startsWith('bad')) throw new hook.HostingError('auth-rejected', 'Netlify refused this token. Check that it was copied whole, or make a new one.');
@@ -165,6 +159,8 @@ await app.evaluate(() => {
       return { deployId: `dep-${fake.deploys}`, url: 'https://harbour-lane.netlify.app/' };
     }
   });
+  // The check at the host once the website is live (smoke.ts): answered as a live page does, so the publish ends live.
+  hook.smokeFetch(async () => new Response('<!doctype html><html><body><h1>Harbour Lane Studio</h1></body></html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }));
   hook.use('cloudflare', {
     capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } } },
     verifyToken: async () => ({ accounts: [account] }),

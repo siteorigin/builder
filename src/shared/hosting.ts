@@ -479,6 +479,8 @@ export interface HostingSmokeCheck {
 export interface HostingSmoke {
   status: 'passed' | 'failed' | 'interrupted';
   checks: HostingSmokeCheck[];
+  /** What the site was expected to answer when checked: its holding page (`unavailable`) or its password (`locked`). */
+  expect?: 'unavailable' | 'locked';
 }
 
 /**
@@ -1000,6 +1002,15 @@ export type HostingSetEnvRequest = { bindingId: string; name: string } & ({ sour
 
 /** What setting a variable did; never its value. `outcome-unknown`: the host may or may not have the new value. */
 export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure;
+
+/** Remove one variable from the project's target (its binding's ID, as the author confirmed it) (#3202): a declared name. */
+export interface HostingRemoveEnvRequest {
+  bindingId: string;
+  name: string;
+}
+
+/** What removing a variable did. `outcome-unknown`: the host may or may not still have it. */
+export type HostingRemoveEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure;
 
 /** The author's own domains on the project's target (#2645), as the host reports them. */
 export type HostingDomainsResult = { ok: true; domains: HostingDomain[] } | HostingFailure;

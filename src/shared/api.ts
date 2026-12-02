@@ -1,6 +1,6 @@
 import type { PaletteScheme } from './color-scheme';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
-import type { EndpointEnvironment, EnvChange } from './endpoint-env';
+import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -946,9 +946,14 @@ export interface PublishStatus {
    * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
    * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string };
+  hostTarget?: { bindingId: string; host: string; site: string; /** Its whole address, once published there. */ url?: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string; checkFailed?: string };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
+  /**
+   * What the check at the host found after the last publish there, when it didn't pass (smoke.ts): the site is live,
+   * but didn't answer as it should. Said until the next publish there, edits saved since or not.
+   */
+  checkFailed?: string;
 }
 
 /**
@@ -2141,8 +2146,11 @@ export type SourceSyncResult =
  * hands the props object on, where a property may be read without the check seeing it.
  */
 export interface CodePropsTaken {
-  /** `computed` says the code writes a default that is not a literal value (`= format(price)`). */
-  props: Array<{ name: string; default?: { value: unknown }; computed?: boolean }>;
+  /**
+   * `computed` says the code writes a default that is not a literal value (`= format(price)`). `at` is where a default
+   * written as one text, number or on/off literal stands in the source checked (start and end offsets).
+   */
+  props: Array<{ name: string; default?: { value: unknown; at?: [number, number] }; computed?: boolean }>;
   handed: boolean;
   /** The props the component's variant axes arrive in: never properties, whether the code takes them or not. */
   axes: string[];
@@ -2410,8 +2418,22 @@ export interface BuilderApi {
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
     /** The names of the secrets the open project's sources can sign in with, never their values. */
     sourceSecretNames(opening: string): Promise<string[]>;
-    /** Keep `value` as the open project's source secret `name`, outside the project, or forget it (null). */
+    /**
+     * Keep `value` as the open project's source secret `name`, outside the project, or forget it (null). For a secret
+     * linked to an endpoint variable, a new value is the variable's, in .env, which needs Developer mode (#3045).
+     */
     setSourceSecret(name: string, value: string | null, opening: string): Promise<{ ok: boolean; message?: string }>;
+    /**
+     * The open project's source secrets linked to an endpoint variable (#3045), each with why it cannot sign in now if it
+     * cannot, and the variables .env gives a value that a secret can be linked to (null without Developer mode, or in a
+     * project that cannot be changed). Never a value.
+     */
+    sourceSecretLinks(opening: string): Promise<{ links: Array<{ name: string; env: string; problem: string | null }>; variables: string[] | null }>;
+    /**
+     * Link the open project's source secret `name` to endpoint variable `env`, whose value in .env it then signs in with,
+     * or (null) give it a copy of that value as its own again.
+     */
+    linkSourceSecret(name: string, env: string | null, opening: string): Promise<{ ok: boolean; message?: string }>;
     /** What a web-sized copy of a large library image would be (see WebCopyPlan). */
     webCopyPlan(assetId: string): Promise<WebCopyPlan>;
     /**
@@ -2456,6 +2478,11 @@ export interface BuilderApi {
      * Developer mode off too (#2141). `hook`: the project's own server hook, when it has one (#2798).
      */
     staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean; hook?: string } | { ok: false; message: string }>;
+    /**
+     * The public variables the project declares, and whether .env on this computer gives each a value, for a static
+     * website's publish, which has them built in from there (#3041); with Developer mode off too. Never a value.
+     */
+    publicEnv(opening: string): Promise<PublicEnvResult>;
     /** Send one test request to the project's preview server, calling off any still under way; `id` names it to stop. */
     sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
     /** Call off the test request under way: only the one sent with `id`, when given (#3056). */
@@ -2463,7 +2490,7 @@ export interface BuilderApi {
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
-    changeEndpointVariable(change: EnvChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
+    changeEndpointVariable(change: EndpointVariableChange, opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Start the preview again so endpoints read .env as it is now, after it was changed outside the app. */
     reloadEndpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /**
@@ -2600,6 +2627,8 @@ export interface BuilderApi {
     hostingEnv(bindingId: string): Promise<HostingEnvResult>;
     /** Set or replace one variable on the full site's target, to a value entered or the one in .env. Never sent back. */
     hostingSetEnv(request: HostingSetEnvRequest): Promise<HostingSetEnvResult>;
+    /** Remove one variable from the full site's target, once the author confirmed it (#3202). */
+    hostingRemoveEnv(request: HostingRemoveEnvRequest): Promise<HostingRemoveEnvResult>;
     /** The author's own domains on the target (`bindingId`) for the way the website goes out now, as its host has them (#2645). */
     hostingDomains(bindingId: string): Promise<HostingDomainsResult>;
     /** Attach a domain to the target, or report it again when it has it: the records the author adds come back. */

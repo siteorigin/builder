@@ -16,7 +16,6 @@ import {
   STARTER_COLLECTIONS,
   contentRows,
   isArticleCollection,
-  nothingOpenNote,
   nothingOpenStep,
   pluralNoun,
   withArticle,
@@ -59,6 +58,7 @@ import {
   starterCollectionOps
 } from '../../src/renderer/src/lib/content';
 import { newPostOps } from '../../src/renderer/src/lib/posts';
+import { emptyCollectionNote, emptyCollectionTitle, firstEntryLabel } from '../../src/renderer/src/lib/entry-list';
 
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;
 const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity === 'error');
@@ -692,7 +692,7 @@ describe('what a collection’s entries are called in a sentence', () => {
   });
 
   it('lowers every Title-Case word of a name inside a sentence, keeping acronyms and names (#1795)', () => {
-    const named = (singularName: string, name = 'C') => ({ settings: { id: 'c', name, singularName }, entries: {} }) as unknown as Parameters<typeof nothingOpenNote>[0];
+    const named = (singularName: string, name = 'C') => ({ settings: { id: 'c', name, singularName }, entries: {} }) as unknown as Parameters<typeof emptyCollectionNote>[0];
     expect(entryNounLower(named('Case Study'))).toBe('case study');
     expect(entryNounLower(named('Team Member'))).toBe('team member');
     expect(entryNounLower(named('Follow-Up Note'))).toBe('follow-up note');
@@ -711,7 +711,10 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(inSentence('')).toBe('');
     expect(pluralNoun(entryNounLower(named('Case Study')))).toBe('case studies');
     expect(pluralNoun(entryNounLower(named('FAQ')))).toBe('FAQs');
-    expect(nothingOpenNote(named('Case Study', 'Case Studies'))).toBe('Nothing in Case Studies yet. Add the first case study from the sidebar.');
+    expect(emptyCollectionTitle(named('Case Study', 'Case Studies'))).toBe('No case studies yet');
+    expect(firstEntryLabel(named('Case Study', 'Case Studies'))).toBe('Add the first case study');
+    // Its button says it all: no line under the heading repeats it.
+    expect(emptyCollectionNote(named('Case Study', 'Case Studies'))).toBeNull();
   });
 
   it('says a count with the noun’s own plural', () => {
@@ -732,20 +735,24 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(pluralNoun('criterion')).toBe('criteria');
   });
 
-  it('says what to do with nothing open: the first entry of an empty collection, else one to choose', () => {
+  it('says what to do with nothing open: the first entry of an empty collection, else one to open', () => {
     const bare = createStarterState('business', 'Riverside Studio', false);
     const journal = applyOperations(bare, [{ type: 'collection.create', collectionId: 'posts', name: 'Journal', singularName: 'Essay' }]).state;
-    expect(nothingOpenNote(journal.collections.posts)).toBe('Nothing in Journal yet. Write the first essay from the sidebar.');
+    // An empty collection's list says how to start, with the sidebar's verb, and the blog what its entries are.
+    expect(emptyCollectionTitle(journal.collections.posts)).toBe('No essays yet');
+    expect(firstEntryLabel(journal.collections.posts)).toBe('Write the first essay');
+    expect(emptyCollectionNote(journal.collections.posts)).toBe('Write articles, news and updates. Each essay gets a page of its own on the site.');
+    // Someone who can't add one (a viewer, a project open read-only) is told where they come from.
+    expect(emptyCollectionNote(journal.collections.posts, false)).toBe('Essays show here once they are added.');
     const advisors = applyOperations(journal, [
       { type: 'collection.create', collectionId: 'advisors', name: 'Advisors', singularName: 'Advisor', kind: 'structured' },
       { type: 'entry.create', collectionId: 'advisors', entryId: 'en_rosa', title: 'Rosa Finch' }
     ]).state;
-    expect(nothingOpenNote(advisors.collections.advisors)).toBe('Choose an advisor in the list, or start a new one.');
     // What to do first to ask the AI for a change: the first entry, or one to open.
     expect(nothingOpenStep(journal.collections.posts)).toBe('write one in Journal');
     expect(nothingOpenStep(advisors.collections.advisors)).toBe('open one from Advisors');
     const synced = { ...advisors.collections.advisors, settings: { ...advisors.collections.advisors.settings, sourceId: 'src_1' } };
-    expect(nothingOpenNote(synced)).toBe('Choose an advisor in the list.');
+    expect(emptyCollectionNote({ ...synced, entries: {} })).toBe('These advisors come from an outside source, and show here once it syncs.');
     expect(nothingOpenStep(synced)).toBe('Advisors is changed at its source');
     expect(isArticleCollection(journal.collections.posts)).toBe(true);
     expect(isArticleCollection(advisors.collections.advisors)).toBe(false);

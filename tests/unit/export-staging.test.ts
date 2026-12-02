@@ -15,7 +15,9 @@ const env = vi.hoisted(() => ({
   /** Whether the build's worker is gone when the build settles, and the real copy of the tools is made. */
   tools: { real: false, exited: false },
   /** The website tools' package.json as each build found it in its staging folder (its inode). */
-  builtWith: [] as bigint[]
+  builtWith: [] as bigint[],
+  /** What each build was given to build with, and whether its staging folder held a .env (#3041). */
+  builds: [] as Array<{ publicEnv?: Record<string, string>; dotenv: boolean }>
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -37,7 +39,8 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
   ...(await original<typeof import('../../src/main/runtime/manager')>()),
   // The project's website tools are set up, so the website is built (#1395).
   dependenciesReady: async () => true,
-  buildProject: async (dir: string) => {
+  buildProject: async (dir: string, _signal?: AbortSignal, options?: { publicEnv?: Record<string, string> }) => {
+    env.builds.push({ ...(options?.publicEnv ? { publicEnv: options.publicEnv } : {}), dotenv: existsSync(join(dir, '.env')) });
     if (env.tools.real) env.builtWith.push(lstatSync(join(dir, 'node_modules/vite/package.json'), { bigint: true }).ino);
     if (!env.build.ok) return { ...env.build, logs: [], exited: env.tools.exited };
     const out = join(dir, 'build');
@@ -79,6 +82,7 @@ beforeEach(() => {
   env.build = { ok: true };
   env.tools = { real: false, exited: false };
   env.builtWith = [];
+  env.builds = [];
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -86,9 +90,11 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-async function openProject(tools = false) {
+async function openProject(tools = false, setUp?: (dir: string, state: ReturnType<typeof createStarterState>) => void) {
   const dir = temp('project');
-  await (await ProjectSession.create(dir, createStarterState('business', 'Bookshop', false))).close();
+  const state = createStarterState('business', 'Bookshop', false);
+  setUp?.(dir, state);
+  await (await ProjectSession.create(dir, state)).close();
   if (tools) {
     mkdirSync(join(dir, 'node_modules/vite'), { recursive: true });
     writeFileSync(join(dir, 'node_modules/vite/package.json'), '{"name":"vite"}');
@@ -156,6 +162,65 @@ describe('an export’s staging folder', () => {
     expect(env.builtWith[2]).toBe(env.builtWith[0]);
     expect(staged()).toEqual([]);
     expect(existsSync(kept)).toBe(false);
+  });
+
+  it('builds a static website with its declared public variables from .env, and no other value (#3041)', async () => {
+    const declare = (dir: string) => {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['CRM_KEY', 'PUBLIC_MAP_KEY', 'PUBLIC_FEED_URL', 'PUBLIC_MADE', 'PUBLIC_EMPTY']));
+      writeFileSync(join(dir, '.env'), 'CRM_KEY=sk_live_secret\nPUBLIC_MAP_KEY=pk_123\nPUBLIC_EMPTY=\nPUBLIC_UNDECLARED=nope\nPUBLIC_MADE=${CRM_KEY}\n', { mode: 0o600 });
+    };
+    const c = await openProject(false, declare);
+    env.pick = async () => temp('out');
+    const done = await c.exportStatic('folder');
+    expect(done, done.message).toMatchObject({ ok: true });
+    // Only the declared public ones .env sets as they are: never a private value, an undeclared name, or a value made
+    // from another variable (here a private one). The copy built has no .env of its own.
+    expect(env.builds).toEqual([{ publicEnv: { PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '' }, dotenv: false }]);
+    // The export says which went out without a value, and where to set them.
+    const notes = done.ok ? (done.notes ?? []) : [];
+    const note = notes.find((n) => n.message.includes('PUBLIC_FEED_URL'));
+    expect(note).toEqual({ message: expect.stringContaining('PUBLIC_FEED_URL and PUBLIC_MADE have no value in .env on this computer'), destination: { kind: 'siteSection', section: 'site-endpoints' } });
+    expect(note?.message).toContain('then export again');
+    expect(JSON.stringify(done)).not.toContain('sk_live_secret');
+
+    // A Node.js server reads them where it runs: its build is given none.
+    env.builds = [];
+    const node = await openProject(false, (dir, state) => {
+      declare(dir);
+      state.site.deployTarget = 'node';
+    });
+    await node.exportStatic('folder');
+    expect(env.builds).toEqual([{ publicEnv: {}, dotenv: false }]);
+
+    // The whole site can't be built without knowing them: a .env that can't be read stops the export, which says why.
+    const unreadable = (dir: string) => {
+      mkdirSync(join(dir, 'src'), { recursive: true });
+      writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['PUBLIC_MAP_KEY']));
+      mkdirSync(join(dir, '.env'));
+    };
+    env.builds = [];
+    const refused = await (await openProject(false, unreadable)).exportStatic('folder');
+    expect(refused).toMatchObject({ ok: false, message: expect.stringContaining('The website’s public variables could not be read from this project’s .env, so it wasn’t built.') });
+    expect(env.builds).toEqual([]);
+    // Held (Maintenance, #2616), the website is its holding page alone, which reads none of them: the same .env stops
+    // nothing, and none is said to be missing. (The stand-in build writes no holding page, which the export looks for.)
+    const held = await openProject(false, (dir, state) => {
+      unreadable(dir);
+      state.site.visibility = 'maintenance';
+    });
+    const heldDone = await held.exportStatic('folder');
+    expect(env.builds).toEqual([{ publicEnv: {}, dotenv: false }]);
+    expect(JSON.stringify(heldDone)).not.toMatch(/PUBLIC_MAP_KEY|public variables/);
+    // Those .env does give are still given, for declarations of the project's own that need them as it builds.
+    env.builds = [];
+    const heldSet = await openProject(false, (dir, state) => {
+      declare(dir);
+      state.site.visibility = 'maintenance';
+    });
+    const heldSetDone = await heldSet.exportStatic('folder');
+    expect(env.builds).toEqual([{ publicEnv: { PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '' }, dotenv: false }]);
+    expect(JSON.stringify(heldSetDone)).not.toContain('PUBLIC_FEED_URL');
   });
 
   it('is removed when the export ends, whether it worked or not', async () => {

@@ -21,8 +21,13 @@ import {
   labelFromCodeName,
   removeProperties,
   starterUntouched,
+  defaultsForCode,
+  previewDefaults,
+  unsavedDefaults,
+  writeDefaultsToCode,
   type SchemaRow
 } from '../../src/renderer/src/lib/prop-schema';
+import { codePropsTaken } from '../../src/main/codecheck';
 import type { CodePropsTaken } from '@shared/api';
 import { CODE_STARTER_PROPERTIES } from '@shared/code-starter';
 
@@ -386,5 +391,148 @@ describe('theme token properties', () => {
     const regrouped = setItemField(row, 0, retype(row.fields![0], 'token:space', tokens));
     expect(regrouped.fields![0].schema).toMatchObject({ type: 'token', tokenGroup: 'space' });
     expect(saved(regrouped).default).toEqual([{ id: 'i_one' }]);
+  });
+});
+
+describe('writing the properties’ defaults into the code (#3152)', () => {
+  const script = (props: string) => `<script>\n\tlet { ${props} } = $props();\n</script>\n<p>{title}</p>\n`;
+  const write = async (source: string, properties: Record<string, unknown>) => {
+    const taken = (await codePropsTaken(source))!;
+    return writeDefaultsToCode(source, defaultsForCode(rowsFromProperties(properties), taken, source));
+  };
+
+  it('writes an edited default over the literal the code writes, which the code then reads back', async () => {
+    const source = script(`title = 'Hi', minutes = 5, open = $bindable(false), 'hero': lead = "Lead", tag = \`T\``);
+    const properties = {
+      title: { type: 'string', label: 'Title', default: 'It’s "new" </script> \\ ok' },
+      minutes: { type: 'number', label: 'Minutes', default: 8 },
+      open: { type: 'boolean', label: 'Open', default: true },
+      hero: { type: 'string', label: 'Hero', multiline: true, default: 'Big\nlead' },
+      tag: { type: 'string', label: 'Tag', default: 'a\r`b` ${x}' }
+    };
+    const next = (await write(source, properties))!;
+    expect(next).toContain('open = $bindable(true)');
+    expect(next).toContain('minutes = 8');
+    expect(next).not.toMatch(/<\/script> \\/);
+    // Each default reads back as the property has it, and nothing else in the code moved.
+    const back = (await codePropsTaken(next))!.props.map((p) => [p.name, p.default?.value]);
+    expect(back).toEqual(Object.entries(properties).map(([name, p]) => [name, p.default]));
+    expect(next.endsWith('</script>\n<p>{title}</p>\n')).toBe(true);
+  });
+
+  it('writes a default the property could not take from the code, such as one past its range or a choice', async () => {
+    const source = script(`minutes = 50, tone = 'light', title`);
+    const properties = {
+      minutes: { type: 'number', label: 'Minutes', default: 8, min: 1, max: 10 },
+      tone: { type: 'enum', label: 'Tone', default: 'dark', options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] },
+      title: { type: 'string', label: 'Title', default: 'Hi' }
+    };
+    // Declaring from the code can take neither default, so it has nothing to say of them.
+    expect(codePropsSync(rowsFromProperties(properties), (await codePropsTaken(source))!).defaults).toEqual([]);
+    expect(await write(source, properties)).toBe(script(`minutes = 8, tone = 'dark', title`));
+  });
+
+  it('writes a negative number, and a number in place of one written negative', async () => {
+    expect(await write(script('a = -5, b = - 2, title'), { a: { type: 'number', label: 'A', default: 3 }, b: { type: 'number', label: 'B', default: -0.5 } })).toBe(script('a = 3, b = -0.5, title'));
+  });
+
+  it('leaves what it cannot write as it is: another kind of value, one worked out, none written, or one with a comment inside', async () => {
+    const source = script('a = 5, b = count * 2, c, d = - /* keep */ 2, e = [1], title = "x"');
+    const properties = {
+      a: { type: 'string', label: 'A', default: 'five' },
+      b: { type: 'number', label: 'B', default: 3 },
+      c: { type: 'number', label: 'C', default: 3 },
+      d: { type: 'number', label: 'D', default: 3 },
+      e: { type: 'list', label: 'E', fields: { x: { type: 'string', label: 'X' } }, default: [] },
+      title: { type: 'string', label: 'Title', default: 'y' }
+    };
+    expect(await write(source, properties)).toBe(script('a = 5, b = count * 2, c, d = - /* keep */ 2, e = [1], title = "y"'));
+    // Nothing to write at all.
+    expect(await write(script('title = "y"'), { title: { type: 'string', label: 'Title', default: 'y' } })).toBeNull();
+    // Only what it can write is offered, so the action never says it writes a default it leaves.
+    const mixed = script("mode = 'light', limit = - /* keep */ 2, title");
+    const rows = rowsFromProperties({ mode: { type: 'string', label: 'Mode', default: 'dark' }, limit: { type: 'number', label: 'Limit', default: 1 }, title: { type: 'string', label: 'Title' } });
+    expect(defaultsForCode(rows, (await codePropsTaken(mixed))!, mixed).map((d) => d.name)).toEqual(['mode']);
+  });
+
+  it('never writes a default the property itself refuses: past its range, not one of its choices, not a date', async () => {
+    const source = script(`count = $bindable(5), tone = 'light', day = '2026-01-01', title`);
+    const properties = {
+      count: { type: 'number', label: 'Count', default: -1, min: 1, max: 10 },
+      tone: { type: 'enum', label: 'Tone', default: 'loud', options: [{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] },
+      day: { type: 'string', label: 'Day', format: 'date', default: 'soon' },
+      title: { type: 'string', label: 'Title' }
+    };
+    expect(await write(source, properties)).toBeNull();
+    expect(await write(source, { ...properties, count: { ...properties.count, default: 10 } })).toBe(script(`count = $bindable(10), tone = 'light', day = '2026-01-01', title`));
+    // An icon's default is its name, written as text.
+    expect(await write(script(`icon = 'star', title`), { icon: { type: 'icon', label: 'Icon', default: 'heart' } })).toBe(script(`icon = 'heart', title`));
+  });
+
+  it('writes nothing while two properties share a code name, and keeps offsets apart from line endings', async () => {
+    const source = script(`title = 'Hi'`);
+    const rows = rowsFromProperties({ title: { type: 'string', label: 'Title', default: 'A' } });
+    const taken = (await codePropsTaken(source))!;
+    expect(defaultsForCode([...rows, { ...rows[0], key: 'other' }], taken, source)).toEqual([]);
+    // Offsets are in the code the check read: with Windows line endings and a wide character before the literal.
+    const crlf = `<script>\r\n\t// 😀\r\n\tlet { title = 'Hi' } = $props();\r\n</script>\r\n<p>{title}</p>\r\n`;
+    const at = (await codePropsTaken(crlf))!.props[0].default!.at!;
+    expect(crlf.slice(...at)).toBe("'Hi'");
+    expect(writeDefaultsToCode(crlf, defaultsForCode(rows, (await codePropsTaken(crlf))!, crlf))).toBe(crlf.replace("'Hi'", "'A'"));
+  });
+});
+
+describe('the defaults edited and not saved yet, for the preview (#3152)', () => {
+  const saved = {
+    minutes: { type: 'number', label: 'Minutes', default: 5 },
+    title: { type: 'string', label: 'Title', default: 'Hi' },
+    tone: { type: 'string', label: 'Tone' }
+  };
+  const edit = (rows: SchemaRow[], name: string, change: Partial<SchemaRow>) => rows.map((r) => (r.name === name ? { ...r, ...change } : r));
+
+  it('lists the defaults edited of the properties saved, by name', () => {
+    let rows = rowsFromProperties(saved);
+    expect(unsavedDefaults(rows, saved)).toEqual({});
+    rows = edit(rows, 'minutes', { schema: { ...saved.minutes, default: 8 } });
+    rows = edit(rows, 'tone', { schema: { ...saved.tone, default: 'dark' } });
+    expect(unsavedDefaults(rows, saved)).toEqual({ minutes: 8, tone: 'dark' });
+  });
+
+  it('leaves out a property renamed, retyped, new, or with its default cleared', () => {
+    let rows = rowsFromProperties(saved);
+    rows = edit(rows, 'minutes', { name: 'mins', schema: { ...saved.minutes, default: 8 } });
+    rows = edit(rows, 'title', { schema: { type: 'number', label: 'Title', default: 3 } });
+    rows = [...rows.map((r) => (r.name === 'tone' ? { ...r, schema: { type: 'string', label: 'Tone', default: undefined } } : r)), { key: 'new', name: 'extra', schema: { type: 'string', label: 'Extra', default: 'x' } }];
+    expect(unsavedDefaults(rows, saved)).toEqual({});
+    // A list's default, laid out against fields that may be renamed, and rich text's, wait for the save.
+    const lists = { cards: { type: 'list', label: 'Cards', fields: { title: { type: 'string', label: 'Title' } }, default: [{ title: 'A' }] }, body: { type: 'richtext', label: 'Body', default: 'Old' } };
+    const listRows = rowsFromProperties(lists).map((r) => (r.name === 'body' ? { ...r, schema: { ...r.schema, default: 'New' } } : { ...r, fields: r.fields!.map((f) => ({ ...f, name: 'heading' })) }));
+    expect(unsavedDefaults(listRows, lists)).toEqual({});
+  });
+
+  it('keeps a default edited together with the property’s label or range', () => {
+    const ranged = { minutes: { type: 'number', label: 'Minutes', default: 5, max: 10 }, title: { type: 'string', label: 'Title', default: 'Old' } };
+    let rows = rowsFromProperties(ranged);
+    rows = edit(rows, 'minutes', { schema: { ...ranged.minutes, max: 60, default: 50 } });
+    rows = edit(rows, 'title', { schema: { ...ranged.title, label: 'Heading', default: 'New' } });
+    expect(unsavedDefaults(rows, ranged)).toEqual({ minutes: 50, title: 'New' });
+  });
+
+  it('previews only the defaults the saved properties take, each on its own', () => {
+    const { state } = applyOperations(createStarterState('blank', 'Test', false), [{ type: 'component.createCode', name: 'Timer', source: '<p>Hi</p>\n' }]);
+    const def = Object.values(state.components).find((d) => d.name === 'Timer')!;
+    def.properties = normalizeProperties(
+      {
+        minutes: { type: 'number', label: 'Minutes', default: 5, max: 10 },
+        title: { type: 'string', label: 'Title', default: 'Old' },
+        tone: { type: 'enum', label: 'Tone', default: 'light', options: [{ value: 'light', label: 'Light' }] }
+      },
+      state
+    );
+    // A number past the saved range and a choice the saved property lacks wait for the save; the title shows now.
+    expect(previewDefaults(def, state, { minutes: 50, title: 'New', tone: 'dark', gone: 1 })).toEqual({ title: 'New' });
+    expect(previewDefaults(def, state, { minutes: 8, title: 'Old' })).toEqual({ minutes: 8 });
+    expect(previewDefaults(def, state, { title: 'Old' })).toBeNull();
+    expect(previewDefaults(def, state, undefined)).toBeNull();
   });
 });

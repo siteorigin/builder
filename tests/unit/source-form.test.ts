@@ -8,7 +8,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { droppedLinksText, sourceDocProblem } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
-import { CONVERTER_TEMPLATE, detachOps, draftSecretNames, freeSourceId, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
+import { converterTemplate, detachOps, draftSecretNames, freeSourceId, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';
 import { converterProblems } from '../../src/main/sources/converter';
 
 function project() {
@@ -21,7 +21,7 @@ describe('the Connect dialog’s settings', () => {
   it('make a REST source with its headers, pages and mapping, and read back into the same form', () => {
     const state = project();
     const form = sourceForm(state, state.collections.team.settings, undefined);
-    expect(form).toMatchObject({ sourceId: 'team', name: 'Team source', adapter: 'rest', shape: 'mapping', removal: 'unpublish', converter: CONVERTER_TEMPLATE });
+    expect(form).toMatchObject({ sourceId: 'team', name: 'Team source', adapter: 'rest', shape: 'mapping', removal: 'unpublish', converter: converterTemplate(state.collections.team.settings) });
     const draft = sourceDraft(
       {
         ...form,
@@ -97,6 +97,10 @@ describe('the Connect dialog’s settings', () => {
     expect(sourceDraft({ ...form, adapter: 'contentful', spaceId: 'sp1', contentType: 'person', token: 'cda' }, 'team')).toMatchObject({ config: { spaceId: 'sp1', contentType: 'person', credentials: { token: { $secret: 'cda' } } } });
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ people { id } }', variables: '{ "first": 5 }' }, 'team')).toMatchObject({ config: { graphql: '{ people { id } }', variables: { first: 5 } } });
     expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', variables: '[1]' }, 'team')).toBe('The variables are a JSON object: { "first": 50 }.');
+    const named = sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: 'query A { a } query B { b }', operationName: ' B ' }, 'team');
+    expect(named).toMatchObject({ config: { operationName: 'B' } });
+    expect(sourceDraft({ ...form, adapter: 'graphql', url: 'https://api.example/gql', graphql: '{ a }', operationName: '  ' }, 'team')).not.toHaveProperty('config.operationName');
+    expect(sourceForm(state, state.collections.team.settings, { adapter: 'graphql', config: { url: 'https://api.example/gql', graphql: '{ a }', operationName: 'B' } } as never).operationName).toBe('B');
     expect(sourceDraft({ ...form, paging: 'cursor', pageParam: 'after' }, 'team')).toMatch(/where each reply gives the next one/);
     // A GraphQL source pages by cursor only, its variable named with or without its $ (#2168); a REST way of paging
     // left in the form from another kind is no setting of a GraphQL source.
@@ -120,10 +124,10 @@ describe('the Connect dialog’s settings', () => {
     expect(kindChange(restCursor, 'rest')).toEqual({});
     expect(sourceDraft({ ...form, name: ' ' }, 'team')).toBe('Give the source a name.');
     const converted = sourceDraft({ ...form, url: 'https://api.example/team', shape: 'converter', mapping: { title: 'x' } }, 'team');
-    expect(converted).toMatchObject({ converter: CONVERTER_TEMPLATE });
+    expect(converted).toMatchObject({ converter: converterTemplate(state.collections.team.settings) });
     expect(converted).not.toHaveProperty('mapping');
     // The converter it starts from is one that may run.
-    expect(converterProblems(CONVERTER_TEMPLATE)).toEqual([]);
+    expect(converterProblems(form.converter)).toEqual([]);
   });
 
   it('give a new source an ID no other source has', () => {

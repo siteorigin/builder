@@ -2,6 +2,7 @@ import type { LinkRel, LinkValue } from './types';
 import { readablePath } from './routes';
 import { canonicalRels, linkRels, linkTitle } from './link-rel';
 import { COLLECTION_ID_RE, TERM_ID_RE } from './collections';
+import { RSS_HREF } from './rss-files';
 
 /**
  * Structured rich text: the canonical stored form of every rich text value.
@@ -364,6 +365,8 @@ export function linkFromTarget(raw: string, pages: RichPages, newTab = false, re
   if (/^mailto:/i.test(t)) return EMAIL_RE.test(t.slice(7)) ? { type: 'email', target: t.slice(7), ...tab } : null;
   if (/^tel:/i.test(t)) return isTelephone(t.slice(4)) ? { type: 'tel', target: t.slice(4), ...tab } : null;
   if (t.startsWith('#')) return ANCHOR_RE.test(t.slice(1)) ? { type: 'anchor', target: t.slice(1), ...tab } : null;
+  // The site's RSS feed (#3139): whether the site has one is the project's to say, as for an entry.
+  if (t.toLowerCase() === RSS_HREF) return { type: 'feed', target: RSS_HREF, ...tab };
   const hash = t.indexOf('#');
   const path = hash < 0 ? t : t.slice(0, hash);
   const anchor = hash < 0 ? '' : t.slice(hash + 1);
@@ -1044,7 +1047,7 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
  */
 export function articleProblem(body: unknown): string | null {
   // Not a download: post text cannot keep one yet, so the writer could not write it back.
-  const LINKS = ['page', 'entry', 'collection', 'url', 'email', 'tel', 'anchor'];
+  const LINKS = ['page', 'entry', 'collection', 'feed', 'url', 'email', 'tel', 'anchor'];
   // A link the writer can show: one of the kinds it knows, with an address that is text.
   const link = (l: unknown) => l === undefined || (!!l && typeof l === 'object' && LINKS.includes((l as LinkValue).type) && typeof (l as LinkValue).target === 'string' && ((l as LinkValue).anchor === undefined || typeof (l as LinkValue).anchor === 'string') && ((l as LinkValue).query === undefined || typeof (l as LinkValue).query === 'string'));
   const spans = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && link((s as { link?: unknown }).link));

@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { ArrowLeft, Bold, Check, ChevronRight, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, Settings2, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Check, ChevronRight, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Maximize2, Minimize2, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, Settings2, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -17,7 +17,9 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { backFromContent, backLabel } from '../lib/collection-jumps';
-import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, confirmDialog, getConfirm, onConfirmChange, tentativeCommit, getState, markDraft, projectHistory, setState, toast, toggleFocusWriting, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
+import { focusWritingShown } from '../lib/focus-writing';
+import { holdingWriterPlace } from '../lib/writer-place';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
@@ -53,7 +55,8 @@ import { PostSearchFields } from './PostSearchFields';
 import { MAX_CAPTION, PostPicturesDialog, placeablePictures, unsaidPictures, type BatchPicture } from './PostPicturesDialog';
 import { EntryValueFields } from './EntryValueFields';
 import { AddCollection } from './AddCollection';
-import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
+import { entryNoun, entryNounLower, inSentence, isArticleCollection, isReadOnlyCollection } from '../lib/content';
+import { EntryList } from './EntryList';
 
 const MAX_EXCERPT = 320;
 /** How long before an action a field's refusal still stops it: the blur its button press caused. */
@@ -236,7 +239,7 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
   const readOnly = snap?.readOnly ?? null;
   const guest = useStore(shellRole) !== null;
   const post = useStore((s) => s.post);
-  // With nothing open: what to do next, for the collection the list shows (lib/content nothingOpenNote).
+  // With nothing open: the collection the sidebar shows, whose entries are listed here (EntryList).
   const listed = useStore((s) => (s.snapshot ? listedCollection(s.snapshot.state, s.contentCollection, s.post) : undefined));
   /** The sidebar shows Content's collections rather than one collection's entries. */
   const atIndex = useStore((s) => s.contentIndex);
@@ -346,10 +349,9 @@ export function PostWriter({ hidden }: { hidden: boolean }) {
                 </div>
               )}
             </div>
-            <div className="post-none">
-              {isArticleCollection(listed) ? <Newspaper aria-hidden="true" /> : <FileText aria-hidden="true" />}
-              <p>{nothingOpenNote(listed, canAdd)}</p>
-            </div>
+            {/* Built only while it shows (the writer stays mounted under other workspaces); keyed, so another
+                collection starts unfiltered. */}
+            {!hidden && <EntryList key={listed.settings.id} collection={listed} canAdd={canAdd} />}
             {schema && <CollectionSchemaDialog collectionId={schema} onClose={() => setSchema(null)} />}
           </>
         ) : state ? (
@@ -516,6 +518,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   // a copy editor writes only words; nothing while its editing is paused, nor as a viewer.
   const role = useStore(shellRole);
   const guestHolds = useStore(guestHeld);
+  // Focus writing mode (#3028): the rails and side panels out of sight while this article is written.
+  const focusing = useStore(focusWritingShown);
+  const focusToggle = useRef<HTMLButtonElement>(null);
   /** The latest drop of image files, and whether this writer is still mounted: a late import is checked against both. */
   const dropRun = useRef(0);
   const mounted = useRef(true);
@@ -1014,7 +1019,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       const link: LinkValue | null = linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t, state.pages);
       if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor') dest = t ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.' : 'Enter the web address the link goes to.';
       else {
-        href = /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
+        // The site's RSS feed stays at its address on this site (#3139).
+        href = link.type === 'feed' ? link.target : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
         if (link.type === 'url') rels = d.rel;
       }
     }
@@ -1768,6 +1774,29 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               <Tooltip state={`Takes the ${nounLower} off the website at the next export and keeps it as a draft`}>
                 <button className="btn btn-sm btn-ghost" disabled={held} onClick={() => void publish(true)}>
                   Move to drafts
+                </button>
+              </Tooltip>
+            )}
+            {/* A record's form has no body to write: the mode is the article writer's (#3028). */}
+            {!structured && (
+              <Tooltip state={focusing ? 'Show the rails and panels again. Esc in the writer does the same.' : `Hide the rails and panels while you write the ${nounLower}`}>
+                <button
+                  ref={focusToggle}
+                  className="btn btn-sm btn-ghost post-focus-btn"
+                  aria-pressed={focusing}
+                  aria-keyshortcuts={focusing ? 'Escape' : undefined}
+                  // A press from the text keeps its caret and selection, and the field its unsaved words: no blur.
+                  onMouseDown={(e) => {
+                    if (document.activeElement?.closest('.post-writer-holder')) e.preventDefault();
+                  }}
+                  onClick={() => {
+                    let on = false;
+                    holdingWriterPlace(() => (on = toggleFocusWriting()));
+                    // Focus in a panel that goes out of sight comes here, never left inside a hidden pane.
+                    if (on && !document.activeElement?.closest('.post-writer-holder')) focusToggle.current?.focus();
+                  }}
+                >
+                  {focusing ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />} Focus writing
                 </button>
               </Tooltip>
             )}
