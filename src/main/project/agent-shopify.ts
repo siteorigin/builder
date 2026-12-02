@@ -19,7 +19,7 @@ import { runsOnNode } from '@shared/deploy-target';
 import type { ShopifyCatalogueItem, ShopifyEndpointPlanFile, ShopifyKind, ShopifyToolHost } from '@agent/shopify-tools';
 import { CATALOGUE_MAX } from '@agent/shopify-tools';
 import { draftShopifyConnection, testShopifyConnection } from '../shopify-connect';
-import { shopifyInstallPlan } from './shopify-endpoints';
+import { shopifyEndpointsState, shopifyInstallPlan } from './shopify-endpoints';
 import { declarationsManaged } from './endpoint-env';
 import { readRunFile } from './run-files';
 
@@ -122,10 +122,16 @@ const money = (v: unknown): { amount: string; currency: string } | null => {
   return m && typeof m.amount === 'string' && AMOUNT.test(m.amount) && typeof m.currencyCode === 'string' && CURRENCY.test(m.currencyCode) ? { amount: m.amount, currency: m.currencyCode } : null;
 };
 
+/** The longest ID kept: what a bind tool takes back. */
+const MAX_ID = 300;
+/** Characters an opaque value from the store (an ID, a cursor) never holds: one that does is dropped, never rewritten. */
+const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]/u;
+const opaque = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !UNSAFE.test(v);
+
 /** One node of a catalogue page as the model may read it, or null for one that is not a product's or collection's. */
 function catalogueItem(kind: ShopifyKind, v: unknown): ShopifyCatalogueItem | null {
   const n = v as Record<string, unknown> | null;
-  if (!n || typeof n !== 'object' || !isShopifyGid(n.id, kind === 'product' ? 'Product' : 'Collection') || !isShopifyHandle(n.handle)) return null;
+  if (!n || typeof n !== 'object' || !opaque(n.id, MAX_ID) || !isShopifyGid(n.id, kind === 'product' ? 'Product' : 'Collection') || !isShopifyHandle(n.handle)) return null;
   const item: ShopifyCatalogueItem = { id: n.id, handle: n.handle, title: cleanStoreText(n.title, TITLE_CHARS) ?? n.handle };
   if (kind === 'collection') return item;
   const range = n.priceRange as { minVariantPrice?: unknown; maxVariantPrice?: unknown } | null | undefined;
@@ -162,6 +168,8 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
     try {
       return await task(abort.signal);
     } finally {
+      // Whatever the task left going (a request beside one that failed) ends with it.
+      abort.abort();
       forget();
       signal.removeEventListener('abort', off);
     }
@@ -188,6 +196,11 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       if (!MOCK_SHOP_STORES.some((s) => s.domain === domain)) return { ok: false, message: 'Only Mock.shop’s demo stores are connected by the assistant.' };
       const now = session.state.site.shopify;
       if (now?.mode === 'live') return { ok: false, message: 'The site sells from a live store, which only the author changes, in Site settings > Shopify.' };
+      // Endpoints Site settings set up for the store the site sells from now go on asking it: only Site settings, which
+      // points them at the new one too, switches such a site.
+      const endpoints = await shopifyEndpointsState(session.dir).catch(() => null);
+      const named = endpoints?.installed.length ? endpoints.domain?.trim().toLowerCase() : '';
+      if (named && named !== domain) return { ok: false, message: `The site’s Shopify endpoints are set up for ${named} in .env, so switching here would leave them answering nothing. The author switches stores in Site settings > Shopify, which points them at the new one too.` };
       const made = draftShopifyConnection(now, { mode: 'mock', shopDomain: domain });
       if ('message' in made) return { ok: false, message: made.message };
       const tested = await request((s) => testShopifyConnection(made.connection, { ...transportOptions, signal: s }));
@@ -198,11 +211,13 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
       return { ok: true, connection: made.connection };
     },
 
-    async catalogue({ kind, query, after, first }) {
+    async catalogue({ kind, connectionId, query, after, first }) {
       const no = await deps.blocked();
       if (no) return { ok: false, message: no };
       const c = connection();
       if (!c) return { ok: false, message: 'The site is not connected to a Shopify store.' };
+      // The store the run read the site as connected to, and no other: a question reads the site as it was asked.
+      if (c.connectionId !== connectionId) return { ok: false, message: 'The site’s Shopify store changed since this request began. Ask again.' };
       const auth: StorefrontAuth = c.publicToken ? { kind: 'public', token: c.publicToken } : { kind: 'tokenless' };
       const variables = { first: Math.max(1, Math.min(CATALOGUE_MAX, first)), ...(after ? { after: after.slice(0, MAX_CURSOR) } : {}), ...(query ? { query: query.slice(0, 100) } : {}), ...(c.market ? { country: c.market.country, language: c.market.language } : {}) };
       try {
@@ -211,7 +226,7 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
         );
         const page = data?.[kind === 'product' ? 'products' : 'collections'];
         const items = (Array.isArray(page?.nodes) ? page.nodes : []).map((n) => catalogueItem(kind, n)).filter((n): n is ShopifyCatalogueItem => !!n).slice(0, CATALOGUE_MAX);
-        const cursor = page?.pageInfo?.hasNextPage === true && typeof page.pageInfo.endCursor === 'string' && page.pageInfo.endCursor.length <= MAX_CURSOR ? page.pageInfo.endCursor : null;
+        const cursor = page?.pageInfo?.hasNextPage === true && opaque(page.pageInfo.endCursor, MAX_CURSOR) ? page.pageInfo.endCursor : null;
         if (connection()?.connectionId !== c.connectionId) return { ok: false, message: 'The site’s Shopify store changed while it was read. Read it again.' };
         return { ok: true, connectionId: c.connectionId, items, after: cursor };
       } catch (e) {
@@ -270,13 +285,24 @@ export function createAgentShopify(deps: AgentShopifyDeps): ShopifyToolHost {
         ...(added.length && declarations !== ENV_DECLARATIONS ? [{ path: ENV_DECLARATIONS_FILE, expected: declarations, next: ENV_DECLARATIONS }] : [])
       ];
       if (!changes.length) return { ok: true, files: [], variables: [] };
-      // Asked again where nothing else writes: an endpoint or page the developer made meanwhile keeps its route.
+      // Asked again where nothing else writes: the same files and names as the author allowed, for the same store, on a
+      // site with a server. An endpoint or page the developer made or removed meanwhile is asked about again.
+      const store = connection()?.connectionId;
       const refused = async () => {
+        if (connection()?.connectionId !== store || !runsOnNode(session.state.site)) return 'The site’s Shopify store or its type changed since the author was asked.';
         const again = await shopifyInstallPlan(session.dir);
-        return 'message' in again ? again.message : null;
+        if ('message' in again) return again.message;
+        const files = again.files.filter((f) => f.is === 'missing').map((f) => ({ file: f.file, text: shopifyEndpointText(f.endpoint) }));
+        return same({ files, variables: again.declare }) === same(now) ? null : 'The project’s endpoints changed since the author was asked.';
       };
-      const w = await session.writeRunFiles(runId, changes, deps.stillAllowed, refused);
-      if (!w.ok) return { ok: false, message: w.message };
+      const w = await session.writeRunFiles(runId, changes, deps.stillAllowed, refused).catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
+      if (!w.ok) {
+        // A write refused partway keeps what it wrote in the run, which its Undo takes back: said as it is.
+        const made: string[] = [];
+        for (const f of now.files) if ((await readRunFile(session.dir, f.file).catch(() => null)) === f.text) made.push(f.file);
+        for (const f of made) done.set(f, `Installed ${f} before the install stopped`);
+        return { ok: false, message: w.message, ...(made.length ? { partial: made } : {}) };
+      }
       if (added.length) deps.restartPreview();
       for (const f of now.files) {
         const route = SHOPIFY_ENDPOINTS.find((e) => shopifyEndpointFile(e.route) === f.file)?.route ?? f.file;

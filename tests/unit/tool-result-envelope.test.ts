@@ -362,7 +362,7 @@ const CASES = {
     code: 'INVALID_ARGUMENT'
   },
   inspect_unresolved_shopify_bindings: { where: 'ask', seed: (session) => shopConnected(session, true), request: 'Which Shopify products on the site can the store not show?', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
-  install_shopify_endpoints: { where: 'site', seed: (session) => shopConnected(session), request: 'Install the Shopify endpoints', ok: () => ({}), fail: () => ({ store: 'candles.mock.shop' }), code: 'INVALID_ARGUMENT' }
+  install_shopify_endpoints: { where: 'site', seed: (session) => shopConnected(session, false, true), request: 'Install the Shopify endpoints', ok: () => ({}), fail: () => ({ store: 'candles.mock.shop' }), code: 'INVALID_ARGUMENT' }
 } satisfies Record<ToolName, Case>;
 
 /** The Candles demo store, as the site is connected to it. */
@@ -375,8 +375,10 @@ const OLD_COLLECTION: ShopifyBinding = { kind: 'collection', connectionId: 'shop
  * The site connected to the Candles demo, as the author connects it in Site settings; with `placed`, the hero showing a
  * product and a collection from the demo it was switched from, as a component that shows them keeps them.
  */
-async function shopConnected(session: ProjectSession, placed = false) {
+async function shopConnected(session: ProjectSession, placed = false, server = false) {
   await session.apply({ operations: [{ type: 'shopify.connect', connection: SHOP } as unknown as EditOperation], expectedRevision: session.revision }, { label: 'Connect the Candles demo' });
+  // The endpoints run only on a site with a server.
+  if (server) session.state = { ...session.state, site: { ...session.state.site, deployTarget: 'node' } };
   if (!placed) return;
   const s = structuredClone(session.state);
   const hero = home(s).nodes[rootAt(s, 0)] as InstanceNode;

@@ -93,6 +93,7 @@ import { CONNECT_SOURCE_ARGS, CONNECT_SOURCE_BRIEF, CONNECT_SOURCE_DESCRIPTION, 
 import { collectionCompanionSchemas, collectionToolSchemas, OPEN_COLLECTION_ID, REORDER_ENTRIES_ARGS, REORDER_ENTRIES_BRIEF, REORDER_ENTRIES_DESCRIPTION, runReorderEntries, runUpdateTerm, UPDATE_TERM_ARGS, UPDATE_TERM_BRIEF, UPDATE_TERM_DESCRIPTION, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
+import { runsOnNode } from '@shared/deploy-target';
 import { hasCollections } from '@shared/entry-feed';
 import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, managedComponentSchema, runManagedComponent } from './managed-component';
 import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
@@ -1247,9 +1248,12 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   'write_source_converter',
   ...SOURCE_CHANGE_TOOLS,
   ...ENDPOINT_TOOLS.filter((n) => !ENDPOINT_READS.includes(n)),
-  // Which store the site sells from, and the server code that asks it (#3222).
+  // Which store the site sells from, the server code that asks it, and which product or collection a component shows,
+  // which Content mode keeps as the design chose it (engine/content-mode.ts) (#3222).
   'connect_shopify_demo',
   'install_shopify_endpoints',
+  'bind_shopify_product',
+  'bind_shopify_collection',
   ...DEFINITION_TOOLS
 ]);
 
@@ -1320,15 +1324,16 @@ function withEndpointTools(
  * The site's Shopify store beside a run's tools (#3222): every tool to a whole-site run, the reads to a question,
  * nothing to a run limited to less (it asks to widen first). Only with a host for it, never for a live-session guest,
  * and only when the request asks about the shop, as the endpoint tools are. The endpoints' install only where endpoints
- * are offered (Developer mode); on a site without a server it says that is the author's to change first.
+ * are offered (Developer mode) on a site with a server.
  */
 function withShopifyTools(
   run: RunTools,
-  opts: { shopify?: boolean; shopifyRequest?: boolean; endpoints?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: unknown; entry?: unknown; layout?: unknown; definitionTarget?: unknown }
+  opts: { state: ProjectState; shopify?: boolean; shopifyRequest?: boolean; endpoints?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: unknown; group?: unknown; page?: unknown; entry?: unknown; layout?: unknown; definitionTarget?: unknown }
 ): RunTools {
   if (!opts.shopify || opts.delegated || run.task || !opts.shopifyRequest) return run;
-  const scoped = !!(opts.selection || opts.entry || opts.layout || opts.definitionTarget);
-  const install = !!opts.endpoints && opts.codeEnabled;
+  const scoped = !!(opts.selection || opts.group || opts.page || opts.entry || opts.layout || opts.definitionTarget);
+  // Endpoints run only on a site with a server: a static site is never offered an install that can only be refused.
+  const install = !!opts.endpoints && opts.codeEnabled && runsOnNode(opts.state.site);
   const names = run.mode === 'site' ? SHOPIFY_TOOLS.filter((n) => n !== 'install_shopify_endpoints' || install) : run.mode === 'ask' && !scoped ? SHOPIFY_READS : [];
   const extra = names.filter((n) => !run.tools.some((t) => t.name === n)).map(plainTool);
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;

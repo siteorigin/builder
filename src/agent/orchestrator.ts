@@ -13,7 +13,7 @@ import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { hasSources, type SourceToolHost } from './source-tools';
 import type { EndpointToolHost } from './endpoint-tools';
-import { SHOPIFY_GUIDANCE, type ShopifyToolHost } from './shopify-tools';
+import { shopifyGuidance, type ShopifyToolHost } from './shopify-tools';
 import { runsOnNode } from '@shared/deploy-target';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { withoutNoteFeedback, type LiveNote, type NoteChange } from '@shared/live/notes';
@@ -3236,7 +3236,7 @@ export class Orchestrator {
           // The site's own server code, while its tools are offered (#1974): what they reach and who allows what.
           ...(current.tools.some((t) => t.name === 'list_endpoints') ? { apiEndpoints: endpointGuidance(current.tools.some((t) => t.name === 'create_endpoint'), runsOnNode(readState().site)) } : {}),
           // The site's Shopify store, while its tools are offered (#3222).
-          ...(current.tools.some((t) => t.name === 'list_shopify_catalogue') ? { shopify: SHOPIFY_GUIDANCE } : {}),
+          ...(current.tools.some((t) => t.name === 'list_shopify_catalogue') ? { shopify: shopifyGuidance((n) => current.tools.some((t) => t.name === n)) } : {}),
           allowedScope: ask
             ? 'nothing: this is a read-only question'
             : authority.kind === 'site'

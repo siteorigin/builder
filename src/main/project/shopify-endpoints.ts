@@ -181,8 +181,8 @@ export async function setShopifyPrivateToken(dir: string, opts: { domain: string
         outcome = { ok: false, message: 'Install the Shopify endpoints first: the private token is theirs.' };
         return;
       }
-      // An empty address names no store, as the endpoints read it.
-      const named = (await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV)) || null;
+      // As the endpoints read it: an empty address names no store, and case and spaces around it don't count.
+      const named = (await readLocalEnvValue(dir, SHOPIFY_DOMAIN_ENV))?.trim().toLowerCase() || null;
       if (named !== null && named !== opts.domain) {
         outcome = { ok: false, message: `The endpoints name another store in .env, so the token was not changed: install them again here to point them at ${opts.domain} first.` };
         return;
@@ -192,16 +192,16 @@ export async function setShopifyPrivateToken(dir: string, opts: { domain: string
         outcome = { ok: false, message: problem };
         return;
       }
-      // Endpoints that name no store yet (the assistant's install, #3222) are given this one first: the address never
-      // names a store its token is not for.
-      if (named === null && token !== null) {
+      const r = await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: token }, inline);
+      // Endpoints that named no store yet (the assistant's install, #3222) name this one once its token is in place:
+      // until then a token with no store named answers nothing, so no token is ever beside another store's address.
+      if (r.ok && named === null && token !== null) {
         const domain = await changeEndpointVariable(dir, { name: SHOPIFY_DOMAIN_ENV, value: opts.domain }, inline);
         if (!domain.ok) {
           outcome = domain;
           return;
         }
       }
-      const r = await changeEndpointVariable(dir, { name: SHOPIFY_PRIVATE_TOKEN_ENV, value: token }, inline);
       outcome = r.ok ? { ok: true, changed: r.changed } : r;
     });
     if (!wrote) return { ok: false, message: 'The project can’t be changed here now.' };

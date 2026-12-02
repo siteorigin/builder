@@ -289,6 +289,14 @@ describe('after the endpoints are installed', () => {
     await changeEndpointVariable(other, { name: SHOPIFY_DOMAIN_ENV, value: '' }, open);
     expect(await setShopifyPrivateToken(other, { domain: DOMAIN, token: null }, open)).toMatchObject({ ok: true });
     expect(await readLocalEnvValue(other, SHOPIFY_DOMAIN_ENV)).toBe('');
+    // An address in other case or with spaces around it names the same store, as the endpoints read it.
+    const spaced = temp();
+    await installShopifyEndpoints(spaced, { domain: DOMAIN }, open);
+    await changeEndpointVariable(spaced, { name: SHOPIFY_DOMAIN_ENV, value: ` ${DOMAIN.toUpperCase()} ` }, open);
+    const written = await readLocalEnvValue(spaced, SHOPIFY_DOMAIN_ENV);
+    expect(written?.trim().toLowerCase()).toBe(DOMAIN);
+    expect(await setShopifyPrivateToken(spaced, { domain: DOMAIN, token: PRIVATE_TOKEN }, open)).toEqual({ ok: true, changed: true });
+    expect(await readLocalEnvValues(spaced, [SHOPIFY_DOMAIN_ENV, SHOPIFY_PRIVATE_TOKEN_ENV])).toEqual({ [SHOPIFY_DOMAIN_ENV]: written, [SHOPIFY_PRIVATE_TOKEN_ENV]: PRIVATE_TOKEN });
   });
 
   it('changes nothing of names the endpoints did not install, on a switch of store', async () => {

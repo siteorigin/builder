@@ -153,7 +153,7 @@ const NETWORK = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 
  */
 const API_PATH = String.raw`\/api\/[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*\/?`;
 /** Query text written out in the code: no `#`, space or anything else that could end the query. */
-const QUERY_TEXT = String.raw`[A-Za-z0-9._~%&=+-]*`;
+const QUERY_TEXT = String.raw`[A-Za-z0-9._~%&=+,:@/-]*`;
 const SITE_API_PATH = new RegExp(`^${API_PATH}(?:\\?${QUERY_TEXT})?$`);
 /**
  * The written start of an address whose query is filled in as the code runs (#3222): its whole path and the `?` that

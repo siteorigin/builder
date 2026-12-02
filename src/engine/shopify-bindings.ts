@@ -119,7 +119,7 @@ export function remapShopifyBinding(state: ProjectState, place: ValuePlace, from
 const bindingKey = (b: ShopifyBinding): string => JSON.stringify([b.kind, b.connectionId, b.id, b.handle]);
 
 /** Whether two values are the same binding. */
-const sameBinding = (a: unknown, b: ShopifyBinding): boolean => isShopifyBinding(a) && bindingKey(a) === bindingKey(b);
+const sameBinding = (a: unknown, b: ShopifyBinding): boolean => isShopifyBinding(a) && isShopifyBinding(b) && bindingKey(a) === bindingKey(b);
 
 /**
  * The bindings a batch of the assistant's writes that the project does not hold already, nor `allowed` (the one its
@@ -137,9 +137,9 @@ export function unverifiedShopifyBindings(state: ProjectState, ops: readonly Edi
 
 /** Whether two connections are the same, setting by setting. */
 function sameConnection(a: unknown, b: ShopifyConnection): boolean {
-  if (!isShopifyConnection(a)) return false;
+  if (!isShopifyConnection(a) || !isShopifyConnection(b)) return false;
   const keys = (c: ShopifyConnection) => JSON.stringify([c.connectionId, c.provider, c.mode, c.shopDomain, c.apiVersion, c.publicToken ?? null, c.market?.country ?? null, c.market?.language ?? null]);
-  return Object.keys(a).every((k) => CONNECTION_KEYS.has(k)) && keys(a) === keys(b);
+  return [a, b].every((c) => Object.keys(c).every((k) => CONNECTION_KEYS.has(k))) && keys(a) === keys(b);
 }
 const CONNECTION_KEYS = new Set(['connectionId', 'provider', 'mode', 'shopDomain', 'apiVersion', 'publicToken', 'market']);
 
@@ -147,7 +147,7 @@ const CONNECTION_KEYS = new Set(['connectionId', 'provider', 'mode', 'shopDomain
  * Why a batch asks for more than an assistant's Shopify tool was granted (#3222), or null. connect_shopify_demo saves
  * exactly the Mock.shop demo connection it tested, with no token, over the connection the site had when the author
  * allowed it, and never over a live store's. A bind tool sets exactly the binding it looked up, in one placement's own
- * property, or puts it in place of the one binding there.
+ * property or one field of a list item of it, or puts it in place of the one binding there.
  */
 export function shopifyGrantRefusal(state: ProjectState, ops: readonly EditOperation[], grant: ShopifyWriteGrant): string | null {
   const op = ops[0];
@@ -162,6 +162,7 @@ export function shopifyGrantRefusal(state: ProjectState, ops: readonly EditOpera
     return sameConnection(op.connection, c) ? null : 'connect_shopify_demo saves only the demo store it tested.';
   }
   if (op.type === 'shopify.remapBinding') return sameBinding(op.to, grant.binding) ? null : 'A Shopify bind tool puts in only the product or collection it looked up.';
-  if (op.type === 'instance.setProp' && op.itemId === undefined && op.field === undefined) return sameBinding(op.value, grant.binding) ? null : 'A Shopify bind tool sets only the product or collection it looked up.';
+  // A placement's own property, or one field of one of its list's items: never a whole item.
+  if (op.type === 'instance.setProp' && (op.itemId === undefined) === (op.field === undefined)) return sameBinding(op.value, grant.binding) ? null : 'A Shopify bind tool sets only the product or collection it looked up.';
   return 'A Shopify bind tool sets one placement’s product or collection, and nothing else.';
 }

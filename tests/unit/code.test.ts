@@ -149,7 +149,10 @@ describe('strict policy lets the assistant call the site’s own /api/ endpoints
       `fetch(resolve('/api/shopify/product?' + new URLSearchParams({ handle })), { redirect: 'error' })`,
       'fetch(resolve(`/api/shopify/product?handle=${encodeURIComponent(handle)}`), { redirect: \'error\' })',
       `fetch(resolve('/api/shopify/product') + '?' + new URLSearchParams({ handle }), { redirect: 'error' })`,
-      'fetch(`${resolve(\'/api/shopify/product\')}?handle=${encodeURIComponent(handle)}`, { redirect: \'error\' })'
+      'fetch(`${resolve(\'/api/shopify/product\')}?handle=${encodeURIComponent(handle)}`, { redirect: \'error\' })',
+      // A slash, colon or comma written in the query is still query.
+      `fetch('/api/shopify/product?handle=' + encodeURIComponent(handle) + '&return=/shop', { redirect: 'error' })`,
+      'fetch(`/api/shopify/search?q=${encodeURIComponent(handle)}&sort=price:asc,title`, { redirect: \'error\' })'
     ])
       expect(await messages(`\tlet { handle = 'candle', first = 4 } = $props();\n\tasync function load() {\n\t\tconst res = await ${call};\n\t\treturn res.status;\n\t}`, '<button type="button" onclick={load}>Load</button>'), call).toEqual([]);
   });

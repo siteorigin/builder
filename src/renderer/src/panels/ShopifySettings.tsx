@@ -244,7 +244,8 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
   const none = e.installed.length === 0 && e.changed.length === 0;
   // Installed, but for another store, with a private token and no store named, or a variable they read not declared.
   // With neither a store nor a token in .env, they ask the site's store as a browser would (#3222).
-  const elsewhere = e.installed.length > 0 && ((e.domain ? e.domain !== connection.shopDomain : hasToken) || !e.declared);
+  const named = e.domain?.trim().toLowerCase() || null;
+  const elsewhere = e.installed.length > 0 && ((named ? named !== connection.shopDomain : hasToken) || !e.declared);
   const repair = !none && e.changed.length === 0 && (e.missing.length > 0 || elsewhere);
   const off = busy || held;
   const run = async (task: () => Promise<ShopifyEndpointsChange>, done: string) => {

@@ -391,6 +391,11 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await show(onServer(connected({ ...LIVE, publicToken: 'c'.repeat(32) })));
     await expect.poll(() => button('Point them at this store').count()).toBe(1);
     expect(await page.getByText('The private token in .env names no store, so the endpoints answer nothing.').count()).toBe(1);
+    // The store they name in other case or with spaces around it is this one, as the endpoints read it.
+    await answer('project.shopifyStatus', endpoints({ domain: ` ${LIVE.shopDomain.toUpperCase()} `, local: { SHOPIFY_STORE_DOMAIN: true, SHOPIFY_STOREFRONT_PRIVATE_TOKEN: true } }));
+    await show(onServer(connected({ ...LIVE, publicToken: 'f'.repeat(32) })));
+    await expect.poll(() => page.getByText(/answer nothing/).count()).toBe(0);
+    expect(await button('Point them at this store').count()).toBe(0);
     // An install that stopped before declaring both variables: offered to finish.
     await answer('project.shopifyStatus', endpoints({ declared: false }));
     await show(onServer(connected({ ...LIVE, publicToken: 'e'.repeat(32) })));
