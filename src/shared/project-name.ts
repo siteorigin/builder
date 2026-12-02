@@ -4,7 +4,7 @@
  * rename (#31).
  */
 import type { ProjectManifest, SiteDoc } from './types';
-import { addressSlug, slugify } from './routes';
+import { addressSlug, isDeviceName, slugify } from './routes';
 
 /** The npm package name SiteOrigin Builder gives a project for its site's name (#2755): package.json's `name`, and its lockfile's. */
 export const packageNameFor = (siteName: string): string => slugify(siteName) || 'website';
@@ -29,8 +29,6 @@ const APP_NAME = 'SiteOrigin Builder';
 /** The longest name a working copy takes. */
 export const MAX_COPY_NAME = 80;
 
-/** Folder names Windows keeps for devices. */
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 
 /** The folder a project gets when its name has nothing a folder name can keep ("🌸🌸", "..."). */
 export const FALLBACK_FOLDER = 'website';
@@ -48,7 +46,7 @@ export function projectFolderName(name: string): string {
 export function projectFolder(name: string): { folder: string; fallback: boolean } {
   const slug = addressSlug(name, { wholeWords: true });
   if (!slug) return { folder: FALLBACK_FOLDER, fallback: true };
-  return { folder: WINDOWS_RESERVED.test(slug) ? `${slug}-site` : slug, fallback: false };
+  return { folder: isDeviceName(slug) ? `${slug}-site` : slug, fallback: false };
 }
 
 /** The name an export is saved under by default: `name` as a page address spells it, keeping non-Latin words, or `fallback` when nothing of it survives. */

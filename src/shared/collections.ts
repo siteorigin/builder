@@ -5,7 +5,7 @@
  * working, so nothing here lets two of them claim the same address.
  */
 import type { Collection, CollectionKind, EntryDoc, ProjectState, SiteRedirect } from './types';
-import { numberedSlug, slugify, validateRoute, validateSegment } from './routes';
+import { isDeviceName, numberedSlug, slugify, validateRoute, validateSegment } from './routes';
 import { addressesLeft } from './published';
 
 /** A collection's ID and folder name: a lowercase slug ("posts", "case-studies"). */
@@ -83,17 +83,13 @@ export function isSyncedCollection(settings: { sourceId?: unknown } | undefined)
   return typeof settings?.sourceId === 'string';
 }
 
-/** Names a folder may not have on every system that may open the project. */
-const DEVICE_NAMES = /^(con|prn|aux|nul|com\d|lpt\d)$/;
-
-/** Whether a folder can't have this name on every system: a device's name, in any case. */
-export const isDeviceName = (name: string): boolean => DEVICE_NAMES.test(name.toLowerCase());
+export { isDeviceName };
 
 /** Object-prototype names, which no operation may name as an ID (see `validateOperation`). */
 const PROTO_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function isCollectionId(id: unknown): boolean {
-  return typeof id === 'string' && id.length <= 60 && COLLECTION_ID_RE.test(id) && !DEVICE_NAMES.test(id) && !PROTO_NAMES.has(id) && !(id in Object.prototype);
+  return typeof id === 'string' && id.length <= 60 && COLLECTION_ID_RE.test(id) && !isDeviceName(id) && !PROTO_NAMES.has(id) && !(id in Object.prototype);
 }
 
 export function isEntryId(id: unknown): boolean {
@@ -102,7 +98,7 @@ export function isEntryId(id: unknown): boolean {
 
 /** A term's ID is a folder of its archive's address (`tag/<ID>/`), so never one some systems can't make. */
 export function isTermId(id: unknown): boolean {
-  return typeof id === 'string' && TERM_ID_RE.test(id) && !DEVICE_NAMES.test(id) && !PROTO_NAMES.has(id) && !(id in Object.prototype);
+  return typeof id === 'string' && TERM_ID_RE.test(id) && !isDeviceName(id) && !PROTO_NAMES.has(id) && !(id in Object.prototype);
 }
 
 /**

@@ -41,7 +41,7 @@ import { archivePresetProblem, type ArchivePreset } from '@shared/archive-preset
 import { archiveSortOf, archiveSortProblem } from '@shared/archive-sort';
 import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
-import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
+import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock, type RichImageBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { LANGUAGE_CODE_ERROR, collectionTranslationMembers, entryTranslationMembers, isLanguageCode, translationGroup } from '@shared/languages';
@@ -136,7 +136,8 @@ function autoSlug(state: ProjectState, collection: Collection, title: string, en
   const holder = prefix === undefined ? undefined : routeIndex(state);
   const free = (slug: string) => (holder ? !holder(`${prefix}${slug}/`, { entryIds: new Set([entryId]) }) : !siblingWithSlug(collection, slug, entryId));
   let slug = stem;
-  for (let i = 2; !free(slug); i++) slug = numberedSlug(stem, i);
+  // Windows holds a device's name ("nul"): numbered past it as past any other holder.
+  for (let i = 2; !free(slug) || isDeviceName(slug); i++) slug = numberedSlug(stem, i);
   return slug;
 }
 

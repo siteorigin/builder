@@ -219,9 +219,17 @@ export function normalizeRoute(input: string, opts: { oldAddress?: boolean } = {
  * starting with a letter or number, at most 60 characters and 120 bytes (UTF-8). The bytes keep an address four
  * levels deep in another script well within the longest path a file system takes; ASCII never reaches them.
  */
+/** Names a folder may not have on every system that may open the project or build its website: Windows keeps them for devices. */
+const DEVICE_NAMES = /^(con|prn|aux|nul|com\d|lpt\d)$/;
+
+/** Whether a folder can't have this name on every system: a device's name, in any case. */
+export const isDeviceName = (name: string): boolean => DEVICE_NAMES.test(name.toLowerCase());
+
 export function validateSegment(seg: string): string | null {
   if (!seg) return 'An address cannot have an empty part between two slashes.';
   if (seg === '.' || seg === '..') return 'An address cannot have "." or ".." as a part.';
+  // Each part is a folder the website is built in: on Windows, one of these stops the whole build.
+  if (isDeviceName(seg)) return `"${seg}" can’t be part of an address: Windows keeps the name for a device, so the website couldn’t be built there.`;
   // Plain ASCII addresses, which every Latin title gets, need nothing more.
   if (/^[a-z0-9][a-z0-9-]*$/.test(seg)) return seg.length > 60 ? SEGMENT_TOO_LONG : null;
   if (!/^[\p{L}\p{Nd}]/u.test(seg) || !addressChars(seg).every(Boolean)) return `"${seg}" can’t be part of an address: start it with a letter or number, and use only letters, numbers and hyphens.`;
@@ -340,8 +348,8 @@ export function routeDir(route: string): string {
 export function suggestRoute(title: string, taken: (route: string) => boolean, fallback = 'page', folder = '/'): { route: string; base: string; reserved?: string } {
   let slug = addressSlug(title) || fallback;
   const first = `${folder}${slug}/`;
-  // Only a top-level name can be reserved; deeper, a slug is always a valid segment.
-  const reserved = folder === '/' && validateRoute(first) ? first : undefined;
+  // Only a top-level name can be kept for the website's own files; a device's name can't be a folder at any depth.
+  const reserved = (folder === '/' && validateRoute(first)) || isDeviceName(slug) ? first : undefined;
   if (reserved) slug = `${cutSegment(slug, SEGMENT_CHARS - 5, SEGMENT_BYTES - 5)}-page`;
   const base = `${folder}${slug}/`;
   let route = base;

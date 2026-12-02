@@ -163,6 +163,14 @@ describe('planning an import into a structured collection', () => {
     expect(bySlug(after, 'summer-2')).toMatchObject({ title: 'Summer', draft: true, values: { tuition: 1200 } });
   });
 
+  it('numbers a slug made from a title that is a name Windows keeps for a device, as it numbers one already held', () => {
+    const s = courses();
+    const p = plan(s, [['title'], ['Aux'], ['Con']]);
+    expect(p.problems).toEqual([]);
+    const after = apply(s, p);
+    expect([bySlug(after, 'aux-2')?.title, bySlug(after, 'con-2')?.title]).toEqual(['Aux', 'Con']);
+  });
+
   it('skips the entries a record’s slug names, or updates only the cells it maps, leaving what it leaves out', () => {
     const s = courses();
     const rows = [['slug', 'title', 'tuition', 'room'], ['summer', 'Summer school', '1500'], ['winter', 'Winter', '800', 'B2']];

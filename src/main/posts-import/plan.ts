@@ -354,11 +354,11 @@ const tooMany = `an import keeps at most ${MAX_IMPORT_REDIRECTS} old addresses w
 /** Why `at`, a Markdown post's old address (#2130), can't be spelled as one, or null. */
 function unfitAddress(at: string): string | null {
   if (at === '/') return 'it is the Home page';
+  const device = at.split('/').filter(Boolean).find(isDeviceName);
+  if (!isFileAddress(at) && device) return `“${device}” can’t be the name of a folder on every computer`;
   if (!isFileAddress(at) && normalizeRoute(at) !== at) return validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`;
   // The website keeps its pictures and files there, under names not known until they are added.
   if (/^\/assets\//i.test(at) && isFileAddress(at)) return 'it is in the folder the website keeps its pictures and files in';
-  const device = at.split('/').filter(Boolean).find(isDeviceName);
-  if (!isFileAddress(at) && device) return `“${device}” can’t be the name of a folder on every computer`;
   return redirectSourceProblem(at);
 }
 
@@ -798,11 +798,12 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const e = already.get(p.key);
     if (e) return { slug: e.slug, wanted: undefined };
     const wanted = addressSlug(p.slug) || addressSlug(p.title) || 'post';
-    const stem = validateSegment(wanted) ? 'post' : wanted;
+    // A device's name ("con") is numbered past, as an address already held is.
+    const stem = validateSegment(wanted) && !isDeviceName(wanted) ? 'post' : wanted;
     let slug = stem;
     const free = (s: string) => {
       const r = lower(`${route}${s}/`);
-      return !taken.has(r) && !planned.has(r);
+      return !isDeviceName(s) && !taken.has(r) && !planned.has(r);
     };
     for (let n = 2; !free(slug); n++) slug = numberedSlug(stem, n);
     planned.set(lower(`${route}${slug}/`), p.key);
@@ -850,8 +851,10 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       // Beside where it was (`/about/team-2/`), as a post's slug is numbered; at the top when that can't be. Named as
       // WordPress named it, else as its old address ends, else by its title.
       const stem = addressSlug(p.slug) || addressSlug(wanted?.slice(0, -1).split('/').pop() ?? '') || addressSlug(p.title) || 'page';
-      const slug = validateSegment(stem) ? 'page' : stem;
-      const folder = wanted && !validateRoute(wanted) ? wanted.slice(0, wanted.slice(0, -1).lastIndexOf('/') + 1) : '/';
+      const slug = validateSegment(stem) && !isDeviceName(stem) ? 'page' : stem;
+      // Its folder, when the address fits but for a last part that is a device's name (numbered past by pick).
+      const fits = (r: string) => !validateRoute(isDeviceName(r.slice(0, -1).split('/').pop() ?? '') ? r.replace(/[^/]+\/$/, 'page/') : r);
+      const folder = wanted && fits(wanted) ? wanted.slice(0, wanted.slice(0, -1).lastIndexOf('/') + 1) : '/';
       const pick = (at: string, most: number) => {
         for (let n = 1; n <= most; n++) {
           const c = `${at}${n === 1 ? slug : numberedSlug(slug, n)}/`;

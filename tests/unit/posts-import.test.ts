@@ -1487,7 +1487,7 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       ['/tag/rye/', 'it is already a redirect to /'],
       ['/tag/field_notes/', expect.stringMatching(/^"field_notes" can’t be part of an address/)],
       // Its archive takes an ID every system can make a folder of, but the old address can't be one.
-      ['/tag/aux/', '“aux” can’t be the name of a folder on every computer']
+      ['/tag/aux/', '"aux" can’t be part of an address: Windows keeps the name for a device, so the website couldn’t be built there']
     ]);
     expect(after.collections.posts.settings.taxonomies.tags.terms['aux-2']).toEqual({ label: 'Aux' });
     expect(after.site.redirects).toContainEqual({ from: '/tag/legumes/', custom: true, to: '/blog/tag/legumes/', archiveOf: 'posts' });
@@ -3341,6 +3341,13 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const partners = at(other, '/partners/')!;
     const theirs = (partners.nodes[partners.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
     expect(theirs.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'url', target: 'https://second.example/category/soil/' });
+  });
+
+  it('numbers a post whose slug is a name Windows keeps for a device, so the website can be built there', async () => {
+    const s = site();
+    const con = item(1, { title: 'Con', 'wp:post_name': 'con', link: 'https://old.example/con/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
+    const { after } = commit(s, await read(wxr([con]), s));
+    expect(Object.values(after.collections.posts.entries).map((e) => e.slug)).toEqual(['con-2']);
   });
 
   it('says a page’s link to a post already here waits once updating makes that post a draft (#2278)', async () => {
