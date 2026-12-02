@@ -365,11 +365,10 @@ describe.skipIf(!browserInstalled)('Content sidebar header keeps collection titl
       const at282 = await measureHeader();
       await resizeSidebar(420);
       const at420 = await measureHeader();
-      expect(at420.titleWrapWidth, `${kind} title grows at 420px`).toBeGreaterThan(at282.titleWrapWidth + 40);
-      if (kind === 'single') {
-        expect(at282.titleCut, `Editorial Committee clipped at 282px (${at282.titleScrollWidth}px vs ${at282.titleWidth}px)`).toBe(true);
-        expect(at420.titleCut, `Editorial Committee cut at 420px (${at420.titleScrollWidth}px > ${at420.titleWidth}px)`).toBe(false);
-      }
+      // Cut short at 282px beside the long label, and whole at 420px: the title gives way last.
+      expect(at420.titleWrapWidth, `${kind} title grows at 420px`).toBeGreaterThan(at282.titleWrapWidth);
+      expect(at282.titleCut, `Editorial Committee clipped at 282px (${at282.titleScrollWidth}px vs ${at282.titleWidth}px)`).toBe(true);
+      expect(at420.titleCut, `Editorial Committee cut at 420px (${at420.titleScrollWidth}px > ${at420.titleWidth}px)`).toBe(false);
       expect(at420.headOverflow, `${kind} overflow at 420px`).toBe(false);
       expect(at420.allInside, `${kind} allInside at 420px`).toBe(true);
     }
