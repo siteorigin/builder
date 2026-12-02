@@ -6117,6 +6117,7 @@ export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3,
 		padding: 0.5em 0.75em;
 		text-align: start;
 		vertical-align: top;
+		overflow-wrap: break-word;
 		border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 	}
 	:global(.so-article-body .so-rich__table th) {

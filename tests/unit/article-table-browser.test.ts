@@ -1,0 +1,105 @@
+/**
+ * A Markdown table in an entry's text, as a real browser lays it out at phone width (#3143): Foundation's body lets a
+ * word break anywhere, and a table's cells must not inherit that, or the table squeezes into the column and splits
+ * short words mid-word. Its words stay whole and the table scrolls inside its own box, never the page.
+ */
+import { existsSync } from 'node:fs';
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getTheme } from '@catalogue/index';
+import { ARTICLE_RULES } from '@generator/index';
+
+/** The rules as plain CSS: each `:global(selector)` unwrapped, as Svelte emits it. */
+const rules = ARTICLE_RULES.replace(/:global\((.*)\) \{/g, '$1 {');
+
+const table = (rows: string[][]) =>
+  `<div class="so-rich__table"><table><thead><tr>${rows[0].map((c) => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${rows
+    .slice(1)
+    .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`)
+    .join('')}</tbody></table></div>`;
+
+const page = (body: string) =>
+  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>${getTheme('foundation').baseCss}\n${rules}\nbody{margin:0;font:16px/1.5 Arial,sans-serif}.so-container{padding-inline:16px}</style></head><body><div class="so-container"><div class="so-rich so-article-body"><p>Before the table.</p>${body}</div></div></body></html>`;
+
+const STEPS = [
+  ['Step', 'What to do', 'Why it matters'],
+  ['1. Inspect', 'Walk the whole site on a phone and note every page that reads poorly or loads slowly', 'Visitors judge a business by its slowest, hardest page'],
+  ['2. Sharpen', 'Rewrite the headings and opening lines so each page says what it offers straight away', 'Clear openings keep people reading past the first screen'],
+  ['3. Publish', 'Ship the changes and watch the enquiries that come in over the next month', 'Measured results show which changes are worth keeping']
+];
+
+/** Five columns whose whole words alone are wider than a phone's column. */
+const WIDE = [
+  ['Responsibility', 'Accessibility', 'Recommendation', 'Implementation', 'Documentation'],
+  ['Headings', 'Contrast', 'Simplify', 'Templates', 'Handbook'],
+  ['Navigation', 'Keyboard', 'Consolidate', 'Components', 'Changelog']
+];
+
+/** Every word in the table's cells that the browser splits across two lines. A script string: the test files are
+ * type-checked without the DOM library. */
+const splitWords = (p: Page) =>
+  p.evaluate<string[]>(`(() => {
+    const split = [];
+    for (const cell of document.querySelectorAll('.so-rich__table :is(th, td)')) {
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const m of (node.textContent || '').matchAll(/\\S+/g)) {
+          const range = document.createRange();
+          range.setStart(node, m.index);
+          range.setEnd(node, m.index + m[0].length);
+          const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+          if (lines.size > 1) split.push(m[0]);
+        }
+      }
+    }
+    return split;
+  })()`);
+
+/** The page's width against the viewport, and the table's box against what it holds. */
+const sizes = (p: Page) =>
+  p.evaluate<{ page: number; viewport: number; box: number; table: number }>(`(() => {
+    const box = document.querySelector('.so-rich__table');
+    return { page: document.documentElement.scrollWidth, viewport: innerWidth, box: box.clientWidth, table: box.scrollWidth };
+  })()`);
+
+describe.skipIf(!existsSync(chromium.executablePath()))('a Markdown table in an entry at phone width', () => {
+  let browser: Browser;
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  });
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const open = async (body: string, width = 390) => {
+    const p = await browser.newPage({ viewport: { width, height: 800 } });
+    await p.setContent(page(body));
+    return p;
+  };
+
+  it('keeps every word whole in a table that fits the column', async () => {
+    const p = await open(table(STEPS));
+    expect(await splitWords(p)).toEqual([]);
+    const s = await sizes(p);
+    expect(s.page).toBeLessThanOrEqual(s.viewport);
+    await p.close();
+  });
+
+  it('scrolls a table too wide for the column inside its box, not the page', async () => {
+    const p = await open(table(WIDE));
+    expect(await splitWords(p)).toEqual([]);
+    const s = await sizes(p);
+    expect(s.page).toBeLessThanOrEqual(s.viewport);
+    expect(s.table).toBeGreaterThan(s.box);
+    await p.close();
+  });
+
+  it('lets a narrow table fill the column without scrolling', async () => {
+    const p = await open(table([['Plan', 'Price'], ['Starter', '£20'], ['Studio', '£60']]));
+    expect(await splitWords(p)).toEqual([]);
+    const s = await sizes(p);
+    expect(s.table).toBe(s.box);
+    expect(s.page).toBeLessThanOrEqual(s.viewport);
+    await p.close();
+  });
+});
