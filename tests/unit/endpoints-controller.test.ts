@@ -268,6 +268,40 @@ describe('the Endpoints panel', () => {
     expect(restarts()).toBe(before + 2);
   });
 
+  it('adds a variable from a source secret only where none has a value, two at once included, and never where the project declares its own (#3045)', async () => {
+    await updateSettings({ developerMode: true });
+    const { c, dir, opening } = await opened();
+    const projectId = c.session!.state.manifest.projectId;
+    const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
+    expect(await c.setSourceSecret('cms-token', 'tok-cms-first-1', opening)).toEqual({ ok: true });
+    expect(await c.setSourceSecret('api-key', 'tok-api-first-1', opening)).toEqual({ ok: true });
+    // Both asked at once, for one variable: the first gives it its value, the second is refused, and keeps its own.
+    const both = await Promise.all([
+      c.changeEndpointVariable({ name: 'SHARED_KEY', declare: true, fromSourceSecret: 'cms-token' }, opening),
+      c.changeEndpointVariable({ name: 'SHARED_KEY', declare: true, fromSourceSecret: 'api-key' }, opening)
+    ]);
+    const won = both[0].ok ? 'cms-token' : 'api-key';
+    const lost = won === 'cms-token' ? 'api-key' : 'cms-token';
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toEqual({ ok: false, message: `SHARED_KEY already has a value here: give it ${lost}’s value with its Change value instead.` });
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(`SHARED_KEY=${won === 'cms-token' ? 'tok-cms-first-1' : 'tok-api-first-1'}\n`);
+    expect(await secrets.entries(projectId)).toEqual(
+      [
+        { name: won, env: 'SHARED_KEY', problem: null },
+        { name: lost, problem: null }
+      ].sort((a, b) => a.name.localeCompare(b.name))
+    );
+    // Declarations of the project's own decide which variables are public: no source's value is given to one there,
+    // added or rotated.
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'env.ts'), "export const variables = {};\n");
+    const own = 'This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether';
+    expect(await c.changeEndpointVariable({ name: 'OTHER_KEY', declare: true, fromSourceSecret: lost }, opening)).toEqual({ ok: false, message: expect.stringContaining(own) });
+    expect(await c.setSourceSecret(won, 'tok-rotated-here', opening)).toEqual({ ok: false, message: expect.stringContaining(own) });
+    expect(readFileSync(join(dir, '.env'), 'utf8')).toBe(`SHARED_KEY=${won === 'cms-token' ? 'tok-cms-first-1' : 'tok-api-first-1'}\n`);
+    expect(await secrets.resolve(projectId, [lost])).toEqual({ [lost]: lost === 'cms-token' ? 'tok-cms-first-1' : 'tok-api-first-1' });
+  });
+
   it('gives a variable a source secret’s value and links the secret to it, so one rotation changes both and no value is said (#3045)', async () => {
     await updateSettings({ developerMode: true });
     const { c, dir, opening, restarts } = await opened();

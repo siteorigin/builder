@@ -53,7 +53,7 @@ const BRIDGE = `
   });
   const answers = {
     sourceSecretNames: async () => window.__names,
-    sourceSecretLinks: async () => (window.__holdLinks && (window.__holdLinks = false, await new Promise((done) => { window.__releaseLinks = done; })), window.__links),
+    sourceSecretLinks: async () => (window.__failLinks > 0 && (window.__failLinks--, (() => { throw new Error('userData/source-secrets.json is damaged.'); })()), window.__holdLinks && (window.__holdLinks = false, await new Promise((done) => { window.__releaseLinks = done; })), window.__links),
     setSourceSecret: async (...args) => (window.__calls.push(['setSourceSecret', ...args]), { ok: true }),
     linkSourceSecret: async (name, env, opening) => {
       window.__calls.push(['linkSourceSecret', name, env, opening]);
@@ -112,13 +112,13 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
   });
 
   /** Show `mount` with the bridge's starting answers. */
-  async function open(mount: 'source' | 'endpoints', start: { names?: string[]; links?: unknown; env?: unknown; holdLinks?: boolean }) {
+  async function open(mount: 'source' | 'endpoints', start: { names?: string[]; links?: unknown; env?: unknown; holdLinks?: boolean; failLinks?: number }) {
     const context = await browser.newContext({ viewport: { width: 900, height: 1400 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const before = `window.__mount=${json(mount)};window.__project=${json(state)};window.__names=${json(start.names ?? [])};window.__links=${json(start.links ?? { links: [], variables: null })};window.__env=${json(start.env ?? null)};window.__holdLinks=${json(!!start.holdLinks)};`;
+    const before = `window.__mount=${json(mount)};window.__project=${json(state)};window.__names=${json(start.names ?? [])};window.__links=${json(start.links ?? { links: [], variables: null })};window.__env=${json(start.env ?? null)};window.__holdLinks=${json(!!start.holdLinks)};window.__failLinks=${json(start.failLinks ?? 0)};`;
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
@@ -160,6 +160,25 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     await secret().getByRole('button', { name: 'Keep a separate copy' }).click();
     await expect.poll(() => secret().locator('.badge').textContent()).toBe('Saved for this folder');
     expect((await calls())[2]).toEqual(['linkSourceSecret', 'cms-token', null, 'w1']);
+  });
+
+  it('changes no secret while what it shares cannot be read, and reads it again when asked', async () => {
+    await open('source', { links: { links: [{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }], variables: ['CMS_TOKEN'] }, failLinks: 2 });
+    await secret().waitFor();
+    const failed = page.getByRole('alert').filter({ hasText: 'The saved secrets could not be read' });
+    await failed.waitFor();
+    expect(await failed.textContent()).toContain('userData/source-secrets.json is damaged.');
+    expect(await page.getByLabel('Value of the secret cms-token').isDisabled()).toBe(true);
+    expect(await secret().getByRole('button', { name: 'Keep on this computer' }).isDisabled()).toBe(true);
+    // Failing again keeps it so; a read that succeeds shows the link and lets the shared value be changed.
+    await failed.getByRole('button', { name: 'Read them again' }).click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __failLinks: number }).__failLinks)).toBe(0);
+    expect(await page.getByLabel('Value of the secret cms-token').isDisabled()).toBe(true);
+    await failed.getByRole('button', { name: 'Read them again' }).click();
+    await expect.poll(() => failed.count()).toBe(0);
+    await expect.poll(() => page.getByLabel('Value of the secret cms-token').isEnabled()).toBe(true);
+    expect(await secret().locator('.badge').textContent()).toBe('Shares CMS_TOKEN’s value');
+    expect(await calls()).toEqual([]);
   });
 
   it('asks before a value saved for a secret is forgotten for a variable’s', async () => {

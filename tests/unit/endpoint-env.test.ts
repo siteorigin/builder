@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv, resolveConfig } from 'vite';
 import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, LOCAL_ENV_FILE, readEnvNames, setDotenv } from '@shared/endpoint-env';
-import { changeEndpointVariable, readEndpointEnvironment, readLocalEnvValue } from '../../src/main/project/endpoint-env';
+import { changeEndpointVariable, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue } from '../../src/main/project/endpoint-env';
 import { copyProjectSource } from '../../src/main/export';
 import { snapshotPlace } from '../../src/main/project/snapshot-inventory';
 import { isPrivateFileName } from '../../src/main/project/private-files';
@@ -253,5 +253,38 @@ describe('the project’s environment', () => {
     for (const p of ['/work/site/.env', '/work/site/.env.local', '/work/site/.env.development.local', '/work/site/.env.a1b2.tmp']) expect(ignored(p), p).toBe(true);
     for (const p of ['/work/site/src/.env', '/work/site/src/env.js', '/work/site/src/env-names.json', '/work/site/.envrc-notes/x', '/work/site/environment.js']) expect(ignored(p), p).toBe(false);
     expect(unwatched('C:\\Users\\Ana\\site', 'win32')('C:/Users/Ana/site/.ENV')).toBe(true);
+  });
+
+  it('finds a public variable made from a private one as the preview expands it, and none where it is not (#3045)', async () => {
+    const MARK = 'tok-private-marker-1234';
+    const cases: Array<[Record<string, string>, string | null]> = [
+      [{ '.env': 'VITE_SHOWN=${CMS_TOKEN}\n' }, 'VITE_SHOWN'],
+      [{ '.env.local': 'VITE_SHOWN=${CMS_TOKEN:-fallback}\n' }, 'VITE_SHOWN'],
+      [{ '.env.development': 'PUBLIC_SHOWN=pre-$CMS_TOKEN\n' }, 'PUBLIC_SHOWN'],
+      [{ '.env.development.local': 'VITE_SHOWN="first line\n${CMS_TOKEN}"\n' }, 'VITE_SHOWN'],
+      // Through a private variable made from it.
+      [{ '.env': 'MIDDLE=${CMS_TOKEN}\n', '.env.local': 'VITE_SHOWN=${MIDDLE}\n' }, 'VITE_SHOWN'],
+      // Not: a comment, an escaped reference, a longer name, a private variable, or nothing at all.
+      [{ '.env': 'VITE_SHOWN=ok # ${CMS_TOKEN}\n' }, null],
+      [{ '.env': 'VITE_SHOWN=\\${CMS_TOKEN}\n' }, null],
+      [{ '.env': 'VITE_SHOWN=${CMS_TOKENS}\n' }, null],
+      [{ '.env': 'SERVER_ONLY=${CMS_TOKEN}\n' }, null],
+      [{}, null]
+    ];
+    for (const [files, alias] of cases) {
+      const dir = temp();
+      writeFileSync(join(dir, '.env'), `CMS_TOKEN=${MARK}\n${files['.env'] ?? ''}`);
+      for (const [f, text] of Object.entries(files)) if (f !== '.env') writeFileSync(join(dir, f), text);
+      const label = JSON.stringify(files);
+      expect(await publicEnvAlias(dir, 'CMS_TOKEN'), label).toBe(alias);
+      // As the preview itself reads them: the value reaches a public variable exactly when one is found.
+      const shown = Object.values(loadEnv('development', dir, ['VITE_', 'PUBLIC_'])).some((v) => v.includes(MARK));
+      expect(shown, label).toBe(alias !== null);
+    }
+    // A file it cannot read cannot be said to hold none.
+    const dir = temp();
+    writeFileSync(join(dir, '.env'), 'CMS_TOKEN=x\n');
+    mkdirSync(join(dir, '.env.local'));
+    await expect(publicEnvAlias(dir, 'CMS_TOKEN')).rejects.toThrow('.env.local is not a plain file in the project');
   });
 });

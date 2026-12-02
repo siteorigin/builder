@@ -6674,6 +6674,9 @@ export class Controller {
    */
   private async envOverrideProblem(s: ProjectSession, env: string, secret: string): Promise<string | null> {
     try {
+      // The project's own declarations decide which variables are public, which nothing here can tell.
+      if ((await readEndpointEnvironment(s.dir)).declarations === 'own')
+        return `This project declares its variables itself (in its own src/env.js or src/env.ts), which decides whether ${env}’s value is sent to browsers, so "${secret}" is not given to ${env} from here. Give ${env} its value in the Endpoints panel.`;
       const over = await localEnvOverride(s.dir, env);
       if (over) return `${over} sets ${env} too, and the preview reads that value in place of the one in .env, so "${secret}" cannot share it. Remove ${env} from ${over} first.`;
       const alias = await publicEnvAlias(s.dir, env);
@@ -6727,19 +6730,16 @@ export class Controller {
     // not sign in with it, and its own value would be gone.
     const over = typeof rest.name === 'string' && !envNameProblem(rest.name) ? await this.envOverrideProblem(at.s, rest.name, from) : null;
     if (over) return { ok: false, message: over };
-    // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet.
-    if (rest.declare === true) {
-      const there = await readEndpointEnvironment(at.s.dir).catch(() => null);
-      if (there?.variables.some((v) => v.name === rest.name && v.local)) return { ok: false, message: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` };
-    }
-    const r = await changeEndpointVariable(at.s.dir, { ...rest, value }, this.writeFence(at.s));
+    // Added as a new variable, it never replaces the value of one already there, which the panel may not have shown yet:
+    // checked as .env is written, so two added at once cannot both.
+    const r = await changeEndpointVariable(at.s.dir, { ...rest, value }, this.writeFence(at.s), rest.declare === true ? { ifUnset: `${rest.name} already has a value here: give it ${from}’s value with its Change value instead.` } : {});
     if (!r.ok) return r;
     if (r.changed) this.restartForEnvironment(at.s);
     const partly = (why: string) => ({ ok: false as const, message: `${rest.name} has the value of "${from}" now, but "${from}" was not linked to it, so it keeps its own copy: ${why}` });
     try {
-      if (this.session !== at.s || this.closing) return partly('the project was closed.');
-      // Linked only while it still holds the value copied, checked as the link is written: one saved meanwhile is kept.
-      await secrets.set(projectId, from, { env: rest.name }, value);
+      // Linked only while it still holds the value copied and the project is still open, both checked as the link is
+      // written: a value saved meanwhile is kept, and a project closed meanwhile is left as it was.
+      await secrets.set(projectId, from, { env: rest.name }, { expected: value, still: () => this.session === at.s && !this.closing });
     } catch (e) {
       return partly((e as Error).message);
     }

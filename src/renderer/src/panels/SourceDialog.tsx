@@ -174,7 +174,7 @@ function SecretRow({ id, name, saved, link, variables, known, opening, onSaved }
       {link ? (
         <div className="sd-secret-link">
           <span className="faint">{changeable ? `Kept once, in the project’s .env, where the endpoints read ${link.env} too.` : `${link.env}’s value is changed in the Endpoints panel, with Developer mode on.`}</span>
-          <button type="button" id={`${id}:copy`} className="btn btn-sm" disabled={busy} onClick={() => void run(() => api.project.linkSourceSecret(name, null, opening), 'The secret could not be kept apart.')}>
+          <button type="button" id={`${id}:copy`} className="btn btn-sm" disabled={busy || !known} onClick={() => void run(() => api.project.linkSourceSecret(name, null, opening), 'The secret could not be kept apart.')}>
             Keep a separate copy
           </button>
         </div>
@@ -634,6 +634,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   /** The secrets linked to an endpoint variable, by name, and the variables one can be linked to (#3045). */
   const [links, setLinks] = useState<{ links: Record<string, SecretLink>; variables: string[] | null; known: boolean }>({ links: {}, variables: null, known: false });
   const [secretsRead, setSecretsRead] = useState(0);
+  /** Why the secrets could not be read the last time: their rows wait, unchangeable, until a read succeeds. */
+  const [secretsError, setSecretsError] = useState<string | null>(null);
   /** Rows waiting for the secrets to be read again after a change: each for a read begun after the change (`after`). */
   const reread = useRef<Array<{ after: number; done: () => void }>>([]);
   const changes = useRef(0);
@@ -664,8 +666,14 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
         if (!live) return;
         setSaved(names);
         setLinks({ links: Object.fromEntries((linked?.links ?? []).map((l) => [l.name, { env: l.env, problem: l.problem }])), variables: linked?.variables ?? null, known: true });
+        setSecretsError(null);
       })
-      .catch(() => undefined)
+      .catch((e: unknown) => {
+        if (!live) return;
+        // What the rows show may be out of date now (a secret linked, its link gone): none is changed until read again.
+        setLinks((l) => ({ ...l, known: false }));
+        setSecretsError(e instanceof Error ? e.message : String(e));
+      })
       .finally(() => {
         if (!live) return;
         const ready = reread.current.filter((w) => w.after <= read);
@@ -1157,6 +1165,14 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                 {secretNames.map((name) => (
                   <SecretRow key={name} id={`${uid}-secret-${name}`} name={name} saved={saved.includes(name)} link={links.links[name] ?? null} variables={links.variables} known={links.known} opening={opening} onSaved={secretChanged} />
                 ))}
+                {secretsError !== null && (
+                  <p className="sd-secret-note" role="alert">
+                    The saved secrets could not be read, so none can be changed here yet: {secretsError}{' '}
+                    <button type="button" className="btn btn-sm" onClick={() => setSecretsRead((n) => n + 1)}>
+                      Read them again
+                    </button>
+                  </p>
+                )}
               </div>
             )}
           </Part>

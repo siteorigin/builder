@@ -210,13 +210,19 @@ describe('a source secret linked to an endpoint variable (#3045)', () => {
     await secrets.set('proj', 'cms-token', 'tok-own-1111');
     // Saved meanwhile: the link that would forget the new value is refused, and the new value kept.
     await secrets.set('proj', 'cms-token', 'tok-own-2222');
-    await expect(secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' }, 'tok-own-1111')).rejects.toThrow('The secret "cms-token" was changed meanwhile, so it was left as it is.');
+    await expect(secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' }, { expected: 'tok-own-1111' })).rejects.toThrow('The secret "cms-token" was changed meanwhile, so it was left as it is.');
     expect(await secrets.resolve('proj', ['cms-token'])).toEqual({ 'cms-token': 'tok-own-2222' });
-    await secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' }, 'tok-own-2222');
+    await secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' }, { expected: 'tok-own-2222' });
     expect(await secrets.entries('proj')).toEqual([{ name: 'cms-token', env: 'CMS_TOKEN', problem: null }]);
     // A link is expected by the variable it names.
-    await expect(secrets.set('proj', 'cms-token', 'tok-own-3333', { env: 'OTHER_TOKEN' })).rejects.toThrow(/changed meanwhile/);
-    await secrets.set('proj', 'cms-token', 'tok-own-3333', { env: 'CMS_TOKEN' });
+    await expect(secrets.set('proj', 'cms-token', 'tok-own-3333', { expected: { env: 'OTHER_TOKEN' } })).rejects.toThrow(/changed meanwhile/);
+    await secrets.set('proj', 'cms-token', 'tok-own-3333', { expected: { env: 'CMS_TOKEN' } });
+    expect(await secrets.resolve('proj', ['cms-token'])).toEqual({ 'cms-token': 'tok-own-3333' });
+    // Nor once the project it was asked for has closed, checked after every change queued before it.
+    let open = true;
+    const later = secrets.set('proj', 'cms-token', { env: 'CMS_TOKEN' }, { expected: 'tok-own-3333', still: () => open });
+    open = false;
+    await expect(later).rejects.toThrow('The project was closed, so the secret "cms-token" was left as it is.');
     expect(await secrets.resolve('proj', ['cms-token'])).toEqual({ 'cms-token': 'tok-own-3333' });
   });
 

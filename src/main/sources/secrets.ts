@@ -40,9 +40,10 @@ export interface SecretStore {
   /**
    * Keep `value` as project `projectId`'s secret `name` in this folder, link it to the endpoint variable `{ env }`
    * (whose value it then takes from the folder's .env), or forget it (null). With `expected`, only while the secret is
-   * still kept as that (its own value, or a link), checked as the change is written, so one saved meanwhile is kept.
+   * still kept as that (its own value, or a link), and with `still`, only while that says so (the project is still
+   * open), both checked as the change is written, after every change queued before it, so one saved meanwhile is kept.
    */
-  set(projectId: string, name: string, value: string | { env: string } | null, expected?: string | { env: string }): Promise<void>;
+  set(projectId: string, name: string, value: string | { env: string } | null, opts?: { expected?: string | { env: string }; still?: () => boolean }): Promise<void>;
   /** The secrets project `projectId` has in this folder, by name, each linked one with its variable: never their values. */
   entries(projectId: string): Promise<SecretEntry[]>;
   /** The names of the secrets project `projectId` can sign in with in this folder, never their values: a link whose variable has no usable value is not one. */
@@ -154,7 +155,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
         );
       };
       return {
-        set(projectId, name, value, expected) {
+        set(projectId, name, value, opts) {
           // Checked before anything is read or written, so a refused secret leaves the saved one as it was.
           if (!projectId) return Promise.reject(new SecretStoreError('A secret belongs to a project.'));
           if (!isAbsolute(dir)) return Promise.reject(new SecretStoreError('A secret belongs to a project’s folder.'));
@@ -173,6 +174,8 @@ export function createSecretStore(file: () => string): SecretFileStore {
             const all = await read();
             const folders = { ...project(all, projectId) };
             const mine = { ...of(all, projectId, dir) };
+            if (opts?.still && !opts.still()) throw new SecretStoreError(`The project was closed, so the secret "${name}" was left as it is.`);
+            const expected = opts?.expected;
             if (expected !== undefined) {
               const now = Object.hasOwn(mine, name) ? mine[name] : undefined;
               const same = typeof expected === 'string' ? now === expected : typeof now === 'object' && now.env === expected.env;
