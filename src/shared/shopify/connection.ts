@@ -89,13 +89,29 @@ const CONNECTION_ID = /^[a-z][a-z0-9-]{0,39}$/;
  */
 const LABEL = /^(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const LIVE_SUFFIX = '.myshopify.com';
-const COUNTRY = /^[A-Z]{2}$/;
-const LANGUAGE = /^[A-Z]{2,3}(?:_[A-Z0-9]{2,4})?$/;
 /** A public token as Shopify issues one: 32 hexadecimal characters; or `public`, which Mock.shop takes. */
 const PUBLIC_TOKEN = /^(?:[0-9a-f]{32}|public)$/;
 const HANDLE = /^[\p{Ll}\p{Lo}\p{Nd}_-][\p{Ll}\p{Lo}\p{Nd}\p{M}_-]{0,254}$/u;
 
 const MOCK_DOMAINS: ReadonlySet<string> = new Set(MOCK_SHOP_STORES.map((s) => s.domain));
+
+/** Shopify's countries (its CountryCode values in the 2026-10 Storefront API): a market names one of these. */
+export const SHOPIFY_COUNTRIES: ReadonlySet<string> = new Set(
+  `AF AX AL DZ AD AO AI AG AR AM AW AC AU AT AZ BS BH BD BB BY BE BZ BJ BM BT BO BA BW BV BR IO BN BG BF BI KH CA
+   CV BQ KY CF TD CL CN CX CC CO KM CG CD CK CR HR CU CW CY CZ CI DK DJ DM DO EC EG SV GQ ER EE SZ ET FK FO FJ FI
+   FR GF PF TF GA GM GE DE GH GI GR GL GD GP GT GG GN GW GY HT HM VA HN HK HU IS IN ID IR IQ IE IM IL IT JM JP JE
+   JO KZ KE KI KP XK KW KG LA LV LB LS LR LY LI LT LU MO MG MW MY MV ML MT MQ MR MU YT MX MD MC MN ME MS MA MZ MM
+   NA NR NP NL AN NC NZ NI NE NG NU NF MK NO OM PK PS PA PG PY PE PH PN PL PT QA CM RE RO RU RW BL SH KN LC MF PM
+   WS SM ST SA SN RS SC SL SG SX SK SI SB SO ZA GS KR SS ES LK VC SD SR SJ SE CH SY TW TJ TZ TH TL TG TK TO TT TA
+   TN TR TM TC TV UG UA AE GB US UM UY UZ VU VE VN VG WF EH YE ZM ZW ZZ`.split(/\s+/)
+);
+/** Shopify's languages (its LanguageCode values in the 2026-10 Storefront API): a market names one of these. */
+export const SHOPIFY_LANGUAGES: ReadonlySet<string> = new Set(
+  `AF AK AM AR AS AZ BE BG BM BN BO BR BS CA CE CKB CS CY DA DE DZ EE EL EN EO ES ET EU FA FF FI FIL FO FR FY GA GD
+   GL GU GV HA HE HI HR HU HY IA ID IG II IS IT JA JV KA KI KK KL KM KN KO KS KU KW KY LB LG LN LO LT LU LV MG MI
+   MK ML MN MR MS MT MY NB ND NE NL NN NO OM OR OS PA PL PS PT_BR PT_PT QU RM RN RO RU RW SA SC SD SE SG SI SK SL
+   SN SO SQ SR SU SV SW TA TE TG TH TI TK TO TR TT UG UK UR UZ VI WO XH YI YO ZH_CN ZH_TW ZU ZH PT CU VO LA SH MO`.split(/\s+/)
+);
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -135,12 +151,21 @@ export function storefrontEndpoint(connection: Pick<ShopifyConnection, 'mode' | 
   return mode === 'mock' ? `https://${connection.shopDomain}/api` : `https://${connection.shopDomain}/api/${SHOPIFY_API_VERSION}/graphql.json`;
 }
 
+/**
+ * What is wrong with a public token for a store in `mode`, or null: one that is a private or Admin API token (Shopify
+ * starts those `shpat_`, `shpss_`, …), one of another shape, or Mock.shop's `public` for a live store.
+ */
+export function publicTokenProblem(token: unknown, mode: ShopifyMode): 'private' | 'malformed' | 'mock-only' | null {
+  if (typeof token !== 'string' || !PUBLIC_TOKEN.test(token)) return typeof token === 'string' && /^shp[a-z]{2}_/i.test(token) ? 'private' : 'malformed';
+  return token === 'public' && mode !== 'mock' ? 'mock-only' : null;
+}
+
 /** What is wrong with a market, or null. */
 export function marketProblem(market: unknown): string | null {
   if (!isPlain(market)) return 'its market is not a country and a language.';
   for (const k of Object.keys(market)) if (k !== 'country' && k !== 'language') return 'its market has a setting a market does not have.';
-  if (typeof market.country !== 'string' || !COUNTRY.test(market.country)) return 'its market’s country is not a two-letter country code, such as US.';
-  if (typeof market.language !== 'string' || !LANGUAGE.test(market.language)) return 'its market’s language is not a Shopify language code, such as EN or PT_BR.';
+  if (typeof market.country !== 'string' || !SHOPIFY_COUNTRIES.has(market.country)) return 'its market’s country is not a country code Shopify knows, such as US or GB.';
+  if (typeof market.language !== 'string' || !SHOPIFY_LANGUAGES.has(market.language)) return 'its market’s language is not a language code Shopify knows, such as EN or PT_BR.';
   return null;
 }
 
@@ -167,14 +192,10 @@ export function shopifyConnectionProblem(connection: unknown): string | null {
       : `its store address is not one of Mock.shop’s demo stores (${MOCK_SHOP_STORES.map((s) => s.domain).join(', ')}).`;
   if (mode !== connection.mode) return mode === 'mock' ? 'it is a live connection to a Mock.shop demo store.' : 'it is a demo connection to a live store.';
   if (connection.apiVersion !== SHOPIFY_API_VERSION) return `its API version is not ${SHOPIFY_API_VERSION}.`;
-  if (connection.publicToken !== undefined) {
-    const token = connection.publicToken;
-    if (typeof token !== 'string' || !PUBLIC_TOKEN.test(token))
-      return typeof token === 'string' && /^shp[a-z]{2}_/.test(token)
-        ? 'its public token is a private or Admin API token, which must never be in the project.'
-        : 'its public token is not a Storefront API public token (32 letters and digits).';
-    if (token === 'public' && connection.mode !== 'mock') return 'its public token is Mock.shop’s, not the store’s.';
-  }
+  const token = connection.publicToken === undefined ? null : publicTokenProblem(connection.publicToken, mode);
+  if (token === 'private') return 'its public token is a private or Admin API token, which must never be in the project.';
+  if (token === 'malformed') return 'its public token is not a Storefront API public token (32 letters and digits).';
+  if (token === 'mock-only') return 'its public token is Mock.shop’s, not the store’s.';
   if (connection.market !== undefined) {
     const problem = marketProblem(connection.market);
     if (problem) return problem;

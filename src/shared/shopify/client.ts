@@ -101,9 +101,12 @@ function lookupVariables(lookup: Lookup): { handle?: string; id?: string } {
   throw new TypeError('Name a handle or an ID.');
 }
 
-/** Lines whose quantities Shopify takes (a whole number, at least `least`), or a RangeError before anything is sent. */
+/** The largest whole number a GraphQL Int holds. */
+const MAX_INT = 2_147_483_647;
+
+/** Lines whose quantities Shopify takes (a whole number from `least` up to a GraphQL Int's largest), or a RangeError before anything is sent. */
 function quantities<L extends { quantity?: number }>(lines: L[], least: number): L[] {
-  for (const l of lines) if (l.quantity !== undefined && (!Number.isSafeInteger(l.quantity) || l.quantity < least)) throw new RangeError(`A line's quantity is a whole number of at least ${least}.`);
+  for (const l of lines) if (l.quantity !== undefined && (!Number.isInteger(l.quantity) || l.quantity < least || l.quantity > MAX_INT)) throw new RangeError(`A line's quantity is a whole number of at least ${least}.`);
   return lines;
 }
 

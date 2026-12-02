@@ -294,6 +294,9 @@ describe('a website built as a server, for each host', () => {
     expect(entryConfig('sveltekit-render.mjs', source)).toEqual({ name: 'SvelteKit server', generator: '@sveltejs/adapter-netlify@7.1.0', path: ['/*'], excludedPath: ['/.netlify/*'], preferStatic: true });
     const bundle = join(v1, 'bundle');
     expect(holding(bundle, 'id: "/api/hello"').length).toBeGreaterThan(0);
+    // The Shopify endpoint, with the private client it imports.
+    expect(holding(bundle, 'id: "/api/shop"').length).toBeGreaterThan(0);
+    expect(holding(bundle, 'Shopify-Storefront-Private-Token').length).toBeGreaterThan(0);
     expect(holding(bundle, 'id: "/old"').length).toBeGreaterThan(0);
     expect(holding(bundle, HOOK).length).toBeGreaterThan(0);
     // The server code the bundle took in is gone, and nothing left imports a package by name.
@@ -348,6 +351,7 @@ describe('a website built as a server, for each host', () => {
     expect(existsSync(join(out, 'client/venue/old/index.html'))).toBe(false);
     const manifest = readFileSync(join(out, 'worker/server/manifest.js'), 'utf8');
     expect(manifest).toContain('id: "/api/hello"');
+    expect(manifest).toContain('id: "/api/shop"');
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'worker/server'), HOOK).length).toBeGreaterThan(0);
     // The project's _headers is in the Worker's assets with the adapter's own caching rules after it (#2956).
@@ -376,6 +380,7 @@ describe('a website built as a server, for each host', () => {
     expect(existsSync(join(out, 'prerendered/venue/old/index.html'))).toBe(false);
     const manifest = readFileSync(join(out, 'server/manifest.js'), 'utf8');
     expect(manifest).toContain('id: "/api/hello"');
+    expect(manifest).toContain('id: "/api/shop"');
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'server'), HOOK).length).toBeGreaterThan(0);
     for (const host of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, host))).toBe(false);

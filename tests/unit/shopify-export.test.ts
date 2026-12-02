@@ -43,6 +43,26 @@ afterEach(() => vi.unstubAllGlobals());
 /** Every module a file names: imports and re-exports of any quoting, side-effect, type-only and dynamic imports alike. */
 const importsOf = (text: string) => ts.preProcessFile(text, true, true).importedFiles.map((f) => f.fileName);
 
+/**
+ * What a library's files break of the rules a website holds them to: each imports only its siblings, nothing imports a
+ * `.server` module (SvelteKit keeps those out of a browser's code, and refuses a build where one would reach it), and the
+ * private client is the only one.
+ */
+function libraryProblems(files: ReadonlyArray<readonly [string, string]>): string[] {
+  const names = new Set(files.map(([name]) => name));
+  const out: string[] = [];
+  for (const [name, text] of files) {
+    for (const s of importsOf(text)) {
+      if (!s.startsWith('./') || !names.has(`${s.slice(2)}.ts`)) out.push(`${name} imports ${s}`);
+      if (/\.server$/.test(s)) out.push(`${name} imports the server-only ${s}`);
+    }
+    if (/\brequire\(|electron|@shared|@engine|@generator|\$app\/|\$env\//.test(text)) out.push(`${name} names the editor or SvelteKit's app modules`);
+    if (name.includes('.server') && name !== 'client.server.ts') out.push(`${name} is server-only`);
+  }
+  if (!names.has('client.server.ts')) out.push('client.server.ts is missing');
+  return out;
+}
+
 describe('the embedded copy', () => {
   it('is the library as it is now: run `node scripts/embed-shopify-client.mjs` after changing it', () => {
     expect(Object.keys(library).length).toBeGreaterThan(0);
@@ -58,17 +78,21 @@ describe('the embedded copy', () => {
   });
 
   it('imports nothing but its own files, and nothing a browser loads imports the server’s', () => {
-    const names = new Set(SHOPIFY_LIBRARY.map(([name]) => name));
+    expect(libraryProblems(SHOPIFY_LIBRARY)).toEqual([]);
+    // The rules themselves, on a library that breaks each.
     expect(importsOf(`import "./a";\nimport type { B } from "./b";\nexport * from './c';\nconst d = import('./d');`)).toEqual(['./a', './b', './c', './d']);
-    for (const [name, text] of SHOPIFY_LIBRARY) {
-      for (const s of importsOf(text)) {
-        expect(s.startsWith('./') && names.has(`${s.slice(2)}.ts`), `${name} imports ${s}`).toBe(true);
-        // SvelteKit keeps a `.server` module out of a browser's code, and refuses a build where one would reach it.
-        expect(/\.server$/.test(s), `${name} imports the server-only ${s}`).toBe(false);
-      }
-      expect(text, name).not.toMatch(/\brequire\(|electron|@shared|@engine|@generator|\$app\/|\$env\//);
-    }
-    expect(SHOPIFY_LIBRARY.map(([name]) => name).filter((name) => name.includes('.server'))).toEqual(['client.server.ts']);
+    const broken: Array<[string, string]> = [
+      ['client.server.ts', "export * from './client';\n"],
+      ['client.ts', "import { x } from './money';\n"],
+      ['money.ts', 'export * from "./money.server";\n'],
+      ['money.server.ts', "import '@shared/types';\nexport const x = 1;\n"]
+    ];
+    expect(libraryProblems(broken)).toEqual([
+      'money.ts imports the server-only ./money.server',
+      'money.server.ts imports @shared/types',
+      'money.server.ts names the editor or SvelteKit\'s app modules',
+      'money.server.ts is server-only'
+    ]);
   });
 });
 

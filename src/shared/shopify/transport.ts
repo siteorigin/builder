@@ -14,7 +14,7 @@
  *
  * This file is copied into the website as it is (src/lib/siteorigin/shopify/), so it imports nothing outside its folder.
  */
-import { shopifyConnectionProblem, storefrontEndpoint, type ShopifyConnection } from './connection';
+import { publicTokenProblem, shopifyConnectionProblem, storefrontEndpoint, type ShopifyConnection } from './connection';
 
 /** How requests prove who sends them. */
 export type StorefrontAuth = { kind: 'tokenless' } | { kind: 'public'; token: string } | { kind: 'private'; token: string; buyerIp?: string };
@@ -116,8 +116,8 @@ export function inBrowser(): boolean {
 
 /** A token as a header sends it: one run of visible ASCII, with nothing a header would trim or refuse. */
 const TOKEN = /^[\x21-\x7e]{1,512}$/;
-/** A buyer's IP address, IPv4 or IPv6, as the server saw it. */
-const BUYER_IP = /^[0-9A-Fa-f:.]{2,45}$/;
+/** A buyer's IP address as the server saw it: IPv4, or IPv6 (with an IPv4 tail, as Node gives a mapped address). */
+const BUYER_IP = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?=[0-9A-Fa-f:.]{2,45}$)[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){1,7}(?::\d{1,3}(?:\.\d{1,3}){3})?)$/;
 
 /** A number option as given, when it is a finite number; `fallback` otherwise. */
 const finite = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -151,7 +151,10 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
   const secrets: string[] = [];
   if (auth.kind === 'public') {
     if (!auth.token) throw new TypeError('A public Storefront token is empty.');
-    if (!TOKEN.test(auth.token)) throw new TypeError('A public Storefront token is not one run of letters, digits and symbols.');
+    // The connection's own rule for its public token, so a private token never goes out in the public header.
+    const wrong = publicTokenProblem(auth.token, connection.mode);
+    if (wrong === 'private') throw new TypeError('A private or Admin API token was given as the public Storefront token.');
+    if (wrong) throw new TypeError('A public Storefront token is not one Shopify issues for this store (32 letters and digits).');
     headers['X-Shopify-Storefront-Access-Token'] = auth.token;
   } else if (auth.kind === 'private') {
     if (inBrowser()) throw new TypeError('A private Storefront token can only be used on a server, never in a browser.');
@@ -196,12 +199,23 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
      * `work`, or a rejection as soon as the attempt is cancelled or times out, so the attempt ends on time even when a
      * fetch or a body ignores its signal.
      */
-    const bounded = <R>(work: Promise<R>) =>
+    const bounded = <R>(work: Promise<R>, late?: (value: R) => void) =>
       new Promise<R>((resolve, reject) => {
-        const stop = () => reject(new Error('stopped'));
-        if (controller.signal.aborted) return stop();
+        let stopped = false;
+        const stop = () => {
+          stopped = true;
+          reject(new Error('stopped'));
+        };
         controller.signal.addEventListener('abort', stop, { once: true });
-        work.then(resolve, reject).finally(() => controller.signal.removeEventListener('abort', stop));
+        // Settled whatever happens, so a rejection after the attempt ended is never left unhandled, and what arrives
+        // after it ended (a response's unread body) is let go.
+        work
+          .then(
+            (value) => (stopped ? late?.(value) : resolve(value)),
+            (e) => reject(e)
+          )
+          .finally(() => controller.signal.removeEventListener('abort', stop));
+        if (controller.signal.aborted) stop();
       });
     /** A body that will not be read, let go so its connection is freed. */
     const discard = (res: Response) => {
@@ -214,7 +228,7 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
     try {
       let res: Response;
       try {
-        res = await bounded(send(endpoint, { method: 'POST', headers, body, signal: controller.signal, redirect: 'manual' }));
+        res = await bounded(send(endpoint, { method: 'POST', headers, body, signal: controller.signal, redirect: 'manual' }), discard);
       } catch {
         if (request.signal?.aborted) return fail('aborted', 'the request was cancelled.');
         if (timedOut) return fail('timeout', `no answer within ${timeoutMs} ms.`);
