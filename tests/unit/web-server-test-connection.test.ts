@@ -53,6 +53,10 @@ describe.each(protocols)('Test and connect, over $protocol', ({ protocol, start 
       const requests = (host as SftpHost).requests;
       expect(requests.some((r) => r.startsWith('OPEN ') && r.includes(`/public_html/${WRITE_TEST_PREFIX}`))).toBe(true);
       expect(requests.some((r) => r.startsWith('REMOVE ') && r.includes(`/public_html/${WRITE_TEST_PREFIX}`))).toBe(true);
+    } else {
+      const commands = (host as FtpsHost).commands;
+      expect(commands.some((c) => c.startsWith('STOR ') && c.includes(WRITE_TEST_PREFIX))).toBe(true);
+      expect(commands.some((c) => c.startsWith('DELE ') && c.includes(WRITE_TEST_PREFIX))).toBe(true);
     }
   });
 

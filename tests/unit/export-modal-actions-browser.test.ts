@@ -2404,13 +2404,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await trust.getByTestId('web-server-fingerprint').innerText()).toBe(key);
     expect(await page.evaluate('window.__binding')).toBeNull();
     expect(await panel.locator('button[type="submit"]').innerText()).toContain('Test and connect');
-    // Trusted, it signs in with that identity: a refused password is said under the button, and nothing is saved.
+    // The question is the server's: it stays while the password is changed, and trusting signs in with what is typed.
     await panel.locator('input[type="password"]').fill('wrong');
-    // Another sign-in takes the question away: Test and connect asks it again.
-    await expect.poll(() => trust.count()).toBe(0);
-    await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => trust.count()).toBe(1);
+    expect(await trust.count()).toBe(1);
     await trust.getByRole('button', { name: 'Trust this server' }).click();
+    // A refused password is said under the button, and nothing is saved.
     await expect.poll(() => panel.getByRole('alert').innerText()).toContain('refused the username, password or key');
     expect(await page.evaluate('window.__binding')).toBeNull();
     // The identity accepted is kept: the right password connects without asking again.
@@ -2419,7 +2417,6 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
       { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' },
-      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 'wrong' },
       { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 'wrong', trustedFingerprint: key },
       { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: key }
     ]);
@@ -2450,17 +2447,23 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => panel.getByLabel('Folder').inputValue()).toBe('public_html/new-site');
     expect(await panel.getByLabel('Website address').inputValue()).toBe('https://books.example/new-site');
     expect(await panel.getByTestId('web-server-note').innerText()).toContain('subfolder');
-    // Saved as it is, the subfolder is made on the server if it isn't there; a folder typed elsewhere never is.
-    await page.evaluate(`window.__setAnswer = () => ({ ok: false, code: 'not-found', message: 'The server has no folder elsewhere/new-site, or won’t list it.' })`);
+    // Saved as it is, the subfolder is made on the server if it isn't there; a folder typed elsewhere, or for another
+    // account on the server, never is.
+    await page.evaluate(`window.__setAnswer = (r) => ({ ok: false, code: 'not-found', message: 'The server has no folder ' + r.folder + ', or won’t list it.' })`);
     await panel.getByLabel('Folder', { exact: true }).fill('elsewhere/new-site');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => panel.getByRole('alert').innerText()).toContain('The server has no folder elsewhere/new-site');
     await panel.getByLabel('Folder', { exact: true }).fill('public_html/new-site');
+    await panel.getByLabel('User name').fill('someone-else');
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(5);
+    await panel.getByLabel('User name').fill('books');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(6);
-    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").slice(4).map((c) => [c[1].folder, c[1].makeFolder])')).toEqual([
-      ['elsewhere/new-site', undefined],
-      ['public_html/new-site', true]
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").slice(3).map((c) => [c[1].username, c[1].folder, c[1].makeFolder])')).toEqual([
+      ['books', 'elsewhere/new-site', undefined],
+      ['someone-else', 'public_html/new-site', undefined],
+      ['books', 'public_html/new-site', true]
     ]);
     await page.evaluate('window.__setAnswer = null');
     await panel.getByRole('button', { name: 'Cancel' }).click();

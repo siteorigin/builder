@@ -238,6 +238,7 @@ describe('publishing to the author’s own web server', () => {
     expect(await c.hostingSetWebServer({ ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new' }), password: undefined })).toMatchObject({ ok: false, code: 'not-found' });
     expect(existsSync(served('public_html/new'))).toBe(false);
     const sub = await c.hostingSetWebServer({ ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new', makeFolder: true }), password: undefined });
+    expect(statSync(served('public_html/new')).isDirectory()).toBe(true);
     expect(sub).toMatchObject({ ok: true, binding: { siteId: 'public_html/new', siteName: 'books.example/new', server: { trustedFingerprint: host.fingerprint } } });
     if (!sub.ok || !sub.binding) throw new Error('not bound');
     expect(sub.binding.id).not.toBe(was.id);
@@ -285,7 +286,7 @@ describe('publishing to the author’s own web server', () => {
     hosts.push(other);
     mkdirSync(join(other.root, 'public_html'));
     // Saved on another server, its own identity is asked for before the password goes there, and nothing changes.
-    expect(await c.hostingSetWebServer(at.request({ port: other.port, trustedFingerprint: next }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: other.fingerprint } });
+    expect(await c.hostingSetWebServer(at.request({ port: other.port, trustedFingerprint: next }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: other.fingerprint, changed: false } });
     expect(other.signIns).toEqual([]);
     expect(await c.hostingBinding('static')).toMatchObject({ binding: { id: binding.id, server: { port: host.port, trustedFingerprint: next } } });
   });
@@ -320,6 +321,26 @@ describe('publishing to the author’s own web server', () => {
     expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, existingSite: false, binding: { id: binding.id, server: { trustedFingerprint: host.fingerprint } } });
     expect(await publish(c)).toMatchObject({ ok: true });
     expect(filesIn(served()).filter((f) => f.includes('.siteorigin-write-test-'))).toEqual([]);
+  });
+
+  it('keeps the receipt of a publish that finished while Save changes tested the server', async () => {
+    const at = await site();
+    const { c } = at;
+    await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: true });
+    const connect = c.webServerConnect;
+    let during: Awaited<ReturnType<typeof publish>> | null = null;
+    // The save's sign-in waits for a publish to finish first.
+    c.webServerConnect = async (target, signal) => {
+      c.webServerConnect = connect;
+      during = await publish(c);
+      return connect(target, signal);
+    };
+    const saving = await c.hostingSetWebServer({ ...at.request(), password: undefined });
+    if (!during || !(during as { ok: boolean }).ok) throw new Error(`the publish meanwhile failed: ${JSON.stringify(during)}`);
+    const deployId = (during as { receipt: { deployId: string } }).receipt.deployId;
+    expect(saving).toMatchObject({ ok: true, binding: { receipt: { deployId } } });
+    expect(await c.hostingBinding('static')).toMatchObject({ binding: { receipt: { deployId } } });
   });
 
   it('saves a folder holding a website, saying so, and the first publish still asks before replacing it', async () => {
@@ -420,7 +441,7 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     const other = await startSftpHost({ password: PASSWORD });
     hosts.push(other);
     mkdirSync(join(other.root, 'public_html'));
-    expect(await c.hostingSetWebServer(at.request({ port: other.port, trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: other.fingerprint } });
+    expect(await c.hostingSetWebServer(at.request({ port: other.port, trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: other.fingerprint, changed: false } });
     expect(other.signIns).toEqual([]);
     // The server that showed it signs in with it, and keeps it.
     expect(await c.hostingSetWebServer(at.request({ trustedFingerprint: host.fingerprint }))).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: host.fingerprint } } });
@@ -451,7 +472,7 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     expect(await c.hostingBrowseWebServer(browseOf(at, { trustedFingerprint: before }))).toMatchObject({ code: 'untrusted-server', identity: { fingerprint: next } });
     // The one accepted before is not signed in with by a later save: the server is asked again, and nothing is saved.
     const signedIn = host.signIns.length;
-    expect(await c.hostingSetWebServer(at.request({ trustedFingerprint: before }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: next } });
+    expect(await c.hostingSetWebServer(at.request({ trustedFingerprint: before }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: next, changed: false } });
     expect(host.signIns).toHaveLength(signedIn);
     expect(await c.hostingBinding('static')).toMatchObject({ binding: null });
     // The one shown now is, once accepted: the save signs in with it and keeps it.

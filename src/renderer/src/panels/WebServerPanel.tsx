@@ -138,11 +138,9 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
 
   const off = disabled || saving || readOnly;
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
-    // Another server or sign-in: what was being browsed, or the identity Test and connect was shown, is of the one before.
-    if (CONNECTION_FIELDS.includes(key)) {
-      closeBrowse();
-      setChallenge(null);
-    }
+    // Another server or sign-in: what was being browsed is of the one before. The identity Test and connect was shown is
+    // the server's, so it stays asked while the password is corrected, and goes once another server is typed.
+    if (CONNECTION_FIELDS.includes(key)) closeBrowse();
     setDraft((d) => ({ ...d, [key]: value, ...(key === 'protocol' && value === 'ftps' ? { auth: 'password' as const } : {}) }));
   };
   const closeBrowse = () => {
@@ -155,6 +153,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   /** List `directory` on the server as the form says how to reach it, with the identity the author accepted there. */
   const openFolder = async (directory: string, fingerprint = acceptedNow) => {
     if (off) return;
+    // Browsing asks about the server's identity itself: one question at a time.
+    setChallenge(null);
     const gen = ++browseGen.current;
     const opening = getState().snapshot?.workspaceKey;
     const d = draft;
@@ -195,6 +195,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     e?.preventDefault();
     // A browse on its way may be the one that signs in with the identity just accepted: saved once it answers.
     if (off || browse?.status === 'loading') return;
+    setChallenge(null);
     if (!server && !draft.folder.trim()) {
       setProblem('Choose the folder the website goes in. Browse… lists the folders in your account.');
       requestAnimationFrame(() => folderRef.current?.focus());
@@ -207,7 +208,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     const port = draft.port.trim() ? Number(draft.port.trim()) : undefined;
     const fingerprint = trusted ?? acceptedNow;
     // A new subfolder of the folder a subfolder was asked for in, on the same server: made when it isn't there.
-    const makeFolder = !!server && newIn !== null && endpointOf(draft) === endpointOf(fresh()) && parentFolder(draft.folder.trim().replace(/\/+$/, '')) === newIn;
+    const makeFolder = !!server && newIn !== null && endpointOf(draft) === endpointOf(fresh()) && draft.username.trim() === server.username && parentFolder(draft.folder.trim().replace(/\/+$/, '')) === newIn;
     const request: WebServerBindingRequest = {
       protocol: draft.protocol,
       host: draft.host,
@@ -222,7 +223,6 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     };
     const endpoint = endpointOf(draft);
     closeBrowse();
-    setChallenge(null);
     const release = hold();
     // Web server stays the host shown until the save lands, so what it comes to (or why it failed) is said.
     setWorking(true);
@@ -404,6 +404,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
               message={challenge.message}
               off={off}
               trust={() => {
+                if (browse?.status === 'loading') return;
                 setAccepted({ endpoint: challenge.endpoint, fingerprint: challenge.identity.fingerprint });
                 void save(undefined, challenge.identity.fingerprint);
               }}

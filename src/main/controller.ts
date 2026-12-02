@@ -4182,6 +4182,8 @@ export class Controller {
   private async closeNow() {
     // A publish to a Git repository goes no further once the close begins: nothing is sent for a project going away.
     this.gitPublishRun?.abort();
+    // Nor does a web server's Test and connect (#3161): nothing more is made or written on the server.
+    for (const b of this.webServerSaves) b.abort();
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
     this.keptClosing = this.workspaceKey;
     for (const w of this.watchers) w.close();
@@ -9508,19 +9510,28 @@ export class Controller {
     }
     let busy = false;
     let failed = false;
+    let calledOff = false;
+    /** What is written: `next`, with the receipt of a publish that finished while the server was tested. */
+    let written = next;
     const wrote = await this.writeFence(s)(async () => {
+      // Called off (the project closing, its editor gone) while the credential was kept: nothing is saved.
+      if (signal.aborted || this.closing || this.session !== s) return void (calledOff = true);
       if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
       const all = await readDeployBindingsToReplace(s.dir, owner);
-      // Changed meanwhile: chosen again from what it is now.
+      // Changed meanwhile: chosen again from what it is now. So is an identity accepted for it at a publish while the
+      // server was tested: the save signed in with the one before.
       if ((all.static?.id ?? null) !== (before.static?.id ?? null)) return void (busy = true);
-      await writeDeployBindings(s.dir, owner, { ...all, static: next });
+      if ((all.static?.server?.trustedFingerprint ?? null) !== (before.static?.server?.trustedFingerprint ?? null)) return void (busy = true);
+      if (same && all.static) written = { ...next, receipt: all.static.receipt };
+      await writeDeployBindings(s.dir, owner, { ...all, static: written });
     }).catch(() => ((failed = true), false));
-    if (!wrote || busy) {
+    if (!wrote || busy || calledOff) {
       if (!same) {
         // Only when the target written is not this one: a write that landed but could not be confirmed keeps its credential.
         const landed = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
         if (landed !== undefined && landed?.id !== id) await this.webServerCredentials.forget(id, owner).catch(() => undefined);
       } else if (given) await (previous ? this.webServerCredentials.set(id, credOwner, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
+      if (calledOff) return closed;
       if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
       return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
     }
@@ -9529,7 +9540,7 @@ export class Controller {
     this.webServerSeen.delete(id);
     if (browsed) this.webServerBrowseTrust.delete(endpoint);
     await this.refreshPublishing(s);
-    return { ok: true, binding: next, existingSite: found.length > 0 };
+    return { ok: true, binding: written, existingSite: found.length > 0 };
   }
 
   /**
