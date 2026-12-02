@@ -279,7 +279,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
   return (
     <div className="host-panel" role="group" aria-labelledby={`${ids}-title`} data-testid="vercel-host" ref={root}>
       <HostHead mark={<HeadMark provider="vercel" />} title="Vercel" titleId={`${ids}-title`} statusTestId="vercel-account" connected={connected && !replacing} refused={refused} status={!connected ? 'Not connected' : refused ? 'Vercel refused the saved token' : who.accounts.length > 1 ? connectedAs(who) : account ? `Connected as ${account.name}` : 'Connected'}>
-        {connected && (
+        {connected && !who.adding && (
           <button type="button" className="btn btn-ghost" aria-disabled={off || undefined} onClick={() => void disconnect()}>
             {work === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
           </button>

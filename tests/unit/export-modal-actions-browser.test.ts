@@ -2375,7 +2375,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
     expect(await page.locator('.export-card').count()).toBe(2);
     await openChecks(page);
-    expect(await page.getByTestId('publish-readiness').getByTestId('export-sample-contacts').isVisible()).toBe(true);
+    // On Export files the checks follow the export's own choices, under the tab strip rather than above it.
+    expect(await page.locator('.export-files-after').getByTestId('export-sample-contacts').isVisible()).toBe(true);
     expect(await page.getByTestId('publish-target').isVisible()).toBe(false);
     // The arrow keys move between the tabs, as a tab list's do.
     await tab('Export files').focus();
@@ -2414,12 +2415,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(asked.published).toEqual(expect.arrayContaining([expect.any(String)]));
     expect(await banner()).toContain('Preparing your website…');
     await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'upload', done: 2, total: 5 })`);
-    await expect.poll(banner).toContain('Uploading to Netlify (Studio)…');
-    expect(await banner()).toContain('2 of 5 files sent');
+    await expect.poll(banner).toContain('Uploading files…');
+    // The banner only announces it on Publish to web: the target card shows how far it is, once.
+    expect(await page.locator('.export-progress').getAttribute('class')).toContain('is-idle');
+    expect(await page.getByTestId('publish-target-progress').innerText()).toContain('2 of 5 files sent');
     // Only this publish's stages: another one's says nothing here.
     await page.evaluate(`window.__emit('hosting:progress', { id: 'someone-else', stage: 'build' })`);
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
-    expect(await banner()).toContain('Uploading to Netlify (Studio)…');
+    expect(await banner()).toContain('Uploading files…');
     expect(await page.locator('.export-progress').getAttribute('data-publish-stage')).toBe('upload');
     // Neither a click nor a key changes the tab while it runs.
     await tab('Export files').click({ force: true });
@@ -2456,7 +2459,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await outcome.innerText()).toContain('Your website is live on Netlify (Studio).');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     // The result is the receipt shown: the target's own copy of it is not drawn twice.
-    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('revision 7');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Last published');
     expect(await page.getByTestId('publish-receipt').count()).toBe(1);
     await outcome.getByRole('button', { name: 'Open live site' }).click();
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
@@ -3296,9 +3299,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate(`window.__settlePublish({ ok: false, code: 'live-changed', message: ${JSON.stringify(message)}, siteName: 'test-studio', live: ${JSON.stringify(live)}, warnings: [] })`);
     const outcome = page.getByTestId('publish-outcome');
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('replace');
-    // A decision to make, said at once as an alert.
-    await expect.poll(() => alerted()).toBe(message);
-    expect(await announced()).toBe('');
+    // A decision to make, said politely: it waits in the dialog for the author.
+    await expect.poll(() => announced()).toBe(message);
+    expect(await alerted()).toBe('');
     expect(await outcome.innerText()).toContain(message);
     // What it serves can be opened first.
     await outcome.getByRole('button', { name: 'Open live site' }).click();
@@ -3361,7 +3364,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => alerted()).toContain('/about/ answered HTTP 500');
     expect(await announced()).toBe('');
     // Visitors didn't get the website as they should (#2815): it went to the host, and is not said to be live.
-    expect(await outcome.innerText()).toContain('Published to Netlify (Studio), but its check there didn’t pass.');
+    expect(await outcome.innerText()).toContain('Published to Netlify (Studio), but a check found a problem.');
     expect(await outcome.innerText()).not.toContain('Your website is live');
     expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
     expect(await outcome.getByTestId('publish-unverified').innerText()).toContain('/about/ answered HTTP 500');
@@ -5596,10 +5599,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const asked = await lastPublish();
       expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
       await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'upload', done: 1, total: 3 })`);
-      await expect.poll(banner).toContain('Uploading to Netlify (Studio)…');
+      await expect.poll(banner).toContain('Uploading files…');
       expect(await tab('Export files').getAttribute('aria-disabled')).toBe('true');
-      // The dialog's own Publish starts no second one.
-      expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+      // The dialog's own Publish starts no second one: the card shows how far this one is in its place.
+      expect(await publishButton().count()).toBe(0);
+      expect(await page.getByTestId('publish-target-progress').innerText()).toContain('1 of 3 files sent');
       await page.evaluate(`window.__settlePublish({ ok: false, code: 'failed', message: 'Netlify refused the upload.', warnings: [], details: 'HTTP 500 from the host' })`);
       const outcome = page.getByTestId('publish-outcome');
       await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('failed');

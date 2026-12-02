@@ -10421,11 +10421,14 @@ export class Controller {
         if (checkAtHost) {
           const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
           smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), ...(visitorCheck ? { pageOnly: true } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
-          receipt = { ...confirmed, smoke };
+          // Kept with what it expected, so it is said the same way when the project is opened again.
+          receipt = { ...confirmed, smoke: { ...smoke, ...(unavailable ? { expect: 'unavailable' as const } : locked ? { expect: 'locked' as const } : {}) } };
           say('finalize');
           // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
           // other answer that could not be kept is said, as a receipt that could not be.
           receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
+          // What the check found, for the toolbar's state: a check that failed says so there until the next publish.
+          await this.refreshPublishing(s);
         }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them. A holding
@@ -12286,7 +12289,8 @@ export class Controller {
         label: HOSTING_PROVIDER_LABELS[host.provider],
         siteName: host.siteName,
         url: host.receipt?.url ?? null,
-        last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt }
+        last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
+        ...(host.receipt?.smoke?.status === 'failed' ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
       },
       git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
     };
