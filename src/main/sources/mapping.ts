@@ -15,7 +15,7 @@ import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
 import { checkCanonicalUrl } from '@shared/seo';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
-import { isImageRef, kindOf, type FieldKinds, type ListKind, type NormalizedRecord, type RecordSeo, type SourceImageRef, type TermNames } from './protocol';
+import { isImageRef, kindOf, MAX_DETAIL, type FieldKinds, type ListKind, type NormalizedRecord, type RecordSeo, type SourceImageRef, type TermNames } from './protocol';
 import { canonical } from './hash';
 
 /** The most terms of one grouping an entry is filed under. */
@@ -130,13 +130,19 @@ const TEXT_WORDS = 'text, HTML, Markdown, Contentful Rich Text, Portable Text or
 const NOINDEX_YES = /^(true|1|yes|noindex)$/i;
 const NOINDEX_NO = /^(false|0|no|index)?$/i;
 
+/** What a value names among a grouping's terms, or why it cannot be read: as termReader reads it. */
+type TermsRead = string[] | { unknown: string[] } | 'ambiguous' | 'unread';
+
 /**
- * The terms a value names among a grouping's `terms` (names by ID), each once in the order given, or why it cannot be
- * read. A term is named by its ID, or by its name in any case; a source's own term (an object) by its `slug` as an ID,
- * or its `name`, `title` or `label` as a name, never by its `id`, which is the source's own number for it. A value that
- * names two different terms (one by ID, another by name) is `ambiguous`. Strapi 4's `{ data: [...] }` is what it holds.
+ * A reader of the terms a value names among a grouping's `terms` (names by ID), each once in the order given, or why
+ * it cannot be read. A term is named by its ID, or by its name in any case; a source's own term (an object) by its
+ * `slug` as an ID, or its `name`, `title` or `label` as a name, never by its `id`, which is the source's own number for
+ * it. A value that names two different terms (one by ID, another by name) is `ambiguous`. Strapi 4's `{ data: [...] }`
+ * is what it holds. Terms the grouping does not have are `unknown`: each as the source names it (a term of its own by
+ * its name, else its slug), once whatever its case, in the order given. Read to `scan` it, a value is read past what
+ * cannot be read in it, for every term it names that the grouping does not have.
  */
-function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown' | 'ambiguous' | 'unread' {
+function termReader(terms: Record<string, string>): (v: unknown, scan?: boolean) => TermsRead {
   const byName = new Map<string, string>();
   for (const [id, label] of Object.entries(terms)) if (!byName.has(label.trim().toLowerCase())) byName.set(label.trim().toLowerCase(), id);
   const asId = (x: unknown) => {
@@ -145,28 +151,121 @@ function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown
   };
   const asName = (x: unknown) => (typeof x === 'string' && x.trim() ? byName.get(x.trim().toLowerCase()) : undefined);
   const named = (o: object) => ['slug', 'name', 'title', 'label'].some((k) => Object.hasOwn(o, k));
-  // A relation's wrapper, not a term that happens to have a `data` detail.
-  const list = v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') && !named(v) ? (v as { data?: unknown }).data : v;
-  const out: string[] = [];
-  for (const x of Array.isArray(list) ? list : [list]) {
-    if (x === undefined || x === null || (typeof x === 'string' && !x.trim())) continue;
-    let found: Array<string | undefined>;
-    if (typeof x === 'string' || typeof x === 'number') found = [asId(x), asName(x)];
-    else if (typeof x === 'object' && !Array.isArray(x)) {
-      // Strapi 4 keeps a related record's details in its `attributes`.
-      const a = (x as { attributes?: unknown }).attributes;
-      const o = (a && typeof a === 'object' && !Array.isArray(a) ? { ...x, ...a } : x) as Record<string, unknown>;
-      const slug = o.slug && typeof o.slug === 'object' ? (o.slug as { current?: unknown }).current : o.slug;
-      if (![slug, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) return 'unread';
-      found = [asId(slug), asName(o.name), asName(o.title), asName(o.label)];
-    } else return 'unread';
-    const ids = new Set(found.filter((t): t is string => !!t));
-    if (ids.size > 1) return 'ambiguous';
-    if (!ids.size) return 'unknown';
-    const [id] = ids;
-    if (!out.includes(id)) out.push(id);
+  return (v, scan = false) => {
+    // A relation's wrapper, not a term that happens to have a `data` detail.
+    const list = v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') && !named(v) ? (v as { data?: unknown }).data : v;
+    const out: string[] = [];
+    const unknown = new Map<string, string>();
+    let problem: 'ambiguous' | 'unread' | undefined;
+    for (const x of Array.isArray(list) ? list : [list]) {
+      if (x === undefined || x === null || (typeof x === 'string' && !x.trim())) continue;
+      let found: Array<string | undefined>;
+      let name: string;
+      if (typeof x === 'string' || typeof x === 'number') {
+        found = [asId(x), asName(x)];
+        name = String(x).trim();
+      } else if (typeof x === 'object' && !Array.isArray(x)) {
+        // Strapi 4 keeps a related record's details in its `attributes`.
+        const a = (x as { attributes?: unknown }).attributes;
+        const o = (a && typeof a === 'object' && !Array.isArray(a) ? { ...x, ...a } : x) as Record<string, unknown>;
+        const slug = o.slug && typeof o.slug === 'object' ? (o.slug as { current?: unknown }).current : o.slug;
+        const words = [o.name, o.title, o.label, slug].filter((t): t is string | number => (typeof t === 'string' && !!t.trim()) || typeof t === 'number');
+        if (![slug, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) {
+          problem ??= 'unread';
+          if (!scan) break;
+          continue;
+        }
+        found = [asId(slug), asName(o.name), asName(o.title), asName(o.label)];
+        name = words.length ? String(words[0]).trim() : '';
+      } else {
+        problem ??= 'unread';
+        if (!scan) break;
+        continue;
+      }
+      const ids = new Set(found.filter((t): t is string => !!t));
+      if (ids.size > 1) {
+        problem ??= 'ambiguous';
+        if (!scan) break;
+        continue;
+      }
+      if (!ids.size) {
+        // One with no name to say (an empty name) is still missing: counted, never said.
+        if (!unknown.has(name.toLowerCase())) unknown.set(name.toLowerCase(), name);
+        continue;
+      }
+      const [id] = ids;
+      if (!out.includes(id)) out.push(id);
+    }
+    // Terms already found missing are said before a later problem in the same value.
+    return unknown.size ? { unknown: [...unknown.values()] } : (problem ?? out);
+  };
+}
+
+/** A record names terms its grouping does not have: the records around it are read for the rest (missingTermsDetail). */
+export class MissingTermsError extends MappingError {}
+
+/** The longest term name said in a failure: a longer one is counted, never cut, so no part of a secret is left at a cut. */
+const SAID_TERM = 40;
+
+/** Missing terms said without naming any, or where they are read. */
+const GENERIC_MISSING_TERMS = 'the records name terms their groupings do not have: add them in Content, then sync again';
+
+/** `names`, each in quotes, then how many more there are. */
+function termList(names: readonly string[], more: number): string {
+  const parts = names.map((n) => `“${n}”`);
+  if (more) parts.push(`${more} more`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
+
+/**
+ * Why the records cannot be entries when they name terms their groupings do not have: every such term the records
+ * name, by grouping, each said once as the source names it, with where it is read and the first record naming one.
+ * A name too long to say whole is counted instead; so are names, then groupings, past what fits in a failure's
+ * detail as `measure` measures it (its length once the secrets in it are taken out), so a detail is never cut.
+ */
+export function missingTermsDetail(items: readonly unknown[], mapping: SourceMapping, taxonomies: TermNames, opts: { offset?: number; measure?: (detail: string) => number } = {}): string {
+  const { offset = 0, measure = (t: string) => t.length } = opts;
+  const groups: Array<{ tax: string; path: string; first: number; names: string[] }> = [];
+  for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
+    if (!Object.hasOwn(taxonomies, tax)) continue;
+    const read = termReader(taxonomies[tax]);
+    const seen = new Map<string, string>();
+    let first = -1;
+    items.forEach((item, i) => {
+      const ids = read(readPath(item, path), true);
+      if (typeof ids !== 'object' || Array.isArray(ids)) return;
+      if (first < 0) first = i + offset;
+      for (const n of ids.unknown) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+    });
+    if (seen.size) groups.push({ tax, path, first, names: [...seen.values()] });
   }
-  return out;
+  if (!groups.length) return GENERIC_MISSING_TERMS;
+  const total = groups.reduce((n, g) => n + g.names.length, 0);
+  const said = groups.map((g) => g.names.filter((n) => n && n.length <= SAID_TERM && n === n.replace(/\s+/g, ' ')).slice(0, 5));
+  const line = (g: (typeof groups)[number], names: string[]) => {
+    const at = g.path.slice(0, 60);
+    const missing = names.length ? termList(names, g.names.length - names.length) : g.names.length === 1 ? 'a term' : `${g.names.length} terms`;
+    return `the ${g.tax.slice(0, 60)} grouping is missing ${missing}, named at ${at} ${g.names.length === 1 ? 'in' : 'from'} record ${g.first + 1}`;
+  };
+  let shown = groups.length;
+  const detail = () => {
+    const parts = groups.slice(0, shown).map((g, i) => line(g, said[i]));
+    const rest = groups.length - shown;
+    if (rest) parts.push(rest === 1 ? 'another grouping is missing terms too' : `${rest} other groupings are missing terms too`);
+    return `${parts.join('; ')}: add ${total === 1 ? 'it' : 'them'} in Content, then sync again`;
+  };
+  // Until it fits: the last grouping's last name said is counted instead (the first grouping keeps one), then the last
+  // grouping is only counted, then the first grouping's last name goes too.
+  while (measure(detail()) > MAX_DETAIL) {
+    let i = shown - 1;
+    while (i >= 0 && said[i].length <= (i === 0 ? 1 : 0)) i--;
+    if (i >= 0) said[i].pop();
+    else if (shown > 1) shown--;
+    else if (said[0].length) said[0].pop();
+    // A grouping and path too long to say whole even alone: said without them, rather than cut.
+    else return GENERIC_MISSING_TERMS;
+  }
+  return detail();
 }
 
 const KIND_WORDS: Record<string, string> = { number: 'a number', boolean: 'true or false', date: DATE_WORDS, image: 'a picture’s web address', link: 'a web, email or phone address', richtext: 'text', audio: 'a recording’s https:// address' };
@@ -369,9 +468,9 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
   const terms: Record<string, string[]> = {};
   for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
     if (!Object.hasOwn(taxonomies, tax)) throw new MappingError(`the collection has no grouping “${tax.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
-    const ids = termIds(readPath(item, path), taxonomies[tax]);
+    const ids = termReader(taxonomies[tax])(readPath(item, path));
     if (ids === 'unread') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} are not terms named by their IDs or names`);
-    if (ids === 'unknown') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term the grouping does not have: add it in Content, then sync again`);
+    if (typeof ids === 'object' && !Array.isArray(ids)) throw new MissingTermsError(missingTermsDetail([item], { terms: { [tax]: path } }, { [tax]: taxonomies[tax] }, { offset: index }));
     if (ids === 'ambiguous') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term that is one term’s ID and another’s name: map its terms by one of them`);
     if (ids.length > MAX_ENTRY_TERMS) throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names more than ${MAX_ENTRY_TERMS} terms`);
     if (ids.length) terms[tax] = ids;
