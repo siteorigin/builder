@@ -164,7 +164,20 @@ export function itemLinkPairs(def: ComponentDefinition, listProp: string): Array
 /** `name.field` alone: an item's field, as a link's destination or its only content. */
 const ITEM_FIELD = /^\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)\s*$/;
 /** A link's whole content: `{expression}`, or `{@render snippet(expression)}`, which shows that one value its own way. */
-const ITEM_CONTENT = /^\s*\{(?:@render\s+[A-Za-z_$][\w$]*\s*\(([^{}()]*)\)\s*|([^{}@][^{}]*))\}\s*$/;
+const ITEM_CONTENT = /^\s*\{(?:@render\s+([A-Za-z_$][\w$]*)\s*\(([^{}()]*)\)\s*|([^{}@][^{}]*))\}\s*$/;
+
+/**
+ * Whether a snippet of the source shows what it is given: its one parameter is read in its body. One that ignores it
+ * (always "Email us") shows other words than the field it is handed, so it pairs nothing.
+ */
+function snippetShowsParameter(source: string, name: string): boolean {
+  const head = new RegExp(`\\{#snippet\\s+${name.replace(/\$/g, '\\$')}\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*\\)\\s*\\}`).exec(source);
+  if (!head) return false;
+  const start = head.index + head[0].length;
+  const end = source.indexOf('{/snippet}', start);
+  if (end < 0) return false;
+  return new RegExp(`(^|[^\\w$.])${head[1].replace(/\$/g, '\\$')}(?![\\w$])`).test(source.slice(start, end));
+}
 /** The text hook's call for an item's field (src/shared/code-text.ts): its list, field and the item it names. */
 const ITEM_TEXT_HOOK = new RegExp(`^\\s*${CODE_TEXT_HOOK}\\s*\\?\\.\\s*\\(\\s*(['"])([A-Za-z][\\w]*)\\.([A-Za-z][\\w]*)\\1\\s*,\\s*([A-Za-z_$][\\w$]*)\\s*\\.`);
 /** The SoLinks of a code source, read once per source. */
@@ -213,7 +226,7 @@ function readCodeItemLinks(source: string): CodeItemLink[] {
     // Content is one short expression, or one snippet given it to lay out (an address with places it may break): a
     // longer run is not read.
     const content = close - tag.end > 400 ? null : ITEM_CONTENT.exec(source.slice(tag.end, close));
-    const shown = content && ITEM_FIELD.exec(content[1] ?? content[2]);
+    const shown = content && (content[1] === undefined || snippetShowsParameter(source, content[1])) ? ITEM_FIELD.exec(content[2] ?? content[3]) : null;
     const marker = tag.attrs.get(CODE_TEXT_ATTR);
     const hook = marker && ITEM_TEXT_HOOK.exec(marker);
     const to = tag.attrs.get('link');

@@ -381,6 +381,31 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     await inFrame(`doc.querySelector('#code').remove();`);
   });
 
+  it('keeps what the page rendered afresh while text was typed over it, never its old text beside it (#3184)', async () => {
+    await inFrame(`
+      const code = doc.createElement('div');
+      code.id = 'fresh';
+      code.setAttribute('data-so-ctx', 'page:p');
+      code.setAttribute('data-so-node', 'hours');
+      code.setAttribute('data-so-code', 'true');
+      code.innerHTML = '<p data-so-text="text">Saved hours<!----></p>';
+      doc.body.appendChild(code);`);
+    const shown = () => inFrame<{ text: string; html: string }>(`const p = doc.querySelector('#fresh p'); return { text: p.textContent, html: p.innerHTML };`);
+    const typedText = (value: string | null) => send('typedText', { target: value === null ? null : { ctx: 'page:p', node: 'hours', items: '', bind: 'text', value } });
+    await typedText('Open 16:30–17:30');
+    expect((await shown()).text).toBe('Open 16:30–17:30');
+    // The save arrives and the code now sets the range apart: its old text node goes, new content takes its place.
+    await inFrame(`const p = doc.querySelector('#fresh p'); const b = doc.createElement('bdo'); b.dir = 'ltr'; b.textContent = '16:30–17:30'; p.insertBefore(doc.createTextNode('Open '), p.lastChild); p.insertBefore(b, p.lastChild);`);
+    await typedText(null);
+    await page.waitForTimeout(400);
+    expect(await shown()).toEqual({ text: 'Open 16:30–17:30', html: 'Open <bdo dir="ltr">16:30–17:30</bdo><!---->' });
+    // Content set apart in elements of its own is not typed over: it shows the saved words until the next save.
+    await typedText('Typed again');
+    expect((await shown()).text).toBe('Open 16:30–17:30');
+    await typedText(null);
+    await inFrame(`doc.querySelector('#fresh').remove();`);
+  });
+
   it('keeps a question the author closed on the page closed, even re-rendered, until its answer is typed again', async () => {
     await reveal('a');
     await reveal('b');

@@ -23,10 +23,13 @@ const ORIGIN = 'https://prose-wrapping.test';
 const WESTERN = '16:30–17:30';
 const ARABIC_INDIC = '١٦:٣٠–١٧:٣٠';
 const SPACED = '09:00 - 10:15';
+/** "م" (evening) written onto the end time, as Arabic often has it. */
+const EVENING = '٤:٣٠–٥:٣٠';
+const RANGES = [WESTERN, ARABIC_INDIC, SPACED, EVENING];
 /** Each range inside Arabic prose, in a card description and in rich text alike. */
-const PROSE = [WESTERN, ARABIC_INDIC, SPACED].map((range) => `ورشة الخزف من ${range} في القاعة الكبرى`);
-const EMAIL = 'reservations@commonground.example';
-const PARTS = ['reservations@', 'commonground', '.example'];
+const PROSE = [`ورشة الخزف من ${WESTERN} في القاعة الكبرى`, `ورشة الخزف من ${ARABIC_INDIC} في القاعة الكبرى`, `ورشة الخزف من ${SPACED} في القاعة الكبرى`, `ورشة الخزف من ${EVENING}م في القاعة الكبرى`];
+const EMAIL = 'reservations@studio.commonground.example';
+const PARTS = ['reservations@', 'studio', '.commonground', '.example'];
 
 function withHome(nodes: (s: ProjectState) => InstanceNode[]): Map<string, string> {
   const s = createStarterState('business', 'Common Ground', false);
@@ -141,7 +144,7 @@ describe.each(ENGINES)('Foundation prose in %s (#3184)', (_name, engine) => {
         expect(blocks).toHaveLength(PROSE.length * 2);
         for (const [i, block] of blocks.entries()) {
           const written = PROSE[i % PROSE.length];
-          const range = [WESTERN, ARABIC_INDIC, SPACED][i % PROSE.length];
+          const range = RANGES[i % PROSE.length];
           // Nothing is added to the words a visitor copies or a screen reader reads.
           expect(block.text).toBe(written);
           expect(paintedRange(block.chars, block.text, range), written).toBe(range.replace(/\s/g, ''));
