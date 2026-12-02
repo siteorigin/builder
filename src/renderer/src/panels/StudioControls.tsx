@@ -2,20 +2,21 @@
  * Component Studio's preview choices, the second row of the component band: which option the preview shows on each
  * variant axis, the value each UI state variable is previewed at (a hidden tab, an open drawer, to select and style on
  * the canvas), and the content it is filled with: a sample (offered only when it changes some field) or the content of
- * one of the component's placements, to tune the design for a real page's edge case. A variant's
+ * one of the component's placements, to tune the design for a real page's edge case. A code component's own settings
+ * (a choice, a switch, a number, a line of text) can be tried over the sample too, as it has no design to click. A variant's
  * own option is marked "(default)"; a UI state's is marked "(at start)", where a visitor's first view leaves it. Only
  * the view changes; the component's design and where visitors start do not, which the row says in words ("Preview
  * only") rather than in a tooltip. Each kind is its own group; a choice away from the design's own is drawn (its name
  * in full ink) and carries the editor's reset dot.
  * The preview's width is the editor's own (Desktop, Tablet and Phone in the toolbar).
  */
-import { useEffect, useId, useMemo, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
 import { RotateCcw } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { getState, setState, useStore } from '../store';
 import { setStudioView } from '../lib/actions';
-import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioStates, studioVariants } from '../lib/studio';
+import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioStates, studioVariants, type StudioPropSchema, type StudioPropValue } from '../lib/studio';
 import { itemStatePositions } from '../lib/ui-state';
 import { declaredState } from '@engine/schema';
 import { STUDIO_SAMPLES, sampleChanges } from '../lib/studio-samples';
@@ -60,7 +61,11 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
           : declared.options.map((o) => ({ ...o, initial: o.value === declared.initial }));
     return { name, value, declared, options };
   });
-  if (!axes.length && !stateRows.length && contentChoices < 2) return null;
+  // A code component's own settings (a layout mode, a filter, an item ID), tried over the sample: none while a
+  // placement's content is shown, which is shown as it is saved.
+  const propRows = view.placement ? [] : studioPropSchemas(def);
+  const tried = studioProps(def, view);
+  if (!axes.length && !stateRows.length && !propRows.length && contentChoices < 2) return null;
 
   // Showing another option of the axis whose look is being styled: the Style section goes back to the base design, so
   // a style is never set on a look that is not on screen.
@@ -70,6 +75,13 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
     setStudioView({ variants: { ...view.variants, [axis]: option } });
   };
   const showState = (name: string, value: boolean | string | number) => setStudioView({ states: { ...view.states, [name]: value } });
+  // A value the preview already shows without it is let go, so the property reads as unchanged.
+  const tryProp = (name: string, value: StudioPropValue | undefined) => {
+    const props = { ...view.props };
+    if (value === undefined || value === studioPropBase(def, view, name)) delete props[name];
+    else props[name] = value;
+    setStudioView({ props: Object.keys(props).length ? props : undefined });
+  };
 
   /**
    * One preview choice: its name, its select, then a slot for the reset dot every changed value in the editor carries.
@@ -164,6 +176,26 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
           })}
         </div>
       )}
+      {propRows.length > 0 && (
+        <div className="studio-group" role="group" aria-label="Properties">
+          {propRows.map(([name, schema]) => {
+            const label = schema.label || name;
+            const changed = Object.hasOwn(tried, name);
+            const base = studioPropBase(def, view, name);
+            const value = changed ? tried[name] : base;
+            return control(
+              `prop-${name}`,
+              label,
+              changed ? `Show ${label} ${view.sample === 'defaults' ? 'at its starting value' : 'as the sample fills it'}` : null,
+              () => tryProp(name, undefined),
+              // A value tried under another sample that this one already shows is still held: committing lets it go.
+              // Keyed by the component, so text typed for one is never applied to the next one opened.
+              (id) => <PropInput key={def.id} id={id} name={name} schema={schema} value={value} held={!changed && !!view.props && Object.hasOwn(view.props, name)} onChange={(v) => tryProp(name, v)} />,
+              schema.description
+            );
+          })}
+        </div>
+      )}
       {stateRows.length > 0 && (
         <div className="studio-group" role="group" aria-label="UI states, as a visitor’s click would leave them">
           {stateRows.map(({ name, value, declared, options }) => {
@@ -190,5 +222,89 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A preview value for one property: a choice or a switch as a select (its starting value marked "(default)"), a
+ * number or text as a field that applies on Enter (Cmd or Ctrl+Enter for text over several lines) or on leaving it,
+ * Escape putting back what it shows. A value the property would refuse (past its limits, a required one left empty, a
+ * date not written YYYY-MM-DD) is not applied and the field goes back to what the preview shows.
+ */
+function PropInput({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema; value: unknown; held: boolean; onChange: (v: StudioPropValue) => void }) {
+  if (schema.type === 'boolean' || schema.type === 'enum') {
+    // A required choice is never offered empty, which the preview would refuse.
+    const options = schema.type === 'boolean' ? [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }] : schema.options.filter((o) => studioPropFits(schema, o.value) || o.value === String(value));
+    return (
+      <select id={id} className="select sm" data-studio-prop={name} value={String(value)} onChange={(e) => onChange(schema.type === 'boolean' ? e.target.value === 'true' : e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label || o.value}
+            {o.value === String(schema.default) ? ' (default)' : ''}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  return <PropField id={id} name={name} schema={schema} value={value == null ? '' : String(value)} held={held} onChange={onChange} />;
+}
+
+function PropField({ id, name, schema, value, held, onChange }: { id: string; name: string; schema: StudioPropSchema & { type: 'string' | 'number' }; value: string; held: boolean; onChange: (v: StudioPropValue) => void }) {
+  const [draft, setDraft] = useState(value);
+  // Whether the author has typed in the field since it last showed what the preview shows.
+  const typed = useRef(false);
+  // What the preview shows changed from elsewhere (a reset, another sample): the field shows it, unless the author has
+  // typed in it, whose text is kept to apply over the new value.
+  useEffect(() => {
+    if (!typed.current) setDraft(value);
+  }, [value]);
+  const revert = (field: HTMLInputElement | HTMLTextAreaElement) => {
+    typed.current = false;
+    // A half-typed date reads as empty, so the draft may not change: the field itself is cleared of it too.
+    field.value = value;
+    setDraft(value);
+  };
+  /** Apply what was typed; with Enter (`asked`), also let go of a value held from another sample that this one shows. */
+  const commit = (field: HTMLInputElement | HTMLTextAreaElement, asked: boolean) => {
+    // A date half typed reads as empty: it is put back, never taken as clearing the date.
+    if ('validity' in field && field.validity.badInput) return revert(field);
+    if (!typed.current && !(asked && held)) return;
+    typed.current = false;
+    const next = schema.type === 'number' ? (draft.trim() === '' ? NaN : Number(draft)) : draft;
+    if (!studioPropFits(schema, next)) return revert(field);
+    if (String(next) !== value || held) onChange(next);
+  };
+  const keys = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter' && (!multiline || e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      commit(e.currentTarget, true);
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      revert(e.currentTarget);
+    }
+  };
+  const number = schema.type === 'number';
+  // A date is one date, whatever else its schema says.
+  const multiline = schema.type === 'string' && !!schema.multiline && schema.format !== 'date';
+  const common = {
+    id,
+    'data-studio-prop': name,
+    value: draft,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      typed.current = true;
+      setDraft(e.target.value);
+    },
+    onBlur: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => commit(e.currentTarget, false),
+    onKeyDown: keys
+  };
+  if (multiline) return <textarea {...common} className="textarea sm studio-prop-input" rows={1} maxLength={schema.maxLength} />;
+  return (
+    <input
+      {...common}
+      className="input sm studio-prop-input"
+      type={number ? 'number' : schema.type === 'string' && schema.format === 'date' ? 'date' : 'text'}
+      {...(schema.type === 'number' ? { min: schema.min, max: schema.max, step: schema.step ?? 'any' } : { maxLength: schema.maxLength })}
+    />
   );
 }

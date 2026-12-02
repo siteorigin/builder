@@ -70,8 +70,9 @@ const FOCUS_AT: Record<Exclude<PublishFocus, 'target' | 'public-url' | 'outcome'
   notices: '[data-testid="export-notice-review"]',
   'source-sync': '[data-testid="export-source-sync-review"]',
   'host-password': '[data-testid="publish-host-password"] input',
-  // The first variable the host doesn't have, once they are read; or why they couldn't be.
-  env: '[data-testid="publish-env-row"]:not([data-place="host"]), .publish-env-problem'
+  // The first variable the host doesn't have, or a static website's public one with no value here (#3041), once they
+  // are read; or why they couldn't be.
+  env: '[data-testid="publish-env-row"][data-missing], .publish-env-problem'
 };
 const NO_SAMPLES: SampleContactGroup[] = [];
 const NO_SYNCS: FailedSourceSync[] = [];
@@ -863,7 +864,8 @@ export function ExportModal() {
   // The way it publishes (#2525): Site settings › Deployment's, a site set to run as a server going out as a full site.
   const mode: HostingPublishMode = node ? 'full' : 'static';
   const hosting = useHostingPublish(workspaceKey, mode);
-  // A full site's variables on its host (#2526), reviewed and set before it is published.
+  // A full site's variables on its host (#2526), reviewed and set before it is published; a static website's public
+  // ones on this computer (#3041), which it has built in.
   const env = useHostingEnv(workspaceKey, hosting, mode);
   // The target's address, to set or check the Public URL against (#2641): read while its host can be asked.
   const boundConnection = hosting.binding ? hosting.connections?.find((c) => c.provider === hosting.binding!.provider) : undefined;
@@ -1371,7 +1373,9 @@ export function ExportModal() {
         const settled = code && settledDeployTarget(now.snapshot?.state.site ?? {}, code, !!now.settings?.developerMode);
         // The scan is kept as found, so the tab follows it at once.
         if (settled && (settled === 'node' ? 'full' : 'static') !== asked) return null;
-        if (asked === 'full' && !(await env.confirmMissing(bindingId))) return null;
+        // The variables the website reads where it goes: a full site's on its host, a static website's public ones on
+        // this computer, which it has built in (#3041). One missing asks first.
+        if (!(await env.confirmMissing(bindingId))) return null;
         const publicUrl = await publicAddress.prepare(urlAsked, stopped);
         return publicUrl === null ? null : { publicUrl };
       }
@@ -1385,8 +1389,9 @@ export function ExportModal() {
     void checkServerEndpoints();
     // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is
     // unavailable. Stopped to ask for the website's address, or to say its Public URL is another: to what does. Refused
-    // the token: to the host's account row, which says so in place of a result (#3073).
-    (publishOutcomeRef.current ?? refusedRow(rootRef.current) ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();
+    // the token: to the host's account row, which says so in place of a result (#3073). A result: its first control
+    // (Open live site, View details…), whose words its own regions announce; a status message is never focused.
+    (publishOutcomeRef.current?.querySelector<HTMLElement>('button:not(:disabled):not([aria-disabled="true"]), a[href]') ?? publishOutcomeRef.current ?? refusedRow(rootRef.current) ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-ask-url"] :is(input, button)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-url-mismatch"] button:not(:disabled)') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-mode-picked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
   // What asks to publish once a save has landed publishes as the dialog stands then, not as it did when it was asked.
   const publishLatest = useRef(publishNow);
@@ -1793,6 +1798,9 @@ export function ExportModal() {
           {!shown && !busy && <p className="export-intro">Save your website files for hosting, or an editable project for backup or handoff.</p>}
           {choice}
           {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
+          {/* The address question and what is worth checking follow the export's own choices, rather than standing above
+              the tabs: the tab strip stays where it is on both tabs. */}
+          {tab === 'files' && !targetFirst && !succeeded && <div className="publish-readiness export-files-after">{afterTarget}</div>}
           {history}
           {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} readOnly={readOnly} otherBusy={!!busy || !!gitBusy || hosting.busy} busy={reviewBusy} onBusy={setReviewBusy} />}
         </>
@@ -1817,6 +1825,7 @@ export function ExportModal() {
                     <span className="publish-checks-lead">{checks.lead || (samplesKept.length ? 'Nothing left to check. Sample contact details are kept as you chose.' : 'Nothing left to check.')}</span>
                     {/* The rest are counted inside, not here: one line says what visitors would meet, and that it is the
                         author's call, so a long count of suggestions never reads as work standing between them and Publish. */}
+                    {checks.lead && ' '}
                     {checks.lead && (
                       <span className="publish-checks-also" data-testid="publish-checks-optional">
                         {checks.also.length > 0 ? 'Optional, with more suggestions inside.' : 'Optional.'}
@@ -1896,27 +1905,27 @@ export function ExportModal() {
         </div>
         {/* The report kept, by its id, while it is hidden by a running export: what a test compares a new report with. A
             publish says its stages here too, the same for every host. */}
-        <div className={`export-progress${busy || hosting.busy ? '' : ' is-idle'}`} data-kept-report={result?.report} data-publish-stage={hosting.busy ? (hosting.progress?.stage ?? 'prepare') : undefined}>
+        <div className={`export-progress${busy || (hosting.busy && tab !== 'publish') ? '' : ' is-idle'}`} data-kept-report={result?.report} data-publish-stage={hosting.busy ? (hosting.progress?.stage ?? 'prepare') : undefined}>
           {(busy || hosting.busy) && <Spinner decorative />}
           <span className="export-progress-text">
             {/* Always mounted, so each stage is announced as it starts. */}
             <span role="status">
               {busy && (
                 <>
-                  <strong>{said ? said.title : 'Copying the editable project…'}</strong>
+                  <strong>{said ? said.title : 'Copying the editable project…'}</strong>{' '}
                   <span>{said ? said.hint : 'The dialog stays open until it finishes.'}</span>
                 </>
               )}
               {publishSaid && (
                 <>
-                  <strong>{publishSaid.title}</strong>
+                  <strong>{publishSaid.title}</strong>{' '}
                   <span>{publishSaid.hint}</span>
                 </>
               )}
             </span>
             {/* Outside the announcements, which would otherwise come page by page: read when the banner is read. */}
             {busy && said?.count && <span className="export-progress-count">{said.count}</span>}
-            {publishSaid?.count && <span className="export-progress-count">{publishSaid.count}</span>}
+            {publishSaid?.count && tab !== 'publish' && <span className="export-progress-count">{publishSaid.count}</span>}
           </span>
         </div>
         {/* What stops the website, or should be seen to before it goes out, whichever way it goes: shared by both tabs. A
@@ -2021,7 +2030,6 @@ export function ExportModal() {
               </div>
             </div>
           )}
-          {!targetFirst && afterTarget}
           </div>
         )}
         <Tabs<PublishTab>

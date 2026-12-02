@@ -33,9 +33,10 @@ function buildDay(now = new Date()) {
 }
 
 // The build's version, as SvelteKit names it (kit.version.name): a digest of everything the site is built from (every
-// file of the project but its packages, its builds and its hidden folders, with its .env files; the build day and the
-// host), so building the same site again makes the same files, and a host already serving them need not be sent them
-// again. Any change gives a new name, which tells pages open in a browser to load afresh after it is published.
+// file of the project but its packages, its builds and its hidden folders, with its .env files; the public variables
+// in its environment, the build day and the host), so building the same site again makes the same files, and a host
+// already serving them need not be sent them again. Any change gives a new name, which tells pages open in a browser
+// to load afresh after it is published.
 const UNVERSIONED = new Set(['node_modules', 'build', 'siteorigin', 'siteorigin.project.json']);
 function buildVersion(day) {
 	const root = fileURLToPath(new URL('./', import.meta.url));
@@ -75,6 +76,9 @@ function buildVersion(day) {
 		}
 	};
 	walk('');
+	// The public variables the build is given in its environment, which a static website has built in as it does those
+	// its .env files set: SiteOrigin Builder gives a static website's this way, from .env on its own computer.
+	for (const name of Object.keys(process.env).filter((n) => n.startsWith('PUBLIC_')).sort()) hash.update(`env\0${name}\0${process.env[name]}\0`);
 	hash.update(`${day}\0${process.env.SITEORIGIN_ADAPTER ?? ''}\0${buildingHost() ?? ''}`);
 	return hash.digest('hex').slice(0, 20);
 }

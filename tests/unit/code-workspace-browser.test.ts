@@ -454,7 +454,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
 
     // The variables: names and whether each has a value here, a value typed but never shown.
     await tools.getByRole('tab', { name: 'Variables' }).click();
-    const vars = pane.getByRole('list', { name: 'Environment variables' });
+    const vars = pane.getByRole('list', { name: 'Private environment variables' });
     const state = () => vars.locator('.ep-var', { hasText: 'SEARCH_API_KEY' }).locator('.ep-var-state').textContent();
     expect(await state()).toBe('Not set on this computer');
     await vars.getByRole('button', { name: 'Set value' }).click();

@@ -140,9 +140,10 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await patch({ publishStatus: status('never'), unexported: exported });
     expect(await page.getByTestId('publish-state').getAttribute('data-state')).toBe('never');
     expect(await page.getByTestId('publish-state').getAttribute('title')).toBeNull();
-    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain('Never published. Netlify: https://books.example/.');
-    expect((await hoverTip(page, page.getByTestId('publish-state'))).name).toContain('Never published. Netlify: https://books.example/.');
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet. Publish your website');
+    expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain('Not published yet. Netlify: https://books.example/.');
+    expect((await hoverTip(page, page.getByTestId('publish-state'))).name).toContain('Not published yet. Netlify: https://books.example/.');
+    // The state beside it says where the site stands: the button doesn't say it again, in words or with a dot.
+    expect(await button.getAttribute('aria-description')).toBe('Publish your website');
 
     // Published since: what the export left out no longer counts.
     await patch({ publishStatus: status('live', AT) });
@@ -150,12 +151,12 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await button.getAttribute('data-unexported')).toBeNull();
 
     await patch({ publishStatus: status('changes', AT), unexported: null });
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet. Publish your website');
+    expect(await button.getAttribute('aria-description')).toBe('Publish your website');
 
     await patch({ publishStatus: { ...status('changes', AT), by: 'git', host: 'Git', branch: 'main', address: 'https://git.example/site.git' }, unexported: null });
     expect(await page.getByTestId('publish-state').getAttribute('aria-label')).toContain('Git repository https://git.example/site.git, branch main, which your host builds from.');
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not published yet. Publish your website');
-    expect(await button.locator('.export-unexported-dot').count()).toBe(1);
+    expect(await button.getAttribute('aria-description')).toBe('Publish your website');
+    expect(await button.locator('.export-unexported-dot').count()).toBe(0);
     expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
   });
 
