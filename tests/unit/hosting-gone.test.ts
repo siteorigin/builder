@@ -2,11 +2,17 @@
  * Whether a list of a host's sites, read after a publish found the host no longer has its target (#3073), says the
  * target was deleted, or can't say.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { HostingBinding } from '@shared/hosting';
-import { goneFromList } from '../../src/renderer/src/lib/hosting-run';
 
-const worker: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null };
+// The renderer is loaded untyped, as other node tests load it, so its DOM types stay out of this project.
+const load = (path: string): Promise<{ goneFromList: (b: HostingBinding, list: unknown) => boolean | null }> => import(/* @vite-ignore */ path);
+let goneFromList: (b: HostingBinding, list: unknown) => boolean | null;
+beforeAll(async () => {
+  ({ goneFromList } = await load('../../src/renderer/src/lib/hosting-run'));
+});
+
+const worker: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full', receipt: null, replaces: null };
 const listed = (sites: { id: string; accountId: string; kind: 'worker' | 'pages' }[], accounts: { id: string; name: string; denied?: ('worker' | 'pages')[] }[] = [{ id: 'acc-a', name: 'Studio' }], connectionId = worker.connectionId) => ({ connectionId, accounts, sites: sites.map((s) => ({ ...s, name: s.id, url: null })) });
 
 describe('goneFromList (#3073)', () => {
