@@ -247,7 +247,7 @@ import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
 import { changeEndpointVariable, LocalEnvReferenceError, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
-import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
+import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
@@ -6488,7 +6488,8 @@ export class Controller {
     const at = await this.endpointsSession(opening, { write: true });
     if ('message' in at) return { ok: false, message: at.message };
     if (typeof route !== 'string' || (language !== 'ts' && language !== 'js')) return { ok: false, message: 'Give the endpoint an address and a language.' };
-    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), route);
+    const probe = newEndpointParams(route).length ? endpointProbe(route, await listEndpoints(at.s.dir).catch(() => null)) : route;
+    return this.landEndpoint(at.s, [endpointFileFor(route, language)], (fence) => createEndpoint(at.s.dir, route, language, fence), probe);
   }
 
   /**

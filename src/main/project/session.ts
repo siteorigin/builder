@@ -7312,8 +7312,15 @@ export class ProjectSession extends EventEmitter {
    * every version before any is written, so a rollback or a crash takes them back with its documents, and its History
    * step takes them back and puts them back with them. `conflict` names a file changed meanwhile: nothing more is written.
    * `allowed` is asked as the writes are about to happen (the run may still use these files: Developer mode still on).
+   * `refused`, asked first where nothing else writes meanwhile, says why nothing may be written (a new endpoint's route
+   * taken since the run looked), or null.
    */
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed: () => boolean = () => true): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
+  writeRunFiles(
+    runId: string,
+    changes: Array<{ path: string; expected: string | null; next: string | null }>,
+    allowed: () => boolean = () => true,
+    refused?: () => Promise<string | null>
+  ): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }> {
     return this.serialize(async () => {
       const run = this.activeRun;
       if (!run || run.id !== runId) return { ok: false, message: 'That AI request is no longer running.' };
@@ -7323,6 +7330,9 @@ export class ProjectSession extends EventEmitter {
       // The site's own server code is never content (#2407): Content mode keeps every file the run would write as it is.
       if (contentModeOn(this.state)) return { ok: false, message: `The site’s API endpoints and their settings are part of how it is built. ${CONTENT_MODE_UNLOCK}` };
       if (!changes.length || new Set(changes.map((c) => c.path)).size !== changes.length) return { ok: false, message: 'Name each file to change once.' };
+      if (refused && !allowed()) return { ok: false, message: 'API endpoints can no longer be changed from this request.' };
+      const no = await refused?.().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+      if (no) return { ok: false, message: no };
       for (const c of changes) {
         if (!isRunFile(c.path)) return { ok: false, message: `${String(c.path)} is not a file an AI request may change.` };
         if (c.next !== null && Buffer.byteLength(c.next) > MAX_ENDPOINT_BYTES) return { ok: false, message: `${c.path} can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };

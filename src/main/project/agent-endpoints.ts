@@ -14,7 +14,7 @@ import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, en
 import { variablesRead } from '@shared/endpoint-reads';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
 import type { EndpointMediaType, EndpointSyntax, EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
-import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint } from './endpoints';
+import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint, routeTaken } from './endpoints';
 import { declarationsManaged, readEndpointEnvironment } from './endpoint-env';
 import { readRunFile } from './run-files';
 import { sendEndpointRequest } from '../runtime/endpoint-request';
@@ -22,7 +22,7 @@ import { sendEndpointRequest } from '../runtime/endpoint-request';
 /** The session the run holds, as the host writes through it. */
 export interface AgentEndpointSession {
   readonly dir: string;
-  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }>;
+  writeRunFiles(runId: string, changes: Array<{ path: string; expected: string | null; next: string | null }>, allowed?: () => boolean, refused?: () => Promise<string | null>): Promise<{ ok: true } | { ok: false; message: string; conflict?: string }>;
 }
 
 export interface AgentEndpointDeps {
@@ -248,16 +248,14 @@ export function createAgentEndpoints(deps: AgentEndpointDeps): EndpointToolHost 
       const file = endpointFileFor(route, language);
       const refused = await endpointRefusal(dir, file);
       if (refused) return { ok: false, message: refused };
-      try {
-        // One the route already has, in either language or in a group of its own, is the same route to SvelteKit.
-        const same = (await listEndpoints(dir)).find((e) => e.route === route);
-        if (same) return { ok: false, message: `${route} already has an endpoint: ${same.file}. Change it with update_endpoint.` };
-        for (const f of [file, endpointFileFor(route, language === 'ts' ? 'js' : 'ts')]) if ((await readRunFile(dir, f)) !== null) return { ok: false, message: `${route} already has an endpoint: ${f}.` };
-      } catch (e) {
-        return { ok: false, message: message(e) };
-      }
       if (signal.aborted) return canceled;
-      const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed);
+      // Checked where nothing else writes meanwhile, so an endpoint the panel makes at the same route as this one, or one
+      // SvelteKit cannot tell from it, is never made beside it.
+      const taken = async () => {
+        const no = await routeTaken(dir, route);
+        return no?.startsWith(`${route} already has an endpoint`) ? `${no} Change it with update_endpoint.` : no;
+      };
+      const w = await session.writeRunFiles(runId, [{ path: file, expected: null, next: text }], deps.stillAllowed, taken);
       if (!w.ok) return writeFailed(w);
       if (!existed.has(file)) existed.set(file, false);
       // One the run deleted and made again was there all along: changed, if anything.
