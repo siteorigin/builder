@@ -264,13 +264,14 @@ export function moduleLoads(file: string, source: string): ModuleLoad[] {
  * apart from one of them.
  */
 function bundlePath(file: string, spec: string): string | null {
-  // Node.js refuses an encoded slash or backslash in a specifier.
-  if (/%2f|%5c/i.test(spec)) return null;
   const at = (root: string): string | null => {
     try {
       const url = new URL(spec, new URL(file.split('/').map(encodeURIComponent).join('/'), root));
       if (!url.href.startsWith(root)) return null;
-      return decodeURIComponent(url.pathname.slice(new URL(root).pathname.length)).replace(/\/{2,}/g, '/');
+      const path = url.pathname.slice(new URL(root).pathname.length);
+      // Node.js refuses a path it resolves to with an encoded slash or backslash in it.
+      if (/%2f|%5c/i.test(path)) return null;
+      return decodeURIComponent(path).replace(/\/{2,}/g, '/').replace(/^\//, '');
     } catch {
       return null;
     }

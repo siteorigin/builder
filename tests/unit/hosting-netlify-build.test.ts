@@ -280,6 +280,9 @@ describe('Netlify full site: packaging', () => {
         "import 'data:text/javascript,export default 1';",
         "import 'DATA:text/javascript,export default 2';",
         "import { answer as again } from './/answer-a1b2.js';",
+        "import './answer-a1b2.js?next=%2Fhome#%5C';",
+        "import './discard%2Fme/../answer-a1b2.js';",
+        "import root from '../..//package.json' with { type: 'json' };",
         "export const later = (name) => import(name);",
         "export const optional = () => import('@opentelemetry/api').catch(() => null);",
         "export const c = () => import('node:crypto');"
