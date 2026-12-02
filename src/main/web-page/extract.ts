@@ -40,6 +40,8 @@ export interface WebPageContent {
 
 const MAX_DEPTH = 256;
 const MAX_ADDRESS = 2048;
+/** The most of a link's or heading's words looked at. */
+const MAX_WORDS = 1000;
 /** The most of each list, and the most characters of addresses across them all: a run keeps every page it reads. */
 const MAX_LIST = 400;
 const MAX_ADDRESSES = 300_000;
@@ -64,8 +66,10 @@ interface Open {
   href?: string;
   /** What a link with no words of its own is called. */
   label?: string;
-  /** Where the words of a link or heading start in `captured`. */
-  from?: number;
+  /** The words of a link or heading so far. */
+  words?: string;
+  /** A <nav>, or an element that says it is one. */
+  nav?: boolean;
 }
 
 /** The first address a srcset names. */
@@ -134,28 +138,32 @@ export function extractWebPage(html: string, address: string): WebPageContent {
   const stack: Open[] = [];
   let nav = 0;
   let pre = 0;
-  /** Words inside an open link or heading, kept apart from the line so a link's own text can be told. */
-  let captured = '';
-  let capturing = 0;
+  /** The open links and headings whose words are still short enough to add to: each keeps its own, a few at most. */
+  let telling: Open[] = [];
+  const tell = (text: string) => {
+    if (silent || !telling.length) return;
+    for (const e of telling) e.words = (e.words! + text).slice(0, MAX_WORDS);
+    if (telling.some((e) => e.words!.length >= MAX_WORDS)) telling = telling.filter((e) => e.words!.length < MAX_WORDS);
+  };
   const say = (raw: string) => {
     if (silent) return;
     const text = pre ? raw : raw.replace(/\s+/g, ' ');
-    if (capturing && captured.length < MAX_TEXT) captured += text;
+    tell(text);
     if (nav) return;
     line += text;
     worded ||= text.trim() !== '';
   };
   const leave = (e: Open) => {
-    if (e.tag === 'nav') nav--;
+    if (e.nav) nav--;
     if (e.tag === 'pre') pre--;
     if (SILENT.has(e.tag)) silent--;
-    if (e.from !== undefined) {
-      const words = squash(captured.slice(e.from, e.from + 4000));
+    if (e.words !== undefined) {
+      telling = telling.filter((t) => t !== e);
+      const words = squash(e.words);
       if (e.tag === 'a') {
         const [set, list] = nav ? [seen.nav, out.navigation] : [seen.link, out.links];
         if (e.href && once(set, e.href)) list.push({ text: cut(words || e.label || '', 200), href: e.href });
       } else if (!silent && words && out.headings.length < MAX_LIST) out.headings.push({ level: Number(e.tag[1]), text: cut(words, 300) });
-      if (--capturing === 0) captured = '';
     }
     if (BLOCK.has(e.tag)) flush();
     // An empty heading or list item never marks the words after it.
@@ -232,6 +240,8 @@ export function extractWebPage(html: string, address: string): WebPageContent {
 
     if (closing) {
       for (let at = stack.length - 1; at >= 0; at--) {
+        // Nothing in a template closes what is outside it.
+        if (stack[at].tag === 'template' && tag !== 'template') break;
         if (stack[at].tag !== tag) continue;
         closeTo(at);
         break;
@@ -252,7 +262,9 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       continue;
     }
 
-    if (tag === 'html') out.language ||= cut(attr('lang').trim(), 40);
+    if (silent) {
+      // A template's or drawing's own details are not the page's.
+    } else if (tag === 'html') out.language ||= cut(attr('lang').trim(), 40);
     else if (tag === 'base') {
       const href = !baseSet && resolve(attr('href'));
       if (href) {
@@ -279,10 +291,10 @@ export function extractWebPage(html: string, address: string): WebPageContent {
       const alt = cut(squash(attr('alt')), 300);
       if (once(seen.image, src)) out.images.push({ src, alt });
       // A link or heading that is a picture is told by what the picture says.
-      if (alt && capturing && !silent) captured += ` ${alt} `;
+      if (alt) tell(` ${alt} `);
     } else if (tag === 'br') {
-      if (!silent) line += nav ? '' : '\n';
-      if (capturing) captured += ' ';
+      if (!nav) line += '\n';
+      tell(' ');
     }
 
     if (VOID.has(tag)) {
@@ -293,7 +305,7 @@ export function extractWebPage(html: string, address: string): WebPageContent {
     // A link or list item left open ends where the next one starts.
     if (tag === 'a' || tag === 'li') {
       for (let at = stack.length - 1; at >= 0; at--) {
-        if (tag === 'li' && (stack[at].tag === 'ul' || stack[at].tag === 'ol')) break;
+        if (SILENT.has(stack[at].tag) || (tag === 'li' && (stack[at].tag === 'ul' || stack[at].tag === 'ol'))) break;
         if (stack[at].tag !== tag) continue;
         closeTo(at);
         break;
@@ -301,19 +313,22 @@ export function extractWebPage(html: string, address: string): WebPageContent {
     }
     if (BLOCK.has(tag)) {
       flush();
-      if (capturing) captured += ' ';
+      tell(' ');
     } else if ((tag === 'td' || tag === 'th') && worded) line += ' | ';
     if (/^h[1-6]$/.test(tag)) prefix = `${'#'.repeat(Number(tag[1]))} `;
     else if (tag === 'li') prefix = '- ';
     // Past the depth kept, an element is read as though it were not there, except one that hides what is in it.
     if (stack.length >= MAX_DEPTH && !(SILENT.has(tag) && stack.length < MAX_DEPTH * 2)) continue;
     const open: Open = { tag };
-    if (tag === 'nav') nav++;
+    if (tag === 'nav' || attr('role').trim().toLowerCase() === 'navigation') {
+      open.nav = true;
+      nav++;
+    }
     if (tag === 'pre') pre++;
     if (SILENT.has(tag)) silent++;
     if (tag === 'a' || /^h[1-6]$/.test(tag)) {
-      open.from = captured.length;
-      capturing++;
+      open.words = '';
+      telling.push(open);
       if (tag === 'a') {
         open.href = resolve(attr('href'), /^(https?|mailto|tel):$/);
         open.label = squash(attr('aria-label') || attr('title'));

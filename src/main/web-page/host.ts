@@ -17,14 +17,16 @@ const MAX_ALLOWED = 5000;
 
 /** A host without its leading "www.", which a site answers with or without. */
 const site = (u: URL): string => u.hostname.replace(/\.$/, '').replace(/^www\./, '');
-/** An address as a run knows it: whatever its scheme, "www.", fragment and closing slash. */
+/** An address without its fragment, which is never sent. */
+const exact = (u: URL): string => u.href.replace(/#.*$/s, '');
+/** What an address is also known by: whatever its scheme, "www." and closing slash. */
 const keyOf = (u: URL): string => `${site(u)}${u.port && `:${u.port}`}${u.pathname.replace(/\/+$/, '') || '/'}${u.search}`;
 /** Whether `to` is on the same site as `from`, and never back from https to http. */
 const sameSite = (from: URL, to: URL): boolean => site(from) === site(to) && !(from.protocol === 'https:' && to.protocol === 'http:');
 
 const ADDRESS_END = '\\s"\'<>`\\\\|。，、；：！？）】」』”’';
 const SCHEMED = new RegExp(`\\bhttps?://[^${ADDRESS_END}]+`, 'gi');
-const BARE = new RegExp(`(?<![\\w@./:-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){1,6}[a-z]{2,24})(?![\\w@-])(/[^${ADDRESS_END}]*)?`, 'gi');
+const BARE = new RegExp(`(?<![\\w@./:-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){1,6}[a-z]{2,24})(?![\\w@-])([/?][^${ADDRESS_END}]*)?`, 'gi');
 /** Endings that are also a kind of file: "notes.md" is no site, "www.notes.md" or "notes.md/about" is. */
 const FILE_ENDINGS = /\.(?:md|zip|mov|py|sh|rs|pl|ps|cc|so)$/i;
 
@@ -39,79 +41,80 @@ function trimmed(token: string): string {
   }
 }
 
-/** The web addresses a text names, with `bare` those it names by their site alone ("acme.com/about"), read over https. */
-export function addressesIn(text: string): Array<{ url: URL; bare: boolean }> {
-  const out: Array<{ url: URL; bare: boolean }> = [];
-  const add = (address: string, bare: boolean) => {
-    if (address.length <= 2048 && URL.canParse(address)) out.push({ url: new URL(address), bare });
+/** The web addresses a text names, those it names without a scheme ("acme.com/about") over https. */
+export function addressesIn(text: string): URL[] {
+  const out: URL[] = [];
+  const add = (address: string) => {
+    if (address.length <= 2048 && URL.canParse(address)) out.push(new URL(address));
   };
   const rest = text.replace(SCHEMED, (token) => {
     // "[acme](https://acme.com)" and "https://acme.com](…" end at the bracket.
-    add(trimmed(token.split('](')[0]), false);
+    add(trimmed(token.split('](')[0]));
     return ' ';
   });
   for (const m of rest.matchAll(BARE)) {
     const [whole, host] = m;
-    if (FILE_ENDINGS.test(host) && !/^www\./i.test(host) && !m[2]) continue;
+    if (FILE_ENDINGS.test(host) && !/^www\./i.test(host) && !trimmed(m[2] ?? '')) continue;
     // "Done.It is": a sentence's start, not an ending of a name.
     if (/\.[A-Z][a-z]+$/.test(host)) continue;
     const known = tldts().parse(host);
-    if (known.isIcann && known.domain) add(`https://${trimmed(whole)}`, true);
+    if (known.isIcann && known.domain) add(`https://${trimmed(whole)}`);
   }
   return out;
 }
 
 export function createWebPageHost(signal: AbortSignal, opts: Omit<FetchPageOptions, 'signal' | 'redirect'> = {}): WebPageHost {
-  /** What may be asked, by keyOf: exactly the address given, with `bare` the scheme left to the model. */
-  const allowed = new Map<string, { url: string; bare: boolean }>();
+  /** What may be asked, exactly as given, and which of them an address written a little differently means. */
+  const allowed = new Set<string>();
+  const alias = new Map<string, string>();
+  /** The pages read, by the address asked. */
   const pages = new Map<string, WebPage>();
   let fetches = 0;
-  const allow = (url: URL, bare = false) => {
-    const key = keyOf(url);
-    const had = allowed.get(key);
-    if (had ? !had.bare && !(had.url.startsWith('http:') && url.protocol === 'https:') : allowed.size >= MAX_ALLOWED) return;
-    const clean = new URL(url);
-    clean.hash = '';
-    allowed.set(key, { url: clean.href, bare });
+  const allow = (url: URL, first = false) => {
+    const href = exact(url);
+    if (href.length > 2048 || (allowed.size >= MAX_ALLOWED && !allowed.has(href))) return;
+    allowed.add(href);
+    if (first || !alias.has(keyOf(url))) alias.set(keyOf(url), href);
   };
   return {
     name(text, earlier = false) {
-      for (const { url, bare } of addressesIn(text)) {
-        if (!earlier || !url.search) allow(url, bare);
+      for (const url of addressesIn(text)) {
+        // What the author says now is what an address means, over what they or a page said before.
+        if (!earlier || !url.search) allow(url, !earlier);
         // An address that signs in is refused as it is asked, and never opens its site's root with it.
-        if (!url.username && !url.password && !allowed.has(keyOf(new URL('/', url)))) allow(new URL('/', url), bare);
+        if (!url.username && !url.password) allow(new URL('/', url));
       }
     },
     named: () => allowed.size > 0,
     async read(address): Promise<WebPageRead> {
       if (!URL.canParse(address)) return { ok: false, kind: 'failed', message: 'That is not a web address. Send the whole address, starting with https:// or http://.' };
       const asked = new URL(address);
-      const key = keyOf(asked);
-      const had = pages.get(key);
-      if (had) return { ok: true, page: had };
-      const grant = asked.protocol === 'http:' || asked.protocol === 'https:' ? allowed.get(key) : undefined;
       if (asked.protocol !== 'http:' && asked.protocol !== 'https:') return { ok: false, kind: 'refused', message: 'Only http:// and https:// addresses can be read.' };
-      if (!grant)
+      const href = allowed.has(exact(asked)) ? exact(asked) : alias.get(keyOf(asked));
+      if (!href)
         return {
           ok: false,
           kind: 'refused',
           message: 'Only an address the author wrote in their own messages can be read, or a same-site link of a page read in this request, exactly as given. Read the page that links to it first, or ask the author for the address.'
         };
+      const had = pages.get(href);
+      if (had) return { ok: true, page: had };
       if (fetches >= MAX_FETCHES) return { ok: false, kind: 'failed', message: `This request has read the ${MAX_FETCHES} pages it may. Finish with what you have, and tell the author which pages are left.` };
       fetches++;
       try {
-        const fetched = await fetchPage(grant.bare && asked.protocol === 'http:' ? grant.url.replace(/^https:/, 'http:') : grant.url, {
+        const fetched = await fetchPage(href, {
           ...opts,
           signal,
           redirect: (from, to) => (sameSite(from, to) ? null : `The page redirects to another site or an unencrypted address, which was not read: ${to.origin.slice(0, 200)}. Ask the author for the address if that is the site they mean.`)
         });
         const at = new URL(fetched.url);
         const content = fetched.type === 'html' ? extractWebPage(fetched.body, fetched.url) : extractText(fetched.body);
-        const page: WebPage = { url: fetched.url, status: fetched.status, ...content };
-        pages.set(key, page);
-        pages.set(keyOf(at), page);
+        // Copied, so a page kept never holds on to the whole reply its words were cut from.
+        const page = JSON.parse(JSON.stringify({ url: fetched.url, status: fetched.status, ...content })) as WebPage;
+        pages.set(href, page);
+        if (!pages.has(exact(at))) pages.set(exact(at), page);
         allow(at);
-        for (const l of [...content.navigation, ...content.links]) {
+        for (const l of [...page.navigation, ...page.links]) {
           const to = new URL(l.href);
           if (/^https?:$/.test(to.protocol) && sameSite(at, to)) allow(to);
         }

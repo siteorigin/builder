@@ -194,9 +194,10 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     // A web page (#3270), kept by the run as it was first read: its first look and each part of it are reads of their own.
     const url = String(body?.url ?? args.url ?? '');
     if (!url) return null;
-    if (!args.part) return { ...base, target: `web:${url}` };
+    const target = `web:${JSON.stringify([url, args.part ? String(args.part) : null])}`;
+    if (!args.part) return { ...base, target };
     const from = Number(body?.offset ?? args.offset ?? 0);
-    return { ...base, target: `web:${url}:${String(args.part)}`, range: [from, Number(body?.nextOffset ?? body?.total ?? from)] };
+    return { ...base, target, range: [from, Number(body?.nextOffset ?? body?.total ?? from)] };
   }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
@@ -223,7 +224,7 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
   if (newer.name === 'inspect_layout' && newer.scope !== undefined) return newer.scope === older.scope;
   // A part of an attached file is replaced only by one that returned all of its characters.
   if (newer.name === 'read_attached_file') return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
-  if (newer.name === 'fetch_web_page' && newer.range) return !newer.partial && newer.range[0] <= older.range![0] && newer.range[1] >= older.range![1];
+  if (newer.name === 'fetch_web_page' && newer.range && older.range) return !newer.partial && newer.range[0] <= older.range[0] && newer.range[1] >= older.range[1];
   // Only a complete read is known to show every line it covers.
   if (newer.name === 'read_source') return !newer.partial && newer.lines![0] <= older.lines![0] && newer.lines![1] >= older.lines![1];
   return true;
@@ -289,7 +290,7 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
   }
   if (read.name === 'fetch_web_page') {
     const part = args.part ? `, ${String(args.part)} from offset ${Number(body?.offset ?? args.offset ?? 0)}` : '';
-    return `fetch_web_page ${String(body?.url ?? args.url).slice(0, 300)}${part}. Fetch it again the same way before relying on it.`;
+    return `fetch_web_page ${String(body?.url ?? args.url).slice(0, 2048)}${part}. Fetch it again the same way before relying on it.`;
   }
   if (read.name === 'audit_seo') {
     // A page the model named that no result confirmed is shown as far as a line allows.

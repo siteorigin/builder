@@ -321,7 +321,7 @@ const CASES = {
   // More tools for a request (#2342): only a group the step offered opens.
   request_tools: { where: 'ask', request: 'What is on the home page?', ok: () => ({ groups: ['download'] }), fail: () => ({ groups: ['nothing'] }), code: 'INVALID_ARGUMENT' },
   open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
-  fetch_web_page: { where: 'ask', request: 'What does https://acme.com/ say?', ok: () => ({ url: 'https://acme.com/' }), fail: () => ({ url: 'https://acme.com/gone' }), code: 'VALIDATION_FAILED' },
+  fetch_web_page: { where: 'ask', request: 'What do https://acme.com/ and https://acme.com/gone say?', ok: () => ({ url: 'https://acme.com/' }), fail: () => ({ url: 'https://acme.com/gone' }), code: 'VALIDATION_FAILED' },
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
   // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
   create_download: { where: 'ask', request: 'Export the pages as a JSON file I can download', ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }), fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }), code: 'INVALID_ARGUMENT' },
@@ -475,7 +475,7 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     state: () => session.state,
     revision: () => session.revision,
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
-    webPages: { read: webPageOf, room: 8000 },
+    webPages: { read: webPageOf, room: () => 8000, took: () => undefined },
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
     diagnostics: () => session.diagnostics(),
     apply: (operations, expectedRevision, label, key, grants) =>

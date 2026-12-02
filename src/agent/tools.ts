@@ -95,7 +95,7 @@ import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, pickReviewPages, reviewPages, revie
 import { publishedState } from '@generator/index';
 import { DEFAULT_FILE_PAGE, MAX_FILE_PAGE } from './attached-files';
 import { textFilePart } from '@shared/chat-text-files';
-import { FETCH_WEB_PAGE_ARGS, FETCH_WEB_PAGE_BRIEF, FETCH_WEB_PAGE_DESCRIPTION, runFetchWebPage, type WebPageHost } from './web-page-tool';
+import { FETCH_WEB_PAGE_ARGS, FETCH_WEB_PAGE_BRIEF, FETCH_WEB_PAGE_DESCRIPTION, runFetchWebPage, type WebPageReads } from './web-page-tool';
 import { REPLACE_TEXT_ARGS, REPLACE_TEXT_BRIEF, REPLACE_TEXT_DESCRIPTION, runReplaceText, runSearchContent, SEARCH_CONTENT_ARGS, SEARCH_CONTENT_BRIEF, SEARCH_CONTENT_DESCRIPTION } from './content-tools';
 import { checkDownloadContent, DOWNLOAD_FORMATS, downloadFileName, type DownloadFormat } from '@shared/chat-downloads';
 import { runUpdateThemeComponent, themeUpdateNote, UPDATE_THEME_COMPONENT_ARGS, UPDATE_THEME_COMPONENT_BRIEF, UPDATE_THEME_COMPONENT_DESCRIPTION, updateThemeComponentTool, wholeSelection, type UpdateReach } from './theme-update';
@@ -1856,8 +1856,8 @@ export interface ToolHost {
   inspectComponent?(steps: ComponentPreviewStep[], scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
   /** A text file the user attached to this request or an earlier one it hears (#1925), by its ID; null for any other. */
   attachedFile?(fileId: string): ChatTextFile | null;
-  /** Read a web page the author named (#3270), `room` characters of it a result. Absent where a run may read none. */
-  webPages?: { read: WebPageHost['read']; room: number };
+  /** Read a web page the author named (#3270), in the room this step has left for it (WebRoom). Absent where a run may read none. */
+  webPages?: WebPageReads;
   /**
    * Keep a file for the author to save with this turn (#1926), its content already checked: the file as the turn will
    * name it, or why it can't be kept. Absent where a run can't make one.

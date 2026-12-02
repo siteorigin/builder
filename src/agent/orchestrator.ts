@@ -46,7 +46,7 @@ import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
-import { asksAboutLivePage, WEB_PAGE_ADDRESS_GUIDANCE, webPageRoom, type WebPageHost } from './web-page-tool';
+import { asksAboutLivePage, WEB_PAGE_ADDRESS_GUIDANCE, newWebRoom, type WebPageHost } from './web-page-tool';
 import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
 import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
@@ -132,8 +132,12 @@ export const LIMITS = {
 /** How many places in components that are not reusable yet the result card names; the rest are counted. */
 const REUSABILITY_CHECKS = 5;
 
-/** Whether a question was answered with something it offered: the model's words, or a picture's name, never the author's own. */
-const offeredAnswer = (q: NonNullable<ChatMessage['questions']>[number]): boolean => q.choices.includes(q.answered!) || !!q.answeredAssetId || !!q.formRouting || q.detail !== undefined;
+/**
+ * What the author typed as their answer to a question, or null when they chose what it offered (the model's words, or a
+ * picture's name), or the app itself asked it. A stored question that cannot be read has none.
+ */
+const typedAnswer = (q: NonNullable<ChatMessage['questions']>[number] | null | undefined): string | null =>
+  q && typeof q.answered === 'string' && Array.isArray(q.choices) && !q.choices.includes(q.answered) && !q.answeredAssetId && !q.formRouting && q.detail === undefined ? q.answered : null;
 
 /** Tools that ask the user a question and wait for the answer. */
 const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope']);
@@ -2952,10 +2956,10 @@ export class Orchestrator {
      * model wrote, or a collaborator's request, whose run never reaches the web from the host's computer.
      */
     const webPages = delegation ? null : (this.deps.webPages?.(signal) ?? null);
+    const webRoom = newWebRoom(capabilities.contextWindowTokens);
     if (webPages) {
-      const typed = (m: ChatMessage) => (m.questions ?? []).flatMap((q) => (typeof q.answered === 'string' && !offeredAnswer(q) ? [q.answered] : []));
+      const typed = (m: ChatMessage) => (Array.isArray(m.questions) ? m.questions : []).flatMap((q) => typedAnswer(q) ?? []);
       for (const m of earlier) for (const said of m.role === 'user' ? (typeof m.text === 'string' ? [m.text] : []) : typed(m)) webPages.name(maskMentions(withoutNoteFeedback(said)), true);
-      if (CONTINUE.test(gateText) && requestGate) webPages.name(maskMentions(requestGate));
       webPages.name(masked);
     }
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
@@ -3075,6 +3079,8 @@ export class Orchestrator {
     const previous = previousTurn?.result;
     // An unfinished request that changed the site carries on only while its changes are known to be in it.
     const continuing = !ask && CONTINUE.test(userMsg.text) && canCarryOn(previousTurn);
+    // A request carried on reads exactly what it named, its queries too; a "continue" that carries on nothing does not.
+    if (continuing && requestGate) webPages?.name(maskMentions(requestGate));
     if (continuing) {
       // Carried as they were, Content mode or not: pages owed from before it was turned on are still named as unfinished.
       for (const p of previous!.unfinished ?? []) rememberPage(wanted, { title: p.title, ...(p.route ? { route: p.route } : {}), ...(p.existing ? { existing: p.existing } : {}), reason: 'carried' });
@@ -3471,7 +3477,8 @@ export class Orchestrator {
             if (signal.aborted) return resolve(a);
             this.setStatus(resume);
             // An address the author typed as their answer is one they named; a choice offered is the model's own words.
-            if (!own && !routing && !offered.includes(a)) webPages?.name(maskMentions(a));
+            const typed = typedAnswer(msg.questions?.find((q) => q.id === id));
+            if (typed) webPages?.name(maskMentions(withoutNoteFeedback(typed)));
             if (widen && (a === yes || TYPED_YES.test(a))) {
               authority = { kind: 'site' };
               // The request's own context says so too, so its allowedScope never contradicts the answer (#1961).
@@ -3957,7 +3964,7 @@ export class Orchestrator {
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
       ...(endpointHost ? { endpoints: endpointHost } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
-      ...(webPages ? { webPages: { read: (url: string) => webPages.read(url), room: webPageRoom(capabilities.contextWindowTokens) } } : {}),
+      ...(webPages ? { webPages: { read: (url: string) => webPages.read(url), room: () => webRoom.left(turns), took: (chars: number) => webRoom.took(chars) } } : {}),
       ...(groupPossible('download') ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images, descriptions) => askUser(question, choices, widenScope, images, 'running', undefined, undefined, descriptions),
       // The app's own question (#1964, #1974), worded by the tool from what the main process found, with what it would

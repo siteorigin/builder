@@ -10,7 +10,7 @@ import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { pipeline } from 'node:stream/promises';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
-import { addressProblem, hostName, isPublicAddress } from './address';
+import { addressProblem, hostName, isPublicAddress, onOwnNetwork } from './address';
 
 /** The most a page may be, as sent and once decompressed. */
 export const MAX_PAGE_BYTES = 4 * 1024 * 1024;
@@ -64,12 +64,13 @@ function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 /** The addresses `u`'s host is dialled at: every one it resolves to, all of them public. */
 async function publicAddresses(u: URL, opts: FetchPageOptions, signal: AbortSignal): Promise<Address[]> {
+  signal.throwIfAborted();
   const host = hostName(u);
   const family = isIP(host);
   const found = family ? [{ address: host, family }] : await until((opts.lookup ?? ((h: string) => systemLookup(h, { all: true })))(host), signal).catch(() => [] as Address[]);
   signal.throwIfAborted();
   if (!found.length) throw new WebPageError('failed', `The site ${host.slice(0, 120)} could not be found. Check the address with the author.`);
-  if (!found.every((a) => (opts.isPublic ?? isPublicAddress)(a.address))) throw new WebPageError('refused', 'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.');
+  if (!found.every((a) => (opts.isPublic ?? ((ip: string) => isPublicAddress(ip) && !onOwnNetwork(ip)))(a.address))) throw new WebPageError('refused', 'That site’s name leads to this computer or a private network, which is never read. Only public web pages can be.');
   return found;
 }
 
@@ -89,8 +90,15 @@ function ask(u: URL, addresses: Address[], opts: FetchPageOptions, signal: Abort
       headers: { host: u.host, 'user-agent': 'Mozilla/5.0 (compatible; SiteOriginBuilder)', accept: 'text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.1', 'accept-language': 'en;q=0.5,*;q=0.4', 'accept-encoding': 'gzip, deflate, br' }
     });
     req.setTimeout(IDLE_MS, () => req.destroy(new WebPageError('failed', 'The site took too long to answer. Try again later, or ask the author for the page’s text.')));
-    req.on('response', resolve);
+    req.on('response', (res) => {
+      // Its end is told by whatever reads it: stopped between, it has nobody to tell.
+      res.on('error', () => undefined);
+      resolve(res);
+    });
     req.on('error', reject);
+    // A server that answers by switching to another protocol sends no page, and ends without an error of its own.
+    req.on('upgrade', (_res, socket) => socket.destroy());
+    req.on('close', () => reject(new Error('The connection closed before the site answered.')));
     req.end();
   });
 }
@@ -141,7 +149,7 @@ async function readBody(res: IncomingMessage, max: number, signal: AbortSignal):
 function decode(bytes: Buffer, contentType: string, html: boolean): string {
   const marked = bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : null;
   const said = /charset\s*=\s*["']?([\w:.-]{1,40})/i;
-  const meta = html && !marked ? said.exec(/<meta\b[^>]{0,300}charset\s*=\s*["']?[\w:.-]{1,40}/i.exec(bytes.subarray(0, 4096).toString('latin1'))?.[0] ?? '')?.[1] : undefined;
+  const meta = html && !marked ? said.exec(/<meta\b[^>]{0,300}charset\s*=\s*["']?[\w:.-]{1,40}/i.exec(bytes.subarray(0, 4096).toString('latin1').replace(/<!--[\s\S]*?(?:-->|$)/g, ''))?.[0] ?? '')?.[1] : undefined;
   // A <meta> that could be read as ASCII is never in UTF-16, whatever it says.
   for (const label of [marked, said.exec(contentType)?.[1], meta && /^utf-?16/i.test(meta) ? 'utf-8' : meta])
     if (label)
@@ -153,8 +161,8 @@ function decode(bytes: Buffer, contentType: string, html: boolean): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** Where a page's bytes look like no text at all. */
-const binary = (bytes: Buffer): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && bytes.subarray(0, 1024).includes(0);
+/** Whether a page's bytes look like no text at all: only text in UTF-16, which says so, has zeros in it. */
+const binary = (bytes: Buffer, contentType: string): boolean => !(bytes[0] >= 0xfe && bytes[1] >= 0xfe) && !/charset\s*=\s*["']?utf-?16/i.test(contentType) && bytes.subarray(0, 1024).includes(0);
 
 export async function fetchPage(address: string, opts: FetchPageOptions = {}): Promise<FetchedPage> {
   const deadline = AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS);
@@ -163,6 +171,7 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
   let res: IncomingMessage | undefined;
   try {
     let u = new URL(address);
+    if (u.href.length > 2048) throw new WebPageError('refused', 'That address is too long to read.');
     for (let hops = 0; ; hops++) {
       const problem = addressProblem(u);
       if (problem) throw new WebPageError('refused', hops ? `The page redirects to an address that cannot be read. ${problem}` : problem);
@@ -182,7 +191,7 @@ export async function fetchPage(address: string, opts: FetchPageOptions = {}): P
     const html = mime === '' || mime === 'text/html' || mime === 'application/xhtml+xml';
     if (!html && mime !== 'text/plain' && mime !== 'text/markdown') throw new WebPageError('failed', `That address is not a web page: it is ${/^[\w.+-]+\/[\w.+-]+$/.test(mime) ? mime.slice(0, 80) : 'a file of another kind'}. Only HTML and plain text can be read.`);
     const bytes = await readBody(res, max, signal);
-    const body = binary(bytes) ? null : decode(bytes, contentType, html);
+    const body = binary(bytes, contentType) ? null : decode(bytes, contentType, html);
     if (body === null) throw new WebPageError('failed', 'That address is not a web page: it is a binary file. Only HTML and plain text can be read.');
     u.hash = '';
     return { url: u.href, status: res.statusCode ?? 0, type: html ? 'html' : 'text', body };
