@@ -11,13 +11,13 @@ import type { ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@s
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
+import type { RepeatNode } from '@shared/types';
+import { archivePages } from '@shared/archives';
 import { CURRENT_COLLECTION, queryEntries } from '@shared/collection-query';
 import { itemOverrideClass } from '@shared/item-styles';
-import { entryAt, listSourceCollection, sectionSources, type ContentReturn } from '../../src/renderer/src/lib/entry-source';
-import { returnTarget, sectionOf } from '../../src/renderer/src/lib/collection-jumps';
+import { codeTextEntry, entryAt, listSourceCollection, returnTarget, sectionOf, sectionSources, type ContentReturn } from '../../src/renderer/src/lib/entry-source';
 import { descOf, isCodePart, refExists, selectionFromChain } from '../../src/renderer/src/lib/model';
 import { chainOf } from '../../src/renderer/src/lib/payload';
-import { elementMenu } from '../../src/renderer/src/lib/element-menu';
 
 const homeFile = 'src/routes/+page.svelte';
 const BY_TITLE = { collectionId: 'team', sort: [{ field: 'title' }] };
@@ -71,6 +71,13 @@ describe('a code component’s connected cards on the canvas', () => {
     for (const [path, text] of clean) if (typeof text === 'string') expect(text.includes(itemOverrideClass(grid, 'card', 'en_hannah')), path).toBe(false);
   });
 
+  it('marks only the entries the list shows: none past its limit', () => {
+    const { owner, grid, apply } = teamProject();
+    const two = apply({ type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: { ...BY_TITLE, limit: 2 }, fields: { name: 'title' } } } as EditOperation);
+    const marks = itemClasses(generateProject(two, { instrument: true }).get(homeFile)!);
+    expect(Object.keys(marks).filter((id) => id.startsWith('en_')).sort()).toEqual(['en_hannah', 'en_ines']);
+  });
+
   it('picks one card by the entry it shows, and names that entry', () => {
     const { s, owner, grid } = teamProject();
     const hannah = card(owner, grid, 'en_hannah');
@@ -98,6 +105,10 @@ describe('a code component’s connected cards on the canvas', () => {
     expect(entryAt(two, card(owner, grid, 'en_ines'))?.entry.id).toBe('en_ines');
     expect(entryAt(two, card(owner, grid, 'en_marcus'))).toBeNull();
     expect(refExists(two, card(owner, grid, 'en_marcus'))).toBe(false);
+    // Filtered to Lee: Marcus only.
+    const lee = apply({ type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: { ...BY_TITLE, where: [{ field: 'title', op: 'contains', value: 'Lee' }] }, fields: { name: 'title' } } } as EditOperation);
+    expect(entryAt(lee, card(owner, grid, 'en_marcus'))?.entry.id).toBe('en_marcus');
+    expect(entryAt(lee, card(owner, grid, 'en_hannah'))).toBeNull();
     // Its own items, once it shows them again, are no entries.
     const own = apply({ type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: null } as EditOperation);
     const item = (own.pages[owner.id].nodes[grid] as { props: { people?: Array<{ id: string }> } }).props.people ?? (own.components[(own.pages[owner.id].nodes[grid] as { definitionId: string }).definitionId].properties.people as { default: Array<{ id: string }> }).default;
@@ -113,6 +124,32 @@ describe('a code component’s connected cards on the canvas', () => {
     delete gone.collections.team;
     expect(node.kind === 'instance' && sectionSources(gone, owner, node)).toEqual([]);
     expect(entryAt(gone, card(owner, grid, 'en_hannah'))).toBeNull();
+  });
+
+  it('names the entry of text the component marks in a card, for one the list shows', () => {
+    const { s, owner, grid } = teamProject();
+    const ctx = descOf(s, { owner, instancePath: [], nodeId: grid }).ctx;
+    expect(codeTextEntry(s, { ctx, node: grid, bind: 'people.name#en_ines' })?.entry.title).toBe('Ines Park');
+    expect(codeTextEntry(s, { ctx, node: grid, bind: 'people.name#en_dana' })).toBeNull();
+    expect(codeTextEntry(s, { ctx, node: grid, bind: 'heading' })).toBeNull();
+  });
+
+  it('in a collection’s layout, picks a card the list shows on the entry the layout is shown on', () => {
+    const { s: start } = teamProject();
+    let s = applyOperations(start, [{ type: 'collection.update', collectionId: 'team', template: 'start' } as EditOperation]).state;
+    const layout: OwnerRef = { kind: 'template', id: 'team' };
+    const r = applyOperations(s, [{ type: 'node.insert', owner: layout, parentId: null, componentId: 'team.grid' } as EditOperation]);
+    const grid = r.results[0]?.nodeId as string;
+    // "The other team members", one of them: on Hannah's page that is Ines, with no entry current it would be Hannah.
+    s = applyOperations(r.state, [{ type: 'instance.setListSource', owner: layout, nodeId: grid, prop: 'people', source: { query: { collectionId: CURRENT_COLLECTION, excludeCurrent: true, sort: [{ field: 'title' }], limit: 1 }, fields: { name: 'title' } } } as EditOperation]).state;
+    const ines = card(layout, grid, 'en_ines');
+    expect(isCodePart(s, ines)).toBe(true);
+    expect(refExists(s, ines)).toBe(true);
+    expect(entryAt(s, ines, 'en_hannah')?.entry.id).toBe('en_ines');
+    // On Ines's own page she is left out.
+    expect(entryAt(s, ines, 'en_ines')).toBeNull();
+    // A draft shows on no entry's page.
+    expect(isCodePart(s, card(layout, grid, 'en_dana'))).toBe(false);
   });
 });
 
@@ -151,7 +188,35 @@ describe('a design’s connected cards and a collection loop’s rows', () => {
     const name: ElementRef = { owner, instancePath: [placed], nodeId: 'name', partId: 'name', itemPath: ['en_marcus'] };
     expect(entryAt(s, name)?.entry.title).toBe('Marcus Lee');
     expect(entryAt(s, { ...name, nodeId: 'card', partId: 'card' })?.entry.id).toBe('en_marcus');
-    expect(entryAt(s, { ...name, itemPath: ['p1'] })).toBeNull();
+    // A draft the list leaves out is no card of it.
+    expect(entryAt(s, { ...name, itemPath: ['en_dana'] })).toBeNull();
+    expect(sectionOf(s, name)).toEqual({ owner, instancePath: [], nodeId: placed });
+    // Disconnected, the list shows the design's own items: none is an entry.
+    const own = applyOperations(s, [{ type: 'instance.setListSource', owner, nodeId: placed, prop: 'people', source: null } as EditOperation]).state;
+    expect(entryAt(own, { ...name, itemPath: ['p1'] })).toBeNull();
+    expect(entryAt(own, name)).toBeNull();
+  });
+
+  it('follows a list passed down from the component around it to the collection it is connected to', () => {
+    const { s: start, owner } = managed();
+    // A section design passing its own People list to the cards inside it.
+    const section = {
+      id: 'team.section',
+      name: 'Team section',
+      kind: 'managed',
+      owner: 'project',
+      properties: { people: { type: 'list', label: 'People', itemLabel: 'Person', titleField: 'name', fields: { name: { type: 'string', label: 'Name', default: '' } }, default: [] } },
+      parts: { root: { nodeId: 'root', label: 'Section' } },
+      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'element', tag: 'section', children: ['cards'], styles: {} }, cards: { id: 'cards', kind: 'instance', definitionId: 'people.cards', props: { people: { $prop: 'people' } }, styles: {} } } }
+    } as unknown as ComponentDefinition;
+    let s: ProjectState = { ...start, components: { ...start.components, [section.id]: section } };
+    const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, definitionId: section.id } as EditOperation]);
+    const placed = r.results[0]?.nodeId as string;
+    s = applyOperations(r.state, [{ type: 'instance.setListSource', owner, nodeId: placed, prop: 'people', source: { query: { ...BY_TITLE, limit: 2 }, fields: { name: 'title' } } } as EditOperation]).state;
+    const name: ElementRef = { owner, instancePath: [placed, 'cards'], nodeId: 'name', partId: 'name', itemPath: ['en_ines'] };
+    expect(entryAt(s, name)?.entry.title).toBe('Ines Park');
+    // Past the outer list's limit.
+    expect(entryAt(s, { ...name, itemPath: ['en_marcus'] })).toBeNull();
     expect(sectionOf(s, name)).toEqual({ owner, instancePath: [], nodeId: placed });
   });
 
@@ -181,10 +246,30 @@ describe('a design’s connected cards and a collection loop’s rows', () => {
     expect(entryAt(s, other, 'en_marcus')).toBeNull();
   });
 
+  it('names the entry of an index layout’s row while the first index page lists it', () => {
+    let { s } = teamProject();
+    s = applyOperations(s, [{ type: 'collection.update', collectionId: 'team', pages: { detail: true, archive: true }, pageSize: 2 } as EditOperation]).state;
+    s = applyOperations(s, [{ type: 'collection.update', collectionId: 'team', archiveTemplate: 'start' } as EditOperation]).state;
+    const layout = s.collections.team.settings.archiveTemplate!;
+    const loop = Object.values(layout.nodes).find((n) => n.kind === 'repeat') as RepeatNode;
+    expect(loop.list).toEqual({ $archive: true });
+    const first = archivePages(s).find((p) => p.collectionId === 'team' && !p.term && p.page === 1)!.entryIds;
+    const later = ['en_hannah', 'en_ines', 'en_marcus'].filter((id) => !first.includes(id));
+    expect([first.length, later.length]).toEqual([2, 1]);
+    const row = (id: string): ElementRef => ({ owner: { kind: 'archive', id: 'team' }, instancePath: [], nodeId: loop.children[0], itemPath: [id] });
+    expect(entryAt(s, row(first[0]))?.entry.id).toBe(first[0]);
+    // One on a later page, and a draft, are no row of the first.
+    expect(entryAt(s, row(later[0]))).toBeNull();
+    expect(entryAt(s, row('en_dana'))).toBeNull();
+  });
+
   it('reads “this collection” of a layout’s connected list as the layout’s own', () => {
     const { s } = teamProject();
     expect(listSourceCollection(s, { kind: 'template', id: 'team' }, { listSources: { people: { query: { collectionId: CURRENT_COLLECTION }, fields: {} } } }, 'people')?.settings.id).toBe('team');
     expect(listSourceCollection(s, { kind: 'page', id: s.site.homePageId }, { listSources: { people: { query: { collectionId: CURRENT_COLLECTION }, fields: {} } } }, 'people')).toBeUndefined();
+    // Another collection's layout reads its own.
+    const more = applyOperations(s, [{ type: 'collection.create', collectionId: 'projects', name: 'Projects', kind: 'structured', singularName: 'Project', route: '/work/', fields: {} } as EditOperation]).state;
+    expect(listSourceCollection(more, { kind: 'template', id: 'projects' }, { listSources: { people: { query: { collectionId: CURRENT_COLLECTION }, fields: {} } } }, 'people')?.settings.id).toBe('projects');
   });
 });
 
@@ -195,6 +280,7 @@ describe('Content’s Back', () => {
     const { owner, grid, apply } = teamProject();
     // Hannah renamed to Zoe goes to the end of a list sorted by name: still her card, by her entry.
     const renamed = apply({ type: 'entry.update', collectionId: 'team', entryId: 'en_hannah', title: 'Zoe Wells' } as EditOperation);
+    expect(queryEntries(renamed, BY_TITLE).map((e) => e.id)).toEqual(['en_ines', 'en_marcus', 'en_hannah']);
     expect(returnTarget(renamed, back(owner, grid, 'en_hannah'))).toEqual(card(owner, grid, 'en_hannah'));
   });
 
@@ -205,23 +291,47 @@ describe('Content’s Back', () => {
     const removed = apply({ type: 'node.remove', owner, nodeId: grid } as EditOperation);
     expect(returnTarget(removed, back(owner, grid, 'en_hannah'))).toBeNull();
   });
-});
 
-describe('the drafts a query leaves out', () => {
-  it('counts the drafts its filters match, before its limit', () => {
-    const { s } = teamProject();
-    expect(queryEntries(s, { ...BY_TITLE, limit: 1 }).map((e) => e.id)).toEqual(['en_hannah']);
-    expect(queryEntries(s, { ...BY_TITLE, limit: 1 }, {}, { drafts: true }).map((e) => e.id)).toEqual(['en_dana']);
-    expect(queryEntries(s, { ...BY_TITLE, where: [{ field: 'title', op: 'contains', value: 'Wells' }] }, {}, { drafts: true })).toEqual([]);
+  it('selects a loop’s section once the row it began on shows that entry no more, though the row itself still resolves', () => {
+    let { s, owner } = teamProject();
+    const insert = (op: Record<string, unknown>) => {
+      const r = applyOperations(s, [{ owner, ...op } as EditOperation]);
+      s = r.state;
+      return r.results[0]?.nodeId as string;
+    };
+    const box = insert({ type: 'node.insert', parentId: null, primitive: 'container' });
+    const loop = insert({ type: 'node.insert', parentId: box, primitive: 'repeat', query: BY_TITLE });
+    const text = insert({ type: 'node.insert', parentId: loop, primitive: 'paragraph', text: 'x' });
+    const row: ElementRef = { owner, instancePath: [], nodeId: text, itemPath: ['en_ines'] };
+    const from: ContentReturn = { opening: 'w', view: { kind: 'page', pageId: owner.id }, section: { owner, instancePath: [], nodeId: box }, item: { ref: row, entryId: 'en_ines' } };
+    expect(returnTarget(s, from)).toEqual(row);
+    s = applyOperations(s, [{ type: 'entry.update', collectionId: 'team', entryId: 'en_ines', draft: true } as EditOperation]).state;
+    expect(refExists(s, row)).toBe(true);
+    expect(returnTarget(s, from)).toEqual({ owner, instancePath: [], nodeId: box });
+  });
+
+  it('looks for the card as the layout shows on the entry it is shown on now', () => {
+    let { s } = teamProject();
+    s = applyOperations(s, [{ type: 'collection.update', collectionId: 'team', template: 'start' } as EditOperation]).state;
+    const layout: OwnerRef = { kind: 'template', id: 'team' };
+    const r = applyOperations(s, [{ owner: layout, type: 'node.insert', parentId: null, primitive: 'repeat', query: { collectionId: CURRENT_COLLECTION, excludeCurrent: true } } as EditOperation]);
+    const others = r.results[0]?.nodeId as string;
+    const t = applyOperations(r.state, [{ owner: layout, type: 'node.insert', parentId: others, primitive: 'paragraph', text: 'x' } as EditOperation]);
+    s = t.state;
+    const ines: ElementRef = { owner: layout, instancePath: [], nodeId: t.results[0]?.nodeId as string, itemPath: ['en_ines'] };
+    const from: ContentReturn = { opening: 'w', view: { kind: 'layout', collectionId: 'team', entryId: 'en_hannah', archive: false }, section: { owner: layout, instancePath: [], nodeId: others }, item: { ref: ines, entryId: 'en_ines' } };
+    expect(returnTarget(s, from)).toEqual(ines);
+    // Shown on Ines's own page now, the list leaves her out.
+    expect(returnTarget(s, from, 'en_ines')).toEqual({ owner: layout, instancePath: [], nodeId: others });
   });
 });
 
-describe('the canvas menu', () => {
-  it('puts a card’s Edit entry after Edit text, before the way to its section', () => {
-    const item = (label: string) => ({ label, onSelect: () => undefined });
-    const parts = { heading: { heading: 'Card' }, editText: [item('Edit text')], selectParent: [item('Select Team')], inspect: item('Inspect'), ask: item('Edit with AI…'), style: [], structure: [], lock: [] };
-    const labels = (entry?: ReturnType<typeof item>[]) => elementMenu({ ai: false, structure: false }, { ...parts, entry }).map((m) => ('label' in m ? m.label : 'heading' in m ? m.heading : '-'));
-    expect(labels([item('Edit Hannah Wells')])).toEqual(['Card', 'Edit text', 'Edit Hannah Wells', 'Select Team', 'Inspect']);
-    expect(labels()).toEqual(['Card', 'Edit text', 'Select Team', 'Inspect']);
+describe('the drafts a query leaves out', () => {
+  it('counts the drafts its filters match, whatever its limit', () => {
+    const { apply } = teamProject();
+    const s = apply({ type: 'entry.create', collectionId: 'team', entryId: 'en_eve', title: 'Eve Wells' } as EditOperation);
+    expect(queryEntries(s, { ...BY_TITLE, limit: 1 }).map((e) => e.id)).toEqual(['en_hannah']);
+    expect(queryEntries(s, { ...BY_TITLE, limit: 1 }, {}, { drafts: true }).map((e) => e.id)).toEqual(['en_dana', 'en_eve']);
+    expect(queryEntries(s, { ...BY_TITLE, where: [{ field: 'title', op: 'contains', value: 'Wells' }] }, {}, { drafts: true }).map((e) => e.id)).toEqual(['en_eve']);
   });
 });

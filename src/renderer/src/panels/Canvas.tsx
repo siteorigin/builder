@@ -74,7 +74,7 @@ import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureO
 import { canvasPickPanel, rightSideKey } from '../lib/right-rail';
 import { elementMenu } from '../lib/element-menu';
 import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
-import { entryAt, sectionSources } from '../lib/entry-source';
+import { codeTextEntry, entryAt, sectionSources } from '../lib/entry-source';
 import { isReadOnlyCollection } from '../lib/content';
 import { loopCollection } from '@engine/collection-sources';
 import { SpacingHandles } from './SpacingHandles';
@@ -1439,6 +1439,7 @@ export function Canvas() {
           // Text a code placement's author marked as showing one of its properties, or a list item's field: typed
           // over where it shows, with what the double-click selects (the placement, or its part) selected.
           const bound = bindDescOf(p.bind);
+          const marked = bound;
           const code = bound && ref && !s.definitionMode ? codeTextTarget(st, bound) : null;
           if (ref && bound && canInlineEditCode(code)) {
             selectOnPage(ref);
@@ -1460,7 +1461,9 @@ export function Canvas() {
             const r = resolveRef(st, ref);
             const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
             // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
-            const shownEntry = r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null) : null;
+            const sample = s.templateMode && !s.templateMode.archive ? s.templateMode.entryId : null;
+            // Text a code component marks in a connected list's item is that entry's too, with or without a part to select.
+            const shownEntry = (r.node?.kind === 'text' || r.node?.kind === 'link' || (!r.node && !!ref.partId) ? entryAt(st, ref, sample) : null) ?? (marked && !s.definitionMode ? codeTextEntry(st, marked, sample) : null);
             // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
             // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
             // A live session's viewer types nothing on the host's page (#2778): its role says so.

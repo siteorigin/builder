@@ -2150,8 +2150,8 @@ export async function openInContent(collectionId: string, entryId?: string, then
   noteContentChoice();
   const choice = contentChoiceCount();
   const start = getState();
-  // The held workspace, whether or not its list shows; outside one, the sidebar's list.
-  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
+  // The held workspace, whether or not its list shows; outside one, the sidebar's list; a layout, and the entry it is shown on.
+  const view = (s: typeof start) => JSON.stringify([s.snapshot?.workspaceKey, s.workspace ?? s.leftTab, s.mode, s.postView, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId, s.templateMode?.entryId, !!s.templateMode?.archive]);
   const from = view(start);
   // Another page chosen, not one that stands in for a page removed meanwhile.
   const moved = () => getState().pageId !== start.pageId && Object.hasOwn(getState().snapshot?.state.pages ?? {}, start.pageId ?? '');

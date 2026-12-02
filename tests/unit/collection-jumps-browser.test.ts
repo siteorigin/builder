@@ -16,6 +16,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { listThemes } from '@catalogue/index';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://collection-jumps.test';
@@ -25,21 +26,39 @@ const ENTRY = [
   "import { createElement as h } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { EntrySourceNote, ListSourceSwitch, LoopSourceControls } from ${renderer('panels/CollectionListControls')};`,
+  `import { EntrySourceNote, ListSourceSwitch, LoopSourceControls, SectionSources } from ${renderer('panels/CollectionListControls')};`,
+  `import { PostsPanel } from ${renderer('panels/PostsPanel')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   `import { useStore } from ${renderer('store')};`,
   `import { backFromContent, backLabel } from ${renderer('lib/collection-jumps')};`,
   `import { remoteOpening } from ${renderer('lib/remote-snapshot')};`,
+  'registerPacks(window.__packs);',
   "const root = createRoot(document.getElementById('root'));",
   'window.store = () => { const s = useStore.getState(); return { leftTab: s.leftTab, workspace: s.workspace, post: s.post, contentCollection: s.contentCollection, contentReturn: s.contentReturn, contentRequest: s.contentRequest, selection: s.selection, pageId: s.pageId, back: backLabel(s) }; };',
   'window.back = () => backFromContent();',
-  'window.show = (state, owner, gridId, loopId, selection, role, templateMode) => {',
+  'window.show = (state, owner, gridId, loopId, selection, role, templateMode, readOnly) => {',
   "  const remote = role ? { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role } : { ...useStore.getState().remote, phase: 'idle' };",
-  "  flushSync(() => useStore.setState({ remote, snapshot: { workspaceKey: role ? remoteOpening('j1') : 'w', state, revision: 1 }, pageId: state.site.homePageId, templateMode: templateMode ?? null, selection: null, mode: 'edit', leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null }));",
+  "  flushSync(() => useStore.setState({ remote, snapshot: { workspaceKey: role ? remoteOpening('j1') : 'w', state, revision: 1, readOnly: readOnly ?? null }, pageId: state.site.homePageId, templateMode: templateMode ?? null, selection: null, mode: 'edit', leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null }));",
   '  const nodes = owner.kind === "template" ? state.collections[owner.id].settings.template.nodes : state.pages[owner.id].nodes;',
   '  const grid = nodes[gridId];',
   '  const schema = state.components[grid.definitionId].properties.people;',
   "  flushSync(() => root.render(h('div', null, h('section', { 'aria-label': 'Grid' }, h(ListSourceSwitch, { state, owner, node: grid, prop: 'people', schema, manual: null })), loopId ? h('section', { 'aria-label': 'Loop' }, h(LoopSourceControls, { state, owner, node: nodes[loopId] })) : null, selection ? h('section', { 'aria-label': 'Card' }, h(EntrySourceNote, { state, selection })) : null)));",
-  '};'
+  '};',
+  // A copy editor's Inspector: what a selected section shows of Content.
+  'window.sources = (state, owner, nodeId, role, readOnly) => {',
+  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'admitted', joinId: 'j1', role }, snapshot: { workspaceKey: remoteOpening('j1'), state, revision: 1, readOnly }, pageId: state.site.homePageId, templateMode: null, leftTab: 'pages', workspace: null, post: null, contentReturn: null, contentRequest: null }));",
+  "  flushSync(() => root.render(h('section', { 'aria-label': 'Sources' }, h(SectionSources, { state, owner, node: state.pages[owner.id].nodes[nodeId] }))));",
+  '};',
+  // Content's list, showing `collection`, with what a jump asked of it.
+  'window.posts = (state, collection, request, key) => {',
+  '  flushSync(() => root.render(null));',
+  "  flushSync(() => useStore.setState({ remote: { ...useStore.getState().remote, phase: 'idle' }, screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }, pageId: state.site.homePageId, leftTab: 'posts', post: null, postView: 'write', contentCollection: collection, contentRequest: request }));",
+  "  flushSync(() => root.render(h('div', { key }, h(PostsPanel))));",
+  '};',
+  "window.focusedName = () => document.activeElement?.getAttribute('aria-label') ?? null;",
+  // The count's status as it is now, kept to compare with the one shown later.
+  "window.keepStatus = () => void (window.kept = document.querySelector('[aria-label=\"Grid\"] [role=\"status\"]'));",
+  "window.sameStatus = () => !!window.kept && window.kept === document.querySelector('[aria-label=\"Grid\"] [role=\"status\"]');"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, but a save, which is recorded and answered. */
@@ -131,7 +150,7 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__packs = ${JSON.stringify(listThemes()).replace(/</g, '\\u003c')};</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
   });
@@ -140,9 +159,9 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     expect(errors).toEqual([]);
   });
 
-  type Shown = { s: ProjectState; owner: OwnerRef; grid: string; loop?: string; selection?: ElementRef | null; role?: string | null; templateMode?: unknown };
-  const show = async ({ s, owner, grid, loop, selection = null, role = null, templateMode = null }: Shown) => {
-    await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop ?? null)}, ${JSON.stringify(selection)}, ${JSON.stringify(role)}, ${JSON.stringify(templateMode)})`);
+  type Shown = { s: ProjectState; owner: OwnerRef; grid: string; loop?: string; selection?: ElementRef | null; role?: string | null; templateMode?: unknown; readOnly?: unknown };
+  const show = async ({ s, owner, grid, loop, selection = null, role = null, templateMode = null, readOnly = null }: Shown) => {
+    await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop ?? null)}, ${JSON.stringify(selection)}, ${JSON.stringify(role)}, ${JSON.stringify(templateMode)}, ${JSON.stringify(readOnly)})`);
   };
   const store = () => page.evaluate<{ leftTab: string | null; workspace: string | null; post: unknown; contentCollection: string | null; contentReturn: Record<string, unknown> | null; contentRequest: Record<string, unknown> | null; selection: ElementRef | null; pageId: string; back: string | null }>('window.store()');
   const saved = () => page.evaluate<EditOperation[]>('window.saved');
@@ -195,6 +214,20 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     await expect(grid.getByRole('status').innerText()).resolves.toBe('No published entries match yet. One matching draft is left out.');
     await grid.getByRole('button', { name: 'Add the first team member' }).click();
     await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('add');
+    await show(p);
+    await area('Grid').getByRole('button', { name: 'Review it in Content' }).click();
+    await expect.poll(() => store().then((x) => x.contentRequest?.kind)).toBe('drafts');
+  });
+
+  it('keeps one status while the count goes to none and back, so the change is heard', async () => {
+    await show(project());
+    await page.evaluate('window.keepStatus()');
+    await show(project({ ...BY_TITLE, where: [{ field: 'title', op: 'contains', value: 'Dana' }] }));
+    await expect(area('Grid').getByRole('status').innerText()).resolves.toBe('No published entries match yet. One matching draft is left out.');
+    await expect(page.evaluate('window.sameStatus()')).resolves.toBe(true);
+    await show(project());
+    await expect(area('Grid').getByRole('status').innerText()).resolves.toBe('Shows 5 entries:');
+    await expect(page.evaluate('window.sameStatus()')).resolves.toBe(true);
   });
 
   it('views a synced collection, offering no Add, and offers a live session’s viewer none of it', async () => {
@@ -208,7 +241,7 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
 
     const v = project();
     await show({ ...v, role: 'viewer', selection: hannahCard(v.owner, v.grid) });
-    await expect(page.getByRole('button', { name: /Team|Hannah/ }).count()).resolves.toBe(0);
+    await expect(page.getByRole('button', { name: /Team|Hannah|Review|^Add (the first )?team member/ }).count()).resolves.toBe(0);
     await expect(area('Grid').locator('.cq-found').innerText()).resolves.toMatch(/^Shows 5 entries: Hannah Wells, Ines Park/);
     // The card still says where it comes from.
     await expect(area('Card').innerText()).resolves.toMatch(/From “Hannah Wells” in Team/);
@@ -216,6 +249,39 @@ describe.skipIf(!browserInstalled)('the way from a collection-connected section 
     // A collaborator has Content: the ways are there.
     await show({ ...project(), role: 'collaborator' });
     await expect(area('Grid').getByRole('button', { name: 'Add team member' }).count()).resolves.toBe(1);
+    // A copy editor whose editing is held opens the collection, and adds nothing to it until it may.
+    await show({ ...project(), role: 'copy-editor', readOnly: { reason: 'Paused', canUnlock: false, copyOnly: { props: {}, paused: true } } });
+    await expect(area('Grid').getByRole('button', { name: 'Open Team', exact: true }).count()).resolves.toBe(1);
+    await expect(area('Grid').getByRole('button', { name: /^Add (the first )?team member/ }).count()).resolves.toBe(0);
+  });
+
+  it('shows a copy editor what a selected loop lists, each entry a way to it, and the rest the collection', async () => {
+    const p = project();
+    await page.evaluate(`window.sources(${JSON.stringify(p.s)}, ${JSON.stringify(p.owner)}, ${JSON.stringify(p.loop)}, 'copy-editor', ${JSON.stringify({ reason: 'Copy only', canUnlock: false, copyOnly: { props: {}, paused: false } })})`);
+    const sources = area('Sources');
+    await expect(sources.locator('.cq-found').innerText()).resolves.toMatch(/^Shows 5 entries: Hannah Wells, Ines Park, Jo Banks, Kai Moss, and 1 more\./);
+    await expect(sources.getByRole('button', { name: 'Add team member' }).count()).resolves.toBe(1);
+    await sources.getByRole('button', { name: 'Open all 5 team members in Team' }).click();
+    await expect.poll(() => store().then((x) => x.contentCollection)).toBe('team');
+    expect((await store()).contentReturn?.section).toEqual({ owner: p.owner, instancePath: [], nodeId: p.loop });
+  });
+
+  it('has Content’s list take what a jump asks once it shows the collection: the new-entry form, or its drafts', async () => {
+    const { s } = project();
+    const posts = (request: Record<string, unknown>, key: number) => page.evaluate(`window.posts(${JSON.stringify(s)}, 'team', ${JSON.stringify(request)}, ${key})`);
+    await posts({ opening: 'w', collectionId: 'team', kind: 'add', seq: 1 }, 1);
+    await expect.poll(() => page.evaluate('window.focusedName()')).toBe('New team member title');
+    expect((await store()).contentRequest).toBeNull();
+    expect(await saved()).toEqual([]);
+
+    await posts({ opening: 'w', collectionId: 'team', kind: 'drafts', seq: 2 }, 2);
+    await expect.poll(() => page.locator('.posts-list .post-title').allInnerTexts()).toEqual(['Dana Draft']);
+    expect((await store()).contentRequest).toBeNull();
+
+    // One asked in another opening is let go, and nothing opens.
+    await posts({ opening: 'elsewhere', collectionId: 'team', kind: 'add', seq: 3 }, 3);
+    await expect.poll(() => store().then((x) => x.contentRequest)).toBeNull();
+    await expect(page.getByLabel('New team member title').count()).resolves.toBe(0);
   });
 
   it('says which entry a selected card shows, opens it, and Back returns to the page with the same card selected', async () => {

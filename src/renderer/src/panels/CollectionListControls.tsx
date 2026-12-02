@@ -9,9 +9,10 @@
  */
 import { Fragment, useId, type ReactNode } from 'react';
 import { Library, Plus, Trash2 } from 'lucide-react';
-import type { Collection, ElementRef, InstanceNode, ListConnection, ListProp, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import type { Collection, ElementRef, GraphNode, InstanceNode, ListConnection, ListProp, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
+import { isCollectionLoop } from '@shared/types';
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, QUERY_OPERATORS, TODAY, TODAY_OPERATORS, normalizeCollectionQuery, queryEntries, type CollectionQuery, type QueryClause, type QueryOperator } from '@shared/collection-query';
-import { fieldFitProblem, rowFieldSchemas } from '@shared/collection-rows';
+import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/collection-rows';
 import { requiredGap } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
@@ -20,7 +21,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { getTree } from '@engine/tree';
 import { applyOps, toast, useStore } from '../store';
 import { Tooltip } from '../components/Tooltip';
-import { ChoiceField, DraftInput, Field, SwitchRow } from '../components/ui';
+import { ChoiceField, DraftInput, Field, Section, SwitchRow } from '../components/ui';
 import { CollectionBrowsing } from './CollectionBrowsing';
 import { contentJumpsOffered, entryAddOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
 import { entryAt, sectionSources } from '../lib/entry-source';
@@ -274,60 +275,71 @@ function FoundEntries({ state, owner, query, max, from }: { state: ProjectState;
       </button>
     </>
   );
-  if (!found.length)
-    return (
-      <div className="cq-found">
-        {/* A status, so a change to the query is heard as what it finds now. */}
-        <p role="status">
-          <strong>No published entries match yet.</strong> {left}
-        </p>
-        {(review || (offered && canAdd)) && (
-          <p className="cq-found-actions">
-            {offered && canAdd && (
-              <button type="button" className="link-btn" onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'add')}>
-                Add the first {noun}
-              </button>
-            )}
-            {review}
-          </p>
-        )}
-      </div>
-    );
   const shown = found.slice(0, 4);
   const more = found.length - shown.length;
+  // One status, kept while what it says changes (none found, then some), so the change is heard.
   return (
-    <p className="cq-found">
-      <span role="status">
-        <strong>Shows {found.length === 1 ? 'one entry' : `${found.length} entries`}:</strong>
-      </span>{' '}
-      {shown.map((e, i) => (
-        <Fragment key={e.id}>
-          {i > 0 ? ', ' : ''}
-          {offered ? (
-            <button type="button" className="link-btn" aria-label={`${verb} ${entryTitle({ collection: collection!, entry: e })} in ${name}`} onClick={() => void openEntryFrom({ collection: collection!, entry: e }, { section: from })}>
-              {entryTitle({ collection: collection!, entry: e })}
-            </button>
+    <div className="cq-found">
+      <p>
+        <span role="status">
+          {found.length ? (
+            <strong>Shows {found.length === 1 ? 'one entry' : `${found.length} entries`}:</strong>
           ) : (
-            e.title
+            <>
+              <strong>No published entries match yet.</strong> {left}
+            </>
           )}
-        </Fragment>
-      ))}
-      {more > 0 ? (
-        offered ? (
+        </span>
+        {found.length > 0 && (
           <>
-            ,{' '}
-            <button type="button" className="link-btn" aria-label={`${verb} all ${found.length} ${pluralNoun(noun)} in ${name}`} onClick={() => void openSourceCollection(collection!.settings.id, { section: from })}>
-              and {more} more
-            </button>
+            {' '}
+            {shown.map((e, i) => (
+              <Fragment key={e.id}>
+                {i > 0 ? ', ' : ''}
+                {offered ? (
+                  <button type="button" className="link-btn" aria-label={`${verb} ${entryTitle({ collection: collection!, entry: e })} in ${name}`} onClick={() => void openEntryFrom({ collection: collection!, entry: e }, { section: from })}>
+                    {entryTitle({ collection: collection!, entry: e })}
+                  </button>
+                ) : (
+                  e.title
+                )}
+              </Fragment>
+            ))}
+            {more > 0 ? (
+              offered ? (
+                <>
+                  ,{' '}
+                  <button type="button" className="link-btn" aria-label={`${verb} all ${found.length} ${pluralNoun(noun)} in ${name}`} onClick={() => void openSourceCollection(collection!.settings.id, { section: from })}>
+                    and {more} more
+                  </button>
+                </>
+              ) : (
+                '…'
+              )
+            ) : null}
+            . {left}
+            {review}
           </>
-        ) : (
-          '…'
-        )
-      ) : null}
-      . {left}
-      {review}
-    </p>
+        )}
+      </p>
+      {!found.length && (review || (offered && canAdd)) && (
+        <p className="cq-found-actions">
+          {offered && canAdd && (
+            <button type="button" className="link-btn" onClick={() => void openSourceCollection(collection!.settings.id, { section: from }, 'add')}>
+              Add the first {noun}
+            </button>
+          )}
+          {review}
+        </p>
+      )}
+    </div>
   );
+}
+
+/** How many of a list's items its component shows at most (#1931): its schema's limit, and its top level's for a menu. */
+function listCap(schema: { max?: unknown; maxTopLevel?: unknown }, connection: { fields?: { sub?: unknown } } | null): number | undefined {
+  const cap = Math.min(typeof schema.max === 'number' ? schema.max : Infinity, typeof schema.maxTopLevel === 'number' && !connection?.fields?.sub ? schema.maxTopLevel : Infinity);
+  return Number.isFinite(cap) ? cap : undefined;
 }
 
 /**
@@ -470,7 +482,7 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
   /** Where a jump to Content from this list returns to (#3018). */
   const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
   // A menu whose entries all show at its top level shows no more of them than it takes there (#1931).
-  const shown = Math.min(typeof schema.max === 'number' ? schema.max : Infinity, typeof schema.maxTopLevel === 'number' && !connection.fields?.sub ? schema.maxTopLevel : Infinity);
+  const shown = listCap(schema, connection);
   return (
     <div className="cq-source cq-connected" data-list-source={prop}>
       {toggle}
@@ -481,7 +493,7 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
         onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)}
         note={
           <>
-            <FoundEntries state={state} owner={owner} query={query} max={Number.isFinite(shown) ? shown : undefined} from={section} />
+            <FoundEntries state={state} owner={owner} query={query} max={shown} from={section} />
             <SourceJumps collection={collection} from={section} />
           </>
         }
@@ -649,15 +661,35 @@ export function EntrySourceNote({ state, selection }: { state: ProjectState; sel
   );
 }
 
-/** Each collection a placed section's lists show, for a live session's copy editor, whose Inspector has no list controls. */
-export function PlacementSourceJumps({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: InstanceNode }) {
-  const sources = sectionSources(state, owner, node);
+/**
+ * What a selected section shows of Content, for a live session's copy editor, whose Inspector has no list controls
+ * (#3018): for each of a placement's lists connected to a collection, and for a collection loop, what it finds, each
+ * entry a way to it, and the way to the collection.
+ */
+export function SectionSources({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
   const section: ElementRef = { owner, instancePath: [], nodeId: node.id };
+  const shows: Array<{ key: string; collection: Collection; query?: CollectionQuery; max?: number }> = [];
+  if (node.kind === 'repeat' && isCollectionLoop(node)) {
+    const collection = loopCollection(state, owner, node);
+    const list = node.list as Record<string, unknown>;
+    if (collection) shows.push({ key: node.id, collection, ...(Object.hasOwn(list, '$query') ? { query: list.$query as CollectionQuery } : {}) });
+  } else if (node.kind === 'instance') {
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    for (const { prop, collection } of sectionSources(state, owner, node)) {
+      const connection = normalizeConnection(node.listSources![prop]);
+      const schema = def?.properties[prop];
+      shows.push({ key: prop, collection, ...(connection ? { query: connection.query, max: schema?.type === 'list' ? listCap(schema, connection) : undefined } : {}) });
+    }
+  }
+  if (!shows.length) return null;
   return (
-    <>
-      {sources.map(({ prop, collection }) => (
-        <SourceJumps key={prop} collection={collection} from={section} />
+    <Section title="Shows" id="copy-sources" level={4}>
+      {shows.map(({ key, collection, query, max }) => (
+        <div key={key} className="cq-source">
+          {query && <FoundEntries state={state} owner={owner} query={query} max={max} from={section} />}
+          <SourceJumps collection={collection} from={section} />
+        </div>
       ))}
-    </>
+    </Section>
   );
 }

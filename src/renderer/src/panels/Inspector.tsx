@@ -148,7 +148,7 @@ import { PlacedSlotsSection } from './PlacedSlotsSection';
 import { LivePreview } from './InsertPanel';
 import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
 import { FormEndpointPicks } from './FormEndpointPicks';
-import { EntrySourceNote, ListSourceSwitch, LoopSourceControls, PlacementSourceJumps } from './CollectionListControls';
+import { EntrySourceNote, ListSourceSwitch, LoopSourceControls, SectionSources } from './CollectionListControls';
 import { connectedListItems } from '@generator/collection-loops';
 import { entryAt, listSourceCollection } from '../lib/entry-source';
 import { loopMembers } from '@engine/collection-sources';
@@ -792,7 +792,7 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
       </LockedFields>
       {/* The collections the section shows, and the entry a card shows, are written in Content, which a copy editor has (#3018). */}
       {selection?.itemPath?.length ? <EntrySourceNote state={state} selection={selection} /> : null}
-      {node.kind === 'instance' && <PlacementSourceJumps state={state} owner={ref.owner} node={node} />}
+      <SectionSources state={state} owner={ref.owner} node={node} />
     </div>
   );
 }
@@ -1701,6 +1701,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           </Problem>
         ))}
       </Problems>
+      {/* A placement repeated for each entry a collection loop lists: the entry this one is shown for (#3018). */}
+      {selection.itemPath?.length ? <EntryNoteSection state={state} selection={selection} /> : null}
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="content" level={LEVEL} remember={fields.length > 0}>
         {fields.length === 0 && <p className="faint insp-note">{emptyContentNote({ noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked })}</p>}

@@ -6,13 +6,12 @@
  * layout the jump began on, selecting the same card while it still shows the same entry, else the section. The entry
  * is only ever changed in Content's writer: nothing here edits one.
  */
-import type { ElementRef, NodeTree, ProjectState } from '@shared/types';
-import { parentMap } from '@engine/locks';
+import type { ElementRef } from '@shared/types';
 import { getState, setState, toast, type State } from '../store';
 import { OPEN_ENTRY_NOT_SAVED, contentChoiceCount, noteContentChoice, openInContent, revealSection, selectPage } from './actions';
 import { entryNounLower, isReadOnlyCollection } from './content';
-import { entryAt, type ContentReturn, type EntryAt } from './entry-source';
-import { refExists, treeFor } from './model';
+import { entryAt, returnTarget, sectionOf, type ContentReturn, type EntryAt } from './entry-source';
+import { treeFor } from './model';
 import { flushOpenPost, saveOpenPost } from './post-draft';
 import { guestHeld, isRemoteShell, remoteLeftTabs, shellRole } from './remote-session';
 import { sampleEntries } from './template-view';
@@ -30,17 +29,7 @@ export const entryAddOffered = (s: Pick<State, 'remote' | 'snapshot'>, collectio
 /** An entry's title as a jump names it ("Edit Hannah Wells"): its own, or "Untitled team member" while it has none. */
 export const entryTitle = (at: Pick<EntryAt, 'collection' | 'entry'>): string => (typeof at.entry.title === 'string' && at.entry.title.trim()) || `Untitled ${entryNounLower(at.collection)}`;
 
-/** The section an element is in, in its owner's tree: the placement it is part of, or the tree's top-level node above it. */
-export function sectionOf(state: ProjectState, ref: ElementRef): ElementRef {
-  if (ref.instancePath.length) return { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] };
-  const tree: NodeTree | undefined = treeFor(state, ref.owner);
-  if (!tree) return { owner: ref.owner, instancePath: [], nodeId: ref.nodeId };
-  const up = parentMap(tree);
-  let id = ref.nodeId;
-  const seen = new Set<string>();
-  for (let next = up.get(id); next && !seen.has(next); next = up.get(next)) seen.add((id = next));
-  return { owner: ref.owner, instancePath: [], nodeId: id };
-}
+export { returnTarget, sectionOf };
 
 /**
  * Where a jump from `from` begins, for Back: the page shown, or the collection's layout and the entry it is shown on,
@@ -78,19 +67,13 @@ export function openEntryFrom(at: Pick<EntryAt, 'collection' | 'entry'>, from: {
   return openInContent(at.collection.settings.id, at.entry.id, () => ({ contentReturn: back, contentRequest: null }));
 }
 
-/** What Back selects: the card the jump began on while it still shows the same entry, else the section, else nothing. */
-export function returnTarget(state: ProjectState, back: ContentReturn): ElementRef | null {
-  const sample = back.view.kind === 'layout' ? back.view.entryId : null;
-  if (back.item && refExists(state, back.item.ref) && entryAt(state, back.item.ref, sample)?.entry.id === back.item.entryId) return back.item.ref;
-  return refExists(state, back.section) ? back.section : null;
-}
-
 /** Back's words: the page's own title, or the layout. Null while there is nowhere to go back to. */
 export function backLabel(s: Pick<State, 'contentReturn' | 'snapshot'>): string | null {
   const back = s.contentReturn;
   const state = s.snapshot?.state;
   if (!back || !state || back.opening !== s.snapshot?.workspaceKey) return null;
-  if (back.view.kind === 'layout') return Object.hasOwn(state.collections, back.view.collectionId) ? 'Back to the layout' : null;
+  // The layout itself, which its collection may have let go of since.
+  if (back.view.kind === 'layout') return Object.hasOwn(state.collections, back.view.collectionId) && treeFor(state, back.section.owner) ? 'Back to the layout' : null;
   return Object.hasOwn(state.pages, back.view.pageId) ? `Back to ${state.pages[back.view.pageId].title}` : null;
 }
 
@@ -108,7 +91,8 @@ export async function backFromContent(): Promise<boolean> {
   const choice = contentChoiceCount();
   const view = (x: State) => JSON.stringify([x.snapshot?.workspaceKey, x.workspace ?? x.leftTab, x.mode, x.postView, x.post?.collectionId, x.post?.entryId, x.contentCollection, x.templateMode]);
   const from = view(s);
-  const still = () => view(getState()) === from && contentChoiceCount() === choice && getState().contentReturn === back && !getState().modal && !getState().postOpening;
+  // A dialog opened meanwhile, the editor's or the writer's own (its picture dialog), is in the way, as for every way into Content.
+  const still = () => view(getState()) === from && contentChoiceCount() === choice && getState().contentReturn === back && !getState().modal && !getState().postOpening && !document.querySelector('[role="dialog"][aria-modal="true"]');
   const saved = (await saveOpenPost()) && (await flushOpenPost());
   if (!still()) return false;
   if (!saved) {
@@ -118,25 +102,27 @@ export async function backFromContent(): Promise<boolean> {
   const state = getState().snapshot?.state;
   if (!state) return false;
   const v = back.view;
-  if (v.kind === 'page' ? !Object.hasOwn(state.pages, v.pageId) : !Object.hasOwn(state.collections, v.collectionId)) {
+  if (v.kind === 'page' ? !Object.hasOwn(state.pages, v.pageId) : !Object.hasOwn(state.collections, v.collectionId) || !treeFor(state, back.section.owner)) {
     setState({ contentReturn: null });
-    toast(v.kind === 'page' ? 'That page is no longer in the site.' : 'That collection is no longer in the site.', 'info');
+    toast(v.kind === 'page' ? 'That page is no longer in the site.' : Object.hasOwn(state.collections, v.collectionId) ? 'That layout is no longer in the site.' : 'That collection is no longer in the site.', 'info');
     return false;
   }
-  const target = returnTarget(state, back);
   if (v.kind === 'page') {
+    const target = returnTarget(state, back);
     // Opening the page puts the writer away (selectPage); the target is scrolled to even when it is selected already.
     if (target) revealSection(v.pageId, target);
     else selectPage(v.pageId, null);
     return true;
   }
-  // The layout stays open under Content: leaving Content shows it again, on the entry it was shown on.
-  setState({ leftTab: 'layers' });
+  // The layout stays open under Content: leaving Content shows it again, on the entry it was shown on, or on another
+  // when that one has gone meanwhile. The card is looked for as the layout shows on that entry.
   const t = getState().templateMode;
-  if (!t || t.collectionId !== v.collectionId || !!t.archive !== v.archive) {
-    const entryId = v.archive ? null : v.entryId && sampleEntries(state, v.collectionId).some((e) => e.id === v.entryId) ? v.entryId : (sampleEntries(state, v.collectionId)[0]?.id ?? null);
-    setState({ templateMode: { collectionId: v.collectionId, entryId, ...(v.archive ? { archive: true } : {}) }, definitionMode: null, previewReturn: null });
-  }
+  const kept = !!t && t.collectionId === v.collectionId && !!t.archive === v.archive;
+  const samples = sampleEntries(state, v.collectionId);
+  const entryId = kept ? t!.entryId : v.archive ? null : v.entryId && samples.some((e) => e.id === v.entryId) ? v.entryId : (samples[0]?.id ?? null);
+  const target = returnTarget(state, back, v.archive ? null : entryId);
+  setState({ leftTab: 'layers' });
+  if (!kept) setState({ templateMode: { collectionId: v.collectionId, entryId, ...(v.archive ? { archive: true } : {}) }, definitionMode: null, previewReturn: null });
   setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1 });
   return true;
 }

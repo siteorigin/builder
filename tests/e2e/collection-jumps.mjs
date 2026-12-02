@@ -2,7 +2,8 @@
 // collection. A click on the grid, then on Hannah's card, selects her card, and the Inspector names the entry it shows
 // with Edit Hannah Wells; that opens her in Content's writer, where her name and role are changed; Back to Home saves
 // them, returns to the page and finds her card selected again, updated, and scrolled into view. An edit that takes her
-// out of the list returns to the Team section instead. Her words are never typed over on the canvas.
+// out of the list returns to the Team section instead. A card's words are never typed over on the canvas: a
+// double-click says where they are changed, with the way there.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { clickPreview, createProject, eventually, launch, openInspector, scratch, step } from './harness.mjs';
@@ -48,13 +49,12 @@ await eventually(async () => assert.equal(await inspector.getByRole('button', { 
 assert.equal(await inspector.getByRole('button', { name: 'Open Team', exact: true }).count(), 1, 'the grid opens its collection');
 assert.equal(await inspector.getByRole('button', { name: 'Add team member' }).count(), 1, 'and its new-entry form');
 
-step('the next click selects her card; Edit Hannah Wells opens her in the writer; her words are not typed over on the canvas');
+step('the next click selects her card, and Edit Hannah Wells opens her in the writer');
 await clickPreview(win, hannah.locator('.team__role'));
 await eventually(async () => assert.match(await inspector.innerText(), /From “Hannah Wells” in Team/, 'the Inspector names the entry her card shows'));
 assert.doesNotMatch(await inspector.innerText(), /no longer in the list/, 'a connected card never reads as gone');
-await clickPreview(win, hannah.locator('.team__name'), { clickCount: 2 });
-await eventually(async () => assert.match(await win.locator('.toast').last().innerText(), /This shows “Hannah Wells” from Team, so it is changed in the entry/, 'a double-click says where her name is changed'));
-assert.equal(await frame.locator('[contenteditable="true"]').count(), 0, 'nothing on the canvas is typed into');
+const cardLabel = await inspected.innerText();
+assert.notEqual(cardLabel, 'Team', 'her card, not the grid, is selected');
 await inspector.getByRole('button', { name: 'Edit Hannah Wells' }).click();
 await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Hannah Wells', 'the writer holds Hannah'));
 await writer.locator('.post-title-input').fill('Hannah Wells-Price');
@@ -70,6 +70,7 @@ await eventually(async () => {
 });
 await eventually(async () => assert.equal(await writer.isVisible(), false, 'Content is left'));
 await eventually(async () => assert.match(await inspector.innerText(), /From “Hannah Wells-Price” in Team/, 'her card is selected again'));
+assert.equal(await inspected.innerText(), cardLabel, 'the card itself, as before');
 const updated = frame.locator('.team__member', { hasText: 'Hannah Wells-Price' }).first();
 await eventually(async () => assert.match(await updated.innerText(), /Lead designer/, 'the card shows her new role'));
 await eventually(async () => assert.equal(await updated.evaluate((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; }), true, 'her card is scrolled into view'));
@@ -82,6 +83,18 @@ await writer.getByRole('button', { name: 'Back to Home' }).click();
 await eventually(async () => assert.equal((await snapshot()).state.collections.team.entries.en_hannah.values.role ?? '', '', 'her role is cleared'));
 await eventually(async () => assert.equal(await inspected.innerText(), 'Team', 'the Team section is selected instead'));
 await eventually(async () => assert.equal(await frame.locator('.team__member', { hasText: 'Hannah' }).count(), 0, 'she no longer shows'));
+
+step('a double-click on a card’s name types nothing there, and says where it is changed, with the way to it');
+const marcus = frame.locator('.team__member', { hasText: 'Marcus Lee' }).first();
+await marcus.scrollIntoViewIfNeeded();
+await clickPreview(win, marcus.locator('.team__role'));
+await eventually(async () => assert.match(await inspector.innerText(), /From “Marcus Lee” in Team/));
+await clickPreview(win, marcus.locator('.team__name'), { clickCount: 2 });
+const note = win.locator('.toast', { hasText: 'This shows “Marcus Lee” from Team, so it is changed in the entry.' });
+await eventually(async () => assert.equal(await note.count(), 1, 'a double-click says where his name is changed'));
+assert.equal(await frame.locator('[contenteditable="true"]').count(), 0, 'nothing on the canvas is typed into');
+await note.getByRole('button', { name: 'Edit Marcus Lee' }).click();
+await eventually(async () => assert.equal(await writer.locator('.post-title-input').inputValue(), 'Marcus Lee', 'its Edit opens him in the writer'));
 
 assert.deepEqual(errors, [], 'no errors on the page');
 await app.close();

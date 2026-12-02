@@ -5,13 +5,15 @@
  * and Content's Back can find the same card again. Pure, over the project; lib/collection-jumps makes the jumps.
  */
 import type { Collection, ComponentDefinition, ElementRef, EntryDoc, InstanceNode, NodeTree, OwnerRef, ProjectState, RepeatNode } from '@shared/types';
-import { isCollectionLoop, repeatProp } from '@shared/types';
+import { isBinding, isCollectionLoop, repeatProp } from '@shared/types';
+import { archivePages } from '@shared/archives';
 import { normalizeConnection } from '@shared/collection-rows';
+import { parseCodeText } from '@shared/code-text';
 import { repeatedPartList } from '@shared/item-styles';
 import { loopCollection, queryCollectionOf } from '@engine/collection-sources';
 import { parentMap } from '@engine/locks';
 import { connectedListItems, loopEntries, type LoopPlace } from '@generator/collection-loops';
-import { resolveRef, treeFor } from './model';
+import { parseCtx, refExists, resolveRef, treeFor, type BridgeDesc } from './model';
 
 /**
  * Where a jump from a section to Content began, for Content's Back (#3018): the page, or the collection's layout and
@@ -68,6 +70,23 @@ export function sectionSources(state: ProjectState, owner: OwnerRef, node: Insta
   });
 }
 
+/** The entry `itemId` names in a placement's list connected to a collection, while the list shows it. */
+function shownIn(state: ProjectState, owner: OwnerRef, at: { node: InstanceNode; def: ComponentDefinition }, prop: string, itemId: string, place: LoopPlace): EntryAt | null {
+  const collection = listSourceCollection(state, owner, at.node, prop);
+  const entry = collection ? own(collection.entries, itemId) : undefined;
+  if (!collection || !entry) return null;
+  return connectedListItems(state, at.def, at.node, prop, place)?.some((r) => r.id === itemId) ? { collection, entry } : null;
+}
+
+/**
+ * The first page of a collection's index, as the editor shows its index layout: the entries an archive loop lists
+ * there. Undefined outside an index layout.
+ */
+function firstIndexPage(state: ProjectState, owner: OwnerRef): readonly string[] | undefined {
+  if (owner.kind !== 'archive') return undefined;
+  return archivePages(state).find((p) => p.collectionId === owner.id && !p.term && p.page === 1)?.entryIds;
+}
+
 /** The repeat nearest around `nodeId` in `tree`, not the node itself. */
 function repeatAround(tree: NodeTree | undefined, nodeId: string): RepeatNode | undefined {
   if (!tree) return undefined;
@@ -104,23 +123,31 @@ export function entryAt(state: ProjectState, ref: ElementRef | null | undefined,
     const entry = collection ? own(collection.entries, itemId) : undefined;
     return collection && entry && shown(itemId) ? { collection, entry } : null;
   };
-  /** One of a placement's lists, by its property: its entries, when it is connected. */
-  const listed = (at: { node: InstanceNode; def: ComponentDefinition }, prop: string | undefined): EntryAt | null => {
-    if (!prop || !Object.hasOwn(at.node.listSources ?? {}, prop)) return null;
-    const rows = connectedListItems(state, at.def, at.node, prop, place);
-    return found(listSourceCollection(state, ref.owner, at.node, prop), (id) => !!rows?.some((r) => r.id === id));
+  /**
+   * One of the lists of the placement at `instancePath[k]`, by its property: its entries when it is connected, or, for
+   * a list the placement is passed from the component around it (`{ $prop }`), that component's list, outwards.
+   */
+  const listed = (k: number, prop: string | undefined): EntryAt | null => {
+    for (let j = k; j >= 0 && prop; j--) {
+      const at = placementAt(state, ref, j);
+      if (!at) return null;
+      if (Object.hasOwn(at.node.listSources ?? {}, prop)) return shownIn(state, ref.owner, at, prop, itemId, place);
+      const passed = own(at.node.props as Record<string, unknown>, prop);
+      prop = isBinding(passed) && '$prop' in passed && typeof passed.$prop === 'string' ? passed.$prop : undefined;
+    }
+    return null;
   };
-  /** A repeat around the element: a placement's list, a collection loop, or neither. */
-  const repeated = (loop: RepeatNode, at: { node: InstanceNode; def: ComponentDefinition } | undefined): EntryAt | null => {
-    if (!isCollectionLoop(loop)) return at ? listed(at, repeatProp(loop)) : null;
+  /** A repeat around the element, in the placement at `instancePath[k]` (or the owner's tree, at -1): a list, a collection loop, or neither. */
+  const repeated = (loop: RepeatNode, k: number): EntryAt | null => {
+    if (!isCollectionLoop(loop)) return k >= 0 ? listed(k, repeatProp(loop)) : null;
     const list = loop.list as Record<string, unknown>;
-    // An archive page's loop lists the entries of the page shown, which the editor does not keep: any of the collection's.
-    if (Object.hasOwn(list, '$archive')) return found(loopCollection(state, ref.owner, loop), () => true);
+    // An index layout's loop lists the entries of the index page shown: the first, in the editor.
+    if (Object.hasOwn(list, '$archive')) return found(loopCollection(state, ref.owner, loop), (id) => !!firstIndexPage(state, ref.owner)?.includes(id));
     return found(loopCollection(state, ref.owner, loop), (id) => loopEntries(state, loop, place).entries.some((e) => e.id === id));
   };
   // A code component has no tree: its part names the list it repeats over.
   const r = resolveRef(state, ref);
-  if (!r.node && r.def?.kind === 'code' && r.instance && ref.partId && ref.instancePath.length === 1) return listed({ node: r.instance, def: r.def }, repeatedPartList(r.def, ref.partId));
+  if (!r.node && r.def?.kind === 'code' && r.instance && ref.partId && ref.instancePath.length) return listed(ref.instancePath.length - 1, repeatedPartList(r.def, ref.partId));
   // From the element outwards, through each placement around it: the first repeat met is the one its item is of.
   let nodeId = ref.nodeId;
   for (let k = ref.instancePath.length; k >= 0; k--) {
@@ -128,8 +155,44 @@ export function entryAt(state: ProjectState, ref: ElementRef | null | undefined,
     if (k > 0 && !at) return null;
     const tree = k > 0 ? at!.def.tree : treeFor(state, ref.owner);
     const loop = repeatAround(tree, nodeId);
-    if (loop) return repeated(loop, at);
+    if (loop) return repeated(loop, k - 1);
     if (k > 0) nodeId = ref.instancePath[k - 1];
   }
   return null;
+}
+
+/**
+ * The entry a code placement's marked text shows (`bind` names a list's field and the item, "people.name" of one
+ * person), when that list is connected to a collection and still shows it: for text the component marks without a part
+ * of its own to select (#3018). Null otherwise.
+ */
+export function codeTextEntry(state: ProjectState, d: Pick<BridgeDesc, 'ctx' | 'node' | 'bind'>, sample: string | null = null): EntryAt | null {
+  const p = typeof d.bind === 'string' ? parseCtx(d.ctx) : null;
+  const marked = p && !p.path.length ? parseCodeText(d.bind!) : null;
+  if (!p || !marked || marked.itemId === undefined) return null;
+  const node = own(treeFor(state, p.owner)?.nodes ?? {}, d.node);
+  const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
+  if (node?.kind !== 'instance' || def?.kind !== 'code' || !Object.hasOwn(node.listSources ?? {}, marked.prop)) return null;
+  return shownIn(state, p.owner, { node, def }, marked.prop, marked.itemId, placeOf(p.owner, sample));
+}
+
+/** The section an element is in, in its owner's tree: the placement it is part of, or the tree's top-level node above it. */
+export function sectionOf(state: ProjectState, ref: ElementRef): ElementRef {
+  if (ref.instancePath.length) return { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] };
+  const tree: NodeTree | undefined = treeFor(state, ref.owner);
+  if (!tree) return { owner: ref.owner, instancePath: [], nodeId: ref.nodeId };
+  const up = parentMap(tree);
+  let id = ref.nodeId;
+  const seen = new Set<string>();
+  for (let next = up.get(id); next && !seen.has(next); next = up.get(next)) seen.add((id = next));
+  return { owner: ref.owner, instancePath: [], nodeId: id };
+}
+
+/**
+ * What Content's Back selects (#3018): the card the jump began on while it still shows the same entry, else the
+ * section, else nothing. `sample` is the entry the layout is shown on now, when Back returns to one.
+ */
+export function returnTarget(state: ProjectState, back: ContentReturn, sample: string | null = back.view.kind === 'layout' ? back.view.entryId : null): ElementRef | null {
+  if (back.item && refExists(state, back.item.ref) && entryAt(state, back.item.ref, sample)?.entry.id === back.item.entryId) return back.item.ref;
+  return refExists(state, back.section) ? back.section : null;
 }

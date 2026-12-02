@@ -440,6 +440,11 @@ export function PostsPanel() {
     if (!(adding && title.trim())) {
       addTarget.current = { collectionId: request.collectionId, workspaceKey: now };
       setAdding(true);
+    } else {
+      // A new entry begun for another collection is never turned into one of this: it is said, and resumed.
+      const cols = getState().snapshot?.state.collections ?? {};
+      const other = addTarget.current && addTarget.current.collectionId !== request.collectionId && Object.hasOwn(cols, addTarget.current.collectionId) ? cols[addTarget.current.collectionId] : undefined;
+      if (other) toast(`The new ${entryNounLower(other)} begun in ${other.settings.name} is still open. Create or cancel it, then add ${withArticle(entryNounLower(Object.hasOwn(cols, request.collectionId) ? cols[request.collectionId] : undefined))}.`, 'info');
     }
     requestAnimationFrame(() => {
       formRef.current?.scrollIntoView({ block: 'nearest' });
