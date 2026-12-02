@@ -387,6 +387,10 @@ export interface DeployBuiltOptions {
   passwordGate?: boolean;
   /** Handed to the adapter too (DeployRequest.beforeRetry): asked before such a request is sent again. */
   beforeRetry?(): void;
+  /** Handed to the adapter (DeployRequest.netlifyForms): a page the website ships sends a form through Netlify Forms. */
+  netlifyForms?: boolean;
+  /** What the adapter says the author has to do at the host (DeployRequest.warn), with no secret in it. */
+  warn?(message: string): void;
 }
 
 /** What a publish handed over, or found it need not (`upToDate`), and the digest of the website it built (deployDigest). */
@@ -458,6 +462,8 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     ...(opts.beforeLive ? { beforeLive: opts.beforeLive } : {}),
     ...(opts.passwordGate ? { passwordGate: true as const } : {}),
     ...(opts.beforeRetry ? { beforeRetry: opts.beforeRetry } : {}),
+    ...(opts.netlifyForms ? { netlifyForms: true as const } : {}),
+    ...(opts.warn ? { warn: (message: string) => opts.warn!(redact(message)) } : {}),
     onProgress: (done: number, total: number) => {
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
     }

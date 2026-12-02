@@ -162,7 +162,7 @@ export const FORM_SERVICES: Record<string, { prop: string; setup: string; missin
   },
   netlify: {
     prop: 'formName',
-    setup: 'Works when the site is hosted on Netlify: turn on form detection under Forms in the site’s Netlify settings, then deploy. Messages are listed there under this name, so give each form on the site its own.',
+    setup: 'Works when the site is hosted on Netlify. Publishing to Netlify from SiteOrigin Builder turns on its form detection; a site deployed another way needs form detection turned on under Forms in the site’s Netlify settings, then a deploy. Messages are listed there under this name, so give each form on the site its own.',
     missing: 'Add a form name for Netlify Forms.'
   }
 };
