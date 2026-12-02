@@ -49,7 +49,7 @@ export const SHOPIFY_MARKET_CSS = `/* The Market Selector (runtime/${MARKET_SELE
 :where(.so-market__field select) { min-height: 44px; max-width: 100%; padding: 0.4rem 0.6rem; border: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 30%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
 :where(.so-market__apply) { min-height: 44px; }
 :where(.so-market__status) { flex-basis: 100%; margin: 0; text-align: center; }
-:where(.so-market__status:empty) { display: none; }
+:where(.so-market__status:empty) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 :where(.so-market select:focus-visible, .so-market button:focus-visible) { outline: 2px solid var(--so-color-focus, Highlight); outline-offset: 2px; }
 :where(.so-market button:disabled) { cursor: not-allowed; opacity: 0.55; }
 @media print { .so-market { display: none !important; } }
@@ -96,11 +96,14 @@ export function chosenMarket(cookie) {
 /** The store's countries and languages as an answer holds them, or null when it does not. */
 const localizationOf = (v) => (v && Array.isArray(v.availableCountries) && v.country && v.language && Array.isArray(v.availableLanguages) ? v : null);
 
-/** What the store's countries and languages were last asked in, kept for the visit so each page does not ask again. */
+/** How long the store's countries and languages are kept for the visit: a market the merchant turns off is heard of soon. */
+const KEEP_LOCALIZATION = 10 * 60 * 1000;
+
+/** What the store's countries and languages were last asked in, kept a while so each page does not ask again. */
 function kept(key, asked) {
 	try {
 		const found = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-		return found && found.asked === asked ? localizationOf(found.localization) : null;
+		return found && found.asked === asked && Date.now() - found.at < KEEP_LOCALIZATION ? localizationOf(found.localization) : null;
 	} catch {
 		return null;
 	}
@@ -112,13 +115,13 @@ function kept(key, asked) {
  * and languages, and keeps up with a choice made in another tab of the website.
  */
 export function provideShopifyMarket(config, cart) {
-	let chosen = $state.raw(typeof document === 'undefined' ? null : chosenMarket(config.cookie));
+	// A live guest's requests reach the host's server without the guest's cookies: a server's pages could not follow a
+	// choice made there, so none is offered, and the guest's browser asks in the site's own market as those pages do.
+	const guest = config.serverPages && typeof window !== 'undefined' && !!window.__siteoriginLiveViewer;
+	let chosen = $state.raw(typeof document === 'undefined' || guest ? null : chosenMarket(config.cookie));
 	let localization = $state.raw(null);
 	let busy = $state(false);
 	let failed = $state(false);
-	// A live guest's requests reach the host's server without the guest's cookies: a server's pages could not follow a
-	// choice made there, so none is offered.
-	const guest = config.serverPages && typeof window !== 'undefined' && !!window.__siteoriginLiveViewer;
 	const tabsKey = shopifyStorageKey(config.connection, 'market');
 	const localizationKey = shopifyStorageKey(config.connection, 'localization');
 	const stop = typeof AbortController === 'undefined' ? null : new AbortController();
@@ -128,7 +131,8 @@ export function provideShopifyMarket(config, cart) {
 		const url = new URL(location.href);
 		if (url.searchParams.has('after')) {
 			url.searchParams.delete('after');
-			await goto(url, { replaceState: true, noScroll: true, keepFocus: true });
+			// Every load again (refreshAll), so a page preloaded in the old market is not shown.
+			await goto(url, { replace: true, reset: false, refreshAll: true });
 		} else await invalidate(MARKET_DEPENDENCY);
 	}
 
@@ -136,7 +140,10 @@ export function provideShopifyMarket(config, cart) {
 	async function load() {
 		const asked = market.active ? marketText(market.active) : '';
 		const known = kept(localizationKey, asked);
-		if (known) return (localization = known);
+		if (known) {
+			localization = known;
+			return repair();
+		}
 		try {
 			let answer;
 			if (config.endpoint) {
@@ -146,7 +153,7 @@ export function provideShopifyMarket(config, cart) {
 			if (!localizationOf(answer) || stop?.signal.aborted) return;
 			localization = answer;
 			try {
-				sessionStorage.setItem(localizationKey, JSON.stringify({ asked, localization: answer }));
+				sessionStorage.setItem(localizationKey, JSON.stringify({ asked, at: Date.now(), localization: answer }));
 			} catch {
 				// Not kept: the next page asks again.
 			}
@@ -165,7 +172,8 @@ export function provideShopifyMarket(config, cart) {
 		}
 		chosen = next;
 		try {
-			localStorage.setItem(tabsKey, marketText(next));
+			// A new value every time, so every other tab hears it, even of a market it was already in.
+			localStorage.setItem(tabsKey, marketText(next) + ' ' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
 		} catch {
 			// No storage: the other tabs follow when they next load.
 		}
@@ -174,21 +182,32 @@ export function provideShopifyMarket(config, cart) {
 	/**
 	 * Moves the buyer to \`wanted\` (or the closest market the store sells in): their cart first, then the market kept and
 	 * the pages asked again. Says whether it moved; a cart Shopify would not move keeps the market as it was, and the cart
-	 * says why.
+	 * says why. \`still\` (for a move nobody asked for) drops it once the buyer has chosen another meanwhile.
 	 */
-	async function choose(wanted) {
+	async function choose(wanted, still) {
+		if (guest) return false;
 		const next = localization ? marketWithin(localization, wanted, config.fallback) : wanted;
 		const was = market.active;
-		if (!next || (sameMarket(next, was) && chosen)) return true;
+		const there = !cart?.state?.cart || cart.state.cart.countryCode === next?.country;
+		if (!next || (sameMarket(next, was) && chosen && there)) return true;
 		busy = true;
 		failed = false;
+		let moved = false;
+		const move = () => {
+			keep(next);
+			moved = true;
+		};
 		try {
-			const outcome = cart ? await cart.changeCountry(next.country, () => keep(next)) : (keep(next), { ok: true });
-			if (!outcome.ok) {
-				failed = true;
+			const outcome = cart ? await cart.changeCountry(next.country, move, still) : (!still || still()) && (move(), { ok: true });
+			if (!outcome?.ok) {
+				failed = !!outcome;
 				return false;
 			}
-			// The cart's lines, in the new language; its prices came with the move.
+			if (!moved) return false;
+			// The cart's lines, in the new language; its prices came with the move. What the move took out or repriced is
+			// shown at once, before another change can say something else.
+			const notice = cart?.state?.notice;
+			if (notice?.kind === 'market' && (notice.unavailable.length || notice.repriced.length)) cart.show();
 			if (cart && was?.language !== next.language) cart.refresh();
 			await reload();
 			await load();
@@ -198,6 +217,9 @@ export function provideShopifyMarket(config, cart) {
 		}
 	}
 
+	/** Whether the buyer's market is still \`market\`: what every tab keeps in the cookie, else this page's. */
+	const stillIn = (market) => () => sameMarket(chosenMarket(config.cookie) ?? chosen, market);
+
 	/**
 	 * A market the store no longer sells in (a country or language the merchant has since turned off) is the buyer's no
 	 * longer: they are moved to the closest one it does, the site's own first.
@@ -205,13 +227,20 @@ export function provideShopifyMarket(config, cart) {
 	function repair() {
 		if (!chosen || !localization || busy) return;
 		const offered = marketWithin(localization, chosen, config.fallback);
-		if (!sameMarket(offered, chosen)) choose(offered);
+		if (!sameMarket(offered, chosen)) choose(offered, stillIn(chosen));
 	}
 
 	const market = {
 		/** The market prices are asked in now: the buyer's, else the site's own (null: the store's own default). */
 		get active() {
 			return chosen ?? config.fallback;
+		},
+		/**
+		 * The market a cart change is sent in, read when it is sent: the one every tab of the website keeps (the cookie),
+		 * which may be newer than this page has heard of, else \`active\`.
+		 */
+		current() {
+			return (!guest && typeof document !== 'undefined' && chosenMarket(config.cookie)) || market.active;
 		},
 		/** The store's countries and languages (Shopify's \`localization\`), once they have been asked for. */
 		get localization() {
@@ -235,22 +264,23 @@ export function provideShopifyMarket(config, cart) {
 
 	// A cart in another country than the buyer chose (made before the choice, or in a tab that had not heard of it) is
 	// moved to it once its reading shows it: Shopify prices a cart in its own country, whatever a request asks in.
+	// Once for each market chosen: a move Shopify refuses is not tried again until the buyer chooses.
 	let reconciled = null;
 	$effect(() => {
 		const s = cart?.state;
 		const want = chosen;
-		if (!s?.ready || s.pending || s.stale || !want || !s.cart?.countryCode || s.cart.countryCode === want.country) return;
+		if (!s?.ready || s.pending || s.stale || !want || !s.cart || s.cart.countryCode === want.country) return;
 		const key = marketText(want);
 		if (reconciled === key) return;
 		reconciled = key;
-		untrack(() => cart.changeCountry(want.country));
+		untrack(() => cart.changeCountry(want.country, undefined, stillIn(want)));
 	});
 
 	onMount(() => {
 		load();
 		// A choice made in another tab of the website: this one follows, its pages and cart asked for again.
 		const heard = (event) => {
-			if (event.key !== tabsKey && event.key !== null) return;
+			if (guest || (event.key !== tabsKey && event.key !== null)) return;
 			const now = chosenMarket(config.cookie);
 			if (!now || sameMarket(now, chosen)) return;
 			chosen = now;
@@ -282,6 +312,8 @@ export function marketSelectorSvelte(): string {
 	const text = visitorText();
 	const localization = $derived(market.localization);
 	const current = $derived(localization ? marketWithin(localization, market.active) : null);
+	/** The buyer's market is one the store no longer sells in: the closest one it does is shown, to be applied. */
+	const stale = $derived(!!current && !!market.active && !sameMarket(current, market.active));
 	/** What the buyer picked and has not applied yet. */
 	let picked = $state.raw(null);
 	const shown = $derived(picked ?? current);
@@ -301,7 +333,7 @@ export function marketSelectorSvelte(): string {
 	const pickLanguage = (event) => (picked = { country: shown.country, language: event.currentTarget.value });
 	async function apply(event) {
 		event.preventDefault();
-		const sent = picked;
+		const sent = picked ?? (stale ? current : null);
 		if (!sent) return;
 		const moved = await market.choose(sent);
 		// Only the choice sent is cleared: one picked meanwhile stays.
@@ -331,7 +363,7 @@ export function marketSelectorSvelte(): string {
 				</select>
 			</label>
 		{/if}
-		<button type="submit" class="so-btn so-btn--secondary so-market__apply" disabled={market.busy || !picked || sameMarket(picked, current)}>{text().storeMarketApply}</button>
+		<button type="submit" class="so-btn so-btn--secondary so-market__apply" disabled={market.busy || (!picked && !stale) || (!!picked && !stale && sameMarket(picked, current))}>{text().storeMarketApply}</button>
 		<p class="so-market__status" role="status">{market.failed ? text().storeMarketFailed : ''}</p>
 	</form>
 {/if}
@@ -376,9 +408,11 @@ export async function GET({ cookies, getClientAddress }) {
 	} catch {
 		// A host that does not say who asks.
 	}
-	const client = privateToken && CONNECTION.mode !== 'mock' ? createServerStorefrontClient(CONNECTION, { privateToken, buyerIp, market }) : createStorefrontClient(CONNECTION, { market });
 	try {
+		const client = privateToken && CONNECTION.mode !== 'mock' ? createServerStorefrontClient(CONNECTION, { privateToken, buyerIp, market }) : createStorefrontClient(CONNECTION, { market });
 		const localization = await client.getLocalization({ signal: AbortSignal.timeout(10000) });
+		// Only an answer that holds the store's countries is kept, or given.
+		if (!localization || !Array.isArray(localization.availableCountries) || !localization.country) throw new Error('No localization');
 		answers.delete(key);
 		answers.set(key, { until: Date.now() + KEEP, localization });
 		while (answers.size > 300) answers.delete(answers.keys().next().value);

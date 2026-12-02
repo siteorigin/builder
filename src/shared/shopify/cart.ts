@@ -729,14 +729,17 @@ export function cartController(opts: CartControllerOptions) {
      * bought there or whose price changed (market.ts, marketCartChanges). `moved` runs in the same turn once the cart is
      * in that country, or there is no cart to move (none yet, or it expired): where the buyer's new market is kept, so a
      * change queued after this one is made in it. A cart Shopify does not move keeps its country, and `moved` never runs.
+     * `still`, asked once the turn has come, says whether the move is still wanted: one queued for a market the buyer has
+     * since left (in another tab, say) is dropped, sending nothing and running no `moved`.
      */
-    changeCountry(countryCode: string, moved?: () => void): Promise<CartOutcome> {
+    changeCountry(countryCode: string, moved?: () => void, still?: () => boolean): Promise<CartOutcome> {
       const command = parseCartCommand({ type: 'buyer', buyerIdentity: { countryCode } });
       if (!command) return Promise.resolve(INVALID);
       if (state.checkingOut) return Promise.resolve(CHECKING_OUT);
       return queue(async () => {
         // A cart that could not be read may be one to move: it is read first, and nothing is kept while it cannot be.
         if ((!state.ready || state.stale) && !(await reread())) return failed('failed');
+        if (still && !still()) return { ok: true, warnings: [] };
         const before = state.cart;
         if (!before || before.countryCode === countryCode) {
           moved?.();

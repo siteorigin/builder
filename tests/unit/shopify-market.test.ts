@@ -51,6 +51,7 @@ describe('a market as the website keeps it', () => {
   it('is the same market only when both halves are', () => {
     expect(sameMarket({ country: 'CA', language: 'FR' }, { country: 'CA', language: 'FR' })).toBe(true);
     expect(sameMarket({ country: 'CA', language: 'FR' }, { country: 'CA', language: 'EN' })).toBe(false);
+    expect(sameMarket({ country: 'CA', language: 'EN' }, { country: 'US', language: 'EN' })).toBe(false);
     expect(sameMarket(null, null)).toBe(false);
     expect(sameMarket(undefined, { country: 'CA', language: 'FR' })).toBe(false);
   });
@@ -143,15 +144,28 @@ describe('what moving a cart did to it', () => {
 
   it('names a line whose price for one changed in the same currency, whatever its quantity or the decimals', () => {
     const before = cart([line('l1', V1, money('25.0')), line('l2', V2, money('10.5'))]);
-    const after = cart([line('l1', V1, money('25.00'), { quantity: 3 }), line('l2', V2, money('11.00'))]);
+    const after = cart([line('l1', V1, money('25.00'), { quantity: 3, total: money('75.00') }), line('l2', V2, money('11.00'))]);
     expect(marketCartChanges(before, after)).toEqual({ currency: null, unavailable: [], repriced: ['Candle (1002)'] });
+    // The same price for one is no change, wherever it goes.
+    expect(marketCartChanges(before, cart([line('l1', V1, money('25.00')), line('l2', V2, money('10.50'))]))).toEqual({ currency: null, unavailable: [], repriced: [] });
   });
 
   it('follows a line Shopify gave a new ID by its variant, when only one line holds it', () => {
-    const before = cart([line('l1', V1, money('25.0')), line('l2', V2, money('10.5')), line('l3', V2, money('10.5'))]);
-    const after = cart([line('n1', V1, money('26.0')), line('n2', V2, money('10.5')), line('n3', V2, money('10.5'))]);
+    const before = cart([line('l1', V1, money('25.0')), line('l2', V2, money('10.5')), line('l3', V2, money('12.0'))]);
+    const after = cart([line('n1', V1, money('26.0')), line('n2', V2, money('11.0')), line('n3', V2, money('13.0'))]);
     // V1 is followed; the two V2 lines cannot be told apart, and are still there, so nothing is said of them.
     expect(marketCartChanges(before, after)).toEqual({ currency: null, unavailable: [], repriced: ['Candle (1001)'] });
+  });
+
+  it('follows a variant by its line only when both readings are whole, and a line by its own ID always', () => {
+    // Line l1 (V1 at $10) is on a page the reading after the move did not reach; l2, another line of V1, is on the one it did.
+    const before = cart([line('l1', V1, money('10.0'))]);
+    const after = cart([line('l2', V1, money('15.0'))], 'USD', false);
+    expect(marketCartChanges(before, after)).toEqual({ currency: null, unavailable: [], repriced: [] });
+    expect(marketCartChanges(before, { ...after, complete: true })).toEqual({ currency: null, unavailable: [], repriced: ['Candle (1001)'] });
+    // Two lines of one variant, one kept by its ID with a new price.
+    const two = cart([line('l1', V1, money('10.0')), line('l2', V1, money('10.0'))]);
+    expect(marketCartChanges(two, cart([line('l1', V1, money('12.0')), line('l2', V1, money('10.0'))]))).toEqual({ currency: null, unavailable: [], repriced: ['Candle (1001)'] });
   });
 
   it('names a line by its product and its variant, when it has one', () => {

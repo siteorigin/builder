@@ -45,7 +45,7 @@ describe('the files of a site that sells', () => {
     for (const path of MARKET_FILES) expect(files.has(path), path).toBe(true);
     const layout = files.get('src/routes/+layout.svelte')!;
     expect(layout).toContain('const shopifyMarket = provideShopifyMarket(');
-    expect(layout).toContain('market: () => shopifyMarket.active');
+    expect(layout).toContain('market: () => shopifyMarket.current()');
     expect(layout).toMatch(/\{#if showFooter\}[\s\S]*<ShopifyMarketSelector market=\{shopifyMarket\} \/>\n\{\/if\}/);
     expect(layout).toContain(JSON.stringify(marketCookieName(state)));
     // A static website asks the store itself; a website with a server answers the store's markets from its own endpoint.
@@ -115,16 +115,17 @@ async function built<T>(state: ProjectState, entry: string, stubs: Record<string
 const KIT = 'export const json = (data, init = {}) => new Response(JSON.stringify(data), { status: init.status ?? 200, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });\nexport function error(status, message) { throw Object.assign(new Error(message), { status }); }\n';
 
 /** Shopify's Storefront API answering each request in the market it asks in: a price in each country's currency. */
-function storefront() {
-  const sent: Array<{ op: string; variables: Record<string, unknown>; headers: Record<string, string> }> = [];
+function storefront(opts: { missing?: Record<string, string[]>; empty?: boolean } = {}) {
+  const sent: Array<{ op: string; variables: Record<string, unknown>; headers: Record<string, string>; query: string }> = [];
   const PRICES: Record<string, { amount: string; currencyCode: string }> = { US: { amount: '25.0', currencyCode: 'USD' }, CA: { amount: '34.0', currencyCode: 'CAD' }, GB: { amount: '20.0', currencyCode: 'GBP' } };
   vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as { query: string; variables: Record<string, any> };
     const op = operationName(body.query);
-    sent.push({ op, variables: body.variables, headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)) });
+    sent.push({ op, variables: body.variables, headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)), query: body.query });
     const v = body.variables;
     let data: unknown;
-    if (op === 'GetProduct') {
+    if (op === 'GetProduct' && opts.missing?.[v.country]?.includes(v.handle)) data = { data: { product: null } };
+    else if (op === 'GetProduct') {
       const price = PRICES[v.country] ?? PRICES.US;
       const p = structuredClone(product.data.product) as Record<string, any>;
       p.priceRange = { minVariantPrice: price, maxVariantPrice: price };
@@ -132,7 +133,14 @@ function storefront() {
       p.variants.nodes = p.variants.nodes.map((n: Record<string, unknown>) => ({ ...n, price }));
       p.title = v.language === 'FR' ? 'Bougie' : 'Candle';
       data = { data: { product: p } };
-    } else if (op === 'GetLocalization') data = localization;
+    } else if (op === 'GetLocalization') {
+      // Each market's answer names the country it was asked in.
+      const answer = structuredClone(localization.data.localization) as Record<string, any>;
+      answer.country = { ...answer.country, isoCode: v.country ?? 'US' };
+      data = { data: opts.empty ? {} : { localization: answer } };
+    } else if (op === 'ListProducts' || op === 'ListCollections') {
+      data = { data: { [op === 'ListProducts' ? 'products' : 'collections']: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ handle: `${String(v.country).toLowerCase()}-${op === 'ListProducts' ? 'candle' : 'candles'}` }] } } };
+    }
     else if (op === 'CreateCart') data = cartCreate;
     else data = { errors: [{ message: `not here: ${op}` }] };
     return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -188,6 +196,17 @@ describe('a website with a server', () => {
     expect(sent).toHaveLength(4);
   });
 
+  it('lists the sitemap’s products in the site’s own market, whatever the buyer chose, asking once', async () => {
+    const { handles } = (await server()) as unknown as { handles: (e: unknown, limit: number) => Promise<{ products: string[] }> };
+    const sent = storefront();
+    expect((await handles(event('/sitemap.xml', { [cookie]: 'CA-FR' }), 10)).products).toEqual(['us-candle']);
+    expect((await handles(event('/sitemap.xml', { [cookie]: 'GB-EN' }), 10)).products).toEqual(['us-candle']);
+    expect(sent.map((x) => [x.op, x.variables.country])).toEqual([
+      ['ListProducts', 'US'],
+      ['ListCollections', 'US']
+    ]);
+  });
+
   it('asks in the buyer’s market with the store’s private token too', async () => {
     const { page } = await server(PRIVATE_TOKEN);
     const sent = storefront();
@@ -217,13 +236,31 @@ describe('a website with a server', () => {
       expect(res.headers.get('cache-control')).toBe('private, no-cache');
       return ((await res.json()) as { localization: { country: { isoCode: string } } }).localization.country.isoCode;
     };
-    expect(await ask('CA-FR')).toBe('US');
-    expect(await ask('CA-FR')).toBe('US');
+    expect(await ask('CA-FR')).toBe('CA');
+    expect(await ask('CA-FR')).toBe('CA');
+    expect(await ask('CA-EN')).toBe('CA');
     expect(await ask()).toBe('US');
     expect(sent.map((x) => [x.op, x.variables.country, x.variables.language, x.headers['Shopify-Storefront-Private-Token']])).toEqual([
       ['GetLocalization', 'CA', 'FR', PRIVATE_TOKEN],
+      ['GetLocalization', 'CA', 'EN', PRIVATE_TOKEN],
       ['GetLocalization', 'US', 'EN', PRIVATE_TOKEN]
     ]);
+    // Each country's own first language is asked for, which the selector falls back on.
+    expect(sent[0].query).toContain('defaultLanguage');
+  });
+
+  it('keeps no answer without the store’s countries, and says the store did not answer', async () => {
+    const { GET } = await built<{ GET: (e: unknown) => Promise<Response> }>(s, MARKET_ENDPOINT_FILE, { '$app/env/private': 'export const SHOPIFY_STOREFRONT_PRIVATE_TOKEN = "";', '@sveltejs/kit': KIT });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const get = () => GET({ cookies: { get: () => 'GB-EN' }, getClientAddress: () => '203.0.113.7' });
+    storefront({ empty: true });
+    const failed = await get();
+    expect(failed.status).toBe(502);
+    expect(failed.headers.get('cache-control')).toBe('private, no-store');
+    const sent = storefront();
+    expect((await get()).status).toBe(200);
+    expect(sent).toHaveLength(1);
+    quiet.mockRestore();
   });
 });
 
@@ -233,8 +270,8 @@ describe('a static website', () => {
   const cookie = marketCookieName(s);
 
   /** ask.js in a visitor's browser that arrived at `arrived`, a page the build made, with the buyer's market in its cookie. */
-  async function browser(arrived: string, market: string | null) {
-    const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${cookie}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)} };\n`;
+  async function browser(arrived: string, market: string | null, search = '') {
+    const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${cookie}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)}, search: ${JSON.stringify(search)} };\n`;
     return built<Ask>(s, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = false;', '@sveltejs/kit': KIT }, { prelude });
   }
   const load = (ask: Ask, path: string) => {
@@ -258,6 +295,23 @@ describe('a static website', () => {
     const back = await load(ask, '/products/candle/');
     expect(back.data.storefront?.product.priceRange.minVariantPrice.currencyCode).toBe('CAD');
     expect(sent.map((x) => x.variables.country)).toEqual(['US', 'CA', 'CA']);
+  });
+
+  it('asks again in the buyer’s market for a page the build found nothing for, and calls that answer theirs', async () => {
+    const ask = await browser('/products/candle/', 'CA-FR');
+    // The site's own market does not sell it; Canada does.
+    const sent = storefront({ missing: { US: ['candle'] } });
+    const first = await load(ask, '/products/candle/');
+    expect(first.data.storefront?.product.priceRange.minVariantPrice.currencyCode).toBe('CAD');
+    expect(first.data.foreign).toBe(false);
+    expect(sent.map((x) => x.variables.country)).toEqual(['US', 'CA']);
+  });
+
+  it('asks in the buyer’s market at once on a page the build did not make (one with a query)', async () => {
+    const ask = await browser('/shop/', 'CA-FR', '?after=abc');
+    const sent = storefront();
+    await load(ask, '/products/candle/');
+    expect(sent.map((x) => x.variables.country)).toEqual(['CA']);
   });
 
   it('asks in the site’s own market for a buyer who chose none, never calling its first page another market’s', async () => {

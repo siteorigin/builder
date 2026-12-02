@@ -41,6 +41,9 @@ const client = connection ? createStorefrontClient(connection) : null;
 export const marketAround = () => getContext(Symbol.for('siteorigin.shopify-market'));
 
 const clients = new Map();
+/** What a read is kept under: the buyer's `market` (marketAround's), and what it asks. */
+const marketKey = (market, key) => JSON.stringify([market?.active ?? null, key]);
+
 /** The client that asks in `market`, or in the site's own without one. */
 function clientIn(market) {
 	if (!connection || !market) return client;
@@ -95,9 +98,11 @@ function keep(key, value) {
  */
 export function storeRead(ask, { hold = false } = {}) {
 	const market = marketAround();
-	// Each answer is kept under the market it was asked in: one market's prices are never shown in another.
-	const keyFor = (q) => (q ? JSON.stringify([market?.active ?? null, q.key]) : null);
+	// Each answer is kept under the market it was asked in: one market's prices are never shown in another, not even
+	// held on screen while the new market's are read.
+	const keyFor = (q) => (q ? marketKey(market, q.key) : null);
 	const key = $derived(keyFor(ask()));
+	const marketOf = () => JSON.stringify(market?.active ?? null);
 	const asksStore = (q) => !!client && !q.sampled;
 	const sampleFor = (q) => ({ status: samples ? 'ready' : 'idle', value: samples ? q.sample : undefined, sampled: !!samples, unreached: false });
 	const NOTHING = { status: 'idle', value: undefined, sampled: false, unreached: false };
@@ -108,22 +113,23 @@ export function storeRead(ask, { hold = false } = {}) {
 		const value = recall(keyFor(q));
 		return { ...NOTHING, status: value === undefined ? 'loading' : 'ready', value };
 	});
-	let now = $state.raw({ ...start, key: untrack(() => key) });
+	let now = $state.raw({ ...start, key: untrack(() => key), market: untrack(marketOf) });
 	let tries = $state(0);
 
 	$effect(() => {
 		const asked = key;
 		void tries;
 		return untrack(() => {
+			const at = marketOf();
 			const q = asked === null ? null : ask();
-			if (!q) return void (now = { ...NOTHING, key: asked });
-			if (!asksStore(q)) return void (now = { ...sampleFor(q), key: asked });
+			if (!q) return void (now = { ...NOTHING, key: asked, market: at });
+			if (!asksStore(q)) return void (now = { ...sampleFor(q), key: asked, market: at });
 			const before = recall(asked);
 			if (before !== undefined) {
-				now = { ...NOTHING, status: 'ready', value: before, key: asked };
+				now = { ...NOTHING, status: 'ready', value: before, key: asked, market: at };
 				if (!q.fresh) return;
 			} else {
-				now = { ...now, value: hold ? now.value : undefined, status: 'loading', key: asked };
+				now = { ...now, value: hold && now.market === at ? now.value : undefined, status: 'loading', key: asked, market: at };
 			}
 			const control = new AbortController();
 			q.read(control.signal, clientIn(market?.active)).then(
@@ -132,15 +138,15 @@ export function storeRead(ask, { hold = false } = {}) {
 					// Gone from the store: what was read of it is not to come back.
 					if (value === null || value === undefined) {
 						kept.delete(asked);
-						return void (now = { ...NOTHING, status: 'none', key: asked });
+						return void (now = { ...NOTHING, status: 'none', key: asked, market: at });
 					}
 					keep(asked, value);
-					now = { ...NOTHING, status: 'ready', value, key: asked };
+					now = { ...NOTHING, status: 'ready', value, key: asked, market: at };
 				},
 				() => {
 					// What was read before stays, when there is any: a page that could be read a moment ago still can be used.
 					if (control.signal.aborted || before !== undefined) return;
-					now = samples && q.sample ? { status: 'ready', value: q.sample, sampled: true, unreached: true, key: asked } : { ...NOTHING, status: 'error', key: asked };
+					now = samples && q.sample ? { status: 'ready', value: q.sample, sampled: true, unreached: true, key: asked, market: at } : { ...NOTHING, status: 'error', key: asked, market: at };
 				}
 			);
 			return () => control.abort();
@@ -157,7 +163,7 @@ export function storeRead(ask, { hold = false } = {}) {
 			return current() ? now.status : 'loading';
 		},
 		get value() {
-			return current() || hold ? now.value : undefined;
+			return current() || (hold && now.market === marketOf()) ? now.value : undefined;
 		},
 		/** The editor is showing sample products, which nothing can be bought from. */
 		get sampled() {
@@ -406,7 +412,7 @@ export function productGrid(props) {
 				more = '';
 				const shown = Math.min(MAX_SHOWN, next.nodes.length);
 				// The list an address with this many names, so coming back shows it at once, in its place, and an address with fewer its own.
-				keep(keyOf('collection', where, seen.sort, seen.filters, shown), next);
+				keep(marketKey(market, keyOf('collection', where, seen.sort, seen.filters, shown)), next);
 				show({ ...seen, shown });
 			} catch {
 				if (!mine.signal.aborted) more = 'error';

@@ -496,7 +496,7 @@ describe('a cart of many lines', () => {
 
 describe('the buyer’s market (#3223)', () => {
   /** A store selling in the US (dollars), Canada (dollars of its own, with A dearer and B not sold) and Britain (US dollars, C dearer). */
-  const MARKETS = { US: { currency: 'USD' }, CA: { currency: 'CAD', prices: { [A]: '34.0' }, unavailable: [B] }, GB: { currency: 'USD', prices: { [C]: '4.00' } } };
+  const MARKETS = { US: { currency: 'USD' }, CA: { currency: 'CAD', prices: { [A]: '34.0' }, unavailable: [B] }, GB: { currency: 'USD', prices: { [C]: '4.00' } }, MX: { currency: 'USD' } };
   const name = (variant: string) => `Candle (Variant ${variant.slice(-4)})`;
 
   it('makes a new cart in the buyer’s country, and the next one after it expired', async () => {
@@ -526,6 +526,11 @@ describe('the buyer’s market (#3223)', () => {
     const moved = cart.changeCountry('CA', () => order.push(`moved after ${shop.calls.join(',')}`));
     shop.release();
     await Promise.all(adds);
+    // The move is sent, and held: the market is not kept until Shopify answers.
+    shop.hold();
+    await vi.waitFor(() => expect(shop.calls).toContain('setBuyerIdentity'));
+    expect(order).toEqual([]);
+    shop.release();
     expect(await moved).toEqual({ ok: true, warnings: [] });
     expect(shop.calls).toEqual(['createCart', 'addLines', 'setBuyerIdentity']);
     expect(order).toEqual(['moved after createCart,addLines,setBuyerIdentity']);
@@ -542,7 +547,42 @@ describe('the buyer’s market (#3223)', () => {
     expect((await cart.changeCountry('GB')).ok).toBe(true);
     expect(cart.state.notice).toEqual({ kind: 'market', currency: null, unavailable: [], repriced: [name(C)], messages: [] });
     expect((await cart.changeCountry('US')).ok).toBe(true);
-    expect(cart.state.notice).toEqual({ kind: 'market', currency: null, unavailable: [], repriced: [name(C)], messages: [] });
+    // Mexico prices both in dollars, as the US does.
+    expect((await cart.changeCountry('MX')).ok).toBe(true);
+    expect(cart.state.cart?.countryCode).toBe('MX');
+    expect(cart.state.notice).toEqual({ kind: 'market', currency: null, unavailable: [], repriced: [], messages: [] });
+  });
+
+  it('keeps nothing when Shopify answers without moving the cart', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    // An answer that says nothing went wrong, and leaves the cart where it was.
+    const identity = shop.client.setBuyerIdentity;
+    shop.client.setBuyerIdentity = (id, _wanted, opts) => identity(id, { countryCode: 'US' }, opts);
+    const moved = vi.fn();
+    expect((await cart.changeCountry('CA', moved)).ok).toBe(false);
+    expect(moved).not.toHaveBeenCalled();
+    expect(cart.state.cart?.countryCode).toBe('US');
+  });
+
+  it('drops a move the buyer has left behind by the time its turn comes, sending nothing', async () => {
+    const { cart, shop } = setup({ markets: MARKETS, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    let wanted = 'CA';
+    shop.hold();
+    const behind = cart.add(C);
+    const moved = vi.fn();
+    const move = cart.changeCountry('CA', moved, () => wanted === 'CA');
+    // Another tab chose Britain while the move waited.
+    wanted = 'GB';
+    shop.release();
+    await behind;
+    expect(await move).toEqual({ ok: true, warnings: [] });
+    expect(moved).not.toHaveBeenCalled();
+    expect(shop.calls).not.toContain('setBuyerIdentity');
+    expect(cart.state.cart?.countryCode).toBe('US');
   });
 
   it('keeps the market as it was when Shopify will not move the cart, and says why', async () => {
@@ -552,6 +592,7 @@ describe('the buyer’s market (#3223)', () => {
     const moved = vi.fn();
     expect(await cart.changeCountry('FR', moved)).toEqual({ ok: false, reason: 'refused', messages: ['The store does not sell to that country.'] });
     expect(moved).not.toHaveBeenCalled();
+    expect(cart.state.notice).toMatchObject({ messages: ['The store does not sell to that country.'] });
     expect(cart.state.cart?.countryCode).toBe('US');
     expect(shop.calls.filter((c) => c === 'setBuyerIdentity')).toHaveLength(1);
   });

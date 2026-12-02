@@ -91,8 +91,9 @@ export const lineName = (line: Pick<CartLineView, 'productTitle' | 'variantTitle
 
 /**
  * What changed in the cart between `before` and `after`, Shopify's answers from either side of the move: each line is
- * matched by its ID, else by its variant when only one line holds it. A line is gone only when no line of its variant
- * is left in a cart read whole, and an amount in another currency is not a price change: the currency is told once.
+ * matched by its ID, else, when both readings are whole, by its variant when only one line on each side holds it. A line
+ * is gone only when no line of its variant is left in a cart read whole, and an amount in another currency is not a
+ * price change: the currency is told once.
  */
 export function marketCartChanges(before: CartView, after: CartView): MarketCartChanges {
   const currency = isMoney(before.total) && isMoney(after.total) && before.total.currencyCode !== after.total.currencyCode ? after.total.currencyCode : null;
@@ -102,8 +103,10 @@ export function marketCartChanges(before: CartView, after: CartView): MarketCart
   };
   const unavailable = new Set<string>();
   const repriced = new Set<string>();
+  // A variant's one line in a part of the cart may be one of several in the whole of it.
+  const whole = before.complete && after.complete;
   for (const was of before.lines) {
-    const now = after.lines.find((l) => l.id === was.id) ?? (only(before.lines, was.merchandiseId) ? only(after.lines, was.merchandiseId) : null);
+    const now = after.lines.find((l) => l.id === was.id) ?? (whole && only(before.lines, was.merchandiseId) ? only(after.lines, was.merchandiseId) : null);
     if (!now) {
       // Gone from a cart read whole, its variant with it: Shopify took it out. Lines it cannot tell apart are not gone.
       if (after.complete && !after.lines.some((l) => l.merchandiseId === was.merchandiseId)) unavailable.add(lineName(was));

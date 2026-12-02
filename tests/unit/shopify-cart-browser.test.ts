@@ -470,7 +470,7 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       // The store sells in two countries, so the selector shows, after the footer, with the site's market chosen.
       const selector = page.locator('form.so-market');
       await expect.poll(() => selector.count()).toBe(1);
-      expect(await page.evaluate(() => !!document.querySelector('footer ~ form.so-market, footer + form.so-market'))).toBe(true);
+      expect(await page.evaluate("!!document.querySelector('footer ~ form.so-market, footer + form.so-market')")).toBe(true);
       const countrySelect = selector.getByLabel('Country or region');
       expect(await countrySelect.inputValue()).toBe('US');
       expect(await selector.getByRole('button', { name: 'Update' }).isDisabled()).toBe(true);
@@ -483,11 +483,14 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       // The cart moved first, then the market was kept and the pages asked for again in it.
       const moved = store.sent.find((x) => x.op === 'SetCartBuyerIdentity')!;
       expect(moved.variables).toMatchObject({ buyerIdentity: { countryCode: 'CA' } });
-      await expect.poll(() => page.evaluate(() => document.cookie)).toMatch(/(^|; )so-market-[a-z0-9]+=CA-FR(;|$)/);
+      await expect.poll(() => page.evaluate('document.cookie')).toMatch(/(^|; )so-market-[a-z0-9]+=CA-FR(;|$)/);
       await expect.poll(() => page.evaluate('window.invalidated ?? []')).toEqual(['siteorigin:market']);
-      // The buyer is told: the cart's prices are Canadian dollars now, and Ash is not sold there.
-      await page.locator('.so-cart-button').click();
+      // The cart's lines are read again in French, the new language.
+      await expect.poll(() => store.sent.filter((x) => x.op === 'GetCart').some((x) => x.variables.country === 'CA' && x.variables.language === 'FR')).toBe(true);
+      // The buyer is told at once, the cart opening by itself since the move took something out: its prices are Canadian
+      // dollars now, and Ash is not sold there.
       const drawer = page.locator('dialog.so-cart-drawer');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
       await expect.poll(() => drawer.locator('.so-cart__notice').textContent()).toBe('Your cart is now priced in CAD. Candle (Ash) can’t be bought in your new country.');
       await expect.poll(() => drawer.locator('.so-cart__total dd').textContent()).toBe('CA$55.00');
       await page.keyboard.press('Escape');

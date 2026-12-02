@@ -305,6 +305,8 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       await page.getByRole('button', { name: 'Show more' }).click();
       await expect.poll(titles).toEqual(['Candle 1', 'Candle 2', 'Candle 3', 'Candle 4']);
       expect(new URL(page.url()).searchParams.get('candles.show')).toBe('4');
+      // The longer list is kept as the list the address names: nothing asked for it again.
+      expect(asked.filter((a) => a.op === 'GetCollection').map((a) => a.v.first)).toEqual([2, 2]);
       // A product and back: the address brings the same products, in one request.
       const address = page.url();
       const before = asked.length;
@@ -529,6 +531,31 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
       expect(products()).toEqual(['CA-FR']);
       expect(errors).toEqual([]);
     } finally {
+      await page.close();
+    }
+  });
+
+  it('never keeps one market’s prices on screen while another’s are read (#3223)', async () => {
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    const store = marketStore((op, v) => {
+      const answer = collectionStore(op, v);
+      return answer && v.country === 'CA' ? { data: JSON.parse(JSON.stringify(answer.data).replaceAll('"USD"', '"CAD"')), hold: held } : answer;
+    });
+    const { page, errors } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, store, { prepare: MARKET_CONFIG });
+    const prices = () => page.locator('.shop-card .shop-price').allInnerTexts();
+    try {
+      await expect.poll(async () => (await prices()).length).toBe(2);
+      expect((await prices()).every((p) => p.includes('$25.00') && !p.includes('CA$'))).toBe(true);
+      void page.evaluate('window.market.choose({ country: "CA", language: "EN" })');
+      // While Canada's answer is on its way, no US price is left to be read or bought at.
+      await expect.poll(async () => (await prices()).some((p) => p.includes('$') && !p.includes('CA$'))).toBe(false);
+      release();
+      await expect.poll(async () => (await prices()).length).toBe(2);
+      expect((await prices()).every((p) => p.includes('CA$25.00'))).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
       await page.close();
     }
   });

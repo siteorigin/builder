@@ -330,7 +330,7 @@ export function provideShopifyCart(config) {
 		removeDiscountCode: (code) => call((c) => c.removeDiscountCode(code)),
 		setBuyerIdentity: (identity) => call((c) => c.setBuyerIdentity(identity)),
 		/** Moves the cart to another country's market (see ../shopify/cart.ts, changeCountry); \`moved\` runs once it is there. */
-		changeCountry: (countryCode, moved) => call((c) => c.changeCountry(countryCode, moved)),
+		changeCountry: (countryCode, moved, still) => call((c) => c.changeCountry(countryCode, moved, still)),
 		refresh: () => call((c) => c.refresh()),
 		checkout: () => call((c) => c.checkout()),
 		show() {
