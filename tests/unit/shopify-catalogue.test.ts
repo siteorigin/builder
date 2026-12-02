@@ -124,7 +124,7 @@ describe('a merchant’s description', () => {
 
   it('keeps out of sight all of what it drops, whatever a comment or attribute in it says', () => {
     expect(show(readDescription('a<object><!-- </object> --><p title="</object>">x</p></object>b'))).toBe('ab');
-    for (const bad of ['<form action=/><a href="https://example.test/">x</a></form>', `<form title="${'A'.repeat(9000)}"><a href="https://example.test/">x</a></form>`, '<form title=">"><b>x</b></form>', '<script>1</script title=">">', '<svg/>']) expect(show(readDescription(`a${bad}b`)), bad.slice(0, 40)).toBe('ab');
+    for (const bad of ['<form action=/><a href="https://example.test/">x</a></form>', `<form title="${'A'.repeat(9000)}"><a href="https://example.test/">x</a></form>`, '<form title=">"><b>x</b></form>', '<script>1</script title=">">', '<svg/>', '<svg data-x= /><a href="https://example.test/">x</a></svg>']) expect(show(readDescription(`a${bad}b`)), bad.slice(0, 40)).toBe('ab');
   });
 
   it('is quick with markup cut off again and again', () => {
@@ -138,6 +138,8 @@ describe('a merchant’s description', () => {
     expect(show(readDescription('<p onclick="x()" id="y">hi</p>'))).toBe('<p>hi</p>');
     for (const bad of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java\nscript:alert(1)', ' \u0001javascript:alert(1)', 'data:text/html,x', 'vbscript:x', '//evil.test', 'https://u:p@evil.test/', '&#106;avascript:alert(1)'])
       expect(show(readDescription(`<a href="${bad}">t</a>`)), bad).toBe('t');
+    // Quotes inside an unquoted value or a name start no attribute of their own.
+    for (const bad of ["<a title=x'href=https://example.test/>t</a>", `<a title=x"href=https://example.test/>t</a>`, "<a x'href=https://example.test/>t</a>"]) expect(show(readDescription(bad)), bad).toBe('t');
     expect(safeHref('tel:+27115551234')).toBe('tel:+27115551234');
   });
 

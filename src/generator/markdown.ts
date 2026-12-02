@@ -506,8 +506,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     if (which === 'block.embed') return void addPlain(props.caption);
     // A product grid's own words; its products are the store's, read as the page opens.
     if (which === 'shop.product-grid') {
-      if (!codePartsHidden(def, n, ['heading'])) addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || 2);
-      if (!codePartsHidden(def, n, ['lead'])) addPlain(props.lead);
+      if (!codePartsHidden(def, n, ['root', 'heading'])) addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || 2);
+      if (!codePartsHidden(def, n, ['root', 'lead'])) addPlain(props.lead);
       return;
     }
     const audio = which === 'media.audio' || which === 'block.audio';

@@ -335,7 +335,7 @@ export function productGrid(props) {
 			return !isManual;
 		},
 		get hasMore() {
-			return isManual ? !list.sampled && (list.value?.nodes.length ?? 0) > view.shown : !!list.value?.pageInfo?.hasNextPage;
+			return isManual ? !list.sampled && (list.value?.nodes.length ?? 0) > view.shown : !!list.value?.pageInfo?.hasNextPage && list.value.nodes.length < MAX_SHOWN;
 		},
 		/** '', 'loading' or 'error', for the Show more button. */
 		get more() {
@@ -352,7 +352,7 @@ export function productGrid(props) {
 		},
 		/** The price range as a filter, or none. */
 		price(input) {
-			if (input && view.filters.includes(input)) return;
+			if (input && view.filters.some((f) => isPriceFilter(f) && ['min', 'max'].every((k) => readFilter(f).price[k] === readFilter(input).price[k]))) return;
 			const rest = view.filters.filter((f) => !isPriceFilter(f));
 			if (!input || rest.length < MAX_FILTERS) change({ ...view, filters: input ? [...rest, input] : rest });
 		},
@@ -371,7 +371,7 @@ export function productGrid(props) {
 			control = mine;
 			more = 'loading';
 			try {
-				const next = await readList(seen, size(), mine.signal, from);
+				const next = await readList(seen, Math.min(size(), MAX_SHOWN - from.nodes.length), mine.signal, from);
 				if (mine.signal.aborted || list.key !== of) return;
 				list.put(next);
 				more = '';

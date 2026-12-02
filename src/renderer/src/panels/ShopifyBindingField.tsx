@@ -44,7 +44,7 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
   const shown = bound ? ((!elsewhere && connection && titles.get(titleKey(connection.shopDomain, bound.id))) || bound.handle) : damaged ? `Not a ${kind}` : `Choose a ${kind}`;
   const close = () => {
     setOpen(false);
-    requestAnimationFrame(() => trigger.current?.focus());
+    requestAnimationFrame(() => (trigger.current?.disabled ? field : trigger).current?.focus());
   };
   if (everywhere) return <p className="field-hint insp-note">{`Each placement chooses its own ${kind} in the Inspector.`}</p>;
   const note = !connection

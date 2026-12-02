@@ -114,7 +114,7 @@ function tagAt(html: string, at: number): { closing: boolean; name: string; attr
   return tag;
 }
 
-const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`]+)))?/g;
+const ATTRIBUTE = /([^\s=>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 
 function attributes(text: string): Map<string, string> {
   const out = new Map<string, string>();
@@ -212,7 +212,7 @@ export function readDescription(html: unknown): DescriptionNode[] | null {
     }
     if (DROP.has(name)) {
       // Only SVG and MathML elements can close themselves; a slash ending an unquoted value is the value's.
-      if (VOID.has(name) || ((name === 'svg' || name === 'math') && /(?:^|[\s"'])\/$/.test(tagged.attrs))) continue;
+      if (VOID.has(name) || ((name === 'svg' || name === 'math') && /^\/$|["']\/$|[^\s=]\s+\/$/.test(tagged.attrs))) continue;
       if (open.length >= MAX_DEPTH) return null;
       open.push({ name, node: null, into: [], drop: true });
       continue;

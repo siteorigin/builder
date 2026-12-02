@@ -367,6 +367,21 @@ describe.skipIf(!browserInstalled)('the shop components in a browser', () => {
     }
   });
 
+  it('keeps its place when the price range applied is the one already there', async () => {
+    const path = `/?candles.show=4&candles.filter=${encodeURIComponent('{"price":{"max":30,"min":5}}')}`;
+    const { page, asked } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, (op, v) => (v.filters?.length ? collectionStore(op, { ...v, filters: [] }) : collectionStore(op, v)), { path });
+    try {
+      await expect.poll(() => page.locator('.shop-card__title').count()).toBe(4);
+      const before = asked.length;
+      await page.locator('form.shop-filters__price').evaluate((f) => (f as unknown as { requestSubmit(): void }).requestSubmit());
+      await settled(page);
+      expect(await page.locator('.shop-card__title').count()).toBe(4);
+      expect(asked).toHaveLength(before);
+    } finally {
+      await page.close();
+    }
+  });
+
   it('follows the address when the page is arrived at again', async () => {
     const { page } = await open('grid', { collection: COLLECTION_BINDING, pageSize: 2 }, collectionStore);
     const titles = () => page.locator('.shop-card__title').allInnerTexts();
