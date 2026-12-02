@@ -1,7 +1,9 @@
 /**
  * A placement of the project's own component shows its reach at the top of the Inspector, and a component with no
  * settings or slots of its own says how to change its content, not to add elements inside it from Insert (#2147).
- * The real Inspector and store run in a real browser, over a project the engine made.
+ * Make unique opens the copy's design for editing, and a design placed only once never offers to be made unique or
+ * speaks of every page that uses it (#3166). The real Inspector, dialog and store run in a real browser, over a
+ * project the engine made.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -16,6 +18,7 @@ import { applyOperations } from '@engine/apply';
 import '../../src/renderer/src/panels/Inspector.tsx?raw';
 import '../../src/renderer/src/lib/component-reach.ts?raw';
 import '../../src/renderer/src/lib/slot-overview.ts?raw';
+import '../../src/renderer/src/panels/Dialogs.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://inspector-component-reach.test';
@@ -26,6 +29,7 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
+  `import { MakeUniqueModal } from ${renderer('panels/Dialogs')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { keepViewValid } from ${renderer('lib/model')};`,
   `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
@@ -33,6 +37,9 @@ const ENTRY = [
   // As the editor does before it first renders.
   'window.packs = (list) => registerPacks(list);',
   "const root = createRoot(document.getElementById('root'));",
+  // The Make unique dialog, opened as the Inspector opens it.
+  "function Modals() { const m = useStore((s) => s.modal); return m?.kind === 'make-unique' ? h(MakeUniqueModal, m) : null; }",
+  "window.view = () => { const s = useStore.getState(); const d = s.definitionMode && s.snapshot.state.components[s.definitionMode.definitionId]; return { modal: s.modal, definitionMode: s.definitionMode, selection: s.selection, rightTab: s.rightTab, copy: d ? { name: d.name, root: d.tree?.rootIds[0] } : null }; };",
   // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
   // (App.tsx, project:changed), and then the answer.
   // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
@@ -53,7 +60,7 @@ const ENTRY = [
   "window.readOnly = () => flushSync(() => useStore.setState((st) => ({ snapshot: { ...st.snapshot, readOnly: true } })));",
   'window.show = (state, patch) => {',
   "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
-  "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
+  "  flushSync(() => root.render(h('div', null, h('div', { id: 'dock-panel-inspect' }, h(Inspector)), h(Modals))));",
   '};'
 ].join('\n');
 
@@ -165,10 +172,68 @@ describe.skipIf(!browserInstalled)('a shared component placement in the Inspecto
 
   it('points an empty Content at Edit everywhere and Make unique, not at Insert', async () => {
     await show(s);
-    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, or Make unique… to change a copy for this placement alone.');
+    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears, or Make unique… to change a copy for this placement alone.');
     // The note's two actions are buttons beside it, no hunt through More actions (#3106).
     await expect.poll(() => page.getByRole('button', { name: 'Edit everywhere…' }).count()).toBeGreaterThan(0);
     expect(await page.getByText(/from Insert/).count()).toBe(0);
+  });
+
+  it('offers only to edit the design once this is its only placement (#3166)', async () => {
+    await show(s);
+    const onPage = (id: string) => Object.values(s.pages[id].nodes).find((n) => n.kind === 'instance' && n.definitionId === definitionId)!.id;
+    await page.evaluate(
+      (ops) => (globalThis as unknown as Editor).change(ops),
+      [
+        { type: 'node.remove', owner: { kind: 'page', id: contact }, nodeId: onPage(contact) },
+        { type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: onPage(s.site.homePageId) }
+      ]
+    );
+    await expect.poll(contentNote).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change its design.');
+    // Nor a Make unique button beside the note (#3106).
+    const content = page.locator('#dock-panel-inspect .section').filter({ has: page.locator('.section-head', { hasText: /^Content/ }) }).locator('.section-body');
+    expect(await content.getByRole('button', { name: 'Edit everywhere…' }).count()).toBe(1);
+    expect(await content.getByRole('button', { name: 'Make unique…' }).count()).toBe(0);
+  });
+
+  type View = { modal: unknown; definitionMode: { definitionId: string; returnPageId: string } | null; selection: { owner: unknown; instancePath: string[]; nodeId: string } | null; rightTab: string; copy: { name: string; root: string } | null };
+  const view = () => page.evaluate(() => (globalThis as unknown as { view: () => View }).view());
+  const makeUnique = async (delivery?: string) => {
+    await show(s, { modal: { kind: 'make-unique', owner: { kind: 'page', id: about }, nodeId: placed, definitionId } });
+    if (delivery) await page.evaluate((d) => ((globalThis as unknown as { delivery: string }).delivery = d), delivery);
+    const dialog = page.getByRole('dialog', { name: 'Make unique' });
+    await dialog.getByLabel('Name for the copy').fill('Promo for About');
+    await dialog.getByRole('button', { name: 'Make unique', exact: true }).click();
+  };
+
+  it('opens the copy’s design on this placement once Make unique lands, with no second confirmation (#3166)', async () => {
+    await makeUnique();
+    await expect.poll(async () => (await view()).modal).toBeNull();
+    const v = await view();
+    expect(v.definitionMode?.returnPageId).toBe(about);
+    expect(v.definitionMode?.definitionId).not.toBe(definitionId);
+    expect(v.copy?.name).toBe('Promo for About');
+    // The copy's whole design is selected, on this placement.
+    expect(v.selection).toEqual({ owner: { kind: 'page', id: about }, instancePath: [placed], nodeId: v.copy?.root });
+    expect(v.rightTab).toBe('inspect');
+    expect(await page.getByRole('dialog').count()).toBe(0);
+  });
+
+  it('waits for the project to show the copy when the answer arrives first', async () => {
+    await makeUnique('reply-first');
+    await expect.poll(async () => (await view()).definitionMode?.returnPageId ?? null).toBe(about);
+  });
+
+  it('only closes when the placement no longer shows the copy by the time the answer arrives', async () => {
+    await makeUnique('held');
+    await page.waitForFunction(() => typeof (globalThis as unknown as { answer?: unknown }).answer === 'function');
+    // An Undo arriving first: the placement shows the original again.
+    await page.evaluate(
+      ([ops]) => (globalThis as unknown as Editor).change(ops),
+      [[{ type: 'instance.swapComponent', owner: { kind: 'page', id: about }, nodeId: placed, definitionId }]] as const
+    );
+    await page.evaluate(() => (globalThis as unknown as { answer: () => void }).answer());
+    await expect.poll(async () => (await view()).modal).toBeNull();
+    expect((await view()).definitionMode).toBeNull();
   });
 
   it('offers no design actions in Content mode, which keeps the design as it is', async () => {

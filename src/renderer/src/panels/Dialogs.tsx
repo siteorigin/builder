@@ -23,6 +23,9 @@ import { isImeComposing } from '../lib/ime';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '../lib/model';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
+import { editReach, reachOf } from '../lib/component-reach';
+import { contentMode } from '../lib/content-mode';
+import { isRemoteShell } from '../lib/remote-session';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
 import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
@@ -134,37 +137,6 @@ function placeOf(st: ProjectState, owner: OwnerRef): string {
   if (owner.kind === 'shell') return `In the shared ${owner.id}`;
   if (owner.kind === 'component') return `Inside ${st.components[owner.id]?.name ?? 'another component'}`;
   return `On ${st.pages[owner.id]?.title ?? 'this page'}`;
-}
-
-/**
- * How far a component reaches: its placements, and the pages they show on. A placement in a shared part shows on
- * every page; one inside another component shows wherever that component is placed, followed all the way out.
- */
-function reachOf(st: ProjectState, places: ReturnType<typeof placesOf>) {
-  const pages = new Set<string>();
-  let everyPage = false;
-  const seen = new Set<string>();
-  const walk = (list: ReturnType<typeof placesOf>) => {
-    for (const p of list) {
-      if (p.owner.kind === 'page') pages.add(p.owner.id);
-      else if (p.owner.kind === 'shell') everyPage = true;
-      else if (!seen.has(p.owner.id)) {
-        seen.add(p.owner.id);
-        walk(placesOf(st, p.owner.id));
-      }
-    }
-  };
-  walk(places);
-  const placements = places.reduce((n, p) => n + p.nodeIds.length, 0);
-  // How many times it actually shows: a placement inside a component shows once for each time that one does.
-  const shows = (list: ReturnType<typeof placesOf>, depth = 0): number =>
-    list.reduce((n, p) => n + p.nodeIds.length * (p.owner.kind === 'component' ? (depth > 8 ? 1 : shows(placesOf(st, p.owner.id), depth + 1)) : 1), 0);
-  const appears = shows(places);
-  // When nesting makes it show more often than it is placed, say how often, so a wide reach is never unexplained.
-  const times = !everyPage && appears > placements ? `, shown ${appears} times` : '';
-  const where = everyPage ? 'shown on every page' : pages.size ? `on ${plural(pages.size, 'page')}` : 'on no page yet';
-  const titles = [...pages].map((id) => st.pages[id]?.title ?? 'a page');
-  return { placements, appears, pages: pages.size, titles, everyPage, text: placements ? `${plural(placements, 'placement')}${times} ${where}` : 'Not placed anywhere yet' };
 }
 
 /** Every page title, as a phrase: "Home, About and Contact". The list it sits in scrolls, so none is left out. */
@@ -584,13 +556,46 @@ export function MakeUniqueModal({ owner, nodeId, definitionId }: { owner: OwnerR
     setBusy(true);
     // An unchanged suggestion is left to the engine, which checks it against the project as it is by then. The
     // revision checked above goes with it, so a change still on its way (an Undo) can't swap the component copied.
-    let r: Awaited<ReturnType<typeof applyOps>> = null;
+    const from = getState();
+    let r: Awaited<ReturnType<typeof commitOps>> = null;
     try {
-      r = await applyOps([{ type: 'component.makeUnique', owner, nodeId, ...(chosen === suggested ? {} : { name: chosen }) }], 'Make unique', undefined, revision);
+      r = await commitOps([{ type: 'component.makeUnique', owner, nodeId, ...(chosen === suggested ? {} : { name: chosen }) }], 'Make unique', undefined, revision);
     } finally {
       if (!r) setBusy(false);
     }
-    if (r) close();
+    if (!r) return;
+    // A copy is made to be changed: its design opens on this placement, as Edit everywhere opens one (#3166). Only
+    // once the editor shows it, and only while this placement still shows that copy, the view is the one the dialog
+    // was opened from, and the design can be changed here. Otherwise the dialog just closes.
+    const copyId = typeof r.results?.[0]?.definitionId === 'string' ? r.results[0].definitionId : null;
+    await shownAt(r.revision, r.workspaceKey);
+    const now = getState();
+    const shown = now.snapshot?.state;
+    const placed = shown ? treeFor(shown, owner)?.nodes[nodeId] : undefined;
+    const copy = copyId && shown && Object.hasOwn(shown.components, copyId) ? shown.components[copyId] : undefined;
+    const root = copy?.kind === 'managed' ? copy.tree?.rootIds[0] : undefined;
+    const open =
+      root &&
+      placed?.kind === 'instance' &&
+      placed.definitionId === copyId &&
+      now.modal === from.modal &&
+      now.snapshot?.workspaceKey === from.snapshot?.workspaceKey &&
+      !!now.pageId &&
+      now.pageId === from.pageId &&
+      !now.definitionMode &&
+      !now.templateMode &&
+      now.mode === 'edit' &&
+      !now.snapshot?.readOnly &&
+      !contentMode(now.snapshot) &&
+      !isRemoteShell(now);
+    if (!open || !copyId) return close();
+    setState({
+      modal: null,
+      definitionMode: { definitionId: copyId, returnPageId: now.pageId! },
+      selection: { owner, instancePath: [nodeId], nodeId: root },
+      rightTab: 'inspect',
+      dockOpen: true
+    });
   };
   return (
     <Modal
@@ -2068,13 +2073,8 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     );
   const isTheme = def.owner === 'theme';
   const hold = isTheme ? copyHold : null;
-  const allPlaces = placesOf(st, def.id);
   // Uses inside a theme's own components stay on the original when it is copied, so they are not counted as changing.
-  const places = allPlaces.filter((p) => !(isTheme && p.owner.kind === 'component' && st.components[p.owner.id]?.owner !== 'project'));
-  const countOf = (list: typeof places) => list.reduce((n, p) => n + p.nodeIds.length, 0);
-  const count = countOf(places);
-  const staying = countOf(allPlaces) - count;
-  const reach = reachOf(st, places);
+  const { places, count, staying, reach, wide } = editReach(st, def);
   const pageTitles = places.filter((p) => p.owner.kind === 'page').map((p) => p.label);
   // Pages that share a title are told apart by their address.
   const placeName = (p: (typeof places)[number]) => {
@@ -2091,8 +2091,6 @@ export function EditDefinitionModal({ target }: { target: ElementRef }) {
     const times = p.nodeIds.length * Math.max(nested.appears, 1);
     return nested.everyPage ? 'shows on every page' : nested.pages ? `shows on ${listAll(nested.titles)}${times > 1 ? `, ${times} times` : ''}` : 'not on a page yet';
   };
-  // One placement in a shared part, or inside a component placed on several pages, still changes many pages.
-  const wide = count > 1 || reach.everyPage || reach.pages > 1 || reach.appears > 1;
   const go = async () => {
     if (busy || hold) return;
     let defId = def.id;

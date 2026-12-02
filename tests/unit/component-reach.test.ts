@@ -4,7 +4,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { instancesOf } from '@engine/tree';
 import { withManaged } from './fixtures/component-contract-designs';
-import { emptyContentNote, emptyContentWays, sharedReach } from '../../src/renderer/src/lib/component-reach';
+import { editReach, emptyContentNote, emptyContentWays, sharedReach } from '../../src/renderer/src/lib/component-reach';
 import type { SlotOverview } from '../../src/renderer/src/lib/slot-overview';
 
 /** A Section holding a Callout made into a component on Home, with `titles` pages added. */
@@ -86,11 +86,11 @@ describe('sharedReach (#2147)', () => {
 });
 
 const slot = (over: Partial<SlotOverview>): SlotOverview => ({ slot: 'content', label: 'Content', description: '', contract: '', children: [], count: 0, max: undefined, closed: null, damaged: null, shared: null, ...over });
-const note = (over: Partial<Parameters<typeof emptyContentNote>[0]>) => emptyContentNote({ noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false, ...over });
+const note = (over: Partial<Parameters<typeof emptyContentNote>[0]>) => emptyContentNote({ noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false, placements: 3, wide: true, ...over });
 const FULL = 'Full. Take something out to add more.';
 
 describe('emptyContentWays (#3106)', () => {
-  const args = { noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false };
+  const args = { noun: 'section', slots: [], managed: true, canMakeUnique: true, locked: false, placements: 3, wide: true };
   it('offers the buttons the note names', () => {
     expect(emptyContentWays(args)).toEqual({ everywhere: true, unique: true });
     expect(emptyContentWays({ ...args, managed: false })).toEqual({ everywhere: false, unique: true });
@@ -99,18 +99,34 @@ describe('emptyContentWays (#3106)', () => {
     expect(emptyContentWays({ ...args, locked: true })).toEqual({ everywhere: false, unique: false });
     expect(emptyContentWays({ ...args, slots: [slot({})] })).toEqual({ everywhere: false, unique: false });
   });
+  it('offers no Make unique button for a design placed only here, but keeps it for a code component (#3166)', () => {
+    expect(emptyContentWays({ ...args, placements: 1, wide: false })).toEqual({ everywhere: true, unique: false });
+    expect(emptyContentWays({ ...args, managed: false, placements: 1, wide: false })).toEqual({ everywhere: false, unique: true });
+  });
 });
 
 describe('emptyContentNote (#2147)', () => {
   it('points a component with no slots at Edit everywhere and Make unique, never Insert', () => {
-    expect(note({})).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it, or Make unique… to change a copy for this placement alone.');
+    expect(note({})).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears, or Make unique… to change a copy for this placement alone.');
     expect(note({})).not.toMatch(/Insert/);
   });
 
   it('offers only what the component allows', () => {
     expect(note({ noun: 'component', managed: false })).toBe('This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.');
-    expect(note({ canMakeUnique: false })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it on every page that uses it.');
+    expect(note({ canMakeUnique: false })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears.');
     expect(note({ noun: 'component', managed: false, canMakeUnique: false })).toBe('This component has no settings of its own.');
+  });
+
+  it('never offers to copy, or speaks of every page, for a design placed only here (#3166)', () => {
+    const once = note({ placements: 1, wide: false });
+    expect(once).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change its design.');
+    expect(once).not.toMatch(/Make unique|every page/);
+    // One placement in the shared footer still shows everywhere, but a copy of it would show everywhere too.
+    expect(note({ placements: 1, wide: true })).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere… to change it wherever it appears.');
+    // A code component's copy is how its source becomes the project's own, so it is still offered there.
+    expect(note({ noun: 'component', managed: false, placements: 1, wide: false })).toBe('This component has no settings of its own: its content is part of its design. Choose Make unique… to change a copy for this placement alone.');
+    // A second placement, even on the same page, is what a copy sets this one apart from.
+    expect(note({ placements: 2, wide: true })).toMatch(/or Make unique… to change a copy for this placement alone/);
   });
 
   it('offers no actions when the design is locked', () => {
@@ -132,5 +148,46 @@ describe('emptyContentNote (#2147)', () => {
 
   it('treats slots that can never take content as no slots', () => {
     expect(note({ slots: [slot({ closed: 'This slot takes no content.', max: 0 }), slot({ damaged: 'The slot “x” is damaged.' })] })).toMatch(/its content is part of its design\. Choose Edit everywhere…/);
+  });
+});
+
+describe('editReach (#3166)', () => {
+  it('counts a single placement on one page as reaching only it', () => {
+    const { s, defId } = made([]);
+    expect(editReach(s, s.components[defId])).toMatchObject({ count: 1, staying: 0, wide: false });
+  });
+
+  it('reaches past one placement on a second page, a second placement on one page, or the shared footer', () => {
+    const { s, home, defId, pageIds } = made(['About']);
+    expect(editReach(place(s, page(pageIds[0]), defId), s.components[defId])).toMatchObject({ count: 2, wide: true });
+    expect(editReach(place(s, home, defId), s.components[defId])).toMatchObject({ count: 2, wide: true });
+    // Moved to the footer: one placement, shown on every page.
+    const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    const footer: OwnerRef = { kind: 'shell', id: 'footer' };
+    const moved = applyOperations(place(s, footer, defId), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(editReach(moved, moved.components[defId])).toMatchObject({ count: 1, wide: true });
+  });
+
+  it('reaches past one placement inside another component that shows twice on one page', () => {
+    const { s, home, defId } = made([]);
+    let r = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+    const outer = r.results[0].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: outer, slot: 'content', definitionId: defId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: outer, name: 'Wrapper' }]);
+    const wrapper = r.results[0].definitionId as string;
+    const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
+    // Only the one inside Wrapper is left, and Wrapper is placed twice on Home.
+    const nested = applyOperations(place(r.state, home, wrapper), [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
+    expect(editReach(nested, nested.components[defId])).toMatchObject({ count: 1, wide: true, reach: { pages: 1, appears: 2 } });
+  });
+
+  it('leaves a theme design’s uses inside the theme’s own designs out, as staying on the original', () => {
+    const { s, home } = made([]);
+    const withSection = withManaged(s, 'layout.section');
+    const def = Object.values(withSection.components).find((d) => d.owner === 'theme' && d.kind === 'managed')!;
+    const placed = place(withSection, home, def.id);
+    const r = editReach(placed, def);
+    expect(r.places.every((p) => !(p.owner.kind === 'component' && placed.components[p.owner.id]?.owner !== 'project'))).toBe(true);
+    expect(r.count + r.staying).toBe(instancesOf(placed, def.id).length);
   });
 });

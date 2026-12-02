@@ -113,7 +113,7 @@ import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import type { FocusImage } from './FocusEditor';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
-import { emptyContentNote, emptyContentWays, sharedReach, type SharedReach } from '../lib/component-reach';
+import { editReach, emptyContentNote, emptyContentWays, placementReach, sharedReach, type SharedReach } from '../lib/component-reach';
 import { slotOverviews } from '../lib/slot-overview';
 import { editWithAiOffered, isRemoteShell } from '../lib/remote-session';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
@@ -1709,8 +1709,9 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       {selection.itemPath?.length ? <EntryNoteSection state={state} selection={selection} /> : null}
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="content" level={LEVEL} remember={fields.length > 0}>
+        {/* How far Edit everywhere reaches is worked out only when the note shows: it walks every place the design is used. */}
         {fields.length === 0 && (() => {
-          const empty = { noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked };
+          const empty = { noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique, locked: designLocked, ...placementReach(editReach(state, def)) };
           const ways = emptyContentWays(empty);
           return (
             <>
