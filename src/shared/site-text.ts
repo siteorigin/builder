@@ -4,8 +4,9 @@
  * description. The site's own language always uses `SiteDoc.name` and `SiteDoc.description`; another language uses
  * the author's wording for that exact language, then for its primary language ("ar" for "ar-EG"), then the site's own.
  */
-import type { SiteDoc, SiteTextFields } from './types';
-import { siteLanguage } from './languages';
+import type { ProjectState, SiteDoc, SiteTextFields } from './types';
+import { collectionLanguage, isLanguageCode, pageLanguage, siteLanguage } from './languages';
+import { hasArchivePages, hasDetailPages } from './collections';
 import { TEXT_LIMITS } from './text-limits';
 
 /** The pieces kept per language. */
@@ -88,5 +89,29 @@ export function localizedSiteNames(site: Pick<SiteDoc, 'name' | 'language' | 'si
     const name = siteNameIn(site, language);
     if (name !== own) out[language] = name;
   }
+  return out;
+}
+
+/**
+ * The languages the site's name and description can be given in besides its own (#3127): the languages its pages and
+ * collections with pages are in, then, while there is one, any it already has a name or description for (one no page is
+ * in any more, or the primary language a regional one reads from), each once whatever its case. None for a site in one
+ * language.
+ */
+export function otherSiteLanguages(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>): string[] {
+  const out: string[] = [];
+  const add = (language: string) => {
+    if (!isSiteLanguage(state.site, language) && !out.some((l) => siteTextLanguage(l) === siteTextLanguage(language))) out.push(language);
+  };
+  for (const id of state.site.pageOrder) if (Object.hasOwn(state.pages, id)) add(pageLanguage(state.site, state.pages[id]));
+  for (const id of Object.keys(state.collections ?? {}).sort()) {
+    const settings = state.collections[id]?.settings;
+    if (settings && (hasDetailPages(settings) || hasArchivePages(settings))) add(collectionLanguage(state, settings));
+  }
+  if (!out.length) return out;
+  const stored = state.site.siteText;
+  if (stored && typeof stored === 'object' && !Array.isArray(stored))
+    for (const code of Object.keys(stored).sort())
+      if (isLanguageCode(code) && !isSiteLanguage(state.site, code) && Object.keys(ownSiteTextFor(state.site, code)).length && !out.some((l) => siteTextLanguage(l) === siteTextLanguage(code))) out.push(code);
   return out;
 }

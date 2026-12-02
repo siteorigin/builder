@@ -99,6 +99,11 @@ const SEARCH_ARG = z
 export const SITE_SEO_ARGS = z
   .object({
     description: text(TEXT_LIMITS.siteDescription),
+    siteText: z
+      .object({ language: z.string().min(1).max(20), name: text(TEXT_LIMITS.siteName), description: text(TEXT_LIMITS.siteDescription) })
+      .strict()
+      .optional()
+      .describe('The site name and description for pages in another language (not the site\'s). "" falls back to the site\'s.'),
     baseUrl: text(200).describe('Public URL or /folder.'),
     language: z.string().min(1).max(20).optional(),
     socialImage: image(),

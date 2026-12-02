@@ -1093,8 +1093,8 @@ export const OPERATION_SCHEMAS = {
     siteText: z
       .object({
         language: z.string().max(20).describe('Language code, e.g. "ar": pages in it use this name and description. Not the site\'s own language, which uses name and description.'),
-        name: limited(TEXT_LIMITS.siteName).optional().describe('The site\'s name in this language, ending its pages\' default titles. "" uses the site\'s name.'),
-        description: limited(TEXT_LIMITS.siteDescription).optional().describe('The default search description for pages in this language. "" uses the site\'s description.')
+        name: limited(TEXT_LIMITS.siteName).optional().describe('The site\'s name in this language, ending its pages\' default titles. "" falls back to its primary language\'s ("ar" for "ar-EG"), else the site\'s name.'),
+        description: limited(TEXT_LIMITS.siteDescription).optional().describe('The default search description for pages in this language. "" falls back to its primary language\'s, else the site\'s description.')
       })
       .strict()
       .optional()

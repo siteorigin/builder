@@ -6663,8 +6663,9 @@ export function generateNotFound(state: ProjectState): string {
   const { links, languages } = derived(state, 'notFoundRecoveryLinks', notFoundRecoveryLinks, { opaque: true });
   // The sections the header and footer link to "on this page": the build sends those links to the page that has
   // each (see generateSiteHandle), and these targets keep the page buildable for a project with a hook of its own.
-  // The language sections that name the site otherwise (shared/site-text.ts), by the lower-case code visitorLanguage() gives.
-  const sectionNames = localizedSiteNames(state.site, languageSections(state).map((s) => visitorTextLanguage(s.language)));
+  // The languages that name the site otherwise (shared/site-text.ts), by the lower-case code visitorLanguage() gives: a
+  // missing address's language section, or the page whose own load said it was not found.
+  const sectionNames = localizedSiteNames(state.site, [...languagesByRoute(state).map(([, language]) => language), ...languageSections(state).map((s) => s.language)].map(visitorTextLanguage));
   const targets = Object.keys(notFoundSections(state))
     .map((id) => `\n\t\t<span id=${attrJs(id)}></span>`)
     .join('');
