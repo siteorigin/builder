@@ -1115,7 +1115,7 @@ function registerIpc() {
   // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
   handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
     // Text larger than an endpoint may be is refused as it is saved: it is not parsed here.
-    if (typeof text !== 'string' || text.length > MAX_ENDPOINT_BYTES || (language !== 'ts' && language !== 'js')) return { diagnostics: [] };
+    if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_ENDPOINT_BYTES || (language !== 'ts' && language !== 'js')) return { diagnostics: [] };
     const names = Array.isArray(declared) ? declared.filter((n): n is string => typeof n === 'string').slice(0, MAX_ENV_NAMES) : null;
     return { diagnostics: endpointDiagnostics(language, text, names) };
   });

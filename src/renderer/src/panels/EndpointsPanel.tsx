@@ -458,13 +458,17 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   const [busy, setBusy] = useState(false);
   const current = useRef(opening);
   current.current = opening;
+  // Each read or change of the environment in turn: only the latest one's answer is shown, so a slow first read can
+  // never take back a variable declared since, nor bring back the mark on an endpoint that imports it (#3050).
+  const asked = useRef(0);
   useEffect(() => {
     const at = opening;
+    const n = ++asked.current;
     void api.project
       .endpointEnvironment(at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
       .then((r) => {
-        if (current.current !== at) return;
+        if (current.current !== at || asked.current !== n) return;
         if (r.ok) setEnv(r.environment);
         else setError(r.message);
       });
@@ -472,19 +476,21 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
   const reload = async () => {
     setBusy(true);
     const at = opening;
+    const n = ++asked.current;
     const r = await api.project
       .reloadEndpointEnvironment(at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
       .finally(() => setBusy(false));
     if (current.current !== at) return;
     if (r.ok) {
-      setEnv(r.environment);
+      if (asked.current === n) setEnv(r.environment);
       setError(null);
     } else setError(r.message);
   };
   const change = async (c: { name: string; declare?: boolean; value?: string | null }) => {
     setBusy(true);
     const at = opening;
+    const n = ++asked.current;
     const r = await api.project
       .changeEndpointVariable(c, at)
       .catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
@@ -494,7 +500,7 @@ function EndpointVariables({ opening, readOnly, onDeclared }: { opening: string;
       setError(r.message);
       return false;
     }
-    setEnv(r.environment);
+    if (asked.current === n) setEnv(r.environment);
     setError(null);
     return true;
   };
