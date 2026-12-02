@@ -1,6 +1,6 @@
 import type { ExportNote } from '@shared/api';
 import { isCalendarDate } from '@shared/dates';
-import { localAddressIn } from '@shared/local-address';
+import { isLocalHostname, localAddressIn } from '@shared/local-address';
 import { storedCanonical } from '@shared/seo';
 import { findEntry } from '@shared/collections';
 import { collectionDiagnostics } from './collections';
@@ -1131,24 +1131,35 @@ export const LOCAL_URL_CODE = 'CODE_PROP_LOCAL_URL';
 export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
   const live = publishedState(state);
   const trees = websiteTrees(live);
-  for (const id of definitionsRenderedBy(live, trees.map((t) => t.tree))) {
+  let rendered: Set<string>;
+  try {
+    rendered = definitionsRenderedBy(live, trees.map((t) => t.tree));
+  } catch {
+    // A tree damaged by hand into a shape the walk cannot read: the structural checks say what is wrong with it.
+    rendered = new Set();
+  }
+  for (const id of rendered) {
     const def = live.components[id];
     if (def.kind !== 'code' && def.tree) trees.push({ owner: { kind: 'component', id }, tree: def.tree, label: def.name });
   }
   const out: Diagnostic[] = [];
+  const seen = new Set<string>();
   for (const { owner, tree, label } of trees) {
-    for (const n of Object.values(tree?.nodes ?? {})) {
-      if (n?.kind !== 'instance') continue;
+    for (const n of shownNodes(tree)) {
+      if (n.kind !== 'instance') continue;
       const def = Object.hasOwn(live.components, n.definitionId) ? live.components[n.definitionId] : undefined;
       if (def?.kind !== 'code') continue;
       for (const [prop, schema] of Object.entries(def.properties ?? {})) {
         if (schema?.type !== 'string' && schema?.type !== 'link') continue;
-        const own = Object.hasOwn(n.props ?? {}, prop);
-        const value = own ? n.props[prop] : schema.default;
+        // As the generator resolves it: the placement's own value, else (left out, or null) the component's default.
+        const set = n.props && typeof n.props === 'object' ? n.props[prop] : undefined;
+        const own = set !== undefined && set !== null;
+        const value = own ? set : schema.default;
         if (isBinding(value)) continue;
-        const text = schema.type === 'string' ? value : value && typeof value === 'object' && (value as { type?: unknown }).type === 'url' ? (value as { target?: unknown }).target : undefined;
-        const host = typeof text === 'string' ? localAddressIn(text) : null;
-        if (!host) continue;
+        const host = schema.type === 'string' ? (typeof value === 'string' ? localAddressIn(value) : null) : localLinkHost(value);
+        const key = JSON.stringify([owner.kind, owner.id, n.id, prop]);
+        if (!host || seen.has(key)) continue;
+        seen.add(key);
         const whose = `the “${schema.label}” of ${displayName(live, n)}`;
         out.push({
           severity: 'warning',
@@ -1163,6 +1174,35 @@ export function localUrlDiagnostics(state: ProjectState): Diagnostic[] {
     }
   }
   return out;
+}
+
+/** The nodes a tree shows: those reached from its roots, each once; a node left detached, or damaged by hand, is not. */
+function shownNodes(tree: NodeTree | undefined): GraphNode[] {
+  const nodes = tree?.nodes && typeof tree.nodes === 'object' ? tree.nodes : {};
+  const out: GraphNode[] = [];
+  const seen = new Set<string>();
+  const queue = Array.isArray(tree?.rootIds) ? [...tree.rootIds] : [];
+  while (queue.length) {
+    const id = queue.pop()!;
+    const n = typeof id === 'string' && Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+    if (!n || typeof n !== 'object' || seen.has(id)) continue;
+    seen.add(id);
+    out.push(n);
+    for (const cl of childLists(n)) for (const c of cl.ids) queue.push(c);
+  }
+  return out;
+}
+
+/** A web address link's local host, read from the one address the link goes to; null for any other link. */
+function localLinkHost(value: unknown): string | null {
+  const link = value && typeof value === 'object' ? (value as { type?: unknown; target?: unknown }) : null;
+  if (link?.type !== 'url' || typeof link.target !== 'string') return null;
+  try {
+    const host = new URL(link.target.trim()).hostname;
+    return isLocalHostname(host) ? host : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings. */

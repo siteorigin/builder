@@ -486,7 +486,7 @@ function ReviewNotes({ notes, title, testId, noteTestId, disabled, flat = false 
       </div>
       <ul className="export-review-list">
         {notes.map((n, i) => (
-          <li key={n.destination?.kind === 'prop' ? `${n.destination.nodeId}|${n.destination.prop}` : i} data-testid={noteTestId}>
+          <li key={n.destination?.kind === 'prop' ? `${n.destination.owner.kind}:${n.destination.owner.id}|${n.destination.nodeId}|${n.destination.prop}` : i} data-testid={noteTestId}>
             <div className="export-review-row">
               <span className="export-review-what" id={`${baseId}-${i}`}>
                 {n.message}
@@ -829,8 +829,9 @@ export function ExportModal() {
   // What else Project health lists, counted once each beside the forms named here: what keeps the website from being
   // found or shared (as its Search & AI readiness says it), its suggestions, and the project's other notes.
   const diagnostics = useStore((s) => s.snapshot?.diagnostics);
-  // The local addresses listed here are not counted again among Project health's notes.
-  const health = useMemo(() => (state ? healthNotesOf(state, (diagnostics ?? []).filter((d) => !localUrlNotes.length || d.code !== LOCAL_URL_CODE)) : null), [state, diagnostics, localUrlNotes]);
+  // The local addresses listed here are not counted again among Project health's notes, nor while the holding page is
+  // all the website shows, when no code component of the site's goes out.
+  const health = useMemo(() => (state ? healthNotesOf(state, (diagnostics ?? []).filter((d) => d.code !== LOCAL_URL_CODE)) : null), [state, diagnostics]);
   // What the website card says it publishes: pages named when the list is short and counted when it is long.
   const pagesText = useMemo(() => (plan ? pagesSummaryText(plan) : null), [plan]);
   // What the website shows now, read once for every note about an earlier export.

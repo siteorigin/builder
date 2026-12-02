@@ -110,7 +110,10 @@ const FIELD_CODES = new Set(['ALT_MISSING', 'BUTTON_UNLINKED', 'LINK_TO_DRAFT', 
 
 /** The content field a finding names (Diagnostic.at), on its element as it is now; an image's at its description. */
 function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination | null {
-  if (!FIELD_CODES.has(d.code) || !d.at || !d.nodeId || !d.owner || !['page', 'shell', 'template', 'archive'].includes(d.owner.kind)) return null;
+  if (!FIELD_CODES.has(d.code) || !d.at || !d.nodeId || !d.owner) return null;
+  // A code component's local address may be in a project component's design, which Component Studio opens.
+  const inDesign = d.code === LOCAL_URL_CODE && d.owner.kind === 'component' && Object.hasOwn(state.components, d.owner.id) && state.components[d.owner.id].owner !== 'theme';
+  if (!inDesign && !['page', 'shell', 'template', 'archive'].includes(d.owner.kind)) return null;
   const owner = d.owner as OwnerRef;
   const tree = treeFor(state, owner);
   const node = tree && Object.hasOwn(tree.nodes, d.nodeId) ? tree.nodes[d.nodeId] : undefined;
