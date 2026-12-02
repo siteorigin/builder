@@ -340,7 +340,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },
-		define: { __SO_BUILD_DAY__: JSON.stringify(day), __SO_CATALOGUE__: JSON.stringify({ products: catalogue.products, collections: catalogue.collections }) },
+		define: { __SO_BUILD_DAY__: JSON.stringify(day), ...(settings.storefront ? { __SO_CATALOGUE__: JSON.stringify({ products: catalogue.products, collections: catalogue.collections }) } : {}) },
 		plugins: [
 			sveltekit({
 				compilerOptions: {

@@ -105,6 +105,7 @@ const HEAD_SVELTE = `${PAGE_NOTE}<script>
 /** One storefront page: its data as the route's loader gave it, and on a static website what the store says now. */
 const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script>
 	import { onMount } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import NotFound from '../runtime/NotFound.svelte';
 	import Product from '../${product}';
@@ -125,17 +126,18 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	const missing = $derived(!!asked && asked.of === data && asked.now === null && !asked.failed);
 	const failed = $derived(!shown && (data.failed || (!!asked && asked.of === data && asked.failed)));
 
-	onMount(() => {
-		if (!again || !data.built) return;
+	const stop = new AbortController();
+	onMount(() => () => stop.abort());
+	// Only the page a visitor arrives at was built earlier: one they go on to has just asked.
+	afterNavigate(({ type }) => {
+		if (!again || type !== 'enter') return;
 		const of = data;
-		const stop = new AbortController();
 		again(stop.signal).then(
 			(now) => (asked = { of, now, failed: false }),
 			() => {
 				if (!stop.signal.aborted && !of.storefront) asked = { of, now: null, failed: true };
 			}
 		);
-		return () => stop.abort();
 	});
 </script>
 
@@ -228,11 +230,11 @@ export function ask(kind, { handle, url, fetch, signal }) {
  */
 export async function page(kind, { params, url, fetch }) {
 	const about = { handle: params.handle, url, fetch };
-	if (building) return { storefront: await ask(kind, about).catch(() => null), built: true };
+	if (building) return { storefront: await ask(kind, about).catch(() => null) };
 	const storefront = await ask(kind, about).catch(() => undefined);
-	if (storefront === undefined) return { storefront: null, built: true, failed: true };
+	if (storefront === undefined) return { storefront: null, failed: true };
 	if (storefront === null) error(404, 'Not found');
-	return { storefront, built: true };
+	return { storefront };
 }
 `;
 
@@ -264,7 +266,7 @@ function client(event) {
 	return createServerStorefrontClient(CONNECTION, { privateToken, buyerIp });
 }
 
-const scope = (operation, variables) => ({ shop: CONNECTION.shopDomain, apiVersion: CONNECTION.apiVersion, market: CONNECTION.market?.country ?? '', language: CONNECTION.market?.language ?? '', operation, variables });
+const scope = (operation, variables) => ({ shop: CONNECTION.shopDomain, apiVersion: CONNECTION.apiVersion, market: CONNECTION.market, operation, variables });
 
 /** What the store says, or the page that says it cannot be reached: never what it answered, which may name the store's setup. */
 async function answer(event, load) {
