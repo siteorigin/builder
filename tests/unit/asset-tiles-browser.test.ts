@@ -272,11 +272,14 @@ describe.skipIf(!browserInstalled)('Assets grid tiles render only when they chan
     expect(await page.locator('.font-locate').count()).toBe(1);
     expect(await page.locator('[data-font-family="Lora"] .font-family-meta').textContent()).toContain('1 of 2 missing');
     expect(await page.locator('[data-font-family="Inter"] .font-family-meta').textContent()).not.toContain('missing');
-    expect(await page.getByRole('img', { name: '1 font is missing its file:' }).count()).toBe(1);
+    // The tab's mark is explained in its tooltip and description; its name stays the kind.
+    expect(await page.locator('#asset-section-tab-fonts .asset-tab-warn').count()).toBe(1);
+    expect(await page.locator('#asset-section-tab-fonts').getAttribute('aria-description')).toBe('1 font is missing its file');
     // The file put back, the note and the flag go.
     await page.evaluate(([x, m]) => (globalThis as unknown as { so: { receive(s: unknown, m: unknown): void } }).so.receive(x, m), [fonts, []] as unknown[]);
     expect(await page.locator('.font-locate').count()).toBe(0);
-    expect(await page.getByRole('img', { name: '1 font is missing its file:' }).count()).toBe(0);
+    expect(await page.locator('#asset-section-tab-fonts .asset-tab-warn').count()).toBe(0);
+    expect(await page.locator('#asset-section-tab-fonts').getAttribute('aria-description')).toBeNull();
   });
 
   it('names a damaged smaller copy in the image’s details and offers to make it again (#1459)', async () => {

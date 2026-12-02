@@ -7,28 +7,46 @@
    * Type: text is 12px or larger, row text on whole-pixel lines; the one exception is a chip (a short semibold word or number
    * in a filled chip, like the size chip), at the badge's 11px (primitives.css). */
   .asset-host { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .panel-head .asset-add { flex: none; margin-left: auto; }
-  /* The Fonts head holds two labelled buttons: below ~300px of sidebar (the head's content box is 24px narrower) the library one shows its icon only (its name stays in its tooltip and label), so "Add fonts" is never clipped. */
-  .panel-head:has(.asset-lib) { container-type: inline-size; }
-  @container (max-width: 275px) {
-    .panel-head .asset-lib .asset-lib-lbl { display: none; }
-    .panel-head .asset-lib { width: 28px; padding: 0; justify-content: center; gap: 0; }
-  }
-  /* Images, Fonts and Documents, each its own view: a long grid never buries the other two. */
-  .asset-sections.dock-tabs { height: 38px; gap: 0; padding: 0 4px; container-type: inline-size; overflow-x: auto; scrollbar-width: none; }
-  /* Five tabs share the bar: each keeps its whole label (the bar scrolls sideways at the very narrowest, never overlapping), and the longest word gives way to its short form below 300px. */
-  .asset-sections .dock-tab { flex: none; gap: 3px; padding: 0 5px; height: 28px; white-space: nowrap; }
-  .asset-sections .asset-tab-short, .asset-sections .asset-tab-short.sr-only { display: none; }
+  /* The head holds one labelled Add for every kind, empty or not, always in the same place (and, on Fonts, the Font
+     library icon before it). Its words stay at every width: the head has room for "Add documents" at 200px, and the
+     kind it adds is what tells one tab's Add from another's. The tabs below are the head's toolbar, so no gap between. */
+  .side-panel .panel-head.asset-head { margin-bottom: 0; }
+  .panel-head .asset-add { flex: none; gap: 5px; padding: 0 9px 0 7px; }
+  .panel-head .asset-add svg { width: 14px; height: 14px; }
+  .side-panel.narrow .panel-head.asset-head > .btn { font-size: 12px; gap: 5px; padding: 0 9px 0 7px; }
+  .panel-head .asset-lib { flex: none; }
+  /* Images, Videos, Fonts, Documents and Audio, each its own view: a long grid never buries the others. All five are
+     whole at every width, down to the sidebar's narrowest: the tabs spread across the bar, their faces on the toolbar's
+     10px edge (the words on the head's 14px one), and close up and drop to 12px as the bar narrows. The longest word
+     gives way to its short form below 300px; the form not drawn is display:none, so the name is the word on screen. */
+  /* The bar's inset follows the sidebar's width (1px at its narrowest, 6px from about 220px), so wider system fonts
+     (Linux's) still fit all five at 200px. */
+  .asset-sections.dock-tabs { height: 36px; gap: 0; padding: 0 clamp(1px, calc((100% - 200px) / 4 + 1px), 6px); justify-content: space-between; container-type: inline-size; overflow-x: auto; scrollbar-width: none; }
+  .asset-sections .dock-tab { flex: none; gap: 3px; min-width: 24px; padding: 0 4px; height: 28px; white-space: nowrap; }
+  .asset-sections .dock-tab[aria-selected='true']::after { left: 4px; right: 4px; bottom: -4px; }
+  /* The bar can scroll (a last resort), so it clips: focus is drawn 2px in, as in any clipping container (tokens.css). */
+  .asset-sections .dock-tab:focus-visible { outline-offset: -2px; }
+  .asset-sections .asset-tab-short { display: none; }
   @container (max-width: 299px) {
     .asset-sections .asset-tab-long { display: none; }
-    .asset-sections .dock-tab { padding: 0 4px; }
     .asset-sections .asset-tab-short { display: inline; }
-    .asset-sections .asset-tab-short.sr-only { display: block; }
   }
-  @container (max-width: 239px) { .asset-sections .dock-tab { padding: 0 3px; gap: 2px; } }
-  .asset-sections .dock-tab[aria-selected='true']::after { bottom: -5px; }
+  @container (max-width: 227px) {
+    .asset-sections .dock-tab { padding: 0 3px; font-size: 12px; }
+    .asset-sections .dock-tab[aria-selected='true']::after { left: 3px; right: 3px; }
+  }
+  @container (max-width: 199px) {
+    .asset-sections .dock-tab { padding: 0 1px; }
+    .asset-sections .dock-tab[aria-selected='true']::after { left: 1px; right: 1px; }
+  }
+  /* Counts only where all five tabs can carry theirs with a clear gap (measured in AssetsPanel), so a busy library never
+     pushes a kind out of the bar or runs the names together. */
   .asset-sections .dock-tab .asset-count { font-size: 12px; }
-  .asset-sections .dock-tab svg.asset-tab-warn { width: 13px; height: 13px; color: var(--red); }
+  .asset-sections[data-counts='off'] .dock-tab .asset-count { display: none; }
+  /* Missing files: the alert mark inside the tab's top corner, clear above the label's lowercase ending, so it takes no
+     width and a warning never pushes a kind out of the bar either. Its words are the tab's tooltip and description,
+     and the Missing filter above the grid says it too. */
+  .asset-sections .dock-tab .asset-tab-warn { position: absolute; top: 1px; right: 0; width: 8px; height: 8px; stroke-width: 2.75; color: var(--red); }
   .asset-host .panel-body { scroll-padding-block: 14px; }
   .asset-sections .dock-tab[aria-selected='true'] .asset-count { color: var(--text-2); }
   .asset-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -36,32 +54,28 @@
   .asset-section-note { margin: 12px 14px; font-size: 12px; line-height: 1.5; color: var(--text-2); }
   /* Search and the filter stay put above the scrolling grid (as in Insert), aligned with it past the gutter, with a
      divider so rows scrolled under them read as cut off rather than as stray captions. */
-  .asset-tools { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); overflow: hidden; scrollbar-gutter: stable; }
+  .asset-tools { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--border); overflow: hidden; scrollbar-gutter: stable; scrollbar-width: thin; }
   .asset-replace-top .asset-tools { padding-top: 0; }
   .asset-tools .search { margin: 0; }
   .asset-search-row { display: flex; align-items: center; gap: 4px; }
   .asset-search-row .search { flex: 1; min-width: 0; }
   .asset-density { flex: none; width: 30px; height: 30px; }
-  /* One line, so a long series name never pushes the grid down by two or three; the whole name is in the Series menu
-     and is spoken in full. */
-  .asset-result { margin: 0; overflow: hidden; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; }
-  /* Sort and numbered series, a labelled row each on one grid: the labels' column, the menus, and a column for Clear
-     that matches the density button and its gap above, so the menus end where the search field does and nothing moves
-     when a series is chosen or cleared. */
-  .asset-order { container-type: inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr) 28px; align-items: center; gap: 6px; min-width: 0; }
+  /* On whole-pixel lines (so the divider below stays crisp), wrapping when a long series name needs the room. */
+  .asset-result { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-2); font-variant-numeric: tabular-nums; text-wrap: pretty; overflow-wrap: anywhere; }
+  /* Sort and numbered series, a labelled row each on one grid: the labels' column, then the menus the whole width of the
+     row, ending on the toolbar's right edge with the density button above, so nothing moves when a series is chosen
+     and the closed menu has the room to show its name. Choosing "All images" clears a series. */
+  .asset-order { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 6px; min-width: 0; }
   .asset-order-label { grid-column: 1; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); }
   .asset-order .select { grid-column: 2; min-width: 0; }
-  /* Too narrow to spare the column: Sort, which never has a Clear, takes it, so "Newest first" stays whole. */
-  @container (max-width: 210px) { .asset-order .asset-order-sort { grid-column: 2 / -1; } }
   /* A series in force is drawn neutrally, never in the accent (blue stays keyboard focus): the value in full ink,
-     semibold, with the raised lift, and Clear beside it. None chosen reads quieter, like an unset field. */
+     semibold, with the raised lift. None chosen reads quieter, like an unset field. */
   .asset-series:not(.active) { color: var(--text-2); }
   .asset-series.active { font-weight: 600; box-shadow: var(--shadow-sm); }
   .asset-order-label:has(+ .asset-series.active) { color: var(--text); }
   .asset-series option, .asset-series optgroup { color: var(--text); font-weight: 400; }
   /* Two or three filters share the row: All, Unused and, when files are missing, Missing. */
   .asset-tools .segmented.full button { flex: 1 1 0; min-width: 0; padding: 0 6px; gap: 4px; white-space: nowrap; }
-  .asset-series-clear { grid-column: 3; justify-self: center; }
   .asset-count { color: var(--text-2); font-weight: 500; font-variant-numeric: tabular-nums; }
   /* 6px above the first row leaves room for a tile's whole focus ring inside the scrolling body. */
   .asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 12px 8px; padding: 10px 10px 16px; }
@@ -278,14 +292,22 @@
   /* Alone in the actions (a missing file nothing links to), it takes the actions' divider rather than adding its own. */
   .doc-remove:first-child { padding-top: 0; border-top: 0; }
   .asset-host .panel-body.asset-body-empty { scrollbar-gutter: auto; }
-  .asset-empty { display: flex; flex-direction: column; gap: 12px; padding: 6px 10px 16px; }
-  .asset-empty > p { margin: 0 4px; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+  /* Every empty kind, Images, Videos, Fonts, Documents and Audio, draws this one pattern at the same inset: its own file
+     glyph, "Add …", how to add, the formats, then one sentence on where the files go next. */
+  .asset-empty { display: flex; flex-direction: column; gap: 12px; padding: 10px 10px 16px; }
+  .asset-empty > p { margin: 0 4px; font-size: 12px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
   .asset-drop { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 24px 14px 20px; border-radius: var(--r-md); border: 1.5px dashed var(--border-control); background: var(--panel); color: var(--text-2); font-size: 12px; text-align: center; }
   .asset-drop-icon { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-text); }
   .asset-drop-icon svg { width: 20px; height: 20px; }
   .asset-drop b { color: var(--text); font-size: 13px; font-weight: 600; }
+  /* Balanced, so no line ends on one stray word ("choose", "ZIP"). */
+  .asset-drop > span:not(.asset-drop-icon), .asset-drop small { text-wrap: balance; }
   .asset-drop small { margin-top: 8px; color: var(--text-3); font-size: 12px; line-height: 16px; }
   .asset-drop:hover:not(:disabled), .asset-drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  /* On the tinted face the glyph's disc lifts to the raised face (or it would vanish into the tint), and the formats
+     line steps up an ink to hold 4.5:1 on it. */
+  .asset-drop:is(:hover:not(:disabled), .over) .asset-drop-icon { background: var(--raised); }
+  .asset-drop:is(:hover:not(:disabled), .over) small { color: var(--text-2); }
   /* Covers the whole panel body (search, grid and scrollbar), with the drop frame inset inside it. */
   .asset-drop-overlay { position: absolute; inset: 0; z-index: 2; display: flex; padding: 2px 10px 10px; background: var(--panel); pointer-events: none; }
   .asset-drop-overlay > div { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: var(--r-md); border: 1.5px dashed var(--accent); background: var(--accent-soft); color: var(--text-2); font-size: 12px; }
@@ -298,9 +320,11 @@
   .asset-nomatch p { margin: 0; font-size: 12px; color: var(--text-2); }
   /* What the project's media take, and what removed files kept for Undo take (issue #253). Pinned under every tab,
      so what the project takes is always one glance away. Every figure is named in words on screen, never in a
-     tooltip. The heading is the total and a disclosure for the breakdown, folded at first in a short window. */
-  .asset-storage { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 10px; border-top: 1px solid var(--border); background: var(--panel); }
-  .asset-storage-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+     tooltip. The heading is the total and a disclosure for the breakdown, folded at first so the files keep the room. */
+  .asset-storage { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 5px 14px; border-top: 1px solid var(--border); background: var(--panel); }
+  .asset-storage-details:not([hidden]) { padding-bottom: 4px; }
+  /* Free goes under the total when the two don't share a narrow line, never squeezing "Storage 13.0 MB". */
+  .asset-storage-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: 24px; }
   .asset-storage h4 { min-width: 0; margin: 0; font-size: 12px; font-weight: 600; color: var(--text); }
   /* The heading is the disclosure: its chevron hangs in the footer's left padding so "Storage" lines up with the rows. */
   .asset-storage-toggle { display: inline-flex; align-items: center; gap: 0; min-height: 24px; margin-left: -14px; padding: 0 4px 0 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: inherit; white-space: nowrap; }
@@ -315,7 +339,6 @@
   .asset-storage dt { min-width: 0; color: var(--text-2); }
   .asset-storage dd { flex: none; white-space: nowrap; margin: 0; color: var(--text); font-variant-numeric: tabular-nums; text-align: right; }
   .asset-storage-note { margin: 2px 0 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  @media (max-height: 640px) { .asset-storage { padding-block: 6px; } }
 
   /* Free up space reads like the app's other confirmations (ConfirmDialog.css): one sentence of what it does, then
      what goes and what stays as two labelled groups with the total the button frees, then the detail lines.
