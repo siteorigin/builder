@@ -519,7 +519,7 @@ export const webServerPortField = (protocol: WebServerProtocol, port: number): s
  * as the new one's, and any other port stays as typed.
  */
 export const webServerPortOnProtocol = (port: string, from: WebServerProtocol, to: WebServerProtocol): string =>
-  from !== to && port.trim() === String(WEB_SERVER_DEFAULT_PORTS[from]) ? '' : port;
+  from !== to && port.trim() !== '' && Number(port.trim()) === WEB_SERVER_DEFAULT_PORTS[from] ? '' : port;
 
 /**
  * A folder on the author's own web server, as its target keeps it (#2659): where it is and who signs in there, never

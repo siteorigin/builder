@@ -22,6 +22,8 @@ describe('web server Port field', () => {
     expect(webServerPortOnProtocol('22', 'sftp', 'ftps')).toBe('');
     expect(webServerPortOnProtocol(' 22 ', 'sftp', 'ftps')).toBe('');
     expect(webServerPortOnProtocol('21', 'ftps', 'sftp')).toBe('');
+    // The field takes digits as typed: 00022 is 22 all the same.
+    expect(webServerPortOnProtocol('00022', 'sftp', 'ftps')).toBe('');
   });
 
   it('keeps any other port as typed when the protocol changes', () => {
