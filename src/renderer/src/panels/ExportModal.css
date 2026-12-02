@@ -562,6 +562,8 @@
   .host-accounts-field { margin: 0; width: 100%; max-width: 320px; }
   .host-accounts-add { min-height: 24px; }
   .host-accounts-adding { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  /* Adding another account (#3082): one heading, with the steps under it. */
+  .host-accounts-heading { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text); }
   .host-accounts-signin { display: flex; align-items: flex-start; gap: 6px; margin: 0; text-wrap: pretty; }
   .host-accounts-signin > svg { flex: none; margin-top: 2px; }
   .host-panel-list { display: flex; flex-direction: column; gap: 6px; }

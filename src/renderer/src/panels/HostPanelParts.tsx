@@ -1,8 +1,8 @@
 /**
  * The parts every destination on Publish to web is built from (Cloudflare, Netlify, Vercel and a Git repository), so
  * switching between them never moves anything: a head (the mark, the name, whether it is connected, and Disconnect),
- * then either the token form (three numbered steps: make an account, make a token, paste it into the field with Test
- * and connect beside it), or the sites to publish to, as rows with Use beside each.
+ * then either the token form (numbered steps: make an account when there is none yet, make a token, paste it into the
+ * field with Test and connect beside it), or the sites to publish to, as rows with Use beside each.
  */
 import { cloneElement, isValidElement, useLayoutEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { CircleAlert, CircleCheck, ExternalLink } from 'lucide-react';
@@ -72,14 +72,16 @@ export function HostProblem({ id, testId, children }: { id?: string; testId?: st
 }
 
 /**
- * Connecting a token, tested with the host before it is kept. Given `account` and `token` (the links to make a free
- * account and to make the token), it is three numbered steps in the order someone with nothing yet takes them: make an
- * account, make the token (with `more` beside it: the permissions it needs, say), then paste it into the field with
- * Test and connect beside it, where it is kept, and what the test found. Without them (a refused token being replaced)
- * it is the line of what is needed, the field, and the `links`. `input` is the panel's own field (its value, refs and
- * description are its to keep).
+ * Connecting a token, tested with the host before it is kept, as numbered steps in the order they are taken. Given
+ * `account` (the link to make a free account), it is three, for someone with nothing yet: make an account, make the
+ * token (`token`, with `tokenNote` under it and `more` beside it: the permissions it needs, say), then paste it into the
+ * field with Test and connect beside it. Without it (another account added, a refused token replaced, #3082) it is two:
+ * make the token, then paste it, with `more` under the field. `intro` is the one line above the steps, left out where a
+ * heading above the form already says what this is (`labelledBy` then names it). `onCancel` puts Cancel beside Test and
+ * connect. `input` is the panel's own field (its value, refs and description are its to keep), and where it is kept,
+ * and what the test found, are said under it.
  */
-export function HostTokenForm({ inputId, label, intro, more, input, testing, problem, links, account, token, tokenNote, onSubmit, submitDisabled, secondary, labelledBy, hintId }: { inputId: string; label: string; intro: ReactNode; more?: ReactNode; input: ReactNode; testing: boolean; problem?: ReactNode; links?: ReactNode; /** Step 1: the link to make a free account. */ account?: ReactNode; /** Step 2: the link to make the token. */ token?: ReactNode; /** Under step 2's link: what the link does. */ tokenNote?: ReactNode; onSubmit: (e: FormEvent) => void; submitDisabled?: boolean; /** Another way to connect comes first (a browser sign-in, #2636): Test and connect is not the primary action. */ secondary?: boolean; labelledBy?: string; hintId: string }) {
+export function HostTokenForm({ inputId, label, intro, more, input, testing, problem, account, token, tokenNote, onSubmit, submitDisabled, onCancel, cancelDisabled, secondary, labelledBy, hintId }: { inputId: string; label: string; /** Left out where a heading above the form, `labelledBy`, says what it is for. */ intro?: ReactNode; more?: ReactNode; input: ReactNode; testing: boolean; problem?: ReactNode; /** Step 1 of three: the link to make a free account. Left out, the steps are two: make the token, then paste it. */ account?: ReactNode; /** The step that makes the token: the link to the host's page for it. */ token: ReactNode; /** Under the token's link: what the link does. */ tokenNote?: ReactNode; onSubmit: (e: FormEvent) => void; submitDisabled?: boolean; /** Called off (another account no longer added): Cancel, beside Test and connect. */ onCancel?: () => void; /** Cancel is held while a change is under way. */ cancelDisabled?: boolean; /** Another way to connect comes first (a browser sign-in, #2636): Test and connect is not the primary action. */ secondary?: boolean; labelledBy?: string; hintId: string }) {
   // Test and connect is the step's action once there is a token to test: before that, the steps above it are what to do
   // next, and a filled button would ask for a token the author doesn't have yet.
   const [filled, setFilled] = useState(false);
@@ -89,8 +91,7 @@ export function HostTokenForm({ inputId, label, intro, more, input, testing, pro
     const now = !!(document.getElementById(inputId) as HTMLInputElement | null)?.value?.trim();
     if (now !== filled) setFilled(now);
   });
-  const steps = !!account && !!token;
-  const primary = !secondary && (!steps || filled);
+  const primary = !secondary && filled;
   const field = (
     <div className="field">
       <label htmlFor={inputId}>{label}</label>
@@ -99,54 +100,55 @@ export function HostTokenForm({ inputId, label, intro, more, input, testing, pro
         <button type="submit" className={primary ? 'btn btn-primary host-panel-test' : 'btn host-panel-test'} aria-disabled={submitDisabled || undefined}>
           {testing ? 'Testing…' : 'Test and connect'}
         </button>
+        {onCancel && (
+          <button type="button" className="btn btn-ghost host-panel-cancel" aria-disabled={cancelDisabled || undefined} onClick={() => !cancelDisabled && onCancel()}>
+            Cancel
+          </button>
+        )}
       </div>
       {problem}
+      {/* Two steps: what the token needs is read once it is pasted, under the field rather than beside the link. */}
+      {!account && more}
       <span className="field-hint" id={hintId}>
         {TOKEN_KEPT}
       </span>
     </div>
   );
+  const step = (n: number, body: ReactNode) => (
+    <li>
+      <span className="host-step-n" aria-hidden>
+        {n}
+      </span>
+      <div className="host-step-body">{body}</div>
+    </li>
+  );
   return (
     <form className="host-panel-form" onSubmit={(e) => (submitDisabled ? e.preventDefault() : onSubmit(e))} noValidate>
-      <p className="host-panel-text" id={labelledBy}>
-        {intro}
-      </p>
-      {steps ? (
-        <ol className="host-steps" aria-labelledby={labelledBy}>
-          <li>
-            <span className="host-step-n" aria-hidden>
-              1
-            </span>
-            <div className="host-step-body">
+      {intro && (
+        <p className="host-panel-text" id={labelledBy}>
+          {intro}
+        </p>
+      )}
+      <ol className="host-steps" aria-labelledby={labelledBy}>
+        {account &&
+          step(
+            1,
+            <>
               <span className="host-step-note">Need an account?</span>
               {account}
-            </div>
-          </li>
-          <li>
-            <span className="host-step-n" aria-hidden>
-              2
-            </span>
-            <div className="host-step-body">
-              {/* Making the token is what to do next until one is pasted: then Test and connect is. */}
-              {isValidElement(token) && !secondary ? cloneElement(token as ReactElement<{ emphasis?: boolean; onOpened?: () => void }>, { emphasis: !filled, onOpened: () => document.getElementById(inputId)?.focus() }) : token}
-              {tokenNote && <span className="host-step-note">{tokenNote}</span>}
-              {more}
-            </div>
-          </li>
-          <li>
-            <span className="host-step-n" aria-hidden>
-              3
-            </span>
-            <div className="host-step-body">{field}</div>
-          </li>
-        </ol>
-      ) : (
-        <>
-          {more}
-          {field}
-          {links && <div className="host-connect-links">{links}</div>}
-        </>
-      )}
+            </>
+          )}
+        {step(
+          account ? 2 : 1,
+          <>
+            {/* Making the token is what to do next until one is pasted: then Test and connect is. */}
+            {isValidElement(token) && !secondary ? cloneElement(token as ReactElement<{ emphasis?: boolean; onOpened?: () => void }>, { emphasis: !filled, onOpened: () => document.getElementById(inputId)?.focus() }) : token}
+            {tokenNote && <span className="host-step-note">{tokenNote}</span>}
+            {account && more}
+          </>
+        )}
+        {step(account ? 3 : 2, field)}
+      </ol>
     </form>
   );
 }
