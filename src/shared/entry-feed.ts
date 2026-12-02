@@ -4,15 +4,17 @@
  * generated. A placement chooses what it shows through its own
  * properties, read by name: `collection` (a collection's ID; empty for the one whose entry's page it is on, else the
  * blog, else the first), `category` and `tag` (a term of the collection's `categories` or `tags`, by ID or label;
- * empty for every entry) and `count` (how many at most). On an entry's page it leaves that entry out, so a "Related
- * posts" strip never lists the post it is under. Drafts are never listed. Nothing here runs in the exported site.
+ * empty for every entry), `entry` (one entry of the collection pinned by its ID, shown in place of the automatic
+ * choice; empty for automatic) and `count` (how many at most). On an entry's page it leaves that entry out, so a
+ * "Related posts" strip never lists the post it is under. Drafts are never listed. Nothing here runs in the exported
+ * site.
  */
 import type { Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, ListProp, PropSchema, ProjectState } from './types';
-import { POSTS_COLLECTION_ID, collectionKind, compareSameDayEntries, entryTitleKey, isDraftEntry, siteEntries } from './collections';
+import { POSTS_COLLECTION_ID, collectionKind, compareSameDayEntries, entryTitleKey, findEntry, isDraftEntry, siteEntries } from './collections';
 import { entryFieldPresent, entryFieldValue, type EntryReadContext } from './entry-fields';
 
 /** The properties a placement of an entry feed chooses its entries with. */
-export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'count'] as const;
+export const ENTRY_QUERY_PROPS = ['collection', 'category', 'tag', 'entry', 'count'] as const;
 
 /** What an entry feed shows: one collection's entries, optionally of one category and one tag, and at most `count`. */
 export interface EntryQuery {
@@ -22,6 +24,11 @@ export interface EntryQuery {
   category: string;
   /** A term of the collection's `tags`, by ID or label (or several, separated by commas), or empty for every entry. */
   tag: string;
+  /**
+   * One entry of the collection, by its ID, pinned in place of the automatic choice: the feed shows it alone, whatever
+   * `category` and `tag` say, or nothing while it cannot show (see pinState). Absent or empty: automatic.
+   */
+  entry?: string;
   /** How many entries at most; undefined for no limit of the placement's own. */
   count?: number;
 }
@@ -75,12 +82,14 @@ export function entryQuery(properties: Record<string, PropSchema>, props: Record
   };
   const n = pick('count');
   const count = typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
-  return { collection: text('collection'), category: text('category'), tag: text('tag'), ...(count !== undefined ? { count } : {}) };
+  // Only a feed that offers a pin reads one: another's `entry` (a stray value) leaves its automatic choice alone.
+  const entry = own(properties, 'entry')?.type === 'string' ? text('entry') : '';
+  return { collection: text('collection'), category: text('category'), tag: text('tag'), ...(entry ? { entry } : {}), ...(count !== undefined ? { count } : {}) };
 }
 
 /** A stable key for a query and a limit, for handing rows to a design and for caching them. */
 export function entryQueryKey(query: EntryQuery, max?: number): string {
-  return JSON.stringify([query.collection, query.category, query.tag, query.count ?? null, max ?? null]);
+  return JSON.stringify([query.collection, query.category, query.tag, query.entry ?? '', query.count ?? null, max ?? null]);
 }
 
 /**
@@ -94,10 +103,10 @@ export function codeEntryQueries(source: string): Array<{ key: string; query: En
     try {
       const key: unknown = JSON.parse(m[1]);
       const parts: unknown = typeof key === 'string' ? JSON.parse(key) : null;
-      if (!Array.isArray(parts) || parts.length !== 5) continue;
-      const [collection, category, tag, count, max] = parts;
-      if (![collection, category, tag].every((v) => typeof v === 'string') || ![count, max].every((v) => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0))) continue;
-      const query: EntryQuery = { collection, category, tag, ...(typeof count === 'number' ? { count } : {}) };
+      if (!Array.isArray(parts) || parts.length !== 6) continue;
+      const [collection, category, tag, entry, count, max] = parts;
+      if (![collection, category, tag, entry].every((v) => typeof v === 'string') || ![count, max].every((v) => v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0))) continue;
+      const query: EntryQuery = { collection, category, tag, ...(entry ? { entry } : {}), ...(typeof count === 'number' ? { count } : {}) };
       // Read back under the key it was written with, so the rows land where the code looks.
       if (entryQueryKey(query, max ?? undefined) === key) out.push({ key, query, ...(typeof max === 'number' ? { max } : {}), raw: m[0] });
     } catch {
@@ -190,11 +199,36 @@ export function publishedEntries(state: ProjectState, collection: Collection): E
     .map((e) => e.entry);
 }
 
+/**
+ * Where a feed's pinned entry stands: `none` with no pin; `shown` when the feed shows it; else why it cannot show:
+ * `missing` (no entry has that ID), `elsewhere` (it is in another collection than the feed's, or the feed has none),
+ * `draft`, `unlisted` (published, but at no address the site can have) or `here` (it is the entry whose page the feed
+ * is on, which a feed leaves out). A pin that cannot show leaves the feed empty rather than putting another entry in
+ * its place, and is kept, so the entry comes back when it can show again.
+ */
+export type PinState = 'none' | 'shown' | 'missing' | 'elsewhere' | 'draft' | 'unlisted' | 'here';
+
+export function pinState(state: ProjectState, query: Pick<EntryQuery, 'collection' | 'entry'>, place: Pick<FeedPlace, 'entry'> = {}): PinState {
+  if (!query.entry) return 'none';
+  const found = findEntry(state, query.entry);
+  if (!found) return 'missing';
+  const collection = feedCollection(state, query, place);
+  if (!collection || found.collection.settings?.id !== collection.settings?.id) return 'elsewhere';
+  if (isDraftEntry(found.entry)) return 'draft';
+  if (!publishedEntries(state, collection).some((e) => e.id === found.entry.id)) return 'unlisted';
+  return place.entry?.entryId === found.entry.id ? 'here' : 'shown';
+}
+
 /** The entries an entry feed lists, in the collection's order, at most `max` (the list's own limit) and the query's `count`. */
 export function listedEntries(state: ProjectState, query: EntryQuery, place: Pick<FeedPlace, 'entry'> = {}, max?: number): { collection?: Collection; entries: EntryDoc[] } {
   const limit = Math.min(max ?? Infinity, query.count ?? Infinity);
   const collection = feedCollection(state, query, place);
   if (!collection || limit <= 0) return { collection, entries: [] };
+  // A pinned entry is shown alone, whatever the category and tag; one that cannot show leaves the feed empty.
+  if (query.entry) {
+    const pinned = query.entry !== place.entry?.entryId ? publishedEntries(state, collection).find((e) => e.id === query.entry) : undefined;
+    return { collection, entries: pinned ? [pinned] : [] };
+  }
   const categories = query.category ? termsNamed(collection, 'categories', query.category) : [];
   const tags = query.tag ? termsNamed(collection, 'tags', query.tag) : [];
   // A term the collection does not have matches nothing, rather than every entry.

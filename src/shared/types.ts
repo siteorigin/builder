@@ -447,8 +447,8 @@ export interface ListProp extends PropBase {
 }
 /**
  * What a computed list holds: the published entries of a collection (in collection order when set, otherwise newest
- * first), chosen by the placement's own `collection`, `category`, `tag` and `count` properties (see
- * shared/entry-feed.ts).
+ * first), chosen by the placement's own `collection`, `category`, `tag` and `count` properties, or the one entry its
+ * `entry` property pins (see shared/entry-feed.ts).
  */
 export type ListFeed = 'entries';
 export const LIST_FEEDS: readonly ListFeed[] = ['entries'];

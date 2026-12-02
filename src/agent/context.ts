@@ -1256,7 +1256,7 @@ function propSignature(s: PropSchema): string {
 function propType(s: PropSchema): string {
   if (s.type === 'enum') return `enum(${s.options.map((o) => o.value).join('|')})`;
   if (s.type === 'table') return TABLE_SIGNATURE;
-  if (s.type === 'list' && s.feed) return "computed from a collection's published entries, chosen by collection, category, tag and count: never send";
+  if (s.type === 'list' && s.feed) return "computed from a collection's published entries, chosen by collection, category, tag and count, or the one entry its entry property pins: never send";
   if (s.type === 'list') return `list<${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}>${s.max ? ` max ${s.max}` : ''}${s.maxTopLevel !== undefined ? ` (top level max ${s.maxTopLevel})` : ''}`;
   if (s.type === 'object') return `object{${Object.entries(s.fields).map(([f, fs]) => `${f}:${propSignature(fs)}`).join(', ')}}`;
   if (s.type === 'token') return `token(${s.tokenGroup})`;
@@ -1495,7 +1495,7 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
     ...(itemReach ? { styleReach: itemReach } : {}),
     ...(feed === 'entries'
       ? {
-          note: `This shows a collection entry's details (a blog post's title, date, author, excerpt, picture or categories), filled in from entry ${itemId ?? '(the post)'}: they change in that entry, not here. Which entries show is chosen by the placement's collection, category, tag and count properties.${opts.operations === false ? ' Style the part with style_selected_element.' : ' Style the part with node.setStyle using partId.'}`
+          note: `This shows a collection entry's details (a blog post's title, date, author, excerpt, picture or categories), filled in from entry ${itemId ?? '(the post)'}: they change in that entry, not here. Which entries show is chosen by the placement's collection, category, tag and count properties, or its entry property where it pins one entry.${opts.operations === false ? ' Style the part with style_selected_element.' : ' Style the part with node.setStyle using partId.'}`
         }
       : opts.operations === false
         ? itemReach
