@@ -3184,6 +3184,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(plan.pages[0]).toMatchObject({ route: '/about-2/', lostAddress: '/about/' });
       expect(plan.pages[0].pageId).not.toBe(about.id);
     }
+    // Removed, its mark goes with it.
+    const removed = applyOperations(s, [{ type: 'page.remove', pageId: about.id, replacementPageId: s.site.homePageId }] as EditOperation[]).state;
+    expect([removed.manifest.starterPages && Object.keys(removed.manifest.starterPages)]).toEqual([[at(s, '/contact/')!.id]]);
     // Changed and changed back, it is the starter's again.
     const undone = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: about.id, title: 'Us' }] as EditOperation[]).state, [{ type: 'page.update', pageId: about.id, title: 'About' }] as EditOperation[]).state;
     expect((await offered(undone, [aboutPage()])).starterPages).toHaveLength(1);

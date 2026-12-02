@@ -2160,6 +2160,13 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
   }
   // Its translations stay linked to each other; they are never handed to the replacement page.
   delete state.pages[page.id];
+  // Nor is it a starter page any more (#3097): a page made later with its ID is the author's.
+  const marks = state.manifest.starterPages;
+  if (marks && Object.hasOwn(marks, page.id)) {
+    const { [page.id]: _gone, ...rest } = marks;
+    if (Object.keys(rest).length) state.manifest.starterPages = rest;
+    else delete state.manifest.starterPages;
+  }
   leaveTranslations(state, page);
   // The blank Home stands where the removed Home stood in the list.
   state.site.pageOrder = state.site.pageOrder.flatMap((id) => (id !== page.id ? [id] : blank ? [blank.id] : []));
