@@ -456,9 +456,13 @@ export const RICHTEXT_SVELTE = `<script>
 	const items = $derived(list ? toItems(value ?? paragraphs, list === 'check' ? 'check' : 'ul') : null);
 	const blocks = $derived(items ? [] : nest(toBlocks(value ?? paragraphs)));
 	const LIST_CLASS = { ul: 'so-rich--bullet', check: 'so-rich--check', ol: 'so-rich--number' };
+	// A clock range in the text ("16:30–17:30", in any digits, a word written onto it or not) reads from its start time
+	// whichever way the page runs: in right-to-left prose the Unicode bidi rules would otherwise show its end time first.
+	const CLOCK_RANGE = /(?<![\\p{N}:])(\\p{Nd}{1,2}:\\p{Nd}{2}[ \\t\\u00a0\\u202f]*[–—-][ \\t\\u00a0\\u202f]*\\p{Nd}{1,2}:\\p{Nd}{2})(?![\\p{N}:])/u;
 </script>
 
-{#snippet lines(text)}{#each String(text ?? '').split('\\n') as line, k (k)}{#if k}<br />{/if}{line}{/each}{/snippet}
+{#snippet prose(copy)}{#if CLOCK_RANGE.test(copy)}{#each copy.split(CLOCK_RANGE) as part, i (i)}{#if i % 2}<bdo dir="ltr">{part}</bdo>{:else}{part}{/if}{/each}{:else}{copy}{/if}{/snippet}
+{#snippet lines(text)}{#each String(text ?? '').split('\\n') as line, k (k)}{#if k}<br />{/if}{@render prose(line)}{/each}{/snippet}
 {#snippet code(s)}{#if s.code}<code>{@render lines(s.text)}</code>{:else}{@render lines(s.text)}{/if}{/snippet}
 {#snippet marked(s)}{#if s.strong && s.em}<strong><em>{@render code(s)}</em></strong>{:else if s.strong}<strong>{@render code(s)}</strong>{:else if s.em}<em>{@render code(s)}</em>{:else}{@render code(s)}{/if}{/snippet}
 {#snippet tree(node)}{#if node.type === 'ol'}<ol class={LIST_CLASS.ol}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ol>{:else}<ul class={LIST_CLASS[node.type]}>{#each node.items as item, j (j)}<li>{@render inline(item.spans)}{#each item.children as child, k (k)}{@render tree(child)}{/each}</li>{/each}</ul>{/if}{/snippet}

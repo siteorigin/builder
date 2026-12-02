@@ -23,6 +23,7 @@ import {
   DROPPED_LINK_RECORDS,
   imageAddressProblem,
   imageKey,
+  loopbackOrigin,
   MAX_DETAIL,
   MAX_IMAGE_BYTES,
   MAX_IMAGES_BYTES,
@@ -43,14 +44,16 @@ import {
 
 /**
  * A picture's type and bytes, fetched from its address (see fetch-image.ts): with a `sink`, its bytes are handed to it
- * piece by piece as they arrive, and only their count comes back.
+ * piece by piece as they arrive, and only their count comes back. `own` is the origin of a source on this computer
+ * (loopbackOrigin), whose own pictures it reads there.
  */
 export type ImageFetcher = (
   url: string,
   maxBytes: number,
   signal: AbortSignal,
   check: (url: string) => string | null,
-  sink?: (chunk: Uint8Array) => Promise<void>
+  sink?: (chunk: Uint8Array) => Promise<void>,
+  own?: string
 ) => Promise<{ mime: string; bytes?: Uint8Array; size?: number }>;
 
 /** A new file of a sync's spool, for the picture at `index` of the reply: never one already there (a link put in its place, say). */
@@ -67,8 +70,11 @@ async function writeAll(file: FileHandle, chunk: Uint8Array): Promise<void> {
 export interface RunDeps {
   adapters: Readonly<Record<string, SourceAdapter>>;
   fetchImage: ImageFetcher;
-  /** Why a picture's host is not one a sync fetches from (it resolves to this computer), checked by a sample. */
-  checkHost?: (url: string) => Promise<string | null>;
+  /**
+   * Why a picture's host is not one a sync fetches from (it resolves to this computer), checked by a sample; `own` as
+   * the fetcher's.
+   */
+  checkHost?: (url: string, own?: string) => Promise<string | null>;
   signal?: AbortSignal;
   /** How a source's server is asked: the platform's fetch, or a test's. */
   fetch?: Fetch;
@@ -220,6 +226,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
    */
   let sent: unknown[] | null = null;
   let texts: Set<string> | null = null;
+  /** The source's origin when its settings put it on this computer: its own pictures are read there (#3059). */
+  let own: string | undefined;
   // The links in records' text that keep only their words, said beside the records (never in them: a record is what
   // its entry is, and what it is hashed by).
   const dropped: DroppedLinks = { count: 0, records: 0, first: [] };
@@ -229,7 +237,9 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
     if (adapter.read) records = await adapter.read(req.config, given, signal);
     else {
       if (!adapter.items || !adapter.origin) return failed('adapter-unavailable');
-      const transport = createTransport(adapter.origin(req.config, deps.env ?? {}), signal, deps.fetch);
+      const origin = adapter.origin(req.config, deps.env ?? {});
+      own = loopbackOrigin(origin) ?? undefined;
+      const transport = createTransport(origin, signal, deps.fetch);
       const headers = () => adapter.headers?.(req.config, given) ?? {};
       // What a converter is given never holds a secret the source was sent (a server echoing its token): a converter
       // could change it past knowing, then write it out.
@@ -358,8 +368,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   }
   if (size > MAX_RECORDS_BYTES) return failed('too-large', 'its records are too large to sync');
   // Never an address that carries a secret (an image host is not the source, and need not see it), nor one on this
-  // computer or the local network.
-  const checkAddress = (url: string) => (holdsSecretValue(addressViews(url), secrets) ? 'a picture’s address holds a secret' : imageAddressProblem(url));
+  // computer or the local network but a source on this computer's own origin.
+  const checkAddress = (url: string) => (holdsSecretValue(addressViews(url), secrets) ? 'a picture’s address holds a secret' : imageAddressProblem(url, own));
   // A sample fetches no picture: it shows what a sync would write, and writes nothing. Each picture's address is
   // checked as a sync checks it, so settings whose sync could only fail are said at once.
   if (req.mode === 'sample') {
@@ -368,7 +378,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       for (const img of recordImages(r, fields)) {
         if (seen.has(img.url)) continue;
         seen.add(img.url);
-        const refused = checkAddress(img.url) ?? (deps.checkHost && !req.offline ? await deps.checkHost(img.url) : null);
+        const refused = checkAddress(img.url) ?? (deps.checkHost && !req.offline ? await deps.checkHost(img.url, own) : null);
         if (refused) return failed('image', refused);
       }
     try {
@@ -407,7 +417,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       if (spool !== undefined) file = await openSpoolFile(spool, images.length).catch(() => {
         throw new AdapterError('failed', KEEP_FAILED);
       });
-      got = await deps.fetchImage(img.url, max, signal, checkAddress, file ? keep : undefined);
+      got = await deps.fetchImage(img.url, max, signal, checkAddress, file ? keep : undefined, own);
       // A fetcher that answers with the bytes all at once has them written as one piece.
       if (file && got.bytes) await keep(got.bytes);
       // Closed before it is said to be there: a write the system reports only on closing fails the sync too.

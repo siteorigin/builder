@@ -135,7 +135,9 @@ export function PostTermFields({
         // whose copy could not be fetched) is never sent again at once.
         const left = until - performance.now();
         shown = left > 0 && (await shownAt(Math.max(r.revision, at + 1), now.workspaceKey, left));
-        if (performance.now() >= until) break;
+        // The copy not shown in the time left ends the trying, though the timer may come a moment before the clock
+        // reaches `until`: never sent again against a copy it never had. (Another project opened: refused above.)
+        if (performance.now() >= until || (!shown && getState().snapshot?.workspaceKey === now.workspaceKey)) break;
         if (tries >= 3) await new Promise((done) => setTimeout(done, Math.min(50 * (tries - 2), 250)));
       }
       // Said beside the picker, with a way to try again (TermChecks), rather than in a toast that goes.

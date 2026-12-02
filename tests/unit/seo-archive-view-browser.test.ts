@@ -114,4 +114,10 @@ describe.skipIf(!browserInstalled)('a tag archive in the SEO view (#2301)', { ti
     const orderedTag = await open(ordered, { taxonomy: 'tags', id: 'news' }, KEY);
     expect(await orderedTag.locator('.seo-note').innerText()).toContain('in collection order.');
   });
+
+  it('names the field and direction when the index sorts by a field (#3116)', async () => {
+    const sorted = run(withJournal, { type: 'entry.reorder', collectionId: 'journal', entryIds: ['en_kiln'] } as EditOperation, { type: 'collection.update', collectionId: 'journal', archiveSort: { field: 'title', direction: 'desc' } } as EditOperation);
+    expect(await (await open(sorted, null, 'archive:journal')).locator('.seo-note').innerText()).toContain('by “Title”, descending.');
+    expect(await (await open(sorted, { taxonomy: 'tags', id: 'news' }, KEY)).locator('.seo-note').innerText()).toContain('by “Title”, descending.');
+  });
 });

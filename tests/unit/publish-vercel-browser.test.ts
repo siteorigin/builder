@@ -82,6 +82,7 @@ const BRIDGE = `
     hostingPublish: (...a) => answer('publish', a, () => window.__published ?? ({ ok: false, code: 'failed', message: 'Not now.', warnings: [] })),
     hostingProductionUrl: async () => ({ ok: true, url: 'https://harbour-lane.vercel.app/' }),
     staticExportEndpoints: async () => ({ ok: true, routes: [] }),
+    publicEnv: async () => ({ ok: true, variables: [] }),
     reviewEditions: async () => [],
     // Git, the destination beside the hosts, reads its connection and author as the dialog opens: none here.
     gitRemoteStatus: async () => ({ ok: true, remote: null }),

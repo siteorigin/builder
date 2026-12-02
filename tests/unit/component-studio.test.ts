@@ -5,7 +5,8 @@ import { installComponent, makeInstance } from '@engine/install';
 import { generateComponentPreview } from '@generator/preview';
 import { PREVIEW_MODULE } from '@shared/component-preview';
 import { descOf, listPropFor, needsStudio, refExists, studioRef, studioCtx, studioDescOf, studioDesignCtx, studioPick, designCtx, type BridgeDesc } from '../../src/renderer/src/lib/model';
-import { NEW_STUDIO, StudioLoads, placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioSpec, studioStates, studioVariants } from '../../src/renderer/src/lib/studio';
+import { NEW_STUDIO, StudioLoads, placementOption, studioChoices, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioSpec, studioStates, studioVariants } from '../../src/renderer/src/lib/studio';
+import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { defFile, generateProject } from '@generator/index';
 import { mediaBlock, servicesGrid } from './fixtures/component-studio-designs';
@@ -491,5 +492,110 @@ describe('Component Studio: UI state (#377)', () => {
     const own_ = generateComponentPreview(both, { definitionId: id });
     if ('error' in own_) throw new Error(own_.error);
     expect(own_.files.get(defFile(both.components[id]))).toContain('data-so-overlay-open');
+  });
+});
+
+describe('Component Studio: a code component’s properties tried in the preview (#3063)', () => {
+  /** A code component of the theme with a choice, a switch, a number, a line of text, a date and text over lines. */
+  function coded() {
+    const state = starter();
+    const base = catalogueComponent(state.site.themeId, 'content.media')!;
+    const def: ComponentDefinition = {
+      ...base,
+      kind: 'code',
+      variantAxes: undefined,
+      properties: {
+        layout: { type: 'enum', label: 'Layout', default: 'grid', options: [{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }] },
+        showPrices: { type: 'boolean', label: 'Show prices', default: true },
+        limit: { type: 'number', label: 'Limit', default: 6, min: 1, max: 12 },
+        itemId: { type: 'string', label: 'Item ID', default: 'abc', maxLength: 8, required: true },
+        from: { type: 'string', label: 'From', default: '', format: 'date' },
+        notes: { type: 'string', label: 'Notes', default: 'Line', multiline: true },
+        items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: [] }
+      }
+    } as ComponentDefinition;
+    state.components[def.id] = def;
+    return { state, def };
+  }
+
+  it('offers a code component’s choices, switches, numbers and lines of text, and no managed design’s', () => {
+    const { def } = coded();
+    expect(studioPropSchemas(def).map(([name]) => name)).toEqual(['layout', 'showPrices', 'limit', 'itemId', 'from', 'notes']);
+    // A choice with nothing to choose is not offered.
+    const none = { ...def, properties: { ...def.properties, mode: { type: 'enum', label: 'Mode', default: '', options: [] } } } as ComponentDefinition;
+    expect(studioPropSchemas(none).map(([name]) => name)).not.toContain('mode');
+    expect(studioPropSchemas(design().def)).toEqual([]);
+  });
+
+  it('asks the preview for each value tried over the sample, never changing the design', () => {
+    const { def } = coded();
+    const before = JSON.stringify(def);
+    expect(studioSpec(def, NEW_STUDIO)).toEqual({ definitionId: def.id });
+    const view = { ...NEW_STUDIO, props: { layout: 'list', showPrices: false, limit: 12, itemId: 'xyz', from: '2026-01-31' } };
+    expect(studioSpec(def, view)).toEqual({ definitionId: def.id, props: { layout: 'list', showPrices: false, limit: 12, itemId: 'xyz', from: '2026-01-31' } });
+    expect(studioProps(def, view)).toEqual(view.props);
+    expect(JSON.stringify(def)).toBe(before);
+    // Tried over a sample, the value tried wins where both set a property.
+    const sampled = studioSpec(def, { ...NEW_STUDIO, sample: 'empty', props: { itemId: 'xyz' } }).props!;
+    expect(sampled.itemId).toBe('xyz');
+    // The rest of the sample stays as the sample fills it.
+    expect(sampled.notes).toBe('');
+    // Text over several lines keeps its lines; a single line takes none.
+    expect(studioProps(def, { ...NEW_STUDIO, props: { notes: 'A\nMISSING\nB', itemId: 'a\nb' } })).toEqual({ notes: 'A\nMISSING\nB' });
+  });
+
+  it('shows the starting value for a value the property would refuse, one equal to it, or one no longer declared', () => {
+    const { def } = coded();
+    const refused = { layout: 'gone', showPrices: 'yes', limit: 13, itemId: '', from: '31/01/2026', gone: 1 } as never;
+    expect(studioSpec(def, { ...NEW_STUDIO, props: refused })).toEqual({ definitionId: def.id });
+    expect(studioProps(def, { ...NEW_STUDIO, props: { limit: 0, itemId: 'way too long' } })).toEqual({});
+    expect(studioSpec(def, { ...NEW_STUDIO, props: { layout: 'grid', showPrices: true, limit: 6 } })).toEqual({ definitionId: def.id });
+    expect(studioPropBase(def, NEW_STUDIO, 'limit')).toBe(6);
+    expect(studioPropFits(def.properties.from as never, '')).toBe(true);
+    // A required choice is never previewed empty, which the preview would refuse.
+    const required = { type: 'enum', label: 'Mode', default: 'a', required: true, options: [{ value: '', label: 'None' }, { value: 'a', label: 'A' }] } as const;
+    expect(studioPropFits(required as never, '')).toBe(false);
+    expect(studioPropFits({ ...required, required: undefined } as never, '')).toBe(true);
+  });
+
+  it('lets go of the values tried when a placement’s content is shown, which is shown as it is saved', () => {
+    const { state, def } = coded();
+    const home = state.pages[state.site.homePageId];
+    const node = makeInstance(def);
+    home.nodes[node.id] = node;
+    home.rootIds.push(node.id);
+    const [p] = studioPlacements(state, def);
+    expect(studioContentChoice(placementOption(p), [p])).toHaveProperty('props', undefined);
+    expect(studioProps(def, { ...NEW_STUDIO, placement: { owner: p.owner, nodeId: p.nodeId }, props: { layout: 'list' } })).toEqual({});
+    // Even a view still holding them asks only for the placement.
+    const spec = studioSpec(def, { ...NEW_STUDIO, placement: { owner: p.owner, nodeId: p.nodeId }, props: { layout: 'list' } }, undefined, state);
+    expect(spec.props).toBeUndefined();
+    expect(spec.placement).toBeDefined();
+  });
+
+  it('renders the preview with the values tried', () => {
+    const { state, def } = coded();
+    const out = generateComponentPreview(state, studioSpec(def, { ...NEW_STUDIO, props: { layout: 'list', limit: 12 } }));
+    if ('error' in out) throw new Error(out.error);
+    const plain = generateComponentPreview(state, studioSpec(def, NEW_STUDIO));
+    if ('error' in plain) throw new Error(plain.error);
+    expect(plain.files.get(PREVIEW_MODULE)).not.toContain('"list"');
+    expect(out.files.get(PREVIEW_MODULE)).toContain('"list"');
+    expect(plain.files.get(PREVIEW_MODULE)).not.toMatch(/\b12\b/);
+    expect(out.files.get(PREVIEW_MODULE)).toMatch(/\b12\b/);
+  });
+
+  it('names only the choices the preview bar offers', () => {
+    const { state, def } = coded();
+    expect(studioChoices(state, def, NEW_STUDIO)).toContain('its properties');
+    expect(studioChoices(state, def, NEW_STUDIO)).not.toContain('a variant');
+    const bare = { ...def, properties: {} } as ComponentDefinition;
+    expect(studioChoices(state, bare, NEW_STUDIO)).toEqual([]);
+    // A sample still shown keeps the Sample select, so it is named.
+    expect(studioChoices(state, bare, { ...NEW_STUDIO, sample: 'long' })).toEqual(['sample content']);
+    expect(studioChoices(state, def, NEW_STUDIO)).toContain('sample content');
+    // While a placement's content is shown, no property values are offered over it.
+    const placed = { ...NEW_STUDIO, placement: { owner: { kind: 'page' as const, id: state.site.homePageId }, nodeId: 'n' } };
+    expect(studioChoices(state, def, placed)).not.toContain('its properties');
   });
 });

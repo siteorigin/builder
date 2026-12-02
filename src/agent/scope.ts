@@ -495,6 +495,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'instance.resetProp': 'node',
   // One placement's list, or one loop: the node's own, reading the collection without changing it.
   'instance.setListSource': 'node',
+  'instance.setChoiceSource': 'node',
   'node.setRepeatSource': 'node',
   'instance.listInsert': 'node',
   'instance.listRemove': 'node',

@@ -131,7 +131,8 @@ export function importAllowed(spec: string, strict = false, packages?: ReadonlyS
   if (spec.startsWith('$app/')) {
     // Vite resolves `$app/env/./private` to the same module, so the path is normalized before it is compared.
     const norm = posix.normalize(spec);
-    return strict ? ['$app/env', '$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : norm !== '$app/server' && norm !== '$app/env/private' && !norm.startsWith('$app/env/private/');
+    // A public variable's value goes to the browser by design (#3041), so the assistant's code may read it too.
+    return strict ? ['$app/env', '$app/env/public', '$app/environment', '$app/state', '$app/navigation', '$app/paths'].includes(spec) : norm !== '$app/server' && norm !== '$app/env/private' && !norm.startsWith('$app/env/private/');
   }
   const pkg = packageOf(spec);
   if (pkg !== null) return !strict && !!packages?.has(pkg);

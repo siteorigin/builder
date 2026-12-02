@@ -338,7 +338,7 @@ const CASES = {
     code: 'STALE_REVISION'
   },
   delete_endpoint: { where: 'site', seed: siteRenamed, request: 'Delete the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE) }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts', expectedHash: hashOf(SEARCH_CODE) }), code: 'INVALID_ARGUMENT' },
-  declare_endpoint_variables: { where: 'site', seed: siteRenamed, request: 'Declare SEARCH_KEY for the /api/search endpoint', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
+  declare_endpoint_variables: { where: 'site', seed: siteRenamed, request: 'Declare SEARCH_KEY for the /api/search endpoint', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['VITE_KEY'] }), code: 'INVALID_ARGUMENT' },
   test_endpoint: { where: 'site', request: 'Test the /api/search endpoint', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
 } satisfies Record<ToolName, Case>;
 
