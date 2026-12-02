@@ -891,7 +891,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       <fieldset className="sd" disabled={busy !== null}>
         <p className="sd-intro">Its entries are read from the source and are read-only here. Nothing is ever sent back to it.</p>
         {kept && (
-          <p className="sd-sample-note sd-kept" data-testid="source-kept">
+          <p className="sd-sample-note" data-testid="source-kept">
             <span>
               These are the settings this was closed on, not yet saved.{' '}
               <button type="button" className="link-btn" onClick={startOver}>
