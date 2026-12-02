@@ -306,7 +306,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
           });
         } catch (e) {
           // Every term the records name that a grouping lacks is said at once, so they are all added in one go.
-          if (e instanceof MissingTermsError) return failed('invalid', missingTermsDetail(read, mapping, req.taxonomies ?? {}));
+          // Made to fit as it will be said, with the secrets in it taken out (each time they are), so it is never cut.
+          if (e instanceof MissingTermsError) return failed('invalid', missingTermsDetail(read, mapping, req.taxonomies ?? {}, { measure: (t) => redactSecrets(redactSecrets(t, secrets), secrets).length }));
           throw e;
         }
       }

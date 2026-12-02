@@ -118,6 +118,40 @@ describe('the terms records name that their groupings do not have (#3038)', () =
     });
   });
 
+  it('reads past what cannot be read in a value for every missing term, and says the record it is in', () => {
+    // A term named two ways, or one that cannot be read, between missing ones hides none of them.
+    for (const odd of [{ count: 3 }, { slug: 'news', name: 'How-to guides' }])
+      expect(missingTermsDetail([{ cats: ['Mains', odd, 'Desserts'] }], { terms: { categories: 'cats' } }, TAXONOMIES)).toBe('the categories grouping is missing “Mains” and “Desserts”, named at cats from record 1: add them in Content, then sync again');
+    expect(missingTermsDetail([{}, { cats: [{ count: 3 }] }, { cats: 'Mains' }], { terms: { categories: 'cats' } }, TAXONOMIES)).toBe('the categories grouping is missing “Mains”, named at cats in record 3: add it in Content, then sync again');
+    expect(() => mapRecord({ id: 5, title: 'E', cats: 'Mains' }, { externalId: 'id', title: 'title', terms: { categories: 'cats' } }, {}, 4, { dropped: 0 }, TAXONOMIES)).toThrow(/named at cats in record 5:/);
+  });
+
+  it('counts names, then whole groupings, until the detail fits, always ending with what to do', () => {
+    const tax = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`grouping-with-a-long-identifier-${i + 1}`, {}]));
+    const terms = Object.fromEntries(Object.keys(tax).map((t, i) => [t, `records.terms.read.from.a.long.path.${i + 1}`]));
+    const item = { records: { terms: { read: { from: { a: { long: { path: Object.fromEntries(Object.keys(tax).map((_, i) => [i + 1, ['Mains course', 'Desserts course']])) } } } } } } };
+    const detail = missingTermsDetail([item], { terms }, tax);
+    expect(detail.length).toBeLessThanOrEqual(300);
+    expect(detail).toMatch(/^the grouping-with-a-long-identifier-1 grouping is missing “Mains course” and 1 more, named at records\.terms\.read\.from\.a\.long\.path\.1 from record 1; .*\d other groupings are missing terms too: add them in Content, then sync again$/);
+  });
+
+  it('fits the detail as it is said once the secrets in it are taken out, so no cut falls inside a name', async () => {
+    // Each “ABCD” the source signs in with grows to [secret] when it is taken out; the last name is another secret,
+    // one the sync is never sent, so it must reach the app whole to be taken out there.
+    const other = 'priv_abcdefghijklmnopqrstuvwxyz1';
+    const items = [{ id: 'a', title: 'A', course: [...['a', 'b', 'c'].map((x) => `${'ABCD'.repeat(9)}${x}`), other] }];
+    const reply = await runSync(
+      { id: 1, adapter: 'test', config: {}, secrets: { key: 'ABCD' }, known: {}, taxonomies: TAXONOMIES, mapping: { externalId: 'id', title: 'title', terms: { categories: 'course' } } },
+      { adapters: { test: { origin: () => 'https://api.example', items: async () => items } } as never, env: {}, fetchImage: async () => expect.unreachable('no picture') }
+    );
+    const detail = reply.ok ? '' : (reply.detail ?? '');
+    expect(detail).toMatch(/: add them in Content, then sync again$/);
+    expect(detail.length).toBeLessThanOrEqual(300);
+    expect(detail).not.toContain('ABCD');
+    // Said whole, or not at all.
+    expect(detail.replaceAll(other, '')).not.toContain('priv_');
+  });
+
   it('counts names too long to say whole or too many to fit, never cutting one short', () => {
     const long = `Secret-ish ${'x'.repeat(60)}`;
     const many = Array.from({ length: 30 }, (_, i) => `Course number ${i + 1} with a long name`);

@@ -25,7 +25,7 @@ const ENTRY = [
   // Closing takes the dialog away, as the editor does; __reopen opens a new one, as opening the source's settings again does.
   "const root = createRoot(document.getElementById('root'));",
   "let opened = 0;",
-  "const show = () => flushSync(() => root.render(h(SourceDialog, { key: ++opened, collectionId: 'team', onClose: () => { window.__closed = (window.__closed || 0) + 1; flushSync(() => root.render(null)); } })));",
+  "const show = () => flushSync(() => root.render(h(SourceDialog, { key: ++opened, collectionId: 'team', draft: window.__draft, onClose: () => { window.__closed = (window.__closed || 0) + 1; flushSync(() => root.render(null)); } })));",
   'window.__reopen = show;',
   'window.__store = useStore;',
   'show();'
@@ -155,6 +155,11 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(await page.getByLabel('Name', { exact: true }).inputValue()).toBe('Vendors');
     expect(await page.getByTestId('source-kept').isVisible()).toBe(true);
     expect(await page.getByTestId('source-save').isDisabled()).toBe(true);
+    // Escape closes it the same way: still kept.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { __closed?: number }).__closed)).toBe(2);
+    await page.evaluate(() => (globalThis as unknown as { __reopen: () => void }).__reopen());
+    expect(await page.getByLabel('Name', { exact: true }).inputValue()).toBe('Vendors');
     // Starting over goes back to the settings it was opened on, and closing those keeps nothing.
     await page.getByTestId('source-kept').getByRole('button', { name: 'Start over from the beginning' }).click();
     expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('');
@@ -163,6 +168,31 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     await page.evaluate(() => (globalThis as unknown as { __reopen: () => void }).__reopen());
     expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('');
     expect(await page.getByTestId('source-kept').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('keeps an assistant’s draft closed untouched, opening on it in place of what was kept before (#3038)', async () => {
+    const close = async () => {
+      await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+      await page.evaluate((d) => {
+        const g = globalThis as unknown as { __reopen: () => void; __draft?: unknown };
+        g.__draft = d ?? undefined;
+        g.__reopen();
+      }, null);
+    };
+    // The author's own settings are kept, then the assistant drafts others for the same collection.
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.evaluate(() => {
+      const g = globalThis as unknown as { __reopen: () => void; __draft?: unknown };
+      g.__draft = { sourceId: 'menu', name: 'Menu', adapter: 'rest', collectionId: 'team', config: { url: 'https://assistant.example/menu' } };
+      g.__reopen();
+    });
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://assistant.example/menu');
+    expect(await page.getByTestId('source-kept').count()).toBe(0);
+    // Closed untouched, the assistant's draft is what the dialog opens on next, with a way back to the start.
+    await close();
+    expect(await page.getByLabel('Address', { exact: true }).inputValue()).toBe('https://assistant.example/menu');
+    expect(await page.getByTestId('source-kept').isVisible()).toBe(true);
     expect(errors).toEqual([]);
   });
 

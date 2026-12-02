@@ -528,7 +528,7 @@ function startingFrom(draft: SourceSettingsDraft | undefined, collectionId: stri
  * settings they were made from: the dialog opens on them again while those are still the saved ones, so leaving it to
  * add a grouping's terms in Content loses nothing typed. Only in this window's memory, never written anywhere.
  */
-const keptForms = new Map<string, { form: SourceForm; from: string | null }>();
+const keptForms = new Map<string, { form: SourceForm; from: string }>();
 const keptKey = (opening: string, collectionId: string) => JSON.stringify([opening, collectionId]);
 
 /**
@@ -543,14 +543,19 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const existing = snap ? sourceOfCollection(snap.state, collectionId) : undefined;
   /** The settings as the dialog was opened on them: Save never writes over a later change. */
   const [base] = useState(() => (existing ? sourceFingerprint(existing) : null));
-  /** The form as the saved settings (or the assistant's draft) make it: what “Start over” goes back to. */
-  const [pristine] = useState<SourceForm | null>(() => (snap && collection ? sourceForm(snap.state, collection.settings, startingFrom(drafted, collectionId, existing)) : null));
+  /**
+   * The saved settings a form kept here was made from, and whether the collection was bound to them (a first sync binds
+   * it, locking the kind of source): a form kept from other settings, or before the binding changed, is not opened on.
+   */
+  const [from] = useState(() => JSON.stringify([base, collection?.settings.sourceId ?? null]));
+  /** The form the saved settings make: what “Start over” goes back to, and what closing on keeps nothing. */
+  const [savedForm] = useState<SourceForm | null>(() => (snap && collection ? sourceForm(snap.state, collection.settings, existing) : null));
   /** Settings left unsaved here before, while the saved ones are still those they were made from; an assistant's draft comes first. */
   const [kept, setKept] = useState(() => {
     const k = keptForms.get(keptKey(opening, collectionId));
-    return !drafted && k && k.from === base ? k.form : null;
+    return !drafted && k && k.from === from ? k.form : null;
   });
-  const [form, setForm] = useState<SourceForm | null>(() => kept ?? pristine);
+  const [form, setForm] = useState<SourceForm | null>(() => kept ?? (snap && collection ? sourceForm(snap.state, collection.settings, startingFrom(drafted, collectionId, existing)) : null));
   const [saved, setSaved] = useState<string[]>([]);
   const [secretsRead, setSecretsRead] = useState(0);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
@@ -711,12 +716,15 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   /** Closing keeps what was typed and not saved, to open on again; settings as they were opened leave nothing to keep. */
   const close = () => {
     if (busy) return;
-    if (JSON.stringify(form) === JSON.stringify(pristine)) keptForms.delete(keptKey(opening, collectionId));
-    else keptForms.set(keptKey(opening, collectionId), { form, from: base });
+    // Only this opening's are kept: another's can never be opened on again.
+    for (const k of keptForms.keys()) if ((JSON.parse(k) as string[])[0] !== opening) keptForms.delete(k);
+    // An assistant's draft closed untouched is kept too: it is settings not yet saved, as much as the author's own.
+    if (JSON.stringify(form) === JSON.stringify(savedForm)) keptForms.delete(keptKey(opening, collectionId));
+    else keptForms.set(keptKey(opening, collectionId), { form, from });
     onClose();
   };
   const startOver = () => {
-    if (pristine) setForm(pristine);
+    if (savedForm) setForm(savedForm);
     setKept(null);
     keptForms.delete(keptKey(opening, collectionId));
   };
@@ -797,7 +805,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       <span className="field-error">
         {sample.result.message}
         {/* Terms a grouping lacks are added in Content: what is typed here waits for the person to come back. */}
-        {/grouping is missing\b/.test(sample.result.message) && <> Close this to add them: these settings stay as they are until you come back.</>}
+        {/cannot be entries \(the .+ grouping is missing /.test(sample.result.message) && <> Close this to add them: these settings stay as they are until you come back.</>}
         {showRecords && freshRecords && (
           <>
             {' '}
