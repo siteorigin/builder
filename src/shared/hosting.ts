@@ -386,6 +386,14 @@ export const namedAccount = (connection: Pick<HostingConnection, 'accounts'> | n
   connectedAccount(connection, connectionId) ? accountLabels(connection!.accounts).get(connectionId!) : undefined;
 
 /**
+ * The account a target publishes with, as its card and its publish name it (#2653, #3080): at Cloudflare the account the
+ * target is in, since a token is named after only one of the accounts it reaches; at another host the account
+ * connected. Undefined while the target's connection is not connected.
+ */
+export const targetAccountName = (connection: Pick<HostingConnection, 'accounts'> | null | undefined, binding: { provider: HostingProviderId; accountName?: string; connectionId: string }): string | undefined =>
+  !connectedAccount(connection, binding.connectionId) ? undefined : binding.provider === 'cloudflare' && binding.accountName ? binding.accountName : namedAccount(connection, binding.connectionId);
+
+/**
  * A host as a target names it, with the account it publishes with when that is known: “Cloudflare (Client Co)”. The
  * account goes in brackets rather than before the host, since hosts name accounts “<email>’s Account” and a possessive
  * on top of that reads “…’s Account’s Cloudflare” (#3080).
