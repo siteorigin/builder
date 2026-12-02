@@ -4699,14 +4699,13 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   // (as a click anywhere else does), Escape on the page puts the text back.
   if (editing) {
     const what = /^[A-Z][a-z]/.test(name) ? name[0].toLowerCase() + name.slice(1) : name;
-    const room = view ? Math.min(frameWidth, view.right - view.left) : frameWidth;
     // Over a narrow frame (Phone at a small zoom) the hints give their room to what the edit is and to Done: Esc to
-    // cancel moves into the name's tooltip and Done's ⌘↩ is left to its key shortcut, rather than squeezing "Editing
+    // cancel is left to the chip's description and Done's ⌘↩ to its key shortcut, rather than squeezing "Editing
     // text" to a letter.
-    const hint = room >= 300;
+    const hint = (view ? Math.min(frameWidth, view.right - view.left) : frameWidth) >= 300;
     return (
-      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: room }} role="toolbar" aria-label={`Editing ${what}`} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
-        <span className="name" title={hint ? undefined : 'Esc to cancel'}>
+      <div ref={ref} className="ov-chip strip editing" style={{ left, top, maxWidth: view ? Math.min(frameWidth, view.right - view.left) : frameWidth }} role="toolbar" aria-label={`Editing ${what}`} aria-description={hint ? undefined : 'Esc to cancel'} onKeyDown={onKeyDown} onFocus={trackFocus} onBlur={trackBlur}>
+        <span className="name">
           <Pencil />
           <span className="label">Editing {what}</span>
           {hint && (
