@@ -118,12 +118,14 @@ export function shopDomainMode(domain: unknown): ShopifyMode | null {
  */
 export function parseShopDomain(input: unknown): string | null {
   if (typeof input !== 'string' || input.length > 300) return null;
-  const host = input
+  const typed = input
     .trim()
     .replace(/^https:\/\//i, '')
-    .replace(/\/$/, '')
-    .toLowerCase();
-  return /^[a-z0-9.-]+$/.test(host) && shopDomainMode(host) ? host : null;
+    .replace(/\/$/, '');
+  // ASCII before lowercasing: a look-alike letter (the Kelvin sign, K) would otherwise fold into a real one.
+  if (!/^[A-Za-z0-9.-]+$/.test(typed)) return null;
+  const host = typed.toLowerCase();
+  return shopDomainMode(host) ? host : null;
 }
 
 /** The Storefront API address a connection's requests go to, or null when its store or version cannot be used. */

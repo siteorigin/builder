@@ -2,9 +2,13 @@
  * A site's Shopify connection (#3217): which store addresses it accepts (a live store's permanent myshopify.com
  * address, or one of Mock.shop's demo stores) and the Storefront address each is reached at, what it refuses (any other
  * host, an IP address, a path, port or credentials, a private token), bindings to products and collections by opaque
- * GID, the exact money helpers, and what the project's diagnostics say of a connection a hand edit broke.
+ * GID, the exact money helpers, and what becomes of a connection a hand edit broke: the project does not open with it,
+ * and its diagnostics warn of one in any state that holds it.
  */
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@engine/validate';
 import {
@@ -21,6 +25,9 @@ import {
 import { isShopifyGid, shopifyGidType } from '@shared/shopify/gid';
 import { addMoney, compareMoney, formatMoney, isSalePrice, multiplyMoney } from '@shared/shopify/money';
 import type { ProjectState } from '@shared/types';
+
+vi.mock('electron', () => ({ app: { getPath: () => '', isPackaged: false } }));
+const { ProjectFormatError, readState, stateToDocs } = await import('../../src/main/project/documents');
 
 const live: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'riverside-studio.myshopify.com', apiVersion: '2026-10', publicToken: '0123456789abcdef0123456789abcdef', market: { country: 'US', language: 'EN' } };
 const mock: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
@@ -106,6 +113,8 @@ describe('store addresses', () => {
       'https://127.0.0.1',
       'https://[::1]/api',
       'other.mock.shop',
+      // The Kelvin sign lowercases to a k: a look-alike is refused, not folded into a real address.
+      '\u212Aiosk.myshopify.com',
       ''
     ];
     for (const input of refused) expect(parseShopDomain(input), input).toBeNull();
@@ -215,6 +224,12 @@ describe('money', () => {
     expect(() => compareMoney({ amount: '1', currencyCode: 'USD' }, { amount: '1', currencyCode: 'CAD' })).toThrow(/Cannot combine/);
     expect(() => multiplyMoney({ amount: '1', currencyCode: 'USD' }, 1.5)).toThrow(RangeError);
     expect(() => addMoney()).toThrow(RangeError);
+    // A result is always one formatMoney reads: past its range, the sum or product itself is refused.
+    const largest = { amount: '999999999999999.99', currencyCode: 'USD' };
+    expect(formatMoney(largest, 'en-US')).toBe('$999,999,999,999,999.99');
+    expect(() => multiplyMoney(largest, 2)).toThrow(/too large/);
+    expect(() => addMoney(largest, { amount: '0.01', currencyCode: 'USD' })).toThrow(/too large/);
+    expect(formatMoney(addMoney(largest, { amount: '-0.99', currencyCode: 'USD' }), 'en-US')).toBe('$999,999,999,999,999.00');
   });
 
   it('calls a price a sale only against a strictly higher compare-at price in the same currency', () => {
@@ -244,6 +259,37 @@ describe('the project’s diagnostics', () => {
       expect(found[0].message).toMatch(/built without its Shopify library/);
       expect(found[0].message).not.toContain(secret);
       expect(found[0].message).not.toContain('evil.example');
+    }
+  });
+});
+
+describe('a stored connection', () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+  /** The project's documents on disk, its site.json holding `shopify`, read back as the app opens it. */
+  const open = async (shopify: unknown) => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-shopify-connection-'));
+    dirs.push(dir);
+    for (const [path, text] of stateToDocs(createStarterState('blank', 'Riverside Studio', false))) {
+      mkdirSync(join(dir, path, '..'), { recursive: true });
+      writeFileSync(join(dir, path), path === 'siteorigin/site.json' ? JSON.stringify({ ...JSON.parse(text), shopify }) : text);
+    }
+    return readState(dir);
+  };
+
+  it('is read with the project when it can be used', async () => {
+    expect((await open(live)).site.shopify).toEqual(live);
+    expect((await open(mock)).site.shopify).toEqual(mock);
+  });
+
+  it('stops the project opening when a hand edit broke it, without repeating what it holds', async () => {
+    const secret = 'shpss_SENTINEL_PRIVATE_TOKEN_0003';
+    for (const bad of [{ ...live, privateToken: secret }, { ...live, publicToken: secret }, { ...live, apiVersion: '2026-1' }, { ...live, shopDomain: 'evil.example' }, 'x']) {
+      const read = await open(bad).catch((e: Error) => e);
+      expect(read, JSON.stringify(bad)).toBeInstanceOf(ProjectFormatError);
+      expect((read as Error).message).toMatch(/^siteorigin\/site\.json cannot be used: its Shopify connection is not one the website can use, as /);
+      expect((read as Error).message).not.toContain(secret);
+      expect((read as Error).message).not.toContain('evil.example');
     }
   });
 });

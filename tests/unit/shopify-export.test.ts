@@ -8,11 +8,15 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterAll, describe, expect, it } from 'vitest';
+import ts from 'typescript';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { build, type Rolldown } from 'vite';
 import { createStarterState } from '@catalogue/starters';
 import { generateProject, SHOPIFY_DIR } from '@generator/index';
 import { SHOPIFY_LIBRARY } from '@generator/shopify-files.generated';
+import GENERATED from '../../src/generator/shopify-files.generated.ts?raw';
+// @ts-expect-error A plain script, without types.
+import { embeddedShopifyLibrary } from '../../scripts/embed-shopify-client.mjs';
 // Imported so a change to any file of the library reruns this test (`vitest --changed` follows imports).
 import * as library from '@shared/shopify/index';
 import * as serverLibrary from '@shared/shopify/client.server';
@@ -34,6 +38,10 @@ const shopifyFiles = (files: Map<string, string>) => new Map([...files].filter((
 
 const roots: string[] = [];
 afterAll(() => roots.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
+afterEach(() => vi.unstubAllGlobals());
+
+/** Every module a file names: imports and re-exports of any quoting, side-effect, type-only and dynamic imports alike. */
+const importsOf = (text: string) => ts.preProcessFile(text, true, true).importedFiles.map((f) => f.fileName);
 
 describe('the embedded copy', () => {
   it('is the library as it is now: run `node scripts/embed-shopify-client.mjs` after changing it', () => {
@@ -45,17 +53,22 @@ describe('the embedded copy', () => {
       .map((f) => [f, readFileSync(join(SOURCE, f), 'utf8')]);
     expect(SHOPIFY_LIBRARY.map(([name]) => name)).toEqual(onDisk.map(([name]) => name));
     for (const [name, text] of onDisk) expect(SHOPIFY_LIBRARY.find(([n]) => n === name)![1] === text, `${name} is stale in src/generator/shopify-files.generated.ts`).toBe(true);
+    // The whole module, as the script writes it now.
+    expect(GENERATED === embeddedShopifyLibrary(), 'src/generator/shopify-files.generated.ts is not what the script writes').toBe(true);
   });
 
-  it('imports nothing but its own files, and keeps the private client out of the index', () => {
+  it('imports nothing but its own files, and nothing a browser loads imports the server’s', () => {
     const names = new Set(SHOPIFY_LIBRARY.map(([name]) => name));
+    expect(importsOf(`import "./a";\nimport type { B } from "./b";\nexport * from './c';\nconst d = import('./d');`)).toEqual(['./a', './b', './c', './d']);
     for (const [name, text] of SHOPIFY_LIBRARY) {
-      const specifiers = [...text.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/gm), ...text.matchAll(/\bimport\s*\(\s*'([^']+)'\s*\)/g)].map((m) => m[1]);
-      expect(specifiers.length, name).toBe(text.match(/\bfrom\s+'/g)?.length ?? 0);
-      for (const s of specifiers) expect(s.startsWith('./') && names.has(`${s.slice(2)}.ts`), `${name} imports ${s}`).toBe(true);
+      for (const s of importsOf(text)) {
+        expect(s.startsWith('./') && names.has(`${s.slice(2)}.ts`), `${name} imports ${s}`).toBe(true);
+        // SvelteKit keeps a `.server` module out of a browser's code, and refuses a build where one would reach it.
+        expect(/\.server$/.test(s), `${name} imports the server-only ${s}`).toBe(false);
+      }
       expect(text, name).not.toMatch(/\brequire\(|electron|@shared|@engine|@generator|\$app\/|\$env\//);
     }
-    expect(SHOPIFY_LIBRARY.find(([n]) => n === 'index.ts')![1]).not.toMatch(/from '\.\/client\.server'/);
+    expect(SHOPIFY_LIBRARY.map(([name]) => name).filter((name) => name.includes('.server'))).toEqual(['client.server.ts']);
   });
 });
 
@@ -73,7 +86,17 @@ describe('the generator', () => {
 
   it('writes none for a site without a connection, or with one it cannot use', () => {
     expect(shopifyFiles(generateProject(site()))).toEqual(new Map());
-    for (const bad of [{ ...LIVE, shopDomain: 'evil.example' }, { ...MOCK, apiVersion: '2025-01' }, 'x', null]) expect(shopifyFiles(generateProject(site(bad))), JSON.stringify(bad)).toEqual(new Map());
+    const bad = [
+      { ...LIVE, shopDomain: 'evil.example' },
+      { ...MOCK, apiVersion: '2025-01' },
+      { ...LIVE, publicToken: 'not-a-token' },
+      { ...LIVE, market: { country: 'Canada', language: 'EN' } },
+      { ...LIVE, note: 'anything else' },
+      { ...LIVE, connectionId: 'Not An ID' },
+      'x',
+      null
+    ];
+    for (const shopify of bad) expect(shopifyFiles(generateProject(site(shopify))), JSON.stringify(shopify)).toEqual(new Map());
   });
 
   it('never writes a private token a hand edit put in the project', () => {
@@ -96,7 +119,7 @@ describe('in a website', () => {
     }
     writeFileSync(
       join(dir, 'browser.js'),
-      "import { createStorefrontClient, formatMoney } from './src/lib/siteorigin/shopify/index.ts';\nexport async function first(connection, fetch) {\n  const page = await createStorefrontClient(connection, { fetch }).listProducts({ first: 1 });\n  return formatMoney(page.nodes[0].priceRange.minVariantPrice, 'en-US');\n}\n"
+      "import { createStorefrontClient, formatMoney, storefrontTransport } from './src/lib/siteorigin/shopify/index.ts';\nexport async function first(connection, fetch) {\n  const page = await createStorefrontClient(connection, { fetch }).listProducts({ first: 1 });\n  return formatMoney(page.nodes[0].priceRange.minVariantPrice, 'en-US');\n}\nexport function signInPrivately(connection, token, fetch) {\n  return storefrontTransport(connection, { kind: 'private', token }, { fetch });\n}\n"
     );
     writeFileSync(
       join(dir, 'server.js'),
@@ -156,6 +179,9 @@ describe('in a website', () => {
     expect(sent.map((s) => s.url)).toEqual(['https://harbour-lane.myshopify.com/api/2026-10/graphql.json', 'https://harbour-lane.myshopify.com/api/2026-10/graphql.json']);
     expect(sent[0].headers['X-Shopify-Storefront-Access-Token']).toBe(LIVE.publicToken);
     expect(sent[1].headers['Shopify-Storefront-Private-Token']).toBe(PRIVATE_TOKEN);
-    expect(browser.code).not.toContain(PRIVATE_TOKEN);
+    // In a browser page, the built code refuses a private token outright, whatever reaches it.
+    vi.stubGlobal('document', {});
+    expect(() => built.signInPrivately(LIVE, PRIVATE_TOKEN, fetch)).toThrow(/never in a browser/);
+    expect(sent).toHaveLength(2);
   }, 60_000);
 });

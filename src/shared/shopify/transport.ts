@@ -14,7 +14,7 @@
  *
  * This file is copied into the website as it is (src/lib/siteorigin/shopify/), so it imports nothing outside its folder.
  */
-import { storefrontEndpoint, type ShopifyConnection } from './connection';
+import { shopifyConnectionProblem, storefrontEndpoint, type ShopifyConnection } from './connection';
 
 /** How requests prove who sends them. */
 export type StorefrontAuth = { kind: 'tokenless' } | { kind: 'public'; token: string } | { kind: 'private'; token: string; buyerIp?: string };
@@ -98,16 +98,29 @@ export interface StorefrontRequest {
 export type StorefrontTransport = <T>(request: StorefrontRequest) => Promise<T>;
 
 const DEFAULT_TIMEOUT = 10_000;
+/** The longest a timer can be set for. */
+const MAX_TIMEOUT = 2_147_483_647;
 const MAX_RETRIES = 3;
 const MAX_WAIT = 5_000;
 const MAX_ERRORS = 10;
 const MAX_TEXT = 300;
 
-/** Whether this code runs in a browser page or worker, where a private token must never be. */
+/**
+ * Whether this code runs in a browser page or worker, where a private token must never be: a page has a document, a
+ * worker `importScripts`. A `window` alone is not a browser (Deno 1 names its server global so).
+ */
 export function inBrowser(): boolean {
-  const g = globalThis as { document?: unknown; window?: unknown; importScripts?: unknown };
-  return typeof g.document === 'object' || typeof g.window === 'object' || typeof g.importScripts === 'function';
+  const g = globalThis as { document?: unknown; importScripts?: unknown };
+  return (typeof g.document === 'object' && g.document !== null) || typeof g.importScripts === 'function';
 }
+
+/** A token as a header sends it: one run of visible ASCII, with nothing a header would trim or refuse. */
+const TOKEN = /^[\x21-\x7e]{1,512}$/;
+/** A buyer's IP address, IPv4 or IPv6, as the server saw it. */
+const BUYER_IP = /^[0-9A-Fa-f:.]{2,45}$/;
+
+/** A number option as given, when it is a finite number; `fallback` otherwise. */
+const finite = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
 const defaultWait = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
@@ -129,28 +142,34 @@ const defaultWait = (ms: number, signal?: AbortSignal) =>
  * or the way it signs in is not allowed here: a private token in a browser, or sent to Mock.shop.
  */
 export function storefrontTransport(connection: ShopifyConnection, auth: StorefrontAuth, options: StorefrontTransportOptions = {}): StorefrontTransport {
-  const endpoint = storefrontEndpoint(connection);
-  if (!endpoint) throw new TypeError('This Shopify connection’s store address or API version cannot be used.');
+  // The whole connection, not only its address: one holding anything else (a private token pasted into it above all)
+  // never sends a request.
+  const problem = shopifyConnectionProblem(connection);
+  const endpoint = problem ? null : storefrontEndpoint(connection);
+  if (!endpoint) throw new TypeError(`This Shopify connection cannot be used: ${problem ?? 'its store address or API version cannot be used.'}`);
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
   const secrets: string[] = [];
   if (auth.kind === 'public') {
     if (!auth.token) throw new TypeError('A public Storefront token is empty.');
+    if (!TOKEN.test(auth.token)) throw new TypeError('A public Storefront token is not one run of letters, digits and symbols.');
     headers['X-Shopify-Storefront-Access-Token'] = auth.token;
   } else if (auth.kind === 'private') {
     if (inBrowser()) throw new TypeError('A private Storefront token can only be used on a server, never in a browser.');
     if (connection.mode !== 'live') throw new TypeError('Mock.shop takes no private token.');
     if (!auth.token) throw new TypeError('A private Storefront token is empty.');
+    // Sent exactly as it is matched in what comes back: a space a header would trim could hide it from redaction.
+    if (!TOKEN.test(auth.token)) throw new TypeError('A private Storefront token is not one run of letters, digits and symbols.');
     headers['Shopify-Storefront-Private-Token'] = auth.token;
     secrets.push(auth.token);
     if (auth.buyerIp) {
-      if (/[\r\n]/.test(auth.buyerIp) || auth.buyerIp.length > 64) throw new TypeError('A buyer’s IP address is not one line.');
+      if (!BUYER_IP.test(auth.buyerIp)) throw new TypeError('A buyer’s IP address is not an IP address.');
       headers['Shopify-Storefront-Buyer-IP'] = auth.buyerIp;
       secrets.push(auth.buyerIp);
     }
   }
   const send = options.fetch ?? globalThis.fetch.bind(globalThis);
-  const timeoutMs = Math.max(1, options.timeoutMs ?? DEFAULT_TIMEOUT);
-  const retries = Math.min(MAX_RETRIES, Math.max(0, Math.floor(options.retries ?? 2)));
+  const timeoutMs = Math.min(MAX_TIMEOUT, Math.max(1, finite(options.timeoutMs, DEFAULT_TIMEOUT)));
+  const retries = Math.min(MAX_RETRIES, Math.max(0, Math.floor(finite(options.retries, 2))));
   const wait = options.wait ?? defaultWait;
   /** Text from outside (Shopify's messages) as an error may carry it: one line, short, with no secret in it. */
   const safe = (text: string) => {
@@ -173,25 +192,42 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       error: new StorefrontError(kind, operation, `Shopify ${operation}: ${message}`, opts),
       retryAfter
     });
+    /**
+     * `work`, or a rejection as soon as the attempt is cancelled or times out, so the attempt ends on time even when a
+     * fetch or a body ignores its signal.
+     */
+    const bounded = <R>(work: Promise<R>) =>
+      new Promise<R>((resolve, reject) => {
+        const stop = () => reject(new Error('stopped'));
+        if (controller.signal.aborted) return stop();
+        controller.signal.addEventListener('abort', stop, { once: true });
+        work.then(resolve, reject).finally(() => controller.signal.removeEventListener('abort', stop));
+      });
+    /** A body that will not be read, let go so its connection is freed. */
+    const discard = (res: Response) => {
+      try {
+        void res.body?.cancel().catch(() => undefined);
+      } catch {
+        // A body already used or locked holds nothing to free.
+      }
+    };
     try {
       let res: Response;
       try {
-        res = await send(endpoint, { method: 'POST', headers, body, signal: controller.signal, redirect: 'manual' });
+        res = await bounded(send(endpoint, { method: 'POST', headers, body, signal: controller.signal, redirect: 'manual' }));
       } catch {
         if (request.signal?.aborted) return fail('aborted', 'the request was cancelled.');
         if (timedOut) return fail('timeout', `no answer within ${timeoutMs} ms.`);
         return fail('network', 'the store could not be reached.');
       }
-      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) return fail('network', 'the store answered with a redirect, which is never followed.', { status: res.status || undefined });
-      let text: string;
-      try {
-        text = await res.text();
-      } catch {
-        if (request.signal?.aborted) return fail('aborted', 'the request was cancelled.');
-        if (timedOut) return fail('timeout', `no answer within ${timeoutMs} ms.`);
-        return fail('network', 'the answer was cut off.', { status: res.status });
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+        discard(res);
+        return fail('network', 'the store answered with a redirect, which is never followed.', { status: res.status || undefined });
       }
+      // A failure is known by its status and headers alone, so a body that stalls never turns it into a timeout (and a
+      // refusal into something tried again).
       if (!res.ok) {
+        discard(res);
         const status = res.status;
         const retryAfter = retryAfterMs(res.headers.get('retry-after'));
         if (status === 429) return fail('throttled', 'too many requests (HTTP 429).', { status }, retryAfter);
@@ -201,6 +237,14 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
         if (status === 404) return fail('not-found', 'there is no Storefront API at this address (HTTP 404).', { status });
         if (status >= 500) return fail('server', `Shopify failed to answer (HTTP ${status}).`, { status }, retryAfter);
         return fail('http', `the request failed (HTTP ${status}).`, { status });
+      }
+      let text: string;
+      try {
+        text = await bounded(res.text());
+      } catch {
+        if (request.signal?.aborted) return fail('aborted', 'the request was cancelled.');
+        if (timedOut) return fail('timeout', `no answer within ${timeoutMs} ms.`);
+        return fail('network', 'the answer was cut off.', { status: res.status });
       }
       let json: unknown;
       try {
@@ -255,14 +299,18 @@ function retryAfterMs(value: string | null): number | null {
   return Number.isFinite(at) ? Math.min(MAX_WAIT, Math.max(0, at - Date.now())) : null;
 }
 
-/** One of Shopify's GraphQL errors, keeping only its message, code and path. */
+/**
+ * One of Shopify's GraphQL errors, keeping only its message, code and path. A code is a name (THROTTLED,
+ * undefinedField); one that is not, or that carries a secret, is dropped rather than redacted.
+ */
 function graphqlError(e: unknown, safe: (t: string) => string): StorefrontGraphQLError {
   const o = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
   const ext = o.extensions && typeof o.extensions === 'object' ? (o.extensions as Record<string, unknown>) : {};
   const path = Array.isArray(o.path) ? o.path.filter((p): p is string | number => typeof p === 'string' || typeof p === 'number').slice(0, 20) : null;
+  const code = typeof ext.code === 'string' && /^[A-Za-z_]{1,64}$/.test(ext.code) && safe(ext.code) === ext.code ? ext.code : null;
   return {
     message: typeof o.message === 'string' ? safe(o.message) : '',
-    code: typeof ext.code === 'string' && /^[A-Za-z_]{1,64}$/.test(ext.code) ? ext.code : null,
+    code,
     path: path && path.map((p) => (typeof p === 'string' ? safe(p) : p))
   };
 }

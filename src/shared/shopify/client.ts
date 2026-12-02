@@ -11,7 +11,7 @@
  *
  * This file is copied into the website as it is (src/lib/siteorigin/shopify/), so it imports nothing outside its folder.
  */
-import type { ShopifyConnection, ShopifyMarket } from './connection';
+import { marketProblem, type ShopifyConnection, type ShopifyMarket } from './connection';
 import {
   DOCUMENTS,
   MUTATIONS,
@@ -101,13 +101,21 @@ function lookupVariables(lookup: Lookup): { handle?: string; id?: string } {
   throw new TypeError('Name a handle or an ID.');
 }
 
+/** Lines whose quantities Shopify takes (a whole number, at least `least`), or a RangeError before anything is sent. */
+function quantities<L extends { quantity?: number }>(lines: L[], least: number): L[] {
+  for (const l of lines) if (l.quantity !== undefined && (!Number.isSafeInteger(l.quantity) || l.quantity < least)) throw new RangeError(`A line's quantity is a whole number of at least ${least}.`);
+  return lines;
+}
+
 function cartResult(payload: unknown): CartMutationResult {
   const p = (payload && typeof payload === 'object' ? payload : {}) as Partial<CartMutationResult>;
   return { cart: p.cart ?? null, userErrors: Array.isArray(p.userErrors) ? p.userErrors : [], warnings: Array.isArray(p.warnings) ? p.warnings : [] };
 }
 
-/** The client over a transport (transport.ts), asking in `market`. */
+/** The client over a transport (transport.ts), asking in `market`. Throws when the market is not one Shopify takes. */
 export function storefrontClient(transport: StorefrontTransport, market?: ShopifyMarket): StorefrontClient {
+  const wrong = market === undefined ? null : marketProblem(market);
+  if (wrong) throw new TypeError(`This market cannot be used: ${wrong}`);
   const context = market ? { country: market.country, language: market.language } : {};
   const run = <T>(name: OperationName, vars: Record<string, unknown>, opts: RequestOptions = {}) =>
     transport<T>({ document: DOCUMENTS[name], variables: variables({ ...vars, ...(name === 'getCheckoutUrl' ? {} : context) }), mutation: MUTATIONS.has(name), signal: opts.signal });
@@ -146,9 +154,10 @@ export function storefrontClient(transport: StorefrontTransport, market?: Shopif
     async getCart(cartId, opts = {}) {
       return (await run<{ cart: Cart | null }>('getCart', { cartId, linesAfter: opts.linesAfter ?? undefined }, opts)).cart ?? null;
     },
-    createCart: (input = {}, opts) => mutate('createCart', 'cartCreate', { input }, opts),
-    addLines: (cartId, lines, opts) => mutate('addLines', 'cartLinesAdd', { cartId, lines }, opts),
-    updateLines: (cartId, lines, opts) => mutate('updateLines', 'cartLinesUpdate', { cartId, lines }, opts),
+    createCart: async (input = {}, opts) => mutate('createCart', 'cartCreate', { input: { ...input, ...(input.lines ? { lines: quantities(input.lines, 1) } : {}) } }, opts),
+    addLines: async (cartId, lines, opts) => mutate('addLines', 'cartLinesAdd', { cartId, lines: quantities(lines, 1) }, opts),
+    // A quantity of 0 takes the line out.
+    updateLines: async (cartId, lines, opts) => mutate('updateLines', 'cartLinesUpdate', { cartId, lines: quantities(lines, 0) }, opts),
     removeLines: (cartId, lineIds, opts) => mutate('removeLines', 'cartLinesRemove', { cartId, lineIds }, opts),
     applyDiscounts: (cartId, discountCodes, opts) => mutate('applyDiscounts', 'cartDiscountCodesUpdate', { cartId, discountCodes }, opts),
     setBuyerIdentity: (cartId, buyerIdentity, opts) => mutate('setBuyerIdentity', 'cartBuyerIdentityUpdate', { cartId, buyerIdentity }, opts),

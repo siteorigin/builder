@@ -36,13 +36,18 @@ function units(amount: string, scale: number): bigint {
 /** The decimal places two amounts are compared or added at: the longer of the two. */
 const scaleOf = (...amounts: string[]) => Math.max(0, ...amounts.map((a) => AMOUNT.exec(a)?.[3]?.length ?? 0));
 
-/** A whole number of units at `scale` places as decimal text. */
+/**
+ * A whole number of units at `scale` places as decimal text. Throws when the result is larger than an amount these
+ * helpers read (15 digits before the point), so a sum or product is never one that formatMoney then refuses.
+ */
 function decimal(n: bigint, scale: number): string {
   const negative = n < 0n;
   const digits = (negative ? -n : n).toString().padStart(scale + 1, '0');
   const whole = scale ? digits.slice(0, -scale) : digits;
   const fraction = scale ? digits.slice(-scale) : '';
-  return `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
+  const out = `${negative ? '-' : ''}${whole}${fraction ? `.${fraction}` : ''}`;
+  if (!AMOUNT.test(out)) throw new RangeError('The amount is too large');
+  return out;
 }
 
 function sameCurrency(a: MoneyV2, b: MoneyV2): void {

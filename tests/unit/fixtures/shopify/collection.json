@@ -17,7 +17,40 @@
         "description": "Candles and lamps crafted with an earthy terracotta palette, a contemplative mood, and hand-thrown ceramic material language."
       },
       "products": {
-        "filters": [],
+        "filters": [
+          {
+            "id": "filter.v.availability",
+            "label": "Availability",
+            "type": "LIST",
+            "values": [
+              {
+                "id": "filter.v.availability.1",
+                "label": "In stock",
+                "count": 2,
+                "input": "{\"available\":true}"
+              },
+              {
+                "id": "filter.v.availability.0",
+                "label": "Out of stock",
+                "count": 0,
+                "input": "{\"available\":false}"
+              }
+            ]
+          },
+          {
+            "id": "filter.v.price",
+            "label": "Price",
+            "type": "PRICE_RANGE",
+            "values": [
+              {
+                "id": "filter.v.price",
+                "label": "Price",
+                "count": 0,
+                "input": "{\"price\":{\"min\":0,\"max\":30.0}}"
+              }
+            ]
+          }
+        ],
         "pageInfo": {
           "hasNextPage": true,
           "endCursor": "eyJjIjoicG9zaXRpb24iLCJ2IjoyLCJpIjo0NDAwfQ"

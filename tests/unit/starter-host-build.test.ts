@@ -8,6 +8,10 @@
  *
  * Then as each host builds it from the Git repository (#2661), with nothing but the variable that host sets: the server
  * again, and the same website as a static one, in the form each host serves with no settings.
+ *
+ * The site is connected to a Shopify store (#3217): its page formats a price with the Shopify library the generator
+ * writes, in the browser's code as well as the prerendered page, and a server endpoint imports the client that signs
+ * in with a private token, so each host's build holds SvelteKit's rule that no `.server` module reaches a browser.
  */
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,6 +26,7 @@ import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
 import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+import type { ShopifyConnection } from '@shared/shopify/connection';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
@@ -32,6 +37,9 @@ const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.
 
 /** What only the fixture's own page, endpoint and server hook write, to find each in a build. */
 const PAGE = 'Harbour fixture page';
+/** The page as built: its heading, then a price the Shopify library formatted. */
+const PAGE_BUILT = new RegExp(`${PAGE}[\\s\\S]*\\$25\\.00`);
+const SHOP: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10' };
 const ENDPOINT = 'harbour-endpoint';
 const HOOK = 'x-harbour-hook';
 
@@ -213,7 +221,13 @@ beforeAll(async () => {
   put(SERVER_HEADERS_FILE, files.get(SERVER_HEADERS_FILE)!);
   put('src/app.html', '<!doctype html>\n<html lang="en">\n<head><meta charset="utf-8" />%sveltekit.head%</head>\n<body><div>%sveltekit.body%</div></body>\n</html>\n');
   put('src/routes/+layout.js', "export const prerender = true;\nexport const trailingSlash = 'always';\n");
-  put('src/routes/+page.svelte', `<h1>${PAGE}</h1>\n`);
+  // The Shopify library, as the generator writes it for a site connected to a store.
+  const shop = createStarterState('business', 'Harbour Lane', false);
+  const library = [...generateProject({ ...shop, site: { ...shop.site, shopify: SHOP } })].filter(([path]) => path.startsWith('src/lib/siteorigin/shopify/'));
+  expect(library.length).toBeGreaterThan(0);
+  for (const [path, text] of library) put(path, text);
+  put('src/routes/+page.svelte', `<script>\n\timport { formatMoney } from '../lib/siteorigin/shopify/index';\n</script>\n\n<h1>${PAGE}</h1>\n<p>{formatMoney({ amount: '25.0', currencyCode: 'USD' }, 'en-US')}</p>\n`);
+  put('src/routes/api/shop/+server.js', `import { json } from '@sveltejs/kit';\nimport { createServerStorefrontClient } from '../../../lib/siteorigin/shopify/client.server';\nexport const prerender = false;\nexport function GET() {\n\treturn json({ client: typeof createServerStorefrontClient });\n}\n`);
   put('src/routes/api/hello/+server.js', `import { json } from '@sveltejs/kit';\nexport const prerender = false;\nexport const trailingSlash = 'ignore';\nexport function GET({ url }) {\n\treturn json({ '${ENDPOINT}': url.searchParams.get('name') });\n}\n`);
   put('src/hooks.server.js', `export async function handle({ event, resolve }) {\n\tconst response = await resolve(event);\n\tresponse.headers.set('${HOOK}', 'on');\n\treturn response;\n}\n`);
   put('static/robots.txt', 'User-agent: *\n');
@@ -233,7 +247,7 @@ describe('a website built as a server, for each host', () => {
     const output = join(site, '.vercel/output');
     const config = JSON.parse(readFileSync(join(output, 'config.json'), 'utf8'));
     expect(config.version).toBe(3);
-    expect(readFileSync(join(output, 'static/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(output, 'static/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(output, 'static/venue/old/index.html'))).toBe(false);
     // Vercel reads no _headers: the project's stays out of what it serves.
     expect(existsSync(join(output, 'static/_headers'))).toBe(false);
@@ -264,7 +278,7 @@ describe('a website built as a server, for each host', () => {
 
   it('builds for Netlify: the page in the folder it publishes, the server code as a function', async () => {
     await build('netlify');
-    expect(readFileSync(join(site, 'build/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(site, 'build/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, 'build/venue/old/index.html'))).toBe(false);
     // Not a Node.js server's folder.
     expect(existsSync(join(site, 'build/index.js'))).toBe(false);
@@ -330,7 +344,7 @@ describe('a website built as a server, for each host', () => {
     expect(entry).toContain("from 'cloudflare:workers'");
     expect(entry).toContain('const base_path = "/venue"');
     expect(entry).toMatch(/const prerendered = new Set\(\["\/venue\/"\]\)/);
-    expect(readFileSync(join(out, 'client/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(out, 'client/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(out, 'client/venue/old/index.html'))).toBe(false);
     const manifest = readFileSync(join(out, 'worker/server/manifest.js'), 'utf8');
     expect(manifest).toContain('id: "/api/hello"');
@@ -358,7 +372,7 @@ describe('a website built as a server, for each host', () => {
     await build();
     const out = join(site, 'build');
     for (const f of ['index.js', 'handler.js']) expect(lstatSync(join(out, f)).isFile()).toBe(true);
-    expect(readFileSync(join(out, 'prerendered/venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(out, 'prerendered/venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(out, 'prerendered/venue/old/index.html'))).toBe(false);
     const manifest = readFileSync(join(out, 'server/manifest.js'), 'utf8');
     expect(manifest).toContain('id: "/api/hello"');
@@ -377,7 +391,7 @@ describe('a server, as each host builds it from the repository', () => {
     const { code, out } = await npmBuild(HOSTS[host]);
     expect(code, out).toBe(0);
     expect(existsSync(join(site, written))).toBe(true);
-    expect(readFileSync(join(site, files, 'venue/index.html'), 'utf8')).toContain(PAGE);
+    expect(readFileSync(join(site, files, 'venue/index.html'), 'utf8')).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, 'build/index.js'))).toBe(false);
     if (host === 'workers') expect(await dryDeploy()).toMatch(/env\.ASSETS\s+Assets/);
     // Netlify's own build packages the function with its packages: the adapter's output is left as it wrote it.
@@ -412,7 +426,7 @@ describe('a static website, as each host builds it from the repository', () => {
 
   /** The website under /venue in `root`: its files at that sub-path, the host's rules and a not-found page at the top. */
   function expectMounted(root: string) {
-    expect(read(`${root}/venue/index.html`)).toContain(PAGE);
+    expect(read(`${root}/venue/index.html`)).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, root, 'venue/_app'))).toBe(true);
     expect(existsSync(join(site, root, 'venue/robots.txt'))).toBe(true);
     expect(read(`${root}/_headers`)).toContain('X-Harbour');
@@ -436,7 +450,7 @@ describe('a static website, as each host builds it from the repository', () => {
     const { code, out } = await npmBuild(HOSTS.vercel);
     expect(code, out).toBe(0);
     expect(vercelConfig().overrides['404.html']).toEqual({ path: '404.html' });
-    expect(read('.vercel/output/static/index.html')).toContain(PAGE);
+    expect(read('.vercel/output/static/index.html')).toMatch(PAGE_BUILT);
     expect(read('.vercel/output/static/404.html')).toContain('Nothing at this address');
   }, CASE_MS);
 
@@ -480,7 +494,7 @@ describe('a static website, as each host builds it from the repository', () => {
     paths('');
     const { code, out } = await npmBuild(HOSTS[host]);
     expect(code, out).toBe(0);
-    expect(read(`${root}/index.html`)).toContain(PAGE);
+    expect(read(`${root}/index.html`)).toMatch(PAGE_BUILT);
     expect(existsSync(join(site, '.wrangler/deploy/config.json'))).toBe(host === 'workers');
   }, CASE_MS);
 
@@ -488,7 +502,7 @@ describe('a static website, as each host builds it from the repository', () => {
     paths('/venue');
     const { code, out } = await npmBuild({});
     expect(code, out).toBe(0);
-    expect(read('build/index.html')).toContain(PAGE);
+    expect(read('build/index.html')).toMatch(PAGE_BUILT);
     for (const other of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, other)), other).toBe(false);
   }, CASE_MS);
 });

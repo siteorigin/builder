@@ -191,6 +191,10 @@ export interface CartWarning {
  * What a cart change came to: the cart as Shopify now has it, what it refused (`userErrors`, the change was not made)
  * and what it made with a reservation (`warnings`, such as a discount code that does not apply).
  */
+/**
+ * A cart change's answer. Its cart holds the first 50 lines (a page that keeps the request within Shopify's tokenless
+ * cost limit); a line changed past them is read with getCart and the cart's `lines.pageInfo.endCursor`.
+ */
 export interface CartMutationResult {
   cart: Cart | null;
   userErrors: CartUserError[];
@@ -203,7 +207,7 @@ export interface CartMutationResult {
 
 export type ProductSortKey = 'RELEVANCE' | 'BEST_SELLING' | 'CREATED_AT' | 'ID' | 'PRICE' | 'PRODUCT_TYPE' | 'TITLE' | 'UPDATED_AT' | 'VENDOR';
 export type CollectionProductSortKey = 'BEST_SELLING' | 'COLLECTION_DEFAULT' | 'CREATED' | 'ID' | 'MANUAL' | 'PRICE' | 'RELEVANCE' | 'TITLE';
-export type CollectionSortKey = 'ID' | 'RELEVANCE' | 'TITLE' | 'UPDATED_AT';
+export type CollectionSortKey = 'CREATED_AT' | 'ID' | 'RELEVANCE' | 'TITLE' | 'UPDATED_AT';
 export type SearchSortKey = 'PRICE' | 'RELEVANCE';
 
 /** A product filter, as a FilterValue's `input` gives it (parsed). */
