@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv, resolveConfig } from 'vite';
-import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, LOCAL_ENV_FILE, readEnvNames, setDotenv } from '@shared/endpoint-env';
+import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, isPublicEnvName, LOCAL_ENV_FILE, readEnvNames, setDotenv } from '@shared/endpoint-env';
 import { changeEndpointVariable, publicEnvAlias, readEndpointEnvironment, readLocalEnvValue } from '../../src/main/project/endpoint-env';
 import { copyProjectSource } from '../../src/main/export';
 import { snapshotPlace } from '../../src/main/project/snapshot-inventory';
@@ -26,11 +26,16 @@ const open = async (w: () => Promise<void>) => (await w(), true);
 
 describe('a variable’s name and value', () => {
   it('is a name a shell and SvelteKit take, and not one the server or JavaScript keeps', () => {
-    for (const n of ['SEARCH_API_KEY', '_private', 'key2']) expect(envNameProblem(n), n).toBeNull();
-    for (const n of ['2KEY', 'MY-KEY', 'MY KEY', '', 'PORT', 'origin', 'NODE_ENV', 'PUBLIC_KEY', 'class', 'eval', 'arguments', '__proto__', 'x'.repeat(129)]) expect(envNameProblem(n), n).not.toBeNull();
+    for (const n of ['SEARCH_API_KEY', '_private', 'key2', 'PUBLIC_MAP_KEY', 'PUBLIC_API_BASE']) expect(envNameProblem(n), n).toBeNull();
+    for (const n of ['2KEY', 'MY-KEY', 'MY KEY', '', 'PORT', 'origin', 'NODE_ENV', 'class', 'eval', 'arguments', '__proto__', 'x'.repeat(129)]) expect(envNameProblem(n), n).not.toBeNull();
     // Vite sends its own prefix's values to the browser with any module that reads import.meta.env.
     expect(envNameProblem('VITE_SERVICE_TOKEN')).toContain('VITE_');
     expect(envNameProblem('vite_token')).toContain('VITE_');
+    // A public variable's prefix is PUBLIC_ exactly (#3041): one spelled otherwise would be declared private.
+    for (const n of ['public_map_key', 'Public_Map_Key']) expect(envNameProblem(n), n).toContain('in capitals');
+    expect(envNameProblem('PUBLIC_')).toContain('after PUBLIC_');
+    expect(isPublicEnvName('PUBLIC_MAP_KEY')).toBe(true);
+    for (const n of ['MAP_KEY', 'MY_PUBLIC_KEY', 'public_key']) expect(isPublicEnvName(n), n).toBe(false);
     expect(envValueProblem('a\nb')).toContain('line breaks');
     expect(envValueProblem('x'.repeat(9000))).toContain('at most');
     expect(envValueProblem(`it's "quoted" and \`ticked\``)).toContain('all at once');
@@ -136,6 +141,30 @@ describe('the project’s environment', () => {
     expect(cleared).toMatchObject({ ok: true, changed: true, environment: { variables: [{ name: 'SEARCH_KEY', local: false, declared: true }, { name: 'MAIL_TOKEN', local: false, declared: true }] } });
     expect(existsSync(join(dir, LOCAL_ENV_FILE))).toBe(false);
     expect(await changeEndpointVariable(dir, { name: 'MAIL_TOKEN', declare: true }, open)).toMatchObject({ ok: true, changed: false });
+  });
+
+  it('declares a PUBLIC_ variable public, for $app/env/public, and every other private (#3041)', async () => {
+    const dir = temp();
+    await changeEndpointVariable(dir, { name: 'CRM_KEY', declare: true }, open);
+    const r = await changeEndpointVariable(dir, { name: 'PUBLIC_MAP_KEY', declare: true, value: 'pk_123' }, open);
+    expect(r).toMatchObject({ ok: true, changed: true, environment: { variables: [{ name: 'CRM_KEY', declared: true, local: false }, { name: 'PUBLIC_MAP_KEY', declared: true, local: true }] } });
+    expect(readEnvNames(readFileSync(join(dir, ENV_NAMES_FILE), 'utf8'))).toEqual(['CRM_KEY', 'PUBLIC_MAP_KEY']);
+    // The src/env.js written, run as SvelteKit runs it, with its two imports given.
+    const text = readFileSync(join(dir, ENV_DECLARATIONS_FILE), 'utf8');
+    expect(text).toBe(ENV_DECLARATIONS);
+    const body = text
+      .replace("import { defineEnvVars } from '@sveltejs/kit/env';", 'const defineEnvVars = (v) => v;')
+      .replace("import names from './env-names.json';", `const names = ${readFileSync(join(dir, ENV_NAMES_FILE), 'utf8')};`)
+      .replace('export const variables =', 'return');
+    const variables = new Function(body)() as Record<string, { public: boolean; schema: (v: string | undefined) => unknown }>;
+    expect(Object.keys(variables)).toEqual(['CRM_KEY', 'PUBLIC_MAP_KEY']);
+    expect(variables.PUBLIC_MAP_KEY.public).toBe(true);
+    expect(variables.CRM_KEY.public).toBe(false);
+    // Optional, as before: a build with none set still succeeds.
+    expect(variables.PUBLIC_MAP_KEY.schema(undefined)).toBeUndefined();
+    // A PUBLIC_ name .env sets but nothing declares is listed to declare, like any other.
+    writeFileSync(join(dir, LOCAL_ENV_FILE), 'PUBLIC_MAP_KEY=pk_123\nPUBLIC_FEED_URL=https://example.com/feed.json\n');
+    expect((await readEndpointEnvironment(dir)).variables).toContainEqual({ name: 'PUBLIC_FEED_URL', local: true, declared: false });
   });
 
   it('takes the declarations away with the last variable, and lists one .env sets but nothing declares', async () => {

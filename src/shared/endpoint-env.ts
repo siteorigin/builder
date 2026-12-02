@@ -1,11 +1,14 @@
 /**
- * The environment variables a site's server code reads (#1481), as SvelteKit 3 has them: declared by name in
- * `src/env.js` (its `variables`), and read from `$app/env/private` by the endpoints. Their values are never the
- * project's: on the author's computer they are in `.env` beside the project (a private file no export, saved version or
- * preview serves), and where the site runs, its host sets them. The Endpoints panel keeps the names in
- * `src/env-names.json`, which the `src/env.js` it writes declares, each private, read when the server starts, and
- * optional, so a build with none set (an export's) still succeeds. Shared by the editor and the main process; nothing
- * here touches the disk.
+ * The environment variables a site's code reads (#1481, #3041), as SvelteKit 3 has them: declared by name in
+ * `src/env.js` (its `variables`). A private one is read from `$app/env/private` by the server's code (the endpoints),
+ * and its value is never the project's: on the author's computer it is in `.env` beside the project (a private file no
+ * export, saved version or preview serves), and where the site runs, its host sets it. A public one (its name starts
+ * with PUBLIC_) is read from `$app/env/public` by any of the site's code, components in the browser included, so its
+ * value is sent to every visitor: a site with a server reads it from its host when it starts, as it does a private one,
+ * and a static website has it built in from the environment it is built in (`.env` when SiteOrigin Builder builds it).
+ * The Endpoints panel keeps the names in `src/env-names.json`, which the `src/env.js` it writes declares, each read
+ * when the server starts and optional, so a build with none set (an export's) still succeeds. Shared by the editor and
+ * the main process; nothing here touches the disk.
  */
 
 /** Where the panel keeps the names, and the declarations SvelteKit reads that list them. */
@@ -17,17 +20,29 @@ export const LOCAL_ENV_FILE = '.env';
 /** The first line of a `src/env.js` the panel wrote: any other is the developer's own, and is never replaced. */
 export const ENV_DECLARATIONS_MARK = '// Written by SiteOrigin Builder from src/env-names.json (Endpoints panel).';
 
-/** The declarations the panel writes: every name in src/env-names.json, private, read at run time, and optional. */
+/** The prefix of a public variable's name: its value goes to the browser, read from `$app/env/public`. */
+export const PUBLIC_ENV_PREFIX = 'PUBLIC_';
+
+/** Whether a variable is public: sent to every visitor's browser, never a secret. Any other is private. */
+export const isPublicEnvName = (name: string): boolean => name.startsWith(PUBLIC_ENV_PREFIX);
+
+/**
+ * The declarations the panel writes: every name in src/env-names.json, read at run time, and optional; one whose name
+ * starts with PUBLIC_ public, every other private.
+ */
 export const ENV_DECLARATIONS = `${ENV_DECLARATIONS_MARK}
-// The environment variables the site's server code reads from $app/env/private, as SvelteKit declares them
-// (https://svelte.dev/docs/kit/environment-variables). Each is private (never sent to the browser), read when the
-// server starts, and optional: an endpoint checks for one it needs. Values come from .env on the computer you edit on,
-// which is never exported, and from the host's environment where the site runs. To validate one, replace this file
-// with your own declarations: SiteOrigin Builder then leaves it as it is.
+// The environment variables the site's code reads, as SvelteKit declares them
+// (https://svelte.dev/docs/kit/environment-variables). One whose name starts with PUBLIC_ is public: any of the site's
+// code reads it from $app/env/public, in the browser too, so its value is sent to every visitor and is never a secret.
+// Every other is private: only the server's code (the endpoints) reads it, from $app/env/private, and it never reaches
+// the browser. Each is optional: code checks for one it needs. Values come from .env on the computer you edit on, which
+// is never exported, and where the site runs from its host's environment; a static website has its public ones built
+// in from the environment it is built in. To validate one, replace this file with your own declarations: SiteOrigin
+// Builder then leaves it as it is.
 import { defineEnvVars } from '@sveltejs/kit/env';
 import names from './env-names.json';
 
-export const variables = defineEnvVars(Object.fromEntries(names.map((name) => [name, { schema: (value) => value }])));
+export const variables = defineEnvVars(Object.fromEntries(names.map((name) => [name, { public: name.startsWith('PUBLIC_'), schema: (value) => value }])));
 `;
 
 /** A variable's name: a letter or underscore, then letters, digits and underscores, as a shell and SvelteKit take one. */
@@ -37,10 +52,10 @@ const RESERVED = new Set(['PORT', 'HOST', 'ORIGIN', 'SOCKET_PATH', 'XFF_DEPTH', 
 /** The words SvelteKit 3 refuses as a variable's name (JavaScript's reserved words, `eval` and `arguments`). */
 const JS_RESERVED = new Set(['await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'enum', 'eval', 'arguments', 'export', 'extends', 'false', 'finally', 'for', 'function', 'if', 'implements', 'import', 'in', 'instanceof', 'interface', 'let', 'new', 'null', 'package', 'private', 'protected', 'public', 'return', 'static', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof', 'var', 'void', 'while', 'with', 'yield', '__proto__']);
 /**
- * The prefixes of values that go to the browser: SvelteKit's public variables, and Vite's own (`import.meta.env`),
- * which the dev server sends with any page module that reads import.meta.env. A private value takes neither.
+ * Vite's own prefix (`import.meta.env`): the dev server sends its values with any page module that reads
+ * import.meta.env, whatever src/env.js declares, so no variable here takes it.
  */
-const PUBLIC_PREFIXES = ['PUBLIC_', 'VITE_'];
+const VITE_PREFIX = 'VITE_';
 
 /** The largest value the panel keeps, in characters. */
 export const MAX_ENV_VALUE = 8192;
@@ -54,8 +69,9 @@ export function envNameProblem(name: string): string | null {
   if (!NAME.test(name)) return 'A variable’s name is letters, numbers and underscores, starting with a letter or underscore, as in SEARCH_API_KEY.';
   if (RESERVED.has(name.toUpperCase())) return `${name} is set by the server or the system itself: choose another name.`;
   if (JS_RESERVED.has(name)) return `${name} is a word JavaScript keeps for itself: choose another name.`;
-  const prefix = PUBLIC_PREFIXES.find((p) => name.toUpperCase().startsWith(p));
-  if (prefix) return `A name starting with ${prefix} is for values sent to the browser: this panel keeps private ones. Choose another name.`;
+  if (name.toUpperCase().startsWith(VITE_PREFIX)) return `A name starting with ${VITE_PREFIX} is Vite’s own, which it sends to the browser however it is declared. For a value the browser reads, start its name with ${PUBLIC_ENV_PREFIX}; otherwise choose another name.`;
+  if (name.toUpperCase().startsWith(PUBLIC_ENV_PREFIX) && !isPublicEnvName(name)) return `A public variable’s name starts with ${PUBLIC_ENV_PREFIX} in capitals, as in PUBLIC_MAP_KEY.`;
+  if (name === PUBLIC_ENV_PREFIX) return `Name the public variable after ${PUBLIC_ENV_PREFIX}, as in PUBLIC_MAP_KEY.`;
   return null;
 }
 
