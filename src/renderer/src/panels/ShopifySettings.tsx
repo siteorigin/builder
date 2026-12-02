@@ -331,11 +331,11 @@ function Remap({ opening, use, connectionId, held, readOnly }: { opening: string
     const q = more && shown ? shown.query : query;
     setBusy(true);
     setError(null);
-    const r = await api.project.shopifyCatalogue({ kind, query: q, ...(more && shown?.after ? { after: shown.after } : {}) }, opening).catch(errorOf);
+    const r = await api.project.shopifyCatalogue({ kind, search: q, ...(more && shown?.after ? { after: shown.after } : {}) }, opening).catch(errorOf);
     setBusy(false);
     if (!r.ok) return setError(r.message);
     if (r.connectionId !== connectionId) return setError('The site’s store changed meanwhile. Search again.');
-    setFound({ query: q, choices: more && shown ? [...shown.choices, ...r.choices] : r.choices, after: r.after });
+    setFound({ query: q, choices: more && shown ? [...shown.choices, ...r.items] : r.items, after: r.cursor });
   };
   const choose = async (c: ShopifyChoice) => {
     if (off) return;

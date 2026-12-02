@@ -497,6 +497,12 @@ export interface State {
    */
   publishOpen: false | 'focus' | 'quiet' | 'inspect';
   /**
+   * The post writer in front with a filled action of its own for the author to take first (#3261 follow-up): Add to next
+   * publish on a draft, or the review of text saved elsewhere. The toolbar's Publish then shows outlined, so one action
+   * is filled at a time and the order reads: the post first, then the site.
+   */
+  writerPrimary: boolean;
+  /**
    * The shown project's pinned notes (#770), for the opening they were read in (its snapshot's workspaceKey): this
    * computer's own, or the host's in the remote shell. Null until read, or while no project is shown.
    */
@@ -770,6 +776,7 @@ const live = create<State>((set) => ({
   hostingRun: null,
   sourceSyncing: null,
   publishOpen: false,
+  writerPrimary: false,
   notes: null,
   notesOpen: false,
   notesFocusRequest: null,
@@ -3076,7 +3083,7 @@ export function markDraft(key: string, on: boolean, note?: string | null) {
   }
 }
 
-export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code' | 'publish';
+export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code' | 'publish' | 'publish-site';
 export interface ConfirmDetail {
   kind: 'lose' | 'risk' | 'keep' | 'undo' | 'final' | 'note';
   text: string;

@@ -1133,6 +1133,8 @@ function registerIpc() {
   handle('project:publicEnv', (opening: unknown) => controller.publicEnv(opening));
   handle('project:sendEndpointRequest', (req: unknown, opening: unknown, id: unknown) => controller.sendEndpointRequest(req, opening, id));
   handle('project:stopEndpointRequest', (id: unknown) => controller.stopEndpointRequest(id));
+  handle('project:shopifyCatalogue', (req: unknown, opening: unknown, id: unknown) => controller.shopifyCatalogue(req, opening, id));
+  handle('project:stopShopifyCatalogue', (id: unknown) => controller.stopShopifyCatalogue(id));
   handle('project:endpointEnvironment', (opening: unknown) => controller.endpointEnvironment(opening));
   handle('project:changeEndpointVariable', (change: unknown, opening: unknown) => controller.changeEndpointVariable(change, opening));
   handle('project:reloadEndpointEnvironment', (opening: unknown) => controller.reloadEndpointEnvironment(opening));
@@ -1145,7 +1147,6 @@ function registerIpc() {
   handle('project:shopifyInstallEndpoints', (request: unknown, opening: unknown) => controller.shopifyInstallEndpoints(request, opening));
   handle('project:shopifySetPrivateToken', (request: unknown, opening: unknown) => controller.shopifySetPrivateToken(request, opening));
   handle('project:shopifyAllowDemo', (allow: unknown, opening: unknown) => controller.shopifyAllowDemo(allow, opening));
-  handle('project:shopifyCatalogue', (request: unknown, opening: unknown) => controller.shopifyCatalogue(request, opening));
   handle('project:shopifyRemap', (request: unknown, opening: unknown) => controller.shopifyRemap(request, opening));
   // What the Endpoints editor marks as an endpoint is typed (#3050): it reads only the text it is given, never the disk.
   handle('project:checkEndpoint', (text: unknown, language: unknown, declared: unknown) => {
@@ -1255,7 +1256,7 @@ function registerIpc() {
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));
   handle('project:exportReviewSheet', (editionId: unknown) => controller.exportReviewSheet(editionId));
   handle('project:deleteReviewEdition', (editionId: unknown, opening: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)));
-  handle('project:retryPreview', () => controller.startRuntime());
+  handle('project:retryPreview', (attempt?: unknown) => controller.retryPreview(attempt));
   handle('project:prepareComponentPreview', (spec: unknown) => controller.prepareComponentPreview(spec));
   handle('project:releaseComponentPreview', (key: unknown) => controller.releaseComponentPreview(key));
   handle('project:componentThumb', (definitionId: unknown, opening: unknown, have?: unknown) => controller.componentThumb(definitionId, opening, have));

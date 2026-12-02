@@ -147,6 +147,10 @@ describe('operation documents', () => {
   const NAMES: Record<OperationName, string> = {
     listProducts: 'ListProducts',
     getProduct: 'GetProduct',
+    getProductVariant: 'GetProductVariant',
+    getProductPurchase: 'GetProductPurchase',
+    getProductsById: 'GetProductsById',
+    getCollectionsById: 'GetCollectionsById',
     listCollections: 'ListCollections',
     getCollection: 'GetCollection',
     search: 'Search',
@@ -208,6 +212,40 @@ describe('operation documents', () => {
       expect(text.includes('@inContext(country: $country, language: $language)'), name).toBe(name !== 'getCheckout');
     }
     expect([...MUTATIONS].sort()).toEqual(['addLines', 'applyDiscounts', 'createCart', 'removeLines', 'setBuyerIdentity', 'updateLines']);
+  });
+});
+
+describe('what the shop components ask', () => {
+  const ID = 'gid://shopify/Product/1';
+  const options = [{ name: 'Size', value: 'S' }];
+
+  it('asks for one exact combination, and tells a missing one from a missing product', async () => {
+    const { c, sent } = client([
+      reply('GetProductVariant', { data: { product: { id: ID, variantBySelectedOptions: { id: 'gid://shopify/ProductVariant/9', availableForSale: false } } } }),
+      reply('GetProductVariant', { data: { product: { id: ID, variantBySelectedOptions: null } } }),
+      reply('GetProductVariant', { data: { product: null } })
+    ]);
+    expect(await c.getProductVariant({ id: ID, selectedOptions: options })).toMatchObject({ availableForSale: false });
+    expect(await c.getProductVariant({ id: ID, selectedOptions: options })).toBeNull();
+    expect(await c.getProductVariant({ id: ID, selectedOptions: options })).toBe('no-product');
+    expect(sent[0].body.variables).toMatchObject({ id: ID, selectedOptions: options });
+  });
+
+  it('gives what each ID names in the order asked, null where the store has none, and asks nothing for no IDs', async () => {
+    const { c, calls } = client([reply('GetProductsById', { data: { nodes: [{ id: 'gid://shopify/Product/2' }, null, {}] } })]);
+    const found = await c.getProductsById(['gid://shopify/Product/1', 'gid://shopify/Product/2', 'gid://shopify/Collection/3']);
+    expect(found.map((p) => p?.id ?? null)).toEqual([null, 'gid://shopify/Product/2', null]);
+    expect(await c.getCollectionsById([])).toEqual([]);
+    expect(calls()).toBe(1);
+    await expect(c.getProductsById(Array(251).fill(ID))).rejects.toThrow(RangeError);
+  });
+
+  it('reads a product’s first two variants for a Quick add', async () => {
+    const bought = { id: ID, requiresSellingPlan: false, variants: { nodes: [{ id: 'gid://shopify/ProductVariant/1' }, { id: 'gid://shopify/ProductVariant/2' }], pageInfo: { hasNextPage: true, endCursor: 'x' } } };
+    const { c } = client([reply('GetProductPurchase', { data: { product: bought } }), reply('GetProductPurchase', { data: { product: null } })]);
+    expect((await c.getProductPurchase({ id: ID }))?.variants.nodes).toHaveLength(2);
+    expect(DOCUMENTS.getProductPurchase).toMatch(/variants\(first: 2\)/);
+    expect(await c.getProductPurchase({ id: ID })).toBeNull();
   });
 });
 

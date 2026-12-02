@@ -137,7 +137,7 @@ describe.skipIf(!browserInstalled)('a record’s facts on its Content row (#2869
     // The draft keeps its badge, and its long line stays one line, cut, inside the row.
     const fr = row('en_fr');
     expect(await fr.locator('.post-status').textContent()).toBe('Draft');
-    expect(await fr.getAttribute('aria-label')).toBe('Old town walk, draft, left out of the website');
+    expect(await fr.getAttribute('aria-label')).toBe('Old town walk, draft');
     expect(await fr.getAttribute('aria-description')).toContain('Pair: the-old-town-walk-by-the-river-and-the-cathedral-and-back');
     const box = await fr.evaluate((row) => {
       type Box = { top: number; right: number; height: number };

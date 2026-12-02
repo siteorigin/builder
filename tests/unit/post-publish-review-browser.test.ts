@@ -1,5 +1,5 @@
 /**
- * Publish on a draft article (#3032): with nothing missing it publishes at once; with pictures undescribed, no excerpt
+ * Add to next publish on a draft article (#3032): with nothing missing it is added at once; with pictures undescribed, no excerpt
  * or a date after today it asks once, and Keep as draft, a dismissal, or a change to what was reviewed while it asked
  * leaves the draft as it is. The real writer, store and dialog run in a real browser, over a stand-in for the preload
  * bridge whose edits are checked against the revision they were planned for, as main checks them.
@@ -125,9 +125,9 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
 
   const mount = (state: ProjectState) => page.evaluate((state) => (globalThis as unknown as { mount(s: unknown): void }).mount(state), state);
   const so = <T,>(fn: string, ...args: unknown[]) => page.evaluate(([fn, args]) => (globalThis as unknown as { so: Record<string, (...a: unknown[]) => unknown> }).so[fn as string](...(args as unknown[])), [fn, args] as const) as Promise<T>;
-  const publish = () => page.getByRole('button', { name: 'Publish post', exact: true }).click();
-  // Titled by what it holds: "as it is?" with a risk, plain with suggestions alone.
-  const dialog = () => page.getByRole('dialog', { name: /^Publish this post( as it is)?\?$/ });
+  const publish = () => page.getByRole('button', { name: 'Add to next publish', exact: true }).click();
+  // Titled by what it holds: "as it is?" with a risk, the bar's own words with suggestions alone.
+  const dialog = () => page.getByRole('dialog', { name: /^Add this post( as it is| to the next publish)\?$/ });
   const published = () => page.waitForFunction(() => (globalThis as unknown as { so: { draft(): unknown } }).so.draft() === false);
   const said = (text: string) => page.waitForFunction((text) => (globalThis as unknown as { so: { toasts(): string[] } }).so.toasts().includes(text), text);
   const revisions = async () => (await so<Array<{ expectedRevision?: number }>>('batches')).map((b) => b.expectedRevision);
@@ -162,7 +162,7 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await published();
     expect(await page.getByRole('dialog').count()).toBe(0);
     expect(await revisions()).toEqual([1]);
-    expect((await so<string[]>('toasts')).some((t) => t.startsWith('Published:'))).toBe(true);
+    expect((await so<string[]>('toasts')).some((t) => t.startsWith('Added to the next publish.'))).toBe(true);
   });
 
   it('asks about what is missing, and Keep as draft leaves it a draft', async () => {
@@ -174,7 +174,7 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await dialog().getByRole('button', { name: 'Keep as draft' }).click();
     await dialog().waitFor({ state: 'detached' });
     expect(await so('draft')).toBe(true);
-    expect(await so<string[]>('toasts')).toContain('Kept as a draft: the post stays off the website.');
+    expect(await so<string[]>('toasts')).toContain('Kept as a draft.');
     expect(await so<unknown[]>('batches')).toEqual([]);
   });
 
@@ -190,13 +190,13 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     expect(await so<unknown[]>('batches')).toEqual([]);
   });
 
-  it('asks about a date after today in the same question, and Publish anyway publishes it', async () => {
+  it('asks about a date after today in the same question, and Add anyway adds it', async () => {
     await mount(site({ ...UNDESCRIBED, publishedAt: '2099-01-01' }));
     await publish();
     await dialog().waitFor({ state: 'visible' });
     expect(await dialog().getByText('A future date doesn’t schedule publishing.', { exact: false }).count()).toBe(1);
     expect(await dialog().getByText(UNDESCRIBED_LINE).count()).toBe(1);
-    await dialog().getByRole('button', { name: 'Publish anyway' }).click();
+    await dialog().getByRole('button', { name: 'Add anyway' }).click();
     await published();
     // At the revision it was reviewed at.
     expect(await revisions()).toEqual([1]);
@@ -215,20 +215,20 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await publish();
     await dialog().waitFor({ state: 'visible' });
     await so('change', ops);
-    await dialog().getByRole('button', { name: 'Publish anyway' }).click();
+    await dialog().getByRole('button', { name: 'Add anyway' }).click();
     await dialog().waitFor({ state: 'detached' });
-    await said('The project changed meanwhile, so the post was not published. Publish it again to check it as it is now.');
+    await said('The project changed meanwhile, so the post stays a draft. Add it again to check it as it is now.');
     expect(await so('draft')).toBe(true);
     expect(await so<unknown[]>('batches')).toEqual([]);
   });
 
-  it('says a draft deleted while it asked was not published', async () => {
+  it('says a draft deleted while it asked was not added to the next publish', async () => {
     await mount(site(UNDESCRIBED));
     await publish();
     await dialog().waitFor({ state: 'visible' });
     await so('change', [{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }]);
-    await dialog().getByRole('button', { name: 'Publish anyway' }).click();
-    await said('The post was deleted meanwhile, so it was not published.');
+    await dialog().getByRole('button', { name: 'Add anyway' }).click();
+    await said('The post was deleted meanwhile, so it was not added to the next publish.');
     expect(await so<unknown[]>('batches')).toEqual([]);
   });
 
@@ -241,11 +241,11 @@ describe.skipIf(!browserInstalled)('reviewing a draft article as it is published
     await publish();
     if (asks) {
       await dialog().waitFor({ state: 'visible' });
-      await dialog().getByRole('button', { name: 'Publish anyway' }).click();
+      await dialog().getByRole('button', { name: 'Add anyway' }).click();
     }
     await said('The project changed while you were choosing. Choose again.');
     expect(await revisions()).toEqual([1]);
     expect(await so('draft')).toBe(true);
-    expect((await so<string[]>('toasts')).some((t) => t.startsWith('Published:'))).toBe(false);
+    expect((await so<string[]>('toasts')).some((t) => t.startsWith('Added to the next publish.'))).toBe(false);
   });
 });

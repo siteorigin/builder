@@ -21,10 +21,10 @@ export const publishPostsLive = (snap: Snap): boolean => !!snap && !isRemoteOpen
 export const canSetPublishPostsLive = (snap: Snap): boolean => !!snap && !!snap.workspaceKey && !isRemoteOpening(snap.workspaceKey);
 
 /** What the setting does, in a line, wherever it can be turned on. */
-export const PUBLISH_POSTS_LIVE_HINT = 'When the site is connected to a host, Publish and Move to drafts in the writer also update the live site. Updating it publishes every saved change to the site, not just the post.';
+export const PUBLISH_POSTS_LIVE_HINT = 'When the site is connected to a host, the writer’s Add to next publish becomes Publish post and site, and Move to drafts publishes the site too. Publishing the site sends every saved change, not just the post.';
 
 /** How to turn the setting on, said in the writer's Publish tooltip while it is off and a host is bound. */
-export const PUBLISH_POSTS_LIVE_CUE = 'To update the live site with each Publish, turn on Update live site when publishing posts in Site settings › Project.';
+export const PUBLISH_POSTS_LIVE_CUE = 'To publish the site in the same click, turn on Publish the site with each post in Site settings › Project.';
 
 /**
  * The bound site the writer's Publish and Move to drafts go on to update, by its binding: the setting on, for this

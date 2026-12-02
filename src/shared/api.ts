@@ -1,7 +1,7 @@
 import type { PaletteScheme } from './color-scheme';
 import type { EndpointDelete, EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EndpointVariableChange, PublicEnvResult } from './endpoint-env';
-import type { ShopifyChange, ShopifyChoice, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
+import type { ShopifyChange, ShopifyDraft, ShopifyEndpointsChange, ShopifySaved, ShopifyStatus, ShopifyTestOutcome } from './shopify-setup';
 import type { ShopifyBinding } from './shopify/connection';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
@@ -20,6 +20,7 @@ import type { EditorViewMenuSnapshot, ViewMenuAction } from './view-menu';
 import type { FirstStepsRecord } from './first-steps';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep, PreparedComponentPreview } from './component-preview';
 import type { PreviewControlRequest, PreviewControlResult } from './preview-control';
+import type { PreviewStartMark } from './preview-start';
 import type { ComponentThumb } from './component-thumbs';
 import type { ProjectChange } from './project-feed';
 import type { ThemePack } from '@catalogue/pack';
@@ -50,6 +51,20 @@ export interface InspectLayoutOptions {
    */
   scheme?: PaletteScheme;
 }
+
+/** What the Inspector's picker asks of the project's Shopify store: never an address, a token or a query of its own. */
+export interface ShopifyCatalogueRequest {
+  kind: ShopifyBinding['kind'];
+  /** Words of the title, or none for everything. */
+  search?: string;
+  /** Where the page starts: the last one's `cursor`. */
+  after?: string | null;
+}
+
+export type ShopifyCatalogueResult =
+  /** `connectionId` is the store it came from; `cursor` is where the next page starts, or null for the last. */
+  | { ok: true; connectionId: string; items: Array<{ id: string; handle: string; title: string }>; cursor: string | null }
+  | { ok: false; message: string; /** The asker called it off. */ stopped?: true };
 
 export interface RecentProject {
   dir: string;
@@ -397,7 +412,11 @@ export interface RestoreVersionResult {
 export type RuntimeState =
   | { state: 'idle' }
   | { state: 'preparing'; message: string }
-  | { state: 'starting' }
+  /**
+   * `attempt` numbers a start its process speaks for (Restart names it, so a click never ends a newer one); `steps`,
+   * the steps it has begun, the last one under way (#3264). Neither is there while no process speaks for it yet.
+   */
+  | { state: 'starting'; attempt?: number; steps?: PreviewStartMark[] }
   | { state: 'ready'; url: string }
   | { state: 'error'; message: string; detail?: string }
   /** No preview can run for this project here (a newer format); nothing to retry. */
@@ -948,7 +967,23 @@ export interface PublishStatus {
    * and only while that binding is still the one bound. With its own state and last publish there (#2898), which a Git
    * repository published to since leaves as they were.
    */
-  hostTarget?: { bindingId: string; host: string; site: string; /** Its whole address, once published there. */ url?: string; provider: HostingProviderId; state: 'live' | 'changes' | 'never'; publishedAt?: string; checkFailed?: string };
+  hostTarget?: {
+    bindingId: string;
+    host: string;
+    site: string;
+    /** Its whole address, once published there. */
+    url?: string;
+    provider: HostingProviderId;
+    state: 'live' | 'changes' | 'never';
+    publishedAt?: string;
+    checkFailed?: string;
+    /**
+     * The entries the site there doesn't have as they are now, by ID: new to it, changed since, or removed from it (a
+     * draft again, or deleted). Every other published entry is live as it is. Absent while that can't be known (no
+     * record of what was delivered there, or a later delivery it doesn't describe).
+     */
+    entries?: Record<string, 'new' | 'changed' | 'removed'>;
+  };
   /** When it was last published there (ISO 8601): absent before the first. */
   publishedAt?: string;
   /**
@@ -2490,6 +2525,13 @@ export interface BuilderApi {
     sendEndpointRequest(req: EndpointRequest, opening: string, id?: string): Promise<EndpointResponse>;
     /** Call off the test request under way: only the one sent with `id`, when given (#3056). */
     stopEndpointRequest(id?: string): Promise<void>;
+    /**
+     * A page of the open project's own Shopify store's products or collections, for the Inspector's picker (#3220):
+     * the connection is the project's, never the caller's. `id` names it to stop.
+     */
+    shopifyCatalogue(req: ShopifyCatalogueRequest, opening: string, id?: string): Promise<ShopifyCatalogueResult>;
+    /** Call off the store's listing asked for with `id`. */
+    stopShopifyCatalogue(id: string): Promise<void>;
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
@@ -2512,8 +2554,6 @@ export interface BuilderApi {
     shopifySetPrivateToken(request: { connectionId: string; privateToken: string | null }, opening: string): Promise<ShopifyEndpointsChange>;
     /** Allow a demo store's website, labelled a demo, to be exported, published and pushed in this opening of the project. */
     shopifyAllowDemo(allow: boolean, opening: string): Promise<{ ok: true; demoAllowed: boolean } | { ok: false; message: string }>;
-    /** A page of the connected store's products or collections, by name. */
-    shopifyCatalogue(request: { kind: 'product' | 'collection'; query?: string; after?: string }, opening: string): Promise<{ ok: true; connectionId: string; choices: ShopifyChoice[]; after: string | null } | { ok: false; message: string }>;
     /** Choose again, by its exact ID in the connected store, a product or collection a component named from another store. */
     shopifyRemap(request: { connectionId: string; place: ValuePlace; from: ShopifyBinding; id: string }, opening: string): Promise<ShopifyChange>;
     /**
@@ -2695,7 +2735,11 @@ export interface BuilderApi {
     exportReviewSheet(editionId: string): Promise<ReviewSheetResult>;
     /** Delete review edition `editionId` from the project for good, if the project open is still the opening the author was asked in (`opening`, the snapshot's workspaceKey). */
     deleteReviewEdition(editionId: string, opening: string): Promise<ReviewDeleteResult>;
-    retryPreview(): Promise<void>;
+    /**
+     * Start the preview again (Try again). With `attempt`, restart the start under way that it numbers at once (a slow
+     * start's Restart, #3264), rather than after it; a click meant for a start since replaced changes nothing.
+     */
+    retryPreview(attempt?: number): Promise<void>;
     /**
      * Prepare an isolated preview of one component (a definition of the project, or a component of the theme's
      * catalogue) with chosen variants and sample property values, for the preview server running now. `path` is the

@@ -44,6 +44,8 @@ export interface HostingRunView {
   host: string;
   /** The site it publishes to, once its target is read. */
   site?: string;
+  /** The binding it publishes with, once its target is read: what a post's status checks the run against. */
+  bindingId?: string;
   /** Under way, from saving its edits to its result. */
   busy: boolean;
   progress: HostingProgress | null;
@@ -226,7 +228,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     const { accountName, ...binding } = target;
     // “Cloudflare (Client Co)”: the account it publishes with, said as it publishes (#2653).
     const label = hostWithAccount(binding.provider, accountName);
-    patch(j, { provider: binding.provider, host: label, site: binding.siteName });
+    patch(j, { provider: binding.provider, host: label, site: binding.siteName, bindingId: binding.id });
     // What is still being typed is saved first, so what goes live is what is on screen. Called off meanwhile, the main
     // process is never asked for it.
     const started = await afterEditsSettle(

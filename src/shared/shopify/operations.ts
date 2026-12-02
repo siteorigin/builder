@@ -83,8 +83,24 @@ export interface Product extends ProductSummary {
   seo: Seo;
   images: Page<ShopifyImage>;
   options: ProductOption[];
+  /**
+   * Which combinations of option values exist, and which can be bought, as Shopify encodes them by each value's place
+   * in `options` (variants.ts reads them): every combination, however many variants there are. Null when Shopify gives
+   * none.
+   */
+  encodedVariantExistence: string | null;
+  encodedVariantAvailability: string | null;
+  /** Sold only as a subscription, which a plain Add to cart cannot buy. */
+  requiresSellingPlan: boolean;
   /** The variant the buyer's chosen options make, or the first one for sale (or the first) when none are chosen. */
   selectedOrFirstAvailableVariant: ProductVariant | null;
+  variants: Page<ProductVariant>;
+}
+
+/** What a Quick add needs of a product: its first two variants, so a product with a choice to make is told from one without. */
+export interface ProductPurchase {
+  id: string;
+  requiresSellingPlan: boolean;
   variants: Page<ProductVariant>;
 }
 
@@ -498,6 +514,9 @@ export const DOCUMENTS = Object.freeze({
         }
       }
     }
+    encodedVariantExistence
+    encodedVariantAvailability
+    requiresSellingPlan
     selectedOrFirstAvailableVariant(selectedOptions: $selectedOptions, ignoreUnknownOptions: true, caseInsensitiveMatch: true) {
       ...VariantFields
     }
@@ -512,6 +531,54 @@ export const DOCUMENTS = Object.freeze({
   }
 }`,
     [PRODUCT_SUMMARY, PAGE_INFO, VARIANT, IMAGE, MONEY]
+  ),
+  getProductVariant: doc(
+    `query GetProductVariant($id: ID!, $selectedOptions: [SelectedOptionInput!]!, ${MARKET_VARIABLES}) ${IN_CONTEXT} {
+  product(id: $id) {
+    id
+    variantBySelectedOptions(selectedOptions: $selectedOptions, ignoreUnknownOptions: false, caseInsensitiveMatch: false) {
+      ...VariantFields
+    }
+  }
+}`,
+    [VARIANT, IMAGE, MONEY]
+  ),
+  getProductPurchase: doc(
+    `query GetProductPurchase($id: ID!, ${MARKET_VARIABLES}) ${IN_CONTEXT} {
+  product(id: $id) {
+    id
+    requiresSellingPlan
+    variants(first: 2) {
+      pageInfo {
+        ...PageInfoFields
+      }
+      nodes {
+        ...VariantFields
+      }
+    }
+  }
+}`,
+    [PAGE_INFO, VARIANT, IMAGE, MONEY]
+  ),
+  getProductsById: doc(
+    `query GetProductsById($ids: [ID!]!, ${MARKET_VARIABLES}) ${IN_CONTEXT} {
+  nodes(ids: $ids) {
+    ... on Product {
+      ...ProductSummaryFields
+    }
+  }
+}`,
+    [PRODUCT_SUMMARY, IMAGE, MONEY]
+  ),
+  getCollectionsById: doc(
+    `query GetCollectionsById($ids: [ID!]!, ${MARKET_VARIABLES}) ${IN_CONTEXT} {
+  nodes(ids: $ids) {
+    ... on Collection {
+      ...CollectionSummaryFields
+    }
+  }
+}`,
+    [COLLECTION_SUMMARY, IMAGE]
   ),
   listCollections: doc(
     `query ListCollections($first: Int!, $after: String, $sortKey: CollectionSortKeys, $reverse: Boolean, $query: String, ${MARKET_VARIABLES}) ${IN_CONTEXT} {

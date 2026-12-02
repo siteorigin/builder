@@ -39,7 +39,7 @@ vi.mock('electron', () => ({
   }
 }));
 
-const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, projectEnv } = await import('../../src/main/runtime/manager');
+const { BUILD_LIMITS, BUILD_V8_FLAGS, DEV_SERVER_V8_FLAGS, HOLD_ACK_MS, START_LIMITS, STOP_LIMITS, DevServer, buildProject, prepareDependencies, projectEnv } = await import('../../src/main/runtime/manager');
 
 afterEach(() => {
   FakeWorker.pipesOpen = false;
@@ -511,6 +511,267 @@ describe('preview worker', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(workers).toHaveLength(1);
     expect(dev.status.state).toBe('error');
+  });
+});
+
+describe('a preview start that takes its time (#3264)', () => {
+  /** Every status the server reports, in order. */
+  const watch = (dev: InstanceType<typeof DevServer>) => {
+    const seen: Array<Record<string, unknown>> = [];
+    dev.onStatus((s) => seen.push(JSON.parse(JSON.stringify(s))));
+    return seen;
+  };
+  const TIMINGS = '[PLUGIN_TIMINGS] JavaScript callbacks ran for 3.5s of this 3.5s build (100%).';
+  type Stopped = { state: 'error'; message: string; detail?: string };
+
+  it('keeps a slow start that is still moving, past any fixed time and past one step’s limit in all, until it is ready', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    const seen = watch(dev);
+    let settled = false;
+    void dev.start().then(() => (settled = true));
+    const w = workers[0];
+    const begun = Date.now();
+    // A cold first launch: each step slow, none past its limit, the start well past it in all, mostly printing nothing.
+    const plan: Array<[string, number]> = [['loading', 100_000], ['creating', 100_000], ['listening', 5_000], ['first-page', 100_000]];
+    for (const [step, takes] of plan) {
+      w.emit('message', { type: 'step', step });
+      if (step === 'creating') w.emit('message', { type: 'log', level: 'warn', message: TIMINGS });
+      await vi.advanceTimersByTimeAsync(takes);
+    }
+    expect(Date.now() - begun).toBeGreaterThan(START_LIMITS.stepMs * 2);
+    expect(settled).toBe(false);
+    expect(seen.some((s) => s.state === 'error')).toBe(false);
+    expect(w.killed).toBe(false);
+    expect(w.posted).not.toContainEqual({ type: 'stop' });
+    // The card follows the start step by step, each status the steps so far with when each began, all one attempt.
+    const starts = seen.filter((s) => s.state === 'starting') as Array<{ attempt: number; steps: Array<{ step: string; at: number }> }>;
+    expect(starts.map((s) => s.steps.map((m) => [m.step, m.at - begun]))).toEqual([
+      [['process', 0]],
+      [['process', 0], ['loading', 0]],
+      [['process', 0], ['loading', 0], ['creating', 100_000]],
+      [['process', 0], ['loading', 0], ['creating', 100_000], ['listening', 200_000]],
+      [['process', 0], ['loading', 0], ['creating', 100_000], ['listening', 200_000], ['first-page', 205_000]]
+    ]);
+    expect(new Set(starts.map((s) => s.attempt)).size).toBe(1);
+    w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(dev.status).toEqual({ state: 'ready', url: 'http://127.0.0.1:1' });
+  });
+
+  it('stops a start that has made no progress for too long, naming the step it stalled on and leading with the cause', async () => {
+    vi.useFakeTimers();
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+    try {
+      const dev = new DevServer('/project');
+      let settled = false;
+      void dev.start().then(() => (settled = true));
+      const w = workers[0];
+      w.pid = 5151;
+      // Stuck for good: it ignores being asked to stop, and being terminated.
+      w.stubborn = true;
+      w.emit('message', { type: 'step', step: 'loading' });
+      await vi.advanceTimersByTimeAsync(20_000);
+      w.emit('message', { type: 'step', step: 'creating' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      // What it prints part way is no progress.
+      w.emit('message', { type: 'log', level: 'warn', message: TIMINGS });
+      w.stderr.emit('data', 'still resolving the configuration\n');
+      await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs - 60_000 - 1);
+      expect(dev.status).toMatchObject({ state: 'starting', steps: [{ step: 'process' }, { step: 'loading' }, { step: 'creating' }] });
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      const stopped = dev.status as Stopped;
+      expect(stopped.state).toBe('error');
+      expect(stopped.message).toBe('The preview timed out while creating the dev server: that step went 2 min without finishing.');
+      // The details say it timed out, where, and how long each step took; the timing report is no cause.
+      const lines = stopped.detail!.split('\n');
+      expect(lines[0]).toBe(stopped.message);
+      expect(lines).toContain('  Loading Vite: 20 s');
+      expect(lines).toContain('  Creating the dev server: 2 min (stopped here)');
+      expect(stopped.detail).toContain('still resolving the configuration');
+      expect(stopped.detail).not.toContain('PLUGIN_TIMINGS');
+      // A stuck process is not left running behind the card that says it stopped: asked, terminated, then killed.
+      expect(w.posted).toContainEqual({ type: 'stop' });
+      await vi.advanceTimersByTimeAsync(STOP_LIMITS.termMs);
+      expect(w.killed).toBe(true);
+      await vi.advanceTimersByTimeAsync(STOP_LIMITS.killMs - STOP_LIMITS.termMs);
+      expect(kill).toHaveBeenCalledWith(5151, 'SIGKILL');
+      w.emit('exit', null);
+      await vi.advanceTimersByTimeAsync(STOP_LIMITS.giveUpMs);
+      expect(dev.status).toEqual(stopped);
+      // A late word from it changes nothing.
+      w.emit('message', { type: 'step', step: 'listening' });
+      w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+      expect(dev.status).toEqual(stopped);
+    } finally {
+      kill.mockRestore();
+    }
+  });
+
+  it('waits for a stalled start’s process to exit before the server can be started again', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    void dev.start();
+    const w = workers[0];
+    w.stubborn = true;
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs);
+    expect(dev.status.state).toBe('error');
+    // Try again stops the server first: that waits for the stuck process, not the server that no longer has one.
+    let stopped = false;
+    void dev.stop().then(() => (stopped = true));
+    await vi.advanceTimersByTimeAsync(STOP_LIMITS.killMs);
+    expect(stopped).toBe(false);
+    w.emit('exit', null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stopped).toBe(true);
+    expect(dev.status).toEqual({ state: 'idle' });
+  });
+
+  it('ends a stuck start in time however much it keeps printing, and takes no repeated or earlier step as progress', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    void dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'creating' });
+    for (let at = 0; at < START_LIMITS.stepMs; at += 10_000) {
+      w.emit('message', { type: 'log', level: 'warn', message: 'still busy' });
+      w.stdout.emit('data', 'busy on stdout\n');
+      w.emit('message', { type: 'step', step: at % 20_000 ? 'creating' : 'loading' });
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    expect(dev.status.state).toBe('error');
+    expect((dev.status as Stopped).message).toMatch(/while creating the dev server/);
+    expect((dev.status as Stopped).detail).toContain('still busy');
+  });
+
+  it('shows the error a start threw, not the diagnostic lines logged before it, and stops its process', async () => {
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'creating' });
+    w.emit('message', { type: 'log', level: 'warn', message: TIMINGS });
+    w.emit('message', { type: 'start-failed', message: 'Error: Cannot find module \'@sveltejs/kit/vite\'\n    at loadConfig (vite.config.js:1:1)' });
+    await started;
+    const stopped = dev.status as Stopped;
+    expect(stopped.state).toBe('error');
+    expect(stopped.message).toBe('The preview hit an error while creating the dev server: Cannot find module \'@sveltejs/kit/vite\'');
+    const lines = stopped.detail!.split('\n');
+    expect(lines.slice(0, 2)).toEqual(['Error: Cannot find module \'@sveltejs/kit/vite\'', '    at loadConfig (vite.config.js:1:1)']);
+    // Given once, as the cause: not again among the last lines.
+    expect(stopped.detail!.split('Cannot find module').length).toBe(2);
+    expect(stopped.detail).not.toContain('PLUGIN_TIMINGS');
+    // Its start over with nothing to serve, its process is stopped; it exiting then leaves the cause as it was.
+    expect(w.posted).toContainEqual({ type: 'stop' });
+    w.emit('message', { type: 'error', message: 'Error: a stray rejection' });
+    w.emit('exit', 1);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(dev.status).toEqual(stopped);
+    expect(workers).toHaveLength(1);
+  });
+
+  it('goes on with a start that reports an error it survives, and gives that error first should the start then stall', async () => {
+    vi.useFakeTimers();
+    const dev = new DevServer('/project');
+    void dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'creating' });
+    w.emit('message', { type: 'error', message: 'Error: ENOENT watching node_modules/.vite\n    at FSWatcher._handleError' });
+    expect(dev.status.state).toBe('starting');
+    expect(w.posted).not.toContainEqual({ type: 'stop' });
+    // Still moving: its next step counts.
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs - 1);
+    w.emit('message', { type: 'step', step: 'listening' });
+    await vi.advanceTimersByTimeAsync(START_LIMITS.stepMs - 1);
+    expect(dev.status.state).toBe('starting');
+    await vi.advanceTimersByTimeAsync(1);
+    const lines = (dev.status as Stopped).detail!.split('\n');
+    expect(lines[0]).toBe('The preview timed out while starting the dev server: that step went 2 min without finishing.');
+    expect(lines.slice(1, 4)).toEqual(['', 'It reported an error first:', 'Error: ENOENT watching node_modules/.vite']);
+    expect(lines.filter((l) => l.includes('ENOENT'))).toHaveLength(1);
+  });
+
+  it('goes on to ready after an error it survives', async () => {
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'loading' });
+    w.emit('message', { type: 'error', message: 'Error: a stray rejection' });
+    w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    await started;
+    expect(dev.status).toEqual({ state: 'ready', url: 'http://127.0.0.1:1' });
+  });
+
+  it('says a process that exits while starting exited, with its code and output, at once and without starting it again', async () => {
+    FakeWorker.pipesOpen = true;
+    const dev = new DevServer('/project');
+    const seen = watch(dev);
+    const started = dev.start();
+    const w = workers[0];
+    w.emit('message', { type: 'step', step: 'loading' });
+    // One chunk of a pipe: the cause and a timing report, its rows under it.
+    w.stderr.emit('data', `FATAL ERROR: Reached heap limit Allocation failed\n${TIMINGS}\n  - vite:css (40%)\n  - vite:esbuild (30%)\nwhile loading the config\n`);
+    w.emit('exit', 134);
+    await started;
+    // Said at once, so nothing takes it for a start still under way.
+    const now = dev.status as Stopped;
+    expect(now.message).toBe('The preview process exited with code 134 while loading Vite.');
+    expect(now.detail!.split('\n')[0]).toBe(now.message);
+    // What its pipes still held comes after it has exited.
+    w.stderr.emit('data', 'Abort trap: 6\n');
+    w.stdout.emit('end');
+    w.stderr.emit('end');
+    await new Promise((r) => setTimeout(r, 0));
+    const stopped = dev.status as Stopped;
+    expect(stopped.message).toBe(now.message);
+    expect(stopped.detail).toContain('FATAL ERROR: Reached heap limit Allocation failed');
+    expect(stopped.detail).toContain('while loading the config');
+    expect(stopped.detail).toContain('Abort trap: 6');
+    expect(stopped.detail).not.toMatch(/PLUGIN_TIMINGS|vite:css|vite:esbuild/);
+    // It would most likely stop the same way: not started again.
+    expect(workers).toHaveLength(1);
+    expect(seen.filter((s) => s.state === 'starting')).toHaveLength(2);
+  });
+
+  it('takes a failed start that says nothing readable as a failure all the same', async () => {
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    workers[0].emit('message', { type: 'step', step: 'loading' });
+    workers[0].emit('message', { type: 'start-failed', message: { not: 'text' } });
+    await started;
+    expect(dev.status).toMatchObject({ state: 'error', message: 'The preview hit an error while loading Vite.' });
+    expect(workers[0].posted).toContainEqual({ type: 'stop' });
+  });
+
+  it('hides a credential printed over two lines in a stopped preview’s details', async () => {
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    workers[0].stderr.emit('data', 'config failed: api_key:\n  "vendor-secret-8899"\n');
+    workers[0].emit('exit', 1);
+    await started;
+    await new Promise((r) => setTimeout(r, 0));
+    expect((dev.status as Stopped).detail).toContain('config failed');
+    expect((dev.status as Stopped).detail).not.toContain('vendor-secret-8899');
+  });
+
+  it('gives a stopped preview’s own output alone, not the last one’s', async () => {
+    const dev = new DevServer('/project');
+    const first = dev.start();
+    workers[0].stderr.emit('data', 'from the first process\n');
+    workers[0].emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    await first;
+    void dev.stop();
+    workers[0].emit('exit', null);
+    await new Promise((r) => setTimeout(r, 0));
+    const second = dev.start();
+    workers[1].stderr.emit('data', 'from the second process\n');
+    workers[1].emit('exit', 1);
+    await second;
+    await new Promise((r) => setTimeout(r, 0));
+    expect((dev.status as Stopped).detail).toContain('from the second process');
+    expect((dev.status as Stopped).detail).not.toContain('from the first process');
   });
 });
 

@@ -221,12 +221,12 @@ describe.skipIf(!browserInstalled)('hidden panels that stay live work out nothin
   it('keep the writer’s bar following the post while hidden, so a button pressed as it shows is the post’s as it is now', async () => {
     // The post is published: the writer has nothing to publish (Move to drafts is in its More menu).
     await so('set', { leftTab: 'posts' });
-    expect(await so<string[]>('barAsShown', {})).not.toContain('Publish post');
+    expect(await so<string[]>('barAsShown', {})).not.toContain('Add to next publish');
     // Put away under the SEO view, the post goes back to being a draft (an Undo, the AI).
     await so('set', { leftTab: 'seo' });
     await so('change', sent(run(start, { type: 'entry.update', collectionId: 'posts', entryId: POST, draft: true })));
-    // Shown and pressed in one go, its bar already offers Publish post.
+    // Shown and pressed in one go, its bar already offers Add to next publish.
     const bar = await so<string[]>('barAsShown', { leftTab: 'posts' });
-    expect(bar).toContain('Publish post');
+    expect(bar).toContain('Add to next publish');
   });
 });

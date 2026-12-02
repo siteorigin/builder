@@ -96,7 +96,7 @@ describe('changing an entry’s date from the list', () => {
 
   it('warns the same way as the writer for a published entry moved ahead, and notes a draft stays a draft', () => {
     const today = '2026-11-27';
-    expect(futureDateWarning({ draft: false, publishedAt: '2026-12-25' }, 'post', 'en-GB', today)).toContain('still in the next export');
+    expect(futureDateWarning({ draft: false, publishedAt: '2026-12-25' }, 'post', 'en-GB', today)).toContain('still in the next site publish');
     expect(futureDraftNote({ draft: true, publishedAt: '2026-12-25' }, 'post', today)).toContain('stays a draft');
   });
 });

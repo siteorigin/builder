@@ -4,7 +4,7 @@
  * the same plan before the author confirms, so what it previews is what the change does.
  */
 import type { BindingRef, ComponentDefinition, InstanceNode, ItemStyles, ListConnection, ListItem, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema } from '@shared/types';
-import { isBinding, isBindingRef } from '@shared/types';
+import { isBinding, isBindingRef, sameValueType } from '@shared/types';
 import { spanRuns, toRichText, type RichText } from '@shared/richtext';
 import { hasRequired, isEmptyPropValue } from '@shared/required';
 import { repeatedPartList } from '@shared/item-styles';
@@ -98,7 +98,7 @@ function groupIn(rec: Record<string, PropSchema>, name: string, items: boolean):
 }
 
 /** Kinds that hold what a visitor reads or follows. Yes/no, number, choice and token settings are design choices, not content. */
-const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'table', 'list', 'object']);
+const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'shopify', 'table', 'list', 'object']);
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -123,6 +123,7 @@ export function hasContent(schema: PropSchema, v: unknown): boolean {
       return (typeof o.assetId === 'string' && o.assetId !== '') || (typeof o.url === 'string' && o.url.trim() !== '');
     }
     case 'audio':
+    case 'shopify':
       return !isEmptyPropValue(schema, v);
     case 'choices':
       return Array.isArray(v) && v.length > 0;
@@ -139,9 +140,12 @@ export function hasContent(schema: PropSchema, v: unknown): boolean {
   }
 }
 
+/** What a type alone does not say about the values it takes: a token's group, a Shopify property's kind. */
+const within = (s: PropSchema): string => (s.type === 'token' ? s.tokenGroup : s.type === 'shopify' ? s.bindingKind : '');
+
 /** Plain text and rich text stand in for each other; anything else only for its own kind (a token for its own group). */
 function scalarFits(from: ScalarPropSchema | PropSchema, to: ScalarPropSchema | PropSchema): boolean {
-  if (from.type === to.type) return from.type !== 'token' || (to.type === 'token' && from.tokenGroup === to.tokenGroup);
+  if (from.type === to.type) return sameValueType(from, to);
   return (from.type === 'string' && to.type === 'richtext') || (from.type === 'richtext' && to.type === 'string');
 }
 
@@ -194,10 +198,9 @@ function propFits(from: PropSchema, to: PropSchema, sameName: boolean): boolean 
  */
 function sameShape(from: PropSchema, to: PropSchema): boolean {
   if (from.type !== to.type) return false;
-  const fields = (f: Record<string, ScalarPropSchema>) => JSON.stringify(Object.entries(f).map(([k, x]) => [k, x.type, x.type === 'token' ? x.tokenGroup : '']).sort());
+  const fields = (f: Record<string, ScalarPropSchema>) => JSON.stringify(Object.entries(f).map(([k, x]) => [k, x.type, within(x)]).sort());
   if ((from.type === 'list' && to.type === 'list') || (from.type === 'object' && to.type === 'object')) return fields(from.fields) === fields(to.fields);
-  if (from.type === 'token' && to.type === 'token') return from.tokenGroup === to.tokenGroup;
-  return true;
+  return sameValueType(from, to);
 }
 
 /**

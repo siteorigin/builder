@@ -88,11 +88,11 @@ describe('reviewing a draft article before it is published (#3032)', () => {
     expect(findings(site({ featuredImage: 'img_plain', body: [{ type: 'image', assetId: 'img_plain', alt: '' }] }, { kind: 'structured' }))).toEqual([]);
   });
 
-  it('asks once, with Publish anyway and Keep as draft, and says the next export includes it', () => {
+  it('asks once, with Add anyway and Keep as draft, and says the next site publish includes it', () => {
     const q = review(site({ excerpt: undefined, body: [{ type: 'image', assetId: 'img_plain', alt: '' }] }))!;
-    expect(q.title).toBe('Publish this post as it is?');
-    expect(q.body).toBe('Once published, it goes on the website at the next export.');
-    expect(q.confirmLabel).toBe('Publish anyway');
+    expect(q.title).toBe('Add this post as it is?');
+    expect(q.body).toBe('It is included the next time you publish the site.');
+    expect(q.confirmLabel).toBe('Add anyway');
     expect(q.icon).toBe('warning');
     expect(q.cancelLabel).toBe('Keep as draft');
     expect(q.details).toEqual([
@@ -110,21 +110,24 @@ describe('reviewing a draft article before it is published (#3032)', () => {
     expect(review(site({ publishedAt: '2026-11-28' }))).toEqual(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today));
     // The collection's own noun.
     const s = site({ excerpt: undefined });
-    expect(publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today)?.title).toBe('Publish this case study?');
+    expect(publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today)?.title).toBe('Add this case study to the next publish?');
   });
 
-  it('asks about suggestions alone without a warning, naming Publish as the noun’s', () => {
+  it('asks about suggestions alone without a warning, naming the action as the writer’s bar does', () => {
     const s = site({ excerpt: undefined });
     const q = publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today)!;
     expect(q.icon).toBe('publish');
-    expect(q.confirmLabel).toBe('Publish case study');
+    expect(q.confirmLabel).toBe('Add to next publish');
     expect(q.details.map((d) => d.kind)).toEqual(['note']);
+    // With the project's live setting on (#3069) the answer publishes the site too, named and marked as it does.
+    const live = publishReview(s, s.collections.posts, entryOf(s), 'case study', 'en-GB', today, 'bookshop.netlify.app', true)!;
+    expect(live).toMatchObject({ title: 'Publish this case study and the site?', confirmLabel: 'Publish case study and site', icon: 'publish-site', body: 'It goes live on bookshop.netlify.app now, with every other saved change to the site.' });
   });
 
-  it('says the bound site’s next update includes it when the project publishes to a host (#3068)', () => {
+  it('says the next publish to the bound site includes it when the project publishes to a host (#3068)', () => {
     const s = site({ excerpt: undefined });
     const q = publishReview(s, s.collections.posts, entryOf(s), 'post', 'en-GB', today, 'bookshop.netlify.app')!;
-    expect(q.body).toBe('Once published, it goes on the website once bookshop.netlify.app is updated.');
+    expect(q.body).toBe('It goes live the next time you publish to bookshop.netlify.app.');
     const dated = site({ publishedAt: '2026-11-28' });
     expect(publishReview(dated, dated.collections.posts, entryOf(dated), 'post', 'en-GB', today, 'bookshop.netlify.app')).toEqual(futurePublishQuestion('2026-11-28', 'post', 'en-GB', today, 'bookshop.netlify.app'));
   });

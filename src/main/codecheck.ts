@@ -1214,6 +1214,9 @@ function codeValue(schema: PropDef, value: unknown, depth = 0): { value: unknown
     case 'icon':
     case 'choices':
       return { value };
+    case 'shopify':
+      // Nothing chosen reaches the code as null; a chosen product is the placement's.
+      return value === null ? { value: null } : undefined;
     case 'table': {
       // Its columns with their alignment and its cells as spans; a cell's link is resolved against the project.
       const linked = isRecord(value) && Array.isArray(value.rows) && value.rows.some((r) => isRecord(r) && isRecord(r.cells) && Object.values(r.cells).some((c) => Array.isArray(c) && c.some((sp) => isRecord(sp) && sp.link)));

@@ -12788,6 +12788,1465 @@
 		},
 		{
 			"schemaVersion": 19,
+			"componentId": "shop.product-grid",
+			"contractVersion": 1,
+			"name": "Product grid",
+			"description": "Products from your Shopify store as cards: a collection, or ones you choose. Visitors can show more, and sort and filter a collection with the Collection filters block. On a collection’s own page it shows that collection.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"products",
+				"store",
+				"collection",
+				"catalogue",
+				"ecommerce",
+				"grid"
+			],
+			"icon": "shopping-bag",
+			"properties": {
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "Shop our products"
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "",
+					"multiline": true
+				},
+				"source": {
+					"type": "enum",
+					"label": "Products from",
+					"default": "collection",
+					"options": [
+						{
+							"value": "collection",
+							"label": "A collection"
+						},
+						{
+							"value": "manual",
+							"label": "Products I choose"
+						}
+					],
+					"group": "Products"
+				},
+				"collection": {
+					"type": "shopify",
+					"label": "Collection",
+					"bindingKind": "collection",
+					"default": null,
+					"group": "Products",
+					"description": "Empty: the collection the page’s address names."
+				},
+				"products": {
+					"type": "list",
+					"label": "Products",
+					"itemLabel": "Product",
+					"fields": {
+						"product": {
+							"type": "shopify",
+							"label": "Product",
+							"bindingKind": "product",
+							"default": null
+						}
+					},
+					"default": [],
+					"max": 48,
+					"min": 0,
+					"group": "Products"
+				},
+				"pageSize": {
+					"type": "number",
+					"label": "Products at a time",
+					"default": 12,
+					"min": 1,
+					"max": 48,
+					"group": "Products"
+				},
+				"sort": {
+					"type": "enum",
+					"label": "Order",
+					"default": "featured",
+					"options": [
+						{
+							"value": "featured",
+							"label": "Featured"
+						},
+						{
+							"value": "best-selling",
+							"label": "Best selling"
+						},
+						{
+							"value": "newest",
+							"label": "Newest first"
+						},
+						{
+							"value": "price-up",
+							"label": "Price, low to high"
+						},
+						{
+							"value": "price-down",
+							"label": "Price, high to low"
+						},
+						{
+							"value": "title-up",
+							"label": "Title, A to Z"
+						},
+						{
+							"value": "title-down",
+							"label": "Title, Z to A"
+						}
+					],
+					"group": "Products",
+					"description": "The order visitors see first, for a collection."
+				},
+				"moreLabel": {
+					"type": "string",
+					"label": "Show more label",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"showVendor": {
+					"type": "boolean",
+					"label": "Show vendor",
+					"default": false,
+					"group": "Product cards"
+				},
+				"showBadge": {
+					"type": "boolean",
+					"label": "Show sold-out and sale badges",
+					"default": true,
+					"group": "Product cards"
+				},
+				"quickAdd": {
+					"type": "boolean",
+					"label": "Quick add button",
+					"default": false,
+					"group": "Product cards",
+					"description": "Adds a product that has one variant to the cart; one with options opens its page."
+				},
+				"quickAddLabel": {
+					"type": "string",
+					"label": "Quick add label",
+					"default": "",
+					"group": "Product cards",
+					"description": "Empty: the site’s own wording."
+				},
+				"emptyMessage": {
+					"type": "string",
+					"label": "Nothing found message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"loadingMessage": {
+					"type": "string",
+					"label": "Loading message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"errorMessage": {
+					"type": "string",
+					"label": "Could not load message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"retryLabel": {
+					"type": "string",
+					"label": "Try again button",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Section",
+					"styleControls": [
+						"paddingBlock",
+						"background"
+					]
+				},
+				"heading": {
+					"nodeId": "heading",
+					"label": "Heading",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"lead": {
+					"nodeId": "lead",
+					"label": "Supporting text",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"grid": {
+					"nodeId": "grid",
+					"label": "Product grid",
+					"styleControls": [
+						"columns",
+						"gridAutoFlow",
+						"gridAutoRows",
+						"gap"
+					]
+				},
+				"card": {
+					"nodeId": "card",
+					"label": "Product card",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"cardImage": {
+					"nodeId": "cardImage",
+					"label": "Product image",
+					"styleControls": [
+						"aspectRatio",
+						"radius",
+						"background"
+					]
+				},
+				"cardTitle": {
+					"nodeId": "cardTitle",
+					"label": "Product title",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardVendor": {
+					"nodeId": "cardVendor",
+					"label": "Vendor",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardPrice": {
+					"nodeId": "cardPrice",
+					"label": "Price",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardBadge": {
+					"nodeId": "cardBadge",
+					"label": "Badge",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"radius"
+					]
+				},
+				"cardAction": {
+					"nodeId": "cardAction",
+					"label": "Quick add button",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"more": {
+					"nodeId": "more",
+					"label": "Show more button",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				}
+			},
+			"slots": {
+				"filters": {
+					"label": "Filters",
+					"description": "Beside the products, for the Collection filters block.",
+					"componentIds": [
+						"shop.collection-filters"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				},
+				"layout": {
+					"label": "Columns",
+					"prop": "variant_layout",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Three columns"
+						},
+						"two-columns": {
+							"label": "Two columns"
+						},
+						"four-columns": {
+							"label": "Four columns"
+						}
+					}
+				}
+			},
+			"id": "foundation.shop.product-grid",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Product grid: a collection’s products or ones the author chose, a page at a time. The runtime reads the store and keeps a\n\t * visitor’s sort, filters and place in the address; the component only draws them. Filters go in its own slot.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport ShopCard from '../runtime/ShopCard.svelte';\n\timport ShopNote from '../runtime/ShopNote.svelte';\n\timport { productGrid } from '../runtime/shop.svelte.js';\n\timport { visitorText } from '../runtime/visitor-text.js';\n\n\tlet {\n\t\theading = 'Shop our products',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tsource = 'collection',\n\t\tcollection = null,\n\t\tproducts = [],\n\t\tpageSize = 12,\n\t\tsort = 'featured',\n\t\tmoreLabel = '',\n\t\tshowVendor = false,\n\t\tshowBadge = true,\n\t\tquickAdd = false,\n\t\tquickAddLabel = '',\n\t\temptyMessage = '',\n\t\tloadingMessage = '',\n\t\terrorMessage = '',\n\t\tretryLabel = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tslot_filters = undefined,\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst text = visitorText();\n\tconst grid = productGrid(() => ({ source, collection, products, pageSize, sort, address: so_id }));\n\tconst cardLevel = $derived(has(heading) ? `h${Math.min(6, Number(headingLevel.slice(1)) + 1)}` : headingLevel);\n</script>\n\n<section class={['product-grid', 'so-section', `product-grid--tone-${variant_tone}`, `product-grid--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"product-grid__inner\">\n\t\t{#if has(heading) || has(lead)}\n\t\t\t<div class=\"product-grid__intro\">\n\t\t\t\t{#if has(heading)}<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['product-grid__heading', so_o?.heading]}>{heading}</svelte:element>{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class={['product-grid__lead', so_o?.lead]}>{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<div class={['product-grid__body', slot_filters && grid.canSort && 'product-grid__body--filtered']}>\n\t\t\t{#if slot_filters && grid.canSort}<div class=\"product-grid__filters\">{@render slot_filters()}</div>{/if}\n\t\t\t<div class=\"product-grid__main\">\n\t\t\t\t<ShopNote status={grid.status} empty={!grid.products.length} sampled={grid.unreached} retry={grid.retry} {loadingMessage} {emptyMessage} {errorMessage} {retryLabel} />\n\t\t\t\t{#if grid.products.length}\n\t\t\t\t\t<ul class={['product-grid__grid', so_o?.grid]} aria-busy={grid.status === 'loading'}>\n\t\t\t\t\t\t{#each grid.products as product (product.id)}\n\t\t\t\t\t\t\t<li><ShopCard {product} heading={cardLevel} sample={grid.sampled} {showVendor} {showBadge} quickAddOn={quickAdd} {quickAddLabel} cardClass={so_o?.card} imageClass={so_o?.cardImage} titleClass={so_o?.cardTitle} vendorClass={so_o?.cardVendor} priceClass={so_o?.cardPrice} badgeClass={so_o?.cardBadge} actionClass={so_o?.cardAction} /></li>\n\t\t\t\t\t\t{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{/if}\n\t\t\t\t{#if grid.hasMore}\n\t\t\t\t\t<button type=\"button\" class={['so-btn', 'so-btn--secondary', 'product-grid__more', so_o?.more]} disabled={grid.more === 'loading' || grid.status !== 'ready'} onclick={grid.showMore}>{moreLabel || text().browseMore}</button>\n\t\t\t\t\t<p class=\"product-grid__status\" role=\"status\">{grid.more === 'loading' ? loadingMessage || text().browseLoading : grid.more === 'error' ? errorMessage || text().browseFailed : ''}</p>\n\t\t\t\t{/if}\n\t\t\t</div>\n\t\t</div>\n\t</div>\n</section>\n\n<style>\n\t.product-grid {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.product-grid:where(.product-grid--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.product-grid:where(.product-grid--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.product-grid__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\t.product-grid__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.product-grid__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.product-grid__lead {\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.product-grid--tone-inverse) .product-grid__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\t.product-grid__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\tgap: var(--so-space-xl) var(--so-space-md);\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t@media (min-width: 768px) {\n\t\t.product-grid__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t\tcolumn-gap: var(--so-space-lg);\n\t\t}\n\t\t:where(.product-grid--layout-two-columns) .product-grid__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t:where(.product-grid--layout-four-columns) .product-grid__grid {\n\t\t\tgrid-template-columns: repeat(4, minmax(0, 1fr));\n\t\t}\n\t}\n\t.product-grid__main {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-lg);\n\t\tmin-width: 0;\n\t}\n\t.product-grid__more {\n\t\talign-self: center;\n\t}\n\t.product-grid__status {\n\t\tmargin: 0;\n\t\ttext-align: center;\n\t}\n\t.product-grid__body {\n\t\tdisplay: grid;\n\t\tgap: var(--so-space-xl);\n\t}\n\t@media (min-width: 1024px) {\n\t\t.product-grid__body:where(.product-grid__body--filtered) {\n\t\t\tgrid-template-columns: 15rem minmax(0, 1fr);\n\t\t}\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.product-grid"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.product-card",
+			"contractVersion": 1,
+			"name": "Product card",
+			"description": "One product from your Shopify store with its picture, price and availability, linked to its page: as a card, or large as a featured product.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"product",
+				"featured product",
+				"store",
+				"ecommerce",
+				"card"
+			],
+			"icon": "tag",
+			"properties": {
+				"product": {
+					"type": "shopify",
+					"label": "Product",
+					"bindingKind": "product",
+					"default": null,
+					"description": "Empty: the product the page’s address names."
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h3",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"showVendor": {
+					"type": "boolean",
+					"label": "Show vendor",
+					"default": false,
+					"group": "Product cards"
+				},
+				"showBadge": {
+					"type": "boolean",
+					"label": "Show sold-out and sale badges",
+					"default": true,
+					"group": "Product cards"
+				},
+				"quickAdd": {
+					"type": "boolean",
+					"label": "Quick add button",
+					"default": false,
+					"group": "Product cards",
+					"description": "Adds a product that has one variant to the cart; one with options opens its page."
+				},
+				"quickAddLabel": {
+					"type": "string",
+					"label": "Quick add label",
+					"default": "",
+					"group": "Product cards",
+					"description": "Empty: the site’s own wording."
+				},
+				"emptyMessage": {
+					"type": "string",
+					"label": "Nothing found message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"loadingMessage": {
+					"type": "string",
+					"label": "Loading message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"errorMessage": {
+					"type": "string",
+					"label": "Could not load message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"retryLabel": {
+					"type": "string",
+					"label": "Try again button",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Section",
+					"styleControls": [
+						"paddingBlock",
+						"background"
+					]
+				},
+				"card": {
+					"nodeId": "card",
+					"label": "Product card",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"cardImage": {
+					"nodeId": "cardImage",
+					"label": "Product image",
+					"styleControls": [
+						"aspectRatio",
+						"radius",
+						"background"
+					]
+				},
+				"cardTitle": {
+					"nodeId": "cardTitle",
+					"label": "Product title",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardVendor": {
+					"nodeId": "cardVendor",
+					"label": "Vendor",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardPrice": {
+					"nodeId": "cardPrice",
+					"label": "Price",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardBadge": {
+					"nodeId": "cardBadge",
+					"label": "Badge",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"radius"
+					]
+				},
+				"cardAction": {
+					"nodeId": "cardAction",
+					"label": "Quick add button",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				},
+				"layout": {
+					"label": "Layout",
+					"prop": "variant_layout",
+					"default": "card",
+					"options": {
+						"card": {
+							"label": "Card"
+						},
+						"featured": {
+							"label": "Featured, large"
+						}
+					}
+				}
+			},
+			"id": "foundation.shop.product-card",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Product card: one product, as a card or large as a featured product.\n\t */\n\timport ShopCard from '../runtime/ShopCard.svelte';\n\timport ShopNote from '../runtime/ShopNote.svelte';\n\timport { productCard } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\tproduct = null,\n\t\theadingLevel = 'h3',\n\t\tshowVendor = false,\n\t\tshowBadge = true,\n\t\tquickAdd = false,\n\t\tquickAddLabel = '',\n\t\temptyMessage = '',\n\t\tloadingMessage = '',\n\t\terrorMessage = '',\n\t\tretryLabel = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'card',\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst card = productCard(() => ({ product }));\n</script>\n\n<section class={['product-feature', 'so-section', `product-feature--tone-${variant_tone}`, `product-feature--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"product-feature__inner\">\n\t\t<ShopNote status={card.status} sampled={card.unreached} retry={card.retry} {loadingMessage} {emptyMessage} {errorMessage} {retryLabel} />\n\t\t{#if card.value}\n\t\t\t<div class=\"product-feature__card\"><ShopCard product={card.value} heading={headingLevel} featured={variant_layout === 'featured'} sample={card.sampled} {showVendor} {showBadge} quickAddOn={quickAdd} {quickAddLabel} cardClass={so_o?.card} imageClass={so_o?.cardImage} titleClass={so_o?.cardTitle} vendorClass={so_o?.cardVendor} priceClass={so_o?.cardPrice} badgeClass={so_o?.cardBadge} actionClass={so_o?.cardAction} /></div>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.product-feature {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.product-feature:where(.product-feature--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.product-feature:where(.product-feature--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.product-feature__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\t:where(.product-feature--layout-card) .product-feature__card {\n\t\twidth: 100%;\n\t\tmax-width: 22rem;\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.product-card"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.collection-grid",
+			"contractVersion": 1,
+			"name": "Collection grid",
+			"description": "Collections from your Shopify store as cards linked to their pages: ones you choose, or the store’s own list.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"collections",
+				"categories",
+				"store",
+				"ecommerce",
+				"grid"
+			],
+			"icon": "layout-grid",
+			"properties": {
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "Shop by collection"
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "",
+					"multiline": true
+				},
+				"collections": {
+					"type": "list",
+					"label": "Collections",
+					"itemLabel": "Collection",
+					"fields": {
+						"collection": {
+							"type": "shopify",
+							"label": "Collection",
+							"bindingKind": "collection",
+							"default": null
+						}
+					},
+					"default": [],
+					"max": 48,
+					"min": 0,
+					"description": "Empty: the store’s collections."
+				},
+				"count": {
+					"type": "number",
+					"label": "Number of collections",
+					"default": 6,
+					"min": 1,
+					"max": 48,
+					"description": "When none is chosen."
+				},
+				"emptyMessage": {
+					"type": "string",
+					"label": "Nothing found message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"loadingMessage": {
+					"type": "string",
+					"label": "Loading message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"errorMessage": {
+					"type": "string",
+					"label": "Could not load message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"retryLabel": {
+					"type": "string",
+					"label": "Try again button",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Section",
+					"styleControls": [
+						"paddingBlock",
+						"background"
+					]
+				},
+				"heading": {
+					"nodeId": "heading",
+					"label": "Heading",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"lead": {
+					"nodeId": "lead",
+					"label": "Supporting text",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"grid": {
+					"nodeId": "grid",
+					"label": "Collection grid",
+					"styleControls": [
+						"columns",
+						"gridAutoFlow",
+						"gridAutoRows",
+						"gap"
+					]
+				},
+				"card": {
+					"nodeId": "card",
+					"label": "Collection card",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"cardImage": {
+					"nodeId": "cardImage",
+					"label": "Collection image",
+					"styleControls": [
+						"aspectRatio",
+						"radius",
+						"background"
+					]
+				},
+				"cardTitle": {
+					"nodeId": "cardTitle",
+					"label": "Collection title",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				},
+				"layout": {
+					"label": "Columns",
+					"prop": "variant_layout",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Three columns"
+						},
+						"two-columns": {
+							"label": "Two columns"
+						},
+						"four-columns": {
+							"label": "Four columns"
+						}
+					}
+				}
+			},
+			"id": "foundation.shop.collection-grid",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Collection grid: the collections chosen, or the store’s own list, each linked to its page.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport ShopNote from '../runtime/ShopNote.svelte';\n\timport { collectionHref, collectionList, picture } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\theading = 'Shop by collection',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tcollections = [],\n\t\tcount = 6,\n\t\temptyMessage = '',\n\t\tloadingMessage = '',\n\t\terrorMessage = '',\n\t\tretryLabel = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst list = collectionList(() => ({ collections, count }));\n\tconst collections_ = $derived(list.value ?? []);\n</script>\n\n<section class={['collection-grid', 'so-section', `collection-grid--tone-${variant_tone}`, `collection-grid--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"collection-grid__inner\">\n\t\t{#if has(heading) || has(lead)}\n\t\t\t<div class=\"collection-grid__intro\">\n\t\t\t\t{#if has(heading)}<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['collection-grid__heading', so_o?.heading]}>{heading}</svelte:element>{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class={['collection-grid__lead', so_o?.lead]}>{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<ShopNote status={list.status} empty={!collections_.length} sampled={list.unreached} retry={list.retry} {loadingMessage} {emptyMessage} {errorMessage} {retryLabel} />\n\t\t{#if collections_.length}\n\t\t\t<ul class={['collection-grid__grid', so_o?.grid]}>\n\t\t\t\t{#each collections_ as item (item.id)}\n\t\t\t\t\t{@const image = picture(item.image, '(min-width: 1024px) 33vw, 50vw')}\n\t\t\t\t\t<li class={['collection-grid__card', so_o?.card]}>\n\t\t\t\t\t\t{#if image}<img class={['collection-grid__image', so_o?.cardImage]} {...image} alt=\"\" loading=\"lazy\" decoding=\"async\" />{:else}<div class={['collection-grid__image', so_o?.cardImage]}></div>{/if}\n\t\t\t\t\t\t<a class={['collection-grid__title', so_o?.cardTitle]} href={collectionHref(item.handle)}>{item.title}</a>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.collection-grid {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.collection-grid:where(.collection-grid--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.collection-grid:where(.collection-grid--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.collection-grid__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\t.collection-grid__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.collection-grid__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.collection-grid__lead {\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.collection-grid--tone-inverse) .collection-grid__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\t.collection-grid__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\tgap: var(--so-space-xl) var(--so-space-md);\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t@media (min-width: 768px) {\n\t\t.collection-grid__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t\tcolumn-gap: var(--so-space-lg);\n\t\t}\n\t\t:where(.collection-grid--layout-two-columns) .collection-grid__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t:where(.collection-grid--layout-four-columns) .collection-grid__grid {\n\t\t\tgrid-template-columns: repeat(4, minmax(0, 1fr));\n\t\t}\n\t}\n\t.collection-grid__card {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t.collection-grid__image {\n\t\tdisplay: block;\n\t\twidth: 100%;\n\t\theight: auto;\n\t\taspect-ratio: 4/3;\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-md);\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.collection-grid__title {\n\t\tcolor: inherit;\n\t\ttext-decoration: none;\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\t@media (hover: hover) {\n\t\t.collection-grid__title:where(:hover) {\n\t\t\ttext-decoration: underline;\n\t\t}\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.collection-grid"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.search",
+			"contractVersion": 1,
+			"name": "Product search",
+			"description": "Visitors search your Shopify store’s products: suggestions as they type, or results as cards.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"search",
+				"products",
+				"predictive search",
+				"ecommerce"
+			],
+			"icon": "search",
+			"properties": {
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "Search our products"
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "",
+					"multiline": true
+				},
+				"label": {
+					"type": "string",
+					"label": "Search box label",
+					"default": "",
+					"group": "Search",
+					"description": "Empty: the site’s own wording."
+				},
+				"placeholder": {
+					"type": "string",
+					"label": "Placeholder",
+					"default": "",
+					"group": "Search"
+				},
+				"pageSize": {
+					"type": "number",
+					"label": "Most results",
+					"default": 12,
+					"min": 1,
+					"max": 48,
+					"group": "Search"
+				},
+				"showVendor": {
+					"type": "boolean",
+					"label": "Show vendor",
+					"default": false,
+					"group": "Product cards"
+				},
+				"showBadge": {
+					"type": "boolean",
+					"label": "Show sold-out and sale badges",
+					"default": true,
+					"group": "Product cards"
+				},
+				"quickAdd": {
+					"type": "boolean",
+					"label": "Quick add button",
+					"default": false,
+					"group": "Product cards",
+					"description": "Adds a product that has one variant to the cart; one with options opens its page."
+				},
+				"quickAddLabel": {
+					"type": "string",
+					"label": "Quick add label",
+					"default": "",
+					"group": "Product cards",
+					"description": "Empty: the site’s own wording."
+				},
+				"emptyMessage": {
+					"type": "string",
+					"label": "Nothing found message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"loadingMessage": {
+					"type": "string",
+					"label": "Loading message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"errorMessage": {
+					"type": "string",
+					"label": "Could not load message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"retryLabel": {
+					"type": "string",
+					"label": "Try again button",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Section",
+					"styleControls": [
+						"paddingBlock",
+						"background"
+					]
+				},
+				"heading": {
+					"nodeId": "heading",
+					"label": "Heading",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"lead": {
+					"nodeId": "lead",
+					"label": "Supporting text",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"field": {
+					"nodeId": "field",
+					"label": "Search box",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"suggestions": {
+					"nodeId": "suggestions",
+					"label": "Suggestions",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"grid": {
+					"nodeId": "grid",
+					"label": "Results grid",
+					"styleControls": [
+						"columns",
+						"gridAutoFlow",
+						"gridAutoRows",
+						"gap"
+					]
+				},
+				"card": {
+					"nodeId": "card",
+					"label": "Product card",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"cardImage": {
+					"nodeId": "cardImage",
+					"label": "Product image",
+					"styleControls": [
+						"aspectRatio",
+						"radius",
+						"background"
+					]
+				},
+				"cardTitle": {
+					"nodeId": "cardTitle",
+					"label": "Product title",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardVendor": {
+					"nodeId": "cardVendor",
+					"label": "Vendor",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardPrice": {
+					"nodeId": "cardPrice",
+					"label": "Price",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"cardBadge": {
+					"nodeId": "cardBadge",
+					"label": "Badge",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"radius"
+					]
+				},
+				"cardAction": {
+					"nodeId": "cardAction",
+					"label": "Quick add button",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				},
+				"layout": {
+					"label": "Shows",
+					"prop": "variant_layout",
+					"default": "results",
+					"options": {
+						"results": {
+							"label": "Results as cards"
+						},
+						"suggestions": {
+							"label": "Suggestions as you type"
+						}
+					}
+				}
+			},
+			"id": "foundation.shop.search",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Product search: searches the store as a visitor types. A search that is no longer the one typed is canceled. Suggestions are\n\t * plain links after the box, so Tab reaches them and Escape clears the search.\n\t */\n\timport { onMount } from 'svelte';\n\timport { has } from '../runtime/util.js';\n\timport ShopCard from '../runtime/ShopCard.svelte';\n\timport ShopNote from '../runtime/ShopNote.svelte';\n\timport { rememberSearch } from '../runtime/search-history.js';\n\timport { collectionHref, productHref, productSearch } from '../runtime/shop.svelte.js';\n\timport { fill, visitorText } from '../runtime/visitor-text.js';\n\n\tlet {\n\t\theading = 'Search our products',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tlabel = '',\n\t\tplaceholder = '',\n\t\tpageSize = 12,\n\t\tshowVendor = false,\n\t\tshowBadge = true,\n\t\tquickAdd = false,\n\t\tquickAddLabel = '',\n\t\temptyMessage = '',\n\t\tloadingMessage = '',\n\t\terrorMessage = '',\n\t\tretryLabel = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'results',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst uid = $props.id();\n\tconst text = visitorText();\n\tlet input;\n\tconst search = productSearch(() => ({ suggest: variant_layout === 'suggestions', count: pageSize }));\n\tconst found = $derived(variant_layout === 'suggestions' ? search.suggestions : search.results);\n\tconst products = $derived(found.value?.products ?? found.value?.nodes ?? []);\n\tconst links = $derived(found.value?.collections ?? []);\n\n\t// Back from a product brings the search back, with what it found.\n\tonMount(() => rememberSearch(input, search.history));\n\n\tfunction submit(event) {\n\t\tevent.preventDefault();\n\t\tsearch.submit();\n\t}\n\tfunction keydown(event) {\n\t\t// Escape while an input method is composing belongs to the input method.\n\t\tif (event.isComposing || event.key !== 'Escape' || !search.typed) return;\n\t\tevent.preventDefault();\n\t\tsearch.clear();\n\t}\n</script>\n\n<section class={['shop-search', 'so-section', `shop-search--tone-${variant_tone}`, `shop-search--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"shop-search__inner\">\n\t\t{#if has(heading) || has(lead)}\n\t\t\t<div class=\"shop-search__intro\">\n\t\t\t\t{#if has(heading)}<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['shop-search__heading', so_o?.heading]}>{heading}</svelte:element>{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class={['shop-search__lead', so_o?.lead]}>{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t<form class=\"shop-search__form\" role=\"search\" onsubmit={submit} onkeydown={keydown}>\n\t\t\t<label class=\"so-visually-hidden\" for=\"{uid}-q\">{label || text().searchLabel}</label>\n\t\t\t<input class={['shop-search__field', so_o?.field]} id=\"{uid}-q\" type=\"search\" autocomplete=\"off\" {placeholder} bind:this={input} bind:value={search.typed} aria-controls=\"{uid}-found\" />\n\t\t</form>\n\t\t<div class=\"shop-search__found\" id=\"{uid}-found\">\n\t\t\t{#if search.query.length >= 2}\n\t\t\t\t<ShopNote status={found.status} empty={!products.length && !links.length} sampled={found.unreached} retry={found.retry} {loadingMessage} {emptyMessage} {errorMessage} {retryLabel} />\n\t\t\t\t{#if variant_layout === 'suggestions' && (products.length || links.length)}\n\t\t\t\t\t<ul class={['shop-search__suggestions', so_o?.suggestions]}>\n\t\t\t\t\t\t{#each products as item (item.id)}<li><a class=\"shop-search__link\" href={productHref(item.handle)}>{item.title}</a></li>{/each}\n\t\t\t\t\t\t{#each links as item (item.id)}<li><a class=\"shop-search__link\" href={collectionHref(item.handle)}>{item.title}</a></li>{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{:else if products.length}\n\t\t\t\t\t<ul class={['shop-search__grid', so_o?.grid]}>\n\t\t\t\t\t\t{#each products as product (product.id)}<li><ShopCard {product} sample={found.sampled} {showVendor} {showBadge} quickAddOn={quickAdd} {quickAddLabel} cardClass={so_o?.card} imageClass={so_o?.cardImage} titleClass={so_o?.cardTitle} vendorClass={so_o?.cardVendor} priceClass={so_o?.cardPrice} badgeClass={so_o?.cardBadge} actionClass={so_o?.cardAction} /></li>{/each}\n\t\t\t\t\t</ul>\n\t\t\t\t{/if}\n\t\t\t\t<p class=\"so-visually-hidden\" role=\"status\">{found.status === 'ready' && products.length + links.length ? fill(products.length + links.length === 1 ? text().browseOne : text().browseMany, { count: products.length + links.length }) : ''}</p>\n\t\t\t{/if}\n\t\t</div>\n\t</div>\n</section>\n\n<style>\n\t.shop-search {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.shop-search:where(.shop-search--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.shop-search:where(.shop-search--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.shop-search__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\t.shop-search__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.shop-search__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.shop-search__lead {\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.shop-search--tone-inverse) .shop-search__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\t.shop-search__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\tgap: var(--so-space-xl) var(--so-space-md);\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t@media (min-width: 768px) {\n\t\t.shop-search__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t\tcolumn-gap: var(--so-space-lg);\n\t\t}\n\t}\n\t.shop-search__form {\n\t\tmax-width: 36rem;\n\t}\n\t.shop-search__field {\n\t\tbox-sizing: border-box;\n\t\twidth: 100%;\n\t\tmin-height: 48px;\n\t\tpadding: var(--so-space-sm) var(--so-space-md);\n\t\tborder: 1px solid color-mix(in srgb, currentColor 45%, transparent);\n\t\tborder-radius: var(--so-radius-md);\n\t\tbackground: transparent;\n\t\tcolor: inherit;\n\t\tfont: inherit;\n\t}\n\t.shop-search__suggestions {\n\t\tmax-width: 36rem;\n\t\tmargin: 0;\n\t\tpadding: 0;\n\t\tlist-style: none;\n\t}\n\t.shop-search__link {\n\t\tdisplay: block;\n\t\tpadding-block: var(--so-space-sm);\n\t\tcolor: inherit;\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.search"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.product-details",
+			"contractVersion": 1,
+			"name": "Product details",
+			"description": "One product’s own section: gallery, options, price, quantity, add to cart and description, which follow the options a visitor chooses. Use the built-in arrangement, or your own blocks in its two columns.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"product",
+				"product page",
+				"variants",
+				"add to cart",
+				"ecommerce"
+			],
+			"icon": "package",
+			"properties": {
+				"product": {
+					"type": "shopify",
+					"label": "Product",
+					"bindingKind": "product",
+					"default": null,
+					"description": "Empty: the product the page’s address names."
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h1",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"optionStyle": {
+					"type": "enum",
+					"label": "Options as",
+					"default": "buttons",
+					"options": [
+						{
+							"value": "buttons",
+							"label": "Buttons"
+						},
+						{
+							"value": "dropdowns",
+							"label": "Dropdowns"
+						},
+						{
+							"value": "swatches",
+							"label": "Swatches"
+						}
+					],
+					"group": "Built-in arrangement"
+				},
+				"showVendor": {
+					"type": "boolean",
+					"label": "Show vendor",
+					"default": false
+				},
+				"showThumbnails": {
+					"type": "boolean",
+					"label": "Show thumbnails",
+					"default": true,
+					"group": "Built-in arrangement"
+				},
+				"showQuantity": {
+					"type": "boolean",
+					"label": "Show quantity",
+					"default": true,
+					"group": "Built-in arrangement"
+				},
+				"showDescription": {
+					"type": "boolean",
+					"label": "Show description",
+					"default": true
+				},
+				"buttonLabel": {
+					"type": "string",
+					"label": "Add to cart label",
+					"default": "",
+					"group": "Built-in arrangement",
+					"description": "Empty: the site’s own wording."
+				},
+				"emptyMessage": {
+					"type": "string",
+					"label": "Nothing found message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"loadingMessage": {
+					"type": "string",
+					"label": "Loading message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"errorMessage": {
+					"type": "string",
+					"label": "Could not load message",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				},
+				"retryLabel": {
+					"type": "string",
+					"label": "Try again button",
+					"default": "",
+					"group": "Messages",
+					"description": "Empty: the site’s own wording."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Section",
+					"styleControls": [
+						"paddingBlock",
+						"background"
+					]
+				},
+				"gallery": {
+					"nodeId": "gallery",
+					"label": "Gallery",
+					"styleControls": [
+						"gap"
+					]
+				},
+				"image": {
+					"nodeId": "image",
+					"label": "Main image",
+					"styleControls": [
+						"aspectRatio",
+						"radius",
+						"background"
+					]
+				},
+				"thumbnail": {
+					"nodeId": "thumbnail",
+					"label": "Thumbnail",
+					"styleControls": [
+						"border",
+						"radius"
+					]
+				},
+				"title": {
+					"nodeId": "title",
+					"label": "Title",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"vendor": {
+					"nodeId": "vendor",
+					"label": "Vendor",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"price": {
+					"nodeId": "price",
+					"label": "Price",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"options": {
+					"nodeId": "options",
+					"label": "Options",
+					"styleControls": [
+						"gap"
+					]
+				},
+				"option": {
+					"nodeId": "option",
+					"label": "Option value",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"purchase": {
+					"nodeId": "purchase",
+					"label": "Purchase area",
+					"styleControls": [
+						"gap"
+					]
+				},
+				"button": {
+					"nodeId": "button",
+					"label": "Add to cart button",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"description": {
+					"nodeId": "description",
+					"label": "Description",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				}
+			},
+			"slots": {
+				"gallery": {
+					"label": "Gallery column",
+					"description": "Shown with your own gallery or your own blocks."
+				},
+				"details": {
+					"label": "Details column",
+					"description": "Between the title and the description: after the built-in controls, or in place of them with your own blocks."
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				},
+				"content": {
+					"label": "Arrangement",
+					"prop": "variant_content",
+					"default": "built-in",
+					"options": {
+						"built-in": {
+							"label": "Built in"
+						},
+						"own-gallery": {
+							"label": "Your own gallery"
+						},
+						"blocks": {
+							"label": "Your own blocks"
+						}
+					}
+				},
+				"layout": {
+					"label": "Layout",
+					"prop": "variant_layout",
+					"default": "split",
+					"options": {
+						"split": {
+							"label": "Side by side"
+						},
+						"stacked": {
+							"label": "Stacked"
+						}
+					}
+				}
+			},
+			"id": "foundation.shop.product-details",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Product details: one product and the variant a visitor’s options make, shared with every control inside it. The title and\n\t * description are always the product’s; its Arrangement says whether the gallery and the controls are built in or the author’s\n\t * own blocks, which follow the same options.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport ShopDescription from '../runtime/ShopDescription.svelte';\n\timport ShopGallery from '../runtime/ShopGallery.svelte';\n\timport ShopNote from '../runtime/ShopNote.svelte';\n\timport ShopOptions from '../runtime/ShopOptions.svelte';\n\timport ShopPrice from '../runtime/ShopPrice.svelte';\n\timport ShopPurchase from '../runtime/ShopPurchase.svelte';\n\timport { productDetails } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\tproduct = null,\n\t\theadingLevel = 'h1',\n\t\toptionStyle = 'buttons',\n\t\tshowVendor = false,\n\t\tshowThumbnails = true,\n\t\tshowQuantity = true,\n\t\tshowDescription = true,\n\t\tbuttonLabel = '',\n\t\temptyMessage = '',\n\t\tloadingMessage = '',\n\t\terrorMessage = '',\n\t\tretryLabel = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_content = 'built-in',\n\t\tvariant_layout = 'split',\n\t\tslot_gallery = undefined,\n\t\tslot_details = undefined,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst shop = productDetails(() => ({ product }));\n</script>\n\n<section class={['product-details', 'so-section', `product-details--tone-${variant_tone}`, `product-details--content-${variant_content}`, `product-details--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"product-details__inner\">\n\t\t<ShopNote status={shop.status} sampled={shop.unreached} retry={shop.retry} {loadingMessage} {emptyMessage} {errorMessage} {retryLabel} />\n\t\t{#if shop.product}\n\t\t\t<div class=\"product-details__columns\">\n\t\t\t\t<div class=\"product-details__column\">\n\t\t\t\t\t{#if variant_content === 'built-in'}<ShopGallery {showThumbnails} rootClass={so_o?.gallery} imageClass={so_o?.image} thumbnailClass={so_o?.thumbnail} />{:else}{@render slot_gallery?.()}{/if}\n\t\t\t\t</div>\n\t\t\t\t<div class=\"product-details__column\">\n\t\t\t\t\t{#if showVendor && has(shop.product.vendor)}<p class={['product-details__vendor', so_o?.vendor]}>{shop.product.vendor}</p>{/if}\n\t\t\t\t\t<svelte:element this={headingLevel} class={['product-details__title', so_o?.title]}>{shop.product.title}</svelte:element>\n\t\t\t\t\t{#if variant_content !== 'blocks'}\n\t\t\t\t\t\t<ShopPrice money={shop.variant?.price} compareAt={shop.variant?.compareAtPrice} class={['product-details__price', so_o?.price]} />\n\t\t\t\t\t\t<ShopOptions presentation={optionStyle} rootClass={so_o?.options} optionClass={so_o?.option} />\n\t\t\t\t\t\t<ShopPurchase {showQuantity} {buttonLabel} rootClass={so_o?.purchase} buttonClass={so_o?.button} />\n\t\t\t\t\t{/if}\n\t\t\t\t\t{@render slot_details?.()}\n\t\t\t\t\t{#if showDescription}<ShopDescription class={so_o?.description} />{/if}\n\t\t\t\t</div>\n\t\t\t</div>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.product-details {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.product-details:where(.product-details--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.product-details:where(.product-details--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.product-details__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\t.product-details__columns {\n\t\tdisplay: grid;\n\t\tgap: var(--so-space-xl);\n\t}\n\t.product-details__column {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-lg);\n\t\tmin-width: 0;\n\t}\n\t.product-details__vendor {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\topacity: 0.78;\n\t}\n\t.product-details__title {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t:where(.product-details__column) :global(.product-details__price) {\n\t\tfont-size: var(--so-text-lead-size);\n\t}\n\t@media (min-width: 768px) {\n\t\t:where(.product-details--layout-split) .product-details__columns {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t\tgap: var(--so-space-2xl);\n\t\t}\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.product-details"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
 			"componentId": "layout.section",
 			"contractVersion": 1,
 			"name": "Section",
@@ -15132,6 +16591,437 @@
 				"componentId": "block.embed"
 			},
 			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.collection-filters",
+			"contractVersion": 1,
+			"name": "Collection filters",
+			"description": "Sorting and Shopify’s own filters, with their counts, for the Product grid section it is in.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"filters",
+				"facets",
+				"sort",
+				"collection",
+				"ecommerce"
+			],
+			"icon": "sliders-horizontal",
+			"insertAs": "element",
+			"properties": {
+				"showSort": {
+					"type": "boolean",
+					"label": "Show sorting",
+					"default": true
+				},
+				"showFilters": {
+					"type": "boolean",
+					"label": "Show filters",
+					"default": true
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Filters",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"group": {
+					"nodeId": "group",
+					"label": "Filter group",
+					"styleControls": [
+						"gap"
+					]
+				},
+				"legend": {
+					"nodeId": "legend",
+					"label": "Filter heading",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"option": {
+					"nodeId": "option",
+					"label": "Filter value",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"sort": {
+					"nodeId": "sort",
+					"label": "Sorting",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"clear": {
+					"nodeId": "clear",
+					"label": "Clear all button",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				}
+			},
+			"id": "foundation.shop.collection-filters",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Collection filters: the sorting and filters of the Product grid around it.\n\t */\n\timport ShopFilters from '../runtime/ShopFilters.svelte';\n\timport ShopHint from '../runtime/ShopHint.svelte';\n\timport { gridAround } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\tshowSort = true,\n\t\tshowFilters = true,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst grid = gridAround();\n</script>\n\n<div class={['collection-filters', so_o?.root, className]} id={so_id}>\n\t{#if grid?.canSort}<ShopFilters {showSort} {showFilters} groupClass={so_o?.group} legendClass={so_o?.legend} optionClass={so_o?.option} sortClass={so_o?.sort} clearClass={so_o?.clear} />{:else}<ShopHint needs=\"Product grid (showing a collection)\" />{/if}\n</div>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.collection-filters"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.product-gallery",
+			"contractVersion": 1,
+			"name": "Product gallery",
+			"description": "The pictures of the product in the Product details section around it. The main one follows the options chosen.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"product",
+				"gallery",
+				"images"
+			],
+			"icon": "images",
+			"insertAs": "element",
+			"properties": {
+				"showThumbnails": {
+					"type": "boolean",
+					"label": "Show thumbnails",
+					"default": true
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Gallery",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"image": {
+					"nodeId": "image",
+					"label": "Main image",
+					"styleControls": [
+						"aspectRatio",
+						"radius",
+						"background"
+					]
+				},
+				"thumbnails": {
+					"nodeId": "thumbnails",
+					"label": "Thumbnails",
+					"styleControls": [
+						"gap"
+					]
+				},
+				"thumbnail": {
+					"nodeId": "thumbnail",
+					"label": "Thumbnail",
+					"styleControls": [
+						"border",
+						"radius"
+					]
+				}
+			},
+			"variantAxes": {
+				"thumbnails": {
+					"label": "Thumbnails",
+					"prop": "variant_thumbnails",
+					"default": "below",
+					"options": {
+						"below": {
+							"label": "Below"
+						},
+						"beside": {
+							"label": "Beside"
+						}
+					}
+				}
+			},
+			"id": "foundation.shop.product-gallery",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Product gallery: the pictures of the product around it.\n\t */\n\timport ShopGallery from '../runtime/ShopGallery.svelte';\n\timport ShopHint from '../runtime/ShopHint.svelte';\n\timport { productAround } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\tshowThumbnails = true,\n\t\tvariant_thumbnails = 'below',\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst shop = productAround();\n</script>\n\n<div class={['product-gallery', `product-gallery--thumbnails-${variant_thumbnails}`, so_o?.root, className]} id={so_id}>\n\t{#if shop}<ShopGallery {showThumbnails} beside={variant_thumbnails === 'beside'} imageClass={so_o?.image} thumbnailsClass={so_o?.thumbnails} thumbnailClass={so_o?.thumbnail} />{:else}<ShopHint needs=\"Product details\" />{/if}\n</div>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.product-gallery"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.variant-selector",
+			"contractVersion": 1,
+			"name": "Variant selector",
+			"description": "The options of the product in the Product details section around it, as buttons, dropdowns or swatches. Sold-out and unavailable choices say so.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"product",
+				"variants",
+				"options",
+				"swatches",
+				"size",
+				"color"
+			],
+			"icon": "list-checks",
+			"insertAs": "element",
+			"properties": {},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Options",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"group": {
+					"nodeId": "group",
+					"label": "Option",
+					"styleControls": [
+						"gap"
+					]
+				},
+				"legend": {
+					"nodeId": "legend",
+					"label": "Option name",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"option": {
+					"nodeId": "option",
+					"label": "Option value",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"swatch": {
+					"nodeId": "swatch",
+					"label": "Swatch",
+					"styleControls": [
+						"radius",
+						"border"
+					]
+				}
+			},
+			"variantAxes": {
+				"presentation": {
+					"label": "Options as",
+					"prop": "variant_presentation",
+					"default": "buttons",
+					"options": {
+						"buttons": {
+							"label": "Buttons"
+						},
+						"dropdowns": {
+							"label": "Dropdowns"
+						},
+						"swatches": {
+							"label": "Swatches"
+						}
+					}
+				}
+			},
+			"id": "foundation.shop.variant-selector",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Variant selector: the options of the product around it.\n\t */\n\timport ShopHint from '../runtime/ShopHint.svelte';\n\timport ShopOptions from '../runtime/ShopOptions.svelte';\n\timport { productAround } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\tvariant_presentation = 'buttons',\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst shop = productAround();\n</script>\n\n<div class={['variant-selector', `variant-selector--presentation-${variant_presentation}`, so_o?.root, className]} id={so_id}>\n\t{#if shop}<ShopOptions presentation={variant_presentation} groupClass={so_o?.group} legendClass={so_o?.legend} optionClass={so_o?.option} swatchClass={so_o?.swatch} />{:else}<ShopHint needs=\"Product details\" />{/if}\n</div>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.variant-selector"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.price",
+			"contractVersion": 1,
+			"name": "Product price",
+			"description": "The price of the options chosen in the Product details section around it, with the regular price struck through on sale.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"product",
+				"price",
+				"sale"
+			],
+			"icon": "badge-dollar-sign",
+			"insertAs": "element",
+			"properties": {
+				"showCompareAt": {
+					"type": "boolean",
+					"label": "Show the regular price on sale",
+					"default": true
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Price",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"compare": {
+					"nodeId": "compare",
+					"label": "Regular price",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				}
+			},
+			"id": "foundation.shop.price",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Product price: the price of the options chosen in the product around it.\n\t */\n\timport ShopHint from '../runtime/ShopHint.svelte';\n\timport ShopPrice from '../runtime/ShopPrice.svelte';\n\timport { productAround } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\tshowCompareAt = true,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst shop = productAround();\n</script>\n\n<div class={['product-price', so_o?.root, className]} id={so_id}>\n\t{#if shop}<ShopPrice money={shop.variant?.price} compareAt={shop.variant?.compareAtPrice} {showCompareAt} compareClass={so_o?.compare} />{:else}<ShopHint needs=\"Product details\" />{/if}\n</div>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.price"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "shop.purchase",
+			"contractVersion": 1,
+			"name": "Add to cart",
+			"description": "Quantity and the Add to cart button for the options chosen in the Product details section around it.",
+			"category": "commerce",
+			"tags": [
+				"shop",
+				"shopify",
+				"product",
+				"add to cart",
+				"buy",
+				"quantity"
+			],
+			"icon": "shopping-cart",
+			"insertAs": "element",
+			"properties": {
+				"showQuantity": {
+					"type": "boolean",
+					"label": "Show quantity",
+					"default": true
+				},
+				"quantityLabel": {
+					"type": "string",
+					"label": "Quantity label",
+					"default": "",
+					"description": "Empty: the site’s own wording."
+				},
+				"buttonLabel": {
+					"type": "string",
+					"label": "Button label",
+					"default": "",
+					"description": "Empty: the site’s own wording."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Purchase area",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"paddingBlock",
+						"paddingInline",
+						"gap"
+					]
+				},
+				"quantity": {
+					"nodeId": "quantity",
+					"label": "Quantity",
+					"styleControls": [
+						"border",
+						"radius"
+					]
+				},
+				"button": {
+					"nodeId": "button",
+					"label": "Button",
+					"styleControls": [
+						"textStyle",
+						"color",
+						"background",
+						"border",
+						"radius",
+						"paddingBlock",
+						"paddingInline"
+					]
+				},
+				"stock": {
+					"nodeId": "stock",
+					"label": "Stock",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				}
+			},
+			"id": "foundation.shop.purchase",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Add to cart: the quantity and button of the product around it.\n\t */\n\timport ShopHint from '../runtime/ShopHint.svelte';\n\timport ShopPurchase from '../runtime/ShopPurchase.svelte';\n\timport { productAround } from '../runtime/shop.svelte.js';\n\n\tlet {\n\t\tshowQuantity = true,\n\t\tquantityLabel = '',\n\t\tbuttonLabel = '',\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst shop = productAround();\n</script>\n\n<div class={['product-purchase', so_o?.root, className]} id={so_id}>\n\t{#if shop}<ShopPurchase {showQuantity} {quantityLabel} {buttonLabel} quantityClass={so_o?.quantity} buttonClass={so_o?.button} stockClass={so_o?.stock} />{:else}<ShopHint needs=\"Product details\" />{/if}\n</div>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "shop.purchase"
+			},
+			"license": "MIT-0"
 		}
 	],
 	"previews": {
@@ -15513,6 +17403,72 @@
 				}
 			}
 		},
+		"shop.product-grid": {
+			"default": "previews/shop.product-grid.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/shop.product-grid--tone-muted.webp",
+					"inverse": "previews/shop.product-grid--tone-inverse.webp"
+				},
+				"layout": {
+					"two-columns": "previews/shop.product-grid--layout-two-columns.webp",
+					"four-columns": "previews/shop.product-grid--layout-four-columns.webp"
+				}
+			}
+		},
+		"shop.product-card": {
+			"default": "previews/shop.product-card.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/shop.product-card--tone-muted.webp",
+					"inverse": "previews/shop.product-card--tone-inverse.webp"
+				},
+				"layout": {
+					"featured": "previews/shop.product-card--layout-featured.webp"
+				}
+			}
+		},
+		"shop.collection-grid": {
+			"default": "previews/shop.collection-grid.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/shop.collection-grid--tone-muted.webp",
+					"inverse": "previews/shop.collection-grid--tone-inverse.webp"
+				},
+				"layout": {
+					"two-columns": "previews/shop.collection-grid--layout-two-columns.webp",
+					"four-columns": "previews/shop.collection-grid--layout-four-columns.webp"
+				}
+			}
+		},
+		"shop.search": {
+			"default": "previews/shop.search.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/shop.search--tone-muted.webp",
+					"inverse": "previews/shop.search--tone-inverse.webp"
+				},
+				"layout": {
+					"suggestions": "previews/shop.search--layout-suggestions.webp"
+				}
+			}
+		},
+		"shop.product-details": {
+			"default": "previews/shop.product-details.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/shop.product-details--tone-muted.webp",
+					"inverse": "previews/shop.product-details--tone-inverse.webp"
+				},
+				"content": {
+					"own-gallery": "previews/shop.product-details--content-own-gallery.webp",
+					"blocks": "previews/shop.product-details--content-blocks.webp"
+				},
+				"layout": {
+					"stacked": "previews/shop.product-details--layout-stacked.webp"
+				}
+			}
+		},
 		"layout.section": {
 			"default": "previews/layout.section.webp",
 			"variants": {
@@ -15666,6 +17622,32 @@
 					"inverse": "previews/block.embed--tone-inverse.webp"
 				}
 			}
+		},
+		"shop.collection-filters": {
+			"default": "previews/shop.collection-filters.webp"
+		},
+		"shop.product-gallery": {
+			"default": "previews/shop.product-gallery.webp",
+			"variants": {
+				"thumbnails": {
+					"beside": "previews/shop.product-gallery--thumbnails-beside.webp"
+				}
+			}
+		},
+		"shop.variant-selector": {
+			"default": "previews/shop.variant-selector.webp",
+			"variants": {
+				"presentation": {
+					"dropdowns": "previews/shop.variant-selector--presentation-dropdowns.webp",
+					"swatches": "previews/shop.variant-selector--presentation-swatches.webp"
+				}
+			}
+		},
+		"shop.price": {
+			"default": "previews/shop.price.webp"
+		},
+		"shop.purchase": {
+			"default": "previews/shop.purchase.webp"
 		}
 	},
 	"files": {
@@ -16588,6 +18570,134 @@
 		"previews/pricing.toggle.webp": {
 			"size": 4852,
 			"sha256": "f2c069b15842c3c97d294fe305c816cde9e50975fd43908e1d1c9d6567ed8770"
+		},
+		"previews/shop.collection-filters.webp": {
+			"size": 2098,
+			"sha256": "e8b8a5ff6f715463d652bc3291875cca1862ba0ef20c0909bc80f0338a46a33a"
+		},
+		"previews/shop.collection-grid--layout-four-columns.webp": {
+			"size": 2624,
+			"sha256": "fb7bb7f6976a89a89155d5460dd46172966f4dd142fe298f3a09ef8f9e16c1d4"
+		},
+		"previews/shop.collection-grid--layout-two-columns.webp": {
+			"size": 1748,
+			"sha256": "bca23432c58e13ba25c7d182d26d25f44dc625407e82afd0f6e826540fa4c325"
+		},
+		"previews/shop.collection-grid--tone-inverse.webp": {
+			"size": 2136,
+			"sha256": "eb9ca5e1f3c6321f69829c064e065cc8f3bb1323c56162dc7a1796eef1d84bf0"
+		},
+		"previews/shop.collection-grid--tone-muted.webp": {
+			"size": 1926,
+			"sha256": "ee4a65e468dc2af088eb3ad68d929d9f5c0fce0b179a6629b659c7212c6117a2"
+		},
+		"previews/shop.collection-grid.webp": {
+			"size": 1940,
+			"sha256": "a16b649914f8020fd1fc051514b6aede5636ca9a20da217b20301e4bc26f2d91"
+		},
+		"previews/shop.price.webp": {
+			"size": 688,
+			"sha256": "7fe67239a890cdfed4a73cbd8780cd80df7920be87adbe7f8034c0b5f7b84f33"
+		},
+		"previews/shop.product-card--layout-featured.webp": {
+			"size": 1294,
+			"sha256": "2f5663097cb0ead3b4ac67d2e4270c28af62142979da8db25f182c07a97f15ac"
+		},
+		"previews/shop.product-card--tone-inverse.webp": {
+			"size": 456,
+			"sha256": "33459baba8f02de95d5ae549b48f377f72f9e80cc2abca3ba52d88c3865794ef"
+		},
+		"previews/shop.product-card--tone-muted.webp": {
+			"size": 380,
+			"sha256": "9754ca12761dfc2deb6078be4d3539efba2c304160e3d0738fb4f56f07c63963"
+		},
+		"previews/shop.product-card.webp": {
+			"size": 420,
+			"sha256": "aaff6ac27c79650c49bb43f66b8d4ddc15f47bec6948673594ab27a70f937610"
+		},
+		"previews/shop.product-details--content-blocks.webp": {
+			"size": 2380,
+			"sha256": "06ef490a4ea2cf0e97bc9c9a5c909a064855348f457c6f5fc37473612b1d7d2d"
+		},
+		"previews/shop.product-details--content-own-gallery.webp": {
+			"size": 2452,
+			"sha256": "a49e983448aa5f7d1f01b262c85751cae9a8de17c21f761fd22fab35f61e3c5e"
+		},
+		"previews/shop.product-details--layout-stacked.webp": {
+			"size": 382,
+			"sha256": "b2ec28c80699c07245640afc787e9bf8a24c702e61ed8f0925675757338a97f7"
+		},
+		"previews/shop.product-details--tone-inverse.webp": {
+			"size": 2506,
+			"sha256": "9e271043b20da21114949faa6d3e835f1e05000d0778aadc966c953e37eeb887"
+		},
+		"previews/shop.product-details--tone-muted.webp": {
+			"size": 2402,
+			"sha256": "93f12350cdab48c7192eceaa653365e68311805823fd738fcb12df1438c7e8c8"
+		},
+		"previews/shop.product-details.webp": {
+			"size": 2452,
+			"sha256": "a49e983448aa5f7d1f01b262c85751cae9a8de17c21f761fd22fab35f61e3c5e"
+		},
+		"previews/shop.product-gallery--thumbnails-beside.webp": {
+			"size": 724,
+			"sha256": "96e564c9076827496b5e393cf0ee98558007900eb806cfe22957d84a0fa1f0ce"
+		},
+		"previews/shop.product-gallery.webp": {
+			"size": 614,
+			"sha256": "4239f812f6ec0bfc346d66376a5352dc3f6bd06361a266bf95b3a2d87b522ca0"
+		},
+		"previews/shop.product-grid--layout-four-columns.webp": {
+			"size": 2416,
+			"sha256": "cf393c58ed10a9583f0abd39b1921ed6c50d59583f91762fd72c3d41a91bdf45"
+		},
+		"previews/shop.product-grid--layout-two-columns.webp": {
+			"size": 1218,
+			"sha256": "3f5aeb8f15711b126bc8d75969038e451b8135eddbff93a267f0324baa08ad56"
+		},
+		"previews/shop.product-grid--tone-inverse.webp": {
+			"size": 2350,
+			"sha256": "bdc50d631f34e6ae1d9044faf47eec7372b8608c4ad5f779b7cdfc72a62d4d7e"
+		},
+		"previews/shop.product-grid--tone-muted.webp": {
+			"size": 2150,
+			"sha256": "41227c797dccf15dcfa727a5090bc4cd08d949ed5fbbb77d35ed190f8d86c2f9"
+		},
+		"previews/shop.product-grid.webp": {
+			"size": 2144,
+			"sha256": "1a8ccc0b129d7d7f9c79bdd87c8d1e0e004aa2ccf7eeec7e13d36effc7da3ca4"
+		},
+		"previews/shop.purchase.webp": {
+			"size": 1258,
+			"sha256": "0ddd3af1898cabb7d70cb28e9a96fc51548a839c2df8551ab8e41eabc499f8a6"
+		},
+		"previews/shop.search--layout-suggestions.webp": {
+			"size": 1886,
+			"sha256": "89b3a572c05902efd744573671f175b641f691c5a74773fc076a4b55a375b52b"
+		},
+		"previews/shop.search--tone-inverse.webp": {
+			"size": 1876,
+			"sha256": "fcca5945b206946ae27c6a30049436b4377c81aac67d368a1c30b26dca4e6800"
+		},
+		"previews/shop.search--tone-muted.webp": {
+			"size": 1876,
+			"sha256": "41208030b491231eab3d39ad450c85b6d35822ef460b715f84859940b5faaa2f"
+		},
+		"previews/shop.search.webp": {
+			"size": 1886,
+			"sha256": "89b3a572c05902efd744573671f175b641f691c5a74773fc076a4b55a375b52b"
+		},
+		"previews/shop.variant-selector--presentation-dropdowns.webp": {
+			"size": 1264,
+			"sha256": "50462f075d81a2bdd14d0ef28a069fdc67cf49eece4ebc16fc00ea120a1c4301"
+		},
+		"previews/shop.variant-selector--presentation-swatches.webp": {
+			"size": 3812,
+			"sha256": "d607d762a42661770664b7208a91e8bbaf69b23e7ab127b473e14fa91dbfb23e"
+		},
+		"previews/shop.variant-selector.webp": {
+			"size": 3468,
+			"sha256": "0dc23e036c874fbacca3fab4d897a10968dc2364c1bbc16d295a9b96e774ad7b"
 		},
 		"previews/site.search--tone-inverse.webp": {
 			"size": 2710,

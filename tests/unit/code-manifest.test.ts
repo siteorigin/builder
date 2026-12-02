@@ -99,6 +99,13 @@ describe('checking a code component against its manifest', () => {
     expect(off.map((m) => /default for (\w+)/.exec(m)?.[1])).toEqual(['cta', 'rows']);
   });
 
+  it('takes null as a Shopify property’s default, and nothing else (#3220)', async () => {
+    const manifest = props({ product: { type: 'shopify', label: 'Product', bindingKind: 'product', default: null } });
+    const code = (written: string) => `<script>let { product = ${written} } = $props();</script><p>{product?.handle}</p>`;
+    expect(await messages(code('null'), manifest)).toEqual([]);
+    expect(await messages(code("'candle'"), manifest)).toEqual([expect.stringMatching(/The code's default for product \("candle"\) is not the “Product” property's default \(null\)/)]);
+  });
+
   it('says nothing of a default the draft manifest leaves out, rather than failing', async () => {
     const draft = props({ enabled: { type: 'boolean', label: 'On' } as unknown as PropSchema, count: { type: 'number', label: 'Count' } as unknown as PropSchema });
     expect(await messages(`<script>\n\tlet { enabled = false, count = 1 } = $props();\n</script>\n<p>{enabled}{count}</p>\n`, draft)).toEqual([]);

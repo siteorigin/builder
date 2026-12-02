@@ -1,8 +1,8 @@
 /**
  * Several posts picked in the Content list and changed together (#1507), in the real Content panel and store in a real
  * browser over a stand-in for the preload bridge that applies edits with the engine: Shift+click picks a range and
- * Cmd+click one more, as in a file manager, Select all picks what a filter shows, and the picked posts are published,
- * filed under a category or deleted, each with one question at most and as one change.
+ * Cmd+click one more, as in a file manager, Select all picks what a filter shows, and the picked posts are added to the
+ * next publish, filed under a category or deleted, each with one question at most and as one change.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -197,13 +197,13 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await expect.poll(selected).toEqual(['en_one', 'en_two', 'en_three', 'en_four', 'en_five']);
   });
 
-  it('selects all a filter shows, publishes them as one change, and leaves the posts it hides alone', async () => {
+  it('selects all a filter shows, adds them to the next publish as one change, and leaves the posts it hides alone', async () => {
     await mount(blog());
     await page.getByRole('radio', { name: /Drafts/ }).click();
     await page.getByTestId('collection-options-posts').click();
     await page.getByRole('menuitem', { name: /Select all 3 shown/ }).click();
     await expect.poll(selected).toEqual(['en_two', 'en_three', 'en_five']);
-    await action('Publish');
+    await action('Add to next publish');
     await expect.poll(async () => Object.values((await project()).collections.posts.entries).filter((e) => e.draft !== false).length).toBe(0);
     expect(await so<unknown[]>('batches')).toEqual([
       [
@@ -212,19 +212,19 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
         { type: 'entry.update', collectionId: 'posts', entryId: 'en_five', draft: false }
       ]
     ]);
-    expect((await so<string[]>('toasts')).join(' ')).toContain('Published 3 posts');
+    expect((await so<string[]>('toasts')).join(' ')).toContain('Added 3 posts to the next publish');
   });
 
   it.each([
-    ['the next export, with no host bound', {}, 'from the next export', 'at the next export', 'in the next export'],
+    ['the next site publish, with no host bound', {}, 'they are included in the next site publish', 'the next time you publish the site', 'in the next site publish'],
     [
-      'the bound site once it is updated (#3068)',
+      'the bound site the next time it is published to (#3068)',
       { publishStatus: { state: 'changes', by: 'host', host: 'Netlify', site: 'bookshop.netlify.app', address: 'https://bookshop.netlify.app/', hostTarget: { bindingId: 'hb_0123456789abcdef01234567', host: 'Netlify', site: 'bookshop.netlify.app', provider: 'netlify', state: 'changes' } } },
-      'once bookshop.netlify.app is updated',
-      'once bookshop.netlify.app is updated',
-      'in the next update of bookshop.netlify.app'
+      'they go live the next time you publish to bookshop.netlify.app',
+      'the next time you publish to bookshop.netlify.app',
+      'in the next publish to bookshop.netlify.app'
     ]
-  ])('says picked posts published or moved to drafts reach %s, keeping Undo', async (_, extra, from, at, inNext) => {
+  ])('says picked posts added to the next publish or moved to drafts reach %s, keeping Undo', async (_, extra, added, at, inNext) => {
     const s = blog();
     s.collections.posts.entries.en_two.publishedAt = '2099-01-01';
     await mount(s, extra);
@@ -233,11 +233,11 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     await page.getByTestId('collection-options-posts').click();
     await page.getByRole('menuitem', { name: /Select all 3 shown/ }).click();
     await expect.poll(selected).toHaveLength(3);
-    await action('Publish');
-    const ask = page.getByRole('dialog', { name: 'Publish 3 posts?' });
-    await ask.getByText(`published now, it is included ${inNext}.`, { exact: false }).waitFor();
-    await ask.getByRole('button', { name: 'Publish now' }).click();
-    await expect.poll(() => so('notices')).toEqual([{ text: `Published 3 posts: they are on the website ${from}.`, action: 'Undo' }]);
+    await action('Add to next publish');
+    const ask = page.getByRole('dialog', { name: 'Add 3 posts to the next publish?' });
+    await ask.getByText(`added now, it is included ${inNext}.`, { exact: false }).waitFor();
+    await ask.getByRole('button', { name: 'Add them now' }).click();
+    await expect.poll(() => so('notices')).toEqual([{ text: `Added 3 posts to the next publish: ${added}.`, action: 'Undo' }]);
     await page.getByRole('radio', { name: /Published/ }).click();
     await page.getByTestId('collection-options-posts').click();
     await page.getByRole('menuitem', { name: /Select all \d+ shown/ }).click();

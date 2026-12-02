@@ -78,14 +78,25 @@ export async function waitForPreviewPage(
   address: string,
   route: string,
   request: typeof fetch = fetch,
-  timeoutMs = 20_000
+  timeoutMs = 20_000,
+  /**
+   * A server's first page can take a while to compile (#3264): `requestMs` is how long each request may take (the last
+   * one may run that long past `timeoutMs`), and once the server has answered at all, `answeredMs` is how long it then
+   * has to serve the page, so one that answers with an error is reported in that time rather than at `timeoutMs`.
+   */
+  { requestMs = 5000, answeredMs = timeoutMs }: { requestMs?: number; answeredMs?: number } = {}
 ): Promise<void> {
   const url = new URL(route, address);
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
+  let answered = false;
   let last = 'No response';
   do {
     try {
-      const response = await request(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(5000) });
+      const response = await request(url, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(requestMs) });
+      if (!answered) {
+        answered = true;
+        deadline = Math.min(deadline, Date.now() + answeredMs);
+      }
       const html = await response.text();
       const errorPage = /<title>\s*Error (?:404|500)\s*<\/title>/i.test(html);
       // A page whose code component threw while it rendered is served, with that component's note in its place, as a

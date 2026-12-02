@@ -120,6 +120,7 @@ const HOST_ONLY_METHODS = [
   'project.shopifySetPrivateToken',
   'project.shopifyAllowDemo',
   'project.shopifyCatalogue',
+  'project.stopShopifyCatalogue',
   'project.shopifyRemap',
   'project.renameSavedComponent',
   'project.exportSavedComponent',

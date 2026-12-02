@@ -323,6 +323,8 @@ export const P = {
   choices: (label: string, extra: Partial<ScalarPropSchema> = {}): ScalarPropSchema => ({ type: 'choices', label, default: [], ...extra }) as ScalarPropSchema,
   /** One of the site's tokens of `tokenGroup` (an accent color, a spacing step), starting as `def`. */
   token: (label: string, tokenGroup: TokenGroup, def: string, extra: { description?: string } = {}): ScalarPropSchema => ({ type: 'token', label, tokenGroup, default: { token: def }, ...extra }),
+  /** A product or collection of the site's Shopify store, which each placement chooses. */
+  shopify: (label: string, bindingKind: 'product' | 'collection', extra: { description?: string } = {}): ScalarPropSchema => ({ type: 'shopify', label, bindingKind, default: null, ...extra }),
   /** Related single values kept together as one property, such as a button's label and link. */
   object: (label: string, fields: Record<string, ScalarPropSchema>, extra: { description?: string } = {}): ObjectProp => ({
     type: 'object',

@@ -1,11 +1,11 @@
 /**
- * Update the live site when publishing posts (#3069): with the project's setting on and a host bound, the writer's
- * Publish and Move to drafts say they update the site, save the entry's change, then publish the site as Publish
- * changes does, and their notice offers no Update live site of its own (#3068). Off, or with no host bound, they never
- * publish it; off with a host bound, Publish's tooltip says how to turn the setting on, and its notice offers Update live
- * site, which publishes once when clicked. A publish already under way is never joined, and a save as the author types
- * never publishes. The
- * real writer and store run in a real browser, over a stand-in for the preload bridge that records what is asked.
+ * Publish the site with each post (#3069): with the project's setting on and a host bound, the writer's Publish post and
+ * site and Move to drafts say they publish the site, save the entry's change, then publish the site as Publish changes
+ * does, and their notice offers no site publish of its own (#3068). Off, or with no host bound, they never publish it;
+ * off with a host bound, Add to next publish's tooltip says how to turn the setting on, and its notice offers the
+ * toolbar's Publish changes, which publishes once when clicked. A publish already under way is never joined, and a save
+ * as the author types never publishes. The real writer and store run in a real browser, over a stand-in for the preload
+ * bridge that records what is asked.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -187,34 +187,39 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
   const sent = (n: number) => page.waitForFunction((n) => (globalThis as unknown as { so: { publishes(): unknown[] } }).so.publishes().length === n, n);
   const publishes = () => so<Array<{ checked?: number; bindingId: string }>>('publishes');
 
-  it('says Publish updates the bound site, then publishes the site once the post is published', async () => {
+  it('says Publish post and site publishes the bound site, then publishes the site once the post is out of drafts', async () => {
     await mount(site());
-    expect((await hoverTip(page, button('Publish post'))).state).toBe('Publishes the post and updates test-studio.netlify.app now, with every saved change to the site');
+    expect((await hoverTip(page, button('Publish post and site'))).state).toBe('Publishes the site to test-studio.netlify.app now, with this post and every other saved change');
     await page.evaluate(() => ((globalThis as unknown as { late: boolean }).late = true));
-    await button('Publish post').click();
+    await button('Publish post and site').click();
     await page.waitForFunction(() => (globalThis as unknown as { batches: unknown[] }).batches.length === 1);
     // Saved, but not shown yet: nothing is published from a project that doesn't have the post published in it.
     await page.waitForTimeout(150);
     expect(await so('asked')).toBe(0);
     await so('deliver', {});
     await draftIs(false);
-    await said('Published: updating test-studio.netlify.app.');
+    await said('Publishing the site to test-studio.netlify.app, with this post.');
     await sent(1);
     // To the site the bar named, built from the revision the post was published at.
     expect(await publishes()).toMatchObject([{ bindingId: TARGET.bindingId, checked: 2 }]);
-    // Already updating: no notice offers Update live site for the same change (#3068).
-    expect((await toasts()).map((t) => t.action)).not.toContain('Update live site');
+    // Already publishing: no notice offers to publish the site for the same change (#3068).
+    expect((await toasts()).map((t) => t.action)).toEqual([null]);
     expect(await so('run')).toBe('toolbar');
     expect(await so('batches')).toHaveLength(1);
   });
 
-  it('says Move to drafts updates the bound site, then saves the draft and publishes the site', async () => {
+  it('says Move to drafts publishes the bound site, asks first, then saves the draft and publishes the site', async () => {
     await mount(site({ draft: false }));
-    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website and updates test-studio.netlify.app now');
+    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website and publishes the site to test-studio.netlify.app now');
     await page.keyboard.press('Escape');
     await moveToDrafts();
+    // It sends every other saved change too, so it asks first: nothing is saved until it is answered.
+    const ask = page.getByRole('dialog', { name: 'Move this post to drafts and publish the site?' });
+    await ask.getByText('It comes off test-studio.netlify.app now. Publishing the site sends every other saved change too.').waitFor();
+    expect(await so('batches')).toEqual([]);
+    await ask.getByRole('button', { name: 'Move and publish' }).click();
     await draftIs(true);
-    await said('Moved to drafts: updating test-studio.netlify.app.');
+    await said('Moved to drafts: publishing the site to test-studio.netlify.app.');
     await sent(1);
     expect(await publishes()).toMatchObject([{ bindingId: TARGET.bindingId, checked: 2 }]);
   });
@@ -222,47 +227,48 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
   it('publishes nothing once the host is no longer bound by the time the post is shown published', async () => {
     await mount(site());
     await page.evaluate(() => ((globalThis as unknown as { late: boolean }).late = true));
-    await button('Publish post').click();
+    await button('Publish post and site').click();
     await page.waitForFunction(() => (globalThis as unknown as { batches: unknown[] }).batches.length === 1);
     await so('deliver', { publishStatus: undefined });
     await draftIs(false);
-    await said('Published: it is on the website from the next export.');
+    await said('Added to the next publish. It is included the next time you publish the site, with every other saved change.');
     expect(await so('asked')).toBe(0);
     expect(await so('modal')).toBeNull();
   });
 
   it('saves the post and opens the Publish dialog at what stops the site being published, saying it is not updated yet', async () => {
     await mount(site(), { publishStatus: BOUND, conflicts: [{ path: 'siteorigin/site.json' }] });
-    await button('Publish post').click();
+    await button('Publish post and site').click();
     await draftIs(false);
-    await said('Published. test-studio.netlify.app isn’t updated yet: see what the Publish dialog asks first.');
+    await said('Taken out of drafts. The site isn’t published to test-studio.netlify.app yet: see what the Publish dialog asks first.');
     expect(await so('modal')).toBe('export');
     expect(await publishes()).toEqual([]);
   });
 
   it('never publishes the site while the setting is off, says how to turn it on, and publishes once from the notice', async () => {
     await mount(site({ on: false }));
-    expect((await hoverTip(page, button('Publish post'))).state).toBe('Publishes the post: it is on the website once test-studio.netlify.app is updated. To update the live site with each Publish, turn on Update live site when publishing posts in Site settings › Project.');
-    await button('Publish post').click();
+    expect((await hoverTip(page, button('Add to next publish'))).state).toBe('Takes the post out of drafts. It goes live the next time you publish to test-studio.netlify.app, with every other saved change. To publish the site in the same click, turn on Publish the site with each post in Site settings › Project.');
+    await button('Add to next publish').click();
     await draftIs(false);
-    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website once test-studio.netlify.app is updated');
+    expect(await (await moveItem()).textContent()).toContain('Takes the post off the website the next time you publish to test-studio.netlify.app');
     await page.keyboard.press('Escape');
-    await said('Published: it is on the website once test-studio.netlify.app is updated.');
-    // The notice's action is Update live site (#3068): nothing is published until it is clicked, then once.
-    expect((await toasts()).find((t) => t.text.startsWith('Published:'))?.action).toBe('Update live site');
+    const added = 'Added to the next publish. It goes live the next time you publish to test-studio.netlify.app, with every other saved change.';
+    await said(added);
+    // The notice's action is the toolbar's Publish changes (#3068): nothing is published until it is clicked, then once.
+    expect((await toasts()).find((t) => t.text === added)?.action).toBe('Publish changes');
     expect(await so('asked')).toBe(0);
     expect(await so('modal')).toBeNull();
-    await so('act', 'Published: it is on the website once test-studio.netlify.app is updated.');
+    await so('act', added);
     await sent(1);
     expect(await publishes()).toMatchObject([{ bindingId: TARGET.bindingId }]);
   });
 
   it('never publishes the site with no host bound, and offers nothing', async () => {
     await mount(site(), {});
-    await button('Publish post').click();
+    await button('Add to next publish').click();
     await draftIs(false);
-    await said('Published: it is on the website from the next export.');
-    expect((await toasts()).find((t) => t.text.startsWith('Published:'))?.action).toBeNull();
+    await said('Added to the next publish. It is included the next time you publish the site, with every other saved change.');
+    expect((await toasts()).find((t) => t.text.startsWith('Added to the next publish.'))?.action).toBeNull();
     expect(await so('asked')).toBe(0);
     expect(await so('modal')).toBeNull();
   });
@@ -270,12 +276,19 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
   it('never joins a publish of the project already under way, and keeps the entry’s change', async () => {
     await page.evaluate(() => ((globalThis as unknown as { hold: boolean }).hold = true));
     await mount(site());
-    await button('Publish post').click();
+    await button('Publish post and site').click();
     await draftIs(false);
     await page.waitForFunction(() => (globalThis as unknown as { so: { run(): unknown } }).so.run() === 'toolbar');
+    // The publish under way started before this change: it is saved, said to wait for the next publish, and not joined.
     await moveToDrafts();
     await draftIs(true);
-    await said('Moved to drafts. test-studio.netlify.app is being published already: publish changes again once that finishes, so it has this change too.');
+    const moved = 'Moved to drafts: it comes off the website the next time you publish to test-studio.netlify.app, with every other saved change.';
+    await said(moved);
+    expect(await so('asked')).toBe(1);
+    // Its notice's Publish changes, clicked while that publish runs, says it doesn't carry the change, and starts none.
+    expect((await toasts()).find((t) => t.text === moved)?.action).toBe('Publish changes');
+    await so('act', moved);
+    await said('A publish already under way doesn’t include this change. Publish again once it finishes.');
     expect(await so('asked')).toBe(1);
   });
 

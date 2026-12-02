@@ -1,9 +1,9 @@
 import {
-  Activity, AlignHorizontalSpaceAround, AudioLines, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
+  Activity, AlignHorizontalSpaceAround, AudioLines, BadgeDollarSign, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
   Columns2, Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image,
-  Images, AppWindow, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered,
-  Mail, MailPlus, MapPin, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,
-  Quote, RectangleHorizontal, Rows3, Search, SeparatorHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
+  Images, AppWindow, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListChecks, ListOrdered,
+  Mail, MailPlus, MapPin, Megaphone, MessageSquareQuote, Newspaper, Package, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,
+  Quote, RectangleHorizontal, Rows3, Search, SeparatorHorizontal, ShoppingBag, ShoppingCart, SlidersHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
   TextAlignCenter, ToggleRight, Type, Users, Video, WavesHorizontal, type LucideIcon as Icon
 } from 'lucide-react';
 
@@ -15,11 +15,11 @@ import {
  * Lucide has no icon for always has.
  */
 const INSERT_ICONS: Record<string, Icon> = {
-  Activity, AlignHorizontalSpaceAround, AudioLines, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
+  Activity, AlignHorizontalSpaceAround, AudioLines, BadgeDollarSign, BadgeInfo, BookImage, Box, ChartLine, ChartNoAxesColumn, CircleQuestionMark,
   Columns2, Columns3, Component, Contact, Diamond, FileText, GalleryHorizontal, GalleryHorizontalEnd, Heading1, Image,
-  Images, AppWindow, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListOrdered,
-  Mail, MailPlus, MapPin, Megaphone, MessageSquareQuote, Newspaper, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,
-  Quote, RectangleHorizontal, Rows3, Search, SeparatorHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
+  Images, AppWindow, LayoutDashboard, LayoutGrid, LayoutList, LayoutPanelLeft, LayoutPanelTop, LayoutTemplate, List, ListChecks, ListOrdered,
+  Mail, MailPlus, MapPin, Megaphone, MessageSquareQuote, Newspaper, Package, PanelBottom, PanelLeft, PanelRight, PanelTop, Pilcrow,
+  Quote, RectangleHorizontal, Rows3, Search, SeparatorHorizontal, ShoppingBag, ShoppingCart, SlidersHorizontal, SquareDashed, SquarePlay, SquareStar, Star, Tag,
   TextAlignCenter, ToggleRight, Type, Users, Video, WavesHorizontal
 };
 

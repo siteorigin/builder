@@ -62,6 +62,9 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   // The search's heading names the search the same way, but nothing asks for it yet.
   'contact.form': INTRO,
   'site.search': ['eyebrow', 'lead'],
+  'shop.product-grid': ['heading', 'lead'],
+  'shop.collection-grid': ['heading', 'lead'],
+  'shop.search': ['heading', 'lead'],
   'block.feature': ['title', 'badge', 'description', 'image', 'linkLabel'],
   'block.stat': ['value', 'unit', 'label', 'footnote'],
   'block.testimonial': ['quote', 'name', 'role', 'initials', 'sourceLabel', 'disclosure', 'portrait'],

@@ -91,7 +91,7 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
   const label = publishButtonLabel(status, running);
   const changes = oneClick || running;
   // What the button does, in words; its shortcut is the tooltip's keycaps (Publish changes has a key of its own).
-  const what = running ? 'Show the publish under way' : changes ? `${status?.hostTarget?.state === 'never' ? 'Publish your website' : 'Publish your changes'} to ${site}. ${keys('⌘E')} opens the Publish dialog` : 'Publish your website';
+  const what = running ? 'Show the publish under way' : changes ? `${status?.hostTarget?.state === 'never' ? 'Publish your website' : 'Publish every saved change'} to ${site}. ${keys('⌘E')} opens the Publish dialog` : 'Publish your website';
   const shortcut = running ? undefined : changes ? 'publishChanges' : 'publish';
   /** Put away from its button: what a publish came to is seen, as when it is closed, so the next opening starts clean. */
   const putAway = () => {
@@ -111,6 +111,9 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
     opener.current = trigger.current;
     publishChanges();
   };
+  // The post writer's own action comes first (Add to next publish, or reviewing text saved elsewhere): Publish stays,
+  // outlined, so one button is filled at a time. Publishing… keeps its fill, since it is the progress.
+  const deferred = useStore((s) => s.writerPrimary) && !running;
   const checkFailed = !!status && status.state !== 'never' && !!status.checkFailed;
   // While it publishes, the button is the progress and the state waits.
   const stateShown = !!status && !running;
@@ -149,7 +152,7 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
         <Tooltip shortcut={shortcut} state={unpublished && !status ? `${unpublishedNote}. ${what}` : what}>
           <button
             ref={trigger}
-            className="btn btn-sm btn-primary export-btn"
+            className={`btn btn-sm${deferred ? '' : ' btn-primary'} export-btn`}
             data-testid="publish-button"
             data-one-click={changes || undefined}
             aria-haspopup={changes ? 'dialog' : undefined}

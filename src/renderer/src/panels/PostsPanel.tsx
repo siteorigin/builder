@@ -1,7 +1,7 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
@@ -11,7 +11,7 @@ import { Picture } from '../components/AssetPicture';
 import { reviewPostImport } from './PostImportReview';
 import type { PostImportKind } from '@shared/api';
 import { isImeComposing } from '../lib/ime';
-import { POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, websiteUpdate, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
+import { POST_LIVE_WORDS, postLive, POST_SORTS, POST_STATUSES, changeDatePlan, futureDateWarning, websiteUpdate, futureDraftNote, bulkDeletePlan, bulkStatusOps, bulkTermOps, pickRows, MAX_ENTRY_TERMS, type TermChange, duplicatePostOps, filedUnder, newPostOps, postAt, postCounts, postShown, postRows, postSummaries, listedCollection, MAX_POST_TITLE, deleteAsksWhere, deleteFingerprint, deleteHolds, type PostGrouping, type PostRef, type PostRow, type PostSort, type PostSummary, type PostStatus } from '../lib/posts';
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { AddCollection } from './AddCollection';
@@ -1210,9 +1210,9 @@ export function PostsPanel() {
         const k = plan.future.length;
         const { inNext } = websiteUpdate(boundSite(getState()));
         const ok = await confirmDialog({
-          title: `Publish ${many(n)}?`,
-          body: `${k === 1 ? `“${plan.future[0].title}” is` : `${k} of them are`} dated after today. Nothing holds ${k === 1 ? 'it' : 'them'} back until then: published now, ${k === 1 ? 'it is' : 'they are'} included ${inNext}.`,
-          confirmLabel: 'Publish now',
+          title: `Add ${many(n)} to the next publish?`,
+          body: `${k === 1 ? `“${plan.future[0].title}” is` : `${k} of them are`} dated after today. Nothing holds ${k === 1 ? 'it' : 'them'} back until then: added now, ${k === 1 ? 'it is' : 'they are'} included ${inNext}.`,
+          confirmLabel: 'Add them now',
           tone: 'neutral',
           icon: 'warning',
           subject: someOf(plan.future.map((f) => f.title)),
@@ -1222,15 +1222,16 @@ export function PostsPanel() {
         const now = sameProject(at.workspaceKey);
         if (!now || !stillPicked(ids, at.collectionId)) return;
         const again = bulkStatusOps(now.state, at.collectionId, ids, draft, today);
-        if (JSON.stringify(again) !== JSON.stringify(plan)) return void toast(`Those ${pluralNoun(noun)} changed meanwhile, so none was published. Publish them again to check them.`, 'error');
+        if (JSON.stringify(again) !== JSON.stringify(plan)) return void toast(`Those ${pluralNoun(noun)} changed meanwhile, so none was added. Add them again to check them.`, 'error');
         s = now;
         plan = again;
       }
-      const r = await commitOps(plan.ops, draft ? `Move ${many(n)} to drafts` : `Publish ${many(n)}`, undefined, s.revision);
+      const r = await commitOps(plan.ops, draft ? `Move ${many(n)} to drafts` : `Add ${many(n)} to next publish`, undefined, s.revision);
       if (!r?.ok) return;
       // Said of the host the project publishes to now, if any (#3068); the action stays Undo.
       const when = websiteUpdate(boundSite(getState()));
-      toast(draft ? `Moved ${many(n)} to drafts: they come off the website ${when.at}.` : `Published ${many(n)}: they are on the website ${when.from}.`, 'success', undoOf(r));
+      const site = boundSite(getState());
+      toast(draft ? `Moved ${many(n)} to drafts: they come off the website ${when.at}.` : `Added ${many(n)} to the next publish: ${site ? `they go live ${when.from}` : `they are included ${when.inNext}`}.`, 'success', undoOf(r));
     });
 
   /**
@@ -1265,7 +1266,7 @@ export function PostsPanel() {
         const fresh = postAt(getState().snapshot?.state ?? s.state, target);
         const ahead = fresh && fresh.draft === false && next > todayDate();
         const when = websiteUpdate(boundSite(getState()));
-        toast(ahead ? `Changed the date. It is still published, so it is ${when.inNext}, dated ${formatCalendarDate(next, language)}. ${when.schedule}` : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`, ahead ? 'info' : 'success', undoOf(r));
+        toast(ahead ? `Changed the date. It isn’t a draft, so it is still ${when.inNext}, dated ${formatCalendarDate(next, language)}. ${when.schedule}` : `Changed the ${noun}’s date to ${formatCalendarDate(next, language)}.`, ahead ? 'info' : 'success', undoOf(r));
         return;
       }
       toast(`The project changed meanwhile, so the date was not changed. Try again.`, 'error');
@@ -1348,7 +1349,7 @@ export function PostsPanel() {
     const published = collection ? bulkStatusOps(s, collection.settings.id, ids, true).ops.length : 0;
     return [
       { heading: `${many(n)} selected` },
-      { label: drafts && drafts < n ? `Publish ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}` : 'Publish', icon: <Globe />, disabled: !drafts, description: drafts ? undefined : `Every one of them is published.`, onSelect: () => void bulkStatus(ids, false) },
+      { label: drafts && drafts < n ? `Add ${drafts} ${drafts === 1 ? 'draft' : 'drafts'} to next publish` : 'Add to next publish', icon: <FileCheck />, disabled: !drafts, description: drafts ? undefined : `None of them is a draft.`, onSelect: () => void bulkStatus(ids, false) },
       { label: published && published < n ? `Move ${published} to drafts` : 'Move to drafts', icon: <FilePen />, disabled: !published, description: published ? undefined : 'Every one of them is a draft.', onSelect: () => void bulkStatus(ids, true) },
       ...(groupings.length > 0 ? [{ label: `${termsManagerTitle(collection!)}…`, icon: <Tags />, description: 'File them under one, or take them out of it.', onSelect: () => setFiling(ids) }] : []),
       { separator: true },
@@ -1458,7 +1459,7 @@ export function PostsPanel() {
     ];
     if (!guest) items.push(
       ...(!readOnly && rows.length > 1
-        ? [{ label: `Select all ${rows.length} shown`, icon: <ListChecks />, description: `To publish, unpublish, file or delete them together. Shift+click or ${isMac ? '⌘' : 'Ctrl+'}click picks some.`, onSelect: pickAll }]
+        ? [{ label: `Select all ${rows.length} shown`, icon: <ListChecks />, description: `To add them to the next publish, move them to drafts, file or delete them together. Shift+click or ${isMac ? '⌘' : 'Ctrl+'}click picks some.`, onSelect: pickAll }]
         : []),
       { separator: true },
       ...(groupings.length > 0 && !readOnly ? [{ label: `${termsManagerTitle(collection)}…`, icon: <Tags />, description: `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`, onSelect: () => setManaging(true) }] : []),
@@ -1488,7 +1489,7 @@ export function PostsPanel() {
     const several = !readOnly && chosen.length > 1 && chosen.includes(r.id);
     const isPicked = chosen.includes(r.id);
     // Picking from the menu too, for a keyboard where ⌘Space is the system's.
-    const pickItem: MenuItem[] = readOnly ? [] : [{ label: isPicked ? `Deselect ${noun}` : `Select ${noun}`, icon: <ListChecks />, description: isPicked ? undefined : 'To publish, unpublish, file or delete it with others.', onSelect: () => pick(r.id, 'toggle') }];
+    const pickItem: MenuItem[] = readOnly ? [] : [{ label: isPicked ? `Deselect ${noun}` : `Select ${noun}`, icon: <ListChecks />, description: isPicked ? undefined : 'To add it to the next publish, move it to drafts, file or delete it with others.', onSelect: () => pick(r.id, 'toggle') }];
     const own: MenuItem[] = [
       { label: current ? 'Open (already open)' : `Open ${noun}`, disabled: current, onSelect: () => void open(r.id) },
       // An article's words and details, for drafts, published and synced ones alike.
@@ -2019,7 +2020,7 @@ export function PostsPanel() {
             const current = post?.entryId === r.id && post.collectionId === collection.settings.id;
             const date = dated && r.date ? shortDate(r.date, language) : null;
             // The row's name says the date with its year, which the row itself leaves out for this year's.
-            const status = [r.draft && 'draft, left out of the website', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
+            const status = [r.draft && 'draft', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
             const summary = dated ? undefined : summaries.get(r.id);
             const isPicked = !!picked?.has(r.id);
             const pic = pictures.get(r.id) ?? null;
@@ -2133,7 +2134,7 @@ export function PostsPanel() {
           const byline = [when, dated && entry?.author && `By ${entry.author}`].filter(Boolean).join(' · ');
           const meta = (
             <>
-              <span className="badge">{r.draft ? 'Draft' : 'Published'}</span>
+              <span className="badge">{POST_LIVE_WORDS[postLive(r.id, r.draft, snap?.publishStatus, snap?.unexported, false)]}</span>
               {byline && <span>{byline}</span>}
             </>
           );

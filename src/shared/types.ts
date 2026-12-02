@@ -409,6 +409,22 @@ export interface TokenProp extends PropBase {
   tokenGroup: TokenGroup;
   default: { token: string };
 }
+/**
+ * A product or collection of the site's Shopify store, chosen per placement (#3220): its store, its ID and its handle
+ * when it was chosen (shared/shopify/connection.ts), or null for none. A design never starts with one, since it would
+ * name one store's catalogue. A value that names a store other than the site's stays until it is chosen again.
+ */
+export interface ShopifyBindingProp extends PropBase {
+  type: 'shopify';
+  bindingKind: import('./shopify/connection').ShopifyBinding['kind'];
+  default: null;
+}
+/**
+ * Whether two property types hold the same kind of value: the same type, and for a token the same group, for a Shopify
+ * property both products or both collections. A list's or an object's fields are compared on their own.
+ */
+export const sameValueType = (a: PropSchema | ScalarPropSchema, b: PropSchema | ScalarPropSchema): boolean =>
+  a.type === b.type && (a.type !== 'token' || a.tokenGroup === (b as TokenProp).tokenGroup) && (a.type !== 'shopify' || a.bindingKind === (b as ShopifyBindingProp).bindingKind);
 export type ScalarPropSchema =
   | StringProp
   | RichTextProp
@@ -421,7 +437,8 @@ export type ScalarPropSchema =
   | AudioProp
   | IconProp
   | ChoicesProp
-  | TokenProp;
+  | TokenProp
+  | ShopifyBindingProp;
 export interface ListProp extends PropBase {
   type: 'list';
   itemLabel: string;
@@ -905,7 +922,7 @@ export interface VariantAxis {
 /** Kinds of element a slot can take besides placed components, as stored: a heading and a paragraph are both text. */
 export type SlotPrimitive = 'element' | 'text' | 'image' | 'link' | 'icon' | 'divider';
 export const SLOT_PRIMITIVES: readonly SlotPrimitive[] = ['element', 'text', 'image', 'link', 'icon', 'divider'];
-export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = ['hero', 'content', 'social-proof', 'conversion', 'media', 'layout', 'shell', 'primitive', 'custom'];
+export const COMPONENT_CATEGORIES: readonly ComponentCategory[] = ['hero', 'content', 'social-proof', 'conversion', 'commerce', 'media', 'layout', 'shell', 'primitive', 'custom'];
 
 /**
  * A place in a component where each placement puts content of its own. With none of `categories`, `componentIds` and
@@ -1037,7 +1054,7 @@ export interface ComponentDefinition {
   insertAs?: 'section' | 'element';
 }
 
-export type ComponentCategory = 'hero' | 'content' | 'social-proof' | 'conversion' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
+export type ComponentCategory = 'hero' | 'content' | 'social-proof' | 'conversion' | 'commerce' | 'media' | 'layout' | 'shell' | 'primitive' | 'custom';
 
 // ---------------------------------------------------------------------------
 // Tokens
