@@ -6051,7 +6051,10 @@ function entryNavIds(collection: { settings: { template?: unknown } }, neighbour
  * column's width), its section headings with room above them and close to what they introduce, and its pictures with
  * a caption. The rules reach the entry's own text alone (ARTICLE_BODY_CLASS), not a text section of its layout.
  */
-export const ARTICLE_RULES = `	:global(.so-rich.so-article-body > :is(p, h2, h3, h4, blockquote, ul, ol)) {
+export const ARTICLE_RULES = `	:global(.so-rich.so-article-body) {
+		min-inline-size: 0;
+	}
+	:global(.so-rich.so-article-body > :is(p, h2, h3, h4, blockquote, ul, ol)) {
 		max-inline-size: 56ch;
 	}
 	:global(.so-rich.so-article-body > :is(h3, h4)) {
