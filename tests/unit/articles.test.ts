@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ListProp, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { catalogueComponent, catalogueEntries, searchCatalogue } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { contractConflicts } from '@engine/theme-updates';
@@ -14,7 +13,7 @@ import { validateState } from '@engine/validate';
 import { defFile, generateProject, pageFile, resolveInstanceProps } from '@generator/index';
 import { P, item as dslItem, prop } from '@catalogue/dsl';
 import { projectDesign, restorePacks } from './fixtures/packs';
-import { ARTICLES_THEME, registerArticlesTheme } from './fixtures/articles-designs';
+import { ARTICLE_HEADER, ARTICLE_LIST, ARTICLES_THEME, registerArticlesTheme } from './fixtures/articles-designs';
 import { headingOutline, renderedContent } from '@generator/checks';
 import { UTIL_JS } from '@generator/runtime-files';
 import { headerMenu } from '@engine/tree';
@@ -32,31 +31,34 @@ import { computedAt, shownValue } from '../../src/renderer/src/lib/model';
 const page = (id: string) => ({ kind: 'page' as const, id });
 
 /**
- * A theme whose Article header, News list and Text are designs built in the editor, on the release's properties:
- * Foundation's are code, whose words the checks and search do not read (the Release gap tests).
+ * A theme with an article list and an article header of the tests' own, and Text, designed in the editor: Foundation
+ * ships no sections that read the article feeds (#2319), and its Text is code, whose words the checks and search do
+ * not read.
  */
 beforeAll(registerArticlesTheme);
 afterAll(() => restorePacks());
 
-/** The issue's market site: the later announcement added first, then the earlier one, and a News list on Home. */
-function market(theme?: string) {
-  let s = createStarterState('business', 'Riverside Market', false, theme);
+/** The issue's market site: the later announcement added first, then the earlier one, each with its article header, and an article list on Home. */
+function market() {
+  let s = createStarterState('business', 'Riverside Market', false, ARTICLES_THEME);
   s.site.language = 'en-GB';
   s = applyOperations(s, [
-    { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', starter: 'article', articleDate: '2027-03-02', byline: 'Market team', excerpt: 'Twenty new stallholders join in March.' },
-    { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', starter: 'article', articleDate: '2026-11-14', excerpt: 'Shorter days from December.' }
+    { type: 'page.create', pageId: 'pg_spring', title: 'Spring makers announced', articleDate: '2027-03-02', byline: 'Market team', excerpt: 'Twenty new stallholders join in March.' },
+    { type: 'page.create', pageId: 'pg_winter', title: 'Winter opening hours', articleDate: '2026-11-14', excerpt: 'Shorter days from December.' },
+    { type: 'node.insert', owner: page('pg_spring'), componentId: ARTICLE_HEADER },
+    { type: 'node.insert', owner: page('pg_winter'), componentId: ARTICLE_HEADER }
   ]).state;
   const home = s.site.homePageId;
-  const r = applyOperations(s, [{ type: 'node.insert', owner: page(home), componentId: 'content.news', props: { heading: 'Market news' } }]);
+  const r = applyOperations(s, [{ type: 'node.insert', owner: page(home), componentId: ARTICLE_LIST, props: { heading: 'Market news' } }]);
   return { s: r.state, home, nodeId: r.results[0].nodeId as string };
 }
 
 const instance = (s: ProjectState, pageId: string, nodeId: string) => s.pages[pageId].nodes[nodeId] as InstanceNode;
-/** The News list's definition, as the project has it. */
-const newsDef = (s: ProjectState) => Object.values(s.components).find((d) => d.componentId === 'content.news')!;
+/** The article list's definition, as the project has it. */
+const newsDef = (s: ProjectState) => Object.values(s.components).find((d) => d.componentId === ARTICLE_LIST)!;
 const defOf = (s: ProjectState, n: InstanceNode) => s.components[n.definitionId];
 
-/** The News list's cards as the export resolves them on that page. */
+/** The article list's cards as the export resolves them on that page. */
 function cards(s: ProjectState, pageId: string, nodeId: string) {
   const n = instance(s, pageId, nodeId);
   return resolveInstanceProps(defOf(s, n), n, { state: s, pageId }).items as Array<Record<string, unknown>>;
@@ -72,7 +74,7 @@ describe('dated articles', () => {
     const { s: two, home, nodeId } = market();
     expect(cards(two, home, nodeId).map((c) => c.title)).toEqual(['Spring makers announced', 'Winter opening hours']);
     // A third, added last and first by page ID, still takes its place by date.
-    const s = applyOperations(two, [{ type: 'page.create', pageId: 'pg_autumn', title: 'Autumn harvest fair', starter: 'article', articleDate: '2027-01-10' }]).state;
+    const s = applyOperations(two, [{ type: 'page.create', pageId: 'pg_autumn', title: 'Autumn harvest fair', articleDate: '2027-01-10' }]).state;
     expect(cards(s, home, nodeId).map((c) => c.id)).toEqual(['pg_spring', 'pg_autumn', 'pg_winter']);
     const [spring, winter] = cards(two, home, nodeId);
     expect(spring).toMatchObject({ id: 'pg_spring', date: '2027-03-02', dateLabel: '2 March 2027', byline: 'Market team', excerpt: 'Twenty new stallholders join in March.', pageLink: { href: two.pages.pg_spring.route } });
@@ -129,19 +131,19 @@ describe('dated articles', () => {
 
   it('includes a new article automatically, leaves out drafts and the page the list is on, and drops a deleted one', () => {
     const { s, home, nodeId } = market();
-    const added = applyOperations(s, [{ type: 'page.create', pageId: 'pg_summer', title: 'Summer late openings', starter: 'article', articleDate: '2027-06-01' }]).state;
+    const added = applyOperations(s, [{ type: 'page.create', pageId: 'pg_summer', title: 'Summer late openings', articleDate: '2027-06-01' }]).state;
     expect(cards(added, home, nodeId).map((c) => c.id)).toEqual(['pg_summer', 'pg_spring', 'pg_winter']);
     const draft = applyOperations(added, [{ type: 'page.update', pageId: 'pg_summer', draft: true }]).state;
     expect(cards(draft, home, nodeId).map((c) => c.id)).toEqual(['pg_spring', 'pg_winter']);
-    // A News list on an article never lists that article.
-    const onArticle = applyOperations(added, [{ type: 'node.insert', owner: page('pg_spring'), componentId: 'content.news' }]);
+    // A list on an article never lists that article.
+    const onArticle = applyOperations(added, [{ type: 'node.insert', owner: page('pg_spring'), componentId: ARTICLE_LIST }]);
     expect(cards(onArticle.state, 'pg_spring', onArticle.results[0].nodeId as string).map((c) => c.id)).toEqual(['pg_summer', 'pg_winter']);
     const removed = applyOperations(added, [{ type: 'page.remove', pageId: 'pg_spring' }]).state;
     expect(cards(removed, home, nodeId).map((c) => c.id)).toEqual(['pg_summer', 'pg_winter']);
     // The Home page is never a draft, whatever its document says: as an article it stays listed elsewhere.
     const homeArticle = applyOperations(added, [{ type: 'page.update', pageId: home, articleDate: '2027-07-01' }]);
     homeArticle.state.pages[home].draft = true;
-    const placed = applyOperations(homeArticle.state, [{ type: 'node.insert', owner: page('pg_winter'), componentId: 'content.news' }]);
+    const placed = applyOperations(homeArticle.state, [{ type: 'node.insert', owner: page('pg_winter'), componentId: ARTICLE_LIST }]);
     expect(cards(placed.state, 'pg_winter', placed.results[0].nodeId as string).map((c) => c.id)[0]).toBe(home);
   });
 
@@ -160,33 +162,18 @@ describe('dated articles', () => {
     expect(cards(later, home, nodeId).map((c) => c.id)).toEqual(['pg_aaaa', 'pg_spring', 'pg_winter']);
   });
 
-  it('creates an article with a header and an editable body, dated today unless told otherwise', () => {
-    const s = applyOperations(createStarterState('business', 'Riverside Market', false), [{ type: 'page.create', pageId: 'pg_newone', title: 'Opening day', starter: 'article' }]).state;
+  it('shows an article’s date under its title, over its body', () => {
+    const s = applyOperations(createStarterState('business', 'Riverside Market', false, ARTICLES_THEME), [
+      { type: 'page.create', pageId: 'pg_newone', title: 'Opening day', articleDate: '2027-01-10' },
+      { type: 'node.insert', owner: page('pg_newone'), componentId: ARTICLE_HEADER },
+      { type: 'node.insert', owner: page('pg_newone'), componentId: 'content.text', props: { heading: '', body: 'Doors open at nine.' } }
+    ]).state;
     const p = s.pages.pg_newone;
-    expect(p.article).toEqual({ date: todayArticleDate() });
-    expect(p.rootIds.map((id) => s.components[(p.nodes[id] as InstanceNode).definitionId].componentId)).toEqual(['content.article', 'content.text']);
     const header = p.nodes[p.rootIds[0]] as InstanceNode;
     expect(header.props).not.toHaveProperty('article');
-    const row = resolveInstanceProps(defOf(s, header), header, { state: s, pageId: 'pg_newone' }).article as Array<Record<string, unknown>>;
-    expect(row).toEqual([expect.objectContaining({ id: 'pg_newone', title: 'Opening day', date: todayArticleDate() })]);
-    // The body is an ordinary text section, edited like any other.
-    const body = p.nodes[p.rootIds[1]] as InstanceNode;
-    expect(applyOperations(s, [{ type: 'instance.setProp', owner: page('pg_newone'), nodeId: body.id, prop: 'body', value: 'Doors open at nine.' }]).state.pages.pg_newone.nodes[body.id]).toMatchObject({ props: { body: [{ type: 'p', spans: [{ text: 'Doors open at nine.' }] }] } });
-  });
-
-  it('shows a new article’s date under its title, over its body', () => {
-    // An article header and text designed in the editor: the release's are not read (the Release gap test below).
-    const s = applyOperations(createStarterState('business', 'Riverside Market', false, ARTICLES_THEME), [{ type: 'page.create', pageId: 'pg_newone', title: 'Opening day', starter: 'article' }]).state;
-    const p = s.pages.pg_newone;
-    expect(pageText(s, p).split('\n').slice(0, 2)).toEqual(['Opening day', formatArticleDate(todayArticleDate(), s.site.language)]);
-    expect(pageText(s, p)).toContain('Write the article here.');
-  });
-
-  it('shows a new article’s date under its title, over its body, with the release’s sections', () => {
-    const s = applyOperations(createStarterState('business', 'Riverside Market', false), [{ type: 'page.create', pageId: 'pg_newone', title: 'Opening day', starter: 'article' }]).state;
-    const p = s.pages.pg_newone;
-    expect(pageText(s, p).split('\n').slice(0, 2)).toEqual(['Opening day', formatArticleDate(todayArticleDate(), s.site.language)]);
-    expect(pageText(s, p)).toContain('Write the article here.');
+    expect(resolveInstanceProps(defOf(s, header), header, { state: s, pageId: 'pg_newone' }).article).toEqual([expect.objectContaining({ id: 'pg_newone', title: 'Opening day', date: '2027-01-10' })]);
+    expect(pageText(s, p).split('\n').slice(0, 2)).toEqual(['Opening day', formatArticleDate('2027-01-10', s.site.language)]);
+    expect(pageText(s, p)).toContain('Doors open at nine.');
   });
 
   it('makes an ordinary page an article, edits its details, and turns it back', () => {
@@ -214,7 +201,7 @@ describe('dated articles', () => {
     for (const bad of ['2026-02-29', '1900-02-29', '2026-04-31', '2026-13-01', '0000-01-01'])
       expect(() => applyOperations(s, [{ type: 'page.update', pageId: 'pg_winter', title: 'Changed' }, { type: 'page.update', pageId: 'pg_winter', articleDate: bad }]), bad).toThrow(/not a calendar date/);
     expect(s.pages.pg_winter.title).toBe('Winter opening hours');
-    expect(() => applyOperations(s, [{ type: 'page.create', title: 'Bad date', starter: 'article', articleDate: '2026-02-30' }])).toThrow(/not a calendar date/);
+    expect(() => applyOperations(s, [{ type: 'page.create', title: 'Bad date', articleDate: '2026-02-30' }])).toThrow(/not a calendar date/);
     expect(isArticleDate('2024-02-29')).toBe(true);
     expect(isArticleDate('2000-02-29')).toBe(true);
     expect(isArticleDate('0004-02-29')).toBe(true);
@@ -254,7 +241,7 @@ describe('dated articles', () => {
     expect(() => applyOperations(s, [{ type: 'instance.listInsert', owner, nodeId, prop: 'items', item: { title: 'Typed' } }])).toThrow(/page settings/);
     expect(() => applyOperations(s, [{ type: 'instance.listMove', owner, nodeId, prop: 'items', itemId: 'pg_winter', index: 0 }])).toThrow(/page settings/);
     expect(() => applyOperations(s, [{ type: 'instance.listRemove', owner, nodeId, prop: 'items', itemId: 'pg_winter' }])).toThrow(/page settings/);
-    expect(() => applyOperations(s, [{ type: 'node.insert', owner, componentId: 'content.news', props: { items: [{ title: 'Typed' }] } }])).toThrow(/fills itself/);
+    expect(() => applyOperations(s, [{ type: 'node.insert', owner, componentId: ARTICLE_LIST, props: { items: [{ title: 'Typed' }] } }])).toThrow(/fills itself/);
     // An empty list is what it stores anyway.
     expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'items', value: [] }])).not.toThrow();
   });
@@ -275,7 +262,7 @@ describe('dated articles', () => {
   });
 
   it('tells the checks and search what the visitor sees, without offering the computed words as fields to edit', () => {
-    const { s, home } = market(ARTICLES_THEME);
+    const { s, home } = market();
     const content = renderedContent(s, s.pages[home]).filter((c) => c.kind === 'text' && (c.value === 'Winter opening hours' || c.value === '14 November 2026'));
     expect(content).toHaveLength(2);
     for (const c of content) {
@@ -290,12 +277,6 @@ describe('dated articles', () => {
     expect(pageText(s, s.pages[home])).toContain('Twenty new stallholders join in March.');
     // The article's own page shows its title as its one Heading 1.
     expect(headingOutline(s, 'pg_winter').filter((h) => h.level === 1).map((h) => h.text)).toEqual(['Winter opening hours']);
-    expect(pageText(s, s.pages.pg_winter).split('\n').slice(0, 3)).toEqual(['Winter opening hours', '14 November 2026', 'Shorter days from December.']);
-  });
-
-  it('tells search what the release’s News list and article header show', () => {
-    const { s, home } = market();
-    expect(pageText(s, s.pages[home])).toContain('Spring makers announced');
     expect(pageText(s, s.pages.pg_winter).split('\n').slice(0, 3)).toEqual(['Winter opening hours', '14 November 2026', 'Shorter days from December.']);
   });
 
@@ -321,11 +302,11 @@ describe('dated articles', () => {
 });
 
 describe('computed lists inside a design', () => {
-  it('keeps an article’s header and its News list right after they are made into a component of their own', () => {
-    const { s } = market(ARTICLES_THEME);
+  it('keeps an article’s header and its article list right after they are made into a component of their own', () => {
+    const { s } = market();
     const winter = s.pages.pg_winter;
     const headerId = winter.rootIds[0];
-    const withNews = applyOperations(s, [{ type: 'node.insert', owner: page('pg_winter'), componentId: 'content.news', props: { heading: 'More news' } }]);
+    const withNews = applyOperations(s, [{ type: 'node.insert', owner: page('pg_winter'), componentId: ARTICLE_LIST, props: { heading: 'More news' } }]);
     const newsId = withNews.results[0].nodeId as string;
     // Make each a component of its own: both now sit inside a design that every page shares.
     const made = applyOperations(withNews.state, [
@@ -333,7 +314,7 @@ describe('computed lists inside a design', () => {
       { type: 'component.createFromNode', owner: page('pg_winter'), nodeId: newsId, name: 'More news' }
     ]);
     const st = made.state;
-    // The article still shows its own title as its Heading 1, with its date, and its News list leaves it out.
+    // The article still shows its own title as its Heading 1, with its date, and its article list leaves it out.
     const text = pageText(st, st.pages.pg_winter);
     expect(text.split('\n')[0]).toBe('Winter opening hours');
     expect(text).toContain('14 November 2026');
@@ -381,7 +362,7 @@ describe('computed lists inside designs: further cases', () => {
   const fileOf = (files: Map<string, string>, needle: string) => [...files.values()].find((f) => f.includes(needle))!;
 
   it('hands the rows on through a design inside a design, and to code that reads them', () => {
-    const { s } = market(ARTICLES_THEME);
+    const { s } = market();
     const headerId = s.pages.pg_winter.rootIds[0];
     const once = applyOperations(s, [{ type: 'component.createFromNode', owner: page('pg_winter'), nodeId: headerId, name: 'Masthead' }]);
     const twice = applyOperations(once.state, [{ type: 'component.createFromNode', owner: page('pg_winter'), nodeId: once.state.pages.pg_winter.rootIds[0], name: 'Outer masthead' }]);
@@ -432,7 +413,7 @@ describe('computed lists inside designs: further cases', () => {
 
   it('hands nothing to a design whose computed list shows no rows, and reads none there', () => {
     const { s } = market();
-    const news = structuredClone(Object.values(s.components).find((d) => d.componentId === 'content.news')!);
+    const news = structuredClone(newsDef(s));
     news.id = 'project.news-none';
     news.componentId = 'project.news-none';
     news.owner = 'project';
@@ -501,7 +482,7 @@ describe('computed lists inside designs: further cases', () => {
 
   it('keeps each row’s own key when a computed list declares a field named id', () => {
     const { s } = market();
-    const news = structuredClone(Object.values(s.components).find((d) => d.componentId === 'content.news')!);
+    const news = structuredClone(newsDef(s));
     news.id = 'project.news-id';
     news.componentId = 'project.news-id';
     news.owner = 'project';
@@ -626,7 +607,7 @@ describe('computed list contracts', () => {
 
   it('treats a list becoming (or ceasing to be) computed as a different contract', () => {
     const { s } = market();
-    const def = Object.values(s.components).find((d) => d.componentId === 'content.news')!;
+    const def = newsDef(s);
     const next = structuredClone(def);
     delete (next.properties.items as ListProp).feed;
     expect(contractConflicts(s, def, next).join(' ')).toMatch(/filled from the site's pages differently/);
@@ -640,17 +621,6 @@ describe('computed list contracts', () => {
 });
 
 describe('articles in the editor and the AI tools', () => {
-  it('is offered nowhere a section is placed, while a placed one still resolves (#2318)', () => {
-    const offered = catalogueEntries('foundation').map((e) => e.componentId);
-    expect(offered).toContain('blog.grid');
-    expect(offered).not.toContain('content.news');
-    expect(offered).not.toContain('content.article');
-    expect(searchCatalogue('foundation', 'news', 50).map((e) => e.componentId)).not.toContain('content.news');
-    // The definitions themselves stay, so a page that already places them opens and renders.
-    expect(catalogueComponent('foundation', 'content.news')).toBeDefined();
-    expect(catalogueComponent('foundation', 'content.article')).toBeDefined();
-  });
-
   it('never offers the computed items as something to write', () => {
     const { s, home, nodeId } = market();
     const def = defOf(s, instance(s, home, nodeId));
@@ -658,15 +628,14 @@ describe('articles in the editor and the AI tools', () => {
     expect(Object.keys((compactPropsSchema(def) as { properties: object }).properties)).not.toContain('items');
     const tools = selectionTools(s, { owner: page(home), nodeId })!;
     expect(tools.map((t) => t.name)).not.toContain('edit_selected_list');
-    // The Article header's computed list is left out too: it has nothing to send at all.
+    // The article header's computed list is left out too: it has nothing to send at all.
     const header = s.pages.pg_winter.nodes[s.pages.pg_winter.rootIds[0]] as InstanceNode;
     expect(Object.keys((propsJsonSchema(defOf(s, header)) as { properties: object }).properties)).toEqual(['eyebrow']);
   });
 
   it('treats a computed card on the canvas as its page’s words, not a field to type over', () => {
-    // Foundation's News list and Article header are code, whose markup the canvas does not read, so managed designs
-    // of the project's own with the same computed lists stand in for them: a card title linked to its article, and
-    // a header's title read from its page.
+    // Managed designs of the project's own with computed lists: a card title linked to its article, and a header's
+    // title read from its page.
     const { s: market0, home } = market();
     const fields = { pageLink: P.link('Link'), title: P.str('Title', '') };
     const newsDesign = projectDesign(market0, {
@@ -711,11 +680,10 @@ describe('articles in the editor and the AI tools', () => {
     expect(describeOps([op], s, after, [{}]).map((c) => c.label)).toEqual(['Changed the publication date and news list visibility of page Winter opening hours']);
     expect(pagesTouched([op])).toBe('all');
     expect(pagesTouched([{ type: 'page.update', pageId: 'pg_winter', byline: 'Ana' }])).toBe('all');
-    expect(pagesTouched([{ type: 'page.create', title: 'Opening day', starter: 'article' }])).toBe('all');
     expect(pagesTouched([{ type: 'page.create', title: 'Opening day', articleDate: '2027-01-01' }])).toBe('all');
     for (const field of ['articleDate', 'byline', 'excerpt', 'newsHidden', 'article'] as const)
       expect(pagesTouched([{ type: 'page.update', pageId: 'pg_winter', [field]: field === 'articleDate' ? '2027-01-01' : field === 'newsHidden' ? true : field === 'article' ? false : 'x' }], s), field).toBe('all');
-    // Publishing or drafting an article changes the News lists; doing so to an ordinary page changes that page alone.
+    // Publishing or drafting an article changes the article lists; doing so to an ordinary page changes that page alone.
     // A copy is an ordinary page, even of an article (#2318), so copying changes no other page.
     expect(pagesTouched([{ type: 'page.duplicate', pageId: 'pg_winter' }], s)).toEqual(new Set());
     expect(pagesTouched([{ type: 'page.update', pageId: 'pg_winter', draft: true }], s)).toBe('all');
@@ -787,14 +755,14 @@ describe('articles in the editor and the AI tools', () => {
 });
 
 describe('articles in other languages (#2212)', () => {
-  /** A German site with German, Japanese and French articles, and an ordinary page in Japanese to hold a News list. */
+  /** A German site with German, Japanese and French articles, and an ordinary page in Japanese to hold an article list. */
   function multilingual() {
     let s = createStarterState('business', 'Galerie', false);
     s.site.language = 'de';
     s = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_de', title: 'Neue Ausstellung', starter: 'article', articleDate: '2026-12-01' },
-      { type: 'page.create', pageId: 'pg_ja', title: '新しい展覧会', starter: 'article', articleDate: '2026-12-01' },
-      { type: 'page.create', pageId: 'pg_fr', title: 'Nouvelle exposition', starter: 'article', articleDate: '2026-11-15' },
+      { type: 'page.create', pageId: 'pg_de', title: 'Neue Ausstellung', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_ja', title: '新しい展覧会', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_fr', title: 'Nouvelle exposition', articleDate: '2026-11-15' },
       { type: 'page.create', pageId: 'pg_ja_home', title: 'ホーム' }
     ]).state;
     s.pages.pg_ja.language = 'ja';
@@ -825,10 +793,10 @@ describe('news lists in other languages (#2212)', () => {
     s.site.language = 'ar';
     s = applyOperations(s, [
       { type: 'page.create', pageId: 'pg_en_news', title: 'News' },
-      { type: 'page.create', pageId: 'pg_beirut', title: 'Beirut exhibition', starter: 'article', articleDate: '2026-11-15' }
+      { type: 'page.create', pageId: 'pg_beirut', title: 'Beirut exhibition', articleDate: '2026-11-15' }
     ]).state;
     for (const id of ['pg_en_news', 'pg_beirut']) s.pages[id].language = 'en';
-    const r = applyOperations(s, [{ type: 'node.insert', owner: page('pg_en_news'), componentId: 'content.news', props: { heading: 'News' } }]);
+    const r = applyOperations(s, [{ type: 'node.insert', owner: page('pg_en_news'), componentId: ARTICLE_LIST, props: { heading: 'News' } }]);
     s = r.state;
     expect(cards(s, 'pg_en_news', r.results[0].nodeId as string)).toEqual([expect.objectContaining({ id: 'pg_beirut', date: '2026-11-15', dateLabel: 'November 15, 2026' })]);
     // The Arabic Home page's list leaves the English article out, and dates its own in Arabic.
@@ -841,10 +809,10 @@ describe('news lists in other languages (#2212)', () => {
     let s = createStarterState('business', 'Studio', false);
     s.site.language = 'de';
     s = applyOperations(s, [
-      { type: 'page.create', pageId: 'pg_au', title: 'Sydney opening', starter: 'article', articleDate: '2026-10-01' },
-      { type: 'page.create', pageId: 'pg_au_old', title: 'Sydney plans', starter: 'article', articleDate: '2026-09-01' },
-      { type: 'page.create', pageId: 'pg_en', title: 'Newer news', starter: 'article', articleDate: '2026-12-01' },
-      { type: 'page.create', pageId: 'pg_bad', title: 'Odd tag', starter: 'article', articleDate: '2026-11-01' },
+      { type: 'page.create', pageId: 'pg_au', title: 'Sydney opening', articleDate: '2026-10-01' },
+      { type: 'page.create', pageId: 'pg_au_old', title: 'Sydney plans', articleDate: '2026-09-01' },
+      { type: 'page.create', pageId: 'pg_en', title: 'Newer news', articleDate: '2026-12-01' },
+      { type: 'page.create', pageId: 'pg_bad', title: 'Odd tag', articleDate: '2026-11-01' },
       { type: 'page.create', pageId: 'pg_au_home', title: 'Australia' }
     ]).state;
     for (const id of ['pg_au', 'pg_au_old']) s.pages[id].language = 'en-AU';
