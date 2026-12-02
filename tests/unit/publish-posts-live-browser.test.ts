@@ -257,7 +257,7 @@ describe.skipIf(!browserInstalled)('updating the live site when publishing posts
     await page.waitForFunction(() => (globalThis as unknown as { so: { run(): unknown } }).so.run() === 'toolbar');
     await button('Move to drafts').click();
     await draftIs(true);
-    await said('Moved to drafts. test-studio.netlify.app is being published already: once that finishes, publish changes again if the post isn’t in it.');
+    await said('Moved to drafts. test-studio.netlify.app is being published already: publish changes again once that finishes, so it has this change too.');
     expect(await so('asked')).toBe(1);
   });
 
