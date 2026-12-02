@@ -171,7 +171,9 @@ await shot('status-preparing', '.canvas-state .starting-mark');
 // Setting up for longer than its first run usually takes.
 await pause(90500);
 await shot('status-preparing-long', '.canvas-state .starting-mark', { themes: LIGHT });
-await status({ state: 'starting' });
+// A start its process speaks for, part way through its steps: a cold Vite load done, the dev server being set up (#3264).
+const begun = Date.now();
+await status({ state: 'starting', attempt: 1, steps: [{ step: 'process', at: begun - 41000 }, { step: 'loading', at: begun - 40500 }, { step: 'creating', at: begun - 1500 }] });
 await pause(300);
 await shot('status-starting', '.canvas-state .starting-mark');
 // Starting for longer than it usually takes.
@@ -184,7 +186,7 @@ const detail = [
   '    at doListen (node:net:2139:7)',
   '    at process.processTicksAndRejections (node:internal/process/task_queues:83:21)'
 ].join('\n');
-await status({ state: 'error', message: 'The preview server failed to start.', detail });
+await status({ state: 'error', message: 'The preview hit an error while starting the dev server: listen EADDRINUSE: address already in use 127.0.0.1:5174', detail });
 await pause(300);
 await shot('status-error', '.canvas-state .status-card');
 // Developer mode, switched in Settings as a person would, so the editor's own copy of the setting changes.

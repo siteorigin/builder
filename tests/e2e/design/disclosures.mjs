@@ -704,7 +704,7 @@ await attempt('status-card-details', async () => {
     '    at listenInCluster (node:net:1965:12)',
     '    at doListen (node:net:2139:7)'
   ].join('\n');
-  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('runtime:status', s), { state: 'error', message: 'The preview server failed to start.', detail });
+  await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].webContents.send('runtime:status', s), { state: 'error', message: 'The preview hit an error while starting the dev server: listen EADDRINUSE: address already in use 127.0.0.1:5174', detail });
   const d = win.locator('.canvas-state .status-card-details').first();
   await d.waitFor({ timeout: 10000 });
   await pause(400);
