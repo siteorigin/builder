@@ -100,6 +100,12 @@ export interface RemoteEntry {
  * folder (`posix.join(folder, path)`). Any method throws ConnectionLost once the connection is gone.
  */
 export interface RemoteFolder {
+  /**
+   * How many requests the connection takes under way at once (#3290): the upload sends, renames, reads and deletes that
+   * many files together, so a far server's round trip is waited on once for the lot rather than once for each. 1 when
+   * not given: every request then waits for the one before it.
+   */
+  readonly parallel?: number;
   /** The entries of folder `dir` by name, or null when there is no such folder. */
   list(dir: string): Promise<Map<string, RemoteEntry> | null>;
   /** The file's bytes, or null when there is no such file. */
@@ -175,6 +181,8 @@ export const PUBLISH_RECORD_ASIDE = '.siteorigin-publish.json.old';
 const CHANGED_CHECK_BYTES = 256 * 1024;
 /** A partly uploaded file is picked up where it stopped from this size on; a smaller one is sent again whole. */
 const RESUME_FROM_BYTES = 64 * 1024;
+/** The most bytes of files read into memory at once, to be sent or checked several at a time (#3290); a bigger file goes alone. */
+const BYTES_UNDER_WAY = 32 * 1024 * 1024;
 
 const DIGEST = /^[0-9a-f]{64}$/;
 /**
@@ -602,12 +610,29 @@ async function uploadOnce(
     throw new WebServerError('failed', e === undefined ? message : `${message}: ${reasonOf(e, credentialSecrets(target))}.`, step);
   };
 
+  // Requests sent together, as many as the connection takes (#3290).
+  const parallel = remote.parallel ?? 1;
+  const together = <T, R>(items: readonly T[], work: (item: T) => Promise<R>, weight?: (item: T) => number) => inParallel(items, parallel, work, weight ? { weight, max: BYTES_UNDER_WAY } : undefined);
+
   // The folder: made when it isn't there, and its record read.
   say('folder');
   const listings = new Map<string, Map<string, RemoteEntry> | null>();
-  const listing = async (dir: string) => {
-    if (!listings.has(dir)) listings.set(dir, await remote.list(at(dir)));
-    return listings.get(dir)!;
+  /** Listings asked for and not yet answered, so a folder several files share is asked for once. */
+  const asked = new Map<string, Promise<Map<string, RemoteEntry> | null>>();
+  const listing = async (dir: string): Promise<Map<string, RemoteEntry> | null> => {
+    if (listings.has(dir)) return listings.get(dir)!;
+    let answer = asked.get(dir);
+    if (!answer) {
+      answer = remote
+        .list(at(dir))
+        .then((entries) => {
+          if (!listings.has(dir)) listings.set(dir, entries);
+          return listings.get(dir)!;
+        })
+        .finally(() => asked.delete(dir));
+      asked.set(dir, answer);
+    }
+    return answer;
   };
   try {
     if ((await remote.list(folder)) === null) {
@@ -688,13 +713,14 @@ async function uploadOnce(
   const leftovers = new Set(record.leftovers ?? []);
   const staged = new Map<string, PendingPut>();
   const dirs = new Set<string>(['.']);
-  for (const p of [...files.map((f) => f.path), ...Object.keys(owned), ...Object.keys(record.pending?.puts ?? {}), ...leftovers]) dirs.add(posix.dirname(p));
+  // Each folder on the way, too: plainWay looks at every one.
+  for (const p of [...files.map((f) => f.path), ...Object.keys(owned), ...Object.keys(record.pending?.puts ?? {}), ...leftovers]) for (let dir = posix.dirname(p); !dirs.has(dir); dir = posix.dirname(dir)) dirs.add(dir);
   const entryOf = async (path: string) => {
     const dir = await listing(posix.dirname(path));
     return dir?.get(posix.basename(path)) ?? null;
   };
   try {
-    for (const dir of dirs) await listing(dir);
+    await together([...dirs], listing);
   } catch (e) {
     fail('folder', `The folder ${folder} could not be read on the server`, e);
   }
@@ -910,41 +936,52 @@ async function uploadOnce(
 
   // 1. Say what is about to be written, before writing any of it.
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: owned, pending: { phase: 'staging', puts }, ...(leftovers.size ? { leftovers: [...leftovers] } : {}) }));
-  for (const temp of leftovers) await step(`A file left over from an earlier upload (${temp}) could not be deleted`, () => remote.remove(at(temp)));
+  await together([...leftovers], (temp) => step(`A file left over from an earlier upload (${temp}) could not be deleted`, () => remote.remove(at(temp))));
 
-  // 2. Each file to its temporary name, its folder made first when the server has none.
-  const made = new Set<string>();
-  const ensureDir = async (dir: string) => {
-    if (dir === '.' || made.has(dir)) return;
-    const parent = posix.dirname(dir);
-    await ensureDir(parent);
-    const entry = (await listing(parent))?.get(posix.basename(dir));
-    if (entry && entry.type !== 'dir') fail('upload', `The server has a file at ${dir}, where the website has a folder, so it was not uploaded`);
-    if (!entry) {
-      await remote.mkdir(at(dir));
-      listings.set(dir, new Map());
-      listings.get(parent)?.set(posix.basename(dir), { type: 'dir', size: 0 });
+  // 2. Each file to its temporary name, its folder made first when the server has none: several at a time, each
+  // folder made once, before the first file that goes in it.
+  const made = new Map<string, Promise<void>>();
+  const ensureDir = (dir: string): Promise<void> => {
+    if (dir === '.') return Promise.resolve();
+    let making = made.get(dir);
+    if (!making) {
+      making = (async () => {
+        const parent = posix.dirname(dir);
+        await ensureDir(parent);
+        const entry = (await listing(parent))?.get(posix.basename(dir));
+        if (entry && entry.type !== 'dir') fail('upload', `The server has a file at ${dir}, where the website has a folder, so it was not uploaded`);
+        if (!entry) {
+          await remote.mkdir(at(dir));
+          listings.set(dir, new Map());
+          listings.get(parent)?.set(posix.basename(dir), { type: 'dir', size: 0 });
+        }
+      })();
+      made.set(dir, making);
     }
-    made.add(dir);
+    return making;
   };
-  for (const { file: f, resumeFrom } of toSend) {
-    await step(`${f.path} could not be uploaded`, async () => {
-      await ensureDir(posix.dirname(f.path));
-      const bytes = await f.read();
-      if (signal.aborted) throw new ConnectionLost('canceled');
-      const temp = at(puts[f.path].temp);
-      if (resumeFrom > 0 && (await resumed(remote, temp, bytes, resumeFrom))) return;
-      await remote.write(temp, bytes);
-    });
-    progress.done++;
-    say('upload');
-  }
+  await together(
+    toSend,
+    async ({ file: f, resumeFrom }) => {
+      await step(`${f.path} could not be uploaded`, async () => {
+        await ensureDir(posix.dirname(f.path));
+        const bytes = await f.read();
+        if (signal.aborted) throw new ConnectionLost('canceled');
+        const temp = at(puts[f.path].temp);
+        if (resumeFrom > 0 && (await resumed(remote, temp, bytes, resumeFrom))) return;
+        await remote.write(temp, bytes);
+      });
+      progress.done++;
+      say('upload');
+    },
+    ({ file }) => file.size
+  );
 
   // 3. Put them in place, then delete what the build no longer has, saying first that this has begun. A file that is
   // gone from the record's list since, or changed on the server since Builder put it there, is not Builder's to delete.
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: owned, pending: { phase: 'applying', puts } }));
   state.live = true;
-  for (const [path, put] of Object.entries(puts)) {
+  await together(Object.entries(puts), async ([path, put]) => {
     // Counted before the rename is asked for: a rename that lands with its reply lost is found in place next attempt.
     state.placed.add(path);
     // Any file there, in any case: a server that ignores case refuses to rename over it under another spelling too.
@@ -952,7 +989,7 @@ async function uploadOnce(
     const folded = posix.basename(path).toLowerCase();
     const existed = [...(dir?.entries() ?? [])].some(([name, e]) => e.type === 'file' && name.toLowerCase() === folded);
     await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
-  }
+  });
   const wantedFolded = new Map([...wanted].map((p) => [p.toLowerCase(), p]));
   /**
    * Whether `path` and `spelling`, the same but for case, are two files on this server: at the first part where they
@@ -966,24 +1003,28 @@ async function uploadOnce(
     const fresh = await step(`The folder of ${path} could not be read`, () => remote.list(at(parent)));
     return !!fresh?.has(a[i]) && fresh.has(b[i]);
   };
-  for (const path of deletes) {
-    const spelling = wantedFolded.get(path.toLowerCase());
-    if (spelling && !(await twoFiles(path, spelling))) continue;
-    const live = await entryOf(path);
-    if (live?.type !== 'file') continue;
-    if (!(await plainWay(path))) {
-      state.kept.add(path);
-      continue;
-    }
-    const bytes = live.size === owned[path].size ? await step(`${path}, from the previous publish, could not be read`, () => remote.read(at(path))) : undefined;
-    if (bytes === null) continue;
-    if (!bytes || sha256(bytes) !== owned[path].sha256) {
-      state.kept.add(path);
-      continue;
-    }
-    await step(`${path}, from the previous publish, could not be deleted`, () => remote.remove(at(path)));
-    state.deleted++;
-  }
+  await together(
+    deletes,
+    async (path) => {
+      const spelling = wantedFolded.get(path.toLowerCase());
+      if (spelling && !(await twoFiles(path, spelling))) return;
+      const live = await entryOf(path);
+      if (live?.type !== 'file') return;
+      if (!(await plainWay(path))) {
+        state.kept.add(path);
+        return;
+      }
+      const bytes = live.size === owned[path].size ? await step(`${path}, from the previous publish, could not be read`, () => remote.read(at(path))) : undefined;
+      if (bytes === null) return;
+      if (!bytes || sha256(bytes) !== owned[path].sha256) {
+        state.kept.add(path);
+        return;
+      }
+      await step(`${path}, from the previous publish, could not be deleted`, () => remote.remove(at(path)));
+      state.deleted++;
+    },
+    (path) => owned[path].size
+  );
 
   // 4. The record of what is there now.
   const next = byPath<RecordedFile>();
@@ -993,6 +1034,56 @@ async function uploadOnce(
 }
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+
+/**
+ * Run `work` on each of `items`, at most `limit` at once (#3290) and, given a `budget`, with no more than `budget.max`
+ * of their weight under way at once (an item over it runs alone). Resolves to the results in the items' order. The
+ * first failure stops any more starting, and is thrown once those under way have settled, so nothing is still running
+ * on the connection when the caller goes on (to close it, or to reconnect).
+ */
+export function inParallel<T, R>(items: readonly T[], limit: number, work: (item: T, index: number) => Promise<R>, budget?: { weight: (item: T) => number; max: number }): Promise<R[]> {
+  const cap = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 1;
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  let running = 0;
+  let held = 0;
+  let failure: { error: unknown } | null = null;
+  return new Promise<R[]>((resolve, reject) => {
+    const pump = () => {
+      if (failure || next >= items.length) {
+        if (running === 0) {
+          if (failure) reject(failure.error);
+          else resolve(results);
+        }
+        return;
+      }
+      while (next < items.length && running < cap) {
+        const weight = budget ? Math.max(0, budget.weight(items[next])) : 0;
+        if (running > 0 && held + weight > (budget?.max ?? Infinity)) break;
+        const i = next++;
+        running++;
+        held += weight;
+        let run: Promise<R>;
+        try {
+          run = work(items[i], i);
+        } catch (e) {
+          run = Promise.reject(e);
+        }
+        void run
+          .then(
+            (r) => void (results[i] = r),
+            (e: unknown) => void (failure ??= { error: e })
+          )
+          .finally(() => {
+            running--;
+            held -= weight;
+            pump();
+          });
+      }
+    };
+    pump();
+  });
+}
 
 /**
  * Finish a partly uploaded temporary file from where it stopped, when what is there is the start of `bytes`: false

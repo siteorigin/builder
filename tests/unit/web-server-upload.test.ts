@@ -417,14 +417,41 @@ describe('the server identity', () => {
   });
 });
 
-/** A folder on a server, in memory, for the cases a real server can't easily be made to show. */
-function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; links?: Set<string>; noOverwrite?: boolean; noRenameInto?: Set<string> } = {}) {
+/**
+ * A folder on a server, in memory, for the cases a real server can't easily be made to show. With `far`, each request
+ * waits a moment before it is answered, as a far server's do, so requests the upload sends together are seen together:
+ * `peak` has the most under way at once, of each kind and in all. `far.parallel` is how many the folder says it takes.
+ */
+function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; links?: Set<string>; noOverwrite?: boolean; noRenameInto?: Set<string>; far?: { parallel?: number } } = {}) {
   const key = (p: string) => (opts.ignoreCase ? p.toLowerCase() : p);
   const files = new Map<string, { path: string; bytes: Buffer }>();
   const dirs = new Map<string, string>([['.', '.']]);
   const removed: string[] = [];
   const parentOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '.');
-  const remote: RemoteFolder = {
+  const underWay = new Map<string, number>();
+  const peak = new Map<string, number>();
+  /** Count a request of `kind` as under way while it waits its moment, on a far folder. */
+  const roundTrip = async (kind: string) => {
+    if (!opts.far) return;
+    for (const k of [kind, 'all']) {
+      underWay.set(k, (underWay.get(k) ?? 0) + 1);
+      peak.set(k, Math.max(peak.get(k) ?? 0, underWay.get(k)!));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    for (const k of [kind, 'all']) underWay.set(k, underWay.get(k)! - 1);
+  };
+  const timed = (folder: RemoteFolder): RemoteFolder => ({
+    ...(opts.far?.parallel !== undefined ? { parallel: opts.far.parallel } : {}),
+    list: async (dir) => (await roundTrip('list'), folder.list(dir)),
+    read: async (path) => (await roundTrip('read'), folder.read(path)),
+    write: async (path, bytes) => (await roundTrip('write'), folder.write(path, bytes)),
+    append: async (path, bytes, offset) => (await roundTrip('append'), folder.append(path, bytes, offset)),
+    mkdir: async (path) => (await roundTrip('mkdir'), folder.mkdir(path)),
+    rename: async (from, to) => (await roundTrip('rename'), folder.rename(from, to)),
+    remove: async (path) => (await roundTrip('remove'), folder.remove(path)),
+    close: () => folder.close()
+  });
+  const remote: RemoteFolder = timed({
     async list(dir) {
       if (!dirs.has(key(dir))) return null;
       const out = new Map<string, RemoteEntry>();
@@ -459,8 +486,8 @@ function memoryFolder(opts: { ignoreCase?: boolean; unreadable?: Set<string>; li
       files.delete(key(path));
     },
     close() {}
-  };
-  return { remote, files, dirs, removed, seed: (path: string, text: string) => files.set(key(path), { path, bytes: Buffer.from(text) }) };
+  });
+  return { remote, files, dirs, removed, peak, seed: (path: string, text: string) => files.set(key(path), { path, bytes: Buffer.from(text) }) };
 }
 
 describe('the upload against a folder in memory', () => {
@@ -590,5 +617,39 @@ describe('the upload against a folder in memory', () => {
     const result = await run(m.remote, build({ 'b.html': 'bbbb' }));
     expect(result.deleted).toBe(1);
     expect(m.files.has('a.html')).toBe(false);
+  });
+
+  /** A site of `pages` pages, each in a folder of its own (as a blog's posts are), with a stylesheet. */
+  const blog = (pages: number, text = 'post') => build(Object.fromEntries([['assets/site.css', `body{} /* ${text} */`], ...Array.from({ length: pages }, (_, i) => [`blog/post-${i}/index.html`, `<h1>${text} ${i}</h1>`])]));
+
+  it('sends files and puts them in place several at a time on a far server, never more than it takes (#3290)', async () => {
+    const m = memoryFolder({ far: { parallel: 6 } });
+    const files = blog(30);
+    expect(await run(m.remote, files)).toEqual({ uploaded: 31, unchanged: 0, deleted: 0, kept: [] });
+    for (const f of files) expect(m.files.get(f.path)?.bytes.equals(await f.read())).toBe(true);
+    expect([...m.files.keys()].filter((k) => k.includes('.so-'))).toEqual([]);
+    const record = JSON.parse(m.files.get(PUBLISH_RECORD)!.bytes.toString());
+    expect(Object.keys(record.files).sort()).toEqual(files.map((f) => f.path).sort());
+    expect(record.pending).toBeUndefined();
+    // Each kind of request the upload makes per file or folder is sent several at a time, and never more than 6 at once.
+    for (const kind of ['list', 'mkdir', 'write', 'rename']) expect(m.peak.get(kind), kind).toBeGreaterThan(1);
+    expect(m.peak.get('all')).toBeLessThanOrEqual(6);
+  });
+
+  it('deletes the files a build no longer has several at a time on a far server (#3290)', async () => {
+    const m = memoryFolder({ far: { parallel: 6 } });
+    await run(m.remote, blog(20));
+    m.peak.clear();
+    expect(await run(m.remote, build({ 'index.html': 'home' }))).toEqual({ uploaded: 1, unchanged: 0, deleted: 21, kept: [] });
+    expect([...m.files.keys()].sort()).toEqual([PUBLISH_RECORD, 'index.html']);
+    expect(m.peak.get('remove')).toBeGreaterThan(1);
+    expect(m.peak.get('all')).toBeLessThanOrEqual(6);
+  });
+
+  it('sends one request at a time to a server that does not say it takes more', async () => {
+    const m = memoryFolder({ far: {} });
+    await run(m.remote, blog(10));
+    await run(m.remote, blog(4, 'edited'));
+    expect(m.peak.get('all')).toBe(1);
   });
 });
