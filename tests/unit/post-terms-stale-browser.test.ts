@@ -211,7 +211,7 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     // Worked out again from the project's copy with Events in it, never from its own list at the newer revision.
     expect((await so((s) => s.sends()))[2]).toEqual([3, ['news', 'events', 'sport']]);
     expect([...(await so((s) => s.terms()))].sort()).toEqual(['events', 'news', 'sport']);
-    await page.waitForFunction(() => document.querySelectorAll('#writer .post-terms[data-taxonomy="categories"] input:checked').length === 3);
+    await expect.poll(() => page.locator('#writer .post-terms[data-taxonomy="categories"] input:checked').count()).toBe(3);
     expect(await failed().count()).toBe(0);
   });
 
@@ -248,7 +248,11 @@ describe.skipIf(!browserInstalled)('a post’s category boxes while other saves 
     expect(await box('News').isChecked()).toBe(false);
     expect(await box('News').getAttribute('aria-invalid')).toBe('true');
     // The box is described by the note with the reason in it.
-    expect(await box('News').evaluate((el) => el.ownerDocument.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '')).toContain('A guest cannot file posts under categories.');
+    const describedBy = await box('News').evaluate((input) => {
+      const el = input as unknown as { getAttribute(n: string): string | null; ownerDocument: { getElementById(id: string): { textContent: string } | null } };
+      return el.ownerDocument.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    });
+    expect(describedBy).toContain('A guest cannot file posts under categories.');
     expect(await so((s) => s.toasts())).toEqual([]);
     // The bar above the writer points at it, and the note beside it has the reason the bar promises.
     await page.locator('#writer [data-problem="field"]').waitFor({ state: 'visible' });
