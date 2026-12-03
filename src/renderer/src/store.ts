@@ -1215,7 +1215,6 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
   if (s.chatTargetSite === null) return p;
   const post = (r: PostRef | null | undefined) => (r ? `${r.collectionId}/${r.entryId}` : null);
   const layout = (t: TemplateMode | null | undefined) => (t ? `${t.archive ? 'archive' : 'template'}:${t.collectionId}` : null);
-  const sel = (r: ElementRef | null | undefined) => (r ? refKey(r) : null);
   const moved =
     // An update that sets the composer's own choice (Edit with AI about an element, say) names its own reach.
     'chatContextEnabled' in p ||
@@ -1229,7 +1228,7 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
     ('mode' in p && p.mode !== s.mode) ||
     ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
-    ('selection' in p && sel(p.selection) !== sel(s.selection));
+    selectsAnother(p, s);
   return moved ? { ...p, chatTargetSite: null } : p;
 }
 
@@ -1245,9 +1244,6 @@ function scopeFollows(p: Partial<State>): Partial<State> {
   if (p.chatContextEnabled) return p;
   const s = useStore.getState();
   if (s.chatContextEnabled.scope === 'selection') return p;
-  // What is selected, by identity (canvasTarget), as the update leaves it: a selection made anywhere but Layers' own picks
-  // lets the layers selected with it go (oneSelection).
-  const target = (r: ElementRef | null | undefined, set: LayerSet | null | undefined) => (r ? canvasTarget(r, set ?? null) : null);
   const subject = (x: SeoViewSubject | null | undefined) => (x ? seoSubjectKey(x) : null);
   const moved =
     ('pageId' in p && p.pageId !== s.pageId) ||
@@ -1257,8 +1253,20 @@ function scopeFollows(p: Partial<State>): Partial<State> {
     ('workspace' in p && (p.workspace === 'seo') !== (s.workspace === 'seo')) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
     ('templateMode' in p && (p.templateMode?.collectionId ?? null) !== (s.templateMode?.collectionId ?? null)) ||
-    (('selection' in p || 'layerSet' in p) && target('selection' in p ? p.selection : s.selection, 'layerSet' in p ? p.layerSet : 'selection' in p ? null : s.layerSet) !== target(s.selection, s.layerSet));
+    selectsAnother(p, s);
   return moved ? { ...p, chatContextEnabled: { ...s.chatContextEnabled, scope: 'selection' } } : p;
+}
+
+/**
+ * Whether an update selects another target than the one selected now, by identity (canvasTarget): another element or
+ * none, or another set of layers selected together, as the update leaves them (a selection made anywhere but Layers' own
+ * picks lets the layers selected with it go, oneSelection). One layer picked alone from those selected with it is
+ * another target (#3357).
+ */
+function selectsAnother(p: Partial<State>, s: State): boolean {
+  if (!('selection' in p || 'layerSet' in p)) return false;
+  const target = (r: ElementRef | null | undefined, set: LayerSet | null | undefined) => (r ? canvasTarget(r, set ?? null) : null);
+  return target('selection' in p ? p.selection : s.selection, 'layerSet' in p ? p.layerSet : 'selection' in p ? null : s.layerSet) !== target(s.selection, s.layerSet);
 }
 
 /** Picks a slot of a placed component as where Insert puts things: the selection, and any layers picked with it, go. */

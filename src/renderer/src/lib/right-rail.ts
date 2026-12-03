@@ -78,6 +78,15 @@ export function inspectUnlessAi(s: RailState): Partial<State> {
 }
 
 /**
+ * What a double-click on an element with nothing to type into (an image, a section) asks of the right side: its
+ * Inspector, brought forward in the AI column's place where the AI shows (#3357), as a pick no longer does. A hidden
+ * right side stays hidden, the right panel coming back on the Inspector.
+ */
+export function doubleClickPanel(s: RailState): Partial<State> {
+  return aiShown(s) ? { rightTab: 'inspect', dockOpen: true } : { rightTab: 'inspect' };
+}
+
+/**
  * Whether the AI column shows aimed at the selection: its next message is an edit of what is selected, as a pick leaves
  * it. The selection toolbar's Edit with AI then has nothing to add, and steps aside (#3357). It aims the AI at the
  * selection where it is not: hidden, asking a question, set to the page, or widened to the whole site, for a selection

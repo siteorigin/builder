@@ -50,6 +50,7 @@ let actions: {
 };
 let showLayer: (ref: unknown) => void;
 let canvasPickPanel: (s: unknown) => Patch | null;
+let doubleClickPanel: (s: unknown) => Patch;
 /** Focus as the shortcut reads it: inside the AI column, or elsewhere. */
 let focusInAi = false;
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1728, addEventListener: () => {}, removeEventListener: () => {} };
@@ -72,7 +73,7 @@ beforeAll(async () => {
   subscribe = useStore.subscribe;
   actions = await import(/* @vite-ignore */ ACTIONS);
   rail = await import(/* @vite-ignore */ RAIL);
-  ({ canvasPickPanel } = await import(/* @vite-ignore */ RAIL));
+  ({ canvasPickPanel, doubleClickPanel } = await import(/* @vite-ignore */ RAIL));
   ({ pressRightRail } = await import(/* @vite-ignore */ RIGHT_RAIL));
   // Where focus is, as the shortcut reads it when pressed (stubbed once the modules have loaded: some read the page as
   // they load).
@@ -83,7 +84,7 @@ beforeAll(async () => {
 beforeEach(() => {
   win.innerWidth = 1728;
   focusInAi = false;
-  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatCommand: null, toasts: [] });
+  setState({ snapshot, pageId: home, modal: null, leaving: false, mode: 'edit', leftTab: 'pages', workspace: null, dockOpen: true, aiOpen: false, rightTab: 'inspect', selection: null, layerSet: null, definitionMode: null, templateMode: null, conversation: { id: 'c_1', messages: [] }, chatImages: {}, chatMode: 'ask', chatContextEnabled: { page: true, scope: 'selection' }, chatTargetSite: null, chatCommand: null, toasts: [] });
 });
 
 const panels = () => {
@@ -314,18 +315,21 @@ describe('a selection made while the AI column shows (#3357)', () => {
     ['a hidden right side', { dockOpen: false }, []]
   ];
 
-  it.each(FROM.flatMap(([from, patch, after]) => [1100, 1728].map((w) => [from, w, patch, after] as const)))(
+  it.each(FROM.flatMap(([from, patch, after]) => [900, 1100, 1728].map((w) => [from, w, patch, after] as const)))(
     'leaves %s showing after picks on the page and on its hover label (Site styles gives way to the Inspector), at %ipx',
     (_from, width, patch, after) => {
       win.innerWidth = width;
       setState(patch);
+      // In the compact window the right side's panel already holds the window's one side: the sidebar gave way.
+      const sidebar = getState().leftTab;
+      expect(sidebar).toBe(width === 900 && after.length ? null : 'pages');
       for (const [click, target] of [[canvasClick, ref], [labelClick, other], [canvasClick, ref]] as const) {
         click(target);
         expect(getState().selection).toEqual(target);
         expect(pressed()).toEqual(after);
       }
-      // The sidebar keeps its room: nothing was brought forward that would take it in a compact window.
-      expect(getState().leftTab).toBe('pages');
+      // Nothing was brought forward that would take the sidebar's room, or give it back.
+      expect(getState().leftTab).toBe(sidebar);
     }
   );
 
@@ -351,14 +355,42 @@ describe('a selection made while the AI column shows (#3357)', () => {
 
   it('retargets the AI at one layer picked alone from those selected with it, and keeps the choice for the same set again', () => {
     const owner = { kind: 'page', id: home };
-    setState({ aiOpen: true, chatMode: 'edit', selection: other, layerSet: { owner, ids: [nodeId, otherId], anchor: nodeId } });
+    const both = (lead: unknown, anchor: string) => ({ selection: lead, layerSet: { owner, ids: [nodeId, otherId], anchor } });
+    setState({ aiOpen: true, chatMode: 'edit', ...both(other, nodeId) });
     setState({ chatContextEnabled: { page: true, scope: 'page' } });
     // The same layers selected again, led by the other: the same target, so the page stays chosen.
-    setState({ selection: ref, layerSet: { owner, ids: [otherId, nodeId], anchor: otherId } });
+    setState(both(ref, otherId));
     expect(getState().chatContextEnabled.scope).toBe('page');
     // One of them picked alone, in Layers or on the page: another target, the AI's next message about it alone.
     showLayer(ref);
     expect(getState()).toMatchObject({ selection: { nodeId }, layerSet: null, chatContextEnabled: { scope: 'selection' } });
+    // Whole site chosen for a design open (#1961) is let go the same way, and kept for the same layers led by the other.
+    setState(both(ref, nodeId));
+    setState({ chatTargetSite: 'design:d1' });
+    setState(both(other, otherId));
+    expect(getState()).toMatchObject({ chatTargetSite: 'design:d1' });
+    showLayer(other);
+    expect(getState()).toMatchObject({ selection: { nodeId: otherId }, layerSet: null, chatTargetSite: null });
+  });
+
+  it('brings the Inspector forward in the AI column’s place for a double-click with nothing to type into, a choice of the author’s', () => {
+    const asked: boolean[] = [];
+    const off = subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && asked.push(aiOpenAsked())));
+    try {
+      setState({ aiOpen: true });
+      canvasClick(ref);
+      expect(pressed()).toEqual(['ai']);
+      actions.selectOnPage(ref, doubleClickPanel(getState()));
+      expect(pressed()).toEqual(['inspect']);
+    } finally {
+      off();
+    }
+    // Shown, then put away for the Inspector the author asked for: the project opens on the Inspector next time.
+    expect(asked).toEqual([true, true]);
+    // A hidden right side stays hidden, coming back on the Inspector.
+    setState({ dockOpen: false, rightTab: 'styles' });
+    actions.selectOnPage(other, doubleClickPanel(getState()));
+    expect(getState()).toMatchObject({ dockOpen: false, aiOpen: false, rightTab: 'inspect' });
   });
 
   it('still brings the Inspector forward in the AI column’s place when it is asked for', () => {

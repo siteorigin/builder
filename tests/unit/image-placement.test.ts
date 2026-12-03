@@ -195,7 +195,7 @@ afterEach(async () => {
   applyCalls = 0;
   events.length = 0;
   resetPendingForTests();
-  store.setState({ snapshot: null, pendingSave: 0, toasts: [], selection: null, leftTab: 'pages', pageId: null, mode: 'edit', definitionMode: null, rightTab: 'inspect', dockOpen: false, aiOpen: false, modal: null, leaving: false, inspectorFocus: null } as Partial<StoreState>);
+  store.setState({ snapshot: null, pendingSave: 0, toasts: [], selection: null, leftTab: 'pages', pageId: null, mode: 'edit', definitionMode: null, rightTab: 'inspect', dockOpen: false, aiOpen: false, chatContextEnabled: { page: true, scope: 'selection' }, modal: null, leaving: false, inspectorFocus: null } as Partial<StoreState>);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -1006,6 +1006,17 @@ describe('placing a library image from Assets (issue #13)', () => {
     }
     // The AI column was never put away, so nothing records the author as choosing the Inspector over it.
     expect(asked).toEqual([]);
+  });
+
+  it('selects an element inserted with the AI column showing, leaving the AI showing and aimed at it (#3357)', async () => {
+    const { page } = await library();
+    store.setState({ aiOpen: true, chatContextEnabled: { page: true, scope: 'page' } });
+    const before = new Set(Object.keys(page().nodes));
+    await actions.insert(basicSpec(BASICS.find((b) => b.name === 'Heading')!), 'Heading');
+    const { nodeId } = store.getState().selection as { nodeId: string };
+    expect(before.has(nodeId)).toBe(false);
+    expect(page().nodes[nodeId]).toBeTruthy();
+    expect(store.getState()).toMatchObject({ aiOpen: true, dockOpen: false, chatContextEnabled: { scope: 'selection' } });
   });
 
   it('puts the image in the slot a component’s design shows, not one it leaves out', async () => {

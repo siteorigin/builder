@@ -14,6 +14,7 @@ type Rail = {
   aiShown: (s: unknown) => boolean;
   canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
   inspectUnlessAi: (s: unknown) => unknown;
+  doubleClickPanel: (s: unknown) => unknown;
   aiAimedAtSelection: (s: unknown) => boolean;
 };
 const load = (path: string) => import(/* @vite-ignore */ path);
@@ -119,6 +120,14 @@ describe('pressing a right rail button', () => {
     expect(rail.inspectUnlessAi(at({ role: 'viewer', aiOpen: true, dockOpen: false }))).toEqual({ rightTab: 'inspect', dockOpen: true });
   });
 
+  it('brings the Inspector forward for a double-click over a showing AI, and leaves a hidden right side hidden (#3357)', () => {
+    expect(rail.doubleClickPanel(at({ aiOpen: true, dockOpen: false, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.doubleClickPanel(at({ dockOpen: true, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect' });
+    expect(rail.doubleClickPanel(at({ dockOpen: false }))).toEqual({ rightTab: 'inspect' });
+    // A guest with no AI view has no AI showing to give way.
+    expect(rail.doubleClickPanel(at({ role: 'viewer', aiOpen: true, dockOpen: false }))).toEqual({ rightTab: 'inspect' });
+  });
+
   it('counts the AI as aimed at the selection only while it shows, editing what is selected, on this computer (#3357)', () => {
     const ref = { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' };
     const aimed = (o: Parameters<typeof at>[0] & { selection?: unknown; chatMode?: string; scope?: string; setAside?: string; targetSite?: string } = {}) =>
@@ -135,7 +144,7 @@ describe('pressing a right rail button', () => {
     expect(aimed({ aiOpen: false, dockOpen: true })).toBe(false);
     expect(aimed({ scope: 'page' })).toBe(false);
     expect(aimed({ chatMode: 'ask' })).toBe(false);
-    expect(aimed({ chatMode: 'site' })).toBe(false);
+    expect(aimed({ scope: 'site' })).toBe(false);
     expect(aimed({ selection: null })).toBe(false);
     // Widened to the whole site: the selection set aside by this conversation's allowing it (#2787), or a design open
     // (#1961). Another conversation's setting aside is not this one's.
