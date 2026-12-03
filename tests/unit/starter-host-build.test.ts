@@ -37,7 +37,7 @@ import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/ser
 import { serverArtifact } from '../../src/main/hosting/publish';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
 import { readZipEntries } from '../../src/main/unzip';
-import { askSocket, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady } from './fixtures/passenger-loader';
+import { askSocket, freePort, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady } from './fixtures/passenger-loader';
 
 /** The release's unit run has no browser: the checks that open a page in one skip themselves there. */
 const browserInstalled = existsSync(chromium.executablePath());
@@ -514,8 +514,8 @@ describe('a Node.js server for a web server, started as Passenger starts it (#33
       };
       writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
       const socket = loaderSocket(host, 'passenger');
-      // A PORT it can't listen on, were the loader not to give it its socket.
-      const passenger = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv({ PORT: '1' }));
+      // As Passenger gives it: no PORT, only the socket it binds in place of the one the server asks for.
+      const passenger = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
       try {
         const page = await whenReady(passenger, () => askSocket(socket, paths.page), PROBE_MS);
         expectServed({ page, script: await askSocket(socket, paths.script), endpoint: await askSocket(socket, paths.endpoint) });
@@ -524,9 +524,11 @@ describe('a Node.js server for a web server, started as Passenger starts it (#33
       } finally {
         await passenger.stop();
       }
-      const byHand = startNode([join(app, WEB_SERVER_STARTUP_FILE)], host, hostEnv({ HOST: '127.0.0.1', PORT: '0' }));
+      const port = await freePort();
+      const byHand = startNode([join(app, WEB_SERVER_STARTUP_FILE)], host, hostEnv({ HOST: '127.0.0.1', PORT: String(port) }));
       try {
-        const port = await whenReady(byHand, () => listeningPort(byHand.said()), PROBE_MS);
+        // On the PORT it was given.
+        expect(await whenReady(byHand, () => listeningPort(byHand.said()), PROBE_MS)).toBe(port);
         const ask = async (path: string) => {
           const res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(5_000) });
           return { status: res.status, body: await res.text() };

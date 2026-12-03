@@ -23,6 +23,7 @@ import { join, posix, resolve, sep } from 'node:path';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
 import type { HostingProviderId } from '@shared/hosting';
 import { NODE_SERVER_SERVED_DIRS, WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
+import { isPrivateFileName } from '../project/private-files';
 import { nodeServerLayoutProblem } from './node-server-layout';
 import { MAX_DEPLOY_FILES } from './publish';
 import type { StagedServerBuild } from './provider';
@@ -296,13 +297,17 @@ async function webServerBuild(project: string): Promise<LocatedServerBuild> {
     ['package.json', WEB_SERVER_MANIFEST]
   ];
   const listed = await plainFiles(root, 'build');
+  // A credential or key the project's own build setup left there would go to the host with the server's code.
+  const secret = listed.find((f) => f.split('/').some(isPrivateFileName));
+  if (secret !== undefined) throw new ServerBuildError(`The website’s server build has build/${secret}, a private file (a credential or key) that never leaves this computer, so it was not published. Remove what puts it there, then publish again.`);
+  const top = await fs.readdir(root, { withFileTypes: true });
   const fresh: Array<[string, string]> = [];
   for (const [name, text] of written) {
-    // As a disk that ignores case would find it, a file or a folder.
-    const there = listed.find((f) => f.split('/')[0].toLowerCase() === name);
+    // As a disk that ignores case would find it: a file or a folder, empty or not.
+    const there = top.find((e) => e.name.toLowerCase() === name);
     if (there === undefined) fresh.push([name, text]);
-    else if (there !== name || (await fs.readFile(join(root, name), 'utf8')) !== text)
-      throw new ServerBuildError(`The website’s server build already has build/${there.split('/')[0]}, which a build for a web server writes itself, so it was not published. Remove what puts it there, then publish again.`);
+    else if (there.name !== name || !there.isFile() || (await fs.readFile(join(root, name), 'utf8')) !== text)
+      throw new ServerBuildError(`The website’s server build already has build/${there.name}, which a build for a web server writes itself, so it was not published. Remove what puts it there, then publish again.`);
   }
   const built = listed.filter((f) => !written.some(([name]) => name === f));
   if (!built.includes('index.js')) throw new ServerBuildError('The website’s server build has no build/index.js, the server adapter-node starts, so it was not published. Publish again.');

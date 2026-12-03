@@ -3,10 +3,12 @@
  * (5.3 and 6.0) takes over the first http.Server#listen() before it `require()`s the file, ignoring the port and
  * options the app asks for and binding a socket of its own; a second listen() throws. LiteSpeed's lsnode.js, which
  * cPanel hosts on LiteSpeed start apps with, does the same, and then calls the file's exported listen(3000) when it has
- * not listened by the time require() returns. Run as `node <loader> <startup file> <socket>`.
+ * not listened by the time require() returns: the loader holds a startup file to exporting none, which it exits 3 on.
+ * Run as `node <loader> <startup file> <socket>`.
  */
 import { spawn } from 'node:child_process';
 import { request } from 'node:http';
+import { createServer } from 'node:net';
 
 export const PASSENGER_LOADER = `'use strict';
 const http = require('node:http');
@@ -29,17 +31,16 @@ if (!installed && app && typeof app.listen === 'function') {
 /** A socket a loader can bind, unique to `name`: a Unix socket in `dir`, or a named pipe on Windows. */
 export const loaderSocket = (dir: string, name: string): string => (process.platform === 'win32' ? `\\\\.\\pipe\\so-${name}-${process.pid}-${Date.now()}` : `${dir}/${name}.sock`);
 
-/** What a server bound to `socket` answers at `path`, as the host's web server would ask it. */
+/** What a server bound to `socket` answers at `path`, as the host's web server would ask it, within five seconds. */
 export function askSocket(socket: string, path: string): Promise<{ status: number; type: string | undefined; body: string }> {
   return new Promise((resolve, reject) => {
-    const req = request({ socketPath: socket, path, headers: { host: 'books.example' }, timeout: 5_000 }, (res) => {
+    const req = request({ socketPath: socket, path, headers: { host: 'books.example' }, signal: AbortSignal.timeout(5_000) }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (d) => (body += d));
       res.on('end', () => resolve({ status: res.statusCode ?? 0, type: res.headers['content-type'], body }));
       res.on('error', reject);
     });
-    req.on('timeout', () => req.destroy(new Error('timed out')));
     req.on('error', reject);
     req.end();
   });
@@ -109,3 +110,13 @@ export const listeningPort = (said: string): number => {
   if (!port) throw new Error('not listening yet');
   return Number(port);
 };
+
+/** A port nothing listens on just now, on loopback, for a server started by hand to be given. */
+export const freePort = (): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as { port: number };
+      probe.close(() => resolve(port));
+    });
+    probe.on('error', reject);
+  });

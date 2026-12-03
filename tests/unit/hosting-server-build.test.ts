@@ -12,7 +12,7 @@ import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
 import { serverArtifact } from '../../src/main/hosting/publish';
 import { locateServerBuild, ServerBuildError, unservedBuiltFile, vercelAliases, WEB_SERVER_MANIFEST, WEB_SERVER_STARTUP, windowsHandler, type LocatedServerBuild } from '../../src/main/hosting/server-build';
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
-import { askSocket, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady, type StartedNode } from './fixtures/passenger-loader';
+import { askSocket, freePort, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady, type StartedNode } from './fixtures/passenger-loader';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -168,6 +168,10 @@ describe('a host’s build as the locator finds it', () => {
     for (const [root, f] of [[served.client, 'feed.xml'], [served.prerendered, 'feed.xml'], [served.client, '_app/app.js'], [served.prerendered, 'index.html']]) {
       rmSync(join(root, f));
       expect(await unservedBuiltFile(project, served, 'web-server'), `${root} ${f}`).toBe(f);
+      // Nor is a folder of that name the file.
+      mkdirSync(join(root, f));
+      expect(await unservedBuiltFile(project, served, 'web-server'), `${root} ${f}/`).toBe(f);
+      rmSync(join(root, f), { recursive: true });
       write(root, f, 'x');
     }
   });
@@ -235,8 +239,8 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     const host = temp();
     writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
     const socket = loaderSocket(host, 'passenger');
-    // A PORT the server would listen on, were the socket not given to it.
-    const passenger = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv({ PORT: '1' }));
+    // As Passenger gives it: no PORT, only the socket it binds in place of the one the server asks for.
+    const passenger = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
     const got = await answering(passenger, async () => {
       const page = await whenReady(passenger, () => askSocket(socket, '/venue/'));
       return { page, file: await askSocket(socket, '/venue/favicon.svg'), endpoint: await askSocket(socket, '/venue/api/echo'), said: passenger.said() };
@@ -246,9 +250,11 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     expect(got.endpoint).toMatchObject({ status: 200, body: JSON.stringify({ method: 'GET', body: '' }) });
     // The server's own word that it listens, from the callback it gave listen(), which the loader keeps.
     expect(got.said).toContain('Listening on');
-    const byHand = startNode([join(app, WEB_SERVER_STARTUP_FILE)], host, hostEnv({ HOST: '127.0.0.1', PORT: '0' }));
+    const port = await freePort();
+    const byHand = startNode([join(app, WEB_SERVER_STARTUP_FILE)], host, hostEnv({ HOST: '127.0.0.1', PORT: String(port) }));
     const tcp = await answering(byHand, async () => {
-      const port = await whenReady(byHand, () => listeningPort(byHand.said()));
+      // On the PORT it was given.
+      expect(await whenReady(byHand, () => listeningPort(byHand.said()))).toBe(port);
       const ask = async (path: string) => {
         const res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(5_000) });
         return { status: res.status, body: await res.text() };
@@ -258,17 +264,22 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     expect(tcp).toEqual({ page: { status: 200, body: got.page.body }, file: { status: 200, body: got.file.body }, endpoint: { status: 200, body: got.endpoint.body } });
   }, 60_000);
 
-  it('stops, saying why, when the server it starts can’t be loaded', async () => {
+  it('stops, saying why, when the server it starts can’t be loaded, whatever it had started and however Node.js takes a failed import', async () => {
     const { project } = adapterNodeOutput();
     const located = await locateServerBuild(project, 'web-server');
-    writeFileSync(join(located.build.root, 'server/adapter-index.js'), `await Promise.resolve();\nthrow new Error('The server has no settings.');\n`);
+    // A timer the server set going before it failed, which would keep it running.
+    writeFileSync(join(located.build.root, 'server/adapter-index.js'), `setInterval(() => {}, 1000);\nawait Promise.resolve();\nthrow new Error('The server has no settings.');\n`);
     const app = publishedApart(located);
     const host = temp();
     writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
     for (const args of [[join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), loaderSocket(host, 'broken')], [join(app, WEB_SERVER_STARTUP_FILE)]]) {
-      const started = startNode(args, host, hostEnv());
-      await expect(whenReady(started, () => askSocket('nowhere', '/'), 20_000)).rejects.toThrow(/exited \(1\)[\s\S]*The server has no settings\./);
-      await started.stop();
+      // A failed import only warned about, as a host may have Node.js do: the startup file ends it all the same.
+      const started = startNode(['--unhandled-rejections=warn', ...args], host, hostEnv());
+      try {
+        await expect(whenReady(started, () => askSocket('nowhere', '/'), 20_000)).rejects.toThrow(/exited \(1\)[\s\S]*The server has no settings\./);
+      } finally {
+        await started.stop();
+      }
     }
   }, 60_000);
 
@@ -287,18 +298,29 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       if (why) await expect(locateServerBuild(project, 'web-server')).rejects.toThrow(why);
       else expect((await locateServerBuild(project, 'web-server')).build.server.files).toContain(rel);
     }
-    // A file the project's own build setup put at the startup file's or the package.json's name (or its folder), which
-    // its server may need as it is: never replaced.
+    // A file the project's own build setup put at the startup file's or the package.json's name (or a folder there),
+    // which its server may need as it is: never replaced, and nothing else written.
     for (const [rel, named] of [
       ['package.json', 'package.json'],
       ['app.cjs', 'app.cjs'],
       ['APP.cjs', 'APP.cjs'],
-      ['package.json/x.js', 'package.json']
+      ['package.json/x.js', 'package.json'],
+      ['package.json/', 'package.json'],
+      ['PACKAGE.JSON/', 'PACKAGE.JSON']
     ] as const) {
       const { project, out } = adapterNodeOutput();
-      write(out, rel, '{"type":"module","imports":{"#site":"./site.js"}}');
-      await expect(locateServerBuild(project, 'web-server')).rejects.toThrow(`already has build/${named}, which a build for a web server writes itself`);
-      expect(readFileSync(join(out, rel), 'utf8')).toBe('{"type":"module","imports":{"#site":"./site.js"}}');
+      if (rel.endsWith('/')) mkdirSync(join(out, rel));
+      else write(out, rel, '{"type":"module","imports":{"#site":"./site.js"}}');
+      await expect(locateServerBuild(project, 'web-server'), rel).rejects.toThrow(`already has build/${named}, which a build for a web server writes itself`);
+      if (!rel.endsWith('/')) expect(readFileSync(join(out, rel), 'utf8')).toBe('{"type":"module","imports":{"#site":"./site.js"}}');
+      expect(existsSync(join(out, 'app.cjs')) && readFileSync(join(out, 'app.cjs'), 'utf8') === WEB_SERVER_STARTUP, rel).toBe(false);
+    }
+    // A credential or key, which never goes to a host.
+    for (const rel of ['.env.local', 'server/id_rsa', 'client/venue/.auth/state.json']) {
+      const { project, out } = adapterNodeOutput();
+      write(out, rel, 'SECRET=1');
+      await expect(locateServerBuild(project, 'web-server'), rel).rejects.toThrow(`build/${rel}, a private file (a credential or key) that never leaves this computer`);
+      expect(existsSync(join(out, WEB_SERVER_STARTUP_FILE))).toBe(false);
     }
     const linked = adapterNodeOutput();
     symlinkSync(join(linked.out, 'index.js'), join(linked.out, 'start.js'));
