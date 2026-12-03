@@ -12,7 +12,9 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
-import { createProject, launch } from '../harness.mjs';
+import { createProject, launch, sampleAsset } from '../harness.mjs';
+
+const READING = sampleAsset('reading');
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('canvas drop feedback capture: set DESIGN_CAPTURE=1 to run');
@@ -226,7 +228,7 @@ await openInsert();
   await placeholder.waitFor({ timeout: 15000 });
   await pause(600);
   await win.locator('.rail [aria-label="Assets"]').click();
-  const tile = win.locator('[data-asset="a_reading"]');
+  const tile = win.locator(`[data-asset="${READING}"]`);
   await tile.waitFor();
   await pickUp(tile);
   const at = await pointIn(placeholder, 0.5, 0.5);

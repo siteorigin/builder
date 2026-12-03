@@ -6,7 +6,9 @@
 // there in a Section of its own as one change, selected with its inspector open, and one Undo takes it away.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { createProject, eventually, launch, sampleAsset, scratch, step } from './harness.mjs';
+
+const READING = sampleAsset('reading');
 
 const { WORK, SHOTS, cleanup } = scratch('asset-drag');
 const { app, win, errors } = await launch(WORK);
@@ -32,7 +34,7 @@ const placed = (componentId) => Object.values(start.pages[home].nodes).find((n) 
 const hero = placed('hero.split');
 const stats = placed('stats.row');
 const heroImage = async () => (await snapshot()).pages[home].nodes[hero].props.image;
-const reading = start.assets.assets.a_reading;
+const reading = start.assets.assets[READING];
 assert.ok(reading?.altSuggestion, 'the starter’s reading nook has a suggested alt text');
 
 /**
@@ -87,7 +89,7 @@ const placeholder = heroOnPage.locator('.hero__media');
 await eventually(async () => assert.equal(await placeholder.evaluate((el) => el.classList.contains('so-img--placeholder')), true, 'the hero shows the placeholder'));
 const heading = heroOnPage.locator('h1').first();
 await win.locator('.rail [aria-label="Assets"]').click();
-const tile = win.locator('[data-asset="a_reading"]');
+const tile = win.locator(`[data-asset="${READING}"]`);
 await tile.waitFor();
 
 step('held over the placeholder, the placeholder is outlined; released, it takes the picture as one change');
@@ -103,7 +105,7 @@ await eventually(async () => {
 await win.screenshot({ path: join(SHOTS, 'asset-drag-over-placeholder.png') });
 const before = await newest();
 await win.mouse.up();
-await eventually(async () => assert.deepEqual(await heroImage(), { assetId: 'a_reading', alt: reading.altSuggestion }, 'the hero shows the reading nook, with its suggested alt text'));
+await eventually(async () => assert.deepEqual(await heroImage(), { assetId: READING, alt: reading.altSuggestion }, 'the hero shows the reading nook, with its suggested alt text'));
 const change = await newest();
 assert.notEqual(change.id, before?.id);
 assert.match(change.label, /^Place /, 'one change');
@@ -122,7 +124,7 @@ const outlines = async (locator, what) => {
   assert.ok(box, `${what} is outlined`);
   for (const [k, w] of [['x', want.left], ['y', want.top], ['width', want.width], ['height', want.height]]) assert.ok(Math.abs(box[k] - w) < 3, `the outline is ${what}’s box (${k}: ${box[k]} vs ${w})`);
 };
-const other = Object.keys(start.assets.assets).find((id) => id !== 'a_reading' && start.assets.assets[id].kind === 'image');
+const other = Object.keys(start.assets.assets).find((id) => id !== READING && start.assets.assets[id].kind === 'image');
 
 step('anywhere else on the hero, the drop goes to its one empty image, outlined as itself');
 await dragTo(tile, heading);
@@ -130,7 +132,7 @@ await eventually(async () => assert.match(await dropLabel.innerText(), /^Place .
 await eventually(() => outlines(heroOnPage.locator('section').first(), 'the code component that owns the hero’s empty image'));
 assert.equal(await dropLine.count(), 0, 'no insertion line over a component whose empty image takes it');
 await win.mouse.up();
-await eventually(async () => assert.deepEqual(await heroImage(), { assetId: 'a_reading', alt: reading.altSuggestion }, 'the hero’s image takes it'));
+await eventually(async () => assert.deepEqual(await heroImage(), { assetId: READING, alt: reading.altSuggestion }, 'the hero’s image takes it'));
 assert.match((await newest()).label, /^Place /);
 await win.locator('[aria-label^="Undo"]').first().click();
 await eventually(async () => assert.deepEqual(await heroImage(), { assetId: null, alt: '' }, 'one Undo empties it again'));
@@ -165,7 +167,7 @@ await dragTo(tile, brand);
 await eventually(async () => assert.match(await dropLabel.innerText(), /^Place .+ as Logo in Header/, 'the header’s empty logo would take it'));
 assert.ok(await dropTarget.isVisible(), 'the header is outlined');
 await win.mouse.up();
-await eventually(async () => assert.deepEqual(await logo(), { assetId: 'a_reading', alt: reading.altSuggestion }, 'the logo is the reading nook'));
+await eventually(async () => assert.deepEqual(await logo(), { assetId: READING, alt: reading.altSuggestion }, 'the logo is the reading nook'));
 const shownLogo = frame.locator('.so-header__logo');
 await eventually(async () => assert.equal(await shownLogo.count(), 1, 'the header shows it'));
 await dragTo(win.locator(`[data-asset="${other}"]`), shownLogo);
@@ -175,7 +177,7 @@ await win.screenshot({ path: join(SHOTS, 'asset-drag-logo.png') });
 await win.mouse.up();
 await eventually(async () => assert.equal((await logo())?.assetId, other, 'the logo is replaced'));
 await win.locator('[aria-label^="Undo"]').first().click();
-await eventually(async () => assert.equal((await logo())?.assetId, 'a_reading', 'one Undo puts the first logo back'));
+await eventually(async () => assert.equal((await logo())?.assetId, READING, 'one Undo puts the first logo back'));
 
 step('between two sections with no empty image, a line shows where a new Image goes; released, it goes there in a Section of its own');
 const roots = async () => (await snapshot()).pages[home].rootIds;
@@ -208,7 +210,7 @@ assert.equal(placedAt.components[made.definitionId]?.componentId, 'layout.sectio
 assert.equal(made.slots.content.length, 1);
 const newImage = placedAt.pages[home].nodes[made.slots.content[0]];
 assert.equal(newImage.kind, 'image');
-assert.deepEqual(newImage.image, { assetId: 'a_reading', alt: reading.altSuggestion }, 'the new Image holds the reading nook, with its suggested alt text');
+assert.deepEqual(newImage.image, { assetId: READING, alt: reading.altSuggestion }, 'the new Image holds the reading nook, with its suggested alt text');
 const placedChange = await newest();
 assert.notEqual(placedChange.id, still.id);
 assert.match(placedChange.label, /^Place /, 'one change');

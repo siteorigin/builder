@@ -22507,7 +22507,7 @@
 		},
 		"previews/shop.collection-filters.webp": {
 			"size": 2098,
-			"sha256": "e8b8a5ff6f715463d652bc3291875cca1862ba0ef20c0909bc80f0338a46a33a"
+			"sha256": "dd5a795f2c2009af96a2e10e67fb72771f815d5a8d3be562086d42968628afd3"
 		},
 		"previews/shop.collection-grid--layout-four-columns.webp": {
 			"size": 2624,
@@ -22551,27 +22551,27 @@
 		},
 		"previews/shop.product-details--content-blocks.webp": {
 			"size": 2380,
-			"sha256": "06ef490a4ea2cf0e97bc9c9a5c909a064855348f457c6f5fc37473612b1d7d2d"
+			"sha256": "b1b00f02f3a35d067b4cb8d9248ab18ee8a4eed2e265080c8c8bdc285681fa43"
 		},
 		"previews/shop.product-details--content-own-gallery.webp": {
-			"size": 2452,
-			"sha256": "a49e983448aa5f7d1f01b262c85751cae9a8de17c21f761fd22fab35f61e3c5e"
+			"size": 2448,
+			"sha256": "43111617d67094678f41c2841371b5512be09b25ad538d02a841b1667f26c2b0"
 		},
 		"previews/shop.product-details--layout-stacked.webp": {
 			"size": 382,
 			"sha256": "b2ec28c80699c07245640afc787e9bf8a24c702e61ed8f0925675757338a97f7"
 		},
 		"previews/shop.product-details--tone-inverse.webp": {
-			"size": 2506,
-			"sha256": "9e271043b20da21114949faa6d3e835f1e05000d0778aadc966c953e37eeb887"
+			"size": 2502,
+			"sha256": "e0ffd6b9d21353cdd916b1dfb08a8a86e848a159a7bd1418cb1f0bb50a7a7007"
 		},
 		"previews/shop.product-details--tone-muted.webp": {
-			"size": 2402,
-			"sha256": "93f12350cdab48c7192eceaa653365e68311805823fd738fcb12df1438c7e8c8"
+			"size": 2394,
+			"sha256": "c06f8a6967a19c2d10a6227cfb842dd936e16b35d6deaf55dd22d3f5b3543228"
 		},
 		"previews/shop.product-details.webp": {
-			"size": 2452,
-			"sha256": "a49e983448aa5f7d1f01b262c85751cae9a8de17c21f761fd22fab35f61e3c5e"
+			"size": 2448,
+			"sha256": "43111617d67094678f41c2841371b5512be09b25ad538d02a841b1667f26c2b0"
 		},
 		"previews/shop.product-gallery--thumbnails-beside.webp": {
 			"size": 724,
@@ -22602,8 +22602,8 @@
 			"sha256": "1a8ccc0b129d7d7f9c79bdd87c8d1e0e004aa2ccf7eeec7e13d36effc7da3ca4"
 		},
 		"previews/shop.purchase.webp": {
-			"size": 1258,
-			"sha256": "0ddd3af1898cabb7d70cb28e9a96fc51548a839c2df8551ab8e41eabc499f8a6"
+			"size": 1262,
+			"sha256": "64404c7e8c576015e37c7851ac5571c67c8abd2e6c5c7385f859bb700f10be5c"
 		},
 		"previews/shop.search--layout-suggestions.webp": {
 			"size": 1886,
@@ -22622,8 +22622,8 @@
 			"sha256": "89b3a572c05902efd744573671f175b641f691c5a74773fc076a4b55a375b52b"
 		},
 		"previews/shop.variant-selector--presentation-dropdowns.webp": {
-			"size": 1264,
-			"sha256": "50462f075d81a2bdd14d0ef28a069fdc67cf49eece4ebc16fc00ea120a1c4301"
+			"size": 1266,
+			"sha256": "fd88a5644d5c24a9836d81afc1488dbd8ac9a3b05639ce7e23cf4b149127149d"
 		},
 		"previews/shop.variant-selector--presentation-swatches.webp": {
 			"size": 3812,

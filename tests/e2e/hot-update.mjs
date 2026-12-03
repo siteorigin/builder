@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step, clickPreview } from './harness.mjs';
+import { createProject, eventually, launch, openInspector, sampleAsset, scratch, step, clickPreview } from './harness.mjs';
+
+const READING = sampleAsset('reading');
 
 const { WORK, cleanup } = scratch('hot-update');
 const { app, win, errors } = await launch(WORK);
@@ -14,7 +16,7 @@ const frame = await createProject(win, { name: 'Harbour Lane Studio', parentDir:
 const canvas = await (await win.locator('.frame-box iframe').elementHandle()).contentFrame();
 assert.ok(canvas, 'the canvas frame is found');
 
-const ids = await win.evaluate(async () => {
+const ids = await win.evaluate(async ([hero, reading]) => {
   const s = await window.builder.project.snapshot();
   const home = s.state.pages[s.state.site.homePageId];
   const def = (id) => s.state.components[home.nodes[id].definitionId];
@@ -25,10 +27,10 @@ const ids = await win.evaluate(async () => {
     heroDef: def(home.rootIds[0]).id,
     featuresId: home.rootIds[2],
     featuresDef: def(home.rootIds[2]).componentId === 'features.grid' ? def(home.rootIds[2]).id : null,
-    heroImage: served(s.state.assets.assets.a_hero.file),
-    reading: served(s.state.assets.assets.a_reading.file)
+    heroImage: served(s.state.assets.assets[hero].file),
+    reading: served(s.state.assets.assets[reading].file)
   };
-});
+}, [sampleAsset('hero'), READING]);
 assert.ok(ids.featuresDef, 'the third Home section is the features grid');
 const apply = async (operations, label) => {
   const r = await win.evaluate(([operations, label]) => window.builder.project.apply({ operations }, { label }), [operations, label]);
@@ -131,7 +133,7 @@ assert.equal(marks[0], null, 'the hero section was replaced');
 assert.ok(marks.slice(1).every((m) => m !== null), 'the other sections were kept');
 
 step('then a change to the page: the hero image');
-await apply([{ type: 'instance.setProp', owner, nodeId: ids.heroId, prop: 'image', value: { assetId: 'a_reading', alt: 'A reading corner with an armchair' } }], 'Hero image');
+await apply([{ type: 'instance.setProp', owner, nodeId: ids.heroId, prop: 'image', value: { assetId: READING, alt: 'A reading corner with an armchair' } }], 'Hero image');
 await eventually(() => single(doc, sections, 'Rooms that feel like home', ids.reading), 30000);
 await settle();
 await single(doc, sections, 'Rooms that feel like home', ids.reading);
