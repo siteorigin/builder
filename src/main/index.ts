@@ -2278,6 +2278,7 @@ function beginTrace() {
 if (logging) {
   captureMainErrors(mainLog, { console, process });
   mainLog.write('start', launchLine());
+  controller.webServerLog = (entry) => mainLog.write('web-server', entry);
   // A developer's trace holds this launch alone (trace.ts): the last launch's goes now, whether or not this one traces.
   // A build run from the source traces from here; a packaged one once its settings say Developer mode is on.
   if (app.isPackaged) clearTrace(TRACE_FILE);
