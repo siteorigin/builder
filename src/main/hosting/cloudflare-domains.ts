@@ -487,7 +487,6 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           }
         }
       } catch (e) {
-        again = false;
         // No answer, busy, or gone already (404): looked at again, as a reply that was lost may have been a yes.
         if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)))) break;
         if (e instanceof CloudflareRefused && e.retryAfterMs !== null) pause = e.retryAfterMs;

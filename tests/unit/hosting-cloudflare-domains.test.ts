@@ -484,6 +484,21 @@ describe('Cloudflare Pages custom domains', () => {
     expect((await adapter.removeDomain(TOKEN, TARGET, 'www.example.com'))?.left).toMatch(/The project lists www\.example\.com again, so the CNAME record .* was kept in the Cloudflare DNS of example\.com/);
     expect(cf.zones[0].records).toHaveLength(1);
 
+    // Listed at every try, then the last look at the record fails: what the project last said still stands.
+    cf.domains.set(`${ACCOUNT}/bookshop`, []);
+    let looked = 0;
+    let listings = 0;
+    cf.hook = (req) => {
+      if (req.method === 'GET' && req.path.endsWith('/domains/www.example.com')) {
+        listings++;
+        return new Response(JSON.stringify({ success: true, errors: [], result: { name: 'www.example.com', status: 'active' } }), { status: 200 });
+      }
+      if (req.method === 'GET' && req.path.includes('dns_records?name=') && ++looked > 4) throw new TypeError('fetch failed');
+      return undefined;
+    };
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'www.example.com'))?.left).toMatch(/The project lists www\.example\.com again/);
+    expect(listings).toBe(3);
+
     // Still listed for a moment after it came off: asked again, twice if need be, before anything is said.
     let reads = 0;
     cf.hook = (req) =>
