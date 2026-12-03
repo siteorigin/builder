@@ -550,7 +550,7 @@ line-height: var(--so-text-small-line-height, 1.5);`
   [[['.so-archive__facts dd', 'facts']], `margin: 0;
 overflow-wrap: anywhere;`],
   [
-    // The Post grid section's columns: one on phones, two on tablets, three from desktops.
+    // The Posts section's Grid columns: one on phones, two on tablets, three from desktops.
     [['.so-archive__grid', 'grid']],
     `display: grid;
 grid-template-columns: minmax(0, 1fr);
@@ -605,7 +605,7 @@ flex-direction: column;
 gap: var(--so-space-sm, 0.75rem);`
   ],
   [
-    // Each card of the grid is a bordered box with no fill, as the Post grid section's are, so a post without a picture
+    // Each card of the grid is a bordered box with no fill, as the Posts section's Grid cards are, so a post without a picture
     // is plainly its own and does not read as the caption of the picture beside it.
     [['.so-archive__grid .so-archive__card', 'grid']],
     `height: 100%;

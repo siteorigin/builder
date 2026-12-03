@@ -71,14 +71,19 @@ const rich = (b: TreeBuilder, id: string, text: Binding) => b.rich(id, text);
 /** Words that name what follows them: their own, or `fallback` while they are empty, as `has(x) ? x : 'Fallback'` shows them. */
 const named = (b: TreeBuilder, id: string, words: Binding, fallback: string) => [b.text(id, 'span', words), b.text(`${id}-fallback`, 'span', fallback, { unless: words })];
 
-/** A row of a computed list (news, posts): its title as a link to it, its date and byline, and its excerpt. */
-const row = (b: TreeBuilder, p: { card: string; category?: string; title: string; meta: string; text: string }, tag: 'article' = 'article') =>
-  b.el(p.card, tag, { when: item('pageLink') }, [
-    ...(p.category ? [b.text(p.category, 'p', item('category'))] : []),
+/**
+ * A row of a computed list (news, posts): its title as a link to it, its date and byline, and its excerpt. With
+ * `shows`, each of the others only while the placement's setting of that name shows it (Posts: `showCategories`…).
+ */
+const row = (b: TreeBuilder, p: { card: string; category?: string; title: string; meta: string; text: string }, shows = false) => {
+  const when = (setting: string) => (shows ? { when: prop(setting) } : {});
+  return b.el(p.card, 'article', { when: item('pageLink') }, [
+    ...(p.category ? [b.text(p.category, 'p', item('category'), when('showCategories'))] : []),
     b.link(p.title, item('pageLink'), item('title'), 'plain'),
-    b.el(p.meta, 'p', {}, [b.text(`${p.meta}-date`, 'span', item('dateLabel')), b.text(`${p.meta}-byline`, 'span', item('byline'))]),
-    b.text(p.text, 'p', item('excerpt'))
+    b.el(p.meta, 'p', {}, [b.text(`${p.meta}-date`, 'span', item('dateLabel'), when('showDate')), b.text(`${p.meta}-byline`, 'span', item('byline'), when('showAuthor'))]),
+    b.text(p.text, 'p', item('excerpt'), when('showExcerpt'))
   ]);
+};
 
 /** A list of plans, each with its name, badge and description, its price lines (`prices`), features and action. */
 const plans = (b: TreeBuilder, prices: (b: TreeBuilder) => string[]) =>
@@ -220,10 +225,9 @@ const OUTLINES: Readonly<Record<string, Build>> = {
       ])
     ]),
   'blog.featured': (b) => b.el('root', 'section', {}, [...intro(b), b.repeat('md-items', 'items', [row(b, { card: 'card', category: 'cardCategory', title: 'cardTitle', meta: 'cardMeta', text: 'cardText' })])]),
-  'blog.grid': (b) =>
-    b.el('root', 'section', {}, [...intro(b), b.el('grid', 'ul', {}, [b.repeat('md-items', 'items', [b.el('md-item', 'li', {}, [row(b, { card: 'card', category: 'cardCategory', title: 'cardTitle', meta: 'cardMeta', text: 'cardText' })])])])]),
-  'blog.list': (b) =>
-    b.el('root', 'section', {}, [...intro(b), b.el('list', 'ul', {}, [b.repeat('md-items', 'items', [b.el('md-item', 'li', {}, [row(b, { card: 'row', category: 'rowCategory', title: 'rowTitle', meta: 'rowMeta', text: 'rowText' })])])])]),
+  // Its Read more cue is hidden from screen readers: the title is each card's link. Pictures are no words.
+  'blog.posts': (b) =>
+    b.el('root', 'section', {}, [...intro(b), b.el('list', 'ul', {}, [b.repeat('md-items', 'items', [b.el('md-item', 'li', {}, [row(b, { card: 'card', category: 'cardCategory', title: 'cardTitle', meta: 'cardMeta', text: 'cardText' }, true)])])])]),
   // A picture whose click follows its link takes its caption there.
   'media.gallery': (b) =>
     b.el('root', 'section', {}, [

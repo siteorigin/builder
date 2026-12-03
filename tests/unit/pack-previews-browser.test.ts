@@ -1,10 +1,11 @@
 /**
  * Insert's theme thumbnails, drawn as a pack build draws them (scripts/packs/previews.ts), in a real browser
  * (#905): a block such as a Stat card is shown at the width of the column it goes in and framed around what it
- * paints, and a list of posts is shown with a few published posts, so each fills its tile rather than leaving a
- * speck of content in the corner of a whole desktop window.
+ * paints, and a list of posts is shown with a few published posts, each with one of the theme's sample pictures, so
+ * each fills its tile rather than leaving a speck of content in the corner of a whole desktop window, and each of the
+ * Posts section's layouts shows where it puts the pictures (#2626).
  */
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
@@ -25,13 +26,14 @@ afterEach(async () => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
-/** Foundation as the app loads it, and where its font files are, as a pack build hands them to the drawing. */
+/** Foundation as the app loads it, where its font files are and its sample pictures, as a pack build hands them to the drawing. */
 function foundation() {
   // Foundation itself, never the default theme standing in for it.
   const pack = findTheme('foundation');
   if (!pack) throw new Error('Foundation is not registered.');
   const files = new Map(pack.fonts.flatMap((f) => f.faces).map((face) => [face.file, packFileInfo(pack.id, face.file)!.abs]));
-  return { pack, files };
+  const media = new Map((pack.media ?? []).map((m) => [m.file, readFileSync(packFileInfo(pack.id, m.file)!.abs)]));
+  return { pack, files, media };
 }
 
 /** The share of the thumbnail's width and height that its content covers: what differs from the corner's colour. */
@@ -49,16 +51,37 @@ async function coverage(webp: Buffer): Promise<{ width: number; height: number }
   return x1 < 0 ? { width: 0, height: 0 } : { width: (x1 - x0 + 1) / info.width, height: (y1 - y0 + 1) / info.height };
 }
 
+/** How far a thumbnail's left and right halves differ from the corner's colour, summed: where a picture sits is the heavier side. */
+async function halves(webp: Buffer): Promise<{ left: number; right: number }> {
+  const { data, info } = await sharp(webp).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const bg = [data[0], data[1], data[2]];
+  const sum = { left: 0, right: 0 };
+  for (let y = 0; y < info.height; y++)
+    for (let x = 0; x < info.width; x++) {
+      const i = (y * info.width + x) * info.channels;
+      sum[x < info.width / 2 ? 'left' : 'right'] += Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]);
+    }
+  return sum;
+}
+
 describe('the pages theme thumbnails are drawn from', () => {
   it('mark blocks to be shown at a column’s width, and give post sections a few published posts to list', () => {
     const { state, cases } = previewProject(findTheme('foundation')!);
     // Blocks are marked so they are shown at a column's width; sections are not.
     expect(cases.find((c) => c.componentId === 'block.stat')?.block).toBe(true);
-    const list = cases.find((c) => c.componentId === 'blog.list' && !c.axis)!;
+    const list = cases.find((c) => c.componentId === 'blog.posts' && !c.axis)!;
     expect(list.block).toBe(false);
     // The pages cases are drawn on are ordinary pages: pages are never dated articles (#2320).
     for (const c of cases) expect(state.pages[c.pageId], c.componentId).not.toHaveProperty('article');
-    expect(generateProject(state).get(pageFile(state.pages[list.pageId]))).toContain('How we plan a first visit');
+    const generated = generateProject(state);
+    expect(generated.get(pageFile(state.pages[list.pageId]))).toContain('How we plan a first visit');
+    // Each post has one of the theme's pictures, landscape ones first, so a layout shows where it places them.
+    const pictures = Object.values(state.collections.posts.entries).sort((a, b) => b.publishedAt!.localeCompare(a.publishedAt!)).map((e) => state.assets.assets[e.featuredImage!]?.file);
+    expect(pictures).toEqual(['static/samples/foundation/studio.webp', 'static/samples/foundation/kitchen.webp', 'static/samples/foundation/hero.webp']);
+    const page = (option?: string) => generated.get(pageFile(state.pages[cases.find((c) => c.componentId === 'blog.posts' && c.option === option)!.pageId]))!;
+    expect(page('image-left')).toContain('samples/foundation/studio.webp');
+    // A layout option for each of the index's but Full post, beside the tones.
+    expect(cases.filter((c) => c.componentId === 'blog.posts' && c.axis === 'layout').map((c) => c.option)).toEqual(['standard', 'image-left', 'image-right', 'alternating', 'masonry', 'featured', 'text']);
   });
 });
 
@@ -81,12 +104,12 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
   });
 
   it('fill the frame with a block and with a short section', async () => {
-    const { pack, files } = foundation();
-    const shown = new Set(['block.stat', 'block.feature', 'block.signup', 'intro.page', 'blog.list']);
+    const { pack, files, media } = foundation();
+    const shown = new Set(['block.stat', 'block.feature', 'block.signup', 'intro.page', 'blog.posts']);
     const small = { ...pack, components: pack.components.filter((c) => shown.has(c.componentId!) || c.category === 'shell') };
     const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
     dirs.push(cache);
-    const { previews, bytes } = await renderPreviews(small, files, cache, { require: true });
+    const { previews, bytes } = await renderPreviews(small, files, cache, { require: true, media });
     for (const id of shown) {
       const file = previews[id]?.default;
       expect(file, id).toBeTruthy();
@@ -97,5 +120,22 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
       expect(c.width, `${id} across: ${JSON.stringify(c)}`).toBeGreaterThan(0.5);
       expect(c.height, `${id} down: ${JSON.stringify(c)}`).toBeGreaterThan(0.4);
     }
+  }, 120_000);
+
+  it('show which side Image left and Image right put the pictures on, and draw none whose picture does not load (#2626)', async () => {
+    const { pack, files, media } = foundation();
+    const posts = { ...pack, components: pack.components.filter((c) => c.componentId === 'blog.posts' || c.category === 'shell') };
+    const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
+    dirs.push(cache);
+    const { previews, bytes } = await renderPreviews(posts, files, cache, { require: true, media });
+    const layouts = previews['blog.posts'].variants!.layout;
+    const left = await halves(bytes.get(layouts['image-left'])!);
+    const right = await halves(bytes.get(layouts['image-right'])!);
+    expect(left.left, JSON.stringify(left)).toBeGreaterThan(left.right * 1.5);
+    expect(right.right, JSON.stringify(right)).toBeGreaterThan(right.left * 1.5);
+    // Without its pictures, a build draws no thumbnail with holes where they go.
+    const bare = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));
+    dirs.push(bare);
+    await expect(renderPreviews(posts, files, bare, { require: true })).rejects.toThrow(/picture.* did not load/);
   }, 120_000);
 });

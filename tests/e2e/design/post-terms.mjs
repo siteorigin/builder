@@ -111,7 +111,7 @@ await apply([
 ]);
 // A list of posts on Home that chooses a category, so that category cannot be deleted.
 s = await snapshot();
-await apply([{ type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, componentId: 'blog.grid', props: { category: 'Events', heading: 'Events' } }], 'Latest events');
+await apply([{ type: 'node.insert', owner: { kind: 'page', id: s.state.site.homePageId }, componentId: 'blog.posts', props: { category: 'Events', heading: 'Events' } }], 'Latest events');
 await pause(600);
 
 /** The blog's list in the Content panel (a list of collections first, when there is more than one). */

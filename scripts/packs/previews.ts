@@ -20,6 +20,7 @@ import { createStarterState } from '@catalogue/starters';
 import { previewFile, type ComponentPreviews, type ThemePack } from '@catalogue/pack';
 import { installComponent, makeInstance } from '@engine/install';
 import { collectionCreate, entryCreate } from '@engine/collections';
+import { sampleAssetId } from '@engine/theme-content';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { thumbCrop, type Box } from '../../src/main/runtime/component-thumbs';
@@ -80,12 +81,30 @@ function withFixedIds<T>(fn: () => T): T {
   }
 }
 
-/** The published posts a post section's thumbnail lists, newest first. */
+/** The published posts a post section's thumbnail lists, newest first, each with one of the theme's sample pictures. */
 const SAMPLE_POSTS = [
   { title: 'Notes from the studio', excerpt: 'A closer look at the materials and small details that shape our work.', publishedAt: '2025-06-12' },
   { title: 'A season of new projects', excerpt: 'What we are building this year, and the people we are building it with.', publishedAt: '2025-05-28' },
   { title: 'How we plan a first visit', excerpt: 'The questions we ask before anything is drawn, and why they matter.', publishedAt: '2025-05-09' }
 ];
+
+/** Where a thumbnail's page finds a sample picture of `packId`: served from the release's `media/<id>.webp`. */
+const SAMPLE_PATH = /^\/samples\/([a-z0-9-]+)\/([a-z0-9][a-z0-9._-]*)\.webp$/;
+
+/**
+ * The theme's first three sample pictures, as the library of a project that imported them holds them, each served
+ * from SAMPLE_PATH: the landscape ones first, so the newest post leads with one, and a portrait one last, so the
+ * layouts that keep each picture's shape show it.
+ */
+function samplePictures(state: ProjectState, pack: ThemePack): string[] {
+  const first = (pack.media ?? []).slice(0, SAMPLE_POSTS.length);
+  const ordered = [...first].sort((a, b) => Number(a.height > a.width) - Number(b.height > b.width));
+  return ordered.map((m) => {
+    const id = sampleAssetId(pack.id, m.id);
+    state.assets.assets[id] = { id, name: m.name, file: `static/samples/${pack.id}/${m.id}.webp`, mime: 'image/webp', bytes: 1, width: m.width, height: m.height, hash: id, kind: 'image', createdAt: '2025-01-01T00:00:00.000Z' };
+    return id;
+  });
+}
 
 /** A project holding one page per thumbnail, each with a single section. */
 export function previewProject(pack: ThemePack): { state: ProjectState; cases: Case[] } {
@@ -94,8 +113,13 @@ export function previewProject(pack: ThemePack): { state: ProjectState; cases: C
   // Entry feeds draw their cards from published entries instead of a property's defaults.
   if (pack.components.some((def) => Object.values(def.properties).some((prop) => prop.type === 'list' && prop.feed === 'entries'))) {
     collectionCreate(state, { type: 'collection.create', collectionId: POSTS_COLLECTION_ID });
-    // Enough posts to fill a grid's row and a list, so a post section shows as visitors with a few posts see it.
-    for (const [i, post] of SAMPLE_POSTS.entries()) entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, entryId: `en_preview${i}`, ...post, author: 'Studio team', draft: false });
+    // Enough posts to fill a grid's row and a list, so a post section shows as visitors with a few posts see it, and
+    // each with a picture, so a layout that places pictures shows where.
+    const pictures = samplePictures(state, pack);
+    for (const [i, post] of SAMPLE_POSTS.entries()) {
+      const picture = pictures[i] ? { featuredImage: pictures[i], featuredImageAlt: pack.media!.find((m) => sampleAssetId(pack.id, m.id) === pictures[i])!.alt } : {};
+      entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, entryId: `en_preview${i}`, ...post, ...picture, author: 'Studio team', draft: false });
+    }
   }
   const template = state.pages[state.site.homePageId];
   const cases: Case[] = [];
@@ -274,9 +298,15 @@ export async function frameOf(page: Page, ink: string, block: boolean): Promise<
 
 /**
  * Draw the thumbnails of every component and variant option of a pack. `files` maps each pack file (its fonts)
- * to its source on disk. Returns the previews map for the manifest and the image bytes by release path.
+ * to its source on disk, and `opts.media` holds its sample pictures by release path (`media/<id>.webp`), as the build
+ * makes them. Returns the previews map for the manifest and the image bytes by release path.
  */
-export async function renderPreviews(pack: ThemePack, files: Map<string, string>, cacheDir: string, opts: { require?: boolean } = {}): Promise<{ previews: Record<string, ComponentPreviews>; bytes: Map<string, Buffer>; drawn: number }> {
+export async function renderPreviews(
+  pack: ThemePack,
+  files: Map<string, string>,
+  cacheDir: string,
+  opts: { require?: boolean; media?: ReadonlyMap<string, Buffer> } = {}
+): Promise<{ previews: Record<string, ComponentPreviews>; bytes: Map<string, Buffer>; drawn: number }> {
   registerPacks([pack]);
   const { state, cases } = withFixedIds(() => previewProject(pack));
   // Shop components draw sample products: a thumbnail reads no store.
@@ -284,7 +314,11 @@ export async function renderPreviews(pack: ThemePack, files: Map<string, string>
   const pageFiles = cases.map((c) => pageFile(state.pages[c.pageId]));
   const rendered = await renderPages(generated, pageFiles, { blocks: new Set(pageFiles.filter((_, i) => cases[i].block)) });
   const fontBytes = new Map([...files].filter(([rel]) => rel.startsWith('fonts/')).map(([rel, abs]) => [rel.slice('fonts/'.length), readFileSync(abs)]));
-  const fontKey = createHash('sha256').update([...fontBytes].map(([k, v]) => `${k}:${createHash('sha256').update(v).digest('hex')}`).join('\n')).digest('hex');
+  // The sample pictures a page shows are drawn into its thumbnail as well as its fonts, so they are part of its key.
+  const mediaBytes = new Map([...(opts.media ?? [])].filter(([rel]) => rel.startsWith('media/')).map(([rel, bytes]) => [rel.slice('media/'.length), bytes]));
+  const fontKey = createHash('sha256')
+    .update([...fontBytes, ...[...mediaBytes].map(([k, v]) => [`media/${k}`, v] as const)].map(([k, v]) => `${k}:${createHash('sha256').update(v).digest('hex')}`).join('\n'))
+    .digest('hex');
   mkdirSync(cacheDir, { recursive: true });
   // How a thumbnail is framed, from the code that does it (the crop's whole module, its constants too), so a change to
   // the shared measure or crop draws them again.
@@ -314,11 +348,14 @@ export async function renderPreviews(pack: ThemePack, files: Map<string, string>
     try {
       const page = await browser.newPage({ viewport: VIEW, deviceScaleFactor: 1, locale: 'en-US', colorScheme: 'light', reducedMotion: 'reduce' });
       let current = '';
-      // The page and its fonts come from memory; nothing else may load.
+      // The page, its fonts and its sample pictures come from memory; nothing else may load.
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== ORIGIN) return route.abort();
         if (url.pathname === '/styles/preview.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: current });
+        const sample = SAMPLE_PATH.exec(url.pathname);
+        const picture = sample?.[1] === pack.id ? mediaBytes.get(`${sample[2]}.webp`) : undefined;
+        if (picture) return route.fulfill({ contentType: 'image/webp', body: picture });
         const font = url.pathname.startsWith('/fonts/') ? fontBytes.get(url.pathname.slice('/fonts/'.length)) : undefined;
         return font ? route.fulfill({ contentType: 'font/woff2', body: font }) : route.abort();
       });
@@ -327,6 +364,19 @@ export async function renderPreviews(pack: ThemePack, files: Map<string, string>
         await page.setViewportSize(d.c.block ? BLOCK_VIEW : VIEW);
         await page.goto(`${ORIGIN}/styles/preview.html`, { waitUntil: 'load' });
         await page.evaluate('document.fonts.ready.then(() => undefined)');
+        // Every picture loads now (a lazy one below the window would never start), and is decoded before the photograph.
+        await page.evaluate(`Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => null); }))`);
+        // A sample picture that did not load would leave a hole where the layout places it: such a thumbnail is never
+        // kept, so a later build draws it again rather than reusing it.
+        const broken: number = await page.evaluate(
+          `[...document.images].filter((i) => { const u = new URL(i.currentSrc || i.src, location.href); return !i.naturalWidth && u.origin === location.origin && u.pathname.startsWith('/samples/'); }).length`
+        );
+        if (broken) {
+          const message = `${previewFile(d.c.componentId, d.c.axis, d.c.option)}: ${broken} picture${broken === 1 ? '' : 's'} did not load.`;
+          if (opts.require) throw new Error(message);
+          console.warn(`${pack.id}: ${message} Building without that thumbnail.`);
+          continue;
+        }
         const png = await page.screenshot({ clip: await frameOf(page, ink, d.c.block), type: 'png' });
         writeFileSync(d.cached, await sharp(png).resize(THUMB_SIZE).webp({ quality: 80, effort: 6 }).toBuffer());
       }

@@ -846,7 +846,7 @@ export const EVAL_CASES: EvalCase[] = [
         check('heading-and-list', blocks(post).some((b) => b === 'h2' || b === 'h3') && blocks(post).some((b) => b === 'ul' || b === 'ol'), blocks(post).join(', ')),
         check('links-to-contact', !!contact && JSON.stringify(post?.body ?? []).includes(`"type":"page","target":"${contact}"`)),
         check('notes-kept', /6\s?pm/i.test(text) && /tour/i.test(text) && /glaze demo/i.test(text) && /\btea\b/i.test(text), text.slice(0, 200)),
-        check('home-feed', (feedId === 'blog.grid' || feedId === 'blog.list') && /latest news/i.test(String(feed?.props.heading ?? '')) && feed?.props.count === 3 && !feed.props.category && !feed.props.tag && (feed.props.collection === undefined || feed.props.collection === '' || feed.props.collection === 'posts'), feed ? `${feedId} ${JSON.stringify(feed.props)}` : 'none'),
+        check('home-feed', feedId === 'blog.posts' && /latest news/i.test(String(feed?.props.heading ?? '')) && feed?.props.count === 3 && !feed.props.category && !feed.props.tag && (feed.props.collection === undefined || feed.props.collection === '' || feed.props.collection === 'posts'), feed ? `${feedId} ${JSON.stringify(feed.props)}` : 'none'),
         check('home-sections-kept', home(before).rootIds.every((id) => home(after).rootIds.includes(id))),
         check('other-posts-untouched', Object.keys(posts(before)).every((id) => same(posts(before)[id], posts(after)[id]))),
         check('shell-and-tokens-untouched', shellUntouched(before, after))
@@ -863,7 +863,7 @@ export const EVAL_CASES: EvalCase[] = [
           body: ['Doors open at **6pm**.', '## What to expect', '- Studio tours', '- Glaze demos', '- Tea', 'Book a place on the [contact page](/contact/).']
         })
       ],
-      () => [call('upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.grid', props: { heading: 'Latest news', collection: 'posts', count: 3 } }] })],
+      () => [call('upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.posts', props: { heading: 'Latest news', collection: 'posts', count: 3 } }] })],
       finish('Drafted “Kiln opening night” under News and Events, and added a Latest news section to the home page.')
     ]
   },

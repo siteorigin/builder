@@ -360,18 +360,18 @@ describe('cleaning up a collection with define_collection and upsert_collection_
         { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, ...(Object.keys(categories).length ? { terms: { categories: Object.keys(categories) } } : {}) }
       ] as EditOperation[]).state;
     const grid = (st: ProjectState, owner: { kind: 'page' | 'template'; id: string }, props: Record<string, unknown>, bind?: string) => {
-      const r = applyOperations(st, [{ type: 'node.insert', owner, ...(owner.kind === 'template' ? { parentId: null } : {}), componentId: 'blog.grid', props }] as EditOperation[]);
+      const r = applyOperations(st, [{ type: 'node.insert', owner, ...(owner.kind === 'template' ? { parentId: null } : {}), componentId: 'blog.posts', props }] as EditOperation[]);
       return bind ? applyOperations(r.state, [{ type: 'node.setBinding', owner, nodeId: r.results[0].nodeId, field: 'prop', prop: 'category', binding: { $entry: bind } }] as EditOperation[]).state : r.state;
     };
     const two = posts({ news: { label: 'News' }, craft: { label: 'Craft' } });
     const blog = grid(two, { kind: 'page', id: two.site.homePageId }, { category: 'Craft' });
     const b = host(blog);
-    expect((await tool(b.h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Post grid” in Home lists entries by “Categories”\. Choose something else there before removing it/) } });
+    expect((await tool(b.h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Posts” in Home lists entries by “Categories”\. Choose something else there before removing it/) } });
     expect(b.now()).toBe(blog);
     expect((await tool(b.h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['tags'] })).content).toMatchObject({ ok: true, taxonomies: ['categories'] });
     // Related posts under each post follow its own categories, and would list every post once they go.
     const related = grid(posts({ news: { label: 'News' } }), { kind: 'template', id: 'posts' }, {}, 'categories');
-    expect((await tool(host(related).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Post grid” in Posts layout lists entries by “Categories”/) } });
+    expect((await tool(host(related).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Posts” in Posts layout lists entries by “Categories”/) } });
     // With no post filed under a category any more, the list shows the same once they go.
     const unfiled = applyOperations(related, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', terms: { categories: [] } }] as EditOperation[]).state;
     expect((await tool(host(unfiled).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: true, taxonomies: ['tags'] });

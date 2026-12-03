@@ -1,5 +1,5 @@
 // Design capture for the blog pages of an exported website (Foundation): an article, the blog's index and category
-// archives with their page links, and the Featured post, Post grid and Post list sections. Opt-in only, never part
+// archives with their page links, and the Featured post and Posts sections (Grid and Text only). Opt-in only, never part
 // of `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/blog-pages.mjs
@@ -109,9 +109,9 @@ try {
         operations: [
           { type: 'page.create', pageId: 'pg_journal01', title: 'Journal', route: '/journal/', layoutId: 'intro' },
           { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.featured', props: { eyebrow: 'From the journal', heading: 'Latest story', titleLevel: 'h3' } },
-          { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.grid', props: { heading: 'Latest articles', count: 3 } },
-          { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.list', props: { heading: 'Recent posts', count: 4 } },
-          { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.grid', props: { heading: 'Unused tag', tag: 'unused' } }
+          { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.posts', props: { heading: 'Latest articles', count: 3 } },
+          { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.posts', variants: { layout: 'text' }, props: { heading: 'Recent posts', count: 4 } },
+          { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.posts', props: { heading: 'Unused tag', tag: 'unused' } }
         ]
       },
       { label: 'Journal page' }

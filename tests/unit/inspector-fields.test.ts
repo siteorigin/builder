@@ -11,6 +11,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { embedHiddenProps } from '@shared/embed';
 import { headerHiddenProps } from '@shared/header-logo';
 import { videoHiddenProps } from '@shared/video';
+import { postsHiddenProps } from '@shared/posts-section';
 
 /** Issue #203: answers name the Inspector's own labels, worked out the way the Inspector draws them. */
 
@@ -277,6 +278,58 @@ describe('locateField', () => {
     videoCopy.properties.playback = { type: 'string', label: 'Caption', default: '' } as typeof videoCopy.properties.playback;
     expect(videoHiddenProps(videoCopy, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual([]);
     expect(embedHiddenProps(undefined, {})).toEqual([]);
+  });
+
+  it('offers the Posts section’s columns, image shape and Read more wording only where its layout and settings use them (#2626)', () => {
+    const { state, pageNamed } = business();
+    const about = pageNamed('About');
+    const owner = { kind: 'page' as const, id: about.id };
+    const def = state.components[installComponent(state, 'blog.posts')];
+    const posts = makeInstance(def, {});
+    about.nodes[posts.id] = posts;
+    about.rootIds.push(posts.id);
+    const shown = (prop: string) => locateField(state, { owner, nodeId: posts.id, prop }).ok;
+    const offered = () => ({ columns: shown('columns'), imageShape: shown('imageShape') });
+    // Grid, the default: in columns, its pictures cropped to one shape.
+    expect(offered()).toEqual({ columns: true, imageShape: true });
+    const each: Record<string, { columns: boolean; imageShape: boolean }> = {
+      standard: { columns: false, imageShape: true },
+      'image-left': { columns: false, imageShape: true },
+      'image-right': { columns: false, imageShape: true },
+      alternating: { columns: false, imageShape: true },
+      grid: { columns: true, imageShape: true },
+      // Each picture keeps its own shape.
+      masonry: { columns: true, imageShape: false },
+      featured: { columns: true, imageShape: true },
+      // No pictures, one column.
+      text: { columns: false, imageShape: false }
+    };
+    for (const [layout, expected] of Object.entries(each)) {
+      posts.variants = { layout };
+      expect(offered(), layout).toEqual(expected);
+    }
+    // A layout bound to data is known only where the page renders: both stay.
+    posts.variants = { layout: { $prop: 'layout' } };
+    expect(offered()).toEqual({ columns: true, imageShape: true });
+    // So is one that follows UI state of the design around it.
+    expect(postsHiddenProps(def, {}, { layout: { $state: 'view' } })).toEqual(['readMoreLabel']);
+    // The wording of Read more, while the cue shows; the switch keeps its words for when it is on again.
+    expect(shown('readMoreLabel')).toBe(false);
+    posts.props.showReadMore = true;
+    posts.props.readMoreLabel = 'Keep reading';
+    expect(shown('readMoreLabel')).toBe(true);
+    posts.props.showReadMore = false;
+    expect(shown('readMoreLabel')).toBe(false);
+    expect(posts.props.readMoreLabel).toBe('Keep reading');
+    // A layout left unchosen is the design's default, whichever that is.
+    const textFirst = structuredClone(def);
+    textFirst.variantAxes!.layout.default = 'text';
+    expect(postsHiddenProps(textFirst, {}, undefined)).toEqual(['columns', 'imageShape', 'readMoreLabel']);
+    expect(postsHiddenProps(textFirst, {}, { layout: 'grid' })).toEqual(['readMoreLabel']);
+    // Only for Foundation's Posts: another section's settings of those names stay, even with the same contract.
+    expect(postsHiddenProps({ ...structuredClone(def), componentId: 'studio.posts' }, {}, { layout: 'text' })).toEqual([]);
+    expect(postsHiddenProps(state.components[installComponent(state, 'blog.featured')], {}, { layout: 'text' })).toEqual([]);
+    expect(postsHiddenProps(undefined, {}, undefined)).toEqual([]);
   });
 
   it('finds a field in the shared header from a page that shows it', () => {

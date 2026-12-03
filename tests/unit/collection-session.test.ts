@@ -198,7 +198,7 @@ describe('collections on disk', () => {
     await ok(s.apply({ operations: [...blog, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News' }] }, { label: 'Start the blog' }));
     await ok(s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['news'] } }] }, { label: 'File' }));
     const home = s.state.site.homePageId;
-    const placed = await ok(s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.grid', props: { category: 'News' } }] }, { label: 'Latest news' }));
+    const placed = await ok(s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', props: { category: 'News' } }] }, { label: 'Latest news' }));
     const nodeId = (placed as { results?: Array<Record<string, unknown>> }).results![0].nodeId as string;
     const files = (rel: string) => readFileSync(join(dir, rel), 'utf8');
     const pageFile = readdirSync(join(dir, 'siteorigin/pages')).find((f) => read(dir, `siteorigin/pages/${f}`).id === home)!;

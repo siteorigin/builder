@@ -137,7 +137,7 @@ await win.evaluate(() => {
 });
 
 // ---- A post feed before the project has a blog ----
-await insert('post grid', 'Post grid');
+await insert('post grid', 'Posts');
 const feed = insp.locator('.computed-list[data-list="items"]');
 await feed.waitFor({ timeout: 15000 });
 await shot('feed-no-collection', contentOf(FEED), async () => (await feed.innerText()).toLowerCase().includes('no blog'), BOTH);
@@ -175,13 +175,13 @@ await shot('feed-list-only', feed, async () => (await feed.locator('li').count()
 await insp.locator('select[data-feed-pick="category"]').selectOption({ label: 'Renovations' });
 await until(async () => (await feed.locator('li').count()) === 0, 'the category to empty the feed');
 await shot('feed-no-entries', contentOf(FEED), async () => (await feed.innerText()).toLowerCase().includes('nothing published'), BOTH);
-await setProp('blog.grid', 'category', '');
+await setProp('blog.posts', 'category', '');
 
 // A collection that is not in the project.
-await setProp('blog.grid', 'collection', 'case-studies');
+await setProp('blog.posts', 'collection', 'case-studies');
 await until(async () => (await feed.innerText()).includes('case-studies'), 'the missing collection');
 await shot('feed-missing-collection', contentOf(FEED), async () => (await feed.locator('li').count()) === 0, LIGHT);
-await setProp('blog.grid', 'collection', '');
+await setProp('blog.posts', 'collection', '');
 await until(async () => (await feed.locator('li').count()) > 0, 'the feed to come back');
 
 // The featured post: a list of at most one.

@@ -108,7 +108,7 @@ await apply(
 );
 const s0 = await snapshot();
 const home = s0.state.site.homePageId;
-const inserted = await apply([{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.grid', props: { category: 'Studio news', heading: 'Studio news' } }], 'Latest news');
+const inserted = await apply([{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', props: { category: 'Studio news', heading: 'Studio news' } }], 'Latest news');
 const gridId = inserted.results[0].nodeId;
 
 step('the list narrowed by category, by Published or Drafts, and by its words');
@@ -180,7 +180,7 @@ await openTerms();
 const blockedDelete = manager.getByRole('button', { name: 'Delete “Workshop news”' });
 assert.equal(await blockedDelete.getAttribute('aria-disabled'), 'true', 'the category used by a list cannot be deleted');
 const reason = await blockedDelete.getAttribute('aria-describedby');
-assert.match(await win.locator(`[id="${reason}"]`).innerText(), /“Post grid” in Home lists posts by it\. Choose something else there to delete it\./, 'the list choosing it is named');
+assert.match(await win.locator(`[id="${reason}"]`).innerText(), /“Posts” in Home lists posts by it\. Choose something else there to delete it\./, 'the list choosing it is named');
 assert.ok(Object.hasOwn(categories(), 'workshop-news'), 'and the category stays');
 await manager.getByRole('button', { name: 'Delete “Craft”' }).click();
 const confirm = win.getByRole('dialog', { name: 'Delete this category?' });

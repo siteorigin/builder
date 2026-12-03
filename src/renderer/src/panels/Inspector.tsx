@@ -1614,8 +1614,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const hostWarning = formServiceHostWarning({ def, props: node.props }, host);
   // Settings that change nothing as the others stand are left out, keeping their values for a switch back: a contact
   // form's unused services, a header's logo size without a logo, an embed's height with an aspect ratio, a video's
-  // playback unless it is a file (#2176).
-  const hidden = contentHiddenProps(state, def, node.props);
+  // playback unless it is a file, what the Posts section's layout does not use (#2176).
+  const hidden = contentHiddenProps(state, def, node.props, node.variants);
   // A heading level changes the page outline, not the look: it comes after the content rather than between a
   // heading and the words under it.
   const fields = groupFields(contentEntries(def.properties, placementOrder(def).filter((key) => !hidden.includes(key)), true));
@@ -3365,7 +3365,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   const host = useStore((s) => s.snapshot?.publishStatus?.hostTarget?.provider);
   const hostWarning = formServiceHostWarning({ def: placedDef, props: node.props }, host);
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
-  const hidden = contentHiddenProps(state, placedDef, node.props);
+  const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
   const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
   if (!fields.length) return null;
   return (
