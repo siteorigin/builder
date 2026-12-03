@@ -375,7 +375,8 @@ async function main() {
       await openUntimed(opts.app, join(dir, 'launch'), profile, project, { cache: true, keep: true });
       restore(project, join(dir, 'project-start'), ['node_modules']);
       toolCaches(project, join(dir, 'tools-start'), false);
-      restore(profile, join(dir, 'profile-start'));
+      // Chromium's lock on the profile (a launch still ending may be taking it down) is no part of what it starts from.
+      restore(profile, join(dir, 'profile-start'), ['SingletonLock', 'SingletonCookie', 'SingletonSocket']);
     } catch (e) {
       // A launch that would not start or end may still be running: nothing more is measured beside it.
       if (e instanceof StopRun) {

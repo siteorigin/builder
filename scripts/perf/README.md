@@ -956,6 +956,25 @@ the main process took in, `controller.apply`), `appliesPerSecond` (those begun d
 showing the settled revision), `previewUpdates`, `snapshotsSent` and `snapshotBytes`, `rendererCommits`, and the
 longest main-process stall.
 
+**`inspectorPreview`** (after `open`): how soon the canvas shows what is done in the Inspector, apart from the save. With
+the home hero selected in Layers, its Heading field is selected whole and a new heading typed over it, one key every
+100 ms, and the field left (Tab), which saves it; then, in Style with the Heading part chosen, its Color set to a site
+color and its Text style to a site text style the heading does not show (`color.accent`, `text.h3`). The editor marks
+each key and each change at the moment of its event (`inspectorPreview.input`); the preview frame reads the heading's
+text and computed color and typography (size, family, line height, weight, tracking, case) once a frame and marks the end of the first frame drawn
+with each change (`inspectorPreview.frame`). Checks: the project moved one revision for the typing and one for each
+style, the project and the home page's document on disk hold each, the preview shows each; the frame never drew the
+heading as anything but what it was and the text typed so far, never less of it once shown, ending on the saved
+heading, nor a style other than the one before and the one saved, never the one before again once the new one showed
+(a preview that showed something the save then replaced, or stepped aside before the save showed, fails). The
+saved value is read once any style the editor laid over the heading has gone, which must happen within 3 s of the save. Times:
+`typeFirstShown` (the first key to the frame first drawn with it), `typeKeyShown` (the median key to the first frame
+drawn with the text typed up to it, or more), `typeLastKeyShown`, `typeSaved` (Tab to the canvas showing the saved
+revision), `colourShown` and `textStyleShown` (the change to the first frame drawn with the saved value),
+`colourSaved` and `textStyleSaved` (to the canvas showing the saved revision); per key while typing, React commits,
+renders of the canvas (`canvas.renders`) and store selector runs; `project:changed` snapshots sent while typing; the
+longest main-process stall.
+
 **`thumbs`** (after `open`; run it on `large` alone: `small` has no project components): the thumbnails of Your
 components in Insert, in four windows. Before them (untimed) the fixture's first card, in view in Insert, is painted on
 the brand colour, so the colour change must draw it again (drawn again, the fixture's other cards come out the same).
