@@ -77,7 +77,7 @@ describe('the log of a web server’s operations (#3334)', () => {
     expect(text).toMatch(/look at folder: done in \d+ms, 0 entries, no other website there/);
     expect(text).toContain('3 files to send (15 bytes), 0 skipped as already there (0 bytes)');
     expect(text).toContain('1 files to send (9 bytes), 1 skipped as already there (8 bytes), 0 sent by an earlier upload (0 bytes), 1 to delete');
-    expect(text).toMatch(/send files: done in \d+ms, 1 files/);
+    expect(text).toMatch(/send files: done in \d+ms, 1 files, 9 bytes\n/);
     expect(text).toMatch(/delete old files: done in \d+ms, 1 deleted/);
     expect(text).toMatch(/connection closed, requests answered: .*write \d+ \(\d+ bytes\)/);
     expect(text).not.toContain(host.password);
@@ -102,7 +102,7 @@ describe('the log of a web server’s operations (#3334)', () => {
     expect(text.split('\n').filter(Boolean).every((l) => /^\S+Z \[web-server\] Test and connect #/.test(l))).toBe(true);
   });
 
-  it.skipIf(!FTPS_HOST_AVAILABLE)('leaves out a reply that quotes the file it refuses, keeping its code, everywhere the failure is said', async () => {
+  it.skipIf(!FTPS_HOST_AVAILABLE)('writes the code and known words alone of a reply that refuses a file, which may quote it, everywhere the failure is said', async () => {
     const host = await ftps();
     const log = logFile();
     const target = targetOf('ftps', host);
@@ -112,25 +112,25 @@ describe('the log of a web server’s operations (#3334)', () => {
     host.refuseStore = (path, bytes) => {
       if (!path.includes('index.html')) return null;
       refusedPage = bytes.toString();
-      return `550-Not allowed here:\r\n550-    ${refusedPage.slice(3, 40)}\r\n550 Refused`;
+      return `550-Blocked by a rule:\r\n550-    ${refusedPage.slice(3, 40)}\r\n550 4,200`;
     };
     await expect(upload(log.write, target, build({ 'index.html': page }))).rejects.toThrow('price list');
     expect(refusedPage).toBe(page);
-    expect(log.text()).toMatch(/write public_html\/\S+: \[550\] \(words left out, as the server quoted a file\)/);
-    expect(log.text()).toMatch(/stopped: failed \(upload\): \(words left out/);
-    expect(log.text()).not.toMatch(/Not allowed here|price list/);
+    expect(log.text()).toMatch(/write public_html\/\S+: \[550\] \(other words left out/);
+    expect(log.text()).toMatch(/stopped: failed \(upload\): \(what the server replied is above\)/);
+    expect(log.text()).not.toMatch(/Blocked by|price list|4,200/);
+    // An append, too, and what the controller says of the publish.
     const opened = openWebServerLog(log.write, 'publish', target)!;
-    const refusing = { list: async () => new Map(), append: async () => Promise.reject(Object.assign(new Error(`Refused: ${page}`), { code: 553 })), close() {} } as unknown as RemoteFolder;
+    const refusing = { append: async () => Promise.reject(Object.assign(new Error(`Refused: ${page}`), { code: 553 })), close() {} } as unknown as RemoteFolder;
     const e = await opened.watch(refusing).append('index.html', Buffer.from(page), 0).catch((x: Error) => x);
     opened.stopped(e);
     opened.note('not published (failed)', `index.html could not be uploaded: Refused: ${page}.`);
     expect(log.text()).not.toContain('price list');
     expect(log.text()).toContain('[553]');
-    // One that quotes nothing is kept whole.
-    host.refuseStore = () => '552 Disk quota exceeded';
+    // What tells one refusal from another is kept.
+    host.refuseStore = () => '552 Disk quota exceeded for the account';
     await expect(upload(log.write, target, build({ 'index.html': page }))).rejects.toThrow();
-    expect(log.text()).toContain('[552]');
-    expect(log.text()).toContain('Disk quota exceeded');
+    expect(log.text()).toContain('[552] Disk quota exceeded\n');
   });
 
   it('tells a connection failure, a refused permission and a timeout apart', async () => {
@@ -212,7 +212,7 @@ describe('the log of a web server’s operations (#3334)', () => {
     };
     expect(await upload(broken, targetOf('sftp', host), build({ 'index.html': 'home' }))).toEqual({ uploaded: 1, unchanged: 0, deleted: 0, kept: [] });
     host.failWriteAt = { name: 'next.html', offset: 0 };
-    await expect(upload(broken, targetOf('sftp', host), build({ 'next.html': 'next' }))).rejects.toMatchObject({ code: 'failed', step: 'upload' });
+    await expect(upload(broken, targetOf('sftp', host), build({ 'next.html': 'next' }))).rejects.toMatchObject({ code: 'failed', step: 'upload', message: expect.stringMatching(/^next\.html could not be uploaded: (?!no log)/) });
     expect(openWebServerLog(null, 'publish', targetOf('sftp', host))).toBeUndefined();
   });
 
@@ -229,6 +229,13 @@ describe('the log of a web server’s operations (#3334)', () => {
     for (const secret of [...body, 'AB==', 'open sesame', 'sesame', 'c29tZW9uZSBlbHNl', '\u001b']) expect(text).not.toContain(secret);
     // Cut short in the app's own words, an encoded secret leaves no start of itself.
     const cut = openWebServerLog(log.write, 'publish', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'correct horse battery', folder: '.' })!;
+    const escaped = openWebServerLog(log.write, 'publish', { protocol: 'ftps', host: 'host.example', username: 'a', password: "it's/a/secret", folder: '.' })!;
+    escaped.note("as it&#x27;s/a/secret, and cut at it's%2Fa%2Fse…");
+    expect(log.text()).toContain('as [secret], and cut at [secret]…');
+    // A long reply is cleaned in no time: one with no cut in it costs no more than its length.
+    const before = performance.now();
+    cut.note('x'.repeat(64 * 1024));
+    expect(performance.now() - before).toBeLessThan(1000);
     const start = Buffer.from('correct horse battery').toString('base64').slice(0, 15);
     cut.note('not published (failed)', `Signing in failed: 451 ${start}….`);
     expect(log.text()).toContain('451 [secret]….');
