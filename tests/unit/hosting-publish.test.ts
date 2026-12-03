@@ -19,13 +19,17 @@ import { BASELINE_SECURITY_HEADERS, generateHostRedirects } from '@generator/hos
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
 import { installComponent, makeInstance } from '@engine/install';
+import { UNBUNDLED_PACKAGE } from '../../src/runtime/build-diagnostics';
+import { unbundledMessage } from '../../src/runtime/bundle-packages';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
   userData: '',
   /** Holds a build until the test lets it go; a build called off meanwhile ends as the real one does. */
   duringBuild: null as null | ((signal?: AbortSignal) => Promise<void>),
-  builds: 0
+  builds: 0,
+  /** What each build was asked for, in order. */
+  asked: [] as unknown[]
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -44,8 +48,9 @@ const filesIn = (dir: string): string[] =>
 vi.mock('../../src/main/runtime/manager', async (original) => ({
   ...(await original<typeof import('../../src/main/runtime/manager')>()),
   dependenciesReady: async () => true,
-  buildProject: async (dir: string, signal?: AbortSignal) => {
+  buildProject: async (dir: string, signal?: AbortSignal, options?: unknown) => {
     env.builds++;
+    env.asked.push(options);
     await env.duringBuild?.(signal);
     if (signal?.aborted) return { ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true };
     const out = join(dir, 'build');
@@ -2301,6 +2306,24 @@ describe('publishing a full site (#2522, #2524)', () => {
     if (!worker.ok) throw new Error(worker.message);
     expect(await node.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'acc', kind: 'worker', siteId: worker.site.id, siteName: 'bookshop', mode: 'full' })).toMatchObject({ ok: true, binding: { kind: 'worker', mode: 'full' } });
     expect(env.builds).toBe(0);
+  });
+
+  it('builds a web server’s full site to hold its own packages, and stops on one that can’t be bundled, named, uploading nothing (#3338)', async () => {
+    const c = new Controller(() => null);
+    env.asked = [];
+    const signal = new AbortController().signal;
+    for (const provider of ['web-server', 'vercel'] as const) await c.hostingServerBuilder!({ projectDir: temp('asked'), provider, signal });
+    expect(env.asked).toEqual([{ bundlePackages: true }, { host: 'vercel' }]);
+
+    const message = unbundledMessage(new Map([['better-sqlite3', 'native']]));
+    const failing = await bound({ node: true });
+    // As the build worker reports it.
+    failing.c.hostingServerBuilder = async () => ({ ok: false, error: message, failure: { message, code: UNBUNDLED_PACKAGE }, logs: [], exited: true });
+    const r = await publish(failing.c, 'p');
+    expect(r).toMatchObject({ ok: false, code: 'build-failed', message });
+    expect(message).toContain('“better-sqlite3” is, or needs, a native addon');
+    expect(failing.host.servers).toEqual([]);
+    expect(stagingLeft()).toEqual([]);
   });
 
   it('stops on a host’s build that failed, or holds a secret in its server code, uploading nothing', async () => {

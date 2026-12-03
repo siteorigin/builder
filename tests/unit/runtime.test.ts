@@ -87,6 +87,13 @@ describe('production build worker', () => {
     await after;
   });
 
+  it('asks for a server that holds its own packages only in the build told to (#3338)', async () => {
+    const builds = [buildProject('/project', undefined, { bundlePackages: true }), buildProject('/project')];
+    expect(workers.map((w) => w.posted)).toEqual([[{ type: 'build', dir: '/project', bundlePackages: true }], [{ type: 'build', dir: '/project' }]]);
+    for (const w of workers) w.emit('message', { type: 'built', ok: true, logs: [] });
+    await Promise.all(builds);
+  });
+
   it('builds a static website with the public variables it is given, and nothing else of them (#3041)', async () => {
     const p = buildProject('/project', undefined, { publicEnv: { PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', CRM_KEY: 'sk_live', public_lower: 'x', PUBLIC_: 'y', NODE_ENV: 'development', PUBLIC_BAD: 5 as unknown as string } });
     expect(forked[0].env).toMatchObject({ PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', NODE_ENV: 'production' });

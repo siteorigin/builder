@@ -1362,8 +1362,10 @@ export function publicBuildEnv(values: Readonly<Record<string, unknown>> | undef
  * worker never outlives it. A website built as a server is built for Node.js unless `host` names a host whose own
  * adapter builds it instead, for this build alone (shared/deploy-target.ts); a static website ignores it. `publicEnv`:
  * the public variables a static website has built in (publicBuildEnv), which its build reads from its environment.
+ * `bundlePackages`: a Node.js server holds the packages its server code imports, so nothing is installed where it runs,
+ * and one that can't be bundled fails the build (runtime/bundle-packages.ts).
  */
-export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>> } = {}): Promise<BuildOutcome> {
+export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>>; bundlePackages?: boolean } = {}): Promise<BuildOutcome> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true });
     const env = projectEnv({ ...publicBuildEnv(options.publicEnv), ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}) });
@@ -1452,6 +1454,6 @@ export function buildProject(dir: string, signal?: AbortSignal, options: { host?
       finish({ ok: false, cancelled: true, error: 'The build was called off.', logs: [] });
     }
     signal?.addEventListener('abort', calledOff, { once: true });
-    proc.postMessage({ type: 'build', dir });
+    proc.postMessage({ type: 'build', dir, ...(options.bundlePackages ? { bundlePackages: true } : {}) });
   });
 }
