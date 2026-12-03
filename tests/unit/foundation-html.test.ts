@@ -19,6 +19,7 @@ import { STYLES_DIR, defFile, generateProject, pageFile, resolveInstanceProps } 
 import { applyOperations } from '@engine/apply';
 import { getTheme } from '@catalogue/index';
 import { checkSvelteSource } from '../../src/main/codecheck';
+import { menuSection } from '@generator/menu-section';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 import { entryRoute } from '@shared/collections';
 
@@ -33,6 +34,7 @@ const COMPONENTS = [
   'media.gallery',
   'pricing.plans',
   'faq.list',
+  'pricing.menu',
   'contact.details',
   'hero.centered',
   'hero.split',
@@ -221,6 +223,56 @@ describe('stats.row', () => {
       expect.stringMatching(/^<dt[^>]*>Yearsinpractice<\/dt><dd[^>]*>15<\/dd>$/),
       expect.stringMatching(/^<dt[^>]*>Clientswhoreturn<\/dt><dd[^>]*>98%<\/dd>$/)
     ]);
+  });
+});
+
+describe('pricing.menu (#2283)', () => {
+  const ROWS = [
+    { id: 'a', category: 'Starters', name: 'Soup', price: '$9', description: 'With bread', tags: 'Vegan, GF' },
+    { id: 'b', category: 'Mains', name: 'Pie', price: '$18', description: '', tags: '' },
+    { id: 'c', category: ' starters ', name: 'Olives', price: '', description: '', tags: '' },
+    { id: 'd', category: '', name: 'Gift card', price: '$50', description: '', tags: '' },
+    { id: 'e', category: 'mains', name: 'Roast', price: '$22', description: '', tags: '45 min، حلال' },
+    { id: 'f', category: 'Desserts', name: ' ', price: '', description: '', tags: '' }
+  ];
+  const text = (s: string) => s.replace(/<[^>]+>/g, '').trim();
+  /** Each group as the page shows it: its heading, then its items' names. */
+  const groups = (out: string) =>
+    out
+      .split(/<div class="menu__group\b[^>]*>/)
+      .slice(1)
+      .map((g) => ({ label: text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(g)?.[1] ?? ''), names: [...g.matchAll(/<p class="menu__name\b[^>]*>([\s\S]*?)<\/p>/g)].map((m) => text(m[1])) }));
+
+  it('groups the items by category, those without one first, and shows each category once as it is first spelt', () => {
+    const out = authoredHtml('pricing.menu', { heading: 'Menu', items: ROWS });
+    expect(groups(out)).toEqual([
+      { label: '', names: ['Gift card'] },
+      { label: 'Starters', names: ['Soup', 'Olives'] },
+      { label: 'Mains', names: ['Pie', 'Roast'] }
+    ]);
+    expect(out).toContain('>With bread</p>');
+    // An item without a price shows neither it nor the dots leading to it.
+    expect(out.match(/menu__leader/g)).toHaveLength(4);
+    expect([...out.matchAll(/<li class="menu__badge\b[^>]*>([^<]*)<\/li>/g)].map((m) => m[1])).toEqual(['Vegan', 'GF', '45 min', 'حلال']);
+  });
+
+  it('puts the category headings one level below its own', () => {
+    expect(authoredHtml('pricing.menu', { headingLevel: 'h3', items: ROWS })).toMatch(/<h3[^>]*>[\s\S]*<h4[^>]*>Starters<\/h4>/);
+    expect(authoredHtml('pricing.menu', { headingLevel: 'h6', items: ROWS })).toMatch(/<h6[^>]*>Starters<\/h6>/);
+  });
+
+  it('is read by the Markdown, search and checks exactly as its code groups it', () => {
+    const def = bundle.defs['pricing.menu'];
+    const node: InstanceNode = { id: 'n_test', kind: 'instance', definitionId: def.id, props: { items: ROWS } };
+    const read = menuSection(def, { items: ROWS }, node);
+    expect(read.groups.map((g) => ({ label: g.label, names: g.items.map((i) => i.name) }))).toEqual(groups(authoredHtml('pricing.menu', { items: ROWS })));
+    expect(read.groups.flatMap((g) => g.items.flatMap((i) => i.badges))).toEqual(['Vegan', 'GF', '45 min', 'حلال']);
+    expect(read.categoryLevel).toBe(3);
+  });
+
+  it('shows no list for a damaged or missing one', () => {
+    for (const items of [null, [], [null, 'x', { id: 'a' }]]) expect(() => html('pricing.menu', { items }), JSON.stringify(items)).not.toThrow();
+    expect(html('pricing.menu', { items: [] })).not.toContain('<ul');
   });
 });
 

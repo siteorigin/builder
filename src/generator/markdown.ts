@@ -22,6 +22,7 @@ import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, t
 import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
+import { isMenuSection, menuSection } from './menu-section';
 import { hiddenLayers } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
 import { cardKey, isCardLink } from './card-links';
@@ -484,11 +485,33 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     addPlain(props.note);
   };
 
+  /**
+   * Foundation's Menu / price list, as the release shows it: its introduction, then each category's heading over its
+   * items, each with its price beside its name, its description and its badges, then its note.
+   */
+  const menu = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode) => {
+    const { heading, categoryLevel, groups } = menuSection(def, props, n);
+    addPlain(props.eyebrow);
+    addPlain(heading, TAG_LEVEL[String(props.headingLevel)]);
+    addPlain(props.lead);
+    for (const group of groups) {
+      addPlain(group.label, categoryLevel);
+      const rows = group.items.map((it) => {
+        const name = inline(it.name);
+        return [[name && `**${name}**`, inline(it.price)].filter(Boolean).join(' '), inline(it.description), inline(it.badges.join(', '))].filter(Boolean).join('\n  ');
+      });
+      const list = rows.filter(Boolean).map((row) => `- ${row}`);
+      add(list.join('\n'));
+    }
+    addPlain(props.note);
+  };
+
   /** What the theme's own code components show: their words around the table, form, video or recording, and a table's cells. */
   const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
     // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
     if (codePartsHidden(def, n, ['root'])) return;
     if (def.componentId === 'pricing.compare' && rendersAsShipped(def)) return compare(def, props, n, scope);
+    if (isMenuSection(def)) return menu(def, props, n);
     const which = shippedCode(state, def);
     // The compact video's only words are its caption.
     if (which === 'block.video') return void addPlain(props.caption);

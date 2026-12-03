@@ -2341,6 +2341,71 @@
 				}
 			},
 			{
+				"id": "price-list-salon",
+				"componentId": "pricing.menu",
+				"keywords": [
+					"menu",
+					"price",
+					"prices",
+					"list",
+					"dishes",
+					"food",
+					"drinks",
+					"services",
+					"treatments",
+					"restaurant",
+					"cafe",
+					"bakery",
+					"salon",
+					"spa",
+					"clinic"
+				],
+				"description": "A salon’s services and prices in two columns by category. A restaurant’s menu works the same way: each item names its course in category, and tags holds its badges, separated by commas",
+				"variants": {
+					"layout": "columns"
+				},
+				"props": {
+					"eyebrow": "Services",
+					"heading": "Cuts, colour and care",
+					"lead": "Colour appointments need a patch test two days before.",
+					"items": [
+						{
+							"category": "Cuts",
+							"name": "Wash and cut",
+							"price": "$65",
+							"description": "Includes a short consultation.",
+							"tags": "45 min"
+						},
+						{
+							"category": "Cuts",
+							"name": "Fringe trim",
+							"price": "$15",
+							"tags": "10 min"
+						},
+						{
+							"category": "Colour",
+							"name": "Root tint",
+							"price": "From $85",
+							"description": "Price depends on length.",
+							"tags": "90 min, Patch test"
+						},
+						{
+							"category": "Colour",
+							"name": "Full head highlights",
+							"price": "From $160",
+							"description": "Includes a toner and blow-dry.",
+							"tags": "2 hr 30 min, Patch test"
+						},
+						{
+							"category": "Treatments",
+							"name": "Deep conditioning",
+							"price": "$30",
+							"tags": "15 min"
+						}
+					]
+				}
+			},
+			{
 				"id": "faq-common",
 				"componentId": "faq.list",
 				"keywords": [
@@ -9541,6 +9606,329 @@
 				"pack": "foundation",
 				"packVersion": "0.1.0",
 				"componentId": "pricing.compare"
+			},
+			"license": "MIT-0"
+		},
+		{
+			"schemaVersion": 19,
+			"componentId": "pricing.menu",
+			"contractVersion": 1,
+			"name": "Menu / price list",
+			"description": "An itemized menu or list of services, grouped by course or category: each item with its price lined up at the end of the row, a short description and badges such as GF, Vegan or 45 min.",
+			"category": "conversion",
+			"tags": [
+				"menu",
+				"price list",
+				"dishes",
+				"services",
+				"food",
+				"drinks",
+				"restaurant",
+				"cafe",
+				"bakery",
+				"salon",
+				"spa",
+				"clinic",
+				"treatments",
+				"rates"
+			],
+			"icon": "list",
+			"properties": {
+				"eyebrow": {
+					"type": "string",
+					"label": "Eyebrow",
+					"default": "Price list"
+				},
+				"heading": {
+					"type": "string",
+					"label": "Heading",
+					"default": "What each service costs",
+					"sampleDefault": true
+				},
+				"headingLevel": {
+					"type": "enum",
+					"label": "Heading level",
+					"default": "h2",
+					"options": [
+						{
+							"value": "h1",
+							"label": "Heading 1 (page title)"
+						},
+						{
+							"value": "h2",
+							"label": "Heading 2"
+						},
+						{
+							"value": "h3",
+							"label": "Heading 3"
+						},
+						{
+							"value": "h4",
+							"label": "Heading 4"
+						},
+						{
+							"value": "h5",
+							"label": "Heading 5"
+						},
+						{
+							"value": "h6",
+							"label": "Heading 6"
+						}
+					],
+					"description": "Where this heading sits in the page outline that screen readers navigate. Use Heading 1 for the page title only. It does not change how the heading looks."
+				},
+				"lead": {
+					"type": "string",
+					"label": "Supporting text",
+					"default": "Book one visit or the whole project. Every price is agreed in writing before work begins.",
+					"multiline": true,
+					"sampleDefault": true
+				},
+				"items": {
+					"type": "list",
+					"label": "Items",
+					"itemLabel": "Item",
+					"fields": {
+						"category": {
+							"type": "string",
+							"label": "Course or category",
+							"default": "",
+							"description": "Items with the same one are listed together under it as a heading, in the order each is first used. Items without one come first."
+						},
+						"name": {
+							"type": "string",
+							"label": "Name",
+							"default": "Item name",
+							"required": true,
+							"sampleDefault": true
+						},
+						"price": {
+							"type": "string",
+							"label": "Price",
+							"default": "",
+							"description": "As visitors should read it, such as $12, From $85 or By quote. Leave it empty to show none."
+						},
+						"description": {
+							"type": "string",
+							"label": "Description",
+							"default": "",
+							"multiline": true
+						},
+						"tags": {
+							"type": "string",
+							"label": "Badges",
+							"default": "",
+							"description": "Short labels such as GF, Vegan or 45 min, separated by commas."
+						}
+					},
+					"default": [
+						{
+							"id": "item-1",
+							"category": "Consultations",
+							"name": "Home consultation",
+							"price": "$350",
+							"description": "Two hours in your home to talk through ideas, priorities and budget, with a written summary afterwards.",
+							"tags": "2 hours"
+						},
+						{
+							"id": "item-2",
+							"category": "Consultations",
+							"name": "Video consultation",
+							"price": "$180",
+							"description": "The same conversation on a call, working from your photos and measurements.",
+							"tags": "1 hour, Online"
+						},
+						{
+							"id": "item-3",
+							"category": "Consultations",
+							"name": "Follow-up visit",
+							"price": "$120",
+							"description": "A second look once you have had time to think.",
+							"tags": "45 min"
+						},
+						{
+							"id": "item-4",
+							"category": "Design",
+							"name": "Single room",
+							"price": "From $1,900",
+							"description": "Layout, materials and a shopping list for one room.",
+							"tags": "3 weeks"
+						},
+						{
+							"id": "item-5",
+							"category": "Design",
+							"name": "Complete design package",
+							"price": "$4,800",
+							"description": "Concept, finishes and drawings, ready for builders to quote.",
+							"tags": "6 to 10 weeks"
+						},
+						{
+							"id": "item-6",
+							"category": "Design",
+							"name": "Full service",
+							"price": "By quote",
+							"description": "Design plus coordination through to handover.",
+							"tags": ""
+						}
+					],
+					"max": 100,
+					"titleField": "name",
+					"sampleDefault": true
+				},
+				"note": {
+					"type": "string",
+					"label": "Note under the list",
+					"default": "",
+					"multiline": true,
+					"description": "A short line under the items, such as what the badges mean or how to ask about allergies."
+				}
+			},
+			"parts": {
+				"root": {
+					"nodeId": "root",
+					"label": "Section",
+					"styleControls": [
+						"paddingBlock",
+						"background"
+					]
+				},
+				"heading": {
+					"nodeId": "heading",
+					"label": "Heading",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"category": {
+					"nodeId": "category",
+					"label": "Category headings",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"item": {
+					"nodeId": "item",
+					"label": "Items",
+					"styleControls": [
+						"paddingBlock"
+					]
+				},
+				"name": {
+					"nodeId": "name",
+					"label": "Item names",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				},
+				"price": {
+					"nodeId": "price",
+					"label": "Prices",
+					"styleControls": [
+						"textStyle",
+						"color"
+					]
+				}
+			},
+			"variantAxes": {
+				"tone": {
+					"label": "Tone",
+					"prop": "variant_tone",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "Default"
+						},
+						"muted": {
+							"label": "Soft background"
+						},
+						"inverse": {
+							"label": "Dark"
+						}
+					}
+				},
+				"layout": {
+					"label": "Layout",
+					"prop": "variant_layout",
+					"default": "default",
+					"options": {
+						"default": {
+							"label": "One column, categories beside"
+						},
+						"columns": {
+							"label": "Two columns"
+						}
+					}
+				}
+			},
+			"examples": [
+				{
+					"description": "A neighbourhood café’s menu in two columns, by course",
+					"props": {
+						"eyebrow": "Menu",
+						"heading": "Breakfast until three",
+						"lead": "Everything is made here each morning.",
+						"items": [
+							{
+								"category": "Breakfast",
+								"name": "Porridge with stewed pears",
+								"price": "$9",
+								"description": "Oats, cinnamon and toasted hazelnuts",
+								"tags": "Vegan"
+							},
+							{
+								"category": "Breakfast",
+								"name": "Eggs on sourdough",
+								"price": "$12",
+								"description": "Two free-range eggs, poached or scrambled",
+								"tags": "V"
+							},
+							{
+								"category": "Lunch",
+								"name": "Soup of the day",
+								"price": "$11",
+								"description": "With seeded bread",
+								"tags": "GF on request"
+							},
+							{
+								"category": "Lunch",
+								"name": "Roast chicken salad",
+								"price": "$16",
+								"description": "Fennel, orange and almonds",
+								"tags": "GF"
+							},
+							{
+								"category": "Drinks",
+								"name": "Flat white",
+								"price": "$5",
+								"description": "",
+								"tags": ""
+							},
+							{
+								"category": "Drinks",
+								"name": "Pot of tea",
+								"price": "$4.50",
+								"description": "For one or two",
+								"tags": ""
+							}
+						],
+						"note": "V vegetarian, GF made without gluten. Please tell us about any allergies before you order."
+					},
+					"variants": {
+						"layout": "columns"
+					}
+				}
+			],
+			"id": "foundation.pricing.menu",
+			"kind": "code",
+			"owner": "theme",
+			"source": "<script>\n\t/**\n\t * Menu / price list: items grouped under their course or category, each a row of its name, dots leading to its price\n\t * at the row's end, a short description and badges (GF, Vegan, 45 min). The categories stand beside their items, or\n\t * over them in two columns that read down the first, then the second.\n\t */\n\timport { has } from '../runtime/util.js';\n\n\tlet {\n\t\teyebrow = 'Price list',\n\t\theading = 'What each service costs',\n\t\theadingLevel = 'h2',\n\t\tlead = 'Book one visit or the whole project. Every price is agreed in writing before work begins.',\n\t\titems,\n\t\tnote = '',\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tso_text,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n\t/** Each category's heading sits one level below the section's (Heading 6 at most), so the page's outline skips none. */\n\tconst itemHeading = $derived(`h${Math.min(Number(/^h([1-6])$/.exec(headingLevel)?.[1] ?? 2) + 1, 6)}`);\n\t/** A value's words, a number a collection's field gives among them. */\n\tconst words = (value) => (value && (typeof value === 'string' || typeof value === 'number') ? String(value).trim() : '');\n\t/**\n\t * The items by category, each category once, in the order the items first name it and spelt as it is there (\"Mains\"\n\t * and \" mains\" are one). Items that name none come first, under the section's own heading, so none reads as part of\n\t * a category it is not in. An item with no words of its own shows nothing.\n\t */\n\tconst groups = $derived.by(() => {\n\t\tconst named = [];\n\t\tconst plain = { key: '', label: '', items: [] };\n\t\tfor (const item of Array.isArray(items) ? items : []) {\n\t\t\tif (!has(item?.name) && !has(item?.price) && !has(item?.description) && !has(item?.tags)) continue;\n\t\t\tconst label = words(item.category);\n\t\t\tconst key = label.toLowerCase();\n\t\t\tlet group = key ? named.find((g) => g.key === key) : plain;\n\t\t\tif (!group) named.push((group = { key, label, items: [] }));\n\t\t\tgroup.items.push(item);\n\t\t}\n\t\treturn [plain, ...named].filter((g) => g.items.length);\n\t});\n\t/** An item's badges, each of the words between its commas (Arabic, Chinese and Japanese ones too). */\n\tconst badges = (tags) => words(tags).split(/[,،，、]/).map(words).filter(Boolean);\n</script>\n\n<section\n\tclass={['menu', 'so-section', `menu--tone-${variant_tone}`, `menu--layout-${variant_layout}`, so_o?.root, className]}\n\tid={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}\n>\n\t<div class=\"menu__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"menu__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"menu__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['menu__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"menu__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(groups)}\n\t\t\t<div class={['menu__groups', groups.length === 1 && 'menu__groups--single']}>\n\t\t\t\t{#each groups as group (group.key)}\n\t\t\t\t\t<div class=\"menu__group\">\n\t\t\t\t\t\t{#if has(group.label)}\n\t\t\t\t\t\t\t<svelte:element this={itemHeading} class={['menu__category', so_o?.category]}>{group.label}</svelte:element>\n\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t<ul class=\"menu__items\">\n\t\t\t\t\t\t\t{#each group.items as item (item.id)}\n\t\t\t\t\t\t\t\t<li class={['menu__item', so_o?.item]}>\n\t\t\t\t\t\t\t\t\t<div class=\"menu__row\">\n\t\t\t\t\t\t\t\t\t\t{#if has(item.name)}<p data-so-text={so_text?.('items.name', item.id)} class={['menu__name', so_o?.name]}>{item.name}</p>{/if}\n\t\t\t\t\t\t\t\t\t\t{#if has(item.price)}\n\t\t\t\t\t\t\t\t\t\t\t<span class=\"menu__leader\" aria-hidden=\"true\"></span>\n\t\t\t\t\t\t\t\t\t\t\t<!-- A price reads in its own direction, so \"$12–$15\" never runs backwards in right-to-left text. -->\n\t\t\t\t\t\t\t\t\t\t\t<p class={['menu__price', so_o?.price]}><bdi data-so-text={so_text?.('items.price', item.id)}>{item.price}</bdi></p>\n\t\t\t\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t\t\t\t</div>\n\t\t\t\t\t\t\t\t\t{#if has(item.description)}<p data-so-text={so_text?.('items.description', item.id)} class=\"menu__description\">{item.description}</p>{/if}\n\t\t\t\t\t\t\t\t\t{#if has(badges(item.tags))}\n\t\t\t\t\t\t\t\t\t\t<ul class=\"menu__badges\">\n\t\t\t\t\t\t\t\t\t\t\t{#each badges(item.tags) as badge, i (i)}<li class=\"menu__badge\">{badge}</li>{/each}\n\t\t\t\t\t\t\t\t\t\t</ul>\n\t\t\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t\t\t</li>\n\t\t\t\t\t\t\t{/each}\n\t\t\t\t\t\t</ul>\n\t\t\t\t\t</div>\n\t\t\t\t{/each}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(note)}<p data-so-text={so_text?.('note')} class=\"menu__note\">{note}</p>{/if}\n\t</div>\n</section>\n\n<style>\n\t.menu {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.menu:where(.menu--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.menu:where(.menu--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.menu__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.menu__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.menu__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.menu--tone-inverse) .menu__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.menu__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.menu__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.menu--tone-inverse) .menu__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t/* A category over its items on a phone. */\n\t.menu__groups {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t}\n\t.menu__group {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-md);\n\t\tmin-width: 0;\n\t}\n\t.menu__category {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\t.menu__items {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tmin-width: 0;\n\t}\n\t/* The room between items is all below each one, so an item that starts a second column starts at its top. */\n\t.menu__item {\n\t\tpadding-block: 0 var(--so-space-xl);\n\t}\n\t.menu__item:where(:last-child) {\n\t\tpadding-block-end: 0;\n\t}\n\n\t/* The name, the dots and the price share a baseline; a name of several lines meets its price on the last. */\n\t.menu__row {\n\t\tdisplay: flex;\n\t\talign-items: baseline;\n\t\talign-items: last baseline;\n\t\tgap: var(--so-space-xs);\n\t}\n\t.menu__name {\n\t\tmin-width: 0;\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: 600;\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\toverflow-wrap: anywhere;\n\t}\n\t.menu__leader {\n\t\tflex: 1 1 var(--so-space-md);\n\t\tmin-width: var(--so-space-md);\n\t\tborder-block-end: 1px dotted color-mix(in srgb, currentColor 45%, transparent);\n\t}\n\t.menu__price {\n\t\tflex: none;\n\t\tmax-width: 45%;\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: 600;\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\tfont-variant-numeric: tabular-nums;\n\t\ttext-align: end;\n\t\toverflow-wrap: anywhere;\n\t}\n\t.menu__description {\n\t\tmax-width: 34em;\n\t\tmargin-block-start: var(--so-space-2xs);\n\t\tfont-family: var(--so-text-body-family);\n\t\tfont-size: var(--so-text-body-size);\n\t\tline-height: var(--so-text-body-line-height);\n\t\tfont-weight: var(--so-text-body-weight);\n\t\tletter-spacing: var(--so-text-body-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.menu--tone-inverse) .menu__description {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t.menu__badges {\n\t\tdisplay: flex;\n\t\tflex-wrap: wrap;\n\t\tgap: var(--so-space-2xs);\n\t\tmargin-block-start: var(--so-space-xs);\n\t}\n\t.menu__badge {\n\t\tpadding-inline: var(--so-space-xs);\n\t\tborder: 1px solid color-mix(in srgb, currentColor 22%, transparent);\n\t\tborder-radius: var(--so-radius-sm);\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: 500;\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\toverflow-wrap: anywhere;\n\t}\n\t.menu__note {\n\t\tmax-width: 48em;\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.menu--tone-inverse) .menu__note {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t@media screen and (min-width: 768px) {\n\t\t/* Each category in a rail at the start, its items beside it: a price is never a page's width from its name. */\n\t\t:where(.menu--layout-default) .menu__group {\n\t\t\tdisplay: grid;\n\t\t\tgrid-template-columns: minmax(0, 1fr) minmax(0, 2fr);\n\t\t\tgap: var(--so-space-2xl);\n\t\t}\n\t\t:where(.menu--layout-default) .menu__items {\n\t\t\tgrid-column: 2;\n\t\t}\n\t\t/* Without a category there is no rail to stand beside. */\n\t\t:where(.menu--layout-default .menu__groups--single) .menu__group:where(:not(:has(.menu__category))) {\n\t\t\tdisplay: flex;\n\t\t\tmax-width: 760px;\n\t\t}\n\n\t\t/* Columns fill downwards, each category kept whole; a list with no second category breaks between its items. */\n\t\t:where(.menu--layout-columns) .menu__groups {\n\t\t\tdisplay: block;\n\t\t\tcolumns: 2;\n\t\t\tcolumn-gap: var(--so-space-3xl);\n\t\t}\n\t\t:where(.menu--layout-columns) .menu__group {\n\t\t\tbreak-inside: avoid;\n\t\t\tmargin-block-end: var(--so-space-2xl);\n\t\t}\n\t\t:where(.menu--layout-columns) .menu__group:where(:last-child) {\n\t\t\tmargin-block-end: 0;\n\t\t}\n\t\t:where(.menu--layout-columns .menu__groups--single) .menu__group {\n\t\t\tdisplay: block;\n\t\t\tbreak-inside: auto;\n\t\t}\n\t\t:where(.menu--layout-columns .menu__groups--single) .menu__items {\n\t\t\tdisplay: block;\n\t\t}\n\t\t:where(.menu--layout-columns .menu__groups--single) .menu__category {\n\t\t\tmargin-block-end: var(--so-space-md);\n\t\t\tcolumn-span: all;\n\t\t}\n\t\t:where(.menu--layout-columns) .menu__item {\n\t\t\tbreak-inside: avoid;\n\t\t}\n\t}\n\n\t/* Printed, a menu is one column, whichever its layout on screen. */\n\t@media print {\n\t\t.menu__category {\n\t\t\tbreak-after: avoid;\n\t\t}\n\t}\n</style>\n",
+			"provenance": {
+				"pack": "foundation",
+				"packVersion": "0.1.0",
+				"componentId": "pricing.menu"
 			},
 			"license": "MIT-0"
 		},
@@ -17628,6 +18016,18 @@
 				}
 			}
 		},
+		"pricing.menu": {
+			"default": "previews/pricing.menu.webp",
+			"variants": {
+				"tone": {
+					"muted": "previews/pricing.menu--tone-muted.webp",
+					"inverse": "previews/pricing.menu--tone-inverse.webp"
+				},
+				"layout": {
+					"columns": "previews/pricing.menu--layout-columns.webp"
+				}
+			}
+		},
 		"data.table": {
 			"default": "previews/data.table.webp",
 			"variants": {
@@ -18932,6 +19332,22 @@
 		"previews/pricing.compare.webp": {
 			"size": 4752,
 			"sha256": "7a04d002075a3c2ef7abde23f80bedde7f0cb7facc37eec783c448c061a4ba9b"
+		},
+		"previews/pricing.menu--layout-columns.webp": {
+			"size": 4482,
+			"sha256": "f3957ad198d273bd1820981507d70969f3ccc0ce178539062840c9568a524620"
+		},
+		"previews/pricing.menu--tone-inverse.webp": {
+			"size": 3848,
+			"sha256": "3cd57e9b6eed646067fdbb165175cd005df2ecfed2bb136ed0c6ed407ed9f8b0"
+		},
+		"previews/pricing.menu--tone-muted.webp": {
+			"size": 3614,
+			"sha256": "ec5b0e62321e63b0879a0dcb88a687ecddbe5ce4a1abdba55b66e249669c2d50"
+		},
+		"previews/pricing.menu.webp": {
+			"size": 3638,
+			"sha256": "141a6dd0d4be3a7aad7edb330d771fddf2950fc444ef4c8fa9fe9e1bdb8ef44e"
 		},
 		"previews/pricing.plans--tone-inverse.webp": {
 			"size": 5426,

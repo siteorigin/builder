@@ -19,6 +19,7 @@ import { richTextToPlain, toRichText } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
 import { codePartsHidden, entryArticle, evaluate, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
 import { showsBody } from './entry-template';
+import { isMenuSection, menuSection } from './menu-section';
 import { collectionKind, siteEntries } from '@shared/collections';
 import { archiveWords, collectionIndexRoutes } from '@shared/archives';
 import { isDraftPage, publishedState, resolveLink } from './index';
@@ -213,7 +214,10 @@ function shownWords(state: ProjectState, page: PageDoc, hidden: Set<string>): { 
       // The theme's own table and comparison, as the app ships them: any other code's markup decides what it shows.
       if (!rendersAsShipped(def)) return;
       if (def.componentId === 'pricing.compare') add(extras, reportId, comparisonWords(state, def, props, n));
-      else if (shippedCode(state, def) === 'data.table') add(extras, reportId, tableWords(props.table));
+      else if (isMenuSection(def)) {
+        const { heading, groups } = menuSection(def, props, n);
+        add(extras, reportId, [props.eyebrow, heading, props.lead, ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]), props.note]);
+      } else if (shippedCode(state, def) === 'data.table') add(extras, reportId, tableWords(props.table));
     }
   });
   return { order, outline: (layer) => outlined.get(layer) ?? [], extra: (layer) => extras.get(layer) ?? [] };

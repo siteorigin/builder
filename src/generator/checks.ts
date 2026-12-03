@@ -43,6 +43,7 @@ import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-sty
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
 import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
+import { isMenuSection, menuSection } from './menu-section';
 import { headingInMarkdownOnly, itemHeadingTag, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
@@ -1459,6 +1460,12 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       }
       if (isComponent(def, 'media.embed') && !parseEmbedUrl(props.url)) {
         if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'embedded content', fix: 'Paste the address or embed code of the content' });
+        return;
+      }
+      // The Menu / price list is its heading over the items its code groups, so it is read as that code reads them (#2283).
+      if (isMenuSection(def) && !menuSection(def, props, n).groups.length) {
+        const list = def.properties.items;
+        if (!hidden() && list?.type === 'list') report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), ...listFix(state, n, 'items', list, false, entry) });
         return;
       }
       // A Compact video with no player and no caption shows nothing, as does a Compact map or embed with nothing to show
@@ -4425,7 +4432,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed' || asShipped === 'block.audio') return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
-        if (!which) uninspected ||= owner.kind !== 'shell';
+        if (!which && !isMenuSection(def)) uninspected ||= owner.kind !== 'shell';
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
           add({ level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra }, scope);
@@ -4437,6 +4444,15 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           if ((isBinding(layout) ? evaluate(layout, scope) : layout) === 'minimal') return;
           if (shown(props.links, state)) for (const prop of footerColumnHeadings(props.links)) heading(props[prop], 2);
           if (shown(props.contact, state)) heading(props.contactHeading, 2);
+          return;
+        }
+        // The Menu / price list shows its heading at the level its placement chooses, and each category's one below it.
+        if (isMenuSection(def)) {
+          if (codePartsHidden(def, n, ['root'])) return;
+          const menu = menuSection(def, props, n);
+          const at = (partId: string) => (inDef ? {} : { direct: true, partId });
+          heading(menu.heading, levelOf(props.headingLevel), inDef ? {} : { ...at('heading'), levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] });
+          for (const group of menu.groups) heading(group.label, menu.categoryLevel, inDef ? {} : { ...at('category'), levelFromSection: true });
           return;
         }
         if (compare) {

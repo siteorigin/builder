@@ -45,6 +45,8 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'pricing.plans': [...INTRO, 'plans.name', 'plans.pricePrefix', 'plans.price', 'plans.period', 'plans.priceNote', 'plans.description', 'plans.features', 'plans.actionLabel'],
   'pricing.toggle': [...INTRO, 'plans.name', 'plans.description', 'plans.features', 'plans.actionLabel'],
   'pricing.compare': [...INTRO, 'note'],
+  // An item's category and badges are read by its code, which groups the items by one and cuts the other at its commas.
+  'pricing.menu': [...INTRO, 'note', 'items.name', 'items.price', 'items.description'],
   'faq.list': [...INTRO, 'items.question', 'items.answer'],
   'content.pages': INTRO,
   'blog.featured': INTRO,

@@ -186,6 +186,7 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
     ['testimonials.grid', 'items', 'Home: the Testimonials “What clients say once the builders have gone” has no testimonials to show visitors. Add its testimonials, or remove the section.'],
     ['team.grid', 'people', 'Home: the Team “The people you will work with” has no people to show visitors. Add its people, or remove the section.'],
     ['pricing.plans', 'plans', 'Home: the Pricing “Clear packages, fixed fees” has no plans to show visitors. Add its plans, or remove the section.'],
+    ['pricing.menu', 'items', 'Home: the Menu / price list “What each service costs” has no items to show visitors. Add its items, or remove the section.'],
     ['faq.list', 'items', 'Home: the FAQ “What clients ask before we start” has no items to show visitors. Add its items, or remove the section.']
   ])('reports %s with no %s in Project health and the export notes', (componentId, list, message) => {
     const { s, placed } = emptied(componentId, list);

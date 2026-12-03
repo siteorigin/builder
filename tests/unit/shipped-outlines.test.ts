@@ -32,6 +32,7 @@ const ELSEWHERE: Record<string, string> = {
   'layout.split': 'shows only what is placed in its slots',
   'data.table': 'written with its cells by generator/markdown.ts',
   'pricing.compare': 'written as a table by generator/markdown.ts',
+  'pricing.menu': 'its items are grouped by category in generator/menu-section.ts',
   'media.video': 'written by generator/markdown.ts',
   'block.video': 'written by generator/markdown.ts',
   'media.map': 'written by generator/markdown.ts',
