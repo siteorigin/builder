@@ -10185,6 +10185,11 @@ export class Controller {
     return JSON.stringify(published);
   }
 
+  /** Whether two web server folders sign in as the same user on the same server, whatever the protocol, port or way of signing in (#3294). */
+  private static webServerSameLogin(a: Pick<WebServerFolder, 'host' | 'username'>, b: Pick<WebServerFolder, 'host' | 'username'>): boolean {
+    return a.host === b.host && a.username === b.username;
+  }
+
   /** Who a web server folder's credential is kept for: the project in its folder, and the server account and folder. */
   private webServerOwner(s: ProjectSession, server: WebServerFolder): WebServerCredentialOwner {
     const owner = this.deployOwner(s);
@@ -10195,9 +10200,10 @@ export class Controller {
    * Choose a folder on the author's own web server as where the open project's static site is published (#2659): its
    * server, how it is reached, the folder, and the Public URL visitors reach it at, with the password or private key to
    * sign in with. The credential is kept for this target alone, in the user's own file, and never sent back. The same
-   * server, user, folder and address again keeps the target as it is, receipt and accepted identity, and takes a new
-   * password only when one is given. Another folder on the same server keeps the identity the author accepted for it,
-   * and, given no password, the one kept for the target it replaces. Test and connect (#3161): nothing is saved until
+   * server, user, folder and address again keeps the target as it is, with its receipt, and takes a new password only
+   * when one is given: over SFTP or FTPS, at any port, with a password or a key, since those change only how Builder
+   * signs in (#3294). The identity the author accepted is kept only on the same protocol and port. Another folder on
+   * the same server keeps that identity, and, given no password, the one kept for the target it replaces. Test and connect (#3161): nothing is saved until
    * it signs in, finds the folder (made only when `makeFolder` says so) and puts a file there and deletes it again
    * (testWebServer). A server whose identity the author hasn't accepted answers `untrusted-server` first, before the
    * password is sent: saving again with that very fingerprint accepts it. A website already in the folder is saved
@@ -10243,12 +10249,17 @@ export class Controller {
     const credOwner = this.webServerOwner(s, server);
     const before = await readDeployBindingsToReplace(s.dir, owner).catch((): HostingBindings => ({ static: null, full: null }));
     const was = before.static?.server ? before.static : null;
-    const same = !!was && was.accountId === target.accountId && was.siteId === folder && was.server!.publicUrl === address && was.server!.auth === server.auth;
+    // The same user on the same server (#3294): over SFTP or FTPS, at any port, it is the account its password is for.
+    const sameLogin = !!was && Controller.webServerSameLogin(was.server!, server);
+    // The same site: that account's folder, at the same address. How Builder signs in to it (protocol, port, password or
+    // key) is not the site, so changing it keeps the target, and the receipt of what is live there.
+    const same = sameLogin && was!.siteId === folder && was!.server!.publicUrl === address;
     // The same server (protocol, host and port): the identity the author accepted there holds for any folder on it.
     const sameServer = !!was && was.server!.protocol === protocol && was.server!.host === host && was.server!.port === port;
     const id = same ? was!.id : `hb_${randomBytes(12).toString('hex')}`;
     let credential = given;
-    if (!credential && was && was.accountId === target.accountId && was.server!.auth === server.auth) credential = await this.webServerCredentials.resolve(was.id, this.webServerOwner(s, was.server!)).catch(() => null);
+    const wasOwner = was ? this.webServerOwner(s, was.server!) : null;
+    if (!credential && sameLogin && was!.server!.auth === server.auth) credential = await this.webServerCredentials.resolve(was!.id, wasOwner!).catch(() => null);
     if (!credential) return invalid(r.auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.');
     // The identity to sign in with: one this very server showed a browse or a save from this project, which the author
     // then accepted (#2660, #3161), else the one accepted for the target on the same server. Any other fingerprint is
@@ -10296,9 +10307,10 @@ export class Controller {
       server: { ...server, trustedFingerprint: fingerprint }
     };
     // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
-    // as it was when the same target was saved with a new password.
-    const credentialChanged = !same || !!given;
-    const previous = same && given ? await this.webServerCredentials.resolve(id, credOwner).catch(() => null) : null;
+    // as it was when the same target was saved with a new password, or now signs in to the account another way (it is
+    // kept for the account it signs in to, which names the protocol and port).
+    const credentialChanged = !same || !!given || was!.accountId !== target.accountId;
+    const previous = same && credentialChanged ? await this.webServerCredentials.resolve(id, wasOwner!).catch(() => null) : null;
     if (credentialChanged) {
       try {
         await this.webServerCredentials.set(id, credOwner, credential);
@@ -10328,7 +10340,7 @@ export class Controller {
         // Only when the target written is not this one: a write that landed but could not be confirmed keeps its credential.
         const landed = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
         if (landed !== undefined && landed?.id !== id) await this.webServerCredentials.forget(id, owner).catch(() => undefined);
-      } else if (given) await (previous ? this.webServerCredentials.set(id, credOwner, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
+      } else if (credentialChanged) await (previous ? this.webServerCredentials.set(id, wasOwner!, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
       if (calledOff || signal.aborted || this.closing) return closed;
       if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
       return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
@@ -10393,12 +10405,12 @@ export class Controller {
       const { protocol, host, port, username, auth, given } = conn;
       const directory = webServerFolder(r.directory === undefined ? '.' : r.directory);
       if (!directory) return { ok: false, code: 'invalid', message: 'That is not a folder on the server.' };
-      const account = webServerAccountId({ protocol, host, port, username });
       const endpoint = Controller.webServerEndpoint({ protocol, host, port });
-      // The target the open project publishes to now, on the same account: its credential and the identity accepted there.
+      // The target the open project publishes to now, for the same user on the server: its credential, and the identity
+      // accepted there.
       const bound = await readDeployBinding(s.dir, this.deployOwner(s), 'static').catch(() => null);
       const was = bound?.server ? bound : null;
-      const sameAccount = !!was?.server && was.accountId === account && was.server.auth === auth;
+      const sameAccount = !!was?.server && Controller.webServerSameLogin(was.server, { host, username }) && was.server.auth === auth;
       const credential = given ?? (sameAccount ? await this.webServerCredentials.resolve(was!.id, this.webServerOwner(s, was!.server!)).catch(() => null) : null);
       if (!credential) return { ok: false, code: 'invalid', message: auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.' };
       const pinned = was?.server && Controller.webServerEndpoint(was.server) === endpoint ? was.server.trustedFingerprint : null;
