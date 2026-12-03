@@ -184,6 +184,7 @@ describe('open metrics', () => {
         span('session.open.validate', 1050, 16),
         span('session.generate', 1100, 30, { attrs: { variant: 'clean' } }),
         span('session.generate', 1125, 25, { attrs: { variant: 'dev' } }),
+        r('editor.evaluated', 1400),
         span('session.publish', 1600, 540, { attrs: { initial: false }, dc: { 'files.read': 100, 'files.hashed': 200, 'fs.writes': 2, 'fs.syncCalls': 900, 'files.stats': 300, 'files.hashedBytes': 4_000_000 } }),
         span('session.sweep', 1602, 1),
         span('session.open', 1603, 600, { dc: { 'files.read': 170, 'docs.read': 12, 'files.hashed': 210, 'fs.durableWrites': 1, 'fs.fsyncs': 4 } }),
@@ -234,6 +235,8 @@ describe('open metrics', () => {
     expect([v('open.firstSnapshotSent'), v('open.editorShown'), v('open.runtimeForked'), v('open.runtimeReady')]).toEqual([700, 730, 740, 1000]);
     // The kept page, shown no later than the editor (#1766).
     expect(v('open.keptPageShown')).toBe(731);
+    // The editor's code evaluated, which the click asked for.
+    expect(v('open.editorEvaluated')).toBe(400);
     expect([v('open.runtimeStarted'), v('open.runtimeViteLoaded'), v('open.runtimeServerCreated'), v('open.runtimeFirstRequest'), v('open.runtimeFirstResponse')]).toEqual([790, 850, 950, 1030, 1250]);
     // Fork to listening, listening to the first page answered, that answer to the canvas ready; the editor shown to it.
     expect([v('open.forkToListen'), v('open.listenToFirstResponse'), v('open.firstResponseToCanvasReady'), v('open.editorToCanvasReady')]).toEqual([260, 250, 250, 770]);
@@ -277,6 +280,7 @@ describe('open metrics', () => {
     expect(open.measure(trace((x) => x.name === 'scenario.end'), facts).missing).toEqual(['scenario.end (main)']);
     expect(open.measure(trace((x) => x.name === 'session.publish'), facts).missing).toEqual(['session.publish']);
     expect(open.measure(trace((x) => x.name === 'session.sweep'), facts).missing).toEqual(['session.sweep']);
+    expect(open.measure(trace((x) => x.name === 'editor.evaluated'), facts).missing).toEqual(['editor.evaluated']);
     expect(open.measure(trace((x) => x.name === 'scenario.start' && x.proc === 'main'), facts).missing).toEqual(['scenario.start (main)']);
     // A new project's first publication is never taken for the open's.
     const created = new Trace(trace().records.map((x) => (x.name === 'session.publish' ? { ...x, attrs: { initial: true } } : x)));

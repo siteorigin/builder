@@ -379,8 +379,7 @@
   .composer-attachments .image-chip { min-height: 28px; background: var(--panel-2); }
   .composer-attachments .image-chip-open { min-height: 28px; padding: 2px; gap: 6px; }
   .composer-attachments .image-chip .asset-thumb { width: 24px; height: 24px; object-fit: contain; }
-  /* The live guest's composer still names its reach in a row under the text. */ The page it starts from is quieter and
-     gives way first when the panel is narrow. */
+  /* The live guest's composer still names its reach in a row under the text. */
   .composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; max-height: 96px; overflow-y: auto; scrollbar-width: thin; padding: 4px 6px; }
   /* The row scrolls, so the focus ring of what is inside it is drawn 2px in, as in other clipping containers. */
   .composer-context :focus-visible { outline-offset: -2px; }

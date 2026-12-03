@@ -42,7 +42,8 @@ const dismissStops = () => [...document.querySelectorAll<HTMLElement>('.toasts .
 export const openDialogs: HTMLElement[] = [];
 const dialogWatchers = new Set<() => void>();
 const dialogsChanged = () => dialogWatchers.forEach((fn) => fn());
-const watchDialogs = (fn: () => void) => {
+/** Calls `fn` whenever a dialog opens or closes; returns what stops it. */
+export const watchDialogs = (fn: () => void) => {
   dialogWatchers.add(fn);
   return () => void dialogWatchers.delete(fn);
 };
@@ -68,6 +69,13 @@ export const dialogFocusClaimed = () => performance.now() - focusClaimedAt < CLA
 /** Whether any dialog is open, kept current as dialogs open and close. */
 export const useDialogOpen = () => useSyncExternalStore(watchDialogs, () => openDialogs.length > 0);
 
+/** What a dialog opening now returns focus to when it closes: what has the focus, or what opened the menu it is in. */
+export function dialogOpener(): HTMLElement {
+  const a = (document.activeElement as HTMLElement | null) ?? document.body;
+  // Opened from a menu item: return to what opened the menu, since the item is about to disappear.
+  return a.closest('[role="menu"]') ? (menuReturn.target ?? a) : a;
+}
+
 /**
  * Keyboard model shared by every dialog (WAI-ARIA APG dialog pattern). Dialogs render in a portal and the
  * app root is made inert while any is open, so nothing behind can be reached. Focus moves inside on open
@@ -75,16 +83,13 @@ export const useDialogOpen = () => useSyncExternalStore(watchDialogs, () => open
  * Shift+Tab stay inside (and on the notices' dismiss buttons, which come after its last control), Escape
  * closes (unless a control inside already handled it), and focus returns to whatever opened the dialog. Attach the returned handler as the dialog's onKeyDown.
  */
-export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose: () => void) {
+export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose: () => void, opener?: HTMLElement | null) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  // Captured during render, before any autofocus inside the dialog moves focus.
+  // Captured during render, before any autofocus inside the dialog moves focus; or given, for a dialog that replaces
+  // the skeleton that stood for it (DialogHandoff), which has had the focus since.
   const openerRef = useRef<HTMLElement | null>(null);
-  if (openerRef.current === null && typeof document !== 'undefined') {
-    const a = (document.activeElement as HTMLElement | null) ?? document.body;
-    // Opened from a menu item: return to what opened the menu, since the item is about to disappear.
-    openerRef.current = a.closest('[role="menu"]') ? (menuReturn.target ?? a) : a;
-  }
+  if (openerRef.current === null && typeof document !== 'undefined') openerRef.current = opener ?? dialogOpener();
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -181,37 +186,47 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
  * `onBusyEscape` says what it does instead: call the work off, leaving the dialog open (a website export, #1891).
  * `closeLabel` names the close button when closing does more than close (New project's setup: "Cancel setup").
  */
+/**
+ * Set around a dialog whose code loaded while its skeleton showed (lib/deferred.tsx), to what opened the skeleton: the
+ * dialog takes the skeleton's place without an entrance of its own, and returns focus there when it closes. A dialog
+ * never passes it on to one it opens.
+ */
+export const DialogHandoff = createContext<HTMLElement | null>(null);
+
 export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, onBusyEscape, dismissOnBackdrop = true, actions, closeLabel = 'Close' }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; onBusyEscape?: () => void; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode; closeLabel?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // While busy (creating a project, opening a trusted one), only the dialog's own buttons can end it.
   const close = () => !busy && onClose();
-  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : onClose()));
+  const handoff = useContext(DialogHandoff);
+  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : onClose()), handoff);
   // A dialog is on screen whatever opened it: one opened from a hidden panel (lib/hideable) still reads the store as
   // it is now.
   return createPortal(
     <StoreViewContext.Provider value={null}>
-      <div className="overlay-backdrop" onMouseDown={(e) => dismissOnBackdrop && e.target === e.currentTarget && close()}>
-        <div ref={ref} tabIndex={-1} className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy} onKeyDown={onKeyDown}>
-          <div className="modal-head">
-            {icon}
-            <h2 className="grow" id={titleId}>
-              {title}
-            </h2>
-            {actions}
-            <Tooltip label={busy ? undefined : closeLabel}>
-              <button className="icon-btn" onClick={close} disabled={busy} aria-label={closeLabel}>
-                <X />
-              </button>
-            </Tooltip>
+      <DialogHandoff.Provider value={null}>
+        <div className={`overlay-backdrop${handoff ? ' settled' : ''}`} onMouseDown={(e) => dismissOnBackdrop && e.target === e.currentTarget && close()}>
+          <div ref={ref} tabIndex={-1} className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={describedBy} onKeyDown={onKeyDown}>
+            <div className="modal-head">
+              {icon}
+              <h2 className="grow" id={titleId}>
+                {title}
+              </h2>
+              {actions}
+              <Tooltip label={busy ? undefined : closeLabel}>
+                <button className="icon-btn" onClick={close} disabled={busy} aria-label={closeLabel}>
+                  <X />
+                </button>
+              </Tooltip>
+            </div>
+            {/* Scrolled, the dialog is marked so its header draws a rule over the content that has gone under it. */}
+            <div className="modal-body" onScroll={(e) => ref.current?.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)}>
+              {children}
+            </div>
+            {footer && <div className="modal-foot">{footer}</div>}
           </div>
-          {/* Scrolled, the dialog is marked so its header draws a rule over the content that has gone under it. */}
-          <div className="modal-body" onScroll={(e) => ref.current?.toggleAttribute('data-scrolled', e.currentTarget.scrollTop > 0)}>
-            {children}
-          </div>
-          {footer && <div className="modal-foot">{footer}</div>}
         </div>
-      </div>
+      </DialogHandoff.Provider>
     </StoreViewContext.Provider>,
     document.body
   );

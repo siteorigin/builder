@@ -300,6 +300,9 @@ export const open: Scenario = {
     m.count('open.generationsBeforeSnapshot', before('session.generate'));
     m.count('open.sweepsBeforeSnapshot', before('session.sweep'));
     m.count('open.assetChecksBeforeSnapshot', before('controller.assetCheck'));
+    // The editor's code loaded and evaluated, which the click asks for while the main process opens the project: the
+    // launch's first, as each iteration is a launch of its own (negative were it loaded before the click).
+    m.since('open.editorEvaluated', req, m.need('editor.evaluated', trace.first('editor.evaluated', inProc('renderer'))));
     m.since('open.editorShown', req, m.need('renderer.commit (editor)', trace.first('renderer.commit', (r) => r.attrs?.screen === 'editor', at)));
     // The page as it last rendered, kept from the fixture's last opening, drawn in the canvas while its preview starts
     // (#1766): no later than the editor, on a fixture opened before.
