@@ -49,7 +49,7 @@ export const SELECTOR_CHECK = 'cloudlinux-selector get --json --interpreter node
 export const PROBE_TIMEOUTS = { shell: 10_000, folders: 10_000, selector: 15_000 };
 /** The most of a command's output kept: the selector's lists every app with its settings. */
 const SHELL_MAX_BYTES = 16 * 1024;
-const SELECTOR_MAX_BYTES = 4 * 1024 * 1024;
+export const SELECTOR_MAX_BYTES = 4 * 1024 * 1024;
 
 /** What one check came to, as the report says it. */
 export interface HostCheck {
@@ -65,6 +65,12 @@ export interface HostProbe {
   checks: HostCheck[];
   /** Apps the selector listed that could not be read, and those past the most a report keeps. */
   appsLeftOut: number;
+  /**
+   * Where SFTP takes the home folder to be, and the folder a session starts in (`.`), links followed: whether a path the
+   * upload names below its start is the one the selector names below the home folder (#3341). Null where not found out.
+   */
+  homeReal: string | null;
+  startReal: string | null;
 }
 
 /** Why a step gave no answer, in a few words; never the server's own, which may quote anything. */
@@ -119,7 +125,7 @@ export function folderPlace(homeReal: string, folderReal: string): string | null
 }
 
 /** The JSON object in a command's output, after anything a login script may have printed first. */
-function jsonIn(text: string): Record<string, unknown> | null {
+export function jsonIn(text: string): Record<string, unknown> | null {
   const end = text.lastIndexOf('}');
   // From the first line that starts with it, or else from the first one at all: a login script's line may not end.
   for (const start of new Set([text.search(/^[ \t]*\{/m), text.indexOf('{')])) {
@@ -338,9 +344,14 @@ const noShell = (ran: RemoteRun): boolean => ran.code !== null && ran.code !== 1
 
 /**
  * Find out what the server behind `remote` can run (#3336), changing nothing there. Never throws, and gives up on a
- * step that hangs; `signal` stops it at once (the caller closes the connection, which fails what is under way).
+ * step that hangs; `signal` stops it at once (the caller closes the connection, which fails what is under way). With
+ * `lost: 'throw'`, a connection lost under it throws ConnectionLost instead, for a caller that connects again (#3341).
  */
-export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServerTarget, 'protocol' | 'username' | 'folder'>, opts: { log?: WebServerLog; timeouts?: Partial<typeof PROBE_TIMEOUTS> } = {}): Promise<HostProbe> {
+export async function probeWebServer(
+  remote: RemoteFolder,
+  target: Pick<WebServerTarget, 'protocol' | 'username' | 'folder'>,
+  opts: { log?: WebServerLog; timeouts?: Partial<typeof PROBE_TIMEOUTS>; lost?: 'throw' } = {}
+): Promise<HostProbe> {
   const { log } = opts;
   const timeouts = { ...PROBE_TIMEOUTS, ...opts.timeouts };
   const { protocol } = target;
@@ -348,16 +359,23 @@ export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServe
   const checks: HostCheck[] = [];
   const facts: WebServerFacts = { protocol, commands: protocol === 'ftps' ? false : null, selector: null, versions: null, apps: null, home: null, folder: null };
   let appsLeftOut = 0;
+  let homeReal: string | null = null;
+  let startReal: string | null = null;
+  /** A lost connection, for a caller that asked to be told. */
+  const lostThrown = (e: unknown) => {
+    if (opts.lost === 'throw' && e instanceof ConnectionLost) throw e;
+  };
   const done = (): HostProbe => {
     // Facts that can't all be true together are the probe's mistake: what it found is dropped, never a verdict made up.
     const fallback = { ...facts, selector: null, versions: null, apps: null, home: null, folder: null };
     const ok = [facts, { ...facts, folder: null }, { ...facts, versions: null, apps: null }, fallback].find(webServerFactsOk) ?? { ...fallback, commands: protocol === 'ftps' ? false : null };
-    return { report: webServerNodeReport(ok, NODE_SERVER_MIN_VERSION), software, checks, appsLeftOut };
+    return { report: webServerNodeReport(ok, NODE_SERVER_MIN_VERSION), software, checks, appsLeftOut, homeReal: ok.home ? homeReal : null, startReal: ok.home ? startReal : null };
   };
   try {
     software = softwareOf(protocol, remote.software);
     await look();
   } catch (e) {
+    lostThrown(e);
     // A mistake of the probe's own: what it found so far stands, and the test it follows still passes.
     log?.note(`probe stopped: ${e instanceof Error ? e.name : 'error'}`);
     checks.push({ name: 'The other checks', outcome: 'not found out: the probe stopped' });
@@ -393,6 +411,7 @@ export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServe
       facts.commands = true;
       shell?.('commands run');
     } catch (e) {
+      lostThrown(e);
       const refused = e instanceof CommandRefused;
       facts.commands = refused ? false : null;
       shell?.(refused ? 'refused' : `not settled: ${failed(e)}`);
@@ -402,20 +421,22 @@ export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServe
     checks.push({ name: SHELL, outcome: 'run' });
 
     facts.home = absoluteFolder(said.get('home'));
-    /** The home folder as SFTP takes it, links followed: the selector may name it so (/home2/books for /home/books). */
-    let homeReal: string | null = null;
+    // homeReal: the home folder as SFTP takes it, links followed: the selector may name it so (/home2/books for /home/books).
     if (facts.home && realpath) {
       // The home folder and the connected one as SFTP takes them, which may start a session elsewhere than the home folder.
       const placed = log?.stage('find the folder in the home folder');
       // Each kept on its own: the home folder as SFTP names it still reads the selector's apps when the other isn't found.
       const why: string[] = [];
-      const read = (path: string) =>
+      const read = (path: string, noted = true) =>
         within(realpath(path), timeouts.folders).catch((e: unknown) => {
-          why.push(failed(e));
+          lostThrown(e);
+          if (noted) why.push(failed(e));
           return null;
         });
-      const [home, folderReal] = await Promise.all([read(facts.home), read(normalizeFolder(target.folder))]);
-      homeReal = home;
+      // Where a session starts as well (#3341), which a folder that isn't there yet is named below: not found, it is no failure of this step's.
+      const [home, folderReal, start] = await Promise.all([read(facts.home), read(normalizeFolder(target.folder)), read('.', false)]);
+      homeReal = absoluteFolder(home);
+      startReal = absoluteFolder(start);
       facts.folder = home && folderReal ? folderPlace(home, folderReal) : null;
       placed?.(why.length ? `not settled: ${why[0]}` : facts.folder === null ? 'not read' : undefined);
     }
@@ -427,7 +448,7 @@ export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServe
       return;
     }
     checks.push({ name: SELECTOR, outcome: 'found' });
-    const asked = log?.stage('ask the Node.js selector');
+    const asked = log?.stage('ask the Node.js selector', SELECTOR_CHECK);
     try {
       const ran = await run(SELECTOR_CHECK, { timeoutMs: timeouts.selector, maxBytes: SELECTOR_MAX_BYTES });
       const answer = readSelectorAnswer(ran, { username: target.username, homes: [facts.home, homeReal] });
@@ -437,6 +458,7 @@ export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServe
       if (answer.selector === 'off') checks.push({ name: 'Node.js apps switched on', outcome: 'no: the host has switched them off' });
       if (answer.unread) checks.push({ name: 'What the selector offers', outcome: `not found out: ${answer.unread}` });
     } catch (e) {
+      lostThrown(e);
       // There, and what it offers not found out.
       facts.selector = 'on';
       asked?.(`not settled: ${failed(e)}`);
@@ -479,7 +501,16 @@ function verdictSaid({ report }: HostProbe, said: (text: string) => string): str
  * or passphrase signed in with (`credential`): a server could name an app or file for one, so what it named is taken
  * out of each of its fields in every form the log takes it out of (#3334), and the report's own words are left as they are.
  */
-export function hostReportText(probe: HostProbe, made: { builder: string; at: Date; credential?: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'> }): string {
+export function hostReportText(
+  probe: HostProbe,
+  made: {
+    builder: string;
+    at: Date;
+    credential?: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>;
+    /** The app's folder isn't there yet, and the first publish sets the app up with it (#3341): no file was put there. */
+    appToMake?: boolean;
+  }
+): string {
   const { facts, minNode } = probe.report;
   const own = made.credential ? credentialRedactor(made.credential) : (text: string) => text;
   /** What the server named: without a credential, and nothing that can turn the text around or break a line. */
@@ -495,7 +526,7 @@ export function hostReportText(probe: HostProbe, made: { builder: string; at: Da
     `The build needs Node.js ${minNode} or newer.`,
     '',
     'Checks',
-    '- Sign in, and put a file in the folder and delete it: done'
+    made.appToMake ? '- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder' : '- Sign in, and put a file in the folder and delete it: done'
   ];
   // An outcome may carry what the server said (an exit status), so it goes as the server's.
   for (const check of probe.checks) out.push(`- ${check.name}: ${said(check.outcome)}`);

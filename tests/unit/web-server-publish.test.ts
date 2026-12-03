@@ -52,6 +52,7 @@ const { DEPLOY_STATE_FILE, readDeployBinding, writeDeployBinding } = await impor
 const { canonicalDir } = await import('../../src/runtime/policy');
 const { WEB_SERVER_CREDENTIALS_FILE } = await import('../../src/main/hosting/web-server-credentials');
 const { fakeLiveSite, fixtureServerBuilder } = await import('./fixtures/fake-hosting');
+const { fakeSelector } = await import('./fixtures/cloudlinux-selector');
 const { appFolderMissingMessage } = await import('../../src/main/hosting/web-server');
 const { NODE_APP_RESTART_FILE, WEB_SERVER_STARTUP_FILE } = await import('@shared/web-server-app');
 const { NODE_SERVER_MIN_VERSION } = await import('@shared/deploy-target');
@@ -927,5 +928,73 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(readFileSync(join(root, 'server.js'), 'utf8')).toBe('listen();');
     expect(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))).toMatchObject({ type: 'module' });
     expect(existsSync(join(root, NODE_APP_RESTART_FILE))).toBe(true);
+  });
+
+  /**
+   * The site with a server, on a cPanel account whose sessions start in /home/books and whose Node.js selector runs apps
+   * (#3341): `selector` answers its commands, and nothing is set up in cPanel first.
+   */
+  async function selectorSite(apps: Record<string, import('./fixtures/cloudlinux-selector').FakeApp> = {}) {
+    const at = await site();
+    at.host.home = '/home/books';
+    mkdirSync(join(at.host.root, 'home/books/public_html'), { recursive: true });
+    const selector = fakeSelector({ apps, username: at.host.username });
+    at.host.exec = selector.exec;
+    const builder = fixtureServerBuilder();
+    const live = fakeLiveSite((path) => (path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })));
+    at.c.hostingServerBuilder = builder;
+    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
+    expect((await at.c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
+    await trusted(at);
+    const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, publicUrl: 'https://books.example', trustedFingerprint: at.host.fingerprint, password: undefined, ...extra });
+    return { ...at, builder, selector, app, root: join(at.host.root, 'home/books', APP) };
+  }
+
+  it('sets up the app over SSH where the server’s Node.js selector runs apps, with nothing done in cPanel first (#3341)', async () => {
+    const at = await selectorSite();
+    const { c, selector, root } = at;
+    // Saved with no app's folder yet: the first publish makes it, as the host report says.
+    const saved = await c.hostingSetWebServer(at.app());
+    expect(saved).toMatchObject({ ok: true, existingSite: false, hostReport: { status: 'available' }, binding: { kind: 'app', app: { root: APP } } });
+    expect(saved.ok && saved.hostReport.text).toContain('the first publish sets up the app, and makes its folder');
+    expect(existsSync(root)).toBe(false);
+    const r = await publishFull(c);
+    expect(r).toMatchObject({ ok: true, firstPublish: true, receipt: { url: 'https://books.example/', kind: 'app', smoke: { status: 'passed' } } });
+    expect(selector.changes()).toEqual([
+      `cloudlinux-selector create --json --interpreter nodejs --app-root='${APP}' --domain='books.example' --app-uri='' --version='24' --app-mode='production' --startup-file='${WEB_SERVER_STARTUP_FILE}'`,
+      `cloudlinux-selector restart --json --interpreter nodejs --app-root='${APP}'`
+    ]);
+    expect(filesIn(root)).toEqual(expect.arrayContaining([WEB_SERVER_STARTUP_FILE, 'package.json', 'prerendered/index.html', '.siteorigin-publish.json']));
+    expect(existsSync(join(root, NODE_APP_RESTART_FILE))).toBe(false);
+    // Published again: the app is found as the build needs it, and restarted.
+    expect(await publishFull(c)).toMatchObject({ ok: true, firstPublish: false });
+    expect(selector.changes().slice(2)).toEqual([`cloudlinux-selector restart --json --interpreter nodejs --app-root='${APP}'`]);
+  });
+
+  it('asks before changing an app in the folder that isn’t this project’s, for the app as the author was shown it (#3341)', async () => {
+    const theirs = { domain: 'books.example', uri: '', version: '20.19.0', startup: 'server.js', mode: 'production' as const, status: 'started' as const };
+    const at = await selectorSite({ [APP]: theirs });
+    const { c, selector, root, builder } = at;
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, 'server.js'), 'listen();');
+    expect(await c.hostingSetWebServer(at.app())).toMatchObject({ ok: true });
+    const asked = await publishFull(c);
+    expect(asked).toMatchObject({ ok: false, code: 'existing-site', message: expect.stringContaining('(Node.js 20.19.0, starting from server.js, at books.example, production)') });
+    expect(builder.calls).toEqual([]);
+    expect(selector.changes()).toEqual([]);
+    // Changed since the author was shown it: asked again, about the app as it is now.
+    selector.apps.set(APP, { ...theirs, version: '22.18.0' });
+    expect(await publishFull(c, { replaceSite: true })).toMatchObject({ ok: false, code: 'existing-site', message: expect.stringContaining('(Node.js 22.18.0, starting from server.js') });
+    expect(selector.changes()).toEqual([]);
+    expect(await publishFull(c, { replaceSite: true })).toMatchObject({ ok: true });
+    expect(selector.apps.get(APP)).toMatchObject({ version: '22.18.0', startup: WEB_SERVER_STARTUP_FILE });
+    expect(readFileSync(join(root, 'server.js'), 'utf8')).toBe('listen();');
+  });
+
+  it('never takes over another app at the app’s address, saying what is there (#3341)', async () => {
+    const at = await selectorSite({ 'apps/old': { domain: 'books.example', uri: '', version: '22.18.0', startup: 'server.js', mode: 'production', status: 'started' } });
+    const refused = await at.c.hostingSetWebServer(at.app());
+    expect(refused).toMatchObject({ ok: false, code: 'invalid', message: expect.stringMatching(/^books\.example is already the address of another app on the server, in the folder apps\/old /) });
+    expect(at.selector.changes()).toEqual([]);
   });
 });

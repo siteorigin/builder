@@ -102,3 +102,76 @@ export const answers =
   (shell: ExecAnswer | null, selector: ExecAnswer | null = null) =>
   (command: string): ExecAnswer | null =>
     command === SHELL_COMMAND ? shell : command === SELECTOR_COMMAND ? selector : null;
+
+/** A Node.js app as the fake selector keeps it: its address, the release it runs on (as `get` keys it), and its settings. */
+export interface FakeApp {
+  domain: string;
+  uri: string;
+  version: string;
+  startup: string;
+  mode: 'production' | 'development';
+  status: 'started' | 'stopped';
+  env?: Record<string, string>;
+}
+
+/** The selector's commands that change an app (#3341), as the fake parses them. */
+type Change = 'create' | 'set' | 'restart';
+
+/**
+ * The account's `cloudlinux-selector` as a stateful fake (#3341): `get` lists its versions and apps as SELECTOR_WITH_APPS
+ * does (by release, apps by user), and create, set and restart change them as the selector does, each answered with
+ * its JSON. `next[action]` changes how the next such command goes, once: `after`, done and then answered so (a reply
+ * lost once it was done, `drop` or `hang`); `instead`, answered so without being done. Every command is in `calls`.
+ */
+export function fakeSelector(opts: { versions?: Record<string, 'enabled' | 'disabled'>; apps?: Record<string, FakeApp>; home?: string; username?: string } = {}) {
+  const versions = opts.versions ?? { '20.19.0': 'enabled', '22.18.0': 'enabled', '24.5.0': 'enabled' };
+  const home = opts.home ?? ACCOUNT.home;
+  const apps = new Map(Object.entries(opts.apps ?? {}));
+  const calls: string[] = [];
+  const next: Partial<Record<Change, { after?: ExecAnswer; instead?: ExecAnswer }>> = {};
+  const answer = (result: string, code: number): ExecAnswer => ({ stdout: `Welcome back to Books Hosting\n${JSON.stringify({ result, timestamp: 1764748900.25 })}\n`, code });
+  const release = (major: string) => Object.keys(versions).find((v) => v.split('.')[0] === major && versions[v] === 'enabled');
+  const get = () =>
+    JSON.stringify({
+      selector_enabled: true,
+      default_version: Object.keys(versions).at(-1),
+      result: 'success',
+      timestamp: 1764748800.5,
+      cache_status: 'ready',
+      available_versions: Object.fromEntries(
+        Object.entries(versions).map(([v, status]) => [
+          v,
+          { name_modifier: '', status, base_dir: `/opt/alt/alt-nodejs${v.split('.')[0]}`, users: { [opts.username ?? ACCOUNT.username]: { homedir: home, applications: Object.fromEntries([...apps].filter(([, a]) => a.version === v).map(([root, a]) => [root, app(a.domain, a.uri, a.mode, a.startup, a.status, a.env ?? {})])) } } }
+        ])
+      )
+    });
+  const exec = (command: string): ExecAnswer | null => {
+    calls.push(command);
+    if (command === SHELL_COMMAND) return { stdout: shellSays('found', home) };
+    if (command === SELECTOR_COMMAND) return { stdout: get() };
+    const m = /^cloudlinux-selector (create|set|restart) --json --interpreter nodejs((?: --[a-z-]+='[^']*')+)$/.exec(command);
+    if (!m) return null;
+    const action = m[1] as Change;
+    const flags = Object.fromEntries([...m[2].matchAll(/--([a-z-]+)='([^']*)'/g)].map((x) => [x[1], x[2]]));
+    const how = next[action];
+    delete next[action];
+    if (how?.instead) return how.instead;
+    const root = flags['app-root'];
+    const had = apps.get(root);
+    if (action === 'create') {
+      if (had || [...apps.values()].some((a) => a.domain === flags.domain && a.uri === flags['app-uri'])) return answer(`Application ${root} already exists`, 1);
+      const version = release(flags.version);
+      if (!version) return answer(`Version ${flags.version} is not installed`, 1);
+      apps.set(root, { domain: flags.domain, uri: flags['app-uri'], version, startup: flags['startup-file'], mode: flags['app-mode'] as FakeApp['mode'], status: 'started' });
+    } else if (!had) return answer(`No application ${root}`, 1);
+    else if (action === 'set') {
+      const version = flags['new-version'] === undefined ? had.version : release(flags['new-version']);
+      if (!version) return answer(`Version ${flags['new-version']} is not installed`, 1);
+      apps.set(root, { ...had, version, startup: flags['startup-file'] ?? had.startup, domain: flags['new-domain'] ?? had.domain, uri: flags['new-app-uri'] ?? had.uri });
+    } else apps.set(root, { ...had, status: 'started' });
+    return how?.after ?? answer('success', 0);
+  };
+  /** The selector's commands that changed an app, or were asked to, by action. */
+  const changes = (action?: Change) => calls.filter((c) => (action ? c.startsWith(`cloudlinux-selector ${action} `) : /^cloudlinux-selector (create|set|restart) /.test(c)));
+  return { versions, apps, calls, next, exec, changes };
+}

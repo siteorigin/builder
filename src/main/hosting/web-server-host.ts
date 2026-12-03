@@ -18,6 +18,7 @@ import { credentialSecrets, ExistingSiteError, existingSiteMessage, inspectWebSe
 import { writeWebServerBackup } from './web-server-backup';
 import type { WebServerLog } from './web-server-log';
 import type { WebServerCredential } from './web-server-credentials';
+import { nodeAppWanted } from './web-server-node-app';
 
 /** What a web server takes: a static site, in a folder; a full site, in a Node.js app the author set up in cPanel (#3339). */
 export const WEB_SERVER_CAPABILITIES: HostingCapabilities = { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } } };
@@ -38,8 +39,11 @@ export function webServerTarget(server: WebServerFolder, credential: WebServerCr
   };
 }
 
-/** What a web server asks of the author before anything is sent: an identity to accept, or what to do about the website there. */
-export type WebServerQuestion = { code: 'untrusted-server'; message: string; identity: WebServerIdentityShown } | { code: 'existing-site'; message: string; found: string[] };
+/**
+ * What a web server asks of the author before anything is sent: an identity to accept, or what to do about the website
+ * there. `app`: the Node.js app in the folder as it was found, when the question is whether to change it (#3341).
+ */
+export type WebServerQuestion = { code: 'untrusted-server'; message: string; identity: WebServerIdentityShown } | { code: 'existing-site'; message: string; found: string[]; app?: string };
 
 export interface WebServerHostAdapter extends HostingProviderAdapter {
   /** Every value of the credential, which nothing said or published may hold. */
@@ -72,6 +76,13 @@ export interface WebServerHostOptions {
    * there, and the app asked to restart once a full site's build is in place. Only such a target takes one.
    */
   app?: boolean;
+  /**
+   * The app's folder as cPanel names it (#3341): where the server's Node.js selector can set the app up, the check
+   * before the build finds so, and the publish creates the app, changes it as the build needs, and restarts it there.
+   */
+  appRoot?: string;
+  /** The app in the folder the author agreed to change, as they were shown it (WebServerQuestion's `app`), with `replaceSite`. */
+  replaceApp?: string | null;
 }
 
 /** The identity a server showed, with only what is shown to the author. */
@@ -80,10 +91,15 @@ const shownIdentity = (e: WebServerError): WebServerIdentityShown | null =>
 
 export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAdapter {
   const target = webServerTarget(opts.server, opts.credential);
+  /** What the build needs of a full site's app, where the server can set it up; and whether the check before the build found it can (#3341). */
+  const wanted = opts.app && opts.appRoot ? nodeAppWanted(opts.appRoot, opts.server.publicUrl) : null;
+  let managed: boolean | 'unsure' = false;
+  /** The app the author agreed to change, as they were shown it. */
+  const approved = opts.replaceSite ? (opts.replaceApp ?? null) : null;
   const unavailable = () => Promise.reject(new HostingError('unavailable', 'A web server is reached with its own password or key, not a token.'));
   /** Keeps what a failure asks of the author, and gives the failure back. */
   const asked = (e: unknown): unknown => {
-    if (e instanceof ExistingSiteError) host.question = { code: 'existing-site', message: e.message, found: [...e.found] };
+    if (e instanceof ExistingSiteError) host.question = { code: 'existing-site', message: e.message, found: [...e.found], ...(e.app ? { app: e.app } : {}) };
     else if (e instanceof WebServerError && e.code === 'untrusted-server') {
       const identity = shownIdentity(e);
       if (identity) host.question = { code: 'untrusted-server', message: e.message, identity };
@@ -104,7 +120,14 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
     async inspect(signal) {
       host.question = null;
       try {
-        const { found } = await inspectWebServer(target, opts.connect, signal, opts.owner, opts.log, opts.app === true);
+        const looked = await inspectWebServer(target, opts.connect, signal, opts.owner, opts.log, opts.app === true, wanted ?? undefined);
+        const { found, change } = looked;
+        managed = looked.managed ?? false;
+        // An app to change is asked about as it was found, with what else is there: the author's word is for that app alone.
+        if (change && approved !== change.app) {
+          asked(new ExistingSiteError(change.message, found.length ? found : [normalizeFolder(target.folder)], change.app));
+          return host.question;
+        }
         if (found.length && !opts.replaceSite) {
           const e = new ExistingSiteError(existingSiteMessage(normalizeFolder(target.folder), found, opts.app === true), found);
           asked(e);
@@ -151,7 +174,10 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
               host.backup = await writeWebServerBackup(opts.backupRoot, opts.server.host, backedUp, new Date(), host.backup ?? undefined);
             }
           },
-          ...(app ? { app: true as const } : {})
+          ...(app ? { app: true as const } : {}),
+          // Set up through the server's Node.js selector, as the check before the build found it can be (#3341).
+          // Where it couldn't be found out, the upload looks again (#3341).
+          ...(app && managed && wanted ? { nodeApp: { wanted, owner: opts.owner, approved, sure: managed === true } } : {})
         },
         opts.connect
       );
