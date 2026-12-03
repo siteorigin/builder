@@ -146,7 +146,7 @@ process.exit(0);
  */
 async function expectHandedOver(host: ServerHost) {
   const located = await locateServerBuild(site, host);
-  expect(await unservedBuiltFile(site, join(located.assetsRoot, 'venue'), host)).toBeNull();
+  expect(await unservedBuiltFile(site, { client: join(located.served.client, 'venue'), prerendered: join(located.served.prerendered, 'venue') }, host)).toBeNull();
   const artifact = await serverArtifact(located.build, { within: site });
   expect(artifact.assets.files.map((f) => f.path)).toContain('venue/index.html');
   expect(artifact.server.entries.length).toBeGreaterThan(0);
