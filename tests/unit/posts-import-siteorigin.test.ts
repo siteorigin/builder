@@ -304,6 +304,38 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(plan.missing).toEqual([expect.objectContaining({ post: 'Club', ref: 'https://old.example/wp-content/uploads/2020/01/gone.jpg' })]);
   });
 
+  it('keeps an accordion’s formatting and links in its drawers, and puts one with a picture into the page’s text (#2178)', async () => {
+    const s = site();
+    const data = layout(
+      ['SiteOrigin_Widget_Accordion_Widget', { title: 'Course outline', panels: [{ title: 'Week 0', content_text: '<h2>Before you come</h2><p>Book a wheel.</p>[mc4wp_form id="7"]' }, { title: 'Week 1', content_text: '<p>Bring <strong>an apron</strong>.</p><ul><li>Clay</li><li>Slip</li></ul><p>Read the <a href="https://files.example/outline.pdf">outline</a>.</p>' }] }],
+      ['SiteOrigin_Widget_Accordion_Widget', { panels: [{ title: 'The wheel', content_text: '<p>Round.</p>' }, { title: 'The kiln', content_text: '<p>Hot.</p><img src="https://old.example/wp-content/uploads/2020/01/oven.jpg" alt="Oven">' }] }]
+    );
+    const source = await read(wxr([entry('page', 20, 'Course', 'course', '', meta('panels_data', ser(data))), attachment(50, '2020/01/oven.jpg', 'The oven')], ['2020/01/oven.jpg']), s);
+    const { plan, after } = commit(s, source);
+    expect(plan.pages[0].notes.join(' ')).toContain('mc4wp_form');
+    const shown = sections(after, '/course/');
+    expect(shown.filter((x) => x.componentId === 'faq.list')).toHaveLength(1);
+    expect(shown.find((x) => x.componentId === 'faq.list')!.props).toMatchObject({
+      structuredData: false,
+      items: [
+        // An article heading is a subheading in a section's text; a shortcode removed is named in the notes.
+        { question: 'Week 0', answer: [{ type: 'h3', spans: [{ text: 'Before you come' }] }, { type: 'p', spans: [{ text: 'Book a wheel.' }] }] },
+        {
+          question: 'Week 1',
+          answer: [
+            { type: 'p', spans: [{ text: 'Bring ' }, { text: 'an apron', strong: true }, { text: '.' }] },
+            { type: 'ul', items: [[{ text: 'Clay' }], [{ text: 'Slip' }]] },
+            { type: 'p', spans: [{ text: 'Read the ' }, { text: 'outline', link: { type: 'url', target: 'https://files.example/outline.pdf' } }, { text: '.' }] }
+          ]
+        }
+      ]
+    });
+    const rest = JSON.stringify(shown.filter((x) => x.componentId !== 'faq.list').map((x) => x.props));
+    for (const words of ['The wheel', 'Round.', 'The kiln', 'Hot.']) expect(rest).toContain(words);
+    expect(rest).toMatch(/"assetId":"a_so/);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
   it('updating a page brought before leaves its Page Builder sections as they are and puts its text over its own', async () => {
     const s = site();
     const build = (words: string) => `<!-- wp:paragraph --><p>${words}</p><!-- /wp:paragraph -->${layoutBlock(layout(['SiteOrigin_Widget_Cta_Widget', { title: words, button: { text: 'Go', url: 'https://shop.example/' } }]))}<!-- wp:paragraph --><p>End.</p><!-- /wp:paragraph -->`;

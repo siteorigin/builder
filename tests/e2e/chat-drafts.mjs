@@ -18,7 +18,7 @@ await win.reload();
 await win.waitForSelector('.welcome');
 
 const message = () => win.getByRole('textbox', { name: 'Message' });
-const suggestions = () => win.getByRole('group', { name: 'Pick one to fill the box' });
+const suggestions = () => win.getByRole('group', { name: 'Choose one to fill the message box' });
 const sendButton = () => win.locator('.send-btn');
 const chatTitle = () => win.locator('.chat-title');
 const openAiTab = async () => {
@@ -79,7 +79,7 @@ await composerIs('');
 await suggestions().waitFor();
 assert.equal(await sendButton().isDisabled(), true, 'nothing to send in the new conversation');
 // A starter fills this conversation's composer, and steps aside once there is text.
-const starter = (await suggestions().locator('.suggestion').first().textContent()).trim();
+const starter = (await suggestions().locator('.suggestion-text').first().textContent()).trim();
 await suggestions().locator('.suggestion').first().click();
 await composerIs(starter);
 assert.equal(await sendButton().isDisabled(), false, 'the starter can be sent');
@@ -126,7 +126,7 @@ await suggestions().waitFor();
 assert.equal(await sendButton().isDisabled(), true, 'Send is not enabled with the other client’s text');
 
 step('starters name the pages this site has, whatever they are called (#54)');
-const starterTexts = async () => (await suggestions().locator('.suggestion').allTextContents()).map((x) => x.trim());
+const starterTexts = async () => (await suggestions().locator('.suggestion-text').allTextContents()).map((x) => x.trim());
 const create = (page, about) => `Create a new ${page} page with ${about}, and link it from the header menu`;
 const contactAbout = 'a short note, how to get in touch and a simple way to send a message';
 // A one-page site: its own page (Blank's Home starts with nothing on it), the page it is missing, and one thing that needs no page.

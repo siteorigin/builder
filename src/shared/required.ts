@@ -142,6 +142,13 @@ export function guaranteesValue(from: PropSchema | ScalarPropSchema): boolean {
 }
 
 /**
+ * Whether a source of type `from` is a value a required field of type `to` can count on: its own kind, or text for rich
+ * text, which shows it as a paragraph of its words, so text that is never blank is rich text that is never empty. Any
+ * other kind the field can show (a number, a choice) may show as nothing.
+ */
+export const requiredKindFits = (from: PropSchema['type'], to: PropSchema['type']): boolean => from === to || (from === 'string' && to === 'richtext');
+
+/**
  * `schema` with no value required, its fields' included: what a default, or a value a placement already holds, is
  * checked against. Either may be empty, and is reported (`requiredProblems`) rather than refused; only an edit that
  * empties a value is refused.

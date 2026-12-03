@@ -11,6 +11,7 @@ import type { Component } from 'svelte';
 import { chromium, type Browser } from 'playwright';
 import type { ComponentDefinition, GraphNode, InstanceNode, ListItem, ListProp, PageDoc, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
+import { richTextToPlain, toRichText, type RichText } from '@shared/richtext';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
@@ -1250,7 +1251,7 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const result = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'faq.list', index: 0 } as EditOperation]);
     const t = result.state;
     const syllabus = t.pages[contact.id].nodes[result.results[0].nodeId as string] as InstanceNode;
-    syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: 'Wedging, throwing and trimming.' }] };
+    syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: toRichText('Wedging, **throwing** and trimming.') }] };
     const { head, body } = await renderPage(t, t.pages[contact.id] as PageDoc);
     expect(shownText(body)).toContain('Week 1: Clay bodies');
     const [faqPage] = ofType(head, 'FAQPage');
@@ -1389,9 +1390,9 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const s = published();
     const contact = byTitle(s, 'Contact');
     const faq = firstOf(s, contact, 'faq.list');
-    const items = faq.props.items as Array<{ id: string; question: string; answer: string }>;
-    items[0].answer = 'Yes </script><script>alert(1)</script> & “quoted”\nacross lines';
-    items[1].answer = '   ';
+    const items = faq.props.items as Array<{ id: string; question: string; answer: RichText }>;
+    items[0].answer = [{ type: 'p', spans: [{ text: 'Yes </script><script>alert(1)</script> & “quoted”\nacross lines' }] }];
+    items[1].answer = [{ type: 'p', spans: [{ text: '   ' }] }];
     // A second FAQ inside a section's slot on the same page, and a third hidden at every size.
     const r = applyOperations(s, [{ type: 'node.insert', owner: pageOwner(s, contact.id), parentId: null, index: 0, componentId: 'layout.section' }]);
     let t = r.state;

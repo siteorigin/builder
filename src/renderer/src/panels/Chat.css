@@ -14,7 +14,9 @@
      clears it on its own: words and cards never sit under the thumb, whichever kind the system shows.
      Its edges fade over a few pixels, so a turn passing under the header or the composer is cut softly, not mid-glyph. */
   .chat-log { flex: 1; min-height: 0; overflow: auto; padding: 14px 14px 10px 12px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; scrollbar-gutter: stable; user-select: text; scroll-padding: 12px 0; mask-image: linear-gradient(to bottom, transparent, #000 10px, #000 calc(100% - 10px), transparent); }
-  .chat-log:has(> .chat-empty) { mask-image: none; }
+  /* Empty, the log has nothing to scroll in the ordinary case: it keeps no gutter, and its right inset matches its left,
+     so the starters' faces share both edges with the composer under them (both 12px in from the column). */
+  .chat-log:has(> .chat-empty) { mask-image: none; padding-right: 12px; padding-bottom: 4px; scrollbar-gutter: auto; }
   /* A log with turns is a Tab stop for keyboard scrolling. Its edges fade, which would fade a ring drawn on it too, so the
      ring is the body's around it, drawn inside, where the panel cannot clip it. */
   .chat-log:focus-visible { outline: none; }
@@ -452,36 +454,56 @@
   /* While this conversation's request runs, the button queues the message (#1998), and says so in words. */
   .send-btn.queue-btn { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 12px; font-weight: 600; }
   .send-btn.queue-btn svg { width: 13px; height: 13px; }
-  /* The empty conversation: a heading, one line, and starters as quiet rows that sit just above the box they fill.
-     Left-aligned with the rows' text, so the eye runs heading → starter → composer without a centred detour. */
-  .chat-empty { margin-top: 0; padding: 6px 0 4px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; text-align: left; }
-  .chat-empty-head { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+  /* The empty conversation: a heading, one line, and starters that sit just above the box they fill, then what leaves
+     the computer. Every line starts on one axis, 10px inside the column's content edge: the heading, the starters'
+     glyphs and the privacy glyphs, so the eye runs heading → starter → note → composer down one edge. With a composer
+     under it (`composing`), the block fills the log and the note sits at its foot, beside the box it is about, so it
+     neither floats mid-column nor jumps up when typing puts the starters away. */
+  .chat-empty { margin-top: 0; padding: 6px 0 4px; display: flex; flex-direction: column; gap: 16px; align-items: stretch; text-align: left; }
+  .chat-empty.composing { flex: 1 0 auto; padding-bottom: 0; }
+  .chat-empty.composing > .chat-privacy { margin-top: auto; }
+  .chat-empty-head { display: flex; flex-direction: column; gap: 2px; padding: 0 10px; }
   .chat-empty h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); }
   .chat-empty h3 svg { flex: none; width: 15px; height: 15px; color: var(--accent-text); }
-  .chat-empty-head p { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); }
-  .chat-empty > .btn { align-self: flex-start; margin-left: 8px; }
+  .chat-empty-head p { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); text-wrap: pretty; }
   .chat-privacy { margin: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
-  /* What leaves the computer: one line under the starters, its glyph on the first line, with what is sent of files and
-     images folded behind a quiet disclosure, so it is there before the first message without being a wall of grey. */
-  .chat-empty .chat-privacy { display: flex; align-items: flex-start; gap: 6px; padding: 2px 8px 0; color: var(--text-2); }
-  .chat-empty .chat-privacy > svg { flex: none; width: 13px; height: 13px; margin-top: 4px; color: var(--text-3); }
-  .chat-privacy-text { min-width: 0; line-height: 20px; }
-  .chat-privacy-toggle { display: inline-flex; align-items: center; gap: 3px; min-height: 24px; margin: -2px -3px; padding: 0 3px; border: 0; border-radius: var(--r-xs); background: none; color: var(--text); font: inherit; font-weight: 500; vertical-align: top; }
-  .chat-privacy-toggle:hover { background: var(--hover); }
-  .chat-privacy-toggle svg { width: 12px; height: 12px; color: var(--text-3); transition: transform 120ms; }
-  .chat-privacy-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
-  .chat-privacy-more { margin: 4px 0 0; line-height: 16px; color: var(--text-2); }
+  /* What leaves the computer: the destination on its own line, then the house fold (a 24px target, its mark in the
+     glyph column) for what is sent of files and images, whose facts open as a quiet list on the notes' face. */
+  .chat-empty .chat-privacy { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 10px; }
+  /* The fact itself is the quieter line, so the fold under it (the shared trigger's 500 weight in --text-2) reads as the
+     control; both texts start 8px past their glyph, as a starter's do. */
+  .chat-privacy-lead { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 4px 0; color: var(--text-3); text-wrap: pretty; }
+  .chat-privacy-lead > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--text-3); }
+  .chat-privacy-toggle.disclosure-trigger { gap: 8px; margin-left: -4px; }
+  /* The facts' box is the chat's details face (.reply-details: --panel-2, a --border hairline, --r-md), sharing both
+     edges with the starters and the composer (it reaches out over the 10px axis), its text on that axis. */
+  .chat-privacy-more { width: calc(100% + 20px); margin: 2px -10px 0; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); color: var(--text-2); text-wrap: pretty; }
+  .chat-privacy-more[hidden] { display: none; }
+  .chat-privacy-more strong { font-weight: 500; color: var(--text); }
   .chat-footnote { flex: none; margin: 0 14px 10px; }
   .composer:has(+ .chat-footnote) { margin-bottom: 6px; }
-  .suggestions { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-  .suggestions-label { margin: 0 0 2px; padding: 0 8px; font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .suggestions { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  /* Closer to its cards (6px) than they are to each other (8px), so it reads as theirs. */
+  .suggestions-label { margin: 0 0 -2px; padding: 0 10px; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .chat-not-ready { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; width: 100%; text-align: left; }
   .chat-not-ready .scope-note { width: 100%; }
-  /* A quiet filled row: a soft --panel-2 face marks it as something to press without the 3:1 edge of a form control, so
-     the rows never read as a second set of text fields competing with the composer. */
-  .suggestion { min-height: 30px; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: var(--panel-2); text-align: left; font-size: 13px; line-height: 18px; color: var(--text); overflow-wrap: anywhere; }
-  .suggestion:hover { background-image: linear-gradient(var(--hover), var(--hover)); }
-  .suggestion:active { background-image: linear-gradient(var(--active), var(--active)); }
+  .chat-not-ready > .btn { margin-left: 10px; }
+  /* A starter is a house card (primitives.css .action-card): the raised face with the soft hairline and its lift under
+     the pointer, so it reads as something to press without the 3:1 edge that marks a form control, and never as a
+     second text field competing with the composer. It leads with the glyph of what it works on (the scope chip's own:
+     the page, the element, the whole site), which turns accent under the pointer as a card's chevron does. */
+  .suggestion { display: flex; align-items: flex-start; gap: 8px; min-height: 36px; padding: 8px 10px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-ring); text-align: left; font-size: 13px; line-height: 18px; color: var(--text); overflow-wrap: anywhere; transition: box-shadow 140ms; }
+  .suggestion > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
+  .suggestion-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-wrap: pretty; }
+  /* A starter that widens the chip says so under its words, in the quiet ink, before it is pressed. */
+  .suggestion-scope { font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .suggestion:hover { box-shadow: var(--card-ring-hover); }
+  .suggestion:is(:hover, :focus-visible) > svg { color: var(--accent-text); }
+  .suggestion:active { background: var(--panel-2); box-shadow: var(--card-ring); }
+  /* Forced colours drop the ring's shadow: the card keeps a drawn edge. */
+  @media (forced-colors: active) {
+    .suggestion { border: 1px solid ButtonText; }
+  }
   /* The run strip: status chrome, not a message, so it takes the panel's quiet --panel-2 face (the notes' face) rather
      than the accent tint the author's own messages wear; the accent stays on the live glyph. Two rows on a grid: the
      phase or step has the whole first row, since it is what the author looks for; what the request may change sits
@@ -572,7 +594,7 @@
   .chat-connect > span { flex: 1 1 160px; }
   /* Connect leads; a provider already set up elsewhere is offered after it, as a quieter way on. */
   .chat-connect > .chat-connect-actions { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-  .chat-connect-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 8px; }
+  .chat-connect-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 10px; }
   .connected-model .caret { width: 13px; height: 13px; flex: none; margin-left: -1px; }
   /* The history menu: up to two lines per title, so similar conversations and drafts stay distinguishable; the day sits
      on the first line. Titles wrap, which the menu's one-line rule would otherwise prevent. */

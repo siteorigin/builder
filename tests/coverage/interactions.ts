@@ -640,8 +640,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Go to another page to edit it',
     start: 'Business site with two pages of the same title',
-    routes: ['panel:Pages › page row', 'toolbar:Page menu', 'command:page:*', 'command:page:more', 'item:Toolbar:<data>', 'panel:Layers › head switcher', 'item:page-switch:<data>'],
-    outcome: 'The toolbar’s page menu and the command menu tell same-title pages apart by address, find a page by its address, follow a rename, and open the page shown when chosen by keyboard; the head of Layers names the page, layout or component it shows and opens another page from the same list',
+    routes: ['panel:Pages › page row', 'toolbar:Page menu', 'command:page:*', 'command:page:more', 'item:Toolbar:<data>', 'item:Toolbar:Home', 'panel:Layers › head switcher', 'item:page-switch:<data>'],
+    outcome: 'The toolbar’s page menu and the command menu tell same-title pages apart by address, find a page by its address, follow a rename, and open the page shown when chosen by keyboard; the head of Layers names the page, layout or component it shows and opens another page from the same list; Home in the toolbar’s project menu opens the home page from anywhere in the editor',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-switchers.mjs', kind: 'e2e', step: 'toolbar page menu shows each address' },
@@ -649,6 +649,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/page-switchers.mjs', kind: 'e2e', step: 'both menus follow a rename' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'another page: chosen in Pages, its heading edited' },
       { test: 'tests/unit/page-switch.test.ts', kind: 'unit' },
+      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'goes to the home page from Home in the Project menu, wherever the author is (#3313)' },
       { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit', step: 'names the page Layers shows in its head, and switches page from there (#953)' },
       { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit', step: 'labels a component or layout with its kind, and opens a page from it even when it is the page underneath (#953)' }
     ],
