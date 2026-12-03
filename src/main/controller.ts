@@ -3472,11 +3472,21 @@ export class Controller {
     if (!route.startsWith('/') || route.startsWith('//') || !Number.isSafeInteger(revision)) return false;
     const dev = this.dev;
     if (!dev || dev.status.state !== 'ready') return null;
-    if (!(await this.previewPublished(revision, 10_000)) || this.dev !== dev || !dev.url) return false;
+    // Timed in two parts, the wait for the revision's publication and the page served (scripts/perf: pageSwitch), with
+    // the requests the second made.
+    const published = perf.span('preview.routePublished');
+    const ok = await this.previewPublished(revision, 10_000);
+    published({ ok });
+    if (!ok || this.dev !== dev || !dev.url) return false;
+    let requests = 0;
+    const request: typeof fetch = perf.on ? (input, init) => (requests++, fetch(input, init)) : fetch;
+    const served = perf.span('preview.routeServed');
     try {
-      await waitForPreviewPage(dev.url, route, fetch, 10_000);
+      await waitForPreviewPage(dev.url, route, request, 10_000);
+      served({ ok: true, requests });
       return this.dev === dev;
     } catch {
+      served({ ok: false, requests });
       return false;
     }
   }

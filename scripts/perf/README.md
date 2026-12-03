@@ -406,6 +406,22 @@ search lists (`rows`, `contentRows`), the React commits and component renders wh
 `typeRenders`), and from the frame watch over the typing `type.frames`, `type.droppedFrames`, `type.longestFrameMs`,
 `type.longTasks` and `type.longTaskMs`.
 
+**`pageSwitch`** (after `open`): in the Pages panel, click a page's row, the pointer resting on it 300 ms first, to the
+canvas reporting that page ready to edit; the first two pages after home in the site's page order, each opened for the
+first time in this launch (`cold`: its route not yet compiled by the preview), then each again (`warm`), 1 s apart.
+Checks, per switch: the canvas reported the page ready to edit, the row is the one chosen in the list, the preview is at
+the page's address with its first heading shown and in Edit. Times from `pages.rowClicked`, the mean of the two switches
+of each kind (`pageSwitch.cold.*`, `pageSwitch.warm.*`): `total` (to `canvas.pageReady`, the canvas's frame ready for
+the page however it arrived, loaded in full or in place), `hold` (the click to the page chosen: the Pages list waits to
+tell a click from a double click), `fromSelect` (the page chosen to ready: what choosing it any other way, from the command menu or the
+toolbar, costs), `select` (the `page.select` span: choosing it with the React work it sets off),
+`ask` (from choosing to the canvas asking for the page, `canvas.pageAsked`), `routeReady` (from asking to sending the
+frame there, `canvas.pageNavigate`: main's `previewRouteReady`, made of `routePublished`, the wait for the revision's
+publication, and `routeServed`, the page fetched from the preview until it serves), and `load` (from sending the frame
+to the page ready); `mainStallMax` is the longest main-process stall of either. Counts, totals over the two switches of
+each kind: `documentLoads` (pages the frame loaded in full, `canvas.ready`), `readyRequests` (requests
+`previewRouteReady` made of the preview), `rendererCommits`, `renders` (components rendered) and `selectorRuns`.
+
 **`assets`** (after `open`, on `large` alone): in Assets, with the library at the fixture's 300 images (`at300`) and
 then at 1,000 (`at1000`: 700 more drawn as the fixture's are, written into the project and added as one change through
 the editor's API, untimed, then left until nothing reloads for 3 s): show the grid by its rail button from Pages; make

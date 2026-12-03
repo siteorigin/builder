@@ -35,6 +35,7 @@ import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
+import { perfMark } from '../lib/perf';
 import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
@@ -1310,7 +1311,11 @@ export function PagesPanel() {
                   }}
                   // One click opens the page, once no second click follows; a double click renames it without
                   // opening it, so Edit everywhere and the page on the canvas stay as they are.
-                  onClick={(e) => clicks.click(id, e.detail)}
+                  onClick={(e) => {
+                    // A page row clicked: where switching pages is timed from (scripts/perf: pageSwitch).
+                    perfMark('pages.rowClicked', { clicks: e.detail });
+                    clicks.click(id, e.detail);
+                  }}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return;
                     if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(id, true));

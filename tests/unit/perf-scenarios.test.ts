@@ -11,6 +11,7 @@ import { PROJECT_DEFINITION_ID } from '../../src/shared/component-ids';
 import { framesOf, cmdk, CMDK_QUERY, assets, ASSET_LIBRARIES, ASSET_PICKERS, grownImages, GALLERY_PAGE, galleryComponent, galleryDefinitionId, galleryPlacements, galleryRecord, PREVIEW_IMAGE_READINGS, previewImages, windowPictures, memoryBrowse, BROWSE_PAGES, BROWSE_PREVIEWS, fixturePages } from '../../scripts/perf/scenarios';
 import { posts, POSTS_COUNT, POSTS_FIND, POSTS_TYPED, postsFound } from '../../scripts/perf/scenarios';
 import { SOURCE_SYNC_READINGS, sourceSync, SYNC_PICTURE_HOST, syncPictureName } from '../../scripts/perf/scenarios';
+import { pageSwitch } from '../../scripts/perf/scenarios';
 import { welcomeReopens, WELCOME_REOPENS, WELCOME_REOPEN_CLOSES, WELCOME_REOPEN_READINGS, WELCOME_RSS_AFTER_MS } from '../../scripts/perf/scenarios';
 import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
 import { pictureName } from '../../src/main/sources/sync';
@@ -2836,6 +2837,70 @@ describe('cmdk metrics', () => {
     expect(got.missing).toEqual(['cmdk.results (a key whose search was never listed)', 'cmdk.results (the whole search)']);
     const short = cmdk.measure(new Trace(typed((k) => 2 + k, { keys: 3 })), facts);
     expect(short.missing).toContain(`cmdk.keystroke (3 of the ${CMDK_QUERY.length} keys typed)`);
+  });
+});
+
+describe('pageSwitch metrics', () => {
+  const routes = ['/about', '/services', '/about', '/services'];
+  const kinds = ['cold', 'cold', 'warm', 'warm'];
+  /**
+   * Four switches 10 s apart from 10000: each clicked 300 ms in, held `hold` ms, selected in 5 ms, asked at once, the
+   * route ready `route` ms later, the page `load` ms after that, with one document load and `requests` fetches.
+   */
+  function switches(o: { hold?: number; route?: (i: number) => number; load?: (i: number) => number; requests?: number; skip?: string; loads?: number } = {}): PerfRecord[] {
+    const { hold = 400, route = (i) => (i < 2 ? 300 : 30), load = (i) => (i < 2 ? 200 : 100), requests = 2, loads = 1 } = o;
+    const out: PerfRecord[] = [r('scenario.start', 9000, { attrs: { scenario: 'pageSwitch' } })];
+    for (let i = 0; i < 4; i++) {
+      const t = 10_000 * (i + 1);
+      const path = routes[i];
+      const c = (n: number) => ({ 'react.commits': 100 * i + n, 'react.renders': 1000 * i + 10 * n, 'store.selectorRuns': 500 * i + 5 * n });
+      const clicked = t + 300;
+      const selectEnd = clicked + hold + 5;
+      const asked = selectEnd + 1;
+      const navigate = asked + route(i);
+      const ready = navigate + load(i);
+      out.push(r('pageSwitch.step', t, { attrs: { scenario: 'pageSwitch', step: i, kind: kinds[i], path } }));
+      out.push(m('pageSwitch.step', t, { attrs: { scenario: 'pageSwitch', step: i, kind: kinds[i], path } }));
+      out.push(r('pages.rowClicked', clicked, { attrs: { clicks: 1 }, c: c(0) }));
+      out.push(r('page.select', selectEnd, { kind: 'span', ms: 5, attrs: { commits: 1 } }));
+      out.push(r('canvas.pageAsked', asked, { attrs: { navId: i, path } }));
+      out.push(span('preview.routePublished', asked + 2, 1, { attrs: { ok: true } }));
+      out.push(span('preview.routeServed', navigate - 1, route(i) - 3, { attrs: { ok: true, requests } }));
+      out.push(r('canvas.pageNavigate', navigate, { attrs: { navId: i, path, canServe: true, sends: true } }));
+      for (let k = 0; k < loads; k++) out.push(r('canvas.ready', ready - 2 - k, { attrs: { path, mode: 'edit', studio: false } }));
+      // Another page's readiness (home, as the frame left it) is never this switch's.
+      out.push(r('canvas.pageReady', clicked + 1, { attrs: { path: '/', mode: 'edit', studio: false } }));
+      out.push(r('canvas.pageReady', ready, { attrs: { path, mode: 'edit', studio: false }, c: c(4) }));
+    }
+    out.push(r('scenario.end', 50_000, { attrs: { scenario: 'pageSwitch' } }), m('scenario.end', 50_000, { attrs: { scenario: 'pageSwitch' } }));
+    return out.filter((x) => x.name !== o.skip);
+  }
+  it('time each switch from its click to the page ready, in its phases, the cold ones apart from the warm', () => {
+    const got = pageSwitch.measure(new Trace(switches()), facts);
+    expect(got.missing).toEqual([]);
+    const v = (name: string) => got.metrics[name]?.value;
+    // Click to ready: the hold, the select, the ask, the route's wait and the load.
+    expect([v('pageSwitch.cold.total'), v('pageSwitch.warm.total')]).toEqual([400 + 5 + 1 + 300 + 200, 400 + 5 + 1 + 30 + 100]);
+    expect([v('pageSwitch.cold.hold'), v('pageSwitch.cold.select'), v('pageSwitch.cold.ask')]).toEqual([400, 5, 6]);
+    // What every way of choosing a page costs once it is chosen (the command menu and the toolbar have no hold).
+    expect([v('pageSwitch.cold.fromSelect'), v('pageSwitch.warm.fromSelect')]).toEqual([5 + 1 + 300 + 200, 5 + 1 + 30 + 100]);
+    expect([v('pageSwitch.cold.routeReady'), v('pageSwitch.cold.load'), v('pageSwitch.warm.routeReady'), v('pageSwitch.warm.load')]).toEqual([300, 200, 30, 100]);
+    expect([v('pageSwitch.cold.routePublished'), v('pageSwitch.cold.routeServed'), v('pageSwitch.warm.routeServed')]).toEqual([1, 297, 27]);
+    // Counts are the totals over the two switches of each kind.
+    expect([v('pageSwitch.cold.documentLoads'), v('pageSwitch.cold.readyRequests'), v('pageSwitch.cold.rendererCommits'), v('pageSwitch.cold.renders'), v('pageSwitch.cold.selectorRuns')]).toEqual([2, 4, 8, 80, 40]);
+    expect(got.metrics['pageSwitch.cold.documentLoads'].unit).toBe('count');
+  });
+  it('take a switch made in place as no document load, and take a missing mark as missing, never as zero', () => {
+    const inPlace = pageSwitch.measure(new Trace(switches({ loads: 0 })), facts);
+    expect(inPlace.missing).toEqual([]);
+    expect([inPlace.metrics['pageSwitch.cold.documentLoads'].value, inPlace.metrics['pageSwitch.warm.documentLoads'].value]).toEqual([0, 0]);
+    for (const skip of ['pages.rowClicked', 'page.select', 'canvas.pageAsked', 'canvas.pageNavigate', 'canvas.pageReady', 'preview.routeServed']) {
+      const got = pageSwitch.measure(new Trace(switches({ skip })), facts);
+      expect(got.missing.length, skip).toBeGreaterThan(0);
+      expect(got.metrics['pageSwitch.cold.total'], skip).toBeUndefined();
+    }
+    const short = pageSwitch.measure(new Trace(switches().filter((x) => !(x.name === 'pageSwitch.step' && x.attrs?.step === 3))), facts);
+    expect(short.missing).toContain('pageSwitch.step (3 of the 4 switches)');
   });
 });
 
