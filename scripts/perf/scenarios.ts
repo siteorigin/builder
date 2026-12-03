@@ -689,6 +689,32 @@ function checkMetrics(m: Collector, trace: Trace, name: (metric: string) => stri
   m.count(name('snapshotBuilds'), snapshots.length);
 }
 
+/**
+ * What the preview's server did with the saves between two main-process marks (src/runtime/publication-gate.ts,
+ * worker.ts, dev-plugin.ts; counted there and added to the main process's counters): the watcher's file events and those
+ * of the editor's temporary files among them, a released batch waiting out a file the watcher never reported
+ * (`settleTimeouts`) or reloading the page because its updates were not all gathered in time (`collectTimeouts`), the
+ * updates and full reloads the page was sent, the project files hashed to see whether they were edited outside the app,
+ * and the holds' wait for the page to show the save before (`catchUp`, its time, and `catchUpCapped`, those that waited
+ * it out). A build that never counted the watcher's events is missing them, never reported as none.
+ */
+const PREVIEW_COUNTS = [
+  ['previewWatchEvents', 'preview.watchEvents'],
+  ['previewTmpEvents', 'preview.tmpEvents'],
+  ['previewSettleTimeouts', 'preview.settleTimeouts'],
+  ['previewCollectTimeouts', 'preview.collectTimeouts'],
+  ['previewUpdates', 'preview.updates'],
+  ['previewFullReloads', 'preview.fullReloads'],
+  ['previewOutsideHashes', 'preview.outsideHashes'],
+  ['previewCatchUpCapped', 'preview.catchUpCapped']
+] as const;
+function previewCounts(m: Collector, name: (metric: string) => string, from: PerfRecord | undefined, to: PerfRecord | undefined) {
+  if (!from || !to) return;
+  if (to.c?.['preview.watchEvents'] === undefined) return void m.need(`${name('previewWatchEvents')} (the preview never counted its watcher's events)`, undefined);
+  for (const [metric, c] of PREVIEW_COUNTS) m.count(name(metric), counter(to, c) - counter(from, c));
+  m.ms(name('previewCatchUp'), counter(to, 'preview.catchUpMs') - counter(from, 'preview.catchUpMs'));
+}
+
 /** The metrics of an edit bracketed as `scenario`, each named `<scenario>.<metric>`. */
 function measureEdit(trace: Trace, scenario: string): Collector {
   const m = new Collector();
@@ -713,7 +739,10 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.span(name('persist'), inApply('session.persist'));
   const publish = inApply('session.publish');
   m.span(name('publish'), publish);
-  m.since(name('hmrRelease'), req, inApply('runtime.release'));
+  // The save's wait for the preview to hold its updates (the page's catch-up with the save before included).
+  m.span(name('holdWait'), inApply('runtime.hold'));
+  const release = inApply('runtime.release');
+  m.since(name('hmrRelease'), req, release);
   const changed = m.need('session.changed', trace.first('session.changed', atRevision(target), at));
   m.since(name('changed'), req, changed);
   const snapshotSent = m.need('controller.snapshotSent', trace.first('controller.snapshotSent', atRevision(target), at));
@@ -730,6 +759,16 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.since(name('previewPublished'), req, m.need('runtime.published', trace.first('runtime.published', atRevision(target), at)));
   const shown = m.need('canvas.revisionApplied', trace.first('canvas.revisionApplied', atRevision(target), at));
   m.since(name('previewApplied'), req, shown);
+  // The save's files on their way to the page, stretch by stretch: the watcher reporting them to the publication gate,
+  // which hands them to Vite (releaseToHanded); Vite working out their update, sent to the page (handedToSent); the
+  // revision sent after it (sentToPublished); the page fetching and applying it (publishedToApplied).
+  const handed = m.need('runtime.gateHanded', trace.first('runtime.gateHanded', inProc('main'), release?.t ?? Infinity));
+  const gateSent = m.need('runtime.gateSent', trace.first('runtime.gateSent', inProc('main'), handed?.t ?? Infinity));
+  const published = trace.first('runtime.published', atRevision(target), at);
+  m.since(name('releaseToHanded'), release, handed);
+  m.since(name('handedToSent'), handed, gateSent);
+  m.since(name('sentToPublished'), gateSent, published);
+  m.since(name('publishedToApplied'), published, shown);
   m.count(name('durableWrites'), delta(applied, 'fs.durableWrites'));
   m.count(name('fsyncs'), delta(applied, 'fs.fsyncs'));
   m.count(name('fileWrites'), delta(applied, 'fs.writes'));
@@ -747,6 +786,7 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.count(name('publishStats'), delta(publish, 'files.stats'));
   const endMain = m.need('scenario.end (main)', trace.first('scenario.end', forScenario(scenario, 'main')));
   const endRenderer = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario(scenario, 'renderer')));
+  previewCounts(m, name, m.need('scenario.start (main)', trace.first('scenario.start', forScenario(scenario, 'main'))), endMain);
   checkMetrics(m, trace, name, at, until, endMain);
   // Garbage collection (history blobs, unused assets): the sweeps the edit waited on before it was acknowledged, and
   // every sweep until the scenario ends, so a sweep moved later is still seen, never taken for one that was dropped.
@@ -904,6 +944,23 @@ export const edits: Scenario = {
     rendererWork(m, (metric) => `edits.${metric}`, startRenderer, outRenderer);
     m.ms('edits.mainStallMax', stallMax(trace, startMain, outMain));
     m.count('edits.watchFired', trace.all('controller.watchFired', inProc('main'), from, to).length);
+    // Each save's wait for the preview to hold its updates, the page's catch-up with the save before included, and the
+    // holds the preview never answered in time; then the preview's own counts over the edits.
+    const holds = trace.all('runtime.hold', inProc('main'), from, to);
+    if (startMain && outMain && holds.length !== EDITS) m.need(`${EDITS} runtime.hold (there were ${holds.length})`, undefined);
+    else if (holds.length) {
+      m.ms('edits.holdWait', median(holds.map((h) => h.ms ?? NaN)));
+      m.ms('edits.holdWaitTotal', holds.reduce((n, h) => n + (h.ms ?? NaN), 0));
+      m.count('edits.holdTimeouts', holds.filter((h) => h.attrs?.acked === false).length);
+    }
+    previewCounts(m, (metric) => `edits.${metric}`, startMain, outMain);
+    // The last edit, from being sent to the canvas showing it, and how many of the edits' revisions the canvas showed.
+    if (typeof target === 'number') {
+      const lastSent = trace.all('edit.requested', inProc('renderer'), startRenderer?.t ?? Infinity, outRenderer?.t ?? -Infinity).at(-1);
+      m.since('edits.lastApplied', lastSent, m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(target), lastSent?.t ?? Infinity)));
+      const shown = new Set(trace.all('canvas.revisionApplied', (r) => typeof r.attrs?.revision === 'number' && r.attrs.revision > target - EDITS && r.attrs.revision <= target, from, to).map((r) => r.attrs!.revision));
+      m.count('edits.revisionsShown', shown.size);
+    }
     // The change made outside the app, from the watch going off for it (when the system tells of a change is its own
     // affair) to the editor and the canvas being sent and showing it.
     const outRev = typeof target === 'number' ? target + 1 : NaN;
@@ -912,6 +969,194 @@ export const edits: Scenario = {
     m.since('edits.outsideSent', fired, sentOut);
     m.since('edits.outsideApplied', fired, m.need('canvas.revisionApplied (the change made outside)', trace.first('canvas.revisionApplied', atRevision(outRev), to)));
     m.count('edits.outsideReloads', trace.all('session.reloadFromDisk', inProc('main'), to, endMain?.t ?? -Infinity).length);
+    return m;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// keptEdits
+// ---------------------------------------------------------------------------
+
+/** How many edits `keptEdits` makes, each followed by a pause. */
+export const KEPT_EDITS = 8;
+/** How long `keptEdits` pauses after the canvas shows each edit: an author looking at what they changed. */
+export const KEPT_PAUSE_MS = 3000;
+/** How long after its last edit the picture of the page as it ends up may take to be kept. */
+const KEPT_LAST_MS = 30_000;
+/** The `k`th of an iteration's edits in `keptEdits`. */
+export const keptHeading = (iteration: number, k: number) => `Kept heading ${iteration}.${k}`;
+
+/** The picture kept of the project at `dir` (src/main/kept-page-store.ts), as its files are in the profile. */
+async function keptRecordOf(ctx: ScenarioContext, dir: string): Promise<{ record: { page?: { token?: string; route?: string }; inputs?: Record<string, { hash?: string }> } | null; picture: Buffer | null }> {
+  const userData = await ctx.app.evaluate(({ app }) => app.getPath('userData'));
+  const key = createHash('sha256').update(`kept-page\n${dir}`).digest('hex').slice(0, 40);
+  const at = (ext: string) => join(userData, 'kept-pages', `${key}.${ext}`);
+  return { record: existsSync(at('json')) ? (JSON.parse(readFileSync(at('json'), 'utf8')) as never) : null, picture: existsSync(at('pic')) ? readFileSync(at('pic')) : null };
+}
+
+/**
+ * The edits of `keptEdits` (and its memory twin): the home hero's Heading changed KEPT_EDITS times in the Inspector, each
+ * once the canvas shows the one before and the author has paused KEPT_PAUSE_MS on it; then the wait for the picture of
+ * the page as the edits left it. Checks that each edit landed, and that the picture kept is of the page's file as it is
+ * on disk now, with the bytes its record names: what the next opening would show.
+ */
+async function keptEditRun(ctx: ScenarioContext, field: Locator, before: number, mark: (name: string, attrs: PerfAttrs) => Promise<void>) {
+  const { win, fixture } = ctx;
+  for (let k = 1; k <= KEPT_EDITS; k++) {
+    const heading = keptHeading(ctx.iteration, k);
+    await field.fill(heading);
+    await win.keyboard.press('Tab');
+    await preview(win).getByRole('heading', { name: heading, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
+    const shown = (t: Trace) => t.first('canvas.revisionApplied', atRevision(before + k)) ?? t.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before + k);
+    expect(shown(await ctx.waitTrace((t) => !!shown(t), 30_000)), `the canvas never reported edit ${k} applied`);
+    await sleep(KEPT_PAUSE_MS);
+  }
+  const target = before + KEPT_EDITS;
+  await mark('keptEdits.edited', { scenario: 'keptEdits', revision: target });
+  const kept = (t: Trace) => t.first('kept.kept', atRevision(target)) ?? t.first('kept.current', atRevision(target));
+  expect(kept(await ctx.waitTrace((t) => !!kept(t), KEPT_LAST_MS)), `no picture of the page at revision ${target} was kept within ${KEPT_LAST_MS / 1000} s of the last edit`);
+  const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+  expect(after && after.revision === target, `the edits left the project at revision ${after?.revision}, not ${target}`);
+  const last = keptHeading(ctx.iteration, KEPT_EDITS);
+  expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === last, 'the project does not hold the last heading on the home hero');
+  const rel = `siteorigin/pages/${fixture.homePageId}.json`;
+  const doc = readFileSync(join(ctx.projectDir, ...rel.split('/')));
+  expect(findHeading(JSON.parse(doc.toString('utf8')) as unknown, fixture.heroId)?.heading === last, 'the home page’s document on disk does not hold the last heading on the home hero');
+  const { record, picture } = await keptRecordOf(ctx, ctx.projectDir);
+  expect(record && picture, 'no picture is kept for the project');
+  expect(record.page?.route === fixture.homeRoute, `the picture kept is of ${record.page?.route}, not the home page`);
+  expect(record.inputs?.[rel]?.hash === createHash('sha256').update(doc).digest('hex'), 'the picture kept is not of the home page’s document as it is on disk');
+  expect(record.page?.token === createHash('sha256').update(picture).digest('hex'), 'the picture kept is not the one its record names');
+}
+
+/** The hero chosen in Layers with its Heading in the Inspector, and the workspace save that sets off landed. */
+async function keptHeadingField(ctx: ScenarioContext): Promise<Locator> {
+  const { win } = ctx;
+  const hero = win.getByRole('treeitem', { name: HERO_NAME }).first();
+  if (!(await hero.isVisible())) await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  await hero.click();
+  await showRailView(win, 'inspect');
+  const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
+  await field.waitFor({ timeout: 15_000 });
+  await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+  return field;
+}
+
+/** The picture the opening asked for (of the page as it opened) done, or 10 s gone, so none of its work is the edits'. */
+async function keptOpeningDone(ctx: ScenarioContext) {
+  await ctx.waitTrace((t) => {
+    const ready = t.all('canvas.ready', inProc('renderer')).at(-1);
+    return !!ready && !!t.first('kept.take', inProc('main'), ready.t);
+  }, 10_000);
+}
+
+export const keptEdits: Scenario = {
+  name: 'keptEdits',
+  after: 'open',
+  description: `Change the home hero’s Heading in the Inspector ${KEPT_EDITS} times, pausing ${KEPT_PAUSE_MS / 1000} s on each once the canvas shows it, then wait for the page as the edits left it to be pictured for the next opening: the pictures the app takes meanwhile, their hidden windows, the files they look at and read, and the main process's stalls.`,
+  async run(ctx) {
+    const field = await keptHeadingField(ctx);
+    await keptOpeningDone(ctx);
+    const before = await ctx.win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+    expect(before, 'no project is open');
+    await ctx.mark('scenario.start', { scenario: 'keptEdits' });
+    await keptEditRun(ctx, field, before.revision, (name, attrs) => ctx.mark(name, attrs));
+    await sleep(ctx.settleMs);
+    await ctx.mark('scenario.end', { scenario: 'keptEdits' });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('keptEdits', 'renderer')) && !!t.first('scenario.end', forScenario('keptEdits', 'main')));
+  },
+  measure(trace) {
+    const m = new Collector();
+    const name = (metric: string) => `keptEdits.${metric}`;
+    const start = m.need('scenario.start (main)', trace.first('scenario.start', forScenario('keptEdits', 'main')));
+    const edited = m.need('keptEdits.edited (main)', trace.first('keptEdits.edited', forScenario('keptEdits', 'main')));
+    const end = m.need('scenario.end (main)', trace.first('scenario.end', forScenario('keptEdits', 'main')));
+    const from = start?.t ?? Infinity;
+    const to = end?.t ?? -Infinity;
+    const target = edited?.attrs?.revision;
+    const gained = (counterName: string) => counter(end, counterName) - counter(start, counterName);
+    // What the editor asked for, what was begun, photographed and kept, and the hidden windows made for it.
+    m.count(name('wants'), gained('kept.wants'));
+    const takes = trace.all('kept.take', inProc('main'), from, to);
+    m.count(name('takes'), takes.length);
+    m.count(name('shots'), gained('kept.shots'));
+    const keptMarks = trace.all('kept.kept', inProc('main'), from, to);
+    m.count(name('kept'), keptMarks.length);
+    m.count(name('found'), trace.all('kept.current', inProc('main'), from, to).length);
+    m.count(name('windows'), gained('hiddenPage.windows'));
+    // The files every take looked at and read, by what it gained while it ran (its own work, and anything at once).
+    const inTakes = (c: string) => takes.reduce((n, t) => n + (t.dc?.[c] ?? 0), 0);
+    m.count(name('takeStats'), inTakes('files.stats'));
+    m.count(name('takeReads'), inTakes('files.read') + inTakes('export.filesRead'));
+    m.count(name('takeBytesRead'), inTakes('export.bytesRead'), 'bytes');
+    m.count(name('takeHashed'), inTakes('files.hashed'));
+    // The whole window's, edits included.
+    m.count(name('fileStats'), gained('files.stats'));
+    m.count(name('filesRead'), gained('files.read') + gained('export.filesRead'));
+    m.ms(name('take'), takes.length ? median(takes.map((t) => t.ms ?? NaN)) : 0);
+    const shoots = trace.all('kept.shoot', inProc('main'), from, to);
+    m.ms(name('shoot'), shoots.length ? median(shoots.map((t) => t.ms ?? NaN)) : 0);
+    const inputs = trace.all('kept.inputs', inProc('main'), from, to);
+    m.ms(name('inputs'), inputs.length ? median(inputs.map((t) => t.ms ?? NaN)) : 0);
+    m.ms(name('takeTotal'), takes.reduce((n, t) => n + (t.ms ?? NaN), 0));
+    // The picture of the page as the edits left it, from the last edit showing on the canvas.
+    if (edited && typeof target !== 'number') m.need('keptEdits.edited (with the revision the edits left)', undefined);
+    const rev = typeof target === 'number' ? target : NaN;
+    const lastShown = m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(rev)) ?? trace.first('canvas.ready', (r) => r.proc === 'renderer' && r.attrs?.revision === rev));
+    m.since(name('lastKept'), lastShown, m.need('kept.kept (the last edit)', trace.first('kept.kept', atRevision(rev), from, to) ?? trace.first('kept.current', atRevision(rev), from, to)));
+    // Each edit from being sent to the canvas showing it: the edits must not wait on the pictures.
+    const sent = trace.all('edit.requested', inProc('renderer'), from, edited?.t ?? -Infinity);
+    if (start && edited && sent.length !== KEPT_EDITS) m.need(`${KEPT_EDITS} edit.requested (there were ${sent.length})`, undefined);
+    const applied = sent.map((s) => {
+      const r = typeof s.attrs?.revision === 'number' ? s.attrs.revision + 1 : NaN;
+      return trace.first('canvas.revisionApplied', atRevision(r), s.t)?.t ?? NaN;
+    });
+    if (sent.length) m.ms(name('previewApplied'), median(applied.map((t, i) => t - sent[i].t)));
+    const stalls = trace.all('main.stall', inProc('main'), from, to);
+    m.count(name('mainStalls'), stalls.length);
+    m.ms(name('mainStallTotal'), stalls.reduce((n, s) => n + (s.ms ?? 0), 0));
+    m.ms(name('mainStallMax'), stallMax(trace, start, end));
+    return m;
+  }
+};
+
+/** The readings `keptEditsMemory` takes: at rest with the project open, the peak over the edits, and at rest after them. */
+export const KEPT_MEMORY_READINGS = [
+  ['canvas', 'rest'],
+  ['keptEdits', 'peak'],
+  ['keptEdited', 'rest']
+] as const;
+
+export const keptEditsMemory: Scenario = {
+  name: 'keptEditsMemory',
+  after: 'launch',
+  memory: true,
+  deadlineMs: 10 * 60_000,
+  description: `The memory of every process of the app with the fixture open, its peak over the ${KEPT_EDITS} paused edits of keptEdits and the pictures they set off, and at rest once the last is kept.`,
+  async run(ctx) {
+    const { fixture } = ctx;
+    const probe = ctx.memory;
+    if (!probe) throw new Error('keptEditsMemory was run without a memory probe');
+    const wait = ctx.restoredAt + FILES_SETTLE_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    await openFromWelcome(ctx);
+    const ready = (t: Trace) => {
+      const asked = t.first('open.requested', inProc('renderer'));
+      return asked ? t.first('canvas.ready', homeReady(fixture), asked.t) : undefined;
+    };
+    expect(ready(await ctx.waitTrace((t) => !!ready(t), 15_000)), 'the canvas never reported the home page ready to edit');
+    await checkOpened(ctx);
+    const field = await keptHeadingField(ctx);
+    await keptOpeningDone(ctx);
+    await probe.rest('canvas');
+    const before = await ctx.win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+    expect(before, 'no project is open');
+    await probe.peak('keptEdits', () => keptEditRun(ctx, field, before.revision, async () => undefined));
+    await probe.rest('keptEdited');
+  },
+  measure(_trace, _fixture, readings = []) {
+    const m = new Collector();
+    for (const [label, kind] of KEPT_MEMORY_READINGS) readingMetrics(m, label, readings.find((r) => r.label === label && r.kind === kind));
     return m;
   }
 };
@@ -9349,7 +9594,7 @@ export function measureStudioEdit(trace: Trace): Collector {
   return m;
 }
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, studioEdit];
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, keptEdits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, keptEditsMemory, studioEdit];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS

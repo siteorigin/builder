@@ -22,6 +22,7 @@ import { fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, t
 import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
+import { isMenuSection, menuSection } from './menu-section';
 import { hiddenLayers } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
 import { cardKey, isCardLink } from './card-links';
@@ -485,41 +486,23 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   };
 
   /**
-   * Foundation's menu / price list as its page shows it: its items under their categories, each category once in the
-   * order the items first name it (items naming none first), and each item as a line of its name and price with its
-   * description and badges.
+   * Foundation's Menu / price list, as the release shows it: its introduction, then each category's heading over its
+   * items, each with its price beside its name, its description and its badges, then its note.
    */
   const menu = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode) => {
-    const words = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\s+/g, ' ').trim() : '');
+    const { heading, categoryLevel, groups } = menuSection(def, props, n);
     addPlain(props.eyebrow);
-    const level = TAG_LEVEL[String(props.headingLevel)] ?? 2;
-    if (!codePartsHidden(def, n, ['heading'])) addPlain(props.heading, level);
+    addPlain(heading, TAG_LEVEL[String(props.headingLevel)] ?? 2);
     addPlain(props.lead);
-    type Item = { category?: unknown; name?: unknown; price?: unknown; description?: unknown; tags?: unknown };
-    const plain: Item[] = [];
-    const named: Array<{ key: string; label: string; items: Item[] }> = [];
-    for (const raw of Array.isArray(props.items) ? (props.items as unknown[]) : []) {
-      const item = (raw && typeof raw === 'object' ? raw : {}) as Item;
-      const tags = words(item.tags).split(/[,،，、]/).map(words).filter(Boolean);
-      if (!words(item.name) && !words(item.price) && !words(item.description) && !tags.length) continue;
-      const label = words(item.category);
-      if (!label) plain.push(item);
-      else {
-        let group = named.find((g) => g.key === label.toLowerCase());
-        if (!group) named.push((group = { key: label.toLowerCase(), label, items: [] }));
-        group.items.push(item);
-      }
-    }
-    const line = (item: Item) => {
-      const tags = words(item.tags).split(/[,،，、]/).map(words).filter(Boolean);
-      const head = [words(item.name) && `**${inline(words(item.name))}**`, inline(words(item.price))].filter(Boolean).join(' — ');
-      return [head, inline(words(item.description)), tags.length ? `(${tags.map(inline).join(', ')})` : ''].filter(Boolean).join(' ');
-    };
-    const list = (items: Item[]) => add(items.map((i) => `- ${line(i)}`).join('\n'));
-    if (plain.length) list(plain);
-    for (const g of named) {
-      add(inline(g.label), Math.min(level + 1, 6));
-      list(g.items);
+    for (const group of groups) {
+      addPlain(group.label, categoryLevel);
+      const rows = group.items.map((it) => {
+        const name = inline(it.name);
+        const badges = it.badges.length ? `(${inline(it.badges.join(', '))})` : '';
+        return escapeLineStart([[name && `**${name}**`, inline(it.price)].filter(Boolean).join(' — '), inline(it.description), badges].filter(Boolean).join(' '));
+      });
+      const list = rows.filter(Boolean).map((row) => `- ${row}`);
+      add(list.join('\n'));
     }
     addPlain(props.note);
   };
@@ -529,7 +512,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
     if (codePartsHidden(def, n, ['root'])) return;
     if (def.componentId === 'pricing.compare' && rendersAsShipped(def)) return compare(def, props, n, scope);
-    if (def.componentId === 'pricing.menu' && rendersAsShipped(def)) return menu(def, props, n);
+    if (isMenuSection(def)) return menu(def, props, n);
     const which = shippedCode(state, def);
     // The compact video's only words are its caption.
     if (which === 'block.video') return void addPlain(props.caption);

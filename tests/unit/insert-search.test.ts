@@ -39,6 +39,16 @@ describe('finding the accordion in Insert (#2178)', () => {
   });
 });
 
+describe('finding the menu and price list in Insert (#2283)', () => {
+  it.each(['menu', 'price list', 'dishes', 'services', 'restaurant', 'salon'])('finds it for "%s"', (q) => {
+    expect(searchItems(offered(), q).map((it) => it.spec)).toContainEqual({ componentId: 'pricing.menu' });
+  });
+
+  it('offers it first for what it is named, ahead of the sections that only mention a menu or a price list', () => {
+    for (const q of ['menu', 'price list', 'dishes']) expect(searchItems(offered(), q)[0].spec, q).toEqual({ componentId: 'pricing.menu' });
+  });
+});
+
 describe('column layouts in Insert (#514)', () => {
   const names = (q: string) => searchItems(offered(), q).map((it) => it.name);
 

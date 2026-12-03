@@ -1943,6 +1943,8 @@ async function createWindow() {
     // The thumbnails' hidden window goes with the editor: it must never keep the app running, or stand in for the
     // editor when macOS asks whether a window is left to show.
     thumbCapturer.dispose();
+    // So does the window kept between pictures of the page (#1766): a closed editor takes no more of them.
+    keptCamera.dispose();
     // A review edition being captured is called off first: pictures the closed editor could not take are not kept.
     controller.cancelReviewCapture();
     // So is a website export not yet being saved (#1891): nobody is left to see where it went.

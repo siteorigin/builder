@@ -120,8 +120,12 @@ editor sending the edit): `apply` (the whole edit in the main process, queue inc
 (the part of both generations the generation cache spent finding which files' inputs are unchanged,
 `session.generateCheck`, with two counts: `generateLooked`, the things files read that it looked up in the new state,
 each once a state, and `generateDerived`, the derived values among them it worked out), `changedDocs` (every document serialized and compared with its last text to find what the
-edit changed, `session.changedDocs`), `persist`, `publish` (spans); `hmrRelease`, `changed`, `snapshotSent`, `snapshotReceived`, `rendererCommit`, `previewPublished`
-and `previewApplied` (the headline); the change reaching the editor in its stretches, `changedToSent` (`session.changed` to
+edit changed, `session.changedDocs`), `persist`, `publish`, `holdWait` (the save's wait for the preview to hold its hot
+updates, `runtime.hold`, which includes the page catching up with the save before) (spans); `hmrRelease`, `changed`, `snapshotSent`, `snapshotReceived`, `rendererCommit`, `previewPublished`
+and `previewApplied` (the headline); the save's files on their way to the page in its stretches, `releaseToHanded`
+(the watcher reporting the batch's files to the publication gate, which hands them to Vite: `runtime.release` to
+`runtime.gateHanded`), `handedToSent` (Vite working out their update, to `runtime.gateSent`), `sentToPublished` (the
+revision sent after it) and `publishedToApplied` (the page fetching and applying it); the change reaching the editor in its stretches, `changedToSent` (`session.changed` to
 `controller.snapshotSent`: the main process putting the editor's copy together and sending it), `sentToReceived` (IPC
 carrying it to the editor's handler) and `receivedToCommit` (the editor taking it in, to React's commit showing it).
 Counts: `docsCopied` (the
@@ -141,7 +145,15 @@ the nodes it read (`instancesOf`, `instancesOfNodes`, engine/tree.ts), the SEO o
 styles' uses (`tokenUseWalks`, `tokenUseMs`) and the SEO view's list (`seoDocumentWalks`, `seoDocumentMs`), those
 times added up (`walkMs`); the sweeps of history blobs and unused assets (`session.sweep`) the
 edit waited on before `changed` (`sweepsAwaited`, their time `sweepAwaited`) and all of them until the scenario ends
-(`sweeps`), so a sweep moved later is still seen; the longest main-process stall. What the edit spends checking and
+(`sweeps`), so a sweep moved later is still seen; the longest main-process stall. What the preview's server did from the
+scenario's start to its end (counted in the worker, `src/runtime/publication-gate.ts`, `worker.ts` and `dev-plugin.ts`,
+and added to the main process's counters as `preview.…`): `previewWatchEvents` (the watcher's add, change and unlink
+events), `previewTmpEvents` (those of atomicWrite's `.<hex>.tmp` files), `previewSettleTimeouts` (a released batch
+waiting out a file the watcher never reported), `previewCollectTimeouts` (a batch whose updates were not gathered in
+time, shown by reloading the page), `previewUpdates` and `previewFullReloads` (what the page was sent),
+`previewOutsideHashes` (project files hashed to see whether they were edited outside the app), `previewCatchUp` and
+`previewCatchUpCapped` (the holds' wait for the page to show the save before, and the holds that waited it out). A build
+that never counted the watcher's events fails rather than reporting none. What the edit spends checking and
 deriving from the whole project: the batch's checks once it is applied (`batchChecks`, a span, and its parts
 `batchSyncedEntries`, `batchItemStates`, `batchCollectionSources`, `batchDependencies`), and, each as a time and how many
 times it was worked out (`…Runs`), the sweep of departed item styles after every operation (`itemStyles`), the save
@@ -181,6 +193,26 @@ the work it replaced as a version of its own. Per window, named
 (`snapshotsSent`, `snapshotBytes`, the version list's own updates included), React commits, `siteEntryWalks` and the
 longest main-process stall.
 
+**`keptEdits`** (after `open`): change the home hero's Heading in the Inspector 8 times, each once the canvas shows the
+one before and the author has paused 3 s on it, then wait (up to 30 s) for the page as the edits left it to be pictured
+for the project's next opening (#1766). The picture the opening itself asked for is done first (or 10 s pass), untimed.
+Checks: each edit reached the canvas, the project and the home page's document on disk hold the last heading, and the
+picture kept for the project (in the profile's `kept-pages`) is of the home page, of its document as it is on disk now,
+with the bytes its record names. Counts: the pictures the editor asked for (`wants`, `kept.wants`), begun (`takes`, the
+`kept.take` spans), photographed (`shots`, `kept.shots`), kept (`kept`, `kept.kept` marks) and found already current
+(`found`, `kept.current`), and the hidden windows made (`windows`, `hiddenPage.windows`, every hidden page's window);
+the files the takes looked at, read (the project's and the export inventory's reads), read in bytes and hashed
+(`takeStats`, `takeReads`, `takeBytesRead`, `takeHashed`, from the takes' own `dc`), and the whole window's stats and
+reads (`fileStats`, `filesRead`). Times: a take, its picture and one pass over the files (`take`, `shoot`, `inputs`,
+medians) and all takes together (`takeTotal`); `lastKept`, from the last edit showing on the canvas to its picture kept;
+`previewApplied`, the median edit from being sent to the canvas showing it; the main process's stalls (`mainStalls`,
+`mainStallTotal`, `mainStallMax`).
+
+**`keptEditsMemory`** (a memory scenario, after `launch`): opens the fixture as `memory` does, then makes `keptEdits`'s
+edits with their pauses and waits for the last picture, with the same checks. Readings: `canvas` at rest before the
+edits, the `keptEdits` peak over them (a picture's hidden window is a `thumbnails` process: it cannot take focus), and
+`keptEdited` at rest after them.
+
 **`batch`** (after `open`): in the AI panel, in Edit mode limited to the home page (This page), ask for a change that the
 scripted model (no live provider) makes as one `apply_operations` call of 30 operations, the most one call may carry:
 `instance.setProp` on the home page's text properties in turn (each placement's string properties; one set twice keeps
@@ -213,7 +245,10 @@ shown: `queueWait` (the median of the 19 edits sent after another, each its `con
 off), `reloadFromDisk` (the calls) and `reloadUnchanged` (the reloads that read the project and found nothing changed,
 `session.reloadUnchanged`), files read, documents read, files hashed, durable writes and fsyncs, `project:changed`
 sends and bytes, React commits, the editor's work as in `edit` (`rendererRenders` … `walkMs`) and the longest
-main-process stall. Then, from the watch going off for the outside
+main-process stall; `holdWait` (the median of the 20 saves' `runtime.hold`), `holdWaitTotal` and `holdTimeouts` (holds
+the preview did not answer within `HOLD_ACK_MS`); the preview's counts as in `edit` (`previewWatchEvents` and the rest);
+`lastApplied` (the last edit, from being sent to the canvas showing it) and `revisionsShown` (how many of the 20
+revisions the canvas showed). Then, from the watch going off for the outside
 change (when the system tells of it is not the app's doing): `outsideSent` (its snapshot sent to the editor) and
 `outsideApplied` (the canvas showing it), and `outsideReloads` (reloads until the scenario ends).
 
@@ -1176,7 +1211,7 @@ serialized, `src/main/project/documents.ts`), `run.docsHashed` (documents an AI 
 found nothing changed), `tools.npmRuns` (npm runs that set up a project's website tools), `tools.idealTrees` (the npm
 dependency trees worked out to check what they need, `src/main/runtime/manager.ts`), `thumbs.requests` and
 `thumbs.bytes` (Insert's thumbnail requests and their answers as IPC serializes them, `src/main/controller.ts`),
-`thumbs.captures` (thumbnails photographed), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
+`thumbs.captures` (thumbnails photographed), `kept.wants` and `kept.shots` (kept pages asked for and photographed, `src/main/kept-pages.ts`), `hiddenPage.windows` (hidden windows made for a job, `src/main/hidden-page.ts`), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
 fingerprints worked out, and the time the keys took: `src/main/runtime/component-thumbs.ts`), `componentPreview.files`
 and `componentPreview.bytes` (the files an isolated component preview was made of and their size, counted as it is
 made, for every caller, `src/main/controller.ts`), `main.stalls` (main), `studio.frames` (frames Component Studio

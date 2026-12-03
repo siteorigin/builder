@@ -84,6 +84,10 @@ let marks = false;
 const mark = (name: string) => {
   if (marks) post({ type: 'perf', name, at: performance.timeOrigin + performance.now() });
 };
+/** A counter of the preview's (`preview.<name>`), added to the main process's counters, only while marks are on. */
+const count = (name: string, by = 1) => {
+  if (marks) post({ type: 'perf-count', name: `preview.${name}`, by });
+};
 
 async function loadVite(dir: string) {
   const req = createRequire(join(dir, 'package.json'));
@@ -196,7 +200,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   step('creating');
   post({ type: 'trace', message: `Vite ${vite.version ?? ''} loaded; creating the server` });
   const ignored = unwatched(dir);
-  const held = createPublicationGate({ root: dir, ignored });
+  const held = createPublicationGate({ root: dir, ignored, ...(marks ? { count, mark } : {}) });
   // Never while a request is being answered or a save is on its way to the pages, and only once the heap has grown.
   const growth = heapGrowth(IDLE_COLLECT.growthBytes);
   const quiet = createIdleCollector({ quietMs: IDLE_COLLECT.quietMs, collect: () => collectGarbage().then(growth.reset), blocked: () => !held.idle(), worth: growth.grown });
@@ -210,7 +214,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       logLevel: 'warn',
       clearScreen: false,
       plugins: [
-        devPlugin(dir, marks ? { pageAsked: () => mark('runtime.previewPageAsked'), pageAnswered: () => mark('runtime.previewPageAnswered'), moduleLoaded: () => mark('runtime.previewModuleLoaded') } : undefined),
+        devPlugin(dir, marks ? count : undefined, marks ? { pageAsked: () => mark('runtime.previewPageAsked'), pageAnswered: () => mark('runtime.previewPageAnswered'), moduleLoaded: () => mark('runtime.previewModuleLoaded') } : undefined),
         clientManifestPlugin(dir),
         framePolicyPlugin(frameAncestorsCsp(packaged)),
         liveGuestPlugin(),
@@ -391,7 +395,13 @@ port.on('message', async (ev) => {
     // show the batch before, so it replaces nothing they are still fetching for that one.
     else if (m.type === 'hold') {
       const held = gate;
+      const asked = performance.now();
       if (held) await held.caughtUp(CATCH_UP_MS, () => server?.ws.clients.size ?? 0);
+      if (marks) {
+        const waited = performance.now() - asked;
+        count('catchUpMs', waited);
+        if (waited >= CATCH_UP_MS) count('catchUpCapped');
+      }
       held?.hold(m.id);
       post({ type: 'held', id: m.id });
     } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);

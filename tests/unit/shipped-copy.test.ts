@@ -60,6 +60,13 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     // link never moves it to another column.
     'links.label': ['“links” at line 50 is used in a CallExpression, not only repeated.', '“links” at line 50 is used in a ConditionalExpression, not only repeated.']
   },
+  'pricing.menu': {
+    // The items are grouped by the category each names (#2283), each shown by its own words: its name, price and
+    // description are only tested for being set, so rewording one never moves an item to another category.
+    'items.name': ['“items” at line 41 is used in a CallExpression, not only repeated.', '“items” at line 41 is used in a ConditionalExpression, not only repeated.'],
+    'items.price': ['“items” at line 41 is used in a CallExpression, not only repeated.', '“items” at line 41 is used in a ConditionalExpression, not only repeated.'],
+    'items.description': ['“items” at line 41 is used in a CallExpression, not only repeated.', '“items” at line 41 is used in a ConditionalExpression, not only repeated.']
+  },
   'features.grid': {
     // `wide()` reads only the picture's width and height, to choose whether it runs across the card or stands as a
     // mark: its class and `sizes`, which follow the picture a copy editor chooses and never change its words (#3284).
@@ -74,6 +81,13 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
 /** The helpers a reviewed use reads its field through, by section, exactly as they were read. */
 const REVIEWED_HELPERS: Readonly<Record<string, readonly string[]>> = {
   'features.grid': ['const wide = (image) => Number(image?.width) >= Number(image?.height) * 1.3 && Number(image?.width) <= Number(image?.height) * 2.5;'],
+  'pricing.menu': [
+    "const words = (value) => (value && (typeof value === 'string' || typeof value === 'number') ? String(value).trim() : '');",
+    'if (!has(item?.name) && !has(item?.price) && !has(item?.description) && !has(badges(item?.tags))) continue;',
+    'const label = words(item.category);',
+    'const key = label.toLowerCase();',
+    "let group = key ? named.find((g) => g.key === key) : plain;"
+  ],
   'tabs.showcase': ['const label = (tab, i) => (has(tab.label) ? tab.label : `Tab ${i + 1}`);'],
   'contact.details': [
     'function emailParts(value) {',

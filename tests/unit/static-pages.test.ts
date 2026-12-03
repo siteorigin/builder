@@ -316,7 +316,7 @@ describe('what keeps a page’s scripts', () => {
   const withSection = (componentId: string, props: Record<string, unknown> = {}) => run(landing(), { type: 'node.insert', owner: page(LANDING), componentId, index: 1, props } as EditOperation);
 
   it('passes the theme’s sections that show the same without scripts, by their code as it ships, and none that do not', () => {
-    const sections = ['hero.split', 'hero.screenshot', 'intro.page', 'content.text', 'content.media', 'content.steps', 'features.grid', 'features.bento', 'features.alternating', 'stats.row', 'testimonials.grid', 'team.grid', 'logos.strip', 'cta.banner', 'contact.details', 'pricing.plans', 'pricing.compare', 'data.table', 'faq.list', 'blog.featured', 'blog.grid', 'blog.list', 'layout.section', 'layout.split', 'media.audio'];
+    const sections = ['hero.split', 'hero.screenshot', 'intro.page', 'content.text', 'content.media', 'content.steps', 'features.grid', 'features.bento', 'features.alternating', 'stats.row', 'testimonials.grid', 'team.grid', 'logos.strip', 'cta.banner', 'contact.details', 'pricing.plans', 'pricing.compare', 'pricing.menu', 'data.table', 'faq.list', 'blog.featured', 'blog.grid', 'blog.list', 'layout.section', 'layout.split', 'media.audio'];
     for (const id of sections) expect(blocked(withSection(id)), id).toBeNull();
     expect(blocked(withSection('contact.form'))).toMatchObject({ blocker: 'form' });
     expect(blocked(withSection('site.search'))).toMatchObject({ blocker: 'search' });
