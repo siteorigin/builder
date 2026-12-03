@@ -74,7 +74,7 @@ export interface FakeZone {
   status?: 'active' | 'pending';
   /** `partial` when its DNS is kept elsewhere and only some names are sent to Cloudflare (a CNAME setup): full when not said. */
   type?: 'full' | 'partial';
-  records: { id: string; type: string; name: string; content: string; proxied: boolean; comment?: string }[];
+  records: { id: string; type: string; name: string; content: string; proxied: boolean; ttl?: number; comment?: string }[];
 }
 
 /** How a new domain goes from pending to active: Cloudflare checks its CNAME, then issues its certificate. */
@@ -97,6 +97,8 @@ const aborted = () => new DOMException('This operation was aborted', 'AbortError
 
 export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   const now = opts.now ?? (() => Date.now());
+  /** The last DNS record ID given: each new record has its own, never one a deleted record had. */
+  let recordIds = 0;
   const cf = {
     token: opts.token,
     accounts: [] as { id: string; name: string }[],
@@ -422,10 +424,35 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (cf.dnsDenied.has(zone.id) || !cf.zoneRead) return refusal(403, 10000, 'Authentication error');
     if (!m[2] && req.method === 'GET') return page(zone.records.filter((r) => !query.get('name') || r.name === query.get('name')), query, true);
     if (cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
+    type Posted = { type: string; name: string; content: string; proxied?: boolean; ttl?: number; comment?: string };
+    const made = (b: Posted) => ({ id: `rec-${++recordIds}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true, ttl: typeof b.ttl === 'number' ? b.ttl : 1, ...(b.comment ? { comment: b.comment } : {}) });
+    const clash = (records: FakeZone['records'], b: Posted) => records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME'));
+    // A batch is applied whole or not at all, its deletes first and its posts last (Cloudflare's batch-record-changes).
+    if (m[2] === 'batch' && req.method === 'POST') {
+      const b = (req.json ?? {}) as { deletes?: { id: string }[]; posts?: Posted[]; patches?: unknown[]; puts?: unknown[] };
+      if (b.patches?.length || b.puts?.length) return refusal(400, 1004, 'The fake applies deletes and posts only.');
+      let records = [...zone.records];
+      const deleted: FakeZone['records'] = [];
+      for (const d of b.deletes ?? []) {
+        const r = records.find((x) => x.id === d.id);
+        if (!r) return refusal(404, 81044, 'Record does not exist.');
+        deleted.push(r);
+        records = records.filter((x) => x !== r);
+      }
+      const posted: FakeZone['records'] = [];
+      for (const p of b.posts ?? []) {
+        if (clash(records, p)) return refusal(400, 81053, 'An A, AAAA, or CNAME record with that host already exists.');
+        const r = made(p);
+        posted.push(r);
+        records.push(r);
+      }
+      zone.records = records;
+      return envelope({ deletes: deleted, patches: [], puts: [], posts: posted });
+    }
     if (!m[2] && req.method === 'POST') {
-      const b = req.json as { type: string; name: string; content: string; proxied?: boolean; comment?: string };
-      if (zone.records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME'))) return refusal(400, 81053, 'An A, AAAA, or CNAME record with that host already exists.');
-      const r = { id: `rec-${zone.records.length + 1}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true, ...(b.comment ? { comment: b.comment } : {}) };
+      const b = req.json as Posted;
+      if (clash(zone.records, b)) return refusal(400, 81053, 'An A, AAAA, or CNAME record with that host already exists.');
+      const r = made(b);
       zone.records.push(r);
       return envelope(r);
     }
