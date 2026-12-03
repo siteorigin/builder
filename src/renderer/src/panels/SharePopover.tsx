@@ -40,6 +40,9 @@ import {
   type WaitingGuest
 } from '../lib/live-session';
 
+/** The pill's words after its name, as the tooltip's own sentence. */
+const sentence = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+
 /**
  * The relay's time now, redrawn as the time left changes: every minute, and every second in the session's last one.
  * Nothing ticks while there is no room.
@@ -71,7 +74,7 @@ export function ShareControl({ compact }: { compact?: boolean }) {
   const people = hasRoom(live) ? admittedGuests(live).length : 0;
   return (
     <>
-      <Tooltip label={pill.label.replace(/^Share: /, '')}>
+      <Tooltip label={pill.kind === 'idle' ? 'Set up a live session' : sentence(pill.label.replace(/^Share: /, ''))}>
         <button ref={trigger} type="button" className={`btn btn-sm share-btn ${pill.kind}`} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={pill.label} onClick={() => setState({ shareOpen: !open })}>
           {pill.kind === 'busy' ? (
             <Spinner decorative />

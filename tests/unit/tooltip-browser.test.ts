@@ -71,6 +71,8 @@ const ENTRY = [
   '      h(Tooltip, { label: "W".repeat(200) }, button("wide", "Wide")),',
   '      h(Tooltip, { label: "Bold", keys: "⌘B" }, button("bold", "Bold")),',
   '      h(Tooltip, { label: "Outdent", keys: "⇧Tab" }, button("outdent", "Outdent")),',
+  // A control with visible words and no name of its own: what it does leads, beside its keys (the toolbar's Publish).
+  '      h(Tooltip, { state: "Publish your website\\nWebsite changes not exported yet", keys: "⌘E" }, button("lead", "Publish")),',
   '      h(Tooltip, { label: "", state: "" }, button("bare", "Bare")),',
   '      h(Tooltip, { label: "A name much longer than its box, in a wrapper", skip: untruncated }, h("div", { id: "nested", style: { width: "80px" } }, h("span", { style: cut }, "A name much longer than its box, in a wrapper"))),',
   '      h(Tooltip, { label: "A name much longer than its box", skip: untruncated }, h("span", { id: "cut", style: cut }, "A name much longer than its box")),',
@@ -519,6 +521,24 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     // The cap reads as a key: bordered, on the bubble's own face.
     const look = await page.evaluate(() => (globalThis as never as Win).keyLook());
     expect(look).toEqual({ border: 'solid', font: '11px' });
+  });
+
+  it('leads with what a nameless control does, its keys beside that line and any further line muted under it', async () => {
+    await hover('lead');
+    await wait(times.delay + 50);
+    const main = page.locator('.tip .tip-main');
+    expect(await page.locator('.tip .tip-name').count()).toBe(0);
+    expect(await main.locator('.tip-lead').count()).toBe(1);
+    expect(await main.locator('.tip-key').allInnerTexts()).toEqual(['⌘E']);
+    expect(await page.locator('.tip .tip-state').count()).toBe(1);
+    expect(await page.locator('.tip .tip-lead .tip-more').innerText()).toBe('Website changes not exported yet');
+    // The keys sit on the lead's first line, after it: never on a row of their own above the words.
+    const [lead, key] = await Promise.all([main.locator('.tip-lead').boundingBox(), main.locator('.tip-key').boundingBox()]);
+    expect(key!.y).toBeLessThan(lead!.y + 16);
+    expect(key!.x).toBeGreaterThan(lead!.x + 40);
+    // The first line in the bubble's full ink, the rest muted.
+    const [first, more] = await page.evaluate(() => ['.tip .tip-lead', '.tip .tip-more'].map((q) => getComputedStyle(document.querySelector(q)!).color));
+    expect(first).not.toBe(more);
   });
 
   it('stays on screen, clear of the control', async () => {

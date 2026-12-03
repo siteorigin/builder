@@ -524,13 +524,13 @@ export function Toolbar() {
           <div className={`toolbar-crumbs${projectName !== siteName ? ' copy' : ''}`}>
             {remoteShell ? (
               // The host's project, named: its actions are the host's.
-              <Tooltip label={named}>
+              <Tooltip label={named} clipped={named === projectName}>
                 <span className="toolbar-project">
                   <strong className="site ellipsis">{projectName}</strong>
                 </span>
               </Tooltip>
             ) : (
-              <Tooltip label={named} state="Home page, project folder, versions and Close project">
+              <Tooltip label={named} clipped={named === projectName} state="Home page, project folder, versions and Close project">
                 <button className="toolbar-project" {...menu.triggerProps('project')} onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}>
                   <strong className="site ellipsis">{projectName}</strong>
                   {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}
@@ -549,7 +549,7 @@ export function Toolbar() {
               /
             </span>
             {pageMenu ? (
-              <Tooltip label={defName ? `Editing ${defName} everywhere` : placeName} state={defName || layoutName ? 'Switch page' : 'Switch page, or add one'}>
+              <Tooltip label={defName ? `Editing ${defName} everywhere` : placeName} clipped={!defName} state={defName || layoutName ? 'Switch page' : 'Switch page, or add one'}>
                 <button className="toolbar-page" {...menu.triggerProps('page')} onClick={(e) => menu.openAt(e.currentTarget, () => pageRows.current, 'Pages')}>
                   {place}
                   <ChevronDown className="chev" aria-hidden="true" />

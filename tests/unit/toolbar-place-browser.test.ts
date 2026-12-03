@@ -121,7 +121,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await place()).toBe(title);
     expect(await homeGlyphs()).toBe(0);
     expect(await page.locator('.toolbar-page').getAttribute('title')).toBeNull();
-    expect(await hoverTip(page, page.locator('.toolbar-page'))).toEqual({ name: title, keys: [], state: 'Switch page' });
+    // The name shows in the bar whole, so the tooltip says what the control does rather than repeat it.
+    expect(await hoverTip(page, page.locator('.toolbar-page'))).toEqual({ name: null, keys: [], state: 'Switch page' });
     expect(await page.getByRole('button', { name: new RegExp(`${title}$`) }).count()).toBe(1);
     await set({ templateMode: null });
     expect(await place()).toBe(home);
@@ -175,8 +176,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await button.getAttribute('data-unexported')).toBe('true');
     expect(await button.locator('.export-unexported-dot').count()).toBe(1);
     expect(await button.getAttribute('title')).toBeNull();
-    expect(await hoverTip(page, button)).toEqual({ name: null, keys: ['⌘E'], state: 'Website changes not exported yet. Publish your website' });
-    expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet. Publish your website');
+    expect(await hoverTip(page, button)).toEqual({ name: null, keys: ['⌘E'], state: 'Publish your website\nWebsite changes not exported yet' });
+    expect(await button.getAttribute('aria-description')).toBe('Publish your website\nWebsite changes not exported yet');
     expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
     await page.evaluate(() => {
       const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
@@ -355,8 +356,8 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
 
   it('reads App › Project › Page, each its own menu with its own items, and no Settings gear (#2888)', async () => {
     expect(await mark().getAttribute('aria-label')).toBe('App');
-    // The project's full name, which the trigger may shorten, is in its tooltip.
-    expect(await hoverTip(page, projectMenu())).toEqual({ name: 'Test Studio', keys: [], state: 'Home page, project folder, versions and Close project' });
+    // The project's full name is in its tooltip only when the trigger shortens it; shown whole, the tooltip says what it holds.
+    expect(await hoverTip(page, projectMenu())).toEqual({ name: null, keys: [], state: 'Home page, project folder, versions and Close project' });
     expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
     await closeMenu();
     expect(await openMenu(projectMenu())).toEqual(['Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);

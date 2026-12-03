@@ -436,7 +436,10 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   return (
     // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
     <div className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
-      <Tooltip state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more. From the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
+      {/* To the side, over the canvas, level with its grip at the top and clear of the grip's button: the seam runs the
+          pane's whole height, so a bubble above or below it would stand off the window, and one at its middle far from
+          the grip. */}
+      <Tooltip side={side === 'left' ? 'right' : 'left'} align="start" offset={18} state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more.\nFrom the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
         <div
           ref={splitter}
           className={`resizer${lit ? ' dragging' : ''}`}
