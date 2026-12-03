@@ -1221,7 +1221,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
 
     if (isNewManual) {
       const others = moved.filter((d) => d.name !== manual.name).map((d) => d.text);
-      say([removed, manualSaid(manual, moved), ...others].filter(Boolean).join(' '));
+      say([removed, manualSaid(manual, moved), ...others, ...done].filter(Boolean).join(' '));
     } else if (removed || moved.length || newProblem || newNotes.length || done.length) {
       say([removed, ...moved.map((d) => d.text), newProblem, ...newNotes, ...done].filter(Boolean).join(' '));
     }
