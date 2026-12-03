@@ -439,7 +439,15 @@ describe('publishing to the author’s own web server', () => {
       c.webServerCredentials.set = set;
       await set(...args);
       during = await publish(c);
+      // Made read-only only while this app holds no claim on the project's lock (a heartbeat's, on a slow run): one held
+      // then could not be let go of, and the save would be refused as read-only rather than failing to write.
+      const lock = c.session as unknown as { claimMutex: Promise<void> };
+      const prior = lock.claimMutex;
+      let release!: () => void;
+      lock.claimMutex = new Promise<void>((r) => (release = r));
+      await prior;
       chmodSync(state, 0o500);
+      release();
     };
     try {
       expect(await c.hostingSetWebServer(at.request(over))).toMatchObject({ ok: false, code: 'failed' });
