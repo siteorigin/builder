@@ -176,6 +176,8 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
     expect(await refused({ p: cjs(`exports.load = () => module.require('q');\n`), q: cjs('module.exports = 1;\n') })).toContain('“q” is loaded in a way that leaves it out');
     // Which a bundle has none of, even for what Node.js itself holds.
     expect(await refused({ p: cjs(`exports.sep = module.require('node:path').sep;\n`) })).toContain('“p” loads with Node.js’s own “module.require”');
+    // Asked for first, and done without.
+    expect(await serves({ p: cjs(`exports.sep = typeof module.require === 'function' ? module.require('node:path').sep : require('node:path').sep;\n`) }, `import p from 'p';\nexport const answer = () => p.sep.length;\n`)).toBe(1);
     // A caller's own `module` is none of Node.js's.
     expect(await serves({ p: cjs(`exports.name = (options, module) => module.filename;\n`) }, `import p from 'p';\nexport const answer = () => p.name({}, { filename: 'x' });\n`)).toBe('x');
     // Of every value it is given, and of the package's own name.
@@ -192,6 +194,9 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
       p: esm(`import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\nlet found = 'none';\ntry {\n\tfound = require('sdk/package.json').version;\n} catch (e) {\n\tfound = 'unknown';\n}\nexport const version = found;\n`)
     };
     expect(await serves(packages, `import { version } from 'p';\nexport const answer = () => version;\n`)).toBe('unknown');
+    // One that reads the code of that failure would be told of another on the host.
+    const p = esm(`import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\ntry {\n\trequire('sdk/package.json');\n} catch (e) {\n\tif (e.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw e;\n}\nexport const version = 1;\n`);
+    expect(await refused({ ...packages, p }, `import { version } from 'p';\nexport const answer = () => version;\n`)).toContain('“sdk” is loaded in a way that leaves it out');
   });
 
   it('refuses a package linked from a folder in the project, by its own name', async () => {
@@ -218,6 +223,8 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
     // Installed beneath the package that loads it, with nothing for `require`.
     const nested = esm(`export const late = () => import('r');\n`, { 'node_modules/r/package.json': '{"name":"r","type":"module","exports":{"import":"./r.js"}}', 'node_modules/r/r.js': 'export default 1;\n' });
     expect(await left(`['r']`, { p: nested }, `import { late } from 'p';\nexport const answer = () => late();\n`)).toContain('“r” is loaded in a way that leaves it out');
+    // What an installed package doesn't have isn't there on either computer.
+    expect(await left(`['q/none.js']`, { q }, `export const answer = () => import('q/none.js').catch(() => 'none');\n`)).toBeUndefined();
     // By a module a plugin makes, which is in no folder.
     expect(await left(`['q']`, { q }, `export const answer = () => import('virtual:late').then((m) => m.late());\n`)).toContain('“q” is loaded in a way that leaves it out');
     // By where it is on this computer.

@@ -241,6 +241,8 @@ export function judgeModule(program: unknown, exported: ReadonlySet<string> = ne
     return callsNamed(callee, CREATE_REQUIRE) || (callee.type === 'MemberExpression' && propertyRead(callee) === 'require' && isModule(at.get(callee.object as AstNode)!));
   };
   const at = new Map(nodes.map((node, i) => [node, i]));
+  /** Whether the module asks for `module.require` before it uses it, and so does without. */
+  const asked = nodes.some((node) => node.type === 'UnaryExpression' && node.operator === 'typeof' && isNode(node.argument) && node.argument.type === 'MemberExpression' && isRequire(node.argument));
   let computed = false;
   let addon = false;
   /** A load or lookup of `spec` as the module runs: of each value it is given, when it is a variable. */
@@ -268,7 +270,7 @@ export function judgeModule(program: unknown, exported: ReadonlySet<string> = ne
       // Nothing to call in a bundle, whatever it names: one that isn't installed fails either way.
       if (callee.type === 'MemberExpression' && isRequire(callee) && !callsNamed(callee, CREATE_REQUIRE)) {
         const plain = plainString(first);
-        if (plain === null || isBuiltin(plain)) reasons.add('module');
+        if (!asked && (plain === null || isBuiltin(plain))) reasons.add('module');
       }
     } else if (node.type === 'ImportExpression') {
       // One written out whole that leads to a file is one of the server code's own.
@@ -315,7 +317,8 @@ export function packageOf(id: string, root: string): string | null {
 
 /**
  * Where `spec` is found from the file `from`, or null when it isn't there. A package that is, but gives `require` nothing
- * (one only to be imported), is found at its own folder by an import (`imported`); a require of it fails here too.
+ * (one only to be imported), is found at its own folder by an import (`imported`); a require of it fails here
+ * too, by a code of its own: one a module reads is told from a package that isn't there.
  */
 function found(spec: string, from: string, imported: boolean): string | null {
   const require = createRequire(from);
@@ -396,7 +399,7 @@ export function bundlePackages(root: string): { plugin: Plugin; refusal: () => E
           } else if (spec.includes('node_modules/')) refuse(packageOf(`/${spec}`, root) ?? spec, 'external');
           // One loaded later that isn't installed is done without, or fails, as it does here. The module that loads it is
           // judged below too, for one installed beneath it; a plugin's own module has no place to look from.
-          else if (!/^(?:#|[a-z][a-z0-9+.-]*:)/i.test(spec) && (chunk.imports.includes(spec) || existsSync(join(root, 'node_modules', packageNamed(spec))))) refuse(packageNamed(spec), 'external');
+          else if (!/^(?:#|[a-z][a-z0-9+.-]*:)/i.test(spec) && (chunk.imports.includes(spec) || found(spec, join(root, 'package.json'), true) !== null)) refuse(packageNamed(spec), 'external');
         }
         for (const [id, module] of Object.entries(chunk.modules)) {
           if (id.startsWith('\0') || !module.code) continue;
@@ -421,7 +424,7 @@ export function bundlePackages(root: string): { plugin: Plugin; refusal: () => E
           }
           for (const { spec, imported } of isAbsolute(file) ? loads : []) {
             if (isBuiltin(spec)) continue;
-            const at = found(spec, file, imported);
+            const at = found(spec, file, imported || module.code.includes('ERR_PACKAGE_PATH_NOT_EXPORTED'));
             if (at === null) continue;
             const of = packageOf(at, root);
             if (ADDON.test(at)) refuse(of ?? name ?? relative(root, at), 'native');
