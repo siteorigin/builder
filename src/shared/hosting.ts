@@ -252,6 +252,21 @@ export interface HostingDomain {
   needsManagedDns: boolean;
 }
 
+/** A company that runs DNS, and its help on changing DNS records. */
+export interface DnsCompany {
+  name: string;
+  help: string;
+}
+
+/** Who runs the DNS of `zone`, a domain or a parent of it, by its nameservers (#3330). */
+export interface DnsManager {
+  zone: string;
+  /** The company, when its nameservers are known: more than one where several share them. */
+  companies: DnsCompany[];
+  /** Otherwise the domains its nameservers are under (`clusterdns.example`). */
+  nameservers: string[];
+}
+
 const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
 
 /**

@@ -1,17 +1,17 @@
 /**
  * The author's own domain on the publish target (#2645), in the bound host's card on Publish to web. The author types
- * their domain, the host adds it, and the section shows the DNS records to add at their registrar, in the words
- * registrars use, with where the domain is on its way to being live. Each domain is one line: its name, one status chip
+ * their domain, the host adds it, and the section shows the DNS records to add and who runs the DNS they go
+ * in, with where the domain is on its way to being live. Each domain is one line: its name, one status chip
  * and an overflow menu (Check now, Remove, and for a live one, making it the website's address, asked first). A domain
  * that needs the author is also a fold over what to do; one that is only on its way says more in its menu. One line for
  * the section says when the host was last read, whether it is read again on its own, and checks on demand. A host that
  * serves a bare domain only once its DNS is moved there gets two choices, and the app never changes nameservers itself.
  * A host the app can't add domains at links to its own domain settings instead.
  */
-import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { CircleAlert, CircleCheck, Clock, CornerDownRight, Ellipsis, ExternalLink, Globe, RefreshCw, ShieldCheck, Split, SquarePen, Trash2, TriangleAlert } from 'lucide-react';
-import { connectedAccount, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult } from '@shared/hosting';
+import { connectedAccount, type DnsManager, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
 import { CopyText } from '../components/CopyText';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
@@ -572,18 +572,84 @@ interface DomainStanding {
   acts: boolean;
 }
 
+/**
+ * Who runs the DNS of the records named `names` (#3330), or null until that is known. Asked again with each `check`, as
+ * the author may move the DNS meanwhile; an answer for other names is dropped.
+ */
+function useDnsManager(names: string[], check: number): DnsManager | null {
+  const key = [...new Set(names)].sort().join('\n');
+  const [found, setFound] = useState<{ key: string; manager: DnsManager | null }>({ key: '', manager: null });
+  useEffect(() => {
+    // No longer shown: what was found may be out of date by the time it is.
+    if (!key) return setFound((was) => (was.key ? { key: '', manager: null } : was));
+    let dropped = false;
+    void api.project
+      .hostingDnsManager(key.split('\n'))
+      .catch(() => null)
+      .then((manager) => !dropped && setFound({ key, manager: manager ?? null }));
+    return () => void (dropped = true);
+  }, [key, check]);
+  return key && found.key === key ? found.manager : null;
+}
+
+/** "Google Cloud DNS or Squarespace": the companies `dns` may be, '' when they aren't known. */
+const companiesOf = (dns: DnsManager | null) => dns?.companies.map((c) => c.name).join(' or ') ?? '';
+/** "a.example, b.example and c.example": the domains `dns`’s nameservers are under. */
+const nameserversOf = (dns: DnsManager) => new Intl.ListFormat('en-GB').format(dns.nameservers);
+
+/** Where `records` go, by who runs the DNS of `name`. */
+function whereToAdd(name: string, records: string, dns: DnsManager | null): string {
+  if (dns?.companies.length) return `Add ${records} at ${companiesOf(dns)}, where ${dns.zone}’s DNS is managed.`;
+  if (dns) return `Add ${records} in ${dns.zone}’s DNS settings: its DNS is managed by ${nameserversOf(dns)}.`;
+  return `Add ${records} where ${name}’s DNS is managed, usually the company you registered it with.`;
+}
+
+/** What a domain waiting for its records says, and who runs their DNS once that is known. */
+function recordsText(d: HostingDomain, host: string, dns: DnsManager | null): string {
+  const one = d.records.length === 1;
+  return `${whereToAdd(d.name, one ? 'this record' : 'these records', dns)} If ${one ? 'it’s' : 'they’re'} already there, ${host} can take up to 48 hours to see ${one ? 'it' : 'them'}.`;
+}
+
+/**
+ * Each company's own help on changing DNS records. A later answer can take a focused link away: focus then goes to the
+ * domain's row, or to the choice picked where the host refused it and there is no row.
+ */
+function DnsHelp({ dns }: { dns: DnsManager | null }) {
+  const place = useRef<HTMLSpanElement>(null);
+  const focused = useRef(false);
+  useLayoutEffect(() => {
+    if (!focused.current || place.current?.contains(document.activeElement)) return;
+    focused.current = false;
+    const now = document.activeElement;
+    if (now && now !== document.body) return;
+    const row = place.current?.closest('[data-testid="publish-domain"]');
+    const back = row?.querySelector<HTMLElement>('[data-testid="publish-domain-toggle"]') ?? place.current?.closest('[data-testid="publish-domain-managed"]')?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+    back?.focus();
+  });
+  // A button taken away is no longer in the page as it blurs; one the author left is.
+  return (
+    <span ref={place} className="publish-domain-dns-help" data-testid="publish-domain-dns-help" hidden={!dns?.companies.length} onFocus={() => (focused.current = true)} onBlur={(e) => e.target.isConnected && (focused.current = false)}>
+      {dns?.companies.map((c) => (
+        <button key={c.name} type="button" className="link-btn" onClick={() => void api.app.openExternal(c.help)}>
+          {c.name} DNS help <ExternalLink size={12} aria-hidden />
+        </button>
+      ))}
+    </span>
+  );
+}
+
 /** What each status is called, and what it means for the author. */
 function standingOf(d: HostingDomain, provider: HostingProviderId, host: string, usingWww: string | null): DomainStanding {
   switch (d.status) {
     case 'waiting-dns':
-      if (d.needsManagedDns && usingWww) return { label: 'Not used', tone: 'idle', acts: true, text: `${usingWww} is used instead. Forward ${d.name} to https://${usingWww} at your registrar once ${usingWww} is live, so visitors who type ${d.name} arrive there.` };
+      if (d.needsManagedDns && usingWww) return { label: 'Not used', tone: 'idle', acts: true, text: `${usingWww} is used instead. Forward ${d.name} to https://${usingWww} once ${usingWww} is live, so visitors who type ${d.name} arrive there.` };
       if (d.needsManagedDns) return { label: 'Choose setup', tone: 'todo', acts: true, text: '' };
       return d.records.length
         ? {
             label: d.records.length === 1 ? 'Record needed' : 'Records needed',
             tone: 'todo',
             acts: true,
-            text: `Add ${d.records.length === 1 ? 'this record' : 'these records'} where ${d.name}’s DNS is managed, usually the company you registered it with. If ${d.records.length === 1 ? 'it’s' : 'they’re'} already there, ${host} can take up to 48 hours to see ${d.records.length === 1 ? 'it' : 'them'}.`
+            text: recordsText(d, host, null)
           }
         : { label: 'Setting up DNS', tone: 'wait', acts: false, text: `${host} is setting up ${d.name}’s DNS itself. This can take a few minutes, and up to 48 hours.` };
     case 'verifying':
@@ -599,7 +665,7 @@ function standingOf(d: HostingDomain, provider: HostingProviderId, host: string,
         label: 'Setup failed',
         tone: 'failed',
         acts: true,
-        text: d.reason ? `${d.reason} ${host}’s domain settings show what ${d.name} needs. Fix it there or at your registrar, then check again.` : `${host} gave no reason. Look at ${d.name} in ${host}’s domain settings, then check again.`
+        text: d.reason ? `${d.reason} ${host}’s domain settings show what ${d.name} needs. Fix it there or in its DNS records, then check again.` : `${host} gave no reason. Look at ${d.name} in ${host}’s domain settings, then check again.`
       };
   }
 }
@@ -639,7 +705,7 @@ const Breakable = ({ text }: { text: string }) => (
   </>
 );
 
-/** One record as the registrar's form asks for it: its type, its name, and what it points to, each copied on its own. */
+/** One record as the DNS provider's form asks for it: its type, its name, and what it points to, each copied on its own. */
 function RecordRow({ record, alternative }: { record: HostingDnsRecord; alternative?: boolean }) {
   return (
     <tr className={alternative ? 'is-alternative' : undefined} data-testid="publish-domain-record" data-type={record.type}>
@@ -670,17 +736,18 @@ function RecordRow({ record, alternative }: { record: HostingDnsRecord; alternat
 const REGISTERED = /^[^.]+\.(?:[a-z]{2,}|(?:co|com|org|net|ac|gov)\.[a-z]{2})$/;
 
 /**
- * How registrars differ over Name/Host: most add the domain themselves, so it is said as a condition on what theirs shows.
- * Which domain the author registered is certain only for a name like example.com, or www on one: only then is an entry given.
+ * How DNS providers differ over Name/Host: most add the domain themselves, so it is said as a condition on what theirs shows.
+ * The zone is the one the nameservers gave (`dns`), else certain only for a name like example.com, or www on one: only then is an entry given.
  */
-function registrarHint(domain: string, records: HostingDnsRecord[]): string {
-  const zone = REGISTERED.test(domain) ? domain : domain.startsWith('www.') && REGISTERED.test(domain.slice(4)) ? domain.slice(4) : null;
-  if (!zone) return 'If your registrar shows the end of a name beside Name/Host, enter only the part before it, or @ if nothing is left.';
+function recordHint(domain: string, records: HostingDnsRecord[], dns: DnsManager | null): string {
+  const zone = dns ? dns.zone : REGISTERED.test(domain) ? domain : domain.startsWith('www.') && REGISTERED.test(domain.slice(4)) ? domain.slice(4) : null;
+  if (!zone) return 'If your DNS provider shows the end of a name beside Name/Host, enter only the part before it, or @ if nothing is left.';
   const names = [...new Set(records.flatMap((r) => [r, ...(r.or ?? [])]).map((r) => r.name))];
   const under = names.filter((n) => n.endsWith(`.${zone}`)).map((n) => n.slice(0, -zone.length - 1));
   return [
-    under.length ? `If your registrar shows .${zone} beside Name/Host, enter only ${under.length === 1 ? under[0] : 'the part before it'}.` : '',
-    names.includes(zone) ? `For ${zone} itself, some registrars want @.` : ''
+    under.length ? `If your DNS provider shows .${zone} beside Name/Host, enter only ${under.length === 1 ? under[0] : 'the part before it'}.` : '',
+    // A CNAME can't go at a zone's own name, so @ is never suggested for one.
+    records.some((r) => r.name === zone && r.type !== 'CNAME') || records.some((r) => r.or?.some((o) => o.name === zone && o.type !== 'CNAME')) ? `For ${zone} itself, some DNS providers want @.` : ''
   ]
     .filter(Boolean)
     .join(' ');
@@ -689,7 +756,8 @@ function registrarHint(domain: string, records: HostingDnsRecord[]): string {
 /** The longest value shown, in characters, between the column's heading and a 32-character ownership code: the rest of the width is the names'. */
 const valueWidth = (records: HostingDnsRecord[]) => Math.min(32, Math.max(14, ...records.flatMap((r) => [r, ...(r.or ?? [])]).map((r) => r.value.length)));
 
-function RecordTable({ records, caption, domain }: { records: HostingDnsRecord[]; caption: string; /** The domain the records are for: the hint is written for it. */ domain: string }) {
+function RecordTable({ records, caption, domain, dns }: { records: HostingDnsRecord[]; caption: string; dns: DnsManager | null; /** The domain the records are for: the hint is written for it. */ domain: string }) {
+  const hint = recordHint(domain, records, dns);
   return (
     <>
       <table className="publish-domain-records" style={{ '--value-ch': valueWidth(records) } as CSSProperties} data-testid="publish-domain-records">
@@ -703,18 +771,20 @@ function RecordTable({ records, caption, domain }: { records: HostingDnsRecord[]
         </thead>
         <tbody>
           {records.map((r, i) => (
-            <RecordGroup key={i} record={r} />
+            <RecordGroup key={i} record={r} dns={dns} />
           ))}
         </tbody>
       </table>
-      <p className="publish-domain-hint" data-testid="publish-domain-hint">
-        {registrarHint(domain, records)}
-      </p>
+      {hint && (
+        <p className="publish-domain-hint" data-testid="publish-domain-hint">
+          {hint}
+        </p>
+      )}
     </>
   );
 }
 
-function RecordGroup({ record }: { record: HostingDnsRecord }) {
+function RecordGroup({ record, dns }: { record: HostingDnsRecord; dns: DnsManager | null }) {
   return (
     <>
       <RecordRow record={record} />
@@ -722,7 +792,7 @@ function RecordGroup({ record }: { record: HostingDnsRecord }) {
         <>
           <tr className="publish-domain-or">
             <td colSpan={3}>
-              Or, if your registrar has no {record.type}
+              Or, if {companiesOf(dns) || 'your DNS provider'} has no {record.type}
               {record.type === 'ALIAS' ? ' or ANAME' : ''} records, add {record.or.length === 1 ? 'this one' : 'one of these'} instead:
             </td>
           </tr>
@@ -737,13 +807,14 @@ function RecordGroup({ record }: { record: HostingDnsRecord }) {
 
 /**
  * The two ways on for a domain the host serves only once its DNS is there: a www subdomain on a CNAME, with the bare
- * domain forwarded at the registrar, or the DNS moved in the host's own dashboard, email records checked first. Each is
+ * domain forwarded to it, or the DNS moved in the host's own dashboard, email records checked first. Each is
  * a short choice that shows its steps once picked. `www` is null where the host takes no subdomain on outside DNS
  * either (a Cloudflare Worker): the one way on then shows its steps at once.
  */
-function ManagedDnsChoices({ name, host, www, attached, settings, disabled, onUseWww }: { name: string; host: string; www: string | null; /** The host has the domain already, waiting for its DNS; else it refused it. */ attached: boolean; settings: string; disabled: boolean; onUseWww: (www: string) => void }) {
+function ManagedDnsChoices({ name, host, www, attached, settings, disabled, shown, check, onUseWww }: { /** On screen: who runs the DNS is asked only then. */ shown: boolean; /** The latest check's number: who runs the DNS is asked again with each. */ check: number; name: string; host: string; www: string | null; /** The host has the domain already, waiting for its DNS; else it refused it. */ attached: boolean; settings: string; disabled: boolean; onUseWww: (www: string) => void }) {
   const [picked, setPicked] = useState<'www' | 'move' | null>(null);
   const way = www ? picked : 'move';
+  const dns = useDnsManager(shown && www && way === 'www' ? [www] : [], check);
   return (
     <div className="publish-domain-managed" data-testid="publish-domain-managed" role="group" aria-label={`Ways to connect ${name}`}>
       <p className="publish-domain-text">
@@ -767,9 +838,11 @@ function ManagedDnsChoices({ name, host, www, attached, settings, disabled, onUs
         <div className="publish-domain-steps" data-testid="publish-domain-choice-www">
           <ol>
             <li>Add {www} here. {host} says which record it needs.</li>
-            <li>Add that record where {name}’s DNS is managed, usually the company you registered it with.</li>
             <li>
-              Once {www} is live, set up forwarding there from {name} to https://{www}, so visitors who type {name} arrive there.
+              {whereToAdd(name, 'that record', dns)} <DnsHelp dns={dns} />
+            </li>
+            <li>
+              Once {www} is live, set up forwarding from {name} to https://{www}, so visitors who type {name} arrive there.
             </li>
           </ol>
           <button type="button" className="btn" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseWww(www)}>
@@ -811,6 +884,8 @@ function DomainRow({
   disabled,
   writable,
   mutating,
+  sectionOpen,
+  check,
   checkDisabled,
   removingThis,
   lookingUp,
@@ -836,6 +911,10 @@ function DomainRow({
   disabled: boolean;
   writable: boolean;
   mutating: boolean;
+  /** The section's own fold is open: who runs the domain's DNS is asked only while its row shows. */
+  sectionOpen: boolean;
+  /** The latest check's number: who runs the domain's DNS is asked again with each. */
+  check: number;
   checkDisabled: boolean;
   removingThis: boolean;
   /** Its DNS is being looked at, before its Remove confirmation opens. */
@@ -857,6 +936,9 @@ function DomainRow({
   const ids = useId();
   const folds = standing.acts || !!note || !!removeError;
   const about = standing.acts ? '' : standing.text;
+  const shown = open && sectionOpen;
+  const showsRecords = domain.status === 'waiting-dns' && !domain.needsManagedDns && domain.records.length > 0;
+  const dns = useDnsManager(shown && showsRecords ? domain.records.map((r) => r.name) : [], check);
   const items = (): MenuItem[] => [
     { heading: domain.name, wrap: true },
     ...(about ? [{ id: 'about', label: about, info: true }] : []),
@@ -909,9 +991,10 @@ function DomainRow({
           )}
           {standing.acts && standing.text && (
             <p className="publish-domain-text" data-testid="publish-domain-text">
-              {standing.text}
+              {showsRecords ? recordsText(domain, host, dns) : standing.text}
             </p>
           )}
+          <DnsHelp dns={dns} />
           {domain.status === 'failed' && (
             <span>
               <button type="button" className="btn" data-testid="publish-domain-settings" onClick={() => void api.app.openExternal(settings)}>
@@ -919,8 +1002,8 @@ function DomainRow({
               </button>
             </span>
           )}
-          {domain.status === 'waiting-dns' && !domain.needsManagedDns && domain.records.length > 0 && <RecordTable records={domain.records} caption={`DNS records for ${domain.name}`} domain={domain.name} />}
-          {domain.status === 'waiting-dns' && domain.needsManagedDns && !usingWww && <ManagedDnsChoices name={domain.name} host={host} www={kind === 'worker' || domain.name.startsWith('www.') || !writable ? null : `www.${domain.name}`} attached settings={settings} disabled={disabled || mutating} onUseWww={onUseWww} />}
+          {showsRecords && <RecordTable records={domain.records} caption={`DNS records for ${domain.name}`} domain={domain.name} dns={dns} />}
+          {domain.status === 'waiting-dns' && domain.needsManagedDns && !usingWww && <ManagedDnsChoices name={domain.name} host={host} www={kind === 'worker' || domain.name.startsWith('www.') || !writable ? null : `www.${domain.name}`} attached settings={settings} disabled={disabled || mutating} shown={shown} check={check} onUseWww={onUseWww} />}
         </div>
       )}
     </li>
@@ -1475,6 +1558,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
                 menu={menu}
                 menuReturn={(name) => placeFor({ name, index: indexOfMenu.current })}
                 onOpen={(open) => setRowOpen((now) => ({ ...now, [d.name]: open }))}
+                sectionOpen={foldOpen ?? needsAuthor}
+                check={state.lastRead?.seq ?? 0}
                 onCheck={() => state.check(d.name)}
                 onRemove={() => void confirmRemove(d)}
                 onUseWww={useWww}
@@ -1499,7 +1584,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             </button>
           </span>
         )}
-        {fieldShown && list.length === 0 && <p className="publish-env-intro">Use an address you own. SiteOrigin Builder shows what to change at your registrar to connect it to {host}.</p>}
+        {fieldShown && list.length === 0 && <p className="publish-env-intro">Use an address you own. SiteOrigin Builder shows the DNS records to add to connect it to {host}.</p>}
         {writable && fieldShown && (
           <form className="publish-env-form" data-testid="publish-domain-form" noValidate onSubmit={(e) => void submit(e)}>
             <label className="publish-domain-label" htmlFor={`${ids}-name`}>
@@ -1555,7 +1640,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             <p className="publish-env-failure" role="alert" id={`${ids}-refusal`} data-testid="publish-domain-failure" data-code={managedRefusal.code}>
               <CircleAlert size={13} aria-hidden /> {managedRefusal.message}
             </p>
-            <ManagedDnsChoices name={managedRefusal.name} host={host} www={binding.kind === 'worker' || managedRefusal.name.startsWith('www.') ? null : `www.${managedRefusal.name}`} attached={false} settings={settings} disabled={off} onUseWww={useWww} />
+            <ManagedDnsChoices name={managedRefusal.name} host={host} www={binding.kind === 'worker' || managedRefusal.name.startsWith('www.') ? null : `www.${managedRefusal.name}`} attached={false} settings={settings} disabled={off} shown={foldOpen ?? needsAuthor} check={state.lastRead?.seq ?? 0} onUseWww={useWww} />
           </>
         )}
         {Object.entries(state.notes)

@@ -24,6 +24,8 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
+    // Who runs the domain's DNS, as its nameservers would say (#3330).
+    hook.dnsManager(async (names) => ({ zone: names[0].replace(/^www\./, ''), companies: [{ name: 'Namecheap', help: 'https://www.namecheap.com/support/' }], nameservers: [] }));
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const sites = [{ id: 'site-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'site', url: 'https://harbour-lane.netlify.app/' }];
     // The domains the host has for the one site, as it reports them: a bare domain waits until its DNS is at the host.
@@ -123,7 +125,7 @@ try {
   assert.match(await choices.getByTestId('publish-domain-email-warning').innerText(), /MX, SPF, DKIM and DMARC/);
   assert.equal(await choices.getByRole('button', { name: 'Open Netlify dashboard' }).count(), 1);
   await choices.getByRole('radio', { name: 'Use www instead' }).click();
-  assert.match(await choices.getByTestId('publish-domain-choice-www').innerText(), new RegExp(`forwarding there from ${APEX.replace('.', '\\.')} to https://${WWW.replace(/\./g, '\\.')}`));
+  assert.match(await choices.getByTestId('publish-domain-choice-www').innerText(), new RegExp(`forwarding from ${APEX.replace('.', '\\.')} to https://${WWW.replace(/\./g, '\\.')}`));
 
   step('www is added at the host, its CNAME record shown to copy');
   await choices.getByRole('button', { name: `Add ${WWW}` }).click();
@@ -141,6 +143,8 @@ try {
   await record.getByRole('button', { name: 'Copy the value of the CNAME record' }).click();
   await eventually(async () => assert.deepEqual(await win.evaluate(() => window.__copied), ['harbour-lane.netlify.app']));
   assert.match(await domain(WWW).getByTestId('publish-domain-text').innerText(), /up to 48 hours/);
+  await eventually(async () => assert.match(await domain(WWW).getByTestId('publish-domain-text').innerText(), new RegExp(`^Add this record at Namecheap, where ${APEX.replace('.', '\\.')}’s DNS is managed\\.`)));
+  assert.equal(await domain(WWW).getByRole('button', { name: 'Namecheap DNS help' }).count(), 1);
   assert.match(await section.getByTestId('publish-domains-auto').innerText(), /^Checks automatically · last checked /);
 
   step('Check now says when it checked and that nothing changed');
