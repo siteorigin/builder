@@ -5647,9 +5647,12 @@ export class ProjectSession extends EventEmitter {
       }
     }
     let inventory: Awaited<ReturnType<typeof captureSnapshotInventory>>;
+    const captured = perf.span('versions.capture');
     try {
       inventory = await captureSnapshotInventory(this.dir, { settleMs: this.settleMs, ...(opts.stop ? { paused: () => stopIf(opts.stop), stop: opts.stop } : {}) });
+      captured({ files: inventory.tree.length + inventory.attachments.length });
     } catch (e) {
+      captured({ failed: true });
       if (e instanceof CaptureStopped || opts.stop?.()) throw new CaptureStopped();
       throw new Error(`${(e as Error).message} Nothing was saved.`);
     }
@@ -5669,6 +5672,8 @@ export class ProjectSession extends EventEmitter {
       if (loaded === f.path || (loaded !== undefined && (await sameFile(loaded, f.path)))) continue;
       hashed.set(f.path, f.sha256);
       files.push({ path: f.path, source: f.path, sha256: f.sha256, mode: f.mode });
+      perf.count('versions.gitSourceFiles');
+      perf.count('versions.gitSourceBytes', f.size);
     }
     if (opts.hashes) for (const [p, h] of hashed) opts.hashes.set(p, h);
     const outside: string[] = [];
@@ -5706,6 +5711,7 @@ export class ProjectSession extends EventEmitter {
     }
     stopIf(opts.stop);
     let stored: { commit: string; tree: string };
+    const written = perf.span('versions.gitWrite', { files: files.length });
     try {
       stored = await writeVersionCommit(git.repository(this.dir), files, id, time, opts.restored ? 'restored' : opts.auto ? 'auto' : 'saved', opts.signal ? { signal: opts.signal } : {});
     } catch (e) {
@@ -5713,6 +5719,7 @@ export class ProjectSession extends EventEmitter {
       if (e instanceof GitError && e.code === 'corrupt') throw new HistoryDamaged(gitSaveProblem(e));
       throw new Error(gitSaveProblem(e));
     } finally {
+      written();
       // Whatever was written counts from now, whether this version is listed or not.
       await this.versions.measureGit();
     }

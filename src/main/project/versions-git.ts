@@ -14,6 +14,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { GitError, VERSIONS_BRANCH, VERSIONS_GITDIR, type CallOptions, type CommitInput, type FileInput, type GitRepository, type Identity, type Oid } from '../git/protocol';
 import { snapshotPlace } from './snapshot-inventory';
+import { perf } from '../perf';
 
 /** How the app reaches Git for saved versions. The app gives the worker's client; tests give one in their own process. */
 export interface VersionsGit {
@@ -129,6 +130,7 @@ export async function repositoryBytes(project: string): Promise<number> {
   let total = 0;
   const walk = async (dir: string, depth: number): Promise<void> => {
     for (const name of await readdir(dir).catch(() => [] as string[])) {
+      perf.count('versions.gitStats');
       const s = await lstat(join(dir, name)).catch(() => null);
       if (s?.isDirectory()) {
         if (depth < 8) await walk(join(dir, name), depth + 1);

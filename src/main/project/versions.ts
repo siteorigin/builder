@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
 import { atomicWrite, ensureDir, removeDurable, renameReplacing, sha, syncDir, toJson } from './fsutil';
-import { countMediaRead } from '../perf';
+import { countMediaRead, perf } from '../perf';
 import { isCanonicalPath } from './documents';
 import { SITE_ICON_FILES } from '@shared/site-icons';
 import { isPrivateFileName } from './private-files';
@@ -245,6 +245,7 @@ export class VersionStore {
 
   /** Read the index. Only a missing one means no versions; anything unreadable is left alone and reported. */
   async load(): Promise<void> {
+    const end = perf.span('versions.load');
     this.versions = [];
     this.problem = null;
     this.listed = false;
@@ -273,6 +274,7 @@ export class VersionStore {
     this.verified.clear();
     for (const name of await fs.readdir(this.objectDir).catch(() => [] as string[])) {
       if (!OBJECT_RE.test(name)) continue;
+      perf.count('versions.objectStats');
       const st = await fs.stat(join(this.objectDir, name)).catch(() => null);
       if (st?.isFile()) {
         this.sizes.set(name, st.size);
@@ -280,11 +282,14 @@ export class VersionStore {
       }
     }
     await this.measureGit();
+    end({ versions: this.versions.length, objects: this.sizes.size });
   }
 
   /** Measure the versions repository again (once a capture has written to it): only looked at, never made. */
   async measureGit(): Promise<void> {
+    const end = perf.span('versions.measureGit');
     const bytes = await repositoryBytes(this.project).catch(() => this.gitBytes);
+    end();
     if (bytes !== this.gitBytes) {
       this.gitBytes = bytes;
       this.sized++;

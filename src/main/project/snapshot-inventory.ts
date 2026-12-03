@@ -34,6 +34,7 @@ import { converterPathOf, isCanonicalPath, MANIFEST_FILE, sourcePathOf } from '.
 import { TASKS_FILE } from '@shared/tasks';
 import { CREDENTIAL_STEMS, isPrivateFileName } from './private-files';
 import { isMissing, stampOf, statTrusted } from './stable-read';
+import { perf } from '../perf';
 
 /** Why a path is no part of a snapshot. */
 export type SnapshotExclusion =
@@ -318,6 +319,7 @@ async function listProject(root: string, settleMs: number, capture = true): Prom
     });
   let top: BigIntStats;
   try {
+    perf.count('snapshot.stats');
     top = await fs.lstat(root, { bigint: true });
   } catch (e) {
     throw unreadable('', e);
@@ -361,6 +363,7 @@ async function listProject(root: string, settleMs: number, capture = true): Prom
       }
       let st: BigIntStats;
       try {
+        perf.count('snapshot.stats');
         st = await fs.lstat(a, { bigint: true });
       } catch (e) {
         // Gone since the folder was read: no part of the project as it is now.
@@ -417,6 +420,8 @@ async function hashListed(l: Listed): Promise<{ sha256: string; stamp: string }>
       total += BigInt(bytesRead);
     }
     if (total !== l.size || stampOf(await handle.stat({ bigint: true })) !== stamp) throw changed(l.rel);
+    perf.count('snapshot.filesHashed');
+    perf.count('snapshot.bytesHashed', Number(total));
     return { sha256: hash.digest('hex'), stamp };
   } catch (e) {
     throw asCaptureError(l.rel, e);
