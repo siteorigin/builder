@@ -1,7 +1,7 @@
 import './SettingsModal.css';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
-import type { AppSettings, GitRuntimeInfo, SettingsPatch, ProviderId } from '@shared/api';
+import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderId } from '@shared/api';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
 import { providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
@@ -440,6 +440,8 @@ export function SettingsModal() {
       );
     if (testingNow) return busy('Testing the connection…', isLocal ? `Listing the models at ${server?.url}, then sending ${model ? localModelName(model) : 'the first one'} a short chat request.` : testedName);
     if (notice?.kind === 'failed') return problem('Could not update the key', notice.message);
+    // Saved but not readable is not the same as none saved: a key pasted here could not be saved over it either.
+    if (status?.keysProblem && !server && !result) return problem('Your saved keys can’t be read', status.keysProblem);
     if (server?.phase === 'checking') return busy('Checking the server…', server.url);
     if (replacing[provider] && !unsavedKey && !server) return neutral(`Replacing your ${label} key`, `Chat keeps using ${currentKey} until you save a new one.`, <KeyRound />);
     // What happened, in the provider's words; what to do about the key is said at the key. A model the server lists
@@ -817,6 +819,10 @@ export function SettingsModal() {
                       {settings.gitSnapshots && <GitStatus />}
                     </div>
                   </div>
+                  <h3 className="settings-group-title">Saved keys and passwords</h3>
+                  <div className="settings-group">
+                    <CredentialProtectionRow />
+                  </div>
                   <h3 className="settings-group-title" id={SHORTCUT_REFERENCE_HEADING} tabIndex={-1}>
                     Keyboard shortcuts
                   </h3>
@@ -882,6 +888,72 @@ export function SettingsModal() {
         />
       </div>
     </Modal>
+  );
+}
+
+/** How this system names where it keeps the key, and what turning encryption on may ask. */
+const KEY_STORES: Record<string, { label: string; hint: string }> = {
+  darwin: { label: 'Encrypt with the macOS Keychain', hint: 'with a key kept in your macOS Keychain. macOS may ask you to allow it.' },
+  win32: { label: 'Encrypt with Windows data protection', hint: 'with a key Windows protects for your user account. Windows doesn’t ask for a password.' },
+  linux: { label: 'Encrypt with your desktop’s keyring', hint: 'with a key kept in your desktop’s keyring, such as GNOME Keyring or KWallet. It may ask you to unlock it.' }
+};
+
+/**
+ * Whether the credentials saved on this computer are encrypted with a key the operating system keeps (#3200). Off until
+ * the author turns it on. Asked only while shown, as GitStatus is, and the switch moves once the files are rewritten.
+ */
+function CredentialProtectionRow() {
+  const [now, setNow] = useState<(CredentialProtection & { failed?: string }) | null>(null);
+  const [changing, setChanging] = useState<boolean | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    api.app.credentialProtection().then(
+      (p) => live.current && setNow(p),
+      (e: unknown) => live.current && setNow({ on: false, available: false, problem: errorText(e) })
+    );
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const change = async (on: boolean) => {
+    if (changing !== null) return;
+    setChanging(on);
+    try {
+      const p = await api.app.setCredentialProtection(on);
+      if (live.current) setNow(p);
+      // Keys that were locked can be read now, or the other way around.
+      void refreshProviders();
+    } catch (e) {
+      if (live.current) setNow((p) => p && { ...p, failed: errorText(e) });
+    } finally {
+      if (live.current) setChanging(null);
+    }
+  };
+  const store = KEY_STORES[api.platform] ?? KEY_STORES.linux!;
+  const problem = now?.failed ?? now?.problem;
+  return (
+    <div className="settings-row">
+      <SwitchRow
+        id="settings-credential-protection"
+        checked={now?.on ?? false}
+        disabled={!now?.available}
+        onChange={(on) => void change(on)}
+        label={store.label}
+        hint={`Encrypts the API keys, hosting sign-ins, server passwords and source secrets saved on this computer ${store.hint} While it’s off, they’re kept in files in your user account. A project’s .env file isn’t changed.`}
+      />
+      {changing !== null ? (
+        <span className="field-hint settings-git-status" role="status">
+          <Spinner decorative /> {changing ? 'Encrypting saved keys and passwords…' : 'Turning encryption off…'}
+        </span>
+      ) : problem ? (
+        <span className="field-error" role="alert">
+          {problem}
+        </span>
+      ) : (
+        now && !now.available && <span className="field-hint">Encryption can’t be changed in an automated launch.</span>
+      )}
+    </div>
   );
 }
 

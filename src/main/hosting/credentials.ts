@@ -1,7 +1,7 @@
 /**
  * How the app publishes to hosting providers as the user (#2492, #2629): a file of the user's own
  * (`userData/hosting-credentials.json`), readable only by their account, as API keys, source secrets and remote
- * publishing credentials are. Never the operating system keychain, so the app never asks for its access; never a
+ * publishing credentials are, and encrypted when they turned that on in App settings (credential-protection.ts); never a
  * project, its history, logs, exports or the editor's window.
  *
  * It keeps connections, not providers: one host can have several accounts connected at once (a freelancer's own and
@@ -13,8 +13,7 @@
  * a fresh token at once share one renewal, and the token a renewal brings is kept on disk before anyone uses it.
  */
 import { randomBytes } from 'node:crypto';
-import { promises as fs } from 'node:fs';
-import { atomicWrite } from '../project/fsutil';
+import { readCredentialFile, unreadableCredentials, writeCredentialFile } from '../credential-protection';
 import { opaqueOk } from '../remote/binding';
 import { HOSTING_CONNECTION_ID_RE, HOSTING_PROVIDER_LABELS, hostingTokenOk, isHostingProvider, type HostingConnectionMethod, type HostingFailure, type HostingProviderId } from '@shared/hosting';
 
@@ -169,13 +168,8 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
    * the read, so the next change never writes over every other connection.
    */
   const read = async (): Promise<CredentialFile> => {
-    let text: string;
-    try {
-      text = await fs.readFile(file(), 'utf8');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { connections: [] };
-      throw new HostingCredentialError('Your saved hosting connections could not be read.');
-    }
+    const text = await readCredentialFile(file()).catch((e: unknown) => Promise.reject(new HostingCredentialError(unreadableCredentials('Your saved hosting connections', e))));
+    if (text === null) return { connections: [] };
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -202,8 +196,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
     return changed;
   };
   const save = async (all: CredentialFile) => {
-    // Created with 0600 before the rename, so the secrets are never briefly readable by other accounts.
-    await atomicWrite(file(), JSON.stringify({ connections: all.connections.map((c) => ({ id: c.id, provider: c.provider, accountName: c.accountName, auth: plainAuth(c.auth), ...(c.grant !== undefined ? { grant: c.grant } : {}) })) }), { mode: 0o600 });
+    await writeCredentialFile(file(), JSON.stringify({ connections: all.connections.map((c) => ({ id: c.id, provider: c.provider, accountName: c.accountName, auth: plainAuth(c.auth), ...(c.grant !== undefined ? { grant: c.grant } : {}) })) }));
     // Everything pending was applied to what was just written: nothing else can be made pending outside the queue.
     pending.clear();
   };

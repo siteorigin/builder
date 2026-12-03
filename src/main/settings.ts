@@ -5,6 +5,7 @@ import type { AppSettings, LocalCheck, SettingsPatch, ProviderId, ProviderStatus
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
+import { CredentialsLockedError, readCredentialFile, unreadableCredentials, writeCredentialFile } from './credential-protection';
 import { atomicWrite, readIfExists } from './project/fsutil';
 import { canonicalDir } from '../runtime/policy';
 import { PROVIDER_MODELS } from '@agent/models';
@@ -613,8 +614,8 @@ export async function untrust(dir: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Credentials: kept in a local file readable only by the current user account. The app never uses the
-// operating system keychain, so it never asks for keychain access. Never written to projects, logs or exports.
+// Credentials: kept in a local file readable only by the current user account, and encrypted with a key the operating
+// system keeps once the author turned that on (credential-protection.ts). Never written to projects, logs or exports.
 // ---------------------------------------------------------------------------
 
 const credFile = () => join(app.getPath('userData'), 'api-keys.json');
@@ -625,11 +626,15 @@ const ENV_KEYS: Partial<Record<ProviderId, string>> = { openai: 'OPENAI_API_KEY'
 const PROVIDERS: readonly ProviderId[] = ['openai', 'anthropic', 'local'];
 export const isProviderId = (v: unknown): v is ProviderId => typeof v === 'string' && (PROVIDERS as readonly string[]).includes(v);
 
-/** The saved key of each known provider: anything else in the file (another name, a value that is not a key) is left out. */
+/**
+ * The saved key of each known provider: anything else in the file (another name, a value that is not a key) is left out,
+ * and a damaged file holds none. Keys that are there but locked or unreadable reject, so a save never replaces them.
+ */
 async function readStoredKeys(): Promise<Partial<Record<ProviderId, string>>> {
+  const text = await readCredentialFile(credFile()).catch((e: unknown) => Promise.reject(new Error(unreadableCredentials('Your API keys', e), { cause: e })));
   let stored: unknown;
   try {
-    stored = JSON.parse(await fs.readFile(credFile(), 'utf8'));
+    stored = JSON.parse(text ?? '{}');
   } catch {
     return {};
   }
@@ -648,12 +653,9 @@ async function readStoredKeys(): Promise<Partial<Record<ProviderId, string>>> {
  * passing as one with no keys.
  */
 export async function keyValues(): Promise<string[]> {
-  let text: string | null = null;
-  try {
-    text = await fs.readFile(credFile(), 'utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Your API keys could not be read, so the website could not be checked for them.', { cause: e });
-  }
+  const text = await readCredentialFile(credFile()).catch((e: unknown) => {
+    throw new Error(e instanceof CredentialsLockedError ? unreadableCredentials('Your API keys', e) : 'Your API keys could not be read, so the website could not be checked for them.', { cause: e });
+  });
   let stored: unknown = {};
   try {
     stored = text === null ? {} : JSON.parse(text);
@@ -668,6 +670,9 @@ export async function keyValues(): Promise<string[]> {
   return values;
 }
 
+/** Key saves go one after another, so two at once never lose one of them. */
+let keySaves: Promise<unknown> = Promise.resolve();
+
 export async function setKey(provider: unknown, key: unknown) {
   // Checked before anything is read or written, so a refused key leaves the saved one as it was.
   if (!isProviderId(provider)) throw new Error('Unknown provider.');
@@ -675,11 +680,14 @@ export async function setKey(provider: unknown, key: unknown) {
   const trimmed = key?.trim() ?? '';
   const problem = provider === 'local' && trimmed ? localKeyProblem(trimmed) : null;
   if (problem) throw new Error(problem);
-  const keys = await readStoredKeys();
-  if (trimmed) keys[provider] = trimmed;
-  else delete keys[provider];
-  // Created with 0600 before the rename, so the keys are never briefly readable by other accounts.
-  await atomicWrite(credFile(), JSON.stringify(keys), { mode: 0o600 });
+  const save = keySaves.then(async () => {
+    const keys = await readStoredKeys();
+    if (trimmed) keys[provider] = trimmed;
+    else delete keys[provider];
+    await writeCredentialFile(credFile(), JSON.stringify(keys));
+  });
+  keySaves = save.catch(() => undefined);
+  await save;
   // What the server said with the old key says nothing about the new one.
   if (provider === 'local') {
     localChecks.clear();
@@ -694,8 +702,13 @@ function envKey(provider: ProviderId): string | undefined {
   return process.env[name] || undefined;
 }
 
+/** The key requests to `provider` use, or null when there is none. Rejects when the saved keys are locked or unreadable. */
 export async function getKey(provider: ProviderId): Promise<{ key: string; source: ProviderStatus['source'] } | null> {
-  const stored = (await readStoredKeys())[provider];
+  return keyFrom(await readStoredKeys(), provider);
+}
+
+function keyFrom(saved: Partial<Record<ProviderId, string>>, provider: ProviderId): { key: string; source: ProviderStatus['source'] } | null {
+  const stored = saved[provider];
   if (stored) return { key: stored, source: 'stored' };
   const env = envKey(provider);
   if (env) return { key: env, source: 'environment' };
@@ -704,21 +717,31 @@ export async function getKey(provider: ProviderId): Promise<{ key: string; sourc
 
 export async function providerStatuses(): Promise<ProviderStatus[]> {
   const out: ProviderStatus[] = [];
+  // Read once for all three. Keys that cannot be read are none to use, and each provider says why.
+  let saved: Partial<Record<ProviderId, string>> = {};
+  let keysProblem: string | null = null;
+  try {
+    saved = await readStoredKeys();
+  } catch (e) {
+    keysProblem = (e as Error).message;
+  }
+  const locked = keysProblem ? { keysProblem } : {};
   for (const id of ['openai', 'anthropic'] as ProviderId[]) {
-    const k = await getKey(id);
+    const k = keyFrom(saved, id);
     out.push({
       id,
       label: PROVIDER_LABELS[id],
       configured: !!k,
       source: k?.source ?? null,
       storage: 'local-file',
-      models: PROVIDER_MODELS[id]
+      models: PROVIDER_MODELS[id],
+      ...locked
     });
   }
   // A local server needs no key: it is ready to try once its address is acceptable.
   const { local } = (await loadSettings()).settings.ai;
   const url = checkLocalBaseURL(local.baseURL, local.allowRemote);
-  const key = await getKey('local');
+  const key = keyFrom(saved, 'local');
   out.push({
     id: 'local',
     label: PROVIDER_LABELS.local,
@@ -726,6 +749,7 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
     source: key?.source ?? null,
     storage: 'local-file',
     models: [],
+    ...locked,
     ...(url.ok && url.remote ? { warning: `Project content is sent to ${new URL(url.url).host}, which is not this computer.` } : {}),
     ...(url.ok && localChecks.has(checkKey(url.url, localModelFor(local))) ? { check: localChecks.get(checkKey(url.url, localModelFor(local)))!.check } : {})
   });
@@ -734,11 +758,12 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
 
 /**
  * The saved local server. A model server the app runs itself can supply the same shape without Settings. `ai` is
- * the settings already read for this request, so the provider and the model come from the same reading.
+ * the settings already read for this request, so the provider and the model come from the same reading. Saved keys that
+ * are locked are none here: most local servers need none, and one that does says so.
  */
 export async function localEndpoint(ai?: AppSettings['ai']): Promise<LocalEndpoint> {
   const { local } = ai ?? (await loadSettings()).settings.ai;
-  return { baseURL: local.baseURL, allowRemote: local.allowRemote, toolMode: local.toolMode, contextWindow: local.contextWindow, model: localModelFor(local), apiKey: (await getKey('local'))?.key ?? null };
+  return { baseURL: local.baseURL, allowRemote: local.allowRemote, toolMode: local.toolMode, contextWindow: local.contextWindow, model: localModelFor(local), apiKey: (await getKey('local').catch(() => null))?.key ?? null };
 }
 
 /** Taken before the saved key is read, so a request made with a key replaced meanwhile records nothing. */

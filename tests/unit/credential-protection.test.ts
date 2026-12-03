@@ -1,0 +1,422 @@
+/**
+ * Saved credentials encrypted with a key the operating system keeps (#3200), once the author turns that on: off, nothing
+ * reaches the keys and every store's file is plain; on, all five are encrypted in place and read and saved as before; off
+ * again, they are the plain files they were. Keys that are locked, a write that fails halfway, a crash, and saves made
+ * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
+ * the system's keys.
+ */
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({ app: { isPackaged: true, getPath: () => env.userData, getVersion: () => '1.0.0' } }));
+/** The writes to make fail, by file name, one after another. */
+const fails = vi.hoisted(() => ({ names: [] as string[] }));
+vi.mock('../../src/main/project/fsutil', async (original) => {
+  const real = await original<typeof import('../../src/main/project/fsutil')>();
+  return {
+    ...real,
+    atomicWrite: async (path: string, data: string | Buffer, opts?: Parameters<typeof real.atomicWrite>[2]) => {
+      if (fails.names[0] && path.endsWith(fails.names[0])) {
+        fails.names.shift();
+        throw new Error('ENOSPC: no space left on device');
+      }
+      return real.atomicWrite(path, data, opts);
+    }
+  };
+});
+
+const {
+  CredentialsLockedError,
+  credentialProtection,
+  credentialWritesBusy,
+  credentialWritesSettled,
+  MOCK_KEYCHAIN,
+  NoKeyringError,
+  osCredentialKeys,
+  PROTECTION_MARKER,
+  readCredentialFile,
+  resumeCredentialProtection,
+  setCredentialProtection,
+  useCredentialKeys,
+  writeCredentialFile
+} = await import('../../src/main/credential-protection');
+const { getKey, keyValues, localEndpoint, providerStatuses, setKey } = await import('../../src/main/settings');
+const { createSecretStore } = await import('../../src/main/sources/secrets');
+const { createHostingCredentialStore } = await import('../../src/main/hosting/credentials');
+const { createWebServerCredentialStore } = await import('../../src/main/hosting/web-server-credentials');
+const { createRemoteCredentialStore } = await import('../../src/main/remote/credentials');
+const { CREDENTIAL_STEMS, isPrivateFileName } = await import('../../src/main/project/private-files');
+
+const KEY = 'sk-ant-notARealKey-0123456789';
+const SOURCE = 'source-token-9f8e7d6c';
+const HOST = 'vcl_4f9a2c7e1b3d5f6a8c0e2b4d';
+const PASSWORD = 'correct horse battery';
+const GIT = 'ghp_8B2d6F0h4J8l2N6p0R4t8V2x';
+const SECRETS = [KEY, SOURCE, HOST, PASSWORD, GIT];
+const BINDING = `hb_${'0'.repeat(24)}`;
+const REMOTE = `rb_${'0'.repeat(24)}`;
+
+/** Stand-in keys that count how often they are asked, and refuse while `locked`. */
+function fakeKeys(opts: { locked?: boolean } = {}) {
+  const k = {
+    asked: 0,
+    locked: !!opts.locked,
+    encrypt: async (text: string) => {
+      k.asked++;
+      if (k.locked) throw new Error('Error while encrypting the text provided.');
+      return Buffer.from(Buffer.from(text, 'utf8').map((b) => b ^ 0x5a));
+    },
+    decrypt: async (data: Buffer) => {
+      k.asked++;
+      if (k.locked) throw new Error('safeStorage.decryptStringAsync is temporarily unavailable. Please try again.');
+      return Buffer.from(data.map((b) => b ^ 0x5a)).toString('utf8');
+    }
+  };
+  return k;
+}
+
+const at = (name: string) => join(env.userData, name);
+const FILES = CREDENTIAL_STEMS.map((s) => `${s}.json`);
+const raw = () => Object.fromEntries(FILES.filter((f) => existsSync(at(f))).map((f) => [f, readFileSync(at(f), 'utf8')]));
+const allRaw = () => Object.values(raw()).join('\n');
+
+const sources = () => createSecretStore(() => at('source-secrets.json')).in('/site');
+const hosting = (renew?: Parameters<typeof createHostingCredentialStore>[1]) => createHostingCredentialStore(() => at('hosting-credentials.json'), renew);
+const web = () => createWebServerCredentialStore(() => at('web-server-credentials.json'));
+const remote = () => createRemoteCredentialStore(() => at('remote-credentials.json'));
+const webOwner = { projectId: 'p1', dir: '/site', account: 'sftp://me@example.com:22', folder: '/www' };
+const remoteOwner = { projectId: 'p1', dir: '/site', url: 'https://github.com/me/site.git', branch: 'main' };
+
+/** One credential in each store. */
+async function saveAll() {
+  await setKey('anthropic', KEY);
+  await sources().set('p1', 'api', SOURCE);
+  await hosting().connect('vercel', 'Me', { kind: 'token', token: HOST });
+  await web().set(BINDING, webOwner, { password: PASSWORD });
+  await remote().set(REMOTE, remoteOwner, { username: 'me', token: GIT });
+}
+/** Every credential, read as the app reads each. */
+async function readAll() {
+  return {
+    ai: (await getKey('anthropic'))?.key,
+    source: (await sources().resolve('p1', ['api'])).api,
+    host: (await hosting().values())[0],
+    web: (await web().resolve(BINDING, webOwner))?.password,
+    git: (await remote().resolve(REMOTE, remoteOwner))?.token
+  };
+}
+const ALL = { ai: KEY, source: SOURCE, host: HOST, web: PASSWORD, git: GIT };
+
+beforeEach(() => {
+  env.userData = mkdtempSync(join(tmpdir(), 'so-protect-'));
+});
+afterEach(() => {
+  useCredentialKeys(null);
+  fails.names = [];
+  rmSync(env.userData, { recursive: true, force: true });
+});
+
+describe('protection off, as every launch starts', () => {
+  it('keeps plain 0600 files and never asks the system for a key', async () => {
+    const keys = fakeKeys();
+    useCredentialKeys(keys);
+    await saveAll();
+    expect(await readAll()).toEqual(ALL);
+    await resumeCredentialProtection(env.userData);
+    expect(await credentialProtection(env.userData)).toEqual({ on: false, available: true, problem: null });
+    expect((await providerStatuses()).find((p) => p.id === 'anthropic')?.configured).toBe(true);
+    for (const s of SECRETS) expect(allRaw()).toContain(s);
+    if (process.platform !== 'win32') for (const f of FILES) expect(statSync(at(f)).mode & 0o777).toBe(0o600);
+    expect(existsSync(at(PROTECTION_MARKER))).toBe(false);
+    expect(keys.asked).toBe(0);
+  });
+});
+
+describe('turning protection on and off', () => {
+  it('encrypts all five files in place, reads and saves through them, and writes back the very files they were', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    const before = raw();
+    expect(Object.keys(before)).toHaveLength(5);
+
+    await setCredentialProtection(env.userData, true);
+    expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });
+    for (const s of SECRETS) expect(allRaw()).not.toContain(s);
+    if (process.platform !== 'win32') for (const f of FILES) expect(statSync(at(f)).mode & 0o777).toBe(0o600);
+    expect(await readAll()).toEqual(ALL);
+    expect(await keyValues()).toEqual([KEY]);
+
+    // A file saved first while protection is on is encrypted too, and every save keeps what was there.
+    await setKey('openai', 'sk-proj-notARealKey-9876543210');
+    expect(allRaw()).not.toContain('notARealKey');
+    await setKey('openai', null);
+    expect(await readAll()).toEqual(ALL);
+
+    await setCredentialProtection(env.userData, false);
+    expect(raw()).toEqual(before);
+    expect(existsSync(at(PROTECTION_MARKER))).toBe(false);
+    if (process.platform !== 'win32') for (const f of FILES) expect(statSync(at(f)).mode & 0o777).toBe(0o600);
+    expect(await readAll()).toEqual(ALL);
+    expect(readdirSync(env.userData).filter((n) => n.endsWith('.tmp'))).toEqual([]);
+  });
+
+  it('encrypts what is saved first once it is on, with nothing saved before', async () => {
+    useCredentialKeys(fakeKeys());
+    await setCredentialProtection(env.userData, true);
+    expect(raw()).toEqual({});
+    await saveAll();
+    for (const s of SECRETS) expect(allRaw()).not.toContain(s);
+    expect(await readAll()).toEqual(ALL);
+  });
+
+  it('keeps a damaged file’s bytes through both, still reported as damaged by its store', async () => {
+    useCredentialKeys(fakeKeys());
+    writeFileSync(at('source-secrets.json'), '{"p1": {"/site": {"api": "source-tok');
+    await setCredentialProtection(env.userData, true);
+    expect(readFileSync(at('source-secrets.json'), 'utf8')).not.toContain('source-tok');
+    await expect(sources().names('p1')).rejects.toThrow(/damaged/);
+    await setCredentialProtection(env.userData, false);
+    expect(readFileSync(at('source-secrets.json'), 'utf8')).toBe('{"p1": {"/site": {"api": "source-tok');
+  });
+
+  it('changes nothing when the system gives no key', async () => {
+    useCredentialKeys(fakeKeys({ locked: true }));
+    await saveAll();
+    const before = raw();
+    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/^Nothing was changed: .*didn’t give SiteOrigin Builder its key/);
+    expect(raw()).toEqual(before);
+    expect(existsSync(at(PROTECTION_MARKER))).toBe(false);
+    expect(await credentialProtection(env.userData)).toEqual({ on: false, available: true, problem: null });
+  });
+
+  it('puts every file back when a write fails, in either direction', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    const plain = raw();
+    fails.names = ['hosting-credentials.json'];
+    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/stay as they were/);
+    expect(raw()).toEqual(plain);
+    expect(existsSync(at(PROTECTION_MARKER))).toBe(false);
+
+    await setCredentialProtection(env.userData, true);
+    const encrypted = raw();
+    fails.names = ['web-server-credentials.json'];
+    await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/stay as they were/);
+    expect(raw()).toEqual(encrypted);
+    expect((await credentialProtection(env.userData)).on).toBe(true);
+    expect(await readAll()).toEqual(ALL);
+  });
+
+  it('still reads every credential when putting the files back fails too, and the next launch finishes encrypting', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    // The last file is not encrypted, then one encrypted before it is not put back.
+    fails.names = ['web-server-credentials.json', 'api-keys.json'];
+    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/some are encrypted while others are not/);
+    expect(allRaw()).toContain(PASSWORD);
+    expect(allRaw()).not.toContain(KEY);
+    expect(await readAll()).toEqual(ALL);
+    expect((await credentialProtection(env.userData)).on).toBe(true);
+    await resumeCredentialProtection(env.userData);
+    for (const s of SECRETS) expect(allRaw()).not.toContain(s);
+    expect(await readAll()).toEqual(ALL);
+  });
+
+  it('finishes at the next launch what a crash left plain', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    const plain = readFileSync(at('api-keys.json'), 'utf8');
+    await setCredentialProtection(env.userData, true);
+    // As turning it off, or on, was cut off: the marker is there and one file is plain.
+    writeFileSync(at('api-keys.json'), plain);
+    expect(await readAll()).toEqual(ALL);
+    await resumeCredentialProtection(env.userData);
+    expect(allRaw()).not.toContain(KEY);
+    expect(await readAll()).toEqual(ALL);
+  });
+});
+
+describe('saves made during a change', () => {
+  it('loses no save of any store, whichever way the change goes', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    const secrets = sources();
+    for (const on of [true, false, true]) {
+      const change = setCredentialProtection(env.userData, on);
+      expect((await Promise.all([change, setKey('openai', `sk-proj-${on}-0123456789`), setKey('local', `local-${on}`), ...Array.from({ length: 10 }, (_, i) => secrets.set('p1', `s${i}`, `value-${i}-${on}`))])).length).toBe(13);
+      expect((await getKey('openai'))?.key).toBe(`sk-proj-${on}-0123456789`);
+      expect((await getKey('local'))?.key).toBe(`local-${on}`);
+      expect(await secrets.resolve('p1', Array.from({ length: 10 }, (_, i) => `s${i}`))).toEqual(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`s${i}`, `value-${i}-${on}`])));
+      expect(allRaw().includes('value-3')).toBe(!on);
+      expect(await readAll()).toEqual(ALL);
+    }
+    await credentialWritesSettled();
+    expect(credentialWritesBusy()).toBe(false);
+  });
+
+  it('keeps the refresh token a renewal rotated while the change was made, and only that one', async () => {
+    useCredentialKeys(fakeKeys());
+    let answer!: (r: { accessToken: string; refreshToken: string; expiresAt: number }) => void;
+    const store = hosting({ renew: () => new Promise((resolve) => (answer = resolve)), now: () => 1_000_000 });
+    const c = await store.connect('cloudflare', 'Me', { kind: 'cloudflare-oauth', accessToken: 'cfat_old0123456789', refreshToken: 'cfrt_old0123456789', expiresAt: 1_000_001 });
+    const access = store.access(c.id);
+    await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+    await setCredentialProtection(env.userData, true);
+    answer({ accessToken: 'cfat_new0123456789', refreshToken: 'cfrt_new0123456789', expiresAt: 9_000_000 });
+    expect(await access).toMatchObject({ ok: true, token: 'cfat_new0123456789' });
+    expect(allRaw()).not.toContain('cfrt_');
+    expect(await hosting().values()).toEqual(['cfat_new0123456789', 'cfrt_new0123456789']);
+  });
+});
+
+describe('encrypted credentials that are locked', () => {
+  it('are never taken for none, nor saved over, and say why', async () => {
+    const keys = fakeKeys();
+    useCredentialKeys(keys);
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    const before = raw();
+    keys.locked = true;
+
+    await expect(getKey('anthropic')).rejects.toThrow(/^Your API keys are locked\. .*open it again/);
+    await expect(setKey('openai', 'sk-proj-0123456789')).rejects.toThrow(/locked/);
+    await expect(setKey('anthropic', null)).rejects.toThrow(/locked/);
+    await expect(keyValues()).rejects.toThrow(/locked/);
+    await expect(sources().resolve('p1', ['api'])).rejects.toThrow(/source secrets are locked/);
+    await expect(sources().set('p1', 'other', 'another-secret')).rejects.toThrow(/locked/);
+    await expect(hosting().list()).rejects.toThrow(/hosting connections are locked/);
+    await expect(web().resolve(BINDING, webOwner)).rejects.toThrow(/web server passwords are locked/);
+    await expect(web().forget(BINDING, webOwner)).rejects.toThrow(/locked/);
+    await expect(remote().values()).rejects.toThrow(/publishing credentials are locked/);
+    await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/Nothing was changed/);
+    expect(raw()).toEqual(before);
+
+    // Each provider says so, with no key and no value; a local server that needs none is still asked.
+    for (const p of await providerStatuses()) expect(p.keysProblem).toMatch(/locked/);
+    expect((await providerStatuses()).filter((p) => p.id !== 'local').map((p) => p.configured)).toEqual([false, false]);
+    expect((await localEndpoint()).apiKey).toBeNull();
+    expect(await credentialProtection(env.userData)).toMatchObject({ on: true, available: true, problem: expect.stringMatching(/locked/) });
+
+    keys.locked = false;
+    expect(await readAll()).toEqual(ALL);
+    expect((await providerStatuses())[0]).not.toHaveProperty('keysProblem');
+  });
+
+  it('are not unlocked while protection is off, until the author turns it on', async () => {
+    const keys = fakeKeys();
+    useCredentialKeys(keys);
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    rmSync(at(PROTECTION_MARKER));
+    keys.asked = 0;
+    await expect(getKey('anthropic')).rejects.toThrow(/Turn it on there/);
+    await expect(setKey('anthropic', KEY)).rejects.toThrow(/locked/);
+    expect((await credentialProtection(env.userData)).problem).toMatch(/Turn it on there/);
+    expect(keys.asked).toBe(0);
+    await setCredentialProtection(env.userData, true);
+    expect(await readAll()).toEqual(ALL);
+  });
+
+  it('keep keys that cannot be read off the disk from being saved over', async () => {
+    useCredentialKeys(fakeKeys());
+    // A folder where the file belongs: there, but no file to read.
+    mkdirSync(at('api-keys.json'));
+    await expect(setKey('anthropic', KEY)).rejects.toThrow('Your API keys could not be read.');
+    expect((await providerStatuses())[0]!.keysProblem).toBe('Your API keys could not be read.');
+  });
+});
+
+describe('an automated launch', () => {
+  it('uses no key: plain files work, encrypted ones stay as they are, and the setting cannot be changed', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    const before = raw();
+    useCredentialKeys(null);
+    await expect(getKey('anthropic')).rejects.toThrow(/automated launch never uses/);
+    await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/automated launch/);
+    await expect(writeCredentialFile(at('api-keys.json'), '{}')).rejects.toBeInstanceOf(CredentialsLockedError);
+    await resumeCredentialProtection(env.userData);
+    expect(raw()).toEqual(before);
+    expect(await credentialProtection(env.userData)).toEqual({ on: true, available: false, problem: null });
+
+    rmSync(at(PROTECTION_MARKER));
+    for (const f of FILES) rmSync(at(f));
+    await saveAll();
+    expect(await readAll()).toEqual(ALL);
+    for (const s of SECRETS) expect(allRaw()).toContain(s);
+  });
+});
+
+describe('the system’s keys through Electron', () => {
+  /** Electron's safeStorage as it behaves: the key is had on the first ask, from the real keychain or its stand-in, and kept. */
+  function electronParts(platform: NodeJS.Platform, tag = 'v10') {
+    const switches = new Set([MOCK_KEYCHAIN]);
+    const log: string[] = [];
+    let from: string | null = null;
+    let ready = false;
+    const ask = () => (from ??= switches.has(MOCK_KEYCHAIN) ? 'stand-in' : 'real');
+    return {
+      log,
+      switches,
+      from: () => from,
+      parts: {
+        platform,
+        ready: async () => {
+          log.push('ready');
+          ready = true;
+        },
+        commandLine: { hasSwitch: (n: string) => switches.has(n), removeSwitch: (n: string) => void switches.delete(n), appendSwitch: (n: string) => void switches.add(n) },
+        safeStorage: {
+          isAsyncEncryptionAvailable: async () => {
+            if (!ready) return false;
+            ask();
+            return true;
+          },
+          encryptStringAsync: async (text: string) => {
+            ask();
+            return Buffer.from(tag + text);
+          },
+          decryptStringAsync: async (data: Buffer) => {
+            ask();
+            return { shouldReEncrypt: false, result: data.subarray(3).toString() };
+          }
+        }
+      }
+    };
+  }
+
+  it('asks nothing until a key is used, then asks the real keychain, and keeps Chromium’s own storage off it', async () => {
+    const e = electronParts('darwin');
+    const keys = osCredentialKeys(e.parts);
+    expect(e.from()).toBeNull();
+    expect(e.log).toEqual([]);
+    const data = await keys.encrypt('hello');
+    expect(e.from()).toBe('real');
+    expect(e.switches.has(MOCK_KEYCHAIN)).toBe(true);
+    expect(await keys.decrypt(data)).toBe('hello');
+    expect(e.log).toEqual(['ready']);
+  });
+
+  it('refuses Chromium’s built-in key, which it falls back to on a Linux desktop without a keyring', async () => {
+    const without = osCredentialKeys(electronParts('linux').parts);
+    await expect(without.encrypt('hello')).rejects.toBeInstanceOf(NoKeyringError);
+    useCredentialKeys(without);
+    await saveAll();
+    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/^Nothing was changed: no keyring answered/);
+    expect(await readAll()).toEqual(ALL);
+    const kept = osCredentialKeys(electronParts('linux', 'v11').parts);
+    expect(await kept.decrypt(await kept.encrypt('hello'))).toBe('hello');
+  });
+});
+
+it('keeps the file names that never leave a project, encrypted or not', async () => {
+  useCredentialKeys(fakeKeys());
+  await saveAll();
+  await setCredentialProtection(env.userData, true);
+  expect(Object.keys(raw()).every(isPrivateFileName)).toBe(true);
+  expect(await readCredentialFile(at('none.json'))).toBeNull();
+});

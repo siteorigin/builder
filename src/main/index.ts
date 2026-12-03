@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,6 +31,7 @@ import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './b
 import { captureMainErrors, createMainLog } from './main-log';
 import { clearTrace, startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
+import { credentialProtection, credentialWritesBusy, credentialWritesSettled, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
 import { localServerKey } from '@shared/local';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
@@ -188,8 +189,9 @@ controller.onSessionClosed = () => {
   toolsChecker.release();
 };
 
-// Never touch the macOS keychain (Chromium would otherwise use it for its own encrypted storage).
-app.commandLine.appendSwitch('use-mock-keychain');
+// Never touch the macOS keychain (Chromium would otherwise use it for its own encrypted storage). Saved credentials are
+// encrypted with it only once the author turns that on in App settings, and never in an automated launch (#3200).
+app.commandLine.appendSwitch(MOCK_KEYCHAIN);
 // The packaged macOS app declares no Bluetooth use (electron-builder.yml), and macOS ends a process that reaches for
 // Bluetooth without declaring it. Web Bluetooth gets to the hardware without a permission request, so it is off.
 if (process.platform === 'darwin') app.commandLine.appendSwitch('disable-blink-features', 'WebBluetooth');
@@ -198,6 +200,8 @@ if (process.platform === 'darwin') app.commandLine.appendSwitch('disable-blink-f
 // __playwright_run before this module loads; SITEORIGIN_HEADLESS=1 forces it for other drivers, and
 // SITEORIGIN_HEADED=1 shows the window when debugging a test.
 const { headless, automated } = launchMode(process.env, globalThis);
+// Nor do they ever reach the operating system's keys (credential-protection.ts).
+useCredentialKeys(automated ? null : osCredentialKeys({ safeStorage, commandLine: app.commandLine, platform: process.platform, ready: () => app.whenReady() }));
 // Nor do they show a native dialog, open a link or open Finder: the test answers every chooser and sees every hand-off
 // to the desktop (headless-desktop.ts), headed or not. A normal launch keeps Electron's own.
 const desktop = desktopForLaunch(process.env, globalThis, { dialog, shell });
@@ -487,7 +491,13 @@ const orchestratorDeps = {
       const localServer = localServerKey(endpoint.baseURL);
       return { ...opened, provider, ...(auto ? { auto: true } : {}), ...(localServer ? { localServer } : {}) };
     }
-    const key = await getKey(provider);
+    let key: Awaited<ReturnType<typeof getKey>>;
+    try {
+      key = await getKey(provider);
+    } catch (e) {
+      // Locked or unreadable: a new key could not be saved over them either, so it is Settings that helps.
+      return { error: errorText(e), repair: 'settings' };
+    }
     if (!key) return { error: `Add your ${provider === 'openai' ? 'OpenAI' : 'Anthropic'} API key in Settings to use the assistant.`, repair: 'key' };
     const model = s.models[provider];
     const made = await cloudProviders.adapter(provider, key.key, model);
@@ -809,6 +819,16 @@ function registerIpc() {
   handle('app:getSettings', async () => (await loadSettings()).settings);
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
+  handle('app:credentialProtection', () => credentialProtection(app.getPath('userData')));
+  handle('app:setCredentialProtection', async (on: unknown) => {
+    const dir = app.getPath('userData');
+    if (typeof on !== 'boolean') return credentialProtection(dir);
+    const failed = await setCredentialProtection(dir, on).then(
+      () => null,
+      (e: unknown) => errorText(e)
+    );
+    return { ...(await credentialProtection(dir)), ...(failed ? { failed } : {}) };
+  });
   handle('app:setSettings', async (raw: unknown) => {
     const patch = settingsPatch(raw);
     const before = (await loadSettings()).settings.ai;
@@ -1375,7 +1395,12 @@ function registerIpc() {
         testAborts.delete(abort);
       }
     }
-    const key = typed || (await getKey(p))?.key;
+    let key = typed;
+    try {
+      key ||= (await getKey(p))?.key ?? '';
+    } catch (e) {
+      return { ok: false, message: errorText(e) };
+    }
     if (!key) return { ok: false, message: 'No API key is set.' };
     const model = custom || (await loadSettings()).settings.ai.models[p];
     const opts = deadlineFetch ? { fetch: deadlineFetch } : {};
@@ -2201,8 +2226,10 @@ if (learningConfig) {
   mainLog.write('start', redact(`Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`));
   for (const problem of learningConfig.problems) mainLog.write('warn', redact(problem));
 }
-/** Learning mode's last records written before the app quits, waiting no more than two seconds. */
-const drainLearning = (): Promise<void> => (learning?.busy ? Promise.race([learning.flush(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]) : Promise.resolve());
+/** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
+const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy();
+/** Those writes finished before the app quits, waiting no more than two seconds. */
+const drainWrites = (): Promise<void> => (writesLeft() ? Promise.race([Promise.all([learning?.flush(), credentialWritesSettled()]).then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, 2000))]) : Promise.resolve());
 /** Settles once startup (IPC, the menu) is done: no window may open before then. */
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
@@ -2263,6 +2290,8 @@ app.whenReady().then(async () => {
   buildMenu();
   markStarted();
   startedUp = true;
+  // Saved credentials a change of their encryption left plain when the app last stopped.
+  resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) => console.warn('Some saved credentials are still to be encrypted:', errorText(e)));
   // Pictures a sync was fetching when the app last stopped, never checked or imported (sources/spool.ts).
   void sweepSpools(sourceSpoolRoot());
   // Registered once, not per window: macOS brings up a new window after the last one closes.
@@ -2305,11 +2334,11 @@ let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 let quitAccepted = false;
 app.on('before-quit', (e) => {
   if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating && !controller.isWarm)) {
-    // Learning mode's last records are written first (a project closed just before may have left some).
-    if (quitState === 'idle' && learning?.busy) {
+    // Learning mode's last records are written first (a project closed just before may have left some), and saved credentials.
+    if (quitState === 'idle' && writesLeft()) {
       e.preventDefault();
       quitState = 'closing';
-      void drainLearning().finally(() => {
+      void drainWrites().finally(() => {
         quitState = 'done';
         app.quit();
       });
@@ -2342,7 +2371,7 @@ app.on('before-quit', (e) => {
       await controller.close();
     } finally {
       // Even when the close failed: what the project's last request left is written before the app goes.
-      await drainLearning();
+      await drainWrites();
       quitState = 'done';
       app.quit();
     }
