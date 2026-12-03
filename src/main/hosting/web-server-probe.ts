@@ -151,8 +151,13 @@ export interface SelectorAnswer {
  * (or switched off, turned off, not enabled). Read with quoted text and paths taken out, so a folder named so, or
  * another thing of the selector's switched off (its cache), never reads as the selector off.
  */
-const SWITCHED_OFF =
-  /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:(?:is|are|was|were|has\s+been|have\s+been)\s+(?:disabled|switched\s+off|turned\s+off|not\s+enabled)\b|(?:disabled|switched\s+off|turned\s+off|not\s+enabled)(?=[ \t]*(?:$|[.!,;:()[\]]|(?:for|on|in|by|at)\b)|[ \t]+[-–—]))/im;
+/** Room between two words of one phrase: spaces, or the end of a line it wraps at, never a blank line. */
+const GAP = String.raw`(?:[ \t]+|[ \t]*\n[ \t]*)`;
+const OFF = String.raw`(?:disabled|switched${GAP}off|turned${GAP}off|not${GAP}enabled)`;
+const SWITCHED_OFF = new RegExp(
+  String.raw`\b(?:node\.?js(?: selector| apps?)?|selector)${GAP}(?:(?:is|are|was|were|has${GAP}been|have${GAP}been)${GAP}${OFF}(?![\w-])|${OFF}(?=[ \t]*(?:$|[.!,;:()[\]–—]|(?:for|on|in|by|at)\b)|[ \t]+-))`,
+  'im'
+);
 /** Whether `sample` says so, outside quotes and paths, line by line. */
 const saysOff = (sample: string) =>
   SWITCHED_OFF.test(
@@ -162,8 +167,12 @@ const saysOff = (sample: string) =>
       .map((line) => line.split(/[ \t\r\f\v]+/).filter((word) => !/[/\\]/.test(word)).join(' '))
       .join('\n')
   );
-/** Whether `text` says so: at its start or its end, each on its own, as such a message is short and an answer may be megabytes long. */
-const switchedOffSaid = (text: string) => (text.length > 8000 ? saysOff(text.slice(0, text.lastIndexOf('\n', 4000) + 1)) || saysOff(text.slice(-4000)) : saysOff(text));
+/**
+ * Whether `text` says so: at its start or its end, each on its own, as such a message is short and an answer may be
+ * megabytes long. Each is read in whole words, and where the start is cut is marked, never taken for where a sentence ended.
+ */
+const switchedOffSaid = (text: string) =>
+  text.length > 8000 ? saysOff(`${/^[\s\S]*\s/.exec(text.slice(0, 4000))?.[0] ?? ''}…`) || saysOff(text.slice(-4000).replace(/^\S*/, '')) : saysOff(text);
 
 /** The statuses the selector gives a version, as CloudLinux documents them: only `enabled` is one an app may use. */
 const STATUSES = new Set(['enabled', 'disabled', 'not_installed', 'installing', 'removing']);

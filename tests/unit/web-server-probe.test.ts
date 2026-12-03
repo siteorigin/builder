@@ -123,6 +123,9 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     expect(readSelectorAnswer(ran('Node.js selector disabled (contact support)\n', 1), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran('ERROR: Node.js selector disabled\nSee the host’s help pages.\n', 1), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran('ERROR: Node.js selector is switched\noff for this account\n', 1), READ_AS)).toEqual(off);
+    expect(readSelectorAnswer(ran('Node.js selector disabled—contact support\n', 1), READ_AS)).toEqual(off);
+    // A long answer on one line still says so at its start.
+    expect(readSelectorAnswer(ran(`ERROR: Node.js selector is disabled. ${'x'.repeat(9000)}`, 1), READ_AS)).toEqual(off);
     // Said on its error output, after a login script's long banner.
     expect(readSelectorAnswer(ran(`${'Welcome to Books Hosting. '.repeat(400)}\n`, 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), READ_AS)).toEqual(off);
   });
@@ -141,6 +144,7 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     // Nor is where the start is cut taken for the end of what was said.
     notOff(ran(`${'x\n'.repeat(1987)}zNode.js selector disabled${' cache refresh'.repeat(400)}`, 1));
     notOff(ran(JSON.stringify({ result: 'Node.js selector disabled-cache refresh failed' }), 1));
+    notOff(ran('Node.js selector was switched\n\nOff-site backups are enabled.\n', 1));
     notOff(ran(JSON.stringify({ result: 'Cannot read "/var/lib/selector is disabled/config.json"' }), 1));
   });
 

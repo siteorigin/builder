@@ -261,9 +261,17 @@ describe('the log of a web server’s operations (#3334)', () => {
     // Escaped twice over, and found again where it overlaps itself.
     const twice = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'horse+pond/42', folder: '.' })!;
     twice.note('mounted at horse%252Bpond%252F42');
+    twice.note('mounted at horse%252bpond%252f42');
     const overlapping = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'borderborder', folder: '.' })!;
     overlapping.note('refused xx borderborderborder yy');
     expect(log.text()).toContain('mounted at [secret]\n');
     expect(log.text()).toContain('refused xx [secret] yy\n');
+    expect(log.text()).not.toMatch(/horse%25/i);
+    // A secret made of one character over and over, in a reply made of it too, is found again everywhere in no time.
+    const repeated = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'a'.repeat(16 * 1024), folder: '.' })!;
+    const started = performance.now();
+    repeated.note(`refused ${'a'.repeat(1024 * 1024)}`);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(log.text()).toContain('refused [secret]\n');
   });
 });
