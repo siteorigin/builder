@@ -2318,7 +2318,7 @@ describe('publishing a full site (#2522, #2524)', () => {
     const message = unbundledMessage(new Map([['better-sqlite3', 'native']]));
     const failing = await bound({ node: true });
     // As the build worker reports it.
-    failing.c.hostingServerBuilder = async () => ({ ok: false, error: message, failure: { message, code: UNBUNDLED_PACKAGE }, logs: [], exited: true });
+    failing.c.hostingServerBuilder = async () => ({ ok: false, error: 'Build failed with 1 error', failure: { message: 'Build failed with 1 error', cause: { message, code: UNBUNDLED_PACKAGE } }, logs: [], exited: true });
     const r = await publish(failing.c, 'p');
     expect(r).toMatchObject({ ok: false, code: 'build-failed', message });
     expect(message).toContain('“better-sqlite3” is, or needs, a native addon');

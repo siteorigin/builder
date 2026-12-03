@@ -451,13 +451,15 @@ process.exit(0);
     writeFileSync(join(apart, 'package.json'), '{"type":"module"}');
     for (let dir = apart; dir !== dirname(dir); dir = dirname(dir)) expect(existsSync(join(dir, 'node_modules')), dir).toBe(false);
     const child = spawn(process.execPath, ['index.js'], { cwd: apart, env: buildEnv({ PORT: String(port), HOST: '127.0.0.1' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    const closed = new Promise<void>((done) => child.once('close', () => done()));
     let said = '';
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => (said += d));
     try {
-      await expect.poll(() => fetch(`http://127.0.0.1:${port}/venue/api/packaged`).then((r) => r.json(), () => said), { timeout: PROBE_MS }).toEqual({ packaged: 'plain1' });
+      await expect.poll(() => fetch(`http://127.0.0.1:${port}/venue/api/packaged`, { signal: AbortSignal.timeout(5_000) }).then((r) => r.json(), () => said), { timeout: PROBE_MS }).toEqual({ packaged: 'plain1' });
       expect(await (await fetch(`http://127.0.0.1:${port}/venue/`)).text()).toMatch(PAGE_BUILT);
     } finally {
       child.kill();
+      await closed;
       rmSync(apart, { recursive: true, force: true });
     }
   }, CASE_MS);

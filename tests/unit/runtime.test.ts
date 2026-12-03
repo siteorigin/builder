@@ -89,9 +89,12 @@ describe('production build worker', () => {
 
   it('asks for a server that holds its own packages only in the build told to (#3338)', async () => {
     const builds = [buildProject('/project', undefined, { bundlePackages: true }), buildProject('/project')];
+    // Why one couldn't hold a package comes back as the worker said it.
+    const failure = { message: '“p” is, or needs, a native addon.', code: 'UNBUNDLED_PACKAGE' };
+    workers[0].emit('message', { type: 'built', ok: false, error: failure.message, failure, logs: [] });
+    workers[1].emit('message', { type: 'built', ok: true, logs: [] });
+    expect(await Promise.all(builds)).toMatchObject([{ ok: false, failure }, { ok: true }]);
     expect(workers.map((w) => w.posted)).toEqual([[{ type: 'build', dir: '/project', bundlePackages: true }], [{ type: 'build', dir: '/project' }]]);
-    for (const w of workers) w.emit('message', { type: 'built', ok: true, logs: [] });
-    await Promise.all(builds);
   });
 
   it('builds a static website with the public variables it is given, and nothing else of them (#3041)', async () => {
