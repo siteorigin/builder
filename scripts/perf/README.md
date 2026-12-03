@@ -370,6 +370,33 @@ files and links it copied (`filesCopied`) and of those the website tools' (`tool
 library's files and bytes beside them, and the files and bytes of the exported folder; the longest main-process stall.
 The fixture has no drafts, and only the folder format is measured.
 
+**`publish`** (after `open`): publish the website to a fake Netlify from the toolbar's one-click Publish (#2650), to the
+popover saying it is live. Before the timed part the fake host is put in the provider's place through the hosting test
+hook (`src/main/hosting/test-hook.ts`; never a live provider), connected, chosen as the project's static site and its
+address set as the Public URL. The fake asks for, and reads through `DeployFile.read` as an upload does, only the
+contents it does not have yet, by SHA-1 as Netlify does; it answers which deployment it serves and the visitor check
+of a static Netlify site. **`publishAgain`** follows it and publishes again from the Publish dialog (Publish to web,
+Publish again) with nothing changed: the website builds the same as what the host serves, so nothing is sent (#2651).
+Checks: the publish ends live (`publish`) or up to date (`publishAgain`), the host was given a page for every page and
+entry, `publish` made one deployment, read files of the website and got the home hero's heading, and the toolbar says
+the site is live; `publishAgain` made no deployment, read nothing and asked the host what it serves. Times: `total`
+(`controller.hostingPublish`), `stage`, `build` (as `export`'s), `verify` (from the build to the listing), `list`
+(every file of the built website read, hashed and searched for the user's secrets, `hosting.list`), `unchanged` (the
+comparison with the last publish and the host, `hosting.unchanged`) and, for `publish`, `upload` (`hosting.upload`).
+Counts: files listed, what the listing read (`filesRead`, `bytesRead`), hashed (`bytesHashed`) and searched for
+secrets (`bytesSearched`, unpacked precompressed files included), what the upload read again (`uploadReads`,
+`uploadBytes`), the pages opened in a browser before it goes out (`pagesChecked`, with `browserCheck` its time, when it ran), the files and bytes the host was given; the longest main-process stall during the publish and during
+the listing (`listStallMax`).
+
+**`publishStatus`** (after `publishAgain`): whether the published project's live site is up to date (#2649), as it is
+read while the author works: the editor window brought to the front 10 times (Electron's focus event, emitted on the
+window: a headless window never takes focus), each once the last read has ended. Checks: each focus read the
+publishing state once, the toolbar says the site is live throughout, and a public file then added outside the app
+shows as a change to publish. Times: `read` and `authored` (medians of `publishing.read` and of its look at the
+hand-written files, `publishing.authored`). Counts per read: files listed (`filesListedPerRead`), stats
+(`statsPerRead`), files and bytes hashed; and the stats and files read of the whole scenario, the generated files'
+own check on focus (#2237) among them; the longest main-process stall.
+
 **`import`** (after `open`): in Assets, Add images, with the chooser answered (through the driver) by 20 photographs of
 12 megapixels drawn by `photos.ts` (4032 × 3024 JPEGs of about 3.2 MB with a Display P3 profile, every fourth turned by
 its EXIF orientation, every fifth carrying an author and copyright; made once per machine under `.tmp/perf/photos/`), and
@@ -1118,7 +1145,7 @@ project file looked at by its path without being read: a stat, an lstat, or a ha
 `src/main/project/stable-read.ts` and the session's publication), `fs.syncCalls` (synchronous filesystem calls on the
 main process's event loop by path containment, `safeJoin`, the server-hook check and the publication), `docs.read` (canonical document files read from the project folder, also
 counted in `files.read`; `src/main/project/documents.ts`), `export.filesRead`, `export.bytesRead` (what an export reads
-in the main process, `src/main/export.ts`), `export.filesCopied` (files and links its copies made, `copyTree`), `ipc.projectChanged.sends`, `ipc.projectChanged.bytes` (as
+in the main process, `src/main/export.ts`), `export.filesCopied` (files and links its copies made, `copyTree`), `deploy.filesRead`, `deploy.bytesRead`, `deploy.bytesHashed` and `deploy.bytesSearched` (what listing a built website for a host read, hashed and searched for the user's secrets, `src/main/hosting/publish.ts`), `deploy.uploadReads` and `deploy.uploadBytes` (the files an upload read again), `export.pagesChecked` (pages of a built website opened in a browser before it is delivered, #1534), `publishing.filesListed`, `publishing.filesHashed` and `publishing.bytesHashed` (the project files a read of the publishing state listed, and the hand-written ones it hashed, `ProjectSession.authoredDigest`), `ipc.projectChanged.sends`, `ipc.projectChanged.bytes` (as
 IPC serializes the snapshot), `ipc.aiEvent.sends`, `ipc.aiEvent.bytes` and `ipc.aiEvent.unsized` (the assistant's
 events, sized the same way), `compile.files` and `compile.svelte` (Svelte files a build check looked at, and the
 compiler runs it made for them: `src/main/compile.ts`), `apply.docsCopied` (per applied edit, the canonical documents

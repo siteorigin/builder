@@ -12702,7 +12702,10 @@ export class Controller {
         outOfTime: 'the export ran out of time to open it',
         ...(unavailable ? { status: 503 } : {}),
         ...(cookie ? { cookie } : {}),
-        onDone: () => parent?.stage({ phase: 'browser', done: ++done, total: pages.length })
+        onDone: () => {
+          perf.count('export.pagesChecked');
+          parent?.stage({ phase: 'browser', done: ++done, total: pages.length });
+        }
       });
       if (gone()) return {};
       const broken = checks.flatMap((c) => (c?.check.status === 'error-page' ? [{ page: c.page, check: c.check }] : []));
@@ -13039,6 +13042,15 @@ export class Controller {
 
   private async readPublishing(s: ProjectSession): Promise<void> {
     if (this.session !== s || s.readOnly) return;
+    const reading = perf.span('publishing.read');
+    try {
+      await this.readPublishingNow(s);
+    } finally {
+      reading();
+    }
+  }
+
+  private async readPublishingNow(s: ProjectSession): Promise<void> {
     const [host, git] = await Promise.all([
       this.hostingBinding().then(
         (r) => (r.ok ? r.binding : null),
@@ -13062,7 +13074,10 @@ export class Controller {
     await this.publishingWrites;
     const { records } = await readPublishRecords(s.local(PUBLISH_HISTORY_FILE));
     // Looked at only while there is something to compare them with.
-    const authored = records.host || records.hostFull || records.git ? await s.authoredDigest(this.authoredHashes) : null;
+    const asked = !!(records.host || records.hostFull || records.git);
+    const authoring = perf.span('publishing.authored', { asked });
+    const authored = asked ? await s.authoredDigest(this.authoredHashes) : null;
+    authoring();
     if (this.session !== s) return;
     const before = JSON.stringify(this.publishStatusOf(s));
     this.publishState = { session: s, targets, records, authored };

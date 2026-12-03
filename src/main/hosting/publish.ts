@@ -18,6 +18,7 @@ import { holdsSecretValue, MIN_SECRET_LENGTH } from '@shared/sources';
 import { HOSTING_OUTCOME_UNKNOWN, HOSTING_CANCELLED, hostingKindTakes, type HostingFailure, type HostingStage, type HostingTargetKind } from '@shared/hosting';
 import type { ExportStage } from '@shared/api';
 import { holdsSecret } from '../sources/sync';
+import { perf } from '../perf';
 import { redactSecrets } from '../sources/redact';
 import { opaqueOk } from '../remote/binding';
 import { publicHttpsUrl } from './binding';
@@ -77,9 +78,13 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
     if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
     const abs = join(root, ...path.split('/'));
     const bytes = await fs.readFile(abs);
+    perf.count('deploy.filesRead');
+    perf.count('deploy.bytesRead', bytes.length);
     const refused = opts.inspect?.(prefix + path, bytes);
     if (refused) throw new DeployListError(refused, 'secret');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // SHA-256 and SHA-1, each over every byte.
+    perf.count('deploy.bytesHashed', bytes.length * 2);
     const mode = (await fs.lstat(abs)).mode;
     files.push({
       path,
@@ -92,6 +97,8 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
         const st = await fs.lstat(abs);
         if (!st.isFile()) throw new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
         const now = await fs.readFile(abs);
+        perf.count('deploy.uploadReads');
+        perf.count('deploy.uploadBytes', now.length);
         if (createHash('sha256').update(now).digest('hex') !== sha256) throw new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
         return now;
       }
@@ -320,6 +327,7 @@ export function secretInFile(path: string, bytes: Buffer, values: readonly strin
   if (holdsSecret(path, values)) return 'A file of the website is named with one of your secrets. Rename it, then publish again.';
   const held = `${path} holds one of your secrets. Take it out, then publish again.`;
   const holds = (b: Buffer): boolean => {
+    perf.count('deploy.bytesSearched', b.length);
     if (values.some((v) => b.includes(v))) return true;
     const text = textOf(b);
     return text !== null && (holdsSecretValue(text, values) || (text.includes('&') && holdsSecretValue(decodeEntities(text), values)));
@@ -408,12 +416,15 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   const inspect = (path: string, bytes: Buffer) => secretInFile(path, bytes, values);
   let files: DeployFile[];
   let artifact: ServerBuildArtifact | null = null;
+  const listing = perf.span('hosting.list');
   try {
     if (opts.server) {
       artifact = await serverArtifact(opts.server.build, { within: opts.server.within, signal: opts.signal, inspect });
       files = [...artifact.assets.files, ...artifact.server.files, ...(artifact.server.links ?? []), ...artifact.config.files];
     } else files = await deployManifest(opts.root, { signal: opts.signal, inspect });
+    listing({ files: files.length });
   } catch (e) {
+    listing({ failed: true });
     if (opts.signal.aborted) return cancelled;
     const message = e instanceof DeployListError ? e.message : `The built website could not be read (${(e as Error).message}).`;
     return { ok: false, code: e instanceof DeployListError ? e.code : 'failed', message: redact(message) };
@@ -441,7 +452,9 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   const digest = deployDigest(artifact ? { artifact } : { files }, opts.packaging ?? '');
   // Asked before anything is sent, with the token the upload would go with: on Netlify, before the deployment is made,
   // which counts even with no file to upload.
+  const comparing = perf.span('hosting.unchanged');
   const upToDate = opts.unchanged && !opts.force ? await stillLive(opts, opts.unchanged, digest, token) : false;
+  comparing({ upToDate });
   if (opts.signal.aborted) return cancelled;
   // Asked after any renewal, and after every wait whether it is sent or not, so the project, its target and its owner
   // are checked last, just before anything is sent: what is said of a target changed meanwhile is never said of it.
@@ -468,9 +481,12 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
       if (Number.isSafeInteger(done) && Number.isSafeInteger(total) && done >= 0 && done <= total) opts.stage('upload', done, total);
     }
   };
+  const uploading = perf.span('hosting.upload');
   try {
     outcome = artifact && deployServer && opts.server ? await deployServer(token, { ...request, kind: opts.server.kind, artifact }) : await opts.adapter.deployFiles(token, { ...request, files });
+    uploading();
   } catch (e) {
+    uploading({ failed: true });
     if (e instanceof HostingError) {
       if (e.code === 'cancelled') return cancelled;
       // The deployment that may have gone live, when the provider named one: Check what's live looks for it (#2656).

@@ -5917,7 +5917,10 @@ export class ProjectSession extends EventEmitter {
       const generated = new Set([...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})]);
       const library = new Set(libraryFiles(this.docs.get(ASSETS_DOC)));
       const parts: string[] = [];
-      for (const { path } of await listSnapshotFiles(this.dir)) {
+      const listed = await listSnapshotFiles(this.dir);
+      // Every file the listing looked at (a stat each), and of those the ones written by hand, looked at again below.
+      perf.count('publishing.filesListed', listed.length);
+      for (const { path } of listed) {
         if (generated.has(path) || library.has(path) || !writtenByHand(path)) continue;
         const abs = join(this.dir, path);
         const started = Date.now();
@@ -5927,7 +5930,10 @@ export class ProjectSession extends EventEmitter {
         const kept = known.get(abs);
         let hash = kept && kept.stamp === stampOf(st) ? kept.hash : null;
         if (!hash) {
-          const read = await hashFileAt(abs, () => undefined);
+          const read = await hashFileAt(abs, (bytes) => {
+            perf.count('publishing.filesHashed');
+            perf.count('publishing.bytesHashed', bytes);
+          });
           if (typeof read === 'string') return null;
           hash = read.hash;
           // Kept only for a file left alone long enough that its stat can stand for its bytes later.
