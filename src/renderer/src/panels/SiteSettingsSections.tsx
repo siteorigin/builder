@@ -4,20 +4,25 @@
  * deployed and its API endpoints, and what visitors read. Each group's body is built the first time the group shows and stays mounted while another group
  * shows, so text kept in a field (refused, unsaved) is still there when the group comes back.
  */
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { SiteSettingsGroup } from '@shared/api';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget } from '@shared/deploy-target';
 import { applyOps, commitOps, useStore } from '../store';
 import { ChoiceField, Section } from '../components/ui';
 import { siteSectionShown } from '../lib/site-settings';
 import { hasStorefront } from '@engine/storefront-templates';
+import { asksConsent } from '@shared/integrations';
+import { showsTurnstile } from '@generator/turnstile';
 import { StorefrontDelivery } from './Storefront';
 import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { CrawlerPolicyFields, crawlersScope } from './CrawlerPolicy';
 import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
-import { EndpointsPanel } from './EndpointsPanel';
+// Loaded the first time it shows (Deferred.tsx), its stylesheets kept here, where it was, in the editor's.
+import { EndpointsPanel } from './Deferred';
+import './EndpointsPanel.css';
+import './SourceModal.css';
 import { ShopifySettings, shopifyScope } from './ShopifySettings';
 import { RedirectsFields } from './RedirectsManager';
 import { VisitorTextFields, visitorTextScope } from './VisitorText';
@@ -38,6 +43,8 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   const { site } = st;
   const opening = snap.workspaceKey;
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
+  // Only a site that asks for consent has something to say of it.
+  const turnstile = useMemo(() => group === 'code' && asksConsent(st.site) && showsTurnstile(st), [group, st]);
   // What a group is for shows when it opens; what is looked at less, or is long, waits behind its title, which says what
   // it is set to. Under the bar's group title, each section's title is the next level down.
   const section = { level: 3 } as const;
@@ -87,10 +94,10 @@ export function SiteSettingsSections({ group, say }: { group: SiteSettingsGroup;
   if (group === 'code')
     return (
       <>
-        <Section title="Integrations" id="site-integrations" {...section} keepMounted scope={integrationsScope(site) ?? 'None added'}>
+        <Section title="Integrations" id="site-integrations" {...section} keepMounted scope={integrationsScope(site, turnstile) ?? 'None added'}>
           {/* Keyed by the project's opening: a site ID typed in one project is never offered in the next. */}
           {/* Its saves report back, so an ID refused while the AI changes the site stays in its form. */}
-          <IntegrationFields key={`integrations-${opening}`} site={site} onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')} />
+          <IntegrationFields key={`integrations-${opening}`} site={site} turnstile={turnstile} onChange={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')} />
         </Section>
 
         <Section title="Custom code" id="site-code" {...closed} keepMounted scope={siteCodeScope(site) ?? (developer ? 'None' : 'Needs Developer mode')}>

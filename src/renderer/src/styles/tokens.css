@@ -135,6 +135,15 @@
     --shadow-sm: 0 1px 2px rgb(28 39 66 / 0.07);
     --shadow-md: 0 8px 24px -8px rgb(28 39 66 / 0.18), 0 2px 6px rgb(28 39 66 / 0.06);
     --shadow-lg: 0 24px 56px -16px rgb(28 39 66 / 0.3), 0 6px 16px rgb(28 39 66 / 0.08);
+    /* The tooltip (components/Tooltip): a small dark label, set apart from the menus and popovers it can stand over.
+       Its words hold 4.5:1 on its fill in both schemes: the muted line 8.0:1 light, 5.9:1 dark; a keycap's 7:1 and more. */
+    --tip-fill: #1c2539;
+    --tip-edge: transparent;
+    --tip-ink: #f5f7fa;
+    --tip-ink-2: rgb(245 247 250 / 0.72);
+    --tip-key-fill: rgb(255 255 255 / 0.1);
+    --tip-key-edge: rgb(255 255 255 / 0.16);
+    --tip-shadow: 0 6px 16px -4px rgb(28 39 66 / 0.3), 0 1px 3px rgb(28 39 66 / 0.16);
     --ring: 0 0 0 3px rgb(23 102 192 / 0.18);
     --scrim: rgb(20 28 48 / 0.3);
     /* Shared card and surface hairlines that step up in dark mode without per-component overrides. */
@@ -229,6 +238,13 @@
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --shadow-md: 0 10px 30px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
     --shadow-lg: 0 30px 70px -16px rgb(0 0 0 / 0.7), 0 6px 18px rgb(0 0 0 / 0.4);
+    --tip-fill: #3a4352;
+    --tip-edge: rgb(255 255 255 / 0.08);
+    --tip-ink: #f3f6fa;
+    --tip-ink-2: rgb(243 246 250 / 0.74);
+    --tip-key-fill: rgb(255 255 255 / 0.08);
+    --tip-key-edge: rgb(255 255 255 / 0.22);
+    --tip-shadow: 0 8px 20px -6px rgb(0 0 0 / 0.6), 0 2px 4px rgb(0 0 0 / 0.3);
     --ring: 0 0 0 3px rgb(124 190 255 / 0.22);
     --scrim: rgb(0 0 0 / 0.5);
     --card-ring: 0 0 0 1px var(--border-strong);

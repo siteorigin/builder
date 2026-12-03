@@ -16,7 +16,7 @@ import { handoverPublication } from '@shared/handover-note';
 import { websiteFormNotes, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
 import { api, getState, useStore } from '../store';
-import { cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, releaseHeldGone, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
+import { hostingStageText, cancelHostingRun, forgetHostingOutcome, heldGone, hostingRunBusy, keepOutcome, keptOutcome, keptRefusal, nextReport, releaseHeldGone, settleHeldGone, publishModeOf, releaseDialogRun, startHostingRun, targetChanges, targetPublishable, type GoneTarget, type HostingRunView, type PublishOutcome, type ShownOutcome } from '../lib/hosting-run';
 import { openEditorDestination } from '../lib/open-destination';
 import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
@@ -157,25 +157,6 @@ export function fullSiteUnavailable(provider: HostingProviderId, connection: Hos
   if (!connection.available) return `Site with server isn’t available at ${host}: publishing to ${host} isn’t available in this version.`;
   if (!HOSTING_PROVIDER_KINDS[provider].some((kind) => hostingCan(connection.capabilities, kind, 'full'))) return `Site with server isn’t available at ${host}: it takes a static site only from SiteOrigin Builder for now.`;
   return null;
-}
-
-/** What the banner says a publish is doing: the stage the main process last said, or that it is being called off. */
-export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null, host: string, stopping: boolean): { title: string; hint: string; count?: string } {
-  if (progress?.stage === 'finalize') return { title: 'Recording the new version…', hint: `${host} has it. It can no longer be canceled.` };
-  // A full site, live at the host, asked for as a visitor would (#2524): it can no longer be called off either.
-  if (progress?.stage === 'smoke') return { title: 'Checking the live website…', hint: `${host} has it, so it can no longer be canceled. A few of its pages and endpoints are opened as a visitor would.` };
-  if (stopping) return { title: 'Canceling the publish…', hint: 'The site at the host stays as it is, unless the upload has already finished.' };
-  switch (progress?.stage) {
-    case 'build':
-      return { title: 'Building your website…', hint: 'Every page is made from the project. This can take a few minutes for a large site.' };
-    case 'verify':
-      if (progress.total === undefined) return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
-      return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'page' : 'pages'} done` };
-    case 'upload':
-      return { title: 'Uploading files…', hint: 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
-    default:
-      return { title: 'Preparing your website…', hint: 'Copying the project and its images to build from. This can take a few minutes for a large site.' };
-  }
 }
 
 export type { PublishOutcome };

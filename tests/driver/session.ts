@@ -2376,10 +2376,10 @@ export class Session {
     // the key file and any copy the app was writing when it ended. One that cannot be removed is said.
     if (this.live?.key && this.paths) {
       const profile = this.paths.profile;
-      // The key file, and the temporary files the app writes settings and keys through (".<hex>.tmp"), any of which
+      // The key file, and the temporary files the app writes settings (".<hex>.tmp") and keys (".api-keys.json.<hex>.tmp") through, any of which
       // may hold the key if the app ended mid-write.
       const copies = await readdir(profile).then(
-        (names) => names.filter((n) => n.startsWith('api-keys.json') || /^\.[0-9a-f]+\.tmp$/.test(n)),
+        (names) => names.filter((n) => /^\.?api-keys\.json/.test(n) || /^\.[0-9a-f]+\.tmp$/.test(n)),
         (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? [] : (problems.push(`the profile could not be listed to remove the live key (${String(e)})`), []))
       );
       for (const name of copies) await rm(join(profile, name), { force: true }).catch((e: unknown) => problems.push(`the live key in ${join(profile, name)} could not be removed (${String(e)})`));

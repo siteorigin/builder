@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs, existsSync, lstatSync, readdirSync, realpathSync, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { perf } from '../perf';
 
 export const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -304,12 +304,14 @@ export async function renameReplacing(from: string, to: string, opts: RenameRepl
  *
  * `beforeReplace` runs once the new file is ready, immediately before it takes the path; when it says no, nothing
  * is replaced. It says whether the file was replaced.
+ *
+ * `named` puts the file's own name in the temporary file's, so that what a crash leaves can be told from any other.
  */
-export async function atomicWrite(path: string, data: string | Buffer, opts: { mode?: number; durable?: boolean; beforeReplace?: () => Promise<boolean>; retryCheck?: () => Promise<boolean> } = {}): Promise<boolean> {
+export async function atomicWrite(path: string, data: string | Buffer, opts: { mode?: number; durable?: boolean; beforeReplace?: () => Promise<boolean>; retryCheck?: () => Promise<boolean>; named?: boolean } = {}): Promise<boolean> {
   const durable = opts.durable !== false;
   const dir = dirname(path);
   await ensureDir(dir, { durable });
-  const tmp = join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
+  const tmp = join(dir, `.${opts.named ? `${basename(path)}.` : ''}${randomBytes(6).toString('hex')}.tmp`);
   try {
     if (durable) {
       const handle = await fs.open(tmp, 'wx', opts.mode ?? 0o666);

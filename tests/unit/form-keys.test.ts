@@ -118,7 +118,7 @@ describe('the editor computes the keys the exported form sends', () => {
     [{ label: 'Email', name: 'email' }, { label: 'Phone', name: 'EMAIL' }],
     [{ label: 'Subject', name: '' }, { label: 'Other', name: 'subject-field' }],
     [{ label: '名前' }, { label: 'Email' }, { label: 'X', name: 'field-1' }],
-    ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect'].map((name) => ({ label: 'R', name })),
+    ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect', 'cf-turnstile-response'].map((name) => ({ label: 'R', name })),
     [{ label: 'Your Message!', name: '', type: 'textarea' }, { label: 'Note', name: 'REDIRECT', type: 'textarea' }],
     // Labels in other scripts keep their letters and numbers (#2218), full-width ones and circled numbers included.
     [{ label: 'お名前（漢字・ローマ字）' }, { label: 'メールアドレス' }, { label: '第1希望日' }, { label: 'البريد الإلكتروني' }, { label: 'ईमेल पता' }, { label: 'ＥＭＡＩＬ１' }, { label: '🙂' }, { label: '✈️' }, { label: 'J\u030C' }, { label: '①' }, { label: '1' }]

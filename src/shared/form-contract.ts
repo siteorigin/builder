@@ -42,7 +42,7 @@ export const FORM_PROVIDERS: Array<[string, string]> = [
  * `formFieldKey` below is the same rule for the editor; tests/unit/form-keys.test.ts runs both on the same fields.
  */
 export const RESERVED_SOURCE = `	// Names the services or the form itself use; a visible field never takes one of them.
-	const RESERVED = ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect'];`;
+	const RESERVED = ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect', 'cf-turnstile-response'];`;
 export const FIELD_NAME_SOURCE = `	function fieldName(field, i) {
 		const slug = (
 			String(field.name || field.label || '')
@@ -251,6 +251,7 @@ export function formConnectionProblem(def: ComponentDefinition, props: Record<st
 export function formUnsendable(def: ComponentDefinition, props: Record<string, unknown>, site: FormSite): string | undefined {
   try {
     if (readsFormServices(def) && formConnectionProblem(def, props, site)) return 'it is not connected to a form service yet';
+    if (turnstileProblem(def, props)) return 'its Cloudflare Turnstile site key is not one';
     if (def.properties.fields?.type !== 'list' || isBinding(props.fields)) return undefined;
     const fields = formFieldsAsSent(def, props.fields);
     if (formKeyClashes(fields).length) return 'two of its fields are sent under the same name';
@@ -274,6 +275,74 @@ export function netlifyFormName(def: ComponentDefinition, props: Record<string, 
   return typeof name === 'string' && name.trim() ? name.trim() : undefined;
 }
 
+/** The form's setting that turns Cloudflare Turnstile on: the widget's public site key, the only part of it a project holds. */
+export const TURNSTILE_PROP = 'turnstileSiteKey';
+
+/**
+ * Whether a definition's form can ask for Cloudflare Turnstile's check: it has the setting, and its code shows the
+ * site's own Turnstile helper (generator/turnstile.ts), as the theme's forms do.
+ */
+export const asksTurnstile = (def: ComponentDefinition | undefined): boolean =>
+  !!def && def.kind === 'code' && def.properties[TURNSTILE_PROP]?.type === 'string' && !!def.source?.includes('/runtime/Turnstile.svelte');
+
+/**
+ * Whether a form with these values can have Turnstile's check, as its own `siteKey` reads them: one that sends to a form
+ * service's HTTPS endpoint or to Web3Forms. Netlify Forms and the site's own API endpoints (/api/…) check no token.
+ * A value bound from outside may be either.
+ */
+function takesTurnstile(def: ComponentDefinition, props: Record<string, unknown>): boolean {
+  const provider = exported(def, props, 'provider');
+  if (isBinding(provider) || provider === 'web3forms') return true;
+  return provider === 'endpoint' && !projectEndpointPath(exported(def, props, 'endpoint'));
+}
+
+/**
+ * Whether a placed form shows Turnstile's check on the website: it has a site key, and is connected to a service that
+ * takes one. `props` are the placement's effective values; one still bound from outside counts as set.
+ */
+export function turnstileOn(def: ComponentDefinition, props: Record<string, unknown>): boolean {
+  if (!asksTurnstile(def)) return false;
+  const set = (key: string, usable: (v: unknown) => boolean) => {
+    const value = exported(def, props, key);
+    return isBinding(value) || usable(value);
+  };
+  if (!set(TURNSTILE_PROP, (v) => !!text(v ?? '').trim()) || !takesTurnstile(def, props)) return false;
+  const provider = exported(def, props, 'provider');
+  return isBinding(provider) || (provider === 'web3forms' ? set('accessKey', (v) => !!text(v ?? '').trim()) : set('endpoint', isHttpsEndpoint));
+}
+
+/**
+ * What is wrong with a Turnstile site key, or undefined. A site key is at most 32 letters, digits, `-` and `_`; the
+ * secret key beside it in Cloudflare's dashboard is longer, so one pasted here by mistake is caught.
+ */
+export function turnstileKeyProblem(value: unknown): string | undefined {
+  const key = text(value ?? '').trim();
+  if (!key || /^[\w-]{1,32}$/.test(key)) return undefined;
+  return /^[\w-]{33,}$/.test(key)
+    ? 'This is too long for a site key. If it is the secret key, take it out: it belongs only in the form service’s settings.'
+    : 'This is not a Turnstile site key. Copy the one Cloudflare shows for the widget, such as 0x4AAAAAAA….';
+}
+
+/** Where a form service takes Turnstile's secret key, by the endpoint's host. */
+const TURNSTILE_SECRET: Array<[RegExp, string]> = [
+  [/(?:^|\.)formspree\.io$/, 'The secret key goes in the form’s settings at Formspree, under CAPTCHA.'],
+  [/(?:^|\.)usebasin\.com$/, 'The secret key goes in the form’s settings at Basin, under Spam.'],
+  [/(?:^|\.)(?:forminit|getform)\.(?:com|io)$/, 'The secret key goes in the form’s settings at Forminit (formerly Getform), under CAPTCHA.']
+];
+
+/** What the inspector says under the site key: what it is for, and where its secret key goes for this form's service. */
+function turnstileSetup(provider: string, endpoint: unknown): string {
+  const start = 'Optional: visitors pass Cloudflare Turnstile’s check before this form sends. Paste the widget’s site key from the Cloudflare dashboard. ';
+  if (provider === 'web3forms') return `${start}The secret key goes in the form’s settings at Web3Forms, which needs a paid plan for it.`;
+  let host = '';
+  try {
+    host = new URL(text(endpoint ?? '').trim()).hostname;
+  } catch {
+    // No address yet: the words for any service.
+  }
+  return start + (TURNSTILE_SECRET.find(([at]) => at.test(host))?.[1] ?? 'The secret key goes in your form service’s settings, never here. Check that the service verifies Turnstile: without that, the check stops nothing.');
+}
+
 /** What the inspector shows for a contact form's service: the selected service's setting, and the others to hide. */
 export interface FormServiceSetup {
   /** The property the selected service needs. */
@@ -288,6 +357,8 @@ export interface FormServiceSetup {
   projectEndpoints?: boolean;
   /** Whether the service's plan must take file uploads: the form asks for a file and sends it to a third-party service. */
   files?: string;
+  /** Cloudflare Turnstile's site key, for a service that can verify its token: where its secret goes, and what is wrong with it. */
+  turnstile?: { setup: string; problem?: string };
 }
 
 /**
@@ -329,18 +400,27 @@ export function formServiceSetup(def: ComponentDefinition | undefined, props: Re
   const service = serviceWords(provider, reach);
   const projectEndpoints = provider === 'endpoint' && reach.project && reach.node;
   const files = filePlanNote(def, props, provider, reach);
+  const turnstile = asksTurnstile(def) && takesTurnstile(def, props);
   return {
     prop: service.prop,
-    hidden: SERVICE_SETTINGS.filter((p) => p !== service.prop),
+    hidden: [...SERVICE_SETTINGS.filter((p) => p !== service.prop), ...(asksTurnstile(def) && !turnstile ? [TURNSTILE_PROP] : [])],
     setup: service.setup,
     problem: formConnectionProblem(def, props, site),
     ...(projectEndpoints ? { projectEndpoints } : {}),
-    ...(files ? { files } : {})
+    ...(files ? { files } : {}),
+    ...(turnstile ? { turnstile: { setup: turnstileSetup(provider, exported(def, props, 'endpoint')), problem: turnstileProblem(def, props) } } : {})
   };
 }
 
+/** What is wrong with a placed form's Turnstile site key while its service would verify it, or undefined. */
+export function turnstileProblem(def: ComponentDefinition, props: Record<string, unknown>): string | undefined {
+  if (!asksTurnstile(def) || !takesTurnstile(def, props)) return undefined;
+  const key = exported(def, props, TURNSTILE_PROP);
+  return isBinding(key) ? undefined : turnstileKeyProblem(key);
+}
+
 /** Names a field may not be sent under: the component's `RESERVED`. */
-const RESERVED_KEYS = ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect'];
+const RESERVED_KEYS = ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect', 'cf-turnstile-response'];
 
 /** A contact form field as the component reads it. */
 export interface FormField {

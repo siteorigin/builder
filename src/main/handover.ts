@@ -9,7 +9,7 @@ import { HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingTargetKind } 
 import { walkRendered } from '@generator/checks';
 import { publicUrl, siteMount } from '@shared/public-url';
 import { runsOnNode } from '@shared/deploy-target';
-import { isFormContract } from '@shared/form-contract';
+import { isFormContract, turnstileOn } from '@shared/form-contract';
 import { isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { MAP_PROVIDERS, isMapContract, readMap } from '@shared/map';
 import { VIDEO_PROVIDERS, isVideoContract, parseVideoUrl, videoAddress } from '@shared/video';
@@ -74,6 +74,8 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
         const prop = (key: string) => props[key] ?? (Object.hasOwn(def.properties, key) ? def.properties[key].default : undefined);
         if (is(isFormContract)) {
           const provider = text(prop('provider')) || 'endpoint';
+          // Its secret key is in the form service's settings; the widget, with its allowed hostnames, in Cloudflare's.
+          const checked = turnstileOn(def, props) ? ', after Cloudflare Turnstile’s check' : '';
           if (provider === 'netlify') {
             const name = text(prop('formName')).trim();
             forms.push({
@@ -83,13 +85,13 @@ function reaches(state: ProjectState, trees: ReadonlyArray<{ tree: NodeTree; lab
           } else if (provider === 'web3forms')
             forms.push({
               where: label,
-              what: text(prop('accessKey')).trim() ? 'Web3Forms (an access key is set)' : 'Web3Forms (no access key set yet)'
+              what: text(prop('accessKey')).trim() ? `Web3Forms (an access key is set)${checked}` : 'Web3Forms (no access key set yet)'
             });
           else {
             const to = destination(prop('endpoint'));
             forms.push({
               where: label,
-              what: to ? `a form endpoint at ${to}` : 'a form endpoint (none set yet)'
+              what: to ? `a form endpoint at ${to}${checked}` : 'a form endpoint (none set yet)'
             });
           }
         } else if (is(isEmbedContract)) {
@@ -166,7 +168,8 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
       ? [
           'Where each form sends its inquiries, by page (the header and footer are shown on the pages that use them), by the service’s host: the full address is in the form’s settings in SiteOrigin Builder. The service’s account receives them, so it must be handed over too:',
           '',
-          ...grouped(forms)
+          ...grouped(forms),
+          ...(forms.some((f) => f.what.endsWith('’s check')) ? ['', 'Cloudflare Turnstile’s widget is in the Cloudflare account that made it, with the hostnames it works on. Hand that account over too, or make a new widget, put its site key in the form’s settings and its secret key in the form service’s.'] : [])
         ]
       : ['No form on this site sends inquiries to an outside service.']),
     ''

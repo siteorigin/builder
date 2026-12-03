@@ -133,6 +133,18 @@ export interface AppSettings {
   };
 }
 
+/**
+ * Whether the credentials saved on this computer (API keys, source secrets, and the sign-ins to hosts, web servers and Git
+ * repositories) are encrypted with a key the operating system keeps (#3200). Never a credential itself.
+ */
+export interface CredentialProtection {
+  on: boolean;
+  /** Whether this launch can change it: an automated one never uses the operating system's keys. */
+  available: boolean;
+  /** What keeps saved credentials from being read now, or null. */
+  problem: string | null;
+}
+
 /** What Git the app has for saved versions: the bundled one, which needs nothing installed, and the computer's own. */
 export interface GitRuntimeInfo {
   bundled: { engine: 'isomorphic-git'; ready: true; version: string } | { engine: 'isomorphic-git'; ready: false; reason: string };
@@ -154,9 +166,11 @@ export interface ProviderStatus {
   label: string;
   configured: boolean;
   source: 'stored' | 'session' | 'environment' | null;
-  /** Keys live in a local file for this user account; the OS keychain is never used. */
+  /** Keys live in a local file for this user account, encrypted while CredentialProtection is on. */
   storage: 'local-file';
   models: Array<{ id: string; label: string; note?: string }>;
+  /** Why the saved keys could not be read (encrypted and locked, say): no key is known then, and none can be saved. */
+  keysProblem?: string;
   /** Shown wherever the user decides what to send: project content would leave this computer. */
   warning?: string;
   /**
@@ -799,7 +813,7 @@ export interface ExportNotesConsent extends ExportNotesChoice {
  * layout (shown on `entryId`'s page).
  */
 export type EditorDestination =
-  | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'service' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
+  | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'service' | 'turnstile' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   // `notFound` is the Not-found page's settings. `from` goes with `redirects`: the old address that needs a redirect.
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'visibility' | 'notFound'; from?: string }
   /**
@@ -2245,6 +2259,10 @@ export interface BuilderApi {
     setSettings(patch: SettingsPatch): Promise<AppSettings>;
     /** The Git saved versions use (#1153): the bundled one, ready or why not, and the computer's own if it has one. */
     gitRuntime(): Promise<GitRuntimeInfo>;
+    /** Whether saved credentials are encrypted with a key the operating system keeps, off until turned on here (#3200). */
+    credentialProtection(): Promise<CredentialProtection>;
+    /** Encrypt every saved credential, or keep them as plain files again: how they are kept after, and why when it did not work. */
+    setCredentialProtection(on: boolean): Promise<CredentialProtection & { failed?: string }>;
     openExternal(url: string): Promise<void>;
     /** Which build this is, as Help > Copy Build Details copies it, to quote in a report. */
     buildDetails(): Promise<string>;

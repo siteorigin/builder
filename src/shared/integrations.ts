@@ -371,8 +371,11 @@ export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{
   });
 }
 
+/** Where Cloudflare Turnstile's widget loads from, for a form that asks for its check (generator/turnstile.ts). */
+export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+
 /** Where the services' own code is served from and reports to, whatever a site's settings. */
-export const INTEGRATION_ORIGINS: readonly string[] = [...new Set(INTEGRATIONS.flatMap((i) => i.origins))];
+export const INTEGRATION_ORIGINS: readonly string[] = [...new Set([...INTEGRATIONS.flatMap((i) => i.origins), TURNSTILE_ORIGIN])];
 
 /** The script and report addresses (origin and path) of the self-hosted integrations of the open project's builds. */
 const ownRequests = new Set<string>();
@@ -392,7 +395,7 @@ export function forgetOwnIntegrations(): void {
   ownRequests.clear();
 }
 
-/** Whether a request is for an integration's code or reports to one: none goes out from Builder's own hidden windows. */
+/** Whether a request is for an integration's code, reports to one, or loads Turnstile: none goes out from Builder's own hidden windows. */
 export function integrationRequest(url: string): boolean {
   try {
     const at = new URL(url);
