@@ -18,7 +18,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import { HOSTING_CANCELLED, type HostingErrorCode } from '@shared/hosting';
-import { NODE_APP_RESTART_FILE, NODE_SERVER_RESERVED, type WebServerHostReport } from '@shared/web-server-app';
+import { NODE_APP_RESTART_FILE, NODE_SERVER_RESERVED, WEB_SERVER_STARTUP_FILE, type WebServerHostReport } from '@shared/web-server-app';
 import { HostingError, type DeployFile } from './provider';
 import type { WebServerLog } from './web-server-log';
 import { hostReportText, logHostReport, probeWebServer, type PROBE_TIMEOUTS } from './web-server-probe';
@@ -104,6 +104,16 @@ export class ConnectionLost extends Error {
   /** The step the upload was at, once known. */
   step?: WebServerStep;
   /** The server's reply that ended it, when it gave one (FTP's 425, say), for the log. */
+  code?: number;
+}
+
+/**
+ * A folder the server refused to list for this account (SFTP's permission denied), with the server's reply as its
+ * message. FTPS says the same of a folder it won't list as of one that isn't there (RemoteFolder.list's null). Where
+ * the folder is a Node.js app's (#3339), either is a folder the connection can't open (appFolderMissingMessage).
+ */
+export class FolderRefused extends Error {
+  /** The server's status code. */
   code?: number;
 }
 
@@ -353,11 +363,38 @@ const remoteOf = (folder: string, path: string) => (folder === '.' ? path : posi
 /** The names at a folder's root that show a website already being served there, as Apache would pick its home page. */
 const SITE_MARKERS = ['index.php', 'wp-config.php', 'index.html'];
 /**
- * What shows an app of the author's own in a Node.js app's folder (#3339): its package.json, which cPanel never writes.
- * cPanel does write the startup file it is given when there is none (a page saying "It works!"), so an app.cjs that
- * Builder didn't put there is backed up and replaced without asking, as any file the upload replaces is.
+ * What shows an app of the author's own in a Node.js app's folder (#3339): a package.json, which cPanel never writes,
+ * or a startup file of its own (appFound). cPanel does write the startup file it is given when there is none, a page
+ * saying "It works!" (cpanelStartupStub): that one is backed up and replaced without asking, as any file the upload
+ * replaces is.
  */
-export const APP_SITE_MARKERS = ['package.json'];
+export const APP_SITE_MARKERS = ['package.json', WEB_SERVER_STARTUP_FILE];
+
+/** The most bytes the startup file cPanel writes for a new app may have: its own is a few lines. */
+const CPANEL_STUB_MAX_BYTES = 2048;
+
+/** Whether `bytes` are the startup file cPanel's Setup Node.js App writes for a new app: a small page saying "It works!". */
+export const cpanelStartupStub = (bytes: Buffer | null): boolean => !!bytes && bytes.length <= CPANEL_STUB_MAX_BYTES && bytes.toString('utf8').includes('It works!');
+
+/**
+ * What shows an app of the author's own in a Node.js app's folder, from its root listing (APP_SITE_MARKERS): those not
+ * in `owned`, but for a startup file that `read` shows is cPanel's stub. One that can't be read is taken as the
+ * author's, so the author is asked.
+ */
+async function appFound(root: ReadonlyMap<string, RemoteEntry> | null, owned: Readonly<Record<string, unknown>>, read: (name: string) => Promise<Buffer | null>): Promise<string[]> {
+  const found: string[] = [];
+  for (const name of existingSiteFound(root, owned, APP_SITE_MARKERS)) {
+    if (name.toLowerCase() === WEB_SERVER_STARTUP_FILE && root!.get(name)!.size <= CPANEL_STUB_MAX_BYTES && cpanelStartupStub(await read(name))) continue;
+    found.push(name);
+  }
+  return found;
+}
+
+/** Read `path`, or null when the server won't hand it over; a lost connection still throws. */
+const readOrNull = (remote: RemoteFolder, path: string): Promise<Buffer | null> => remote.read(path).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+
+/** List a Node.js app's folder: null when the server refuses it, as when it isn't there (FolderRefused). */
+const listApp = (remote: RemoteFolder, folder: string) => remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? null : Promise.reject(e)));
 
 /**
  * What a Node.js app's folder the connection can't open is said as (#3339): never the server's raw reply, and never
@@ -414,7 +451,7 @@ export async function inspectWebServer(target: WebServerTarget, connect: WebServ
   signal.addEventListener('abort', onAbort, { once: true });
   try {
     const looked = log?.stage('look at folder');
-    const root = await remote.list(folder);
+    const root = app ? await listApp(remote, folder) : await remote.list(folder);
     // A Node.js app's folder is cPanel's to make (#3339): one this connection can't open is said before anything is built.
     if (!root && app) {
       looked?.(entriesSaid(root));
@@ -445,12 +482,16 @@ async function siteFoundIn(remote: RemoteFolder, folder: string, root: Map<strin
   // Builder's record in place: the folder is Builder's (the upload reads it, and stops on one it can't), unless
   // another project wrote it. A record only being written (a temporary name) proves nothing, so the folder is looked
   // at as it is.
-  if (root?.get(PUBLISH_RECORD)?.type !== 'file') return [...existingSiteFound(root, {}, app ? APP_SITE_MARKERS : SITE_MARKERS), ...(htaccess ? [htaccess[0]] : [])];
+  const read = (name: string) => readOrNull(remote, remoteOf(folder, name));
+  if (root?.get(PUBLISH_RECORD)?.type !== 'file') return app ? appFound(root, {}, read) : [...existingSiteFound(root, {}, SITE_MARKERS), ...(htaccess ? [htaccess[0]] : [])];
   if (owner === undefined) return [];
   const bytes = await remote.read(remoteOf(folder, PUBLISH_RECORD));
   const record = bytes ? parsePublishRecord(bytes) : null;
   if (!record || typeof record === 'string') return [];
   if (recordOfAnother(record, owner)) return [PUBLISH_RECORD];
+  // A Node.js app's folder Builder published to (a static site, say, before the app was set up there): an app's files it
+  // didn't put there are still the author's.
+  if (app) return appFound(root, { ...record.files, ...(record.pending?.puts ?? {}) }, read);
   // Builder's folder: its .htaccess changed on the server since Builder put it there (by size, else by its bytes).
   if (!htaccess) return [];
   const [name, entry] = htaccess;
@@ -546,7 +587,7 @@ export async function testWebServer(
   try {
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     const looked = log?.stage('look at folder');
-    let root = await remote.list(folder);
+    let root = opts.app ? await listApp(remote, folder) : await remote.list(folder);
     looked?.(entriesSaid(root));
     if (!root) {
       // A Node.js app's folder is cPanel's to make, as it sets the app up (#3339): never made here, nor offered to be.
@@ -715,20 +756,27 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
   // Whether a file may already have been put in place or deleted, in this attempt or an earlier one; and the files an
   // earlier attempt of this upload put in place, which count as uploaded when a later attempt finds them there.
   const state = { live: false, placed: new Set<string>(), deleted: 0, kept: new Set<string>(), backedUp: new Set<string>() };
-  /** A Node.js app's files are all in place, and it is being asked to restart (#3339): what fails now is said as that. */
-  let restarting = false;
+  /**
+   * A Node.js app's files were all in place once, on this connection or one before (#3339), and only its restart is left
+   * to ask for: whatever stops the upload now, the new version is on the server, and the app may run the old one.
+   */
+  let inPlace = false;
   const restartFailed = (why: string) =>
     new WebServerError('failed', `The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart (${why.replace(/\.$/, '')}), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.`, 'restart', undefined, { live: true });
+  const stopped = () =>
+    inPlace
+      ? new WebServerError('outcome-unknown', 'Publishing was canceled as the app was being asked to restart: the new version is on the server, but the app may still be running the old one. Publish again to restart it.', 'restart')
+      : cancelled(state.live);
   for (;;) {
-    if (signal.aborted) throw cancelled(state.live);
+    if (signal.aborted) throw stopped();
     say('connect');
     let remote: RemoteFolder;
     try {
       remote = await openRemote(connect, target, signal, log);
     } catch (e) {
-      if (signal.aborted) throw cancelled(state.live);
+      if (signal.aborted) throw stopped();
       // Dropped while the app was asked to restart, and not signed in to again: a question for the author keeps its code.
-      if (restarting && e instanceof WebServerError && e.code !== 'untrusted-server') throw restartFailed(e.message);
+      if (inPlace && e instanceof WebServerError && e.code !== 'untrusted-server') throw restartFailed(e.message);
       if (state.live && e instanceof WebServerError) {
         // Files had begun going into place when the connection dropped: whatever stops the reconnect, the author must
         // know the site may be part new. A question for the author (a changed host key) keeps its code to be asked.
@@ -741,22 +789,21 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       // Looked at again on a connection made again: an app's restart that dropped is asked for once its files are seen in place.
-      restarting = false;
       const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true);
       if (request.app) {
-        restarting = true;
+        inPlace = true;
         await restartApp(remote, folder, signal, log);
       }
       return done;
     } catch (e) {
       log?.stopped(signal.aborted ? 'canceled' : e);
-      if (signal.aborted) throw cancelled(state.live);
+      if (signal.aborted) throw stopped();
       if (e instanceof ConnectionLost && attemptsLeft > 0) {
         attemptsLeft--;
         log?.note('the connection was lost, so it is made again to pick up where it stopped');
         continue;
       }
-      if (restarting) throw restartFailed(e instanceof WebServerError ? e.message : reasonOf(e, credentialSecrets(target)));
+      if (inPlace) throw restartFailed(e instanceof WebServerError ? e.message : reasonOf(e, credentialSecrets(target)));
       if (e instanceof WebServerError) {
         // Once files are going into place, a failure leaves some of the new version live: the author must know.
         if (state.live && e.code === 'failed') throw new WebServerError('outcome-unknown', `${e.message} Some of the new version may already be on the server: publish again to finish it.`, e.step);
@@ -875,7 +922,7 @@ async function uploadOnce(
     const missing: string[] = [];
     for (let dir = folder; dir !== '.' && dir !== '/'; dir = posix.dirname(dir)) {
       // One above the folder that can't be listed is there, and may still take a new folder.
-      const entries = await remote.list(dir).catch((e: unknown) => (dir === folder || e instanceof ConnectionLost ? Promise.reject(e) : new Map<string, RemoteEntry>()));
+      const entries = await remote.list(dir).catch((e: unknown) => (app && e instanceof FolderRefused ? null : dir === folder || e instanceof ConnectionLost ? Promise.reject(e) : new Map<string, RemoteEntry>()));
       // Kept, so the folder is listed once.
       if (entries && dir === folder) listings.set('.', entries);
       if (entries) break;
@@ -986,18 +1033,10 @@ async function uploadOnce(
   }
   // In a Node.js app's folder (#3339), what Passenger serves itself, what restarts the app and what cPanel keeps there
   // (NODE_SERVER_RESERVED) is never Builder's to replace or delete, even where an earlier publish of a static site to the
-  // same folder put it there: let go of, and an upload of it under way left to clear as a temporary file.
-  if (app) {
-    const hostKeeps = (path: string) => NODE_SERVER_RESERVED.includes(path.split('/')[0].toLowerCase());
-    const pending = record.pending && Object.entries(record.pending.puts);
-    record = {
-      version: 1,
-      ...(record.owner !== undefined ? { owner: record.owner } : {}),
-      files: byPath(Object.fromEntries(Object.entries(record.files).filter(([path]) => !hostKeeps(path)))),
-      ...(pending ? { pending: { phase: record.pending!.phase, puts: byPath(Object.fromEntries(pending.filter(([path]) => !hostKeeps(path)))) } } : {}),
-      ...(record.leftovers || pending?.some(([path]) => hostKeeps(path)) ? { leftovers: [...(record.leftovers ?? []), ...(pending ?? []).filter(([path]) => hostKeeps(path)).map(([, put]) => put.temp)] } : {})
-    };
-  }
+  // same folder put it there: let go of. An upload of it under way is first put back as it was (below), and its
+  // temporary file then cleared as the build has no such file.
+  const hostKeeps = (path: string) => app && NODE_SERVER_RESERVED.includes(path.split('/')[0].toLowerCase());
+  if (app) record = { ...record, files: byPath(Object.fromEntries(Object.entries(record.files).filter(([path]) => !hostKeeps(path)))) };
   const recordOwner = existingSite?.owner;
 
   const compared = log?.stage('compare with what is there', `${files.length} files in the website`);
@@ -1114,6 +1153,8 @@ async function uploadOnce(
         dir?.set(posix.basename(path), asideEntry);
       }
     }
+    // A file of the host's an earlier upload put in place is let go of, as the record's are (hostKeeps).
+    for (const path of Object.keys(owned)) if (hostKeeps(path)) delete owned[path];
   }
 
   // A website already there (#2659): before the first upload, the author decides; and whatever Builder is about to
@@ -1137,7 +1178,8 @@ async function uploadOnce(
     // A website there already (#2659): before the first upload, its home page or WordPress files. And on any upload, an
     // .htaccess Builder didn't write, or changed on the server since, which it would replace: its rules (a password on
     // a folder, the PHP version) end with it, so the author decides first.
-    const found = !Object.keys(record.files).length && !record.pending ? existingSiteFound(root, owned, app ? APP_SITE_MARKERS : SITE_MARKERS) : [];
+    // In a Node.js app's folder, on any upload: an app's files Builder didn't put there are the author's (appFound).
+    const found = app ? await appFound(root, owned, (name) => readOrNull(remote, at(name))) : !Object.keys(record.files).length && !record.pending ? existingSiteFound(root, owned, SITE_MARKERS) : [];
     // Only when the build puts an .htaccess there: one it leaves alone keeps its rules.
     const htaccess = files.some((f) => f.path === '.htaccess') ? foreign.find((p) => p.toLowerCase() === '.htaccess') : undefined;
     if (htaccess && !found.includes(htaccess)) found.push(htaccess);
@@ -1407,6 +1449,9 @@ async function restartApp(remote: RemoteFolder, folder: string, signal: AbortSig
   const entry = root.get(dir);
   if (entry && entry.type !== 'dir') throw new Error(`${dir} in the app’s folder is not a plain folder`);
   if (!entry) await remote.mkdir(remoteOf(folder, dir));
+  // Written only as a file of its own: a link there would have the write go wherever it points.
+  const marker = entry ? (await remote.list(remoteOf(folder, dir)))?.get(posix.basename(NODE_APP_RESTART_FILE)) : undefined;
+  if (marker && marker.type !== 'file') throw new Error(`${NODE_APP_RESTART_FILE} in the app’s folder is not a plain file`);
   if (signal.aborted) throw new ConnectionLost('canceled');
   await remote.write(remoteOf(folder, NODE_APP_RESTART_FILE), Buffer.from(`SiteOrigin Builder published a new version at ${new Date().toISOString()}.\n`));
   asked?.();

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Client } from 'basic-ftp';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { appFolderMissingMessage, ConnectionLost, ExistingSiteError, inParallel, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, testWebServer, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import { appFolderMissingMessage, ConnectionLost, ExistingSiteError, FolderRefused, inParallel, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, testWebServer, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
 import { NODE_APP_RESTART_FILE } from '@shared/web-server-app';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { ftpsFolder } from '../../src/main/hosting/web-server-ftps';
@@ -1142,7 +1142,11 @@ describe('a Node.js app’s folder', () => {
 
   it('puts the build in the app’s folder, then asks the app to restart, after its record is final', async () => {
     const m = appFolder();
-    await send(m.remote, appBuild());
+    // Builder's record as it is when the restart file is written: every file of the build, and no upload under way.
+    let recordAtRestart: { files: Record<string, unknown>; pending?: unknown } | null = null;
+    await send({ ...m.remote, write: async (path, bytes) => ((path === restartFile && (recordAtRestart = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()))), m.remote.write(path, bytes)) }, appBuild());
+    expect(Object.keys(recordAtRestart!.files).sort()).toEqual(appBuild().map((f) => f.path).sort());
+    expect(recordAtRestart!.pending).toBeUndefined();
     expect([...m.files.keys()].filter((k) => k.startsWith(`${APP}/`) && !k.includes(PUBLISH_RECORD)).sort()).toEqual([at('app.cjs'), at('client/_app/app.js'), at('index.js'), at('package.json'), at('prerendered/index.html'), at('server/index.js'), restartFile].sort());
     // tmp/ is made for it, and the restart file written last of all: after every file is in place and the record says so.
     const restart = m.requests.indexOf(`write ${restartFile}`);
@@ -1168,20 +1172,41 @@ describe('a Node.js app’s folder', () => {
   it('asks again on the connection made again when it drops as the app is asked to restart, sending no file twice', async () => {
     const m = appFolder();
     let dropped = false;
-    const dropping = (): RemoteFolder => ({
+    let connections = 0;
+    let second = -1;
+    const dropping = (): RemoteFolder => {
+      if (++connections === 2) second = m.requests.length;
+      return {
+        ...m.remote,
+        write: async (path, bytes) => {
+          if (path === restartFile && !dropped) {
+            dropped = true;
+            throw new ConnectionLost('the connection was closed');
+          }
+          return m.remote.write(path, bytes);
+        }
+      };
+    };
+    expect(await send(dropping, appBuild())).toMatchObject({ uploaded: 6 });
+    expect([dropped, connections]).toEqual([true, 2]);
+    // On the second connection: the folder looked at again, nothing of the build sent, and the restart file written.
+    expect(m.requests.slice(second).filter((r) => /^(write|append|mkdir|rename|remove) /.test(r))).toEqual([`write ${restartFile}`]);
+  });
+
+  it('says the new version is on the server when publishing is canceled as the app is asked to restart', async () => {
+    const m = appFolder();
+    const stop = new AbortController();
+    const canceling: RemoteFolder = {
       ...m.remote,
       write: async (path, bytes) => {
-        if (path === restartFile && !dropped) {
-          dropped = true;
-          throw new ConnectionLost('the connection was closed');
-        }
-        return m.remote.write(path, bytes);
+        if (path !== restartFile) return m.remote.write(path, bytes);
+        stop.abort();
+        throw new ConnectionLost('the connection was closed');
       }
-    });
-    expect(await send(dropping, appBuild())).toMatchObject({ uploaded: 6 });
-    expect(dropped).toBe(true);
-    expect(m.files.has(restartFile)).toBe(true);
-    expect(m.requests.filter((r) => r.startsWith('write ') && r.includes('index.js'))).toHaveLength(2);
+    };
+    const e = (await send(canceling, appBuild(), { signal: stop.signal }).catch((x: unknown) => x)) as WebServerError;
+    expect(e).toMatchObject({ code: 'outcome-unknown', step: 'restart' });
+    expect(e.message).toMatch(/^Publishing was canceled as the app was being asked to restart: the new version is on the server/);
   });
 
   it('says the new version is on the server when the app can’t be asked to restart', async () => {
@@ -1192,6 +1217,14 @@ describe('a Node.js app’s folder', () => {
     expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
     expect(e.message).toMatch(/^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\).*restart the app in cPanel’s Setup Node\.js App\.$/);
     expect(m.files.get(at('prerendered/index.html'))?.bytes.toString()).toBe('<h1>Home</h1>');
+
+    // A restart file that is a link is never written through.
+    const link = memoryFolder({ links: new Set([at(NODE_APP_RESTART_FILE)]) });
+    for (const dir of ['apps', APP, at('tmp'), at(NODE_APP_RESTART_FILE)]) link.dirs.set(dir, dir);
+    const linked = (await send(link.remote, appBuild()).catch((x: unknown) => x)) as WebServerError;
+    expect(linked).toMatchObject({ code: 'failed', step: 'restart', live: true });
+    expect(linked.message).toContain(`(${NODE_APP_RESTART_FILE} in the app’s folder is not a plain file)`);
+    expect(link.requests.filter((r) => r === `write ${restartFile}`)).toEqual([]);
   });
 
   it('never makes the app’s folder, and says plainly that the connection can’t open it', async () => {
@@ -1209,6 +1242,26 @@ describe('a Node.js app’s folder', () => {
     const looked = (await inspectWebServer(target, async () => m.remote, new AbortController().signal, 'project-1', undefined, true).catch((x: unknown) => x)) as WebServerError;
     expect(looked).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
     expect(m.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([]);
+    expect(looked.message).toBe('SiteOrigin Builder can’t open the app’s folder apps/books with this connection. Check it is the Application root cPanel’s Setup Node.js App shows for the app. An FTP account limited to one folder can’t reach an app outside that folder: sign in with your cPanel account’s own user name instead.');
+
+    // Not made either below a folder that is there, where a static site's folder would be.
+    const parent = memoryFolder();
+    parent.dirs.set('apps', 'apps');
+    expect(await send(parent.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
+    expect(parent.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([]);
+
+    // A folder the server refuses this account (SFTP's permission denied) is said the same way, not as the server's reply.
+    const refusing = appFolder();
+    const refused: RemoteFolder = { ...refusing.remote, list: async (dir) => (dir === APP ? Promise.reject(Object.assign(new FolderRefused('Permission denied'), { code: 3 })) : refusing.remote.list(dir)) };
+    for (const attempt of [
+      send(refused, appBuild()),
+      testWebServer(target, async () => refused, new AbortController().signal, { app: true }),
+      inspectWebServer(target, async () => refused, new AbortController().signal, 'project-1', undefined, true)
+    ]) {
+      const e = (await attempt.catch((x: unknown) => x)) as WebServerError;
+      expect(e).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
+    }
+    expect(refusing.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([]);
   });
 
   it('leaves alone what cPanel keeps there, even what an earlier static publish to the folder put there', async () => {
@@ -1227,6 +1280,27 @@ describe('a Node.js app’s folder', () => {
     // Let go of: the next build without it never deletes it either.
     expect(Object.keys(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()).files)).not.toContain('public/health.txt');
     expect(backups.flat().map((f) => f.path)).toEqual([]);
+    expect(m.dirs.has(at('node_modules'))).toBe(true);
+  });
+
+  it('puts back a file of the host’s that an interrupted static publish moved aside, then lets go of it', async () => {
+    const m = appFolder();
+    await uploadToWebServer({ target, files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }), signal: new AbortController().signal, existingSite: { owner: 'project-1', replace: false, backup: async () => undefined } }, async () => m.remote);
+    // Dropped while public/health.txt was being replaced, on a server that won't rename over a file: the old one moved
+    // aside, the new one whole beside it, and nothing in its place.
+    const temp = 'public/.health.txt.0123456789abcdef.so-part';
+    const record = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString());
+    record.pending = { phase: 'applying', puts: { 'public/health.txt': { sha256: sha256(Buffer.from('new\n')), size: 4, temp } } };
+    m.seed(at(PUBLISH_RECORD), JSON.stringify(record));
+    m.seed(at(temp), 'new\n');
+    m.files.delete(at('public/health.txt'));
+    m.seed(at('public/.health.txt.0123456789abcdef.so-old'), 'ok\n');
+    await send(m.remote, appBuild());
+    expect(m.files.get(at('public/health.txt'))?.bytes.toString()).toBe('ok\n');
+    expect([...m.files.keys()].filter((k) => k.includes('.so-'))).toEqual([]);
+    const after = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString());
+    expect(Object.keys(after.files)).not.toContain('public/health.txt');
+    expect(after.pending).toBeUndefined();
   });
 
   it('backs up and replaces the startup file cPanel wrote without asking, but asks before replacing an app of the author’s own', async () => {
@@ -1249,5 +1323,26 @@ describe('a Node.js app’s folder', () => {
     expect(own.files.get(at('server.js'))?.bytes.toString()).toBe('listen();');
     expect(backups.flat().map((f) => f.path)).toContain('package.json');
     expect(own.files.has(restartFile)).toBe(true);
+  });
+
+  it('asks before replacing a startup file of the author’s own, an app with no package.json', async () => {
+    const own = appFolder();
+    own.seed(at('app.cjs'), "require('node:http').createServer((q, r) => r.end('Bookings')).listen(process.env.PORT);\n");
+    const e = (await send(own.remote, appBuild()).catch((x: unknown) => x)) as ExistingSiteError;
+    expect(e).toBeInstanceOf(ExistingSiteError);
+    expect(e.found).toEqual(['app.cjs']);
+    expect(own.requests.filter((r) => /^(write|append|mkdir|rename|remove) /.test(r) && !r.includes('siteorigin-write-test-'))).toEqual([]);
+    expect((await inspectWebServer(target, async () => own.remote, new AbortController().signal, 'project-1', undefined, true)).found).toEqual(['app.cjs']);
+  });
+
+  it('asks about an app set up where this project published a static site before', async () => {
+    const m = appFolder();
+    await uploadToWebServer({ target, files: build({ 'index.html': 'old' }), signal: new AbortController().signal, existingSite: { owner: 'project-1', replace: false, backup: async () => undefined } }, async () => m.remote);
+    m.seed(at('package.json'), '{"name":"my-api"}');
+    expect((await inspectWebServer(target, async () => m.remote, new AbortController().signal, 'project-1', undefined, true)).found).toEqual(['package.json']);
+    const e = (await send(m.remote, appBuild()).catch((x: unknown) => x)) as ExistingSiteError;
+    expect(e).toBeInstanceOf(ExistingSiteError);
+    expect(e.found).toEqual(['package.json']);
+    expect(m.files.get(at('package.json'))?.bytes.toString()).toBe('{"name":"my-api"}');
   });
 });

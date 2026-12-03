@@ -135,12 +135,25 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
   }, []);
   // A target chosen or changed elsewhere (another window, a folder adopted) is shown as it is now; so is the other way's.
   const boundKey = `${mode}:${server ? `${own!.id}:${server.protocol}:${server.port}:${server.auth}:${server.trustedFingerprint ?? ''}` : ''}`;
+  /** The way of publishing the form was last shown for. */
+  const shownMode = useRef(mode);
   useEffect(() => {
     closeBrowse();
     setAccepted(null);
     setOffer(null);
     setNewIn(null);
-    if (!server) return setEditing(true);
+    // Another way of publishing (#3339): its own target's form, never what was typed or said for the other way's.
+    const otherWay = shownMode.current !== mode;
+    shownMode.current = mode;
+    if (otherWay) {
+      setChallenge(null);
+      setProblem('');
+      setNote('');
+    }
+    if (!server) {
+      if (otherWay) setDraft(fresh());
+      return setEditing(true);
+    }
     setEditing(false);
     setDraft(fresh());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -229,7 +242,8 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
   };
   // The same user on the same server signing in the same way keeps its password or key, over SFTP or FTPS and at any
   // port (#3294): those change only how Builder connects.
-  const keepsCredential = !!known && draft.auth === known.auth && webServerHost(draft.host) === known.host && draft.username.trim() === known.username;
+  // The other way's is kept for the very same sign-in alone (#3339), as the main process keeps it.
+  const keepsCredential = !!known && draft.auth === known.auth && webServerHost(draft.host) === known.host && draft.username.trim() === known.username && (!!server || (draft.protocol === known.protocol && portOf(draft) === known.port));
 
   /**
    * Test and connect, then save: with `trusted`, the identity the author just accepted for the server it showed; with
@@ -447,7 +461,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
                 ? `The app’s Application root in cPanel’s Setup Node.js App, inside your home folder. Its Application startup file must be ${WEB_SERVER_STARTUP_FILE}. Browse signs in and lists the folders in your account’s home.`
                 : 'Where the website is served from, usually public_html. Browse signs in and lists the folders in your account’s home.'}
             </span>
-            {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} suggest={!app} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
+            {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} app={app} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
           </div>
           <div className="field">
             <label htmlFor={`${ids}-url`}>Website address</label>
@@ -541,11 +555,13 @@ function TrustPrompt({ identity, message, off, trust, close }: { identity: WebSe
  * picks the one shown. At the account's home, public_html (where cPanel serves a website from) is suggested. A server
  * whose identity Builder hasn't seen asks for the author's word first, with the fingerprint to check.
  */
-function FolderBrowser({ id, browse, off, suggest = true, open, trust, choose, close }: { id: string; browse: Browse; off: boolean; /** Whether public_html is suggested: never for a Node.js app's folder. */ suggest?: boolean; open(dir: string): void; trust(fingerprint: string): void; choose(dir: string): void; close(): void }) {
+function FolderBrowser({ id, browse, off, app = false, open, trust, choose, close }: { id: string; browse: Browse; off: boolean; /** Choosing a Node.js app's folder (#3339): never the home folder, and public_html is not suggested. */ app?: boolean; open(dir: string): void; trust(fingerprint: string): void; choose(dir: string): void; close(): void }) {
   const dir = browse.directory;
   const up = parentFolder(dir);
   const trail = folderTrail(dir);
-  const suggested = suggest && browse.status === 'list' && dir === '.' && browse.folders.includes(SUGGESTED_FOLDER);
+  const suggested = !app && browse.status === 'list' && dir === '.' && browse.folders.includes(SUGGESTED_FOLDER);
+  // An app's folder is one inside the home folder, as cPanel's Setup Node.js App makes it.
+  const choosable = !(app && (dir === '.' || dir === '/'));
   return (
     <div className="web-server-browser" id={id} role="group" aria-label="Folders on the server" data-testid="web-server-browser" aria-busy={browse.status === 'loading' || undefined}>
       {browse.status === 'trust' ? (
@@ -591,9 +607,11 @@ function FolderBrowser({ id, browse, off, suggest = true, open, trust, choose, c
             </>
           )}
           <div className="web-server-actions">
-            <button type="button" className="btn btn-primary" aria-disabled={off || browse.status !== 'list' || undefined} onClick={() => !off && browse.status === 'list' && choose(dir)}>
-              Use {dir === '.' ? 'the home folder' : dir.split('/').filter(Boolean).pop() ?? dir}
-            </button>
+            {choosable && (
+              <button type="button" className="btn btn-primary" aria-disabled={off || browse.status !== 'list' || undefined} onClick={() => !off && browse.status === 'list' && choose(dir)}>
+                Use {dir === '.' ? 'the home folder' : dir.split('/').filter(Boolean).pop() ?? dir}
+              </button>
+            )}
             <button type="button" className="btn" onClick={close}>
               Close
             </button>

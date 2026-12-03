@@ -10345,6 +10345,27 @@ export class Controller {
     return a.host === b.host && a.username === b.username;
   }
 
+  /**
+   * The password or key kept for signing in as `server` says, when none is given: the one kept for `own` (this way of
+   * publishing's target) for the same user signing in the same way, at any protocol or port (#3294); else the one kept
+   * for `other` (the other way's, #3339), for the very same sign-in alone: its protocol, host, port, user and how. With
+   * the target it is kept for.
+   */
+  private async webServerKeptCredential(
+    s: ProjectSession,
+    own: HostingBinding | null,
+    other: HostingBinding | null,
+    server: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username' | 'auth'>
+  ): Promise<{ credential: WebServerCredential; from: HostingBinding } | null> {
+    for (const b of [own, other]) {
+      if (!b?.server || !Controller.webServerSameLogin(b.server, server) || b.server.auth !== server.auth) continue;
+      if (b === other && Controller.webServerEndpoint(b.server) !== Controller.webServerEndpoint(server)) continue;
+      const credential = await this.webServerCredentials.resolve(b.id, this.webServerOwner(s, b.server)).catch(() => null);
+      if (credential) return { credential, from: b };
+    }
+    return null;
+  }
+
   /** Who a web server folder's credential is kept for: the project in its folder, and the server account and folder. */
   private webServerOwner(s: ProjectSession, server: WebServerFolder): WebServerCredentialOwner {
     const owner = this.deployOwner(s);
@@ -10430,13 +10451,12 @@ export class Controller {
     // The same server (protocol, host and port): the identity the author accepted there holds for any folder on it.
     const onServer = (b: HostingBinding | null) => !!b && b.server!.protocol === protocol && b.server!.host === host && b.server!.port === port;
     const id = same ? was!.id : `hb_${randomBytes(12).toString('hex')}`;
-    let credential = given;
     const wasOwner = was ? this.webServerOwner(s, was.server!) : null;
-    // Given none, the password or key kept for this way's target, else the other way's, for the same user signing in the same way.
-    for (const b of [was, kin]) {
-      if (credential || !b || !Controller.webServerSameLogin(b.server!, server) || b.server!.auth !== server.auth) continue;
-      credential = await this.webServerCredentials.resolve(b.id, this.webServerOwner(s, b.server!)).catch(() => null);
-    }
+    // Given none, the password or key kept for this way's target, else the other way's for the very same sign-in.
+    const kept = given ? null : await this.webServerKeptCredential(s, was, kin, server);
+    const credential = given ?? kept?.credential ?? null;
+    // Kept for another target than this one: kept for this one too once it is saved.
+    const borrowed = !!kept && kept.from !== was;
     if (!credential) return invalid(r.auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.');
     // The identity to sign in with: one this very server showed a browse or a save from this project, which the author
     // then accepted (#2660, #3161), else the one accepted for a target on the same server. Any other fingerprint is
@@ -10498,13 +10518,13 @@ export class Controller {
       // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
       // as it was when the same target was saved with a new password, or now signs in to the account another way (it is
       // kept for the account it signs in to, which names the protocol and port).
-      const credentialChanged = !same || !!given || was!.accountId !== target.accountId;
+      const credentialChanged = !same || !!given || borrowed || was!.accountId !== target.accountId;
       // What the same target keeps now, to put back: the credential it was just tested with when none was given, else
       // read first. One that can't be read stops the save before anything changes, rather than being forgotten later.
       let previous: WebServerCredential | null = null;
       if (same && credentialChanged) {
         try {
-          previous = given ? await this.webServerCredentials.resolve(id, wasOwner!) : credential;
+          previous = given || borrowed ? await this.webServerCredentials.resolve(id, wasOwner!) : credential;
         } catch (e) {
           return { ok: false, code: 'failed', message: (e as Error).message };
         }
@@ -10622,15 +10642,11 @@ export class Controller {
       // The targets the open project publishes to now on a web server, the way asked for first (#3339): for the same user
       // on the server, its credential, and the identity accepted there.
       const mode: HostingPublishMode = r.mode === 'full' ? 'full' : 'static';
-      const kept: HostingBinding[] = [];
-      for (const m of [mode, mode === 'full' ? 'static' : 'full'] as const) {
-        const bound = await readDeployBinding(s.dir, this.deployOwner(s), m).catch(() => null);
-        if (bound?.server) kept.push(bound);
-      }
-      const was = kept.find((b) => Controller.webServerSameLogin(b.server!, { host, username }) && b.server!.auth === auth);
-      const credential = given ?? (was ? await this.webServerCredentials.resolve(was.id, this.webServerOwner(s, was.server!)).catch(() => null) : null);
+      const [own, other] = await Promise.all(([mode, mode === 'full' ? 'static' : 'full'] as const).map((m) => readDeployBinding(s.dir, this.deployOwner(s), m).then((b) => (b?.server ? b : null), () => null)));
+      // As saving it would find it (hostingSetWebServer).
+      const credential = given ?? (await this.webServerKeptCredential(s, own, other, { protocol, host, port, username, auth }))?.credential ?? null;
       if (!credential) return { ok: false, code: 'invalid', message: auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.' };
-      const pinned = kept.find((b) => Controller.webServerEndpoint(b.server!) === endpoint)?.server!.trustedFingerprint ?? null;
+      const pinned = [own, other].find((b) => !!b && Controller.webServerEndpoint(b.server!) === endpoint)?.server!.trustedFingerprint ?? null;
       // The identity to sign in with: the one accepted for the target, or one this server showed a browse from this
       // project and the author then accepted. Any other fingerprint is not taken: the server is asked again, and its
       // answer (an identity to show) is what the author accepts. So nothing the server never showed is ever trusted.
