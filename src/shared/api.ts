@@ -2340,6 +2340,11 @@ export interface BuilderApi {
     apply(batch: EditBatch, opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }): Promise<ApplyResult>;
     /** Wait for a generated page to be served by the current preview before opening it. Null while the preview starts. */
     previewRouteReady(route: string, revision: number): Promise<boolean | null>;
+    /**
+     * Compile the modules of the page at `route` in the running preview, ahead of it being opened (a page pointed at in
+     * Pages): nothing of the page runs. Nothing happens while no preview is ready.
+     */
+    warmPreviewRoute(route: string): Promise<void>;
     /** The canvas's frame shows `frame`, settled, in `opening`: pictured for the project's next opening (#1766). */
     keepPage(opening: string, frame: KeptFrame): Promise<void>;
     /** The page `frame` shows (as it is pictured) has `place` as its remembered element now, as the next opening selects it again (#1766). */

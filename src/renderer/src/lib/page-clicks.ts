@@ -1,7 +1,7 @@
 /**
- * How long a click on a page row waits for a second click before it opens the page. Short of the 500 ms most systems
- * allow for a double click, so an ordinary click is not held long; a slower double click opens the page and then
- * renames it, as every double click once did.
+ * How long a click on a page row waits for a second click before it opens the page, where opening it first would cost
+ * something (see pageClicks' `openAtOnce`). Short of the 500 ms most systems allow for a double click, so an ordinary
+ * click is not held long; a slower double click opens the page and then renames it, as every double click once did.
  */
 export const DOUBLE_CLICK_MS = 400;
 
@@ -29,12 +29,30 @@ interface Timers {
 const realTimers: Timers = { set: (run, ms) => setTimeout(run, ms), clear: (t) => clearTimeout(t as ReturnType<typeof setTimeout>) };
 
 /**
- * A page row's clicks: one opens its page, two rename it where it is, as F2 does. The first click waits `wait` ms for a
- * second before opening, so a double click never opens the page first: that would leave Edit everywhere, or move the
- * preview to another page, for a rename that may well be cancelled. A click no pointer made (assistive technology)
- * opens at once. A second click that comes after the page has opened still renames it.
+ * A page row's clicks: one opens its page, two rename it where it is, as F2 does. Where opening the page first would
+ * cost something (it would leave Edit everywhere or a layout, or move a preview), the first click waits `wait` ms for a
+ * second before opening, so a double click never opens the page first for a rename that may well be cancelled.
+ * Elsewhere `openAtOnce` opens it straight away, and a double click opens the page and renames it (PagesPanel goes back
+ * if that rename is cancelled). A click no pointer made (assistive technology) opens at once. A second click that comes
+ * after the page has opened still renames it.
  */
-export function pageClicks({ open, rename, wait = DOUBLE_CLICK_MS, timers = realTimers }: { open: (id: string) => void; rename: (id: string) => void; wait?: number; timers?: Timers }): PageClicks {
+export function pageClicks({
+  open,
+  rename,
+  openAtOnce = () => false,
+  wait = DOUBLE_CLICK_MS,
+  timers = realTimers
+}: {
+  open: (id: string) => void;
+  rename: (id: string) => void;
+  /**
+   * Open the page of a first click now, without waiting for a second, where opening it first loses nothing a rename
+   * would want kept (see PagesPanel): true when it did. A second click then renames the page it opened.
+   */
+  openAtOnce?: (id: string) => boolean;
+  wait?: number;
+  timers?: Timers;
+}): PageClicks {
   let pending: { id: string; timer: unknown; held?: boolean } | null = null;
   const drop = () => {
     if (pending) timers.clear(pending.timer);
@@ -58,6 +76,8 @@ export function pageClicks({ open, rename, wait = DOUBLE_CLICK_MS, timers = real
       settle();
       // A click no pointer made opens its page at once, once: settling may just have opened it.
       if (count === 0) return void (was !== id && open(id));
+      // Nothing a rename would want kept is lost by opening the page now: no wait.
+      if (openAtOnce(id)) return;
       pending = { id, timer: timers.set(settle, wait) };
     },
     settle,

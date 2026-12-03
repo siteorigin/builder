@@ -988,6 +988,7 @@ function registerIpc() {
   handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));
   handle('project:keepPlace', (opening: unknown, frame: unknown, place: unknown) => controller.keepPlace(opening, frame, place));
   handle('project:previewRouteReady', (route, revision) => typeof route === 'string' && typeof revision === 'number' ? controller.previewRouteReady(route, revision) : false);
+  handle('project:warmPreviewRoute', (route) => (typeof route === 'string' ? controller.warmPreviewRoute(route) : undefined));
   // One node, or several siblings copied together (the session checks they are siblings on that page).
   const nodeIds = (v: unknown): v is string | string[] => typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));
   handle('project:copy', (pageId: unknown, nodeId: unknown, rev: unknown, key: unknown) =>

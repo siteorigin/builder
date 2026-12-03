@@ -137,6 +137,49 @@ describe('clicks on a page row', () => {
     expect(log).toEqual(['open about', 'open contact', 'open home', 'open about']);
   });
 
+  // Waiting on every click held each page switch 400 ms; where opening first loses nothing, a click opens at once.
+  describe('where opening the page first loses nothing', () => {
+    /** Opens at once the pages in `atOnce`, as PagesPanel's check would, logging the open it makes itself. */
+    const eager = (atOnce: string[]) => pageClicks({ open: (id) => log.push(`open ${id}`), rename: (id) => log.push(`rename ${id}`), openAtOnce: (id) => atOnce.includes(id) && (log.push(`open ${id} at once`), true) });
+
+    it('opens the page at once, with nothing waiting', () => {
+      const c = eager(['about']);
+      c.click('about', 1);
+      expect(log).toEqual(['open about at once']);
+      expect(c.waiting()).toBeNull();
+      vi.advanceTimersByTime(DOUBLE_CLICK_MS * 3);
+      expect(log).toEqual(['open about at once']);
+    });
+
+    it('renames the page a double click opened, opening it once', () => {
+      const c = eager(['about']);
+      c.click('about', 1);
+      vi.advanceTimersByTime(150);
+      c.click('about', 2);
+      c.click('about', 3);
+      vi.advanceTimersByTime(DOUBLE_CLICK_MS * 3);
+      expect(log).toEqual(['open about at once', 'rename about']);
+    });
+
+    it('waits as before where the check says opening first would cost something', () => {
+      const c = eager([]);
+      c.click('about', 1);
+      expect(log).toEqual([]);
+      expect(c.waiting()).toBe('about');
+      c.click('about', 2);
+      vi.advanceTimersByTime(DOUBLE_CLICK_MS * 3);
+      expect(log).toEqual(['rename about']);
+    });
+
+    it('opens a page still waiting before another row opens at once, so the later choice is left open', () => {
+      const c = eager(['contact']);
+      c.click('about', 1);
+      c.click('contact', 1);
+      vi.advanceTimersByTime(DOUBLE_CLICK_MS * 3);
+      expect(log).toEqual(['open about', 'open contact at once']);
+    });
+  });
+
   it('lets the canvas open a page waiting before it acts on a pick, and tells it there was one', () => {
     const c = make();
     expect(settlePageClick()).toBe(false);

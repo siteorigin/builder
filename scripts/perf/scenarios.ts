@@ -5310,6 +5310,150 @@ export const posts: Scenario = {
 };
 
 // ---------------------------------------------------------------------------
+// pageSwitch
+// ---------------------------------------------------------------------------
+
+/** How long the pointer rests on a page's row before clicking it, as a person's does. */
+const PAGE_HOVER_MS = 300;
+
+/** The switches `pageSwitch` makes: two pages each opened for the first time in this launch, then each again. */
+const PAGE_SWITCHES = [
+  { page: 0, kind: 'cold' },
+  { page: 1, kind: 'cold' },
+  { page: 0, kind: 'warm' },
+  { page: 1, kind: 'warm' }
+] as const;
+
+/** The canvas reporting `route` ready to edit: not a component preview, not Preview mode. */
+const pageReadyAt =
+  (route: string) =>
+  (r: PerfRecord): boolean =>
+    r.proc === 'renderer' && r.attrs?.mode === 'edit' && r.attrs?.studio === false && r.attrs?.path === route;
+
+export const pageSwitch: Scenario = {
+  name: 'pageSwitch',
+  after: 'open',
+  description:
+    'In the Pages panel, click a page’s row (the pointer resting on it first) to the canvas reporting that page ready to edit: two pages, each first opened in this launch (cold), then each again (warm).',
+  async run(ctx) {
+    const { win, fixture } = ctx;
+    await showSidebar(win, 'Pages');
+    const list = win.locator('#editor-sidebar');
+    const snap = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+    expect(snap, 'no project is open');
+    // The first two pages of the list after home, each with its own address.
+    const pages = snap.state.site.pageOrder.filter((id) => id !== fixture.homePageId && snap.state.pages[id]?.route).slice(0, 2);
+    expect(pages.length === 2, `the fixture has ${pages.length} pages besides home to switch to, not 2`);
+    for (const id of pages) await list.locator(`[role="treeitem"][data-page="${id}"]`).waitFor({ timeout: 15_000 });
+    await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+    await ctx.mark('scenario.start', { scenario: 'pageSwitch' });
+    for (const [step, { page, kind }] of PAGE_SWITCHES.entries()) {
+      const id = pages[page];
+      const doc = snap.state.pages[id];
+      const route = doc.route;
+      const row = list.locator(`[role="treeitem"][data-page="${id}"]`);
+      await ctx.mark('pageSwitch.step', { scenario: 'pageSwitch', step, kind, path: route });
+      const at = Date.now();
+      await row.hover();
+      await sleep(Math.max(0, PAGE_HOVER_MS - (Date.now() - at)));
+      await row.click();
+      const ready = await ctx.waitTrace((t) => {
+        const from = t.all('pageSwitch.step', forScenario('pageSwitch', 'renderer')).at(-1)?.t ?? Infinity;
+        return !!t.first('canvas.pageReady', pageReadyAt(route), from);
+      }, 30_000);
+      const from = ready.all('pageSwitch.step', forScenario('pageSwitch', 'renderer')).at(-1)?.t ?? Infinity;
+      expect(ready.first('canvas.pageReady', pageReadyAt(route), from), `step ${step}: the canvas never reported ${route} ready to edit`);
+      // What the author sees: the page chosen in the list, and the preview on it, its first heading shown, editable.
+      expect((await row.getAttribute('aria-selected')) === 'true', `step ${step}: the page clicked is not the one chosen in the list`);
+      const frame = preview(win);
+      await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 15_000 });
+      const at2 = await frame.locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
+      expect(at2.replace(/\/$/, '') === route.replace(/\/$/, ''), `step ${step}: the preview is at ${at2}, not ${route}`);
+      const heading = findHeading(doc)?.heading;
+      if (heading) await frame.getByText(heading, { exact: true }).first().waitFor({ timeout: 15_000 }).catch(() => {
+        throw new PredicateError(`step ${step}: the preview of ${route} does not show its heading “${heading}”`);
+      });
+      // Work the switch set off afterwards (the workspace's save of the page chosen) lands before the next.
+      await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+    }
+    await ctx.mark('scenario.end', { scenario: 'pageSwitch' });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('pageSwitch', 'renderer')) && !!t.first('scenario.end', forScenario('pageSwitch', 'main')));
+  },
+  measure(trace) {
+    const m = new Collector();
+    const steps = trace.all('pageSwitch.step', forScenario('pageSwitch', 'renderer'));
+    const mainSteps = trace.all('pageSwitch.step', forScenario('pageSwitch', 'main'));
+    const end = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario('pageSwitch', 'renderer')));
+    const endMain = m.need('scenario.end (main)', trace.first('scenario.end', forScenario('pageSwitch', 'main')));
+    if (steps.length !== PAGE_SWITCHES.length || mainSteps.length !== PAGE_SWITCHES.length) {
+      m.need(`pageSwitch.step (${steps.length} of the ${PAGE_SWITCHES.length} switches)`, undefined);
+      return m;
+    }
+    if (!end || !endMain) return m;
+    type One = Record<string, number>;
+    const each: Array<{ kind: string; values: One }> = [];
+    for (const [i, step] of steps.entries()) {
+      const route = String(step.attrs?.path);
+      const until = steps[i + 1]?.t ?? end.t;
+      const mainFrom = mainSteps[i].t;
+      const mainUntil = mainSteps[i + 1]?.t ?? endMain.t;
+      const where = `step ${i}`;
+      const clicked = m.need(`pages.rowClicked (${where})`, trace.first('pages.rowClicked', inProc('renderer'), step.t, until));
+      const selected = m.need(`page.select (${where})`, trace.first('page.select', inProc('renderer'), step.t, until));
+      const forRoute = (r: PerfRecord) => r.proc === 'renderer' && r.attrs?.path === route;
+      const asked = m.need(`canvas.pageAsked (${where})`, trace.first('canvas.pageAsked', forRoute, step.t, until));
+      const navigate = m.need(`canvas.pageNavigate (${where})`, trace.first('canvas.pageNavigate', forRoute, step.t, until));
+      const ready = m.need(`canvas.pageReady (${where})`, trace.first('canvas.pageReady', pageReadyAt(route), step.t, until));
+      const published = m.need(`preview.routePublished (${where})`, trace.first('preview.routePublished', inProc('main'), mainFrom, mainUntil));
+      const served = m.need(`preview.routeServed (${where})`, trace.first('preview.routeServed', inProc('main'), mainFrom, mainUntil));
+      if (!clicked || !selected || !asked || !navigate || !ready || !published || !served) continue;
+      if (trace.first('perf.reactCommitsUncounted')) {
+        m.need('react.commits (the editor could not count React commits)', undefined);
+        continue;
+      }
+      const selectStart = selected.t - (selected.ms ?? NaN);
+      const diff = (name: string) => counter(ready, name) - counter(clicked, name);
+      each.push({
+        kind: String(step.attrs?.kind),
+        values: {
+          total: ready.t - clicked.t,
+          hold: selectStart - clicked.t,
+          fromSelect: ready.t - selectStart,
+          select: selected.ms ?? NaN,
+          ask: asked.t - selectStart,
+          routePublished: published.ms ?? NaN,
+          routeServed: served.ms ?? NaN,
+          routeReady: navigate.t - asked.t,
+          load: ready.t - navigate.t,
+          documentLoads: trace.all('canvas.ready', inProc('renderer'), clicked.t, ready.t).length,
+          readyRequests: typeof served.attrs?.requests === 'number' ? served.attrs.requests : NaN,
+          rendererCommits: diff('react.commits'),
+          renders: diff('react.renders'),
+          selectorRuns: diff('store.selectorRuns'),
+          mainStallMax: stallMax(trace, mainSteps[i], ready)
+        }
+      });
+    }
+    if (each.length !== PAGE_SWITCHES.length) return m;
+    const COUNTS = new Set(['documentLoads', 'readyRequests', 'rendererCommits', 'renders', 'selectorRuns']);
+    for (const kind of ['cold', 'warm']) {
+      const of = each.filter((e) => e.kind === kind);
+      for (const key of Object.keys(of[0].values)) {
+        const values = of.map((e) => e.values[key]);
+        const name = `pageSwitch.${kind}.${key}`;
+        // Counts are totals over the kind's switches; times the mean of them (the longest stall, the longest).
+        if (COUNTS.has(key)) {
+          if (values.some((v) => !Number.isFinite(v))) m.need(`${name} (a switch whose count could not be told)`, undefined);
+          else m.count(name, values.reduce((n, v) => n + v, 0));
+        } else if (key === 'mainStallMax') m.ms(name, Math.max(...values));
+        else m.ms(name, values.reduce((n, v) => n + v, 0) / values.length);
+      }
+    }
+    return m;
+  }
+};
+
+// ---------------------------------------------------------------------------
 // assets
 // ---------------------------------------------------------------------------
 
@@ -8636,7 +8780,7 @@ export const sourceSync: Scenario = {
 /** The scenarios that show every panel, Insert among them, before `thumbs` could run in the same launch. */
 const PANEL_TOURS = ['firstShow', 'panels', 'panelsInUse'] as const;
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS
