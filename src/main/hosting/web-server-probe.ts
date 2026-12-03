@@ -117,14 +117,18 @@ export function folderPlace(homeReal: string, folderReal: string): string | null
 
 /** The JSON object in a command's output, after anything a login script may have printed first. */
 function jsonIn(text: string): Record<string, unknown> | null {
-  const start = text.search(/^\s*\{/m);
   const end = text.lastIndexOf('}');
-  if (start < 0 || end < start) return null;
-  try {
-    return objectOf(JSON.parse(text.slice(start, end + 1)));
-  } catch {
-    return null;
+  // From the first line that starts with it, or else from the first one at all: a login script's line may not end.
+  for (const start of new Set([text.search(/^\s*\{/m), text.indexOf('{')])) {
+    if (start < 0 || end < start) continue;
+    try {
+      const json = objectOf(JSON.parse(text.slice(start, end + 1)));
+      if (json) return json;
+    } catch {
+      // Not the object: the next place it may start.
+    }
   }
+  return null;
 }
 
 const objectOf = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -140,11 +144,12 @@ export interface SelectorAnswer {
 }
 
 /**
- * Words that say the host switched the Node.js selector off: they name it, or Node.js. Read with every path taken out,
- * so a folder named `disabled`, or another thing switched off (file locking), never reads as the selector off.
+ * Words that say the host switched the Node.js selector off, outright: the selector, Node.js or its apps *is disabled*
+ * (or switched off, turned off, not enabled). Read with quoted text and paths taken out, so a folder named so, or
+ * another thing of the selector's switched off (its cache), never reads as the selector off.
  */
-const SWITCHED_OFF = /\b(?:node\.?js|selector)\b[^.!?\n]{0,40}?\b(?:disabled|not enabled|switched off|turned off)\b|\b(?:disabled|switched off|turned off)\b[^.!?\n]{0,20}?\b(?:node\.?js|selector)\b/i;
-const switchedOffSaid = (text: string) => SWITCHED_OFF.test(text.replace(/\S*[/\\]\S*/g, ' '));
+const SWITCHED_OFF = /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:is|are|was|were|has been|have been)\s+(?:disabled|switched off|turned off|not enabled)\b/i;
+const switchedOffSaid = (text: string) => SWITCHED_OFF.test(text.replace(/(["'`])[^"'`\n]*\1/g, ' ').replace(/\S*[/\\]\S*/g, ' '));
 
 /** The statuses the selector gives a version, as CloudLinux documents them: only `enabled` is one an app may use. */
 const STATUSES = new Set(['enabled', 'disabled', 'not_installed', 'installing', 'removing']);
@@ -166,7 +171,7 @@ function appRoot(key: string, homes: readonly string[]): string | null {
 function startupFile(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const f = v.trim();
-  return f.length > 0 && f.length <= 255 && !/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e\u2066-\u2069\\]/.test(f) && !/^[/~]/.test(f) && f.split('/').every((p) => p !== '' && p !== '.' && p !== '..') ? f : null;
+  return f.length > 0 && f.length <= 255 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069\\]/.test(f) && !/^[/~]/.test(f) && f.split('/').every((p) => p !== '' && p !== '..') ? f : null;
 }
 
 /** A path an app is mounted at below its domain, without slashes at either end; null when it can't be one. */
@@ -216,7 +221,7 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
     const entry = objectOf(value);
     const keyed = VERSION_KEY.exec(key.trim());
     const status = entry?.status;
-    if (!entry || !keyed || !nodeVersionOk(keyed[1]) || typeof status !== 'string' || !STATUSES.has(status)) {
+    if (!entry || !keyed || !nodeVersionOk(key.trim()) || typeof status !== 'string' || !STATUSES.has(status)) {
       partial = true;
       continue;
     }
@@ -235,7 +240,12 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
       for (const [key, value] of Object.entries(list)) {
         const a = objectOf(value) ?? {};
         const root = appRoot(key, homes);
-        if (root !== null && apps.has(root)) continue;
+        const had = root === null ? undefined : apps.get(root);
+        if (had) {
+          // Listed under its major and under its release: the release is what it runs.
+          if (full && had.version === name) apps.set(root!, { ...had, version: full });
+          continue;
+        }
         const app: WebServerExistingApp = {
           root: root ?? '',
           domain: hostingDomainName(a.domain),
@@ -364,14 +374,17 @@ export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServe
     if (facts.home && realpath) {
       // The home folder and the connected one as SFTP takes them, which may start a session elsewhere than the home folder.
       const placed = log?.stage('find the folder in the home folder');
-      try {
-        const [home, folderReal] = await within(Promise.all([realpath(facts.home), realpath(normalizeFolder(target.folder))]), timeouts.folders);
-        homeReal = home;
-        facts.folder = folderPlace(home, folderReal);
-        placed?.(facts.folder === null ? 'not read' : undefined);
-      } catch (e) {
-        placed?.(`not settled: ${failed(e)}`);
-      }
+      // Each kept on its own: the home folder as SFTP names it still reads the selector's apps when the other isn't found.
+      const why: string[] = [];
+      const read = (path: string) =>
+        within(realpath(path), timeouts.folders).catch((e: unknown) => {
+          why.push(failed(e));
+          return null;
+        });
+      const [home, folderReal] = await Promise.all([read(facts.home), read(normalizeFolder(target.folder))]);
+      homeReal = home;
+      facts.folder = home && folderReal ? folderPlace(home, folderReal) : null;
+      placed?.(why.length ? `not settled: ${why[0]}` : facts.folder === null ? 'not read' : undefined);
     }
 
     const found = said.get('selector');
@@ -400,12 +413,12 @@ export async function probeWebServer(remote: RemoteFolder, target: Pick<WebServe
 }
 
 /** The verdict and why, in plain words. */
-function verdictSaid({ report }: HostProbe): string {
+function verdictSaid({ report }: HostProbe, said: (text: string) => string): string {
   const { facts, minNode } = report;
   const offered = (facts.versions ?? []).filter((v) => v.enabled);
   switch (report.reason) {
     case null:
-      return `available. The host offers Node.js ${offered.filter((v) => nodeVersionMeets(versionName(v), minNode) === true).map(versionName).at(-1)}`;
+      return `available. The host offers Node.js ${said(offered.filter((v) => nodeVersionMeets(versionName(v), minNode) === true).map(versionName).at(-1)!)}`;
     case 'no-selector':
       return 'unavailable. The server has no CloudLinux Node.js selector (cloudlinux-selector), which cPanel hosting runs Node.js apps with';
     case 'selector-off':
@@ -413,13 +426,13 @@ function verdictSaid({ report }: HostProbe): string {
     case 'no-versions':
       return 'unavailable. The Node.js selector offers no Node.js version an app can use';
     case 'old-node':
-      return `unavailable. The newest Node.js the host offers is ${versionName(offered.at(-1)!)}, older than the build needs`;
+      return `unavailable. The newest Node.js the host offers is ${said(versionName(offered.at(-1)!))}, older than the build needs`;
     case 'no-commands':
       return facts.protocol === 'ftps' ? 'unknown. FTPS can’t run commands, so nothing could be looked at' : 'unknown. This account can’t run commands over SSH, so nothing could be looked at';
     case 'version-unclear':
       return `unknown. The host doesn’t say which release of Node.js ${offered
         .filter((v) => nodeVersionMeets(versionName(v), minNode) === null)
-        .map((v) => v.name)
+        .map((v) => said(v.name))
         .join(' or ')} it offers, so whether it is ${minNode} or newer can’t be told`;
     default:
       return 'unknown. Not everything could be found out: see the checks below';
@@ -437,7 +450,7 @@ export function hostReportText(probe: HostProbe, made: { builder: string; at: Da
   const { facts, minNode } = probe.report;
   const own = made.credential ? credentialRedactor(made.credential) : (text: string) => text;
   /** What the server named: without a credential, and nothing that can turn the text around or break a line. */
-  const said = (text: string) => own(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '');
+  const said = (text: string) => own(own(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ''));
   const out = [
     'SiteOrigin Builder host report',
     `Builder: ${made.builder}`,
@@ -445,18 +458,18 @@ export function hostReportText(probe: HostProbe, made: { builder: string; at: Da
     `Protocol: ${facts.protocol.toUpperCase()}`,
     `Server software: ${probe.software ? said(probe.software) : 'not recognised'}`,
     '',
-    `Node.js apps: ${verdictSaid(probe)}.`,
+    `Node.js apps: ${verdictSaid(probe, said)}.`,
     `The build needs Node.js ${minNode} or newer.`,
     '',
     'Checks',
     '- Sign in, and put a file in the folder and delete it: done'
   ];
   for (const check of probe.checks) out.push(`- ${check.name}: ${check.outcome}`);
-  if (facts.versions) out.push(`- Node.js versions offered: ${facts.versions.length ? facts.versions.map((v) => `${versionName(v)}${v.enabled ? '' : ' (not enabled)'}`).join(', ') : 'none'}`);
+  if (facts.versions) out.push(`- Node.js versions offered: ${facts.versions.length ? facts.versions.map((v) => `${said(versionName(v))}${v.enabled ? '' : ' (not enabled)'}`).join(', ') : 'none'}`);
   if (facts.apps) {
     out.push(`- Node.js apps on the account: ${facts.apps.length || 'none'}${probe.appsLeftOut ? ` (and ${probe.appsLeftOut} more that could not be read)` : ''}`);
     for (const a of facts.apps) {
-      const details = [a.domain ? said(`${a.domain}${a.path ? `/${a.path}` : ''}`) : 'no address said', a.version && `Node.js ${a.version}`, a.startupFile && `startup file ${said(a.startupFile)}`, a.mode, a.running === null ? null : a.running ? 'running' : 'stopped'];
+      const details = [a.domain ? said(`${a.domain}${a.path ? `/${a.path}` : ''}`) : 'no address said', a.version && `Node.js ${said(a.version)}`, a.startupFile && `startup file ${said(a.startupFile)}`, a.mode, a.running === null ? null : a.running ? 'running' : 'stopped'];
       out.push(`  - ${said(a.root)}: ${details.filter(Boolean).join(', ')}`);
     }
   } else if (probe.appsLeftOut) out.push(`- Node.js apps on the account: ${probe.appsLeftOut} that could not be read`);

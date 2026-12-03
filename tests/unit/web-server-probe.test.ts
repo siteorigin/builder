@@ -86,6 +86,8 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
   it('takes versions named by their major with their release beside them, after a warning printed first', () => {
     const answer = readSelectorAnswer(ran(`WARNING: the selector's cache is being rebuilt\n${SELECTOR_ONLY_OLD}`), READ_AS);
     expect(answer).toEqual({ selector: 'on', versions: NODE_REPORTS.onlyOldVersions.facts.versions, apps: [], appsLeftOut: 0, unread: null });
+    // A login script's line that never ended, before it.
+    expect(readSelectorAnswer(ran(`Welcome back${SELECTOR_ONLY_OLD}`), READ_AS)).toEqual(answer);
   });
 
   it('names a major listed twice by the newest release an app may use, and by its major alone where that may be newer', () => {
@@ -106,6 +108,8 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     expect(listing({ '24.stale': { status: 'enabled' }, '22.16.0': { status: 'enabled' } })).toMatchObject(partial);
     expect(listing({ '22.18.0': {} })).toMatchObject(partial);
     expect(listing({ '22.18.0': { status: 'paused' }, '20.19.0': { status: 'enabled' } })).toMatchObject(partial);
+    // Not a release: never Node.js 24 on the strength of it.
+    expect(listing({ '24.01.0': { status: 'enabled' } })).toMatchObject(partial);
     expect(listing({ 'nodejs-latest': { status: 'enabled' }, '22.18.0': { status: 'enabled' } })).toMatchObject({ versions: [nodeVersion('22', '22.18.0')], unread: null });
   });
 
@@ -122,6 +126,9 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     notOff(ran(JSON.stringify({ result: 'Cannot read /var/cpanel/disabled/nodejs.json: Permission denied' }), 1));
     notOff(ran(JSON.stringify({ selector_enabled: true, result: 'Node.js selector is disabled for this domain' }), 1));
     notOff(ran('', 1, { stderr: 'WARNING: certificate checks are disabled\n' }));
+    notOff(ran(JSON.stringify({ result: 'Node.js selector cache refresh is disabled' }), 1));
+    notOff(ran(JSON.stringify({ result: 'Node.js selector is not disabled' }), 1));
+    notOff(ran(JSON.stringify({ result: 'Cannot read "/var/lib/selector is disabled/config.json"' }), 1));
   });
 
   it('leaves what it can’t read unsettled, saying why in its own words and never the selector’s', () => {
@@ -147,15 +154,26 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
       }
     });
     expect(answer.apps?.map((a) => a.root)).toEqual(['apps/shop']);
+    // An app listed under its major and under its release runs that release.
+    const both = { status: 'enabled', users: { books: { applications: { 'apps/shop': app } } } };
+    expect(listing({ '22': both, '22.18.0': both }).apps).toMatchObject([{ root: 'apps/shop', version: '22.18.0' }]);
     // Named as a folder of the home folder the account's shell or SFTP gives, too.
     expect(readSelectorAnswer(ran(JSON.stringify({ result: 'success', available_versions: { '22.18.0': { status: 'enabled', users: { books: { applications: { '/home2/books/apps/shop': app } } } } } })), { username: 'books', homes: ['/home/books', '/home2/books'] }).apps?.map((a) => a.root)).toEqual(['apps/shop']);
   });
 
   it('leaves out an app whose folder can’t be read, and counts it; what it can’t read of an app is null', () => {
     const odd = { domain: 'not a domain', app_uri: '../up', app_mode: 'staging', startup_file: 'a\u0000.js', app_status: 'crashed' };
-    const listed = { '22.18.0': { status: 'enabled', users: { books: { applications: { '../etc': {}, '/home/other/app': {}, '': {}, 'apps/odd': odd, 'apps/away': { ...odd, startup_file: '/srv/private/start.cjs' }, 'apps/up': { ...odd, startup_file: '../up.js' } } } } } };
-    const apps = [{ root: 'apps/away', domain: null, path: null, version: '22.18.0', startupFile: null, mode: null, running: null }];
-    expect(listing(listed)).toMatchObject({ apps: [...apps, { ...apps[0], root: 'apps/odd' }, { ...apps[0], root: 'apps/up' }], appsLeftOut: 3 });
+    const listed = {
+      '22.18.0': {
+        status: 'enabled',
+        users: { books: { applications: { '../etc': {}, '/home/other/app': {}, '': {}, 'apps/odd': odd, 'apps/away': { ...odd, startup_file: '/srv/private/start.cjs' }, 'apps/up': { ...odd, startup_file: '../up.js' }, 'apps/c1': { ...odd, startup_file: 'app\u0085.cjs' }, 'apps/dot': { ...odd, startup_file: './app.cjs' } } } }
+      }
+    };
+    const app = { domain: null, path: null, version: '22.18.0', startupFile: null, mode: null, running: null };
+    expect(listing(listed)).toMatchObject({
+      apps: [{ ...app, root: 'apps/away' }, { ...app, root: 'apps/c1' }, { ...app, root: 'apps/dot', startupFile: './app.cjs' }, { ...app, root: 'apps/odd' }, { ...app, root: 'apps/up' }],
+      appsLeftOut: 3
+    });
   });
 });
 
@@ -299,15 +317,22 @@ describe('the host report (#3336)', () => {
   });
 
   it('takes the credential out of what the server named, in every form the log does, and leaves the report’s own words alone', () => {
-    const credential = { password: 'horse+pond/42', passphrase: 'correct horse battery staple', privateKey: '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n-----END OPENSSH PRIVATE KEY-----\n' };
+    const body = 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ';
+    const credential = { password: 'horse+pond/42', passphrase: 'correct horse battery staple', privateKey: `-----BEGIN OPENSSH PRIVATE KEY-----\n${body}\n-----END OPENSSH PRIVATE KEY-----\n` };
     const base64 = Buffer.from(credential.passphrase).toString('base64').replace(/=+$/, '');
-    const apps = [{ root: 'apps/shop', domain: 'books.example', path: encodeURIComponent(credential.password), version: '22.18.0', startupFile: `start-${base64}.cjs`, mode: 'production' as const, running: true }];
+    const shop = { root: 'apps/shop', domain: 'books.example', path: encodeURIComponent(credential.password), version: '22.18.0', startupFile: `start-${base64}.cjs`, mode: 'production' as const, running: true };
+    const apps = [shop, { ...shop, root: `apps/${body}`, path: 'horse%2bpond%2f42', startupFile: 'app.cjs' }];
     const probe: HostProbe = { report: webServerNodeReport(serverFacts({ apps })), software: `OpenSSH_${credential.password}`, checks: [], appsLeftOut: 0 };
     const text = hostReportText(probe, { ...at, credential });
     expect(text).toContain('  - apps/shop: books.example/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n');
-    for (const leak of [credential.password, encodeURIComponent(credential.password), 'horse%2bpond%2f42', base64, 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ']) expect(text).not.toContain(leak);
-    // A password that is a word of the report's own leaves that word be.
+    expect(text).toContain('  - apps/[secret]: books.example/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');
+    for (const leak of [credential.password, encodeURIComponent(credential.password), 'horse%2bpond%2f42', base64, body]) expect(text).not.toContain(leak);
+    // A password that is a word of the report's own leaves that word be; one a server names as a version is taken out.
     expect(hostReportText(probe, { ...at, credential: { password: 'SFTP' } })).toContain('Protocol: SFTP\n');
+    expect(hostReportText(probe, { ...at, credential: { password: '22.18.0' } })).not.toContain('22.18.0');
+    // A character that is taken out of the report can't hide a password.
+    const split: HostProbe = { ...probe, report: webServerNodeReport(serverFacts({ apps: [{ ...shop, startupFile: 'pond\u008542.cjs' }] })) };
+    expect(hostReportText(split, { ...at, credential: { password: 'pond42' } })).not.toContain('pond42');
   });
 
   it('says a folder outside the home folder is outside it, without naming it', async () => {

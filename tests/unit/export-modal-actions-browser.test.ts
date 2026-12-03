@@ -2563,6 +2563,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await report.getByRole('button', { name: 'Copy host report' }).click();
     await expect.poll(() => page.evaluate('window.__copied')).toBe('SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n');
     await expect.poll(() => report.getByRole('status').innerText()).toBe('Copied.');
+    expect(await report.getByRole('status').isVisible()).toBe(true);
+    expect(await report.getByRole('button').innerText()).toBe('Copy host report');
+    // Two copies at once: what the later one came to is said, whatever the earlier one comes to after it.
+    await page.evaluate('window.__writes = []; navigator.clipboard.writeText = () => new Promise((resolve, reject) => window.__writes.push({ resolve, reject }))');
+    await report.getByRole('button', { name: 'Copy host report' }).click();
+    await report.getByRole('button', { name: 'Copy host report' }).click();
+    await page.evaluate('window.__writes[1].resolve(); window.__writes[0].reject(new Error("denied"))');
+    await expect.poll(() => report.getByRole('status').innerText()).toBe('Copied.');
+    expect(await report.getByRole('textbox').count()).toBe(0);
+    await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
     // While another destination is being chosen, it is offered with the web server's own controls instead, once.
     await card.getByRole('button', { name: 'Change where it publishes' }).click();
     await expect.poll(() => report.count()).toBe(0);
