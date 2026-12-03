@@ -105,6 +105,7 @@ const ENTRY = [
   // Resolves once the pane has said it scrolled, past every listener on the way.
   'window.scrollPane = (id) => new Promise((done) => { const el = document.getElementById(id); el.addEventListener("scroll", () => done(), { once: true }); el.scrollBy(0, 40); });',
   'window.keyLook = () => { const s = getComputedStyle(document.querySelector(".tip .tip-key")); return { border: s.borderTopStyle, font: s.fontSize }; };',
+  'window.ink = (q) => getComputedStyle(document.querySelector(q)).color;',
   'window.unmount = () => flushSync(() => root.render(null));',
   // Stand-ins for the editor's Escape (deselect, leave a workspace), on the window as the editor's are, added after the
   // tooltip's module has loaded as the editor's are when it mounts.
@@ -152,6 +153,7 @@ type Win = {
   active: () => { id: string; visible: boolean };
   scrollPane: (id: string) => Promise<void>;
   keyLook: () => { border: string; font: string };
+  ink: (selector: string) => string;
   TIMES: { delay: number; handoff: number };
 };
 
@@ -537,7 +539,7 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     expect(key!.y).toBeLessThan(lead!.y + 16);
     expect(key!.x).toBeGreaterThan(lead!.x + 40);
     // The first line in the bubble's full ink, the rest muted.
-    const [first, more] = await page.evaluate(() => ['.tip .tip-lead', '.tip .tip-more'].map((q) => getComputedStyle(document.querySelector(q)!).color));
+    const [first, more] = await page.evaluate(() => ['.tip .tip-lead', '.tip .tip-more'].map((q) => (globalThis as never as Win).ink(q)));
     expect(first).not.toBe(more);
   });
 
