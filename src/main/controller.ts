@@ -73,7 +73,8 @@ import { authorEmailProblem, authorNameProblem, checkedAuthor, DEFAULT_PUBLISH_B
 import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
-import { shownDomain } from './hosting/shown-domain';
+import { dnsManagerOf } from './hosting/dns-manager';
+import { recordName, shownDomain } from './hosting/shown-domain';
 import { DEPLOY_BINDING_ID_RE, DEPLOY_STATE_FILE, publicHttpsUrl, publishesWith, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
@@ -139,6 +140,7 @@ import {
   type HostingLiveFailure,
   type HostingConnection,
   type HostingConnectResult,
+  type DnsManager,
   type HostingDomain,
   type HostingDomainDnsResult,
   type HostingDomainResult,
@@ -9441,6 +9443,8 @@ export class Controller {
 
   /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
   hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs'> = {};
+  /** Who runs a domain's DNS (hosting/dns-manager.ts): asked of DNS unless a test says, and never by an automated run. */
+  hostingDns: { managerOf: (names: readonly string[]) => Promise<DnsManager | null> } = { managerOf: (names) => dnsManagerOf(names) };
   /** How long a publish waits for the host to say whether the token still reaches the target (#2652): tests shorten it. */
   hostingTargetCheckMs = TARGET_CHECK_MS;
 
@@ -11920,6 +11924,22 @@ export class Controller {
       return { ok: true, dns: dns === 'made' || dns === 'kept' ? dns : 'unknown' };
     } catch {
       return { ok: true, dns: 'unknown' };
+    }
+  }
+
+  /**
+   * Who runs the DNS the records named `names` go in (#3330), for the records help: best effort, apart from the host's
+   * own calls so it holds none of them up. A name that is no record's, or holds a saved secret, is never asked of DNS.
+   */
+  async hostingDnsManager(names: unknown): Promise<DnsManager | null> {
+    try {
+      if (!this.session || this.closing || !Array.isArray(names) || !names.length || names.length > 8) return null;
+      if (!names.every((n): n is string => typeof n === 'string' && recordName(n) && n.includes('.'))) return null;
+      const secrets = await this.hostingSecretValues();
+      if (names.some((n) => holdsSecretValue(n, secrets))) return null;
+      return await this.hostingDns.managerOf(names);
+    } catch {
+      return null;
     }
   }
 

@@ -231,7 +231,7 @@ const aiJournal = automated ? installAiJournal(globalThis) : null;
 // And may serve a source's pictures on this computer, which a sync never fetches from otherwise (sources/test-hosts.ts).
 if (automated) installSourceTestHosts(globalThis);
 // And may stand a test's own adapter in for a hosting provider, which a publish otherwise calls (hosting/test-hook.ts).
-if (automated) installHostingTestHook(globalThis, controller.hostingProviders, controller.hostingSmoke);
+if (automated) installHostingTestHook(globalThis, controller.hostingProviders, controller.hostingSmoke, controller.hostingDns);
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
 const deadlineFetch: typeof fetch | undefined = aiJournal ? (input, init) => (aiJournal.turns().spent ? Promise.reject(new Error(AI_TURNS_SPENT)) : fetch(input, init)) : undefined;
@@ -1324,6 +1324,7 @@ function registerIpc() {
   // The author's own domains on the target (#2645): listed by anyone, changed only by the editor holding the project. A
   // check is a change too: Netlify adds a domain waiting for its TXT record again when it is asked after it.
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));
+  handle('project:hostingDnsManager', (names: unknown) => controller.hostingDnsManager(names));
   handle('project:hostingAddDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingAddDomain(request)));
   handle('project:hostingCheckDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckDomain(request)));
   handle('project:hostingDomainDns', (request: unknown) => controller.hostingDomainDns(request));

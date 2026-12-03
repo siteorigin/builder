@@ -3711,6 +3711,23 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     expect(JSON.stringify(removed)).not.toContain(FAKE_HOST_TOKEN);
   });
 
+  it('says who runs the DNS of a record’s name, and asks nothing of DNS for what is no record’s name or holds a saved token', async () => {
+    const { c, binding } = await bound();
+    const manager = { zone: 'books.example', companies: [], nameservers: ['clusterdns.example'] };
+    const asked: (readonly string[])[] = [];
+    c.hostingDns = { managerOf: async (names) => (asked.push(names), manager) };
+    expect(await c.hostingDnsManager(['www.books.example', '_acme-challenge.books.example'])).toEqual(manager);
+    for (const names of [undefined, 'www.books.example', [], ['books'], ['https://books.example/'], [42], Array(9).fill('books.example')]) expect(await c.hostingDnsManager(names)).toBeNull();
+    expect(asked).toEqual([['www.books.example', '_acme-challenge.books.example']]);
+    c.hostingDns = { managerOf: async () => Promise.reject(new Error('DNS is down.')) };
+    expect(await c.hostingDnsManager(['www.books.example'])).toBeNull();
+    // A lookup still out holds up neither an add nor the list.
+    c.hostingDns = { managerOf: () => new Promise(() => {}) };
+    void c.hostingDnsManager(['www.books.example']);
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: true });
+    expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ name: 'www.books.example' }] });
+  });
+
   it('refuses what isn’t a domain, a target that isn’t the project’s, and a host that can’t take domains', async () => {
     const { c, host, binding } = await bound();
     for (const name of ['https://books.example/', 'books', '', 42, 'books.example:8080'])

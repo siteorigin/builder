@@ -15,7 +15,7 @@ const printable = (v: string) => !/[\u0000-\u001f\u007f]/.test(v);
 
 /** A record's owner name as a registrar's form takes it: labels of 1 to 63 letters, digits, hyphens or underscores (`_acme-challenge`). */
 const RECORD_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
-const recordName = (name: string) => name.length <= NAME_MAX && name.split('.').every((l) => RECORD_LABEL.test(l));
+export const recordName = (name: string) => name.length <= NAME_MAX && name.split('.').every((l) => RECORD_LABEL.test(l));
 
 function shownRecord(r: unknown, nested: boolean, secrets: readonly string[]): HostingDnsRecord | null {
   if (!r || typeof r !== 'object') return null;
