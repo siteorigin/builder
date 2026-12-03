@@ -26,12 +26,16 @@ let removeAskSeq = 0;
 // Track in-flight removals by scope across dialog close/reopen so a reopened Publish dialog waits and refreshes on settle.
 const activeRemovals = new Map<string, Set<string>>();
 const removalListeners = new Map<string, Set<(succeeded: boolean) => void>>();
+/** One removal's note: each its own object, so a later one is told from an earlier one that says the same. */
+interface LeftRecord {
+  text: string;
+}
 // What each removal left in DNS (#3326), by target (its binding's ID) and domain: kept here, as the domain's row is gone,
 // and the dialog may be closed or the project opened again by the time it is known. It stays until the author dismisses
 // it, adds the domain again, or the app closes.
-const recordsLeft = new Map<string, Record<string, string>>();
+const recordsLeft = new Map<string, Record<string, LeftRecord>>();
 const leftListeners = new Set<() => void>();
-const NONE_LEFT: Record<string, string> = {};
+const NONE_LEFT: Record<string, LeftRecord> = {};
 const subscribeLeft = (changed: () => void) => {
   leftListeners.add(changed);
   return () => void leftListeners.delete(changed);
@@ -40,7 +44,7 @@ const subscribeLeft = (changed: () => void) => {
 function keepLeft(bindingId: string, name: string, left: string) {
   const { [name]: was, ...rest } = recordsLeft.get(bindingId) ?? NONE_LEFT;
   if (!left && was === undefined) return;
-  const now = left ? { ...rest, [name]: left } : rest;
+  const now = left ? { ...rest, [name]: { text: left } } : rest;
   if (Object.keys(now).length) recordsLeft.set(bindingId, now);
   else recordsLeft.delete(bindingId);
   leftListeners.forEach((changed) => changed());
@@ -137,7 +141,7 @@ export interface HostingDomainsState {
   /** What the last Remove of each domain came to, when the host refused it. */
   removeErrors: Record<string, string>;
   /** The DNS record each removed domain left at the host, or that could not be looked for: kept until dismissed. */
-  left: Record<string, string>;
+  left: Record<string, LeftRecord>;
   /** A domain checked on demand that the host no longer lists. */
   missingCheck: (DomainCheckResult & { name: string }) | null;
   /** The most recent manual check completion, for live-region announcements even when nothing changed. */
@@ -427,10 +431,11 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       reads.current++;
       stop();
       interruptCheck('Stopped while adding a domain.');
+      const noteBefore = recordsLeft.get(bindingId)?.[name];
       try {
         const r: HostingDomainResult = await api.project.hostingAddDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be added. Try again.` }));
-        // Its record is in use again, whatever the dialog shows by now.
-        if (r.ok) keepLeft(bindingId, r.domain.name, '');
+        // Its record is in use again, whatever the dialog shows by now; a note from a removal since this add began stays.
+        if (r.ok && recordsLeft.get(bindingId)?.[name] === noteBefore) keepLeft(bindingId, r.domain.name, '');
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [r.domain.name]: _gone, ...rest }) => rest);
@@ -1268,7 +1273,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
           ))}
       </Disclosure>
       {/* Outside the fold: the domain's row is gone, and nothing else says its record is still there (#3326). */}
-      {left.map(([name, text]) => (
+      {left.map(([name, { text }]) => (
         <div key={name} className="publish-domain-left" role="alert" data-testid="publish-domain-left" data-domain={name}>
           <span className="publish-domain-warn">
             <TriangleAlert size={13} aria-hidden />

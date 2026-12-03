@@ -6655,6 +6655,26 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await shopNote.waitFor();
       await page.evaluate('window.__releaseAdd()');
       await expect.poll(() => shopNote.count()).toBe(0);
+
+      // A removal that leaves a record while an older add is still unanswered: its note outlives that add's late answer.
+      await page.evaluate("window.__releaseAdd = null; window.dispatchEvent(new Event('focus'))");
+      const openFold = () => page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
+      await openFold();
+      await domain('shop.test-studio.org').waitFor();
+      await section().getByTestId('publish-domain-add-another').click();
+      await section().getByRole('textbox', { name: 'Your domain' }).fill('shop.test-studio.org');
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__releaseAdd')).toBe('function');
+      await page.evaluate("window.__setOpening('w5')");
+      await section().locator('summary').waitFor();
+      await openFold();
+      await remove('shop.test-studio.org').click();
+      await question('shop.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
+      await shopNote.waitFor();
+      await page.evaluate('window.__releaseAdd()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await shopNote.count()).toBe(1);
+      await shopNote.getByRole('button', { name: 'Dismiss the note about shop.test-studio.org' }).click();
       await page.evaluate("window.__addAnswer = null; window.dispatchEvent(new Event('focus'))");
       await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
       await domain('shop.test-studio.org').waitFor();
