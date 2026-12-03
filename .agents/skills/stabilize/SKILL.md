@@ -42,7 +42,7 @@ Not covered unless the human asks:
 - **Every re-run has a price; pay the smallest one that proves the fix.** The full local gate is the one discovery run. After it, re-run only what failed (see **Run budget**).
 - **Batch fixes.** Harvest every failure from the discovery run, fix all of them, prove each narrowly, then move on.
 - **Triage before you re-run.** Never re-run a failing script hoping for green. Either you fixed something and are re-validating, or you classified the failure as a flake and are confirming it once.
-- Before touching production code, read `CLAUDE.md` and preserve its invariants: no keychain, no Builder runtime in exported sites, no AI attribution in commits.
+- Before touching production code, read `CLAUDE.md` and preserve its invariants: no keychain by default or on headless launches, no Builder runtime in exported sites, no AI attribution in commits.
 - Do not modify user-owned agent config (`~/.claude`, `~/.codex`, shell hooks).
 
 ## Run budget
