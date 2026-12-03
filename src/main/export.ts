@@ -108,6 +108,7 @@ function canonicalJson(v: unknown): string {
 }
 import { withoutCodeMarkers } from './codecheck';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
+import { errorChain, UNBUNDLED_PACKAGE } from '../runtime/build-diagnostics';
 import { layoutForRoute, pageTitle, readBuildFailure, type BuildFailureContext, type BuildReport, type ExplainedBuild } from './build-failure';
 import { addCredits, cleanPhoto, hasCredits, photoMetadata, sniffImageType, type PhotoCredits } from './project/photo-metadata';
 import { cleanMedia, mediaMetadata, MEDIA_NAME, sniffMediaType } from './project/media-metadata';
@@ -2737,6 +2738,9 @@ const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
 export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string; pageId?: string; fixes?: EditorDestination[]; layout?: ExportLayoutTarget } {
   const read = readBuildFailure(state, build, ctx);
   const all = read.entries;
+  // A package that can't be bundled for a web server (#3338) is already said whole, as the author reads it.
+  const unbundled = errorChain(build.failure).find((e) => e.code === UNBUNDLED_PACKAGE);
+  if (unbundled) return { message: unbundled.message, warnings: [], details: read.report(unbundled.message) };
   const dynamic = dynamicRoutesFailure(state, read);
   if (dynamic) return dynamic;
   const outside = outsideMountFailure(state, read);

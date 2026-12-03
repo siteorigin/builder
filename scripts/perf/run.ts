@@ -69,11 +69,17 @@ const TOOL_CACHES = ['.vite', '.vite-temp'];
 
 const copy = (from: string, to: string) => cpSync(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
 
+/**
+ * Chromium's profile lock links: they name the launch that holds the profile and go as its last processes end, which
+ * can be while the profile is copied. They are never part of what a profile keeps from one launch to the next.
+ */
+const PROFILE_LOCKS = new Set(['SingletonLock', 'SingletonCookie', 'SingletonSocket']);
+
 /** Put `from` in place of `to`'s contents, leaving the entries named in `keep` as they are; copies share blocks where the disk can. */
 function restore(from: string, to: string, keep: string[] = []) {
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(to)) if (!keep.includes(name)) rmSync(join(to, name), { recursive: true, force: true });
-  for (const name of readdirSync(from)) if (!keep.includes(name)) copy(join(from, name), join(to, name));
+  for (const name of readdirSync(from)) if (!keep.includes(name) && !PROFILE_LOCKS.has(name)) copy(join(from, name), join(to, name));
 }
 
 /**

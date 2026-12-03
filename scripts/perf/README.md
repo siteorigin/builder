@@ -131,7 +131,15 @@ stats and bytes hashed in the edit; the publication's files read, hashed and wri
 fsyncs, synchronous filesystem calls and path stats (`publish…`); `project:changed` sends and bytes, `reloadFromDisk`
 calls and React commits until the scenario ends, and the editor's walks of every collection entry for the site's addresses
 (`siteEntryWalks`, shared/collections.ts `siteEntries`: work that follows the project's size) from the edit being sent to the
-scenario's end; the sweeps of history blobs and unused assets (`session.sweep`) the
+scenario's end; over the same stretch, what the editor did besides committing (`rendererWork`): the components React
+rendered (`rendererRenders`), the store's updates and the selectors they ran (`storeUpdates`, `selectorRuns`), and its
+walks over the whole project, each a count: every search of all the project's trees for one component's placements and
+the nodes it read (`instancesOf`, `instancesOfNodes`, engine/tree.ts), the SEO overview (`seoOverviews`), and the walks
+`perfTimed` times (lib/perf.ts), each with its time: the starter's sample contact details the website shows
+(`sampleContactWalks`, `sampleContactMs`, and `sampleContactFields`, the content fields it read), the header notices shown past their end date (`headerNoticeWalks`,
+`headerNoticeMs`), the image library's labels (`assetLabelWalks`, `assetLabelMs`), the site
+styles' uses (`tokenUseWalks`, `tokenUseMs`) and the SEO view's list (`seoDocumentWalks`, `seoDocumentMs`), those
+times added up (`walkMs`); the sweeps of history blobs and unused assets (`session.sweep`) the
 edit waited on before `changed` (`sweepsAwaited`, their time `sweepAwaited`) and all of them until the scenario ends
 (`sweeps`), so a sweep moved later is still seen; the longest main-process stall. What the edit spends checking and
 deriving from the whole project: the batch's checks once it is applied (`batchChecks`, a span, and its parts
@@ -204,7 +212,8 @@ shown: `queueWait` (the median of the 19 edits sent after another, each its `con
 `sessionApply` (medians), `sendGap` (the median time between two edits being sent), `watchFired` (times the watch went
 off), `reloadFromDisk` (the calls) and `reloadUnchanged` (the reloads that read the project and found nothing changed,
 `session.reloadUnchanged`), files read, documents read, files hashed, durable writes and fsyncs, `project:changed`
-sends and bytes, React commits and the longest main-process stall. Then, from the watch going off for the outside
+sends and bytes, React commits, the editor's work as in `edit` (`rendererRenders` … `walkMs`) and the longest
+main-process stall. Then, from the watch going off for the outside
 change (when the system tells of it is not the app's doing): `outsideSent` (its snapshot sent to the editor) and
 `outsideApplied` (the canvas showing it), and `outsideReloads` (reloads until the scenario ends).
 
@@ -405,6 +414,22 @@ key's own) and `lastResultsMs` (the same for the last key). Counts: `keystrokes`
 search lists (`rows`, `contentRows`), the React commits and component renders while typing (`typeCommits`,
 `typeRenders`), and from the frame watch over the typing `type.frames`, `type.droppedFrames`, `type.longestFrameMs`,
 `type.longTasks` and `type.longTaskMs`.
+
+**`pageSwitch`** (after `open`): in the Pages panel, click a page's row, the pointer resting on it 300 ms first, to the
+canvas reporting that page ready to edit; the first two pages after home in the site's page order, each opened for the
+first time in this launch (`cold`: its route not yet compiled by the preview), then each again (`warm`), 1 s apart.
+Checks, per switch: the canvas reported the page ready to edit, the row is the one chosen in the list, the preview is at
+the page's address with its first heading shown and in Edit. Times from `pages.rowClicked`, the mean of the two switches
+of each kind (`pageSwitch.cold.*`, `pageSwitch.warm.*`): `total` (to `canvas.pageReady`, the canvas's frame ready for
+the page however it arrived, loaded in full or in place), `hold` (the click to the page chosen: the Pages list waits to
+tell a click from a double click), `fromSelect` (the page chosen to ready: what choosing it any other way, from the command menu or the
+toolbar, costs), `select` (the `page.select` span: choosing it with the React work it sets off),
+`ask` (from choosing to the canvas asking for the page, `canvas.pageAsked`), `routeReady` (from asking to sending the
+frame there, `canvas.pageNavigate`: main's `previewRouteReady`, made of `routePublished`, the wait for the revision's
+publication, and `routeServed`, the page fetched from the preview until it serves), and `load` (from sending the frame
+to the page ready); `mainStallMax` is the longest main-process stall of either. Counts, totals over the two switches of
+each kind: `documentLoads` (pages the frame loaded in full, `canvas.ready`), `readyRequests` (requests
+`previewRouteReady` made of the preview), `rendererCommits`, `renders` (components rendered) and `selectorRuns`.
 
 **`assets`** (after `open`, on `large` alone): in Assets, with the library at the fixture's 300 images (`at300`) and
 then at 1,000 (`at1000`: 700 more drawn as the fixture's are, written into the project and added as one change through
@@ -1114,7 +1139,9 @@ React renders before and after the panel), `chat.messageRenders` (a Chat message
 text read into blocks), `store.updates` (a change of the editor's state) and `store.selectorRuns` (a selector of a store
 hook run, as its component renders or as the store tells it of a change, the harness's panel probes left out;
 `src/renderer/src/store.ts`), `canvas.renders`,
-`canvas.rectReports`, `canvas.rectReportsSame` and `canvas.hoverReports` (the `canvas` scenario's), `canvas.dropShows`, `canvas.dropMeasures`, `canvas.dropMeasured` and `canvas.dropScrolls` (a drag
+`tree.instancesOf` and `tree.instancesOfNodes` (the editor's searches of every tree for a component's placements, and
+the nodes they read), `walk.sampleContactFields` (the content fields the sample contact scan read), `walk.<name>` and `walk.<name>Ms` (the editor's walks over the whole project that `perfTimed`
+times, `sampleContacts`, `headerNotices`, `assetLabels`, `tokenUses` and `seoDocuments`: how many, and their time), `canvas.rectReports`, `canvas.rectReportsSame` and `canvas.hoverReports` (the `canvas` scenario's), `canvas.dropShows`, `canvas.dropMeasures`, `canvas.dropMeasured` and `canvas.dropScrolls` (a drag
 onto the page, `drag`'s), `layers.rows` (a Layers row rendered), `tree.findParent` and `tree.subtreeIds` (the editor's
 calls of the two scans of a tree in `src/engine/tree.ts`, counted from zero), `seo.overviews` (the SEO overview worked
 out for a project state), `seo.routes` (the website read for an entry's address in its search previews) and

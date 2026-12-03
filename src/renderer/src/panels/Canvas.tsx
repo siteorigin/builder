@@ -2195,10 +2195,12 @@ export function Canvas() {
     // its final state during the wait. A guest in a live session has no preview of its own to ask (#1529).
     const asked = nav.current;
     const remote = isRemoteShell(s);
+    perfMark('canvas.pageAsked', { navId, path: shown.route });
     void api.project.previewRouteReady(shown.route, s.snapshot!.revision).catch(() => false).then((canServe) => {
       // Another page asked for meanwhile, or another frame since: a late answer sends neither frame back here.
       if (nav.current !== asked || asked.request?.id !== navId) return;
       if (sendsFrame(canServe, remote)) post('navigate', { path: shown.route, navId, fullReload: true });
+      perfMark('canvas.pageNavigate', { navId, path: shown.route, canServe, sends: sendsFrame(canServe, remote) });
       recoverRoute(shown.route!, s.snapshot!.revision, session);
     });
   }
@@ -2214,6 +2216,11 @@ export function Canvas() {
     if (moved && !first) visitWanted = null;
     if (ready && view?.route && !showsStudio() && (moved || !visitWanted)) openShownPage();
   }, [view?.key, view?.route, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The page shown ready to edit, however it arrived (loaded in full, or in place): where switching pages is timed to
+  // (scripts/perf: pageSwitch).
+  useEffect(() => {
+    if (perfOn && frameReady) perfMark('canvas.pageReady', { path: frameAt.current, mode: getState().mode, studio: showsStudio() });
+  }, [frameReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * What a pick in the page selects. Normally the selection steps in one level per click (see

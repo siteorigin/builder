@@ -28,6 +28,7 @@ import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
 import { EARLIER_MS, appliesLanded, refusedWithin, trackApply, within, type ApplyOutcome } from './pending';
 import { keepUnshownLinks } from './richtext';
 import { linkShown } from '@shared/archives';
+import { perfWork } from './perf';
 import { siteFeedGap } from '@generator/rss';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
 import { showAsset } from './place';
@@ -1361,6 +1362,10 @@ export function setShownPageReturn(back: () => void) {
 }
 
 export function selectPage(pageId: string, target?: ElementRef | null) {
+  // Timed with the React render and commit it sets off (scripts/perf: pageSwitch).
+  perfWork('page.select', () => choosePage(pageId, target));
+}
+function choosePage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
   // (#578, #700); the page was not on screen, so it opens at its place as another page does.

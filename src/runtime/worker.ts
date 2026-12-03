@@ -10,13 +10,14 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
+import { bundlePackages } from './bundle-packages';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
 import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
-import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
+import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage, warmRouteModules, type WarmServer } from './preview-ready';
 import { PREVIEW_FIRST_PAGE, type PreviewStartStep } from '@shared/preview-start';
 import { serveBuilt } from './serve-built';
 import { allowLinksWithoutPrivilege } from './windows-links';
@@ -26,8 +27,11 @@ type Msg =
   /** `ticket`: the editor's number for this notification, given back with the revision's publication. */
   | { type: 'revision'; revision: number; ticket?: number }
   | { type: 'hold'; id: string }
+  /** Compile the modules of the page at `route` ahead of it being opened (warmRoute). */
+  | { type: 'warmRoute'; route: string }
   | { type: 'release'; id: string; files: string[] }
-  | { type: 'build'; dir: string }
+  /** `bundlePackages`: a Node.js server's own packages go in its server code (bundle-packages.ts). */
+  | { type: 'build'; dir: string; bundlePackages?: boolean }
   /** Serve a website built as a Node.js server (its adapter-node folder) on loopback, for the export's checks. */
   | { type: 'serve-built'; dir: string }
   | { type: 'stop' };
@@ -39,6 +43,10 @@ const step = (name: PreviewStartStep) => post({ type: 'step', step: name });
 
 type Ws = { send: (p: unknown) => void; on: (event: string, fn: (data: unknown) => void) => void; clients: Set<unknown> };
 let server: { close: () => Promise<void>; ws: Ws; httpServer: unknown } | null = null;
+/** The project folder `server` serves, as Vite names it, for warmRoute. */
+let serverDir: string | null = null;
+/** Told to stop: nothing more is started (warmRoute). */
+let stopping = false;
 /** The server of a start that failed, closed once the failure has been said (closeFailedStart). */
 let unclosed: { close: () => Promise<void> } | null = null;
 /** That server closing: a stop waits for it, as it would for a server that had started. */
@@ -151,6 +159,22 @@ function warmHomeClient(s: unknown, dir: string, route: string, quiet: IdleColle
 }
 
 /**
+ * Compile for the server what showing the page at `route` will ask for, ahead of it being opened (a page pointed at in
+ * the editor's list: warmRouteModules). Only while no save is on its way to the pages, and only on this server: it
+ * stops when either changes. It is work, so the server collects nothing while it runs (idle-collect).
+ */
+function warmRoute(s: unknown, dir: string, route: string, quiet: IdleCollector) {
+  const ssr = (s as { environments?: { ssr?: Partial<WarmServer> } }).environments?.ssr;
+  const urls = homeClientModules(join(dir, '.siteorigin', 'cache', 'dev', 'src', 'routes'), route);
+  const held = gate;
+  const go = () => !stopping && server === s && gate === held && held !== null && held.idle();
+  if (!ssr?.moduleGraph || !ssr.transformRequest || !urls.length || !go()) return;
+  const end = quiet.begin();
+  const { moduleGraph, transformRequest } = ssr;
+  void warmRouteModules({ moduleGraph, transformRequest: (url) => transformRequest.call(ssr, url) }, urls, go).finally(end);
+}
+
+/**
  * Vite, SvelteKit and process.cwd() must all name the project the same way. They resolve links on their own, so a
  * project reached through one (macOS: /var is /private/var) would otherwise fail with paths that do not match.
  */
@@ -232,6 +256,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     });
     await s.listen();
     server = s as never;
+    serverDir = dir;
     const addr = (s.httpServer as { address(): { port: number } | string | null } | null)?.address();
     const bound = addr && typeof addr === 'object' ? addr.port : wantedPort;
     const url = `http://127.0.0.1:${bound}`;
@@ -285,24 +310,27 @@ async function flushOutput() {
   await Promise.race([Promise.all([flush(process.stdout), flush(process.stderr)]), new Promise((done) => setTimeout(done, 2000))]);
 }
 
-async function build(dir: string) {
+async function build(dir: string, bundled = false) {
   const logs: string[] = [];
   // Errors keep their own room, so a flood of warnings cannot push one out.
   const errors: string[] = [];
   // Progress lines are only read when the build fails; a successful build reports warnings and errors alone.
   const info: string[] = [];
+  let packages: ReturnType<typeof bundlePackages> | null = null;
   try {
     // An adapter's links must not need Windows' symbolic-link privilege (windows-links).
     allowLinksWithoutPrivilege();
     // Finding the project and loading its Vite are part of the build: a failure there is a build failure.
     const real = useRealProjectDir(dir);
     const vite = await loadVite(real);
+    if (bundled) packages = bundlePackages(real);
     // Multi-environment build, equivalent to the `vite build` command.
     const builder = await vite.createBuilder({
       root: real,
       configFile: join(real, 'vite.config.js'),
       logLevel: 'warn',
       clearScreen: false,
+      ...(packages ? { plugins: [packages.plugin] } : {}),
       customLogger: {
         info: (m: string) => keep(info, m, INFO_KEPT),
         warn: (m: string) => keep(logs, m),
@@ -316,7 +344,8 @@ async function build(dir: string) {
     await builder.buildApp();
     post({ type: 'built', ok: true, logs: [...logs, ...errors] });
   } catch (e) {
-    const failure = serializeBuildError(e);
+    // A package that can't be bundled is the cause itself, not the bundler's account of the plugin that found it.
+    const failure = serializeBuildError(packages?.refusal() ?? e);
     await flushOutput();
     post({ type: 'built', ok: false, error: failure.message, failure, logs: [...info, ...logs, ...errors] });
   }
@@ -366,8 +395,11 @@ port.on('message', async (ev) => {
       held?.hold(m.id);
       post({ type: 'held', id: m.id });
     } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
+    else if (m.type === 'warmRoute') {
+      if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
+    }
     else if (m.type === 'build') {
-      await build(m.dir);
+      await build(m.dir, m.bundlePackages);
       // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
       // is still being written when the process goes, and the build read as one that exited without a word. Only a
       // worker nobody ended goes on its own, long after.
@@ -377,6 +409,7 @@ port.on('message', async (ev) => {
       const { url } = await serveBuilt(canonicalDir(m.dir));
       post({ type: 'serving', url });
     } else if (m.type === 'stop') {
+      stopping = true;
       idle?.dispose();
       gate?.close();
       await (server?.close() ?? closing);

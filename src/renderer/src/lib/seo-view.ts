@@ -12,6 +12,7 @@ import { publishedState } from '@generator/index';
 import { readableState } from '@engine/readable-state';
 import { readablePath } from '@shared/routes';
 import { fold } from './fold';
+import { walkTimed } from './perf-walks';
 
 /**
  * A collection's index, or a term's archive (shared/archives.ts), as the view lists it: one row for its
@@ -133,6 +134,10 @@ function listedCollections(state: ProjectState): Collection[] {
  * collection with no index, no archives and no entries with pages of their own is left out.
  */
 export function seoDocuments(state: ProjectState): SeoDocumentGroup[] {
+  return walkTimed('seoDocuments', () => documentsOf(state));
+}
+
+function documentsOf(state: ProjectState): SeoDocumentGroup[] {
   const pages = state.site.pageOrder.flatMap((id) => pageDocument(state, id) ?? []);
   const groups: SeoDocumentGroup[] = [{ id: 'pages', label: 'Pages', documents: pages }];
   const archives = publishedArchives(state);

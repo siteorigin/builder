@@ -128,3 +128,59 @@ export function homeClientModules(routesDir: string, route: string, exists: (fil
   const files = ['+layout.svelte', ...(safe ? [[...segments, '+page.svelte'].join('/')] : [])];
   return files.filter((file) => exists(join(routesDir, ...file.split('/')))).map((file) => `/src/routes/${file}`);
 }
+
+/** At most this many of a route's modules are compiled for the server ahead of it (warmRouteModules), imports followed. */
+export const WARM_SERVER_MODULES = 200;
+/** How many of them are compiled at once, so a wide page does not crowd out the requests of the page on screen. */
+export const WARM_CONCURRENCY = 4;
+
+/** What warmRouteModules uses of Vite's server environment. */
+export type WarmServer = {
+  moduleGraph: {
+    getModuleByUrl(url: string): Promise<{ transformResult?: { deps?: string[] } | null } | undefined>;
+    ensureEntryFromUrl(url: string): Promise<unknown>;
+  };
+  transformRequest(url: string): Promise<{ deps?: string[] } | null>;
+};
+
+/**
+ * Compile for the server what showing a page will ask for, ahead of it being opened: its own modules (`urls`:
+ * homeClientModules) and the project's modules they import (under /src/), followed one import at a time, at most
+ * WARM_SERVER_MODULES, WARM_CONCURRENCY at a time, while `go()` holds (the server is still the one asked, and no save
+ * is on its way to the pages). Only compiled, never run: no load function, hook or component of the page runs ahead.
+ *
+ * Kept sound with Vite's own caching: only modules the server has never seen are compiled. The runner that runs the
+ * server's modules takes a compiled module as one it holds the latest of, so a module it has run or is fetching, then
+ * compiled here after its file changed, would leave it on its old exports; it enters every module in the graph before
+ * fetching it, so a module the graph has never seen is one it has neither run nor started to. A module already seen is
+ * passed through, its imports followed from what Vite holds of it. Each new module is entered in the graph before it
+ * is read, so a change to its file while it compiles discards the result as it would a request's. The browser's
+ * transforms are left to the page's own load: one can find a dependency to optimize, which reloads the page on screen.
+ * A module that fails is left for the page's own request to report.
+ */
+export async function warmRouteModules(server: WarmServer, urls: string[], go: () => boolean): Promise<void> {
+  const seen = new Set<string>();
+  const queue = [...urls];
+  const warm = async (url: string) => {
+    try {
+      const seenBefore = await server.moduleGraph.getModuleByUrl(url);
+      if (seenBefore) return void queue.push(...(seenBefore.transformResult?.deps ?? []).filter((dep) => dep.startsWith('/src/')));
+      await server.moduleGraph.ensureEntryFromUrl(url);
+      if (!go()) return;
+      const done = await server.transformRequest(url);
+      queue.push(...(done?.deps ?? []).filter((dep) => dep.startsWith('/src/')));
+    } catch {
+      /* left for the page's own request to report */
+    }
+  };
+  const worker = async () => {
+    for (let url = queue.shift(); url !== undefined && go(); url = queue.shift()) {
+      if (seen.has(url) || seen.size >= WARM_SERVER_MODULES) continue;
+      seen.add(url);
+      await warm(url);
+    }
+  };
+  // Each worker goes on until nothing is left; one that finds the queue empty while others still compile ends early,
+  // and the imports they find are taken by those still going.
+  await Promise.all(Array.from({ length: WARM_CONCURRENCY }, worker));
+}
