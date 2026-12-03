@@ -30,6 +30,7 @@ import { saveOpenPost, savePostIfOpen, startOpenPost } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
 import { trackApply } from '../lib/pending';
+import { perfMark, perfOn, perfWork } from '../lib/perf';
 import { isCalendarDate, formatCalendarDate, todayDate } from '@shared/dates';
 
 /** A term of a grouping as the list's grouping filter names it in its value: `grouping/term` (neither ID has a slash). */
@@ -621,6 +622,10 @@ export function PostsPanel() {
   });
   const projectCollections = state?.collections;
   const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []), [collection, projectCollections, query, sort, status, groupKey]);
+  // With timing marks on (scripts/perf), each list of rows as it is committed, with the find it was made for.
+  useLayoutEffect(() => {
+    if (perfOn) perfMark('posts.listed', { chars: query.length, rows: rows.length, sort });
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // A record's facts under its title (#2869), read once for every entry, so a find or sort only looks them up; an
   // article's line is its date.
   const summaries = useMemo(() => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()), [state, collection]);
@@ -1771,7 +1776,7 @@ export function PostsPanel() {
               aria-controls={`${uid}-list`}
               value={query}
               spellCheck={false}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={perfOn ? (e) => perfWork('posts.findKey', () => setQuery(e.target.value), { chars: e.target.value.length }) : (e) => setQuery(e.target.value)}
               onKeyDown={onFindKey}
             />
             {query && (

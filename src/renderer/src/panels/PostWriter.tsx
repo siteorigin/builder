@@ -41,6 +41,7 @@ import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
+import { perfOn, perfWork } from '../lib/perf';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { wordCountLabel } from '../lib/word-count';
@@ -2156,7 +2157,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             aria-label={structured ? undefined : `${noun} text`}
             aria-labelledby={structured ? `${groupId}-text` : undefined}
             spellCheck
-            onInput={() => draft.input()}
+            onInput={perfOn ? () => perfWork('post.keystroke', () => draft.input()) : () => draft.input()}
             onCompositionStart={() => draft.compositionStart()}
             onCompositionEnd={() => draft.compositionEnd()}
             // Coming back to the text starts an undo step of its own; leaving it saves.
