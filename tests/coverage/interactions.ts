@@ -2313,6 +2313,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'replaced at the author’s word, the old files backed up first, and live at the address given' },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'after one edit, publishing again sends only the files that changed' },
       { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'FTPS: browsing asks to accept the self-signed certificate, and the folder chosen is saved with it' },
+      { test: 'tests/e2e/publish-web-server.mjs', kind: 'e2e', step: 'FTPS: a folder typed that isn’t there is offered to be made, and is made and saved at the author’s word' },
       { test: 'tests/unit/web-server-publish.test.ts', kind: 'unit' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' }
     ],

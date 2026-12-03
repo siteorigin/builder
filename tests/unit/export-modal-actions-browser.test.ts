@@ -2665,6 +2665,56 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     ]);
   });
 
+  it('offers to make a folder that isn’t on the server, for the account and folder it was said of alone (#3293)', async () => {
+    await open({
+      setup: `window.__binding = null; window.__setAnswer = (r) => r.makeFolder ? null : r.folder.startsWith('nowhere/') ? { ok: false, code: 'not-found', message: 'nowhere isn’t on the server, so ' + r.folder + ' can’t be made in it.' } : { ok: false, code: 'not-found', message: r.folder + ' isn’t on the server yet.', canMakeFolder: true };`
+    });
+    await chooseDestination(page, 'Web server');
+    const panel = page.getByTestId('web-server-host');
+    await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
+    await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html/ftps-test');
+    await panel.getByLabel('Website address').fill('https://books.example/ftps-test');
+    const offer = panel.getByTestId('web-server-make-folder');
+    const connect = () => panel.getByRole('button', { name: 'Test and connect' }).click();
+    await connect();
+    await expect.poll(() => offer.count()).toBe(1);
+    expect(await offer.innerText()).toContain('public_html/ftps-test isn’t on the server yet.');
+    expect(await page.evaluate('window.__binding')).toBeNull();
+    // Another folder or user name typed: the offer was never about it.
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html/other');
+    expect(await offer.count()).toBe(0);
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html/ftps-test');
+    await panel.getByLabel('User name').fill('someone-else');
+    expect(await offer.count()).toBe(0);
+    // Put back as it was, the server is asked again first.
+    await panel.getByLabel('User name').fill('books');
+    expect(await offer.count()).toBe(0);
+    // One that can't be made is only said.
+    await panel.getByLabel('User name').fill('books');
+    await panel.getByLabel('Folder', { exact: true }).fill('nowhere/new');
+    await connect();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('nowhere isn’t on the server');
+    expect(await offer.count()).toBe(0);
+    // Taken up: made, and saved.
+    await panel.getByLabel('Folder', { exact: true }).fill('public_html/ftps-test');
+    await connect();
+    // The server shows another certificate as it is taken up: trusting it goes on to make the folder.
+    const changed = 'SHA256:' + 'n'.repeat(43);
+    await page.evaluate(`window.__setAnswer = (r) => r.trustedFingerprint ? null : { ok: false, code: 'untrusted-server', message: 'The server shows a certificate that does not verify.', identity: { kind: 'certificate', fingerprint: '${changed}', changed: true } }`);
+    await offer.getByRole('button', { name: 'Make it and connect' }).click();
+    await panel.getByRole('button', { name: 'Trust this server' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example/ftps-test on Web server');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].folder, c[1].makeFolder])')).toEqual([
+      ['public_html/ftps-test', undefined],
+      ['nowhere/new', undefined],
+      ['public_html/ftps-test', undefined],
+      ['public_html/ftps-test', true],
+      ['public_html/ftps-test', true]
+    ]);
+  });
+
   it('drops a browse’s answer once the server it was asked of changed, and sends no identity accepted for another server (#2660)', async () => {
     const fingerprint = 'SHA256:' + 'd'.repeat(43);
     await open({ setup: `window.__binding = null; window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['public_html'], truncated: false });` });

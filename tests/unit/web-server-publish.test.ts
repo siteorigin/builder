@@ -150,7 +150,7 @@ describe('publishing to the author’s own web server', () => {
     });
     if (!set.ok || !set.binding) throw new Error('not bound');
     expect(host.signIns).toHaveLength(1);
-    expect(host.requests.filter((r) => r.startsWith('REMOVE /public_html/.siteorigin-write-test-'))).toHaveLength(1);
+    expect(host.requests.filter((r) => r.startsWith('REMOVE /public_html/siteorigin-write-test-'))).toHaveLength(1);
     expect(filesIn(served())).toEqual([]);
 
     // The server's key changes after it was saved: the publish asks to accept it, and uploads nothing meanwhile.
@@ -238,8 +238,12 @@ describe('publishing to the author’s own web server', () => {
     // The Public URL follows the subfolder, as Site details says it.
     expect(await c.apply({ operations: [{ type: 'site.update', baseUrl: 'https://books.example/new' }] }, { label: 'Public URL' })).toMatchObject({ ok: true });
     // A folder that isn't there is refused, unless it is the subfolder the author was asked to choose.
-    expect(await c.hostingSetWebServer({ ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new' }), password: undefined })).toMatchObject({ ok: false, code: 'not-found' });
+    expect(await c.hostingSetWebServer({ ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new' }), password: undefined })).toMatchObject({ ok: false, code: 'not-found', canMakeFolder: true });
     expect(existsSync(served('public_html/new'))).toBe(false);
+    // Nor is one whose parent isn't there either, which can't be made: nothing is offered.
+    const deeper = await c.hostingSetWebServer({ ...at.request({ folder: 'public_html/gone/new', publicUrl: 'https://books.example/new' }), password: undefined });
+    expect(deeper).toMatchObject({ ok: false, code: 'not-found' });
+    expect(deeper).not.toHaveProperty('canMakeFolder');
     const sub = await c.hostingSetWebServer({ ...at.request({ folder: 'public_html/new', publicUrl: 'https://books.example/new', makeFolder: true }), password: undefined });
     expect(statSync(served('public_html/new')).isDirectory()).toBe(true);
     expect(sub).toMatchObject({ ok: true, binding: { siteId: 'public_html/new', siteName: 'books.example/new', server: { trustedFingerprint: host.fingerprint } } });
@@ -323,7 +327,7 @@ describe('publishing to the author’s own web server', () => {
     // Save changes tests the same way: the saved password still signs in, and the folder still takes files.
     expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, existingSite: false, binding: { id: binding.id, server: { trustedFingerprint: host.fingerprint } } });
     expect(await publish(c)).toMatchObject({ ok: true });
-    expect(filesIn(served()).filter((f) => f.includes('.siteorigin-write-test-'))).toEqual([]);
+    expect(filesIn(served()).filter((f) => f.includes('siteorigin-write-test-'))).toEqual([]);
   });
 
   it('keeps the receipt of a publish that finished while Save changes tested the server', async () => {

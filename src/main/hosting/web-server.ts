@@ -83,6 +83,17 @@ export class ExistingSiteError extends WebServerError {
   }
 }
 
+/**
+ * The target folder isn't on the server and the folder it would be in is (#3293): Test and connect can make it, at the
+ * author's word. Nothing was changed.
+ */
+export class MissingFolderError extends WebServerError {
+  constructor(message: string) {
+    super('not-found', message, 'folder');
+    this.name = 'MissingFolderError';
+  }
+}
+
 /** A connection that dropped (or was closed under the upload): the next attempt picks up from what is there. */
 export class ConnectionLost extends Error {
   /** The step the upload was at, once known. */
@@ -367,8 +378,48 @@ async function siteFoundIn(remote: RemoteFolder, folder: string, root: Map<strin
   return !live || ours.some((r) => sha256(live) === r.sha256) ? [] : [name];
 }
 
-/** The file Test and connect writes in the target folder and deletes again, to show the folder takes files (#3161). */
-export const WRITE_TEST_PREFIX = '.siteorigin-write-test-';
+/**
+ * The file Test and connect writes in the target folder and deletes again, to show the folder takes files (#3161). Not
+ * hidden: some servers leave dot files out of a listing, and it is looked for there when the folder looks empty.
+ */
+export const WRITE_TEST_PREFIX = 'siteorigin-write-test-';
+const WRITE_TEST_TEXT = 'SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n';
+const WRITE_TEST_NAME = new RegExp(`^${WRITE_TEST_PREFIX}[0-9a-f]{16}$`);
+
+/** Whether `folder` lists the file `name` just written there. A listing refused shows nothing. */
+const showsFile = async (remote: RemoteFolder, folder: string, name: string): Promise<boolean> =>
+  !!(await remote.list(folder).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null)))?.has(name);
+
+/** What a folder that takes files and won't list them is refused as: a site there would be replaced unasked. */
+const unlistedMessage = (where: string) => `${where} takes files, but the server doesn’t list them, so SiteOrigin Builder can’t tell what is there. Check the folder’s permissions, or choose another folder.`;
+
+/** The server's own reply, after what it means in plain words: for whoever supports the server. */
+const serverSaid = (reason: string) => `The server’s reply: ${reason.replace(/\.$/, '')}.`;
+
+/**
+ * Why `folder`, which the server lists as none, can't be used (#3293): the nearest folder above it that can be listed
+ * shows which part of its path isn't there. MissingFolderError when that is the folder itself, so it can be made.
+ */
+async function missingFolder(remote: RemoteFolder, folder: string): Promise<WebServerError> {
+  const choose = 'Check its name, or choose a folder with Browse….';
+  const unknown = new WebServerError('not-found', `The server has no folder ${folder}, or won’t list it. ${choose}`, 'folder');
+  for (let part = folder; part !== '.' && part !== '/'; part = posix.dirname(part)) {
+    let above: Map<string, RemoteEntry> | null;
+    try {
+      above = await remote.list(posix.dirname(part));
+    } catch (e) {
+      if (e instanceof ConnectionLost) throw e;
+      // A folder that is there and can't be listed: what is in it can't be told.
+      return unknown;
+    }
+    if (!above) continue;
+    const entry = above.get(posix.basename(part));
+    if (entry) return entry.type === 'file' ? new WebServerError('not-found', `${part} on the server is a file, not a folder. ${choose}`, 'folder') : new WebServerError('not-found', `${part} is on the server, but can’t be opened as a folder. Check its permissions, or choose another folder.`, 'folder');
+    if (part === folder) return new MissingFolderError(`${folder} isn’t on the server yet. If the name is right, SiteOrigin Builder can make the folder.`);
+    return new WebServerError('not-found', `${part} isn’t on the server, so ${folder} can’t be made in it. ${choose}`, 'folder');
+  }
+  return unknown;
+}
 
 /** How long Test and connect waits on the server, once signed in, before giving up. */
 const TEST_TIMEOUT_MS = 30_000;
@@ -377,7 +428,8 @@ const TEST_TIMEOUT_MS = 30_000;
  * Test and connect (#3161): sign in as the target says, check its folder is there, and put a small file in it and
  * delete it again, so a refused password, a folder that isn't there or one that takes no files is said before the
  * target is saved rather than at the first publish. One connection, closed whatever happens. Throws WebServerError at
- * the step that fails: an identity to accept, a refused password, no answer, `not-found` for a missing folder. Says
+ * the step that fails: an identity to accept, a refused password, no answer, `not-found` for a missing folder
+ * (MissingFolderError when it can be made, else naming the part of its path that isn't there: missingFolder). Says
  * what shows a website already in the folder that Builder didn't put there (inspectWebServer), which publishing asks
  * about. With `makeFolder`, a missing folder whose parent is there is made first, as the first publish would make it.
  */
@@ -392,7 +444,7 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
   const timer = setTimeout(() => ((timedOut = true), remote.close()), opts.timeoutMs ?? TEST_TIMEOUT_MS);
   signal.addEventListener('abort', onAbort, { once: true });
   /** What failing at the step under way is said as. */
-  let failing = (reason: string) => `${Where} could not be read on the server: ${reason}.`;
+  let failing = (reason: string) => `${Where} could not be read on the server. ${serverSaid(reason)}`;
   /** The test file, once it may be on the server, and whether its deletion's own message names it. */
   let probe: string | null = null;
   let removing = false;
@@ -400,10 +452,11 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     let root = await remote.list(folder);
     if (!root) {
-      const parent = folder === '/' ? null : posix.dirname(folder);
-      if (!opts.makeFolder || parent === null || (await remote.list(parent)) === null) throw new WebServerError('not-found', `The server has no folder ${folder}, or won’t list it. Check its name, or choose it with Browse….`, 'folder');
-      failing = (reason) => `The folder ${folder} could not be made on the server: ${reason}.`;
+      const missing = await missingFolder(remote, folder);
+      if (!(missing instanceof MissingFolderError) || !opts.makeFolder) throw missing;
+      failing = (reason) => `The folder ${folder} could not be made on the server. Check the permissions of the folder it goes in, or choose another folder. ${serverSaid(reason)}`;
       await remote.mkdir(folder);
+      failing = (reason) => `The folder ${folder} was made on the server, but can’t be opened. ${serverSaid(reason)}`;
       root = await remote.list(folder);
       if (!root) throw new WebServerError('failed', `The folder ${folder} was made on the server, but can’t be opened.`, 'folder');
     }
@@ -411,20 +464,23 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
     do name = `${WRITE_TEST_PREFIX}${randomBytes(8).toString('hex')}`;
     while (root.has(name));
     const at = remoteOf(folder, name);
-    failing = (reason) => `SiteOrigin Builder can’t put files in ${where} on the server: ${reason}. Check the folder’s permissions, or choose another folder.`;
+    failing = (reason) => `SiteOrigin Builder can’t put files in ${where} on the server. Check the folder’s permissions, or choose another folder. ${serverSaid(reason)}`;
     probe = name;
     try {
-      await remote.write(at, Buffer.from('SiteOrigin Builder checked it can publish to this folder. It deletes this file at once.\n'));
+      await remote.write(at, Buffer.from(WRITE_TEST_TEXT));
     } catch (e) {
       // A write refused part way may have left the file: taken away when the connection still allows it.
       if (!(e instanceof ConnectionLost)) await remote.remove(at).then(() => (probe = null), () => undefined);
       throw e;
     }
-    failing = (reason) => `SiteOrigin Builder could put a file in ${where} on the server but not delete it (${name}): ${reason}. Publishing deletes old files, so check the folder’s permissions.`;
+    // A folder that takes files and won't list them looks empty whatever is in it: a site there would be replaced unasked.
+    const listed = root.size > 0 || (await showsFile(remote, folder, name));
+    failing = (reason) => `SiteOrigin Builder could put a file in ${where} on the server but not delete it (${name}). Publishing deletes old files, so check the folder’s permissions. ${serverSaid(reason)}`;
     removing = true;
     await remote.remove(at);
     probe = null;
-    failing = (reason) => `${Where} could not be read on the server: ${reason}.`;
+    if (!listed) throw new WebServerError('failed', unlistedMessage(Where), 'folder');
+    failing = (reason) => `${Where} could not be read on the server. ${serverSaid(reason)}`;
     const found = await siteFoundIn(remote, folder, root, opts.owner);
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     return { found };
@@ -508,14 +564,17 @@ export const privateKeyLines = (key: string): string[] =>
     .map((l) => l.trim())
     .filter((l) => /^[A-Za-z0-9+/=]{16,}$/.test(l));
 
-/** What went wrong, in a few words fit to show: never a password or key, and never a whole reply from the server. */
-export function reasonOf(e: unknown, secrets: readonly (string | undefined)[] = []): string {
+/**
+ * What went wrong, in a few words fit to show: never a password or key, and never a whole reply from the server. `max`
+ * is the longest it may be, longer for a message of the app's own that already has the server's part cut short.
+ */
+export function reasonOf(e: unknown, secrets: readonly (string | undefined)[] = [], max = 200): string {
   // Taken out before spaces are folded, so a secret spread over lines (a private key) is still found whole.
   let text = e instanceof Error ? e.message : String(e);
   for (const s of [...secrets].sort((a, b) => (b?.length ?? 0) - (a?.length ?? 0))) if (s && s.length >= 3) text = text.split(s).join('***');
   text = text.replace(/\s+/g, ' ').trim();
   for (const s of secrets) if (s && s.length >= 3) text = text.split(s.replace(/\s+/g, ' ').trim()).join('***');
-  if (text.length > 200) text = `${text.slice(0, 199)}…`;
+  if (text.length > max) text = `${text.slice(0, max - 1)}…`;
   return text || 'no reason was given';
 }
 
@@ -677,16 +736,27 @@ async function uploadOnce(
     }
     return answer;
   };
+  let madeFolder = false;
   try {
-    const root = await remote.list(folder);
-    // Kept, so the folder is listed once.
-    if (root) listings.set('.', root);
-    else {
-      const parts = folder === '.' ? [] : folder.split('/');
-      for (let i = 1; i <= parts.length; i++) {
-        const dir = parts.slice(0, i).join('/') || '/';
-        if (dir === '/' || (await remote.list(dir)) !== null) continue;
+    // Upward from the folder to the first one that is there: one above it (/home, say) may not be the account's to list.
+    const missing: string[] = [];
+    for (let dir = folder; dir !== '.' && dir !== '/'; dir = posix.dirname(dir)) {
+      // One above the folder that can't be listed is there, and may still take a new folder.
+      const entries = await remote.list(dir).catch((e: unknown) => (dir === folder || e instanceof ConnectionLost ? Promise.reject(e) : new Map<string, RemoteEntry>()));
+      // Kept, so the folder is listed once.
+      if (entries && dir === folder) listings.set('.', entries);
+      if (entries) break;
+      missing.unshift(dir);
+    }
+    madeFolder = missing.length > 0;
+    let refusal: unknown;
+    for (const dir of missing) {
+      try {
         await remote.mkdir(dir);
+      } catch (e) {
+        // One above the folder may be there and not be listed: what counts is that the folder itself can be made.
+        refusal ??= e;
+        if (e instanceof ConnectionLost || dir === folder) throw e instanceof ConnectionLost ? e : refusal;
       }
     }
   } catch (e) {
@@ -694,8 +764,33 @@ async function uploadOnce(
   }
   let record: PublishRecord = { version: 1, files: {} };
   try {
-    const root = await listing('.');
+    let root = await listing('.');
     if (root === null) fail('folder', `The folder ${folder} could not be opened on the server`);
+    // A test file a dropped connection left here, whole or cut short, is Builder's own: taken away, and no sign of a
+    // website. One with other bytes is not, whatever its name.
+    for (const name of [...root!.keys()]) {
+      if (!WRITE_TEST_NAME.test(name) || root!.get(name)!.type !== 'file') continue;
+      const bytes = await remote.read(at(name));
+      if (!bytes || !WRITE_TEST_TEXT.startsWith(bytes.toString('utf8'))) continue;
+      await remote.remove(at(name)).then(() => root!.delete(name), (e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : undefined));
+    }
+    // A folder that was there and looks empty is seen to list a file before anything is taken as missing from it. What it
+    // lists then is what is there.
+    if (existingSite && !madeFolder && root!.size === 0) {
+      const name = `${WRITE_TEST_PREFIX}${randomBytes(8).toString('hex')}`;
+      try {
+        await remote.write(at(name), Buffer.from(WRITE_TEST_TEXT));
+      } catch (e) {
+        if (!(e instanceof ConnectionLost)) await remote.remove(at(name)).catch(() => undefined);
+        fail('folder', `SiteOrigin Builder can’t put files in the folder ${folder} on the server`, e);
+      }
+      const seen = await remote.list(folder).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+      await remote.remove(at(name)).catch((e: unknown) => fail('folder', `The test file ${name} could not be deleted from the folder ${folder} on the server`, e));
+      if (!seen?.has(name)) throw new WebServerError('failed', unlistedMessage(`The folder ${folder}`), 'folder');
+      seen.delete(name);
+      listings.set('.', seen);
+      root = seen;
+    }
     const recordEntry = root!.get(PUBLISH_RECORD);
     if (recordEntry && recordEntry.type !== 'file') fail('folder', `The folder ${folder} has a ${PUBLISH_RECORD} that is not a file, so Builder can't tell which files it put there`);
     /**
