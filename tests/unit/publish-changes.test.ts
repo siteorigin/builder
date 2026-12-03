@@ -938,6 +938,39 @@ describe('Restart app and check again (#3340)', () => {
     expect(store.getState().hostingRun?.outcome).not.toHaveProperty('unverified');
   });
 
+  it('restarts though a change can’t be saved, as it sends nothing of the project', async () => {
+    open();
+    unsaved.problems = ['The heading couldn’t be saved.'];
+    const ended = restart();
+    await until(() => host.restarts.length === 1);
+    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    expect(await ended).toMatchObject({ kind: 'done' });
+  });
+
+  it('asks about a changed server identity as a restart, which is what goes on once it is trusted', async () => {
+    open();
+    const ended = restart();
+    await until(() => host.restarts.length === 1);
+    host.settle!({ ok: false, code: 'untrusted-server', message: 'The server’s identity has changed.', identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true }, warnings: [] } as never);
+    await ended;
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: {}, bindingId: APP.id });
+    // A first publish's steps go along with it, to show once the app answers.
+    const first = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { form: null, formTests: [] } });
+    await until(() => host.restarts.length === 2);
+    host.settle!({ ok: false, code: 'untrusted-server', message: 'The server’s identity has changed.', identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true }, warnings: [] } as never);
+    await first;
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: { firstPublish: { form: null, formTests: [] } } });
+  });
+
+  it('shows the first publish’s steps and its forms to test once the app answers as it', async () => {
+    open();
+    const ended = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { form: 'contact', formTests: ['/contact/'] } });
+    await until(() => host.restarts.length === 1);
+    host.settle!({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [] } }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    await ended;
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', firstPublish: true, form: 'contact', formTests: ['/contact/'] });
+  });
+
   it('is called off by its ID until the app is asked to restart, as a publish is', async () => {
     open();
     const ended = restart();

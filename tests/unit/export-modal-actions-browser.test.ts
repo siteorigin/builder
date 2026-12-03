@@ -2689,6 +2689,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__publishes.length')).toBe(1);
     await expect.poll(() => page.getByTestId('publish-target-progress').innerText()).toContain('Restarting the app…');
     expect(await page.getByTestId('publish-target-progress').innerText()).toContain('Nothing is built or sent');
+    // The server's identity changed since: trusting it restarts the app again, and never publishes the project.
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 shows another host key.', identity: { kind: 'host-key', fingerprint: 'SHA256:${'b'.repeat(43)}', changed: true }, warnings: [] })`);
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    expect(await outcome.getByRole('button', { name: 'Don’t restart' }).count()).toBe(1);
+    await outcome.getByRole('button', { name: 'Trust the new identity and restart the app' }).click();
+    await expect.poll(() => page.evaluate('window.__restarts.length')).toBe(2);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "trust").length')).toBe(1);
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [{ kind: 'release', result: 'passed', path: '/' }, { kind: 'page', result: 'passed', path: '/' }] } }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] })})`);
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
     expect(await outcome.getByRole('button', { name: 'Restart app and check again' }).count()).toBe(0);

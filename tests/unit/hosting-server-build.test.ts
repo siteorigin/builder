@@ -316,7 +316,7 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     expect(got.getAsked).toMatchObject({ status: 200, body: got.page.body });
     expect(got.getAsked.headers[NODE_APP_RELEASE_HEADER]).toBeUndefined();
     // Nothing of the key or release is said or logged.
-    expect(got.answered).not.toContain(key);
+    for (const secret of [key, first.release, second.release]) expect(got.answered).not.toContain(secret);
 
     // Restarted: it reads the release named now.
     const restarted = loaderSocket(host, 'release-2');

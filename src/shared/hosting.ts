@@ -538,10 +538,16 @@ export interface HostingSmokeAsks {
 }
 
 /**
- * Whether `receipt` is a Node.js app's whose release check failed (#3340): the files are on the server, but the app
- * didn't answer as them, and is to be restarted and checked again.
+ * Whether `receipt` is a Node.js app's that is to be restarted and checked again (#3340), with what is still to ask
+ * kept: the files are on the server, but the app didn't answer as them when checked (a failed release check), or the
+ * project was closed before it did (a check interrupted before its release passed).
  */
-export const appRestartPending = (receipt: HostingReceipt | null | undefined): boolean => receipt?.kind === 'app' && receipt.smoke?.status === 'failed' && receipt.smoke.checks.some((c) => c.kind === 'release' && c.result === 'failed');
+export const appRestartPending = (receipt: HostingReceipt | null | undefined): boolean => {
+  const smoke = receipt?.kind === 'app' ? receipt.smoke : undefined;
+  if (!smoke?.asks) return false;
+  const release = smoke.checks.find((c) => c.kind === 'release');
+  return smoke.status === 'failed' ? release?.result === 'failed' : smoke.status === 'interrupted' && release?.result !== 'passed';
+};
 
 /**
  * Where a project publishes to, and how: a target of a kind in an account at a provider, for a static or a full site.

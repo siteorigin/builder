@@ -897,8 +897,11 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
       if (request.app) {
         inPlace = true;
         // Where the selector keeps the app, the release file is written here and the selector restarts it (#3341).
-        const named = !ready || request.release ? await restartApp(remote, folder, signal, log, request.release && { ...request.release, ...(releaseKey ? { key: releaseKey } : {}) }, !ready) : null;
-        if (named) releaseKey = named.key;
+        // The key is held as soon as it is chosen: a connection lost as the release file is written leaves it unfinished.
+        const named =
+          !ready || request.release
+            ? await restartApp(remote, folder, signal, log, request.release && { ...request.release, ...(releaseKey ? { key: releaseKey } : {}), chosen: (key) => (releaseKey = key) }, !ready)
+            : null;
         if (ready) await finishNodeApp(remote, target, ready, appProgress, log, request.selectorTimeouts);
         if (named) return { ...done, release: named };
       }
@@ -1576,7 +1579,7 @@ async function restartApp(
   folder: string,
   signal: AbortSignal,
   log?: WebServerLog,
-  release?: { release: string; deployId: string; key?: string },
+  release?: { release: string; deployId: string; key?: string; chosen?: (key: string) => void },
   /** Whether the restart file is written: not where the server's Node.js selector restarts the app (#3341). */
   touch = true
 ): Promise<AppRelease | null> {
@@ -1603,6 +1606,7 @@ async function restartApp(
     const releasing = log?.stage('name release', NODE_APP_RELEASE_FILE);
     // The key the app running now holds, so it can say it runs another release; any other file there is replaced.
     const key = release.key ?? readReleaseFile(await readOrNull(remote, remoteOf(folder, NODE_APP_RELEASE_FILE)))?.key ?? newReleaseKey();
+    release.chosen?.(key);
     await remote.write(remoteOf(folder, NODE_APP_RELEASE_FILE), Buffer.from(releaseFileText({ key, release: release.release, deployId: release.deployId })));
     named = { key, release: release.release };
     releasing?.();
@@ -1632,7 +1636,13 @@ export async function restartWebServerApp(request: { target: WebServerTarget; de
     if (!root) throw new WebServerError('not-found', appFolderMissingMessage(folder), 'folder');
     const recordBytes = root.get(PUBLISH_RECORD)?.type === 'file' ? await readOrNull(remote, remoteOf(folder, PUBLISH_RECORD)) : null;
     const record = recordBytes ? parsePublishRecord(recordBytes) : null;
-    const file = readReleaseFile(await readOrNull(remote, remoteOf(folder, NODE_APP_RELEASE_FILE)));
+    // Read only as a file of its own, in any case the server spells it: a link there names whatever it points at.
+    const dir = posix.dirname(NODE_APP_RELEASE_FILE);
+    const listed = root.get(dir)?.type === 'dir' ? await remote.list(remoteOf(folder, dir)) : null;
+    const name = posix.basename(NODE_APP_RELEASE_FILE).toLowerCase();
+    const entries = listed ? [...listed].filter(([n]) => n.toLowerCase() === name) : [];
+    const plain = entries.length === 1 && entries[0][1].type === 'file';
+    const file = plain ? readReleaseFile(await readOrNull(remote, remoteOf(folder, NODE_APP_RELEASE_FILE))) : null;
     looked?.();
     // Another publish since, finished or not, or files changed by hand under Builder's record: restarting would start
     // them, and the check would take them for this publish's.

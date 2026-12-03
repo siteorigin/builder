@@ -497,9 +497,12 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     const at = live.current;
     if (busy || holds.current || !at || !binding || !publishable || binding.provider !== 'web-server' || binding.kind !== 'app') return;
     const accountName = targetAccountName(bound, binding);
-    // The first publish's steps, held back while the app hadn't restarted, show once it has.
-    const first = outcome?.kind === 'live' && outcome.firstPublish && outcome.bindingId === binding.id;
-    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, ...(first ? { firstPublish: true as const } : {}), alive: () => mounted.current && live.current === at });
+    // The first publish's steps, and the forms to send a test inquiry from, held back while the app hadn't restarted,
+    // show once it has.
+    // Through a server identity trusted on the way, too.
+    const first =
+      outcome?.kind === 'live' && outcome.bindingId === binding.id && outcome.firstPublish ? { form: outcome.form, formTests: outcome.formTests } : outcome?.kind === 'trust' && outcome.bindingId === binding.id ? outcome.restart?.firstPublish : undefined;
+    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, ...(first ? { firstPublish: first } : {}), alive: () => mounted.current && live.current === at });
   }, [binding, bound, mode, publishable, busy, outcome]);
 
   const keep = () => keepOutcome(opening, outcome?.kind === 'live' ? outcome : null);
@@ -629,9 +632,9 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
  * said to have gone there, with what the check found under it.
  */
 /** Restart a web server's Node.js app and check it again (#3340), as a receipt whose app hadn't restarted offers it. */
-function RestartAppButton({ describedBy, disabled, onRestart }: { describedBy: string; disabled: boolean; onRestart: () => Promise<void> }) {
+function RestartAppButton({ describedBy, disabled, primary = true, onRestart }: { describedBy: string; disabled: boolean; /** The card's one accent, unless edits wait to be published, which restarts it too. */ primary?: boolean; onRestart: () => Promise<void> }) {
   return (
-    <button type="button" className="btn btn-primary" data-testid="publish-restart-app" aria-describedby={describedBy} aria-disabled={disabled || undefined} onClick={() => !disabled && void onRestart()}>
+    <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="publish-restart-app" aria-describedby={describedBy} aria-disabled={disabled || undefined} onClick={() => !disabled && void onRestart()}>
       Restart app and check again
     </button>
   );
@@ -1109,7 +1112,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {/* A web server's app still running the release before (#3340): restarted, and checked again, with nothing sent. */}
                 {restartPending && binding?.id === outcome.bindingId && (
                   <span className="publish-receipt-actions">
-                    <RestartAppButton describedBy={`${targetId}-unverified`} disabled={locked || !hosting.publishable} onRestart={hosting.restartApp} />
+                    <RestartAppButton describedBy={`${targetId}-unverified`} disabled={locked || !hosting.publishable} primary={!outcome.laterEdits} onRestart={hosting.restartApp} />
                   </span>
                 )}
                 {!outcome.firstPublish && !restartPending && outcome.formTests.length > 0 && (
@@ -1157,11 +1160,12 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   {outcome.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code>{outcome.identity.fingerprint}</code>
                 </span>
                 <span className="publish-receipt-actions">
-                  <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && void hosting.trustServer().then((ok) => ok && onPublish())}>
-                    {outcome.identity.changed ? 'Trust the new identity and publish' : 'Trust this server and publish'}
+                  {/* Asked as the app was restarted (#3340): trusted, it is restarted again, and nothing is published. */}
+                  <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && void hosting.trustServer().then((ok) => ok && (outcome.restart ? void hosting.restartApp() : onPublish()))}>
+                    {outcome.restart ? (outcome.identity.changed ? 'Trust the new identity and restart the app' : 'Trust this server and restart the app') : outcome.identity.changed ? 'Trust the new identity and publish' : 'Trust this server and publish'}
                   </button>
                   <button type="button" className="btn" onClick={() => (hosting.dismiss(), backToDestination())}>
-                    Don’t publish
+                    {outcome.restart ? 'Don’t restart' : 'Don’t publish'}
                   </button>
                 </span>
               </>
@@ -1275,7 +1279,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {/* Its app still ran the release before when checked (#3340): restarted, and checked again, with nothing sent. */}
                 {appRestartPending(binding?.receipt) && (
                   <span className="publish-receipt-actions">
-                    <RestartAppButton describedBy={`${targetId}-check-said`} disabled={locked || !hosting.publishable} onRestart={hosting.restartApp} />
+                    <RestartAppButton describedBy={`${targetId}-check-said`} disabled={locked || !hosting.publishable} primary={siteNow !== 'changes'} onRestart={hosting.restartApp} />
                   </span>
                 )}
               </span>
@@ -1309,7 +1313,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           )}
           <PublishVisitorAccess key={binding.id} binding={binding} disabled={locked || hosting.busy} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt} ${live.unverified ?? ''}` : undefined} />
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
-          {!(changing && boundReady) && binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} primary={siteNow === 'check-failed'} />}
+          {!(changing && boundReady) && binding.receipt && !(live?.bindingId === binding.id && live.receipt.deployId === binding.receipt.deployId) && <LiveReceipt receipt={binding.receipt} primary={siteNow === 'check-failed' && !appRestartPending(binding.receipt)} />}
           {/* Behind the host's own password (#2620), and not seen to ask for one: still said once the result is gone. */}
           {binding.receipt?.hostProtected && binding.receipt.smoke?.status !== 'passed' && !live && (
             <p className="publish-host-unverified" data-testid="publish-host-unverified">

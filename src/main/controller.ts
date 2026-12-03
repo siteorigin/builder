@@ -87,7 +87,7 @@ import { createCloudflareAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf, siteAddress } from './hosting/publish';
 import { checkTarget, TARGET_CHECK_MS } from './hosting/target-check';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
-import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
+import { smokeAsks, smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
 import { publicUrl, siteMount } from '@shared/public-url';
 import { credentialSecrets, listWebServerFolders, MissingFolderError, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
@@ -11318,7 +11318,12 @@ export class Controller {
         // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
-        const interrupted: HostingSmoke = { status: 'interrupted', checks: [] };
+        const endpoints = checkAtHost && built ? await listEndpoints(built.within).catch(() => []) : [];
+        // A Node.js app on a web server (#3340) is checked once it answers as the release just put there: what is still to
+        // ask is kept from the start, so a project closed while the app restarts can still restart it and check it again.
+        const release = checkAtHost ? web?.release : undefined;
+        const pendingAsks = release ? smokeAsks(live, endpoints, { unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}) }) : null;
+        const interrupted: HostingSmoke = { status: 'interrupted', checks: [], ...(pendingAsks ? { asks: pendingAsks } : {}) };
         say(checkAtHost ? 'smoke' : 'finalize');
         receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkAtHost ? { ...confirmed, smoke: interrupted } : confirmed);
         // The receipt shows the address visitors use (#2640), which a host's deployment may not say: a custom domain the
@@ -11341,9 +11346,6 @@ export class Controller {
         await this.refreshPublishing(s);
         let receipt = confirmed;
         if (checkAtHost) {
-          const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
-          // A Node.js app on a web server (#3340) is checked once it answers as the release just put there.
-          const release = web?.release;
           smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), ...(visitorCheck ? { pageOnly: true } : {}), ...(release ? { release } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           // Kept with what it expected, so it is said the same way when the project is opened again.
           receipt = { ...confirmed, smoke: { ...smoke, ...(unavailable ? { expect: 'unavailable' as const } : locked ? { expect: 'locked' as const } : {}) } };
@@ -12350,7 +12352,9 @@ export class Controller {
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && b.receipt?.deployId === receipt.deployId;
       const receiptSaved = await this.recordHostingReceipt(s, owner, same, checked);
       await this.refreshPublishing(s);
-      const kept = { receipt: checked, receiptSaved, firstPublish: false, form: null, formTests: [], warnings: receiptSaved ? [] : ['The app answers as the new version, but the project could not record it. It shows the check from the last publish until the next one.'], notes: [] };
+      // A check that couldn't be recorded is said, as a publish's is: the project shows the one before until the next.
+      const unrecorded = receiptSaved ? [] : [{ message: 'The project could not record this check, so it still shows the one before until the app is checked again or published to.' }];
+      const kept = { receipt: checked, receiptSaved, firstPublish: false, form: null, formTests: [], warnings: unrecorded.map((n) => n.message), notes: unrecorded };
       return smoke.status === 'passed' ? { ok: true, ...kept } : { ok: false, code: 'smoke-failed', message: smokeMessage(checked.smoke!, expect === 'unavailable', false, undefined, HOSTING_PROVIDER_LABELS[bound.provider]), ...kept };
     } catch (e) {
       return fail('failed', `The app could not be restarted: ${e instanceof Error ? e.message : String(e)}`);
@@ -13678,7 +13682,8 @@ export class Controller {
         siteName: host.siteName,
         url: host.receipt?.url ?? null,
         last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
-        ...(host.receipt?.smoke?.status === 'failed' ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
+        // A Node.js app still to be restarted (#3340) is said too, though the project was closed before its check said so.
+        ...(host.receipt?.smoke?.status === 'failed' || appRestartPending(host.receipt) ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
       },
       git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
     };

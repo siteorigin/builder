@@ -43,6 +43,7 @@ import { maintenanceAnswerProblem } from '../maintenance';
 import { lockAnswerProblem } from '../password-gate';
 import { signInAsked } from './host-sign-in';
 import { releaseAsk, type AppRelease } from './web-server-release';
+import { keptSmokeAsks } from './binding';
 import { holdingMode, passwordProtected, PASSWORD_HOST_GUIDES, type PasswordHost } from '@shared/site-visibility';
 
 export type SmokeOptions = SmokeCommon &
@@ -164,6 +165,16 @@ function smokePlan(live: ProjectState, endpoints: readonly EndpointFile[], opts:
   };
 }
 
+/**
+ * What the check asks of `live` besides its release, as a receipt keeps it for a Node.js app that hasn't restarted yet
+ * (#3340): kept before the app is asked, so a project closed while it restarts can still have it checked. Null when it
+ * can't be kept.
+ */
+export function smokeAsks(live: ProjectState, endpoints: readonly EndpointFile[], opts: Pick<SmokeCommon, 'unavailable' | 'locked' | 'hostProtected'>): HostingSmokeAsks | null {
+  const { locked: _locked, behindHost: _behindHost, ...asks } = smokePlan(live, endpoints, opts);
+  return keptSmokeAsks(asks);
+}
+
 /** Check the full site live at `opts.url`. Never throws: a request that fails is a check that failed. */
 export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   const get = opts.fetch ?? ((input, init) => fetch(input, init));
@@ -237,15 +248,16 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
         if (signal.aborted) break;
         last = 'no answer';
       }
-      const wait = backoff[Math.min(attempt, backoff.length - 1)] ?? 0;
-      if (Date.now() + wait >= until || !(await pause(wait, signal))) break;
+      // Asked once more as its time runs out, rather than leaving the end of it unasked.
+      const left = until - Date.now();
+      if (left <= 0 || !(await pause(Math.min(backoff[Math.min(attempt, backoff.length - 1)] ?? 0, left), signal))) break;
     }
-    if (signal.aborted) return { status: 'interrupted', checks };
-    if (!answered) {
-      // What would have been asked, kept to ask once the app is restarted and answers as this release.
-      const { locked: _locked, behindHost: _behindHost, ...asks } = plan;
-      return { status: 'failed', checks: [{ kind: 'release', result: 'failed', ...kept(path), answer: last }], asks };
-    }
+    // What would have been asked, kept to ask once the app is restarted and answers as this release.
+    const { locked: _locked, behindHost: _behindHost, ...plainPlan } = plan;
+    const asks = keptSmokeAsks(plainPlan);
+    const asked = asks ? { asks } : {};
+    if (signal.aborted) return { status: 'interrupted', checks, ...asked };
+    if (!answered) return { status: 'failed', checks: [{ kind: 'release', result: 'failed', ...kept(path), answer: last }], ...asked };
     checks.push({ kind: 'release', result: 'passed', ...kept(path) });
     deadline = Date.now() + (opts.budgetMs ?? SMOKE_BUDGET_MS);
   }
@@ -379,8 +391,11 @@ function releaseMessage(answer?: string): string {
   if (answer === PREVIOUS_RELEASE) return 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
   if (!answer || answer === 'no answer')
     return 'The upload finished, but the app didn’t answer when checked, so it may not have restarted yet, or may not start. Restart the app and check again. If it still doesn’t answer, its log in the app’s folder (stderr.log) says why.';
-  return `The upload finished, but the app didn’t answer as the new version when checked (it answered ${answer}), so it may not have restarted yet. Restart the app and check again.`;
+  return `The upload finished, but the app didn’t answer as the new version when checked (it answered ${answer}), so it may not have restarted yet. Restart the app and check again. If it answers the same way once restarted, something in front of the app, such as a proxy or the host’s own protection, may be answering for it.`;
 }
+
+/** A Node.js app's check closed before the app answered as the release just published (#3340): kept to ask again. */
+const RELEASE_UNCHECKED = 'The project was closed before the app was checked, so it isn’t known whether it runs the new version yet. Restart the app and check again.';
 
 /** What Maintenance answers with on a host that says so (#2617). */
 const MAINTENANCE_ANSWER = 'HTTP 503 with Retry-After and the holding page';
@@ -394,6 +409,7 @@ const LOCK_ANSWER = 'HTTP 401 and the lock page';
 export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = false, hostProtected?: PasswordHost, host = 'the host'): string {
   // A page by the name a visitor knows it: the home page, not its address, "/".
   const page = (path?: string) => (!path || path === '/' ? 'the home page' : path);
+  if (smoke.status === 'interrupted' && smoke.asks && !smoke.checks.some((c) => c.kind === 'release' && c.result === 'passed')) return RELEASE_UNCHECKED;
   if (smoke.status === 'interrupted') return `The project was closed before the live site could be checked at ${host}. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Open the live site to check it.'}`;
   const failed = smoke.checks.filter((c) => c.result === 'failed');
   // A Node.js app that didn't answer as the release just published (#3340): nothing else was asked of it.

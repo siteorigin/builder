@@ -68,29 +68,32 @@ export function publicHttpsUrl(v: unknown): v is string {
 const smokePathOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.startsWith('/') && v.length <= 2048 && /^[\x21-\x7e]+$/.test(v));
 const smokeAnswerOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.length <= 120 && /^[\x20-\x7e]+$/.test(v));
 
-/** A site's base path as a check keeps it (#3340): empty at the domain's root, else `/` and its folders, in plain characters. */
-const smokeMountOk = (v: unknown) => typeof v === 'string' && (v === '' || (smokePathOk(v) && !v.endsWith('/')));
+/**
+ * What a check still has to ask of a Node.js app once it restarts (#3340), as the check made it: the site's own
+ * addresses as asked (encoded, with any query), and a redirect's answer as the site gives it, which may be another
+ * site's address as the author wrote it. Kept whole or not at all, so a check asked again never skips one silently: up to
+ * SMOKE_ASK_MAX characters each, with no control characters.
+ */
+const SMOKE_ASK_MAX = 16_384;
+const smokeAskText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= SMOKE_ASK_MAX && !/[\x00-\x1f\x7f]/.test(v);
+const smokeAskPath = (v: unknown) => smokeAskText(v) && v.startsWith('/');
+/** A site's base path: empty at the domain's root, else `/` and its folders. */
+const smokeMountOk = (v: unknown) => v === '' || (smokeAskPath(v) && !(v as string).endsWith('/'));
 
 /** Whether `v` is what a check still has to ask once a Node.js app restarts, as the app writes it (#3340). */
 function smokeAsksOk(v: unknown): v is HostingSmokeAsks {
   if (!isRecord(v) || !smokeMountOk(v.mount)) return false;
   const { page, held, unavailable, redirect, endpoint } = v;
-  const address = (a: unknown) => a === undefined || (typeof a === 'string' && smokePathOk(a));
-  const kept = redirect === undefined || (isRecord(redirect) && typeof redirect.path === 'string' && smokePathOk(redirect.path) && typeof redirect.to === 'string' && redirect.to.length > 0 && redirect.to.length <= 2048 && /^[\x21-\x7e]+$/.test(redirect.to));
+  const address = (a: unknown) => a === undefined || smokeAskPath(a);
+  const kept = redirect === undefined || (isRecord(redirect) && smokeAskPath(redirect.path) && smokeAskText(redirect.to));
   return address(page) && address(endpoint) && kept && (held === undefined || held === true) && (unavailable === undefined || unavailable === true);
 }
 
-/**
- * `asks` as the app keeps them: an address too long or odd to keep is not asked again, rather than leaving a receipt
- * that can't be read back. Null when even the base path can't be kept.
- */
+/** `asks` as the app keeps them: only what they are made of, or none when any of it can't be kept (the app is then published again). */
 export function keptSmokeAsks(asks: HostingSmokeAsks): HostingSmokeAsks | null {
-  if (!smokeMountOk(asks.mount)) return null;
-  const pick = <T>(value: T | undefined, ok: (v: T) => boolean) => (value !== undefined && ok(value) ? value : undefined);
-  const page = pick(asks.page, (p) => smokePathOk(p));
-  const endpoint = pick(asks.endpoint, (p) => smokePathOk(p));
-  const redirect = pick(asks.redirect, (r) => smokeAsksOk({ mount: asks.mount, redirect: r }));
-  return { mount: asks.mount, ...(page ? { page } : {}), ...(asks.held ? { held: true as const } : {}), ...(asks.unavailable ? { unavailable: true as const } : {}), ...(redirect ? { redirect: { path: redirect.path, to: redirect.to } } : {}), ...(endpoint ? { endpoint } : {}) };
+  if (!smokeAsksOk(asks)) return null;
+  const { mount, page, held, unavailable, redirect, endpoint } = asks;
+  return { mount, ...(page !== undefined ? { page } : {}), ...(held ? { held: true as const } : {}), ...(unavailable ? { unavailable: true as const } : {}), ...(redirect ? { redirect: { path: redirect.path, to: redirect.to } } : {}), ...(endpoint !== undefined ? { endpoint } : {}) };
 }
 
 /** Whether `v` is a full site's check at the host as the app writes it (shared/hosting.ts, HostingSmoke). */

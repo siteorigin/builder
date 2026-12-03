@@ -22,12 +22,18 @@ export type PublishOutcome =
   | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string; /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup }
   | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode; backup?: WebServerBackup }
   /** A web server whose identity needs the author's word before anything is sent to it (#2659). */
-  | { kind: 'trust'; identity: WebServerIdentityShown; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup }
+  | { kind: 'trust'; identity: WebServerIdentityShown; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup; /** Asked as the app was restarted (#3340): once trusted, it is restarted again, never published, with a first publish's steps still to show. */ restart?: { firstPublish?: FirstPublishGuide } }
   /** A web server folder that holds a website already: the author tries a subfolder, or replaces it (#2659). */
   | { kind: 'existing-site'; found: string[]; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup }
   | { kind: 'cancelled'; message: string; mode?: HostingPublishMode }
   | { kind: 'replace'; live: HostingLiveDeployment; siteName: string; message: string; bindingId: string; mode?: HostingPublishMode }
   | { kind: 'checked'; status: Extract<HostingCheckLiveResult, { ok: true }>['status']; message: string; live: HostingLiveDeployment | null; bindingId: string; mode?: HostingPublishMode };
+
+/** What a first publish shows once it is live (#2657): its steps, with the forms to send a test inquiry from. */
+export interface FirstPublishGuide {
+  form: 'contact' | 'signup' | null;
+  formTests: string[];
+}
 
 /** A publish's outcome as it is shown: each with its own report id, so a test can tell one from the next. */
 export type ShownOutcome = PublishOutcome & { report: string };
@@ -192,8 +198,11 @@ export interface RunOptions {
    * (hostingRestartApp, #3340): nothing is built or sent, so the way the website goes out now doesn't matter.
    */
   restart?: true;
-  /** The restart is of the target's first publish, whose steps waited on it: they show once it answers as that release. */
-  firstPublish?: true;
+  /**
+   * The restart is of the target's first publish, whose steps (and the forms to send a test inquiry from) waited on
+   * it: they show once it answers as that release.
+   */
+  firstPublish?: FirstPublishGuide;
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
   alive?(): boolean;
 }
@@ -239,8 +248,9 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     patch(j, { provider: binding.provider, host: label, site: binding.siteName, bindingId: binding.id });
     // What is still being typed is saved first, so what goes live is what is on screen. Called off meanwhile, the main
     // process is never asked for it.
+    // A restart (#3340) sends nothing of the project: what is still being typed has nothing to do with it.
     const started = await afterEditsSettle(
-      () => settleEdits(),
+      () => (o.restart ? Promise.resolve({ problems: [], finish: () => undefined }) : settleEdits()),
       async (): Promise<HostingPublishResult | RunStop | null> => {
         if (!current()) return null;
         if (j.stopAsked) return cancelled();
@@ -269,7 +279,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // Live is online, whether or not anything is still there to say so. Not one that didn't answer visitors as it should
     // when checked (#2815): it may be private to the host's team.
     if (r.ok) noteSiteOnline(j.opening);
-    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish || o.firstPublish === true, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
+    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish || !!o.firstPublish, form: o.firstPublish?.form ?? l.form, formTests: o.firstPublish?.formTests ?? l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
     if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message, ...(r.upToDate ? { upToDate: true as const } : {}) });
@@ -277,7 +287,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // The site serves what this project did not put there: the author is asked before it is replaced (#2656).
     else if (r.code === 'live-changed' || r.code === 'live-elsewhere') say({ kind: 'replace', live: r.live, siteName: r.siteName, message: r.message, bindingId: binding.id });
     // A web server asks first: its identity to accept, or what to do about the website in its folder (#2659).
-    else if (r.code === 'untrusted-server' && 'identity' in r) say({ kind: 'trust', identity: r.identity, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}) });
+    else if (r.code === 'untrusted-server' && 'identity' in r) say({ kind: 'trust', identity: r.identity, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}), ...(o.restart ? { restart: o.firstPublish ? { firstPublish: o.firstPublish } : {} } : {}) });
     else if (r.code === 'existing-site' && 'found' in r) say({ kind: 'existing-site', found: r.found, message: r.message, bindingId: binding.id, ...(r.backup ? { backup: r.backup } : {}) });
     else {
       const report = nextReport();
