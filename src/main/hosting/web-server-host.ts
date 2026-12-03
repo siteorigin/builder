@@ -14,6 +14,7 @@ import type { HostingCapabilities, WebServerBackup, WebServerFolder, WebServerId
 import { HostingError, type HostingProviderAdapter } from './provider';
 import { credentialSecrets, ExistingSiteError, existingSiteMessage, inspectWebServer, normalizeFolder, uploadToWebServer, WebServerError, type WebServerConnector, type WebServerTarget } from './web-server';
 import { writeWebServerBackup } from './web-server-backup';
+import type { WebServerLog } from './web-server-log';
 import type { WebServerCredential } from './web-server-credentials';
 
 /** What a web server takes: a static site, in a folder. */
@@ -62,6 +63,8 @@ export interface WebServerHostOptions {
   backupRoot: string;
   /** The project publishing (its ID), which the record in the folder names: another project's record is another website. */
   owner: string;
+  /** The publish's log: the check before building and the upload are both in it. */
+  log?: WebServerLog;
 }
 
 /** The identity a server showed, with only what is shown to the author. */
@@ -94,7 +97,7 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
     async inspect(signal) {
       host.question = null;
       try {
-        const { found } = await inspectWebServer(target, opts.connect, signal, opts.owner);
+        const { found } = await inspectWebServer(target, opts.connect, signal, opts.owner, opts.log);
         if (found.length && !opts.replaceSite) {
           const e = new ExistingSiteError(existingSiteMessage(normalizeFolder(target.folder), found), found);
           asked(e);
@@ -115,6 +118,7 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
             target,
             files: request.files,
             signal: request.signal,
+            ...(opts.log ? { log: opts.log } : {}),
             onProgress: (p) => {
               if (p.step === 'upload' && p.total > 0) request.onProgress?.(p.done, p.total);
             },

@@ -332,6 +332,33 @@ describe('publishing to the author’s own web server', () => {
     expect(filesIn(served()).filter((f) => f.includes('siteorigin-write-test-'))).toEqual([]);
   });
 
+  it('writes Test and connect, a browse and each publish to the log, its check, build, upload and outcome as one, and never the password (#3334)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    const log: string[] = [];
+    c.webServerLog = (entry) => void log.push(entry);
+    await trusted(at);
+    expect(await c.hostingBrowseWebServer({ ...at.request(), directory: '.' })).toMatchObject({ ok: true });
+    expect(await publish(c)).toMatchObject({ ok: true });
+    /** The lines of the last operation named `name`. */
+    const lastOf = (name: string) => {
+      const id = log.filter((l) => l.startsWith(`${name} #`)).at(-1)!.match(/#\d+/)![0];
+      return log.filter((l) => l.startsWith(`${name} ${id} `)).join('\n');
+    };
+    expect(log.join('\n')).toMatch(/Test and connect #\d+ \+\d+ms host key SHA256:\S+ is new, and not accepted yet: nothing sent/);
+    expect(lastOf('Test and connect')).toContain('done: the folder takes files');
+    expect(lastOf('browse folders')).toMatch(/list folder: done in \d+ms, 1 entries/);
+    const published = lastOf('publish');
+    const order = [`sftp://127.0.0.1:${host.port}, folder public_html`, 'publish stage: prepare', 'look at folder: done', 'publish stage: build', 'publish stage: upload', 'send files: done', 'done: published'];
+    expect(order.map((part) => published.indexOf(part)).every((i, n, all) => i >= 0 && (n === 0 || i > all[n - 1]))).toBe(true);
+    // A publish refused at the server says why, as the author is told.
+    host.password = 'changed-at-the-host';
+    expect(await publish(c)).toMatchObject({ ok: false, code: 'auth-rejected' });
+    expect(lastOf('publish')).toMatch(/connection: sign-in refused: /);
+    expect(lastOf('publish')).toMatch(/not published \(auth-rejected\): The server at 127\.0\.0\.1/);
+    expect(log.join('\n')).not.toContain(PASSWORD);
+  });
+
   it('keeps the receipt of a publish that finished while Save changes tested the server', async () => {
     const at = await site();
     const { c } = at;

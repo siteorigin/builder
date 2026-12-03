@@ -1,0 +1,241 @@
+/**
+ * What the app does at the author's own web server, written to the main process's log (#3334, main-log.ts): each Test
+ * and connect, browse and publish says which server, port and folder it is for, its stages and how long each took, how
+ * signing in went, how many files and bytes went, and what the server replied when something failed, so a report from
+ * someone else's hosting can be read back. Every line carries the operation's name and number, and the time since it
+ * began, as a browse may run beside a publish: `publish #3 +812ms sign in: done in 240ms`.
+ *
+ * All of it goes through one cleaning (`clean`), so whatever is logged of a server, a host report or a command run over
+ * SSH included (`output`), never holds the password, private key or passphrase signed in with, nor can a reply write a
+ * line of its own. A file's contents are never logged, and a reply to a request that carried a file is checked against
+ * its bytes, in case it quotes them. Logging never throws, and never changes what an operation does.
+ */
+import { redactSecrets } from '../sources/redact';
+import { MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
+import { ConnectionLost, credentialSecrets, normalizeFolder, privateKeyLines, reasonOf, WebServerError, type RemoteFolder, type WebServerTarget } from './web-server';
+
+/** Takes one entry for the log file. */
+export type WebServerLogWrite = (entry: string) => void;
+
+/** One operation's log. */
+export interface WebServerLog {
+  /** Something worth knowing, as it happens. */
+  note(text: string): void;
+  /** A stage begins: call what it returns once it is done. One still open when the operation stops is said to have stopped. */
+  stage(name: string, detail?: string): (detail?: string) => void;
+  /** What the server answered a request it refused, or how the connection failed under it. The first few of each `kind` are written, the rest counted. */
+  reply(kind: string, what: string, e: unknown): void;
+  /** The operation (or one connection of it) stopped: `why` in words of the app's own, or the error that stopped it. */
+  stopped(why: unknown): void;
+  /** Text from the server, over as many lines as it has (a command's output, a host report). Given whole: a secret cut in two between calls would not be found. */
+  output(what: string, text: string): void;
+  /** `remote`, with what it refuses written here, and how many requests and bytes it took once it is closed. */
+  watch(remote: RemoteFolder): RemoteFolder;
+}
+
+/** The longest text of one line, once the secrets are out of it. */
+const MAX_TEXT = 1000;
+/** The longest reply written of a request that carried a file: one longer is left out, as no server needs as much to refuse one. */
+const MAX_FILE_REPLY = 400;
+/** The longest output written of one command. */
+const MAX_OUTPUT = 6000;
+/** How many replies of one kind are written before the rest are only counted: a publish of thousands of files stays short. */
+const MAX_REPLIES = 5;
+
+const CONNECTION_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'EHOSTDOWN', 'ENETDOWN', 'EPIPE', 'EADDRNOTAVAIL']);
+/** SFTP's status for a request the account may not make. */
+const SFTP_PERMISSION_DENIED = 3;
+
+const messageOf = (e: unknown): string => {
+  const message = e instanceof Error ? e.message : String(e);
+  // A server tried at several addresses fails with no message of its own, only each address's.
+  const each = (e as { errors?: unknown } | null)?.errors;
+  return message || (Array.isArray(each) ? each.map((x) => (x instanceof Error ? x.message : String(x))).join('; ') : '') || 'no reason was given';
+};
+
+/** The same without the code an FTP reply begins with, which is written beside it. */
+const wordsOf = (e: unknown): string => {
+  const code = String((e as { code?: unknown } | null)?.code ?? '');
+  const message = messageOf(e);
+  return /^\d+$/.test(code) && message.startsWith(code) ? message.slice(code.length).replace(/^[- ]/, '') : message;
+};
+
+/** What kind of failure `e` is, when it can be told: a timeout, a connection, a refused sign-in or a permission. */
+export function failureKind(e: unknown): 'timeout' | 'connection failed' | 'sign-in refused' | 'permission denied' | null {
+  if (e instanceof WebServerError) return e.code === 'auth-rejected' ? 'sign-in refused' : null;
+  const { code, level } = (e ?? {}) as { code?: unknown; level?: unknown };
+  const message = messageOf(e);
+  if (code === 'ETIMEDOUT' || level === 'client-timeout' || /\btime(d )?-?out\b|\bETIMEDOUT\b/i.test(message)) return 'timeout';
+  if (level === 'client-authentication' || code === 530 || code === 430) return 'sign-in refused';
+  if (e instanceof ConnectionLost || level === 'client-socket' || level === 'client-dns' || code === 421 || code === 425 || code === 426 || (typeof code === 'string' && CONNECTION_CODES.has(code))) return 'connection failed';
+  if (code === SFTP_PERMISSION_DENIED || /permission denied|access (is )?denied|not permitted|\bEACCES\b|\bEPERM\b/i.test(message)) return 'permission denied';
+  return null;
+}
+
+/** How many bytes a reply and a file have in common before it quotes the file. */
+const QUOTED = 12;
+
+/** Whether `message`, a reply to a request that carried `bytes`, quotes any of them. */
+function quotesFile(message: string, bytes: Buffer): boolean {
+  if (message.length > MAX_FILE_REPLY) return true;
+  const said = Buffer.from(message);
+  if (bytes.length < QUOTED) return bytes.length >= MIN_SECRET_LENGTH && said.includes(bytes);
+  // At every place in the reply, or every few for a big file, so that looking stays quick.
+  const step = bytes.length > 1024 * 1024 ? 4 : 1;
+  for (let at = 0; at + QUOTED <= said.length; at += step) if (bytes.includes(said.subarray(at, at + QUOTED))) return true;
+  return false;
+}
+
+/** A terminal's colors and cursor moves, taken out whole: one in the middle of a secret would hide it. */
+// eslint-disable-next-line no-control-regex
+const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\^_])/g;
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
+/** Characters that could end a line, or be acted on by what shows the log: all but a newline, when `lines` are kept. */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g;
+// eslint-disable-next-line no-control-regex
+const CONTROL_BUT_NEWLINE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g;
+
+/** Takes a credential out of text, however a server may write it, and anything that could forge a line. */
+function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>) {
+  const values = new Set<string>();
+  const short: RegExp[] = [];
+  const add = (v: string) => {
+    if (v.length >= MIN_SECRET_LENGTH) values.add(v);
+    // A secret this short is in half the words there are: only where it stands alone.
+    else if (v) short.push(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(v)}(?![\\p{L}\\p{N}])`, 'gu'));
+  };
+  for (const v of credentialSecrets(credential)) {
+    add(v);
+    for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url')]) if (form.length >= MIN_SECRET_LENGTH) values.add(form);
+  }
+  if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
+  const redact = (text: string) => short.reduce((t, re) => t.replace(re, '[secret]'), redactSecrets(text.replace(PRIVATE_KEY, '[private key]'), [...values]));
+  // An address may be escaped in either case (%2F, %2f).
+  for (const v of [...values]) for (const form of secretForms(v)) if (/%[0-9A-F]{2}/.test(form)) values.add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
+  return {
+    /** Never to be written from now on, in any line. */
+    withhold: (v: string) => v.length >= MIN_SECRET_LENGTH && values.add(v),
+    /** Secrets go before the text is folded or cut, so none is left in part, and once more as folding may join one. */
+    clean(text: string, max: number, lines = false): string {
+      const folded = redact(redact(text.replace(ANSI, '').replace(/\r\n?/g, '\n')).replace(lines ? CONTROL_BUT_NEWLINE : CONTROL, ' '));
+      return folded.length > max ? `${folded.slice(0, max)}… (${folded.length - max} more characters)` : folded;
+    }
+  };
+}
+
+let operations = 0;
+
+/** The log of one operation (`name`: Test and connect, browse, publish) at `target`, written through `write`; none without it. */
+export function openWebServerLog(write: WebServerLogWrite | null, name: string, target: WebServerTarget): WebServerLog | undefined {
+  if (!write) return undefined;
+  const began = performance.now();
+  const since = (from: number) => `${Math.round(performance.now() - from)}ms`;
+  const operation = `${name} #${++operations}`;
+  const { clean, withhold } = cleaner(target);
+  const secrets = credentialSecrets(target);
+  /** Logging never throws: a line that can't be written is dropped. */
+  const safely = (run: () => void) => {
+    try {
+      run();
+    } catch {
+      // Dropped.
+    }
+  };
+  const line = (text: string) => write(`${operation} +${since(began)} ${clean(text, MAX_TEXT)}`);
+  const open = new Set<{ name: string; from: number }>();
+  const replies = new Map<string, { count: number; last: string | null }>();
+  const said = (e: unknown) => {
+    if (e instanceof WebServerError) return `${failureKind(e) ?? e.code} (${e.step}): ${e.message}`;
+    const { code } = (e ?? {}) as { code?: unknown };
+    const kind = failureKind(e);
+    return `${kind ? `${kind}: ` : ''}${typeof code === 'number' || typeof code === 'string' ? `[${code}] ` : ''}${wordsOf(e)}`;
+  };
+
+  const log: WebServerLog = {
+    note: (text) => safely(() => line(text)),
+    stage(stage, detail) {
+      const at = { name: stage, from: performance.now() };
+      safely(() => {
+        open.add(at);
+        line(`${stage}: ${detail ?? 'started'}`);
+      });
+      return (outcome) =>
+        safely(() => {
+          if (open.delete(at)) line(`${stage}: done in ${since(at.from)}${outcome ? `, ${outcome}` : ''}`);
+        });
+    },
+    reply: (kind, what, e) =>
+      safely(() => {
+        const seen = replies.get(kind) ?? { count: 0, last: null };
+        replies.set(kind, seen);
+        const text = `${what}: ${said(e)}`;
+        seen.last = ++seen.count > MAX_REPLIES ? text : null;
+        if (!seen.last) line(text);
+      }),
+    stopped: (why) =>
+      safely(() => {
+        // What stopped it may be one of those only counted.
+        for (const [kind, { count, last }] of replies) if (last) line(`${kind}: ${count - MAX_REPLIES} more refused or failed, the last ${last}`);
+        replies.clear();
+        for (const at of open) line(`${at.name}: stopped after ${since(at.from)}`);
+        open.clear();
+        line(`stopped: ${typeof why === 'string' ? why : said(why)}`);
+      }),
+    output: (what, text) =>
+      safely(() => {
+        // Each line marked, so none reads as an entry of the log.
+        const lines = clean(text, MAX_OUTPUT, true).replace(/\n+$/, '').split('\n');
+        write(`${operation} +${since(began)} ${clean(what, MAX_TEXT)}:\n${lines.map((l) => `  | ${l}`).join('\n')}`);
+      }),
+    watch(remote) {
+      const took = new Map<string, { count: number; bytes: number }>();
+      let closed = false;
+      const request = <T>(kind: string, path: string, run: Promise<T>, sent?: Buffer): Promise<T> =>
+        run.then(
+          (value) => {
+            const t = took.get(kind) ?? { count: 0, bytes: 0 };
+            took.set(kind, { count: t.count + 1, bytes: t.bytes + (sent?.length ?? (Buffer.isBuffer(value) ? value.length : 0)) });
+            return value;
+          },
+          (e: unknown) => {
+            // Once the app itself closed the connection, whatever was under way fails with it.
+            if (!closed) {
+              safely(() => {
+                if (!sent || !quotesFile(messageOf(e), sent)) return;
+                withhold(wordsOf(e));
+                withhold(messageOf(e));
+                // As the operation's own error repeats it.
+                withhold(reasonOf(e, secrets).replace(/…$/, ''));
+              });
+              log.reply(kind, `${kind} ${path}`, e);
+            }
+            throw e;
+          }
+        );
+      log.note(`connected, up to ${remote.parallel ?? 1} requests at once`);
+      return {
+        parallel: remote.parallel,
+        list: (dir) => request('list', dir, remote.list(dir)),
+        read: (path) => request('read', path, remote.read(path)),
+        write: (path, bytes) => request('write', path, remote.write(path, bytes), bytes),
+        append: (path, bytes, offset) => request('append', path, remote.append(path, bytes, offset), bytes),
+        mkdir: (path) => request('make folder', path, remote.mkdir(path)),
+        rename: (from, to) => request('rename', `${from} to ${to}`, remote.rename(from, to)),
+        remove: (path) => request('delete', path, remote.remove(path)),
+        close() {
+          if (!closed) {
+            closed = true;
+            log.note(`connection closed, requests answered: ${[...took].map(([kind, t]) => `${kind} ${t.count}${t.bytes ? ` (${t.bytes} bytes)` : ''}`).join(', ') || 'none'}`);
+          }
+          remote.close();
+        }
+      };
+    }
+  };
+  log.note(
+    `${target.protocol}://${target.host}:${target.port ?? (target.protocol === 'sftp' ? 22 : 21)}, folder ${normalizeFolder(target.folder)}, signing in with ${target.privateKey ? `a private key${target.passphrase ? ' and its passphrase' : ''}${target.password ? ' or a password' : ''}` : 'a password'}, ${target.trustedFingerprint ? `accepted identity ${target.trustedFingerprint}` : 'no identity accepted yet'}`
+  );
+  return log;
+}
