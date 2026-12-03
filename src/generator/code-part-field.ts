@@ -166,7 +166,7 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
     return marked ? named === partId : hook.test(m.attrs ? (exprOf(m, 'class') ?? '') : m.raw);
   };
   // A marker worked out as the page runs may name any part.
-  if (nodes.some((m) => m.kind === 'tag' && /\bdata-so-part=\{(?!\s*(['"`])[\w$]*\1\s*\})/.test(m.raw))) return null;
+  if (nodes.some((m) => m.kind === 'tag' && /\bdata-so-part=(?:\{(?!\s*(['"`])[\w$]*\1\s*\})|['"][^'"]*\{)/.test(m.raw))) return null;
   // A part's class taken any other way (`so_o?.['role']`, `so_o` handed on whole) may be on an element not told here.
   if (nodes.some((m) => m.kind !== 'root' && m.name !== 'script' && /\bso_o\b(?!\?\.[A-Za-z_$])/.test(m.raw))) return null;
   const tags = nodes.filter((m) => m.kind === 'tag' && isPart(m));
@@ -233,8 +233,8 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   };
   const gates = tags.map(gate);
   if (gates.includes(null)) return { binding, goes: false };
-  // One property of the whole section shown once per item goes from every item at once.
-  if (!('$item' in binding) && tags.some((t) => inEach(t).length)) return { binding, goes: false };
+  // One property of the whole section shown once per item goes from every item at once; a snippet may be rendered anywhere.
+  if (tags.some((t) => inBlock(t, 'snippet').length) || (!('$item' in binding) && tags.some((t) => inBlock(t, 'each').length))) return { binding, goes: false };
   if ('$item' in binding && !tags.every((t) => ofItem(t, names.get(t)!.slice(0, names.get(t)!.indexOf('.'))))) return { binding, goes: false };
   return { binding, goes: !readElsewhere(nodes, gates as Markup[], script, [...new Set(names.values())], '$item' in binding ? (list ?? null) : null) };
 }
@@ -242,16 +242,16 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
 const COMPONENT = /^[A-Z]|[.:]/;
 const escaped = (name: string) => name.replace(/\$/g, '\\$');
 
-/** The `{#each}` blocks a tag is in. */
-function inEach(tag: Markup): Markup[] {
+/** The blocks of one kind (`each`, `snippet`) a tag is in. */
+function inBlock(tag: Markup, name: string): Markup[] {
   const around: Markup[] = [];
-  for (let m = tag.parent; m; m = m.parent) if (m.kind === 'block' && m.name === 'each') around.push(m);
+  for (let m = tag.parent; m; m = m.parent) if (m.kind === 'block' && m.name === name) around.push(m);
   return around;
 }
 
 /** Whether the part is drawn once per item, for the item it names: in one `{#each}` alone, by the class of that item's own part. */
 function ofItem(tag: Markup, item: string): boolean {
-  const around = inEach(tag);
+  const around = inBlock(tag, 'each');
   if (around.length !== 1 || !new RegExp(`\\bas\\s+${escaped(item)}\\b(?!\\s*[:=])`).test(around[0].raw)) return false;
   return [...(exprOf(tag, 'class') ?? '').matchAll(/\bso_oi\?\.\[([^\]]*)\]/g)].every((m) => m[1].replace(/\s+/g, '') === `${item}.id`);
 }
@@ -271,7 +271,9 @@ function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: 
   if (list === null && names.some((n) => !new RegExp(`[{,]\\s*${escaped(n.split('.')[0])}\\s*[=,}]`).test(taken) || new RegExp(`:\\s*${escaped(n.split('.')[0])}(?![\\w$])`).test(taken))) return true;
   let rest = script.slice(0, from) + script.slice(at + '$props()'.length);
   const reads = (text: string) => {
-    const t = text.replace(/\bso_oi?\?\.(?:\[[^\]]*\]\?\.)?[\w$]+/g, '').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, (q) => (q.includes('${') ? q : "''"));
+    const t = text.replace(/\bso_oi?\?\.(?:\[[^\]]*\]\?\.)?[\w$]+/g, '').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, (q) => (q.includes('{') ? q : "''"));
+    // A key worked out as the page runs (`items[0][field]`) may be the field's.
+    if (list !== null && (/\]\s*(?:\?\.)?\[\s*[A-Za-z_$][\w$.]*\s*\]/.test(t) || names.some((n) => new RegExp(`(?<![\\w$.])${escaped(n.split('.')[0])}\\s*(?:\\?\\.)?\\[`).test(t)))) return true;
     // `items[0]['role']` reads the field as `.role` does.
     if (names.some((n) => new RegExp(`\\[\\s*['"\`]${escaped(n.split('.').pop()!)}['"\`]\\s*\\]`).test(text))) return true;
     return names.some((name) => {
@@ -308,7 +310,7 @@ function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: 
       if (inside.has(c)) return true;
       if (c.kind === 'tag') return !COMPONENT.test(c.name) && c.children.length > 0 && holds(c, asked);
       if (c.kind !== 'block' || c.branches) return false;
-      if (c.name === 'each') return asked.has(/^[\w$]+/.exec(c.raw)?.[0] ?? '');
+      if (c.name === 'each') return asked.has(/^([\w$]+)\s+as\b/.exec(c.raw)?.[1] ?? '');
       return c.name === 'if' && conjuncts(c.raw).some((q) => presence(q) && [...asks(q)].every((n) => asked.has(n)));
     });
   return nodes.some((m) => {

@@ -336,14 +336,17 @@ describe('the field a code component’s part shows (codePartField)', () => {
       [`{#if has(badge) || has(link)}${own}{#if true}<a href="/book">Book</a>{/if}{/if}`],
       [`${own}<div class:badge><i>x</i></div>`],
       [own + "<i>{`'${badge}'`}</i>"],
-      [`{#each [1, 2] as n (n)}${own}{/each}`]
+      [`{#each [1, 2] as n (n)}${own}{/each}`],
+      [`{#snippet mark()}${own}{/snippet}{#each [1, 2] as n (n)}{@render mark()}{/each}`],
+      [`{#if has(badge) || has(link)}${own}{#each link.concat(more) as l (l)}<a href="/x">x</a>{/each}{/if}`],
+      [`${own}<a aria-label='Book the "{badge}" package' href="/x">Book</a>`]
     ] as Array<[string, string?]>)
       expect(read(markup, script), `${markup} ${script}`).toMatchObject({ goes: false });
     expect(read(`{#if hasAny}<div>${own}</div>{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({ ...shown, goes: true });
     expect(read(`<nav aria-label={has(badge) ? badge : 'Tabs'}><i>x</i></nav>${own}`)).toEqual({ ...shown, goes: true });
     expect(read(`{#if hasAny}${own}{#if has(link)}<a href="/x">Book</a>{/if}{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({ ...shown, goes: true });
     expect(read(`{#if has(badge)}${p}{/if}<i class={so_o?.['badge']}>x</i>`)).toBeNull();
-    for (const also of [`<i data-so-part={which}>x</i>`, `<i data-so-part={'badge'}>Always here</i>`]) expect(read(own + also), also).toBeNull();
+    for (const also of [`<i data-so-part={which}>x</i>`, `<i data-so-part={'badge'}>Always here</i>`, `<i data-so-part="{'badge'}">Always here</i>`]) expect(read(own + also), also).toBeNull();
   });
 
   it('is none for a part showing several fields, or markup that can’t be read', () => {
