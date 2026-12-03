@@ -41,6 +41,7 @@ interface StoreState {
   rightTab: string;
   dockOpen: boolean;
   aiOpen: boolean;
+  chatContextEnabled: { page: boolean; scope: string };
   modal: { kind: string; id?: number; opening?: string } | null;
   inspectorFocus: { owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string; label: string } | null;
 }
@@ -51,6 +52,8 @@ interface StoreModule {
   applyWith(edit: { operations: EditOperation[]; separate?: boolean } | undefined, operations: EditOperation[], label: string, coalesceKey?: string): Promise<unknown>;
   getState(): StoreState;
   setState(patch: Partial<StoreState>): void;
+  aiOpenAsked(): boolean;
+  useStore: { subscribe(f: (s: StoreState, prev: StoreState) => void): () => void };
 }
 type PlaceResult = { kind: 'none' } | { kind: 'placed' | 'kept'; assetId: string };
 interface PlaceModule {
@@ -192,7 +195,7 @@ afterEach(async () => {
   applyCalls = 0;
   events.length = 0;
   resetPendingForTests();
-  store.setState({ snapshot: null, pendingSave: 0, toasts: [], selection: null, leftTab: 'pages', pageId: null, mode: 'edit', definitionMode: null, rightTab: 'inspect', dockOpen: false, modal: null, leaving: false, inspectorFocus: null } as Partial<StoreState>);
+  store.setState({ snapshot: null, pendingSave: 0, toasts: [], selection: null, leftTab: 'pages', pageId: null, mode: 'edit', definitionMode: null, rightTab: 'inspect', dockOpen: false, aiOpen: false, modal: null, leaving: false, inspectorFocus: null } as Partial<StoreState>);
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
@@ -980,6 +983,29 @@ describe('placing a library image from Assets (issue #13)', () => {
     beforeApply = async () => store.setState({ selection: other });
     expect(await actions.placeAsset(photo.id, shown)).toBe(true);
     expect(store.getState().selection).toBe(other);
+  });
+
+  it('selects the new image with the AI column left showing, aimed at it, when the AI showed as it was placed (#3357)', async () => {
+    const { owner, page, gallery } = await library();
+    store.setState({ selection: { owner, instancePath: [], nodeId: gallery }, rightTab: 'inspect', dockOpen: true });
+    store.setState({ aiOpen: true, chatContextEnabled: { page: true, scope: 'page' } });
+    expect(store.getState()).toMatchObject({ aiOpen: true, dockOpen: false });
+    const asked: boolean[] = [];
+    const off = store.useStore.subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && asked.push(store.aiOpenAsked())));
+    try {
+      expect(await actions.placeAsset(nook.id, actions.imagePlacement().key!)).toBe(true);
+      const first = placed(page(), nook.id)[0].id;
+      // A new target, not a call for the Inspector: the AI stays, its next message about the image.
+      expect(store.getState()).toMatchObject({ selection: { owner, instancePath: [], nodeId: first }, aiOpen: true, dockOpen: false, chatContextEnabled: { scope: 'selection' } });
+      // Dropped between content on the canvas, the same.
+      expect(await actions.dropAssetAt(photo.id, { owner, parentId: null, index: 0 }, store.getState().snapshot!.revision)).toBe(true);
+      const dropped = placed(page(), photo.id)[0].id;
+      expect(store.getState()).toMatchObject({ selection: { owner, instancePath: [], nodeId: dropped }, aiOpen: true, dockOpen: false });
+    } finally {
+      off();
+    }
+    // The AI column was never put away, so nothing records the author as choosing the Inspector over it.
+    expect(asked).toEqual([]);
   });
 
   it('puts the image in the slot a component’s design shows, not one it leaves out', async () => {

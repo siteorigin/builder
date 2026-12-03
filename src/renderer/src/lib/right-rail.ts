@@ -1,6 +1,6 @@
 import { RIGHT_TABS, type RightTab, type State } from '../store';
 import { contentMode } from './content-mode';
-import { aiChatOffered, remoteRightTabs, shellRole } from './remote-session';
+import { aiChatOffered, isRemoteShell, remoteRightTabs, shellRole } from './remote-session';
 
 /** A button on the right rail (#2965): the AI column, or one of the right panel's views. */
 export type RightRailId = 'ai' | RightTab;
@@ -58,10 +58,30 @@ export function rightRailPress(s: RailState, id: RightRailId): Partial<State> | 
 export const rightSideKey = (s: Pick<State, 'aiOpen' | 'dockOpen' | 'rightTab'>): string => `${s.aiOpen}|${s.dockOpen}|${s.rightTab}`;
 
 /**
- * What an element picked on the canvas asks of the right side: the Inspector, brought forward in the AI column's place
- * where the AI shows (#3008), or in place of Site styles. A hidden right side stays hidden. Null when nothing changes.
+ * What an element picked on the canvas asks of the right side: nothing but that the right panel's view is the Inspector.
+ * Selecting is choosing a target, so the right side stays as the author left it (#3357): the AI column, its next message
+ * now about the pick (store scopeFollows), the Inspector, or nothing at all. Site styles, which says nothing of an
+ * element, gives way to the Inspector: in its place where it shows, and as the view the right panel comes back on where
+ * the AI shows or the right side is hidden. Null when nothing changes.
  */
-export function canvasPickPanel(s: Pick<State, 'aiOpen' | 'rightTab'>): Partial<State> | null {
-  if (s.aiOpen) return { rightTab: 'inspect', dockOpen: true };
+export function canvasPickPanel(s: Pick<State, 'rightTab'>): Partial<State> | null {
   return s.rightTab === 'styles' ? { rightTab: 'inspect' } : null;
 }
+
+/**
+ * What an element selected from elsewhere asks of the right side (an Outline row, an image placed from Assets): its
+ * Inspector, brought forward, except where the AI column shows. There the selection is what the AI's next message is
+ * about, and the AI stays, as for a pick on the canvas (#3357).
+ */
+export function inspectUnlessAi(s: RailState): Partial<State> {
+  return aiShown(s) ? (canvasPickPanel(s) ?? {}) : { rightTab: 'inspect', dockOpen: true };
+}
+
+/**
+ * Whether the AI column shows aimed at the selection: its next message is an edit of what is selected, as a pick leaves
+ * it. The selection toolbar's Edit with AI then has nothing to add, and steps aside (#3357); with the AI hidden, asking a
+ * question or set to the page, it aims the AI at the selection. A guest's AI keeps its own target (RemoteChat), so a
+ * guest's button always stays.
+ */
+export const aiAimedAtSelection = (s: RailState & Pick<State, 'selection' | 'chatMode' | 'chatContextEnabled'>): boolean =>
+  aiShown(s) && !isRemoteShell(s) && !!s.selection && s.chatMode === 'edit' && s.chatContextEnabled.scope === 'selection';

@@ -45,7 +45,10 @@ let actions: {
   aiChatMode: (mode: 'ask' | 'site') => void;
   inspectElement: (ref: unknown) => void;
   openSiteStyles: () => void;
+  selectOnPage: (ref: unknown, also?: Patch) => void;
 };
+let showLayer: (ref: unknown) => void;
+let canvasPickPanel: (s: unknown) => Patch | null;
 /** Focus as the shortcut reads it: inside the AI column, or elsewhere. */
 let focusInAi = false;
 const win = { builder: { platform: 'darwin', project: { saveLocalState: async () => undefined } }, innerWidth: 1728, addEventListener: () => {}, removeEventListener: () => {} };
@@ -54,6 +57,8 @@ const state = createStarterState('business', 'Studio', false);
 const home = state.site.homePageId;
 const nodeId = state.pages[home].rootIds[0];
 const ref = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
+const otherId = state.pages[home].rootIds[1];
+const other = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: otherId };
 const asset = { id: 'as_photo', kind: 'image', name: 'Photo', path: 'static/images/photo.png' };
 const snapshot = { workspaceKey: 'w1', revision: 1, state: { ...state, assets: { ...state.assets, assets: { [asset.id]: asset } } }, conflicts: [], diagnostics: [], history: { canUndo: false, canRedo: false } };
 
@@ -62,10 +67,11 @@ beforeAll(async () => {
   vi.stubGlobal('window', win);
   ({ handleShortcut } = await import(/* @vite-ignore */ EDITOR));
   let useStore: { subscribe: typeof subscribe };
-  ({ getState, setState, oneRightPanel, attachToChat, restoreLayout, aiOpenAsked, useStore } = await import(/* @vite-ignore */ STORE));
+  ({ getState, setState, oneRightPanel, attachToChat, restoreLayout, aiOpenAsked, useStore, showLayer } = await import(/* @vite-ignore */ STORE));
   subscribe = useStore.subscribe;
   actions = await import(/* @vite-ignore */ ACTIONS);
   rail = await import(/* @vite-ignore */ RAIL);
+  ({ canvasPickPanel } = await import(/* @vite-ignore */ RAIL));
   ({ pressRightRail } = await import(/* @vite-ignore */ RIGHT_RAIL));
   // Where focus is, as the shortcut reads it when pressed (stubbed once the modules have loaded: some read the page as
   // they load).
@@ -288,5 +294,69 @@ describe('every way into the AI opens the column', () => {
     actions.askAiAbout(ref);
     expect(panels()).toMatchObject({ ai: true, dock: false });
     expect(getState()).toMatchObject({ chatMode: 'edit', chatContextEnabled: { scope: 'selection' }, selection: { nodeId } });
+  });
+});
+
+describe('a selection made while the AI column shows (#3357)', () => {
+  /** A click on the page, as the canvas takes it: the element selected, then what the pick asks of the right side. */
+  const canvasClick = (r: unknown) => {
+    actions.selectOnPage(r);
+    const panel = canvasPickPanel(getState());
+    if (panel) setState(panel);
+  };
+  /** A click on the hover label: one update, the selection with what the pick asks of the right side. */
+  const labelClick = (r: unknown) => actions.selectOnPage(r, canvasPickPanel(getState()) ?? {});
+  const FROM: Array<[string, Patch, string[]]> = [
+    ['the AI column', { aiOpen: true }, ['ai']],
+    ['the Inspector', { rightTab: 'inspect', dockOpen: true }, ['inspect']],
+    ['Site styles', { rightTab: 'styles', dockOpen: true }, ['inspect']],
+    ['a hidden right side', { dockOpen: false }, []]
+  ];
+
+  it.each(FROM.flatMap(([from, patch, after]) => [1100, 1728].map((w) => [from, w, patch, after] as const)))(
+    'leaves %s showing after picks on the page and on its hover label (Site styles gives way to the Inspector), at %ipx',
+    (_from, width, patch, after) => {
+      win.innerWidth = width;
+      setState(patch);
+      for (const [click, target] of [[canvasClick, ref], [labelClick, other], [canvasClick, ref]] as const) {
+        click(target);
+        expect(getState().selection).toEqual(target);
+        expect(pressed()).toEqual(after);
+      }
+      // The sidebar keeps its room: nothing was brought forward that would take it in a compact window.
+      expect(getState().leftTab).toBe('pages');
+    }
+  );
+
+  it('retargets the AI’s next message at each new selection, never recording the AI column as put away', () => {
+    setState({ aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' } });
+    const changes: boolean[] = [];
+    const off = subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && changes.push(aiOpenAsked())));
+    try {
+      canvasClick(ref);
+      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, selection: { nodeId }, chatContextEnabled: { scope: 'selection' } });
+      setState({ chatContextEnabled: { page: true, scope: 'page' } });
+      labelClick(other);
+      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, selection: { nodeId: otherId }, chatContextEnabled: { scope: 'selection' } });
+      // A Layers row, as before.
+      showLayer(ref);
+      expect(getState()).toMatchObject({ aiOpen: true, dockOpen: false, selection: { nodeId } });
+    } finally {
+      off();
+    }
+    expect(changes).toEqual([]);
+  });
+
+  it('still brings the Inspector forward in the AI column’s place when it is asked for', () => {
+    setState({ aiOpen: true });
+    canvasClick(ref);
+    actions.inspectElement(ref);
+    expect(pressed()).toEqual(['inspect']);
+    setState({ aiOpen: true });
+    pressRightRail('inspect');
+    expect(pressed()).toEqual(['inspect']);
+    setState({ aiOpen: true });
+    handleShortcut('\\', true, true);
+    expect(pressed()).toEqual(['inspect']);
   });
 });
