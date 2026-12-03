@@ -14,10 +14,17 @@
      The frame box under it draws the edge and shadow, so nothing about the page's edge changes as it does. */
   .kept-page { position: absolute; top: 0; left: 0; transform-origin: 0 0; border-radius: 6px; overflow: hidden; background: white; cursor: progress; }
   .kept-page canvas { display: block; }
-  /* A 24px-wide target (WCAG 2.5.8) around a 4px bar, centred in the gutter beside the page. */
-  .frame-handle { position: absolute; top: 50%; width: 24px; height: 54px; margin-top: -27px; border-radius: var(--r-sm); cursor: ew-resize; display: grid; place-items: center; z-index: 4; }
-  .frame-handle::after { content: ''; width: 4px; height: 34px; border-radius: var(--r-xs); background: var(--text-3); transition: background 120ms; }
-  .frame-handle:hover::after, .frame-handle.dragging::after, .frame-handle:focus-visible::after { background: var(--accent); }
+  /* A 24px-wide target (WCAG 2.5.8) around a grip of two short ridges, centred in the gutter beside the page: a
+     splitter's grip, not the single long pill of the page's scrollbar thumb beside it. Pointed at or focused it takes
+     the accent and grows; held, it grows further, so a drag is drawn apart from a hover. Focus rings the grip itself,
+     so the ring stays in the gutter, clear of the page's edge and the selection on it. */
+  .frame-handle { position: absolute; top: 50%; width: 24px; height: 54px; margin-top: -27px; border-radius: var(--r-sm); cursor: ew-resize; display: grid; place-items: center; z-index: 4; color: var(--text-3); outline: none; }
+  .frame-handle::after { content: ''; width: 6px; height: 24px; border-radius: 1px; background: linear-gradient(to right, currentColor 0 2px, transparent 2px 4px, currentColor 4px); transition: height 100ms ease-out; }
+  .frame-handle:hover, .frame-handle.dragging, .frame-handle:focus-visible { color: var(--accent); }
+  .frame-handle:hover::after, .frame-handle:focus-visible::after { height: 30px; }
+  .frame-handle.dragging::after { height: 40px; }
+  .frame-handle:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+  @media (prefers-reduced-motion: reduce) { .frame-handle::after { transition: none; } }
   .frame-handle.right { right: -25px; }
   .frame-handle.left { left: -25px; }
   /* The strip above the page: the same 28px row a parked chip uses, so the two sit on one line. The width label is
@@ -82,6 +89,9 @@
     .ov-selected { outline: 3px solid SelectedItem; outline-offset: -3px; }
     .ov-selected.editing { outline-style: double; outline-width: 4px; outline-offset: -4px; }
     .ov-selected.dim, .ov-selected.moving { outline-style: dashed; outline-color: SelectedItem; }
+    /* The preview's resize grips, in the gutter: system colours, the accent's place taken by Highlight. */
+    .frame-handle { color: CanvasText; }
+    .frame-handle:is(:hover, .dragging, :focus-visible) { color: Highlight; }
   }
   /* Spacing handles. One colour, the selection's (green on a shared header or footer), with the kind told by shape:
      padding a solid bar inside the box, margin a hollow bar outside it, a gap two parallel lines, a column divider an
@@ -89,18 +99,22 @@
      holds on any page, in a 24px square target (WCAG 2.5.8). The band being pointed at, focused or dragged is lit,
      edged the same way; the readout beside the handle names the value. */
   .ov-space-group { position: absolute; inset: 0; pointer-events: none; }
-  .ov-space-handle { --kl: 0 0 0 1px #fff, 0 0 0 2px #101828; position: absolute; display: grid; place-items: center; width: 24px; height: 24px; transform: translate(-50%, -50%); border-radius: var(--r-sm); pointer-events: auto; cursor: ns-resize; z-index: 1; touch-action: none; outline: none; }
+  .ov-space-handle { --focus: var(--select); --kl: 0 0 0 1px #fff, 0 0 0 2px #101828; position: absolute; display: grid; place-items: center; width: 24px; height: 24px; transform: translate(-50%, -50%); border-radius: var(--r-sm); pointer-events: auto; cursor: ns-resize; z-index: 1; touch-action: none; outline: none; }
   .ov-space-handle.x { cursor: ew-resize; }
-  .ov-space-handle::before { content: ''; box-sizing: border-box; width: 16px; height: 4px; border-radius: 2px; background: var(--select); box-shadow: var(--kl); transition: width 80ms, height 80ms; }
-  .ov-space-handle.x::before { width: 4px; height: 16px; }
-  .ov-space-handle:hover::before, .ov-space-handle.active::before, .ov-space-handle:focus-visible::before { width: 22px; height: 5px; }
-  .ov-space-handle.x:hover::before, .ov-space-handle.x.active::before, .ov-space-handle.x:focus-visible::before { width: 5px; height: 22px; }
+  /* A bar is a grab bar, long for its weight (6:1), so beside the round + it never reads as a minus sign; its target
+     runs its length. */
+  .ov-space-handle.y:not(.split, .width) { width: 32px; }
+  .ov-space-handle.x:not(.split, .width) { height: 32px; }
+  .ov-space-handle::before { content: ''; box-sizing: border-box; width: 24px; height: 4px; border-radius: 2px; background: var(--select); box-shadow: var(--kl); transition: width 80ms ease-out, height 80ms ease-out; }
+  .ov-space-handle.x::before { width: 4px; height: 24px; }
+  .ov-space-handle:hover::before, .ov-space-handle.active::before, .ov-space-handle:focus-visible::before { width: 30px; height: 6px; border-radius: 3px; }
+  .ov-space-handle.x:hover::before, .ov-space-handle.x.active::before, .ov-space-handle.x:focus-visible::before { width: 6px; height: 30px; }
   .ov-space-handle.margin::before { height: 7px; border-radius: 3.5px; background: #fff; box-shadow: inset 0 0 0 2px var(--select), 0 0 0 1px #101828; }
   .ov-space-handle.margin:hover::before, .ov-space-handle.margin.active::before, .ov-space-handle.margin:focus-visible::before { height: 8px; }
   .ov-space-handle.gap::before { height: 6px; border-radius: 1px; background: linear-gradient(var(--select) 0 2px, #fff 2px 4px, var(--select) 4px); }
-  .ov-space-handle.gap.x::before { width: 6px; height: 16px; background: linear-gradient(to right, var(--select) 0 2px, #fff 2px 4px, var(--select) 4px); }
+  .ov-space-handle.gap.x::before { width: 6px; height: 24px; background: linear-gradient(to right, var(--select) 0 2px, #fff 2px 4px, var(--select) 4px); }
   .ov-space-handle.gap:hover::before, .ov-space-handle.gap.active::before, .ov-space-handle.gap:focus-visible::before { height: 7px; }
-  .ov-space-handle.gap.x:hover::before, .ov-space-handle.gap.x.active::before, .ov-space-handle.gap.x:focus-visible::before { width: 7px; height: 22px; }
+  .ov-space-handle.gap.x:hover::before, .ov-space-handle.gap.x.active::before, .ov-space-handle.gap.x:focus-visible::before { width: 7px; height: 30px; }
   .ov-space-handle.split::before { width: 8px; height: 20px; border-radius: 3px; background: radial-gradient(circle at 50% 36%, #fff 1.3px, transparent 1.8px), radial-gradient(circle at 50% 64%, #fff 1.3px, transparent 1.8px), #101828; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #101828; }
   .ov-space-handle.split:hover::before, .ov-space-handle.split.active::before, .ov-space-handle.split:focus-visible::before { width: 9px; height: 22px; }
   /* The I-beam's keylines follow its shape: a drop shadow each way, white then ink. */
@@ -164,19 +178,18 @@
      a short list of what fits there. The kind is told by shape before it is pressed: an edge + is a round dot on the
      line it adds at, an inside + a rounded square like the box it fills. Opaque, between the overlay's white and ink
      keylines so it holds on any page; drawn, never faded. Pointed at, focused or open, it marks where it lands: a
-     heavy keylined line on its edge, or a tint over the box it fills. Open, it takes the raised face (white, its glyph
+     heavy keylined line on its edge, or a tint over the box it fills. At rest it lies flat on its line, as the other
+     overlay marks do; pointed at or open it lifts. Open, it takes the raised face (white, its glyph
      turned to a close mark); keyboard focus is the house 2px ring, 2px clear of the rim, wrapped white then ink.
-     Pointed at, it also grows a little, except under keyboard focus (the ring stays put) or reduced motion.
      Keep the Add target above a spacing handle when their hit areas overlap on a small page. */
   .ov-add-at { display: contents; }
-  .ov-add { --focus: var(--select); --add-rim: 0 0 0 1.5px #fff, 0 0 0 2.5px #101828; --add-lift: 0 2px 6px rgb(16 24 40 / 0.3); position: absolute; z-index: 2; display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 0; border-radius: 50%; background: var(--select); color: #fff; box-shadow: var(--add-rim), var(--add-lift); pointer-events: auto; cursor: pointer; outline: none; transition: transform 90ms ease-out, background-color 90ms ease-out; }
+  .ov-add { --focus: var(--select); --add-rim: 0 0 0 1px #fff, 0 0 0 2px #101828; --add-lift: 0 2px 6px rgb(16 24 40 / 0.3); position: absolute; z-index: 2; display: grid; place-items: center; width: 22px; height: 22px; margin: -11px 0 0 -11px; padding: 0; border: 0; border-radius: 50%; background: var(--select); color: #fff; box-shadow: var(--add-rim); pointer-events: auto; cursor: pointer; outline: none; transition: background-color 90ms ease-out, box-shadow 90ms ease-out, color 90ms ease-out; }
   .ov-add.inside { border-radius: var(--r-sm); }
   /* A 32px target round a 22px face (WCAG 2.5.8), square so it holds a full 24px square. */
   .ov-add::after { content: ''; position: absolute; inset: -5px; border-radius: var(--r-sm); }
   .ov-add svg { width: 14px; height: 14px; stroke-width: 2.6; transition: rotate 120ms ease-out; }
-  .ov-add:hover { background: color-mix(in srgb, var(--select) 78%, #101828); }
-  @media (prefers-reduced-motion: no-preference) { .ov-add:hover:not(:focus-visible, [aria-expanded='true']) { transform: scale(1.1); } }
-  .ov-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 4.5px; box-shadow: var(--add-rim), 0 0 0 4.5px #fff, 0 0 0 7.5px #101828, var(--add-lift); }
+  .ov-add:hover { background: color-mix(in srgb, var(--select) 78%, #101828); box-shadow: var(--add-rim), var(--add-lift); }
+  .ov-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; box-shadow: var(--add-rim), 0 0 0 4px #fff, 0 0 0 7px #101828; }
   .ov-add[aria-expanded='true'] { background: #fff; color: var(--select); transform: none; box-shadow: 0 0 0 2px var(--select), 0 0 0 3px #fff, 0 0 0 4px #101828, var(--add-lift); }
   .ov-add[aria-expanded='true'] svg { rotate: 45deg; }
   /* Where it lands. An edge's line is twice the selection's blue and keylined, so it reads apart from the outline it
