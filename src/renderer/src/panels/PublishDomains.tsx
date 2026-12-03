@@ -456,7 +456,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         // would tell of them.
         const noteNow = recordsLeft.get(bindingId)?.[name];
         if (r.ok && r.note) keepLeft(bindingId, r.domain.name, noteNow && noteNow !== noteBefore ? `${noteNow.text} ${r.note}` : r.note, true);
-        else if (r.ok && noteNow === noteBefore) keepLeft(bindingId, r.domain.name, '');
+        // A note of records replaced before is the only copy of them: it stays until dismissed.
+        else if (r.ok && noteNow === noteBefore && !noteNow?.replaced) keepLeft(bindingId, r.domain.name, '');
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [r.domain.name]: _gone, ...rest }) => rest);

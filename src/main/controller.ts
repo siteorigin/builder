@@ -12109,6 +12109,8 @@ export class Controller {
         // they choose whether to put them back.
         const kept = binding.replacedDns?.[asked.name] ?? null;
         if (kept && confirm !== this.domainConfirm(at, ['restore', asked.name, kept])) return { ok: false, code: 'failed', message: `The DNS records adding ${asked.name} replaced were kept since you were asked. Remove it again to choose whether to put them back.` };
+        // An answer to a question that offered them back, when none are kept now: asked again, never taken as Remove only.
+        if (!kept && (confirm !== undefined || restore)) return { ok: false, code: 'failed', message: `The DNS records adding ${asked.name} replaced are no longer kept with this project, so they can’t be put back. Remove it again to remove it only.` };
         const said = await at.adapter.removeDomain!(at.token, at.target, asked.name, signal, kept && restore ? kept : undefined);
         // Off the target: what was kept to put back is let go of, whichever the author chose, and any not put back are
         // said in `left`. A domain the target lists again is still its own, and so is what adding it replaced.

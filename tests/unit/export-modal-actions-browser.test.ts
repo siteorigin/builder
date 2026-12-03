@@ -549,9 +549,10 @@ const HOSTING_BRIDGE = `
     : key === 'hostingDomainDns' ? async (request) => {
         window.__calls.push(['domainDns', { ...request }]);
         if (window.__holdDns) await new Promise((r) => (window.__dnsHeld ??= []).push(r));
-        // The records adding it replaced (#3327), from window.__restoreOf, with the confirmation that stands for them.
+        // The records adding it replaced (#3327), from window.__restoreOf, and a confirmation the editor sends back only
+        // with records it offered to put back.
         const restore = (window.__restoreOf ?? {})[request.name];
-        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept', ...(restore ? { restore, confirm: request.name[0].toUpperCase().repeat(43) } : {}) };
+        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept', ...(restore ? { restore } : {}), confirm: request.name[0].toUpperCase().repeat(43) };
       }
     : key === 'hostingRemoveDomain' ? async (request) => {
         window.__calls.push(['removeDomain', { ...request }]);
@@ -6991,6 +6992,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => offer.getAttribute('data-code')).toBe('failed');
       expect(await offer.innerText()).toContain('Cloudflare refused the change.');
       await expect.poll(() => page.evaluate<string>('document.activeElement?.getAttribute("inputmode") ?? ""')).toBe('url');
+
+      // Added again with nothing to replace: the note of what it replaced before is still the only copy, and stays.
+      await page.evaluate("window.__addAnswer = (r) => { const d = { name: r.name, status: 'verifying', records: [], needsManagedDns: false }; window.__domains = [...window.__domains, d]; return { ok: true, domain: d }; }");
+      await addDomain('cart.test-studio.org');
+      await domain('cart.test-studio.org').waitFor();
+      expect(await note.innerText()).toContain('Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net');
     });
 
     it('offers to put back the records a Cloudflare Pages domain replaced as it is removed, or to remove it only (#3327)', async () => {

@@ -4196,6 +4196,34 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(await kept()).toEqual({ 'shop.books.example': expect.objectContaining({ records: KEPT }) });
   });
 
+  it('asks again when an answer offered records back that are no longer kept, never taking it as Remove only', async () => {
+    const { c, dir, binding, records, attached } = await pages();
+    const asking = { bindingId: binding.id, name: 'shop.books.example' };
+    const offer = await c.hostingAddDomain(asking);
+    if (offer.ok || offer.code !== 'dns-conflict') throw new Error('no offer');
+    expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toMatchObject({ ok: true });
+    const dns = await c.hostingDomainDns(asking);
+    if (!dns.ok || !dns.confirm) throw new Error('no offer to put them back');
+    // Let go of since the question (another removal of it, and the domain added again with nothing replaced).
+    const file = join(dir, DEPLOY_STATE_FILE);
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    delete stored.bindings.static.replacedDns;
+    writeFileSync(file, `${JSON.stringify(stored, null, 2)}\n`);
+    for (const answer of [{ restore: true, confirm: dns.confirm }, { confirm: dns.confirm }, { restore: true }])
+      expect(await c.hostingRemoveDomain({ ...asking, ...answer })).toEqual({
+        ok: false,
+        code: 'failed',
+        message: 'The DNS records adding shop.books.example replaced are no longer kept with this project, so they can’t be put back. Remove it again to remove it only.'
+      });
+    expect(attached()).toEqual(['shop.books.example']);
+    expect(records()).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+    // Asked again: nothing to offer, and removed.
+    const again = await c.hostingDomainDns(asking);
+    expect(again).not.toHaveProperty('confirm');
+    expect(await c.hostingRemoveDomain(asking)).toEqual({ ok: true });
+    expect(attached()).toEqual([]);
+  });
+
   it('keeps what a domain replaced while the project lists it again, and never a value holding a saved secret', async () => {
     const { c, binding, kept } = await pages();
     const asking = { bindingId: binding.id, name: 'shop.books.example' };

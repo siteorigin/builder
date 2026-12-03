@@ -862,14 +862,16 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     // Sent once: never again after a reply that was lost.
     expect(batches(cf)).toHaveLength(1);
 
-    // Lost before Cloudflare made it: the records stay, and the domain comes off again.
+    // No answer, and the records still there: Cloudflare may make it yet, so the domain stays and the records are said.
     const two = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
     two.cf.hook = (req) => {
       if (req.path.endsWith('/dns_records/batch')) throw new TypeError('fetch failed');
       return undefined;
     };
-    expect((await failure(two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(/Its DNS records were left as they were\./);
-    expect(two.attached()).toEqual([]);
+    const pending = (await failure(two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message;
+    expect(pending).not.toMatch(/left as they were/);
+    expect(pending).toMatch(/shop\.example\.com stays attached to the project: add it again to finish, or remove it\. If its DNS records were replaced after all, they were an A record pointing at 192\.0\.2\.10 and an AAAA record pointing at 2001:db8::1 \(proxied\)\.$/);
+    expect(two.attached()).toEqual(['shop.example.com']);
     expect(at(two.cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
 
     // Nothing can be read afterwards: the domain stays, and the records it was replacing are said as they were.
@@ -899,14 +901,14 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     expect(unsure).toMatch(/If its DNS records were replaced after all, they were an A record pointing at 192\.0\.2\.10 and an AAAA record/);
     expect(four.attached()).toEqual(['shop.example.com']);
 
-    // A CNAME to another host, lost before Cloudflare made the change: it stays, and the domain comes off again.
+    // A CNAME to another host, with no answer: never taken for the project's own, and said as it was.
     const five = setup({ zones: [{ name: 'example.com', records: [{ id: 'rec-cname', type: 'CNAME', name: 'shop.example.com', content: 'old-host.example.net', proxied: false, ttl: 3600 }] }] });
     five.cf.hook = (req) => {
       if (req.path.endsWith('/dns_records/batch')) throw new TypeError('fetch failed');
       return undefined;
     };
-    expect((await failure(five.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(/Its DNS records were left as they were\./);
-    expect(five.attached()).toEqual([]);
+    expect((await failure(five.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(/If its DNS records were replaced after all, they were a CNAME record pointing at old-host\.example\.net\.$/);
+    expect(five.attached()).toEqual(['shop.example.com']);
     expect(at(five.cf.zones[0])).toEqual(['CNAME old-host.example.net false 3600']);
   });
 
@@ -934,7 +936,10 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     };
     const e = await failure(two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', stopTwo.signal, () => true));
     expect(e.code).toBe('failed');
-    expect(e.message).toMatch(/^Cloudflare took too long to answer while replacing the DNS records of shop\.example\.com\. Its DNS records were left as they were\. shop\.example\.com stays attached to the project/);
+    expect(e.message).toBe(
+      'Cloudflare took too long to answer while replacing the DNS records of shop.example.com. If its DNS records were replaced after all, they were an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied). shop.example.com stays attached to the project: add it again to finish, or remove it.'
+    );
+    expect(two.attached()).toEqual(['shop.example.com']);
     expect(at(two.cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
   });
 
@@ -1040,6 +1045,17 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore)).toBeUndefined();
     expect(batches(cf)).toHaveLength(2);
     expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+
+    // Refused as someone deleted the app's CNAME and put one of them back by hand: said as the name is then.
+    const two = await replaced();
+    two.cf.hook = (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      two.cf.zones[0].records = [...two.cf.zones[0].records.filter((r) => r.name !== 'shop.example.com'), { id: 'rec-hand', type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: false, ttl: 300 }];
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 1004, message: 'DNS Validation Error' }] }), { status: 400 });
+    };
+    expect((await two.adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, two.restore))?.left).toBe(
+      'shop.example.com was removed from the project. Some of the DNS records it replaced were not put back, as Cloudflare refused them: an AAAA record pointing at 2001:db8::1 (proxied). Add it again in Cloudflare’s DNS settings to send visitors there again.'
+    );
   });
 
   it('puts nothing back over a record someone else put at the name, and says what to add by hand', async () => {
