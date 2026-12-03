@@ -59,9 +59,13 @@ import {
 /** Screen pixels a press must travel before it is a drag rather than a click. */
 const DRAG_START = 3;
 const altName = api.platform === 'darwin' ? 'Option' : 'Alt';
-/** Overlay pixels between a handle's centre and the readout beside it, and the readout's inset from the page's edge. */
-const HUD_OFF = 18;
+/** The readout's inset from the page's edge. */
 const HUD_INSET = 4;
+/** Half a bar handle's target along its bar: the target runs the bar's length (Canvas.css), across it is GRIP_HALF. */
+const LONG_HALF = 16;
+/** Half a handle's target each way: a bar's runs along it; a column divider's and a max width's are square. */
+const halves = (g: { kind: string; axis: 'x' | 'y' }) =>
+  g.kind === 'split' || g.kind === 'width' ? { hx: GRIP_HALF, hy: GRIP_HALF } : g.axis === 'y' ? { hx: LONG_HALF, hy: GRIP_HALF } : { hx: GRIP_HALF, hy: LONG_HALF };
 /** How far apart, centre to centre, a margin handle stands outside the padding handle on its side. */
 const STACK = 26;
 /** The readout's hint on the value's line: the gap and margin before its rule, and the rule and space after it. */
@@ -921,10 +925,14 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     const fw = frame?.width ?? Infinity;
     const fh = frame?.height ?? Infinity;
     type Spot = { left: number; top: number; slide: 'x' | 'y'; stacked?: boolean };
-    const right: Spot = { left: x + HUD_OFF, top: y - h / 2, slide: 'y' };
-    const left: Spot = { left: x - HUD_OFF - w, top: y - h / 2, slide: 'y' };
-    const below: Spot = { left: x - w / 2, top: y + HUD_OFF, slide: 'x' };
-    const above: Spot = { left: x - w / 2, top: y - HUD_OFF - h, slide: 'x' };
+    // Overlay pixels between the handle's centre and the readout beside it: past its target and focus ring each way.
+    const { hx, hy } = halves(g);
+    const offX = hx + 10;
+    const offY = hy + 6;
+    const right: Spot = { left: x + offX, top: y - h / 2, slide: 'y' };
+    const left: Spot = { left: x - offX - w, top: y - h / 2, slide: 'y' };
+    const below: Spot = { left: x - w / 2, top: y + offY, slide: 'x' };
+    const above: Spot = { left: x - w / 2, top: y - offY - h, slide: 'x' };
     const overBox: Spot = { left: x - w / 2, top: box.top - 8 - h, slide: 'x' };
     const underBox: Spot = { left: x - w / 2, top: box.top + box.height + 8, slide: 'x' };
     const leftOfBox: Spot = { left: box.left - 8 - w, top: y - h / 2, slide: 'y' };
@@ -935,24 +943,24 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
       ? []
       : g.axis === 'y'
         ? [
-            ...(band.top + band.height - y >= HUD_OFF + h + 4 ? [below] : []),
-            ...(y - band.top >= HUD_OFF + h + 4 ? [above] : []),
+            ...(band.top + band.height - y >= offY + h + 4 ? [below] : []),
+            ...(y - band.top >= offY + h + 4 ? [above] : []),
             // In the band's own row, beside the handle, where the band is at least the readout's height: on one line,
             // or on two where only that fits beside it.
             ...(band.height >= h + 8 ? [right, left].map((p) => ({ ...p, top: Math.max(band.top + 4, Math.min(p.top, band.top + band.height - 4 - h)) })) : []),
             ...(hint && band.height >= tall.h + 8
               ? [
-                  { left: x + HUD_OFF, top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)), slide: 'y' as const, stacked: true },
-                  { left: x - HUD_OFF - tall.w, top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)), slide: 'y' as const, stacked: true }
+                  { left: x + offX, top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)), slide: 'y' as const, stacked: true },
+                  { left: x - offX - tall.w, top: Math.max(band.top + 4, Math.min(y - tall.h / 2, band.top + band.height - 4 - tall.h)), slide: 'y' as const, stacked: true }
                 ]
               : [])
           ]
         : band.width >= w + 16
-          ? [{ left: band.left + band.width / 2 - w / 2, top: y + HUD_OFF, slide: 'y' as const }]
+          ? [{ left: band.left + band.width / 2 - w / 2, top: y + offY, slide: 'y' as const }]
           : [];
     // Just past its own focus ring on the box's outer side: where a keyboard adjustment's readout stays near the
     // focus readout it replaces, rather than crossing to the far side of the box.
-    const RING_OFF = GRIP_HALF + 9;
+    const RING_OFF = hy + 9;
     const pastRing: Spot = { left: x - w / 2, top: y - RING_OFF - h, slide: 'x' };
     const pastRingBelow: Spot = { left: x - w / 2, top: y + RING_OFF, slide: 'x' };
     // Side padding: inside the box's own top padding, which holds no content, when it is deep enough.
@@ -978,14 +986,16 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
     const clampY = (t: number) => Math.max(HUD_INSET, Math.min(t, fh - HUD_INSET - h));
     // Never over its own handle and focus ring. At rest, never over another handle either: the readout would hide
     // it, and a pointed-at one (which takes the pointer) would block it. During a drag the others cannot be used.
-    const RING = GRIP_HALF + 5;
-    const keep = [{ at: g.at, r: RING }, ...(live ? [] : held.filter((o) => o.id !== g.id).map((o) => ({ at: o.at, r: GRIP_HALF })))];
-    const clear = (at: { left: number; top: number }) => keep.every(({ at: o, r }) => o.x + r <= at.left || o.x - r >= at.left + w || o.y + r <= at.top || o.y - r >= at.top + h);
+    const keep = [
+      { at: g.at, rx: hx + 5, ry: hy + 5 },
+      ...(live ? [] : held.filter((o) => o.id !== g.id).map((o) => { const { hx: rx, hy: ry } = halves(o); return { at: o.at, rx, ry }; }))
+    ];
+    const clear = (at: { left: number; top: number }) => keep.every(({ at: o, rx, ry }) => o.x + rx <= at.left || o.x - rx >= at.left + w || o.y + ry <= at.top || o.y - ry >= at.top + h);
     const onPage = (at: { left: number; top: number }) => at.left >= HUD_INSET && at.top >= HUD_INSET && at.left + w <= fw - HUD_INSET && at.top + h <= fh - HUD_INSET;
     // A place along a row slides along it, to stay on the page and then to step round a handle in the way.
     const along = (p: Spot) => {
       const base = p.slide === 'x' ? clampX(p.left) : clampY(p.top);
-      const steps = keep.flatMap(({ at: o, r }) => (p.slide === 'x' ? [o.x + r + 4, o.x - r - 4 - w] : [o.y + r + 4, o.y - r - 4 - h]));
+      const steps = keep.flatMap(({ at: o, rx, ry }) => (p.slide === 'x' ? [o.x + rx + 4, o.x - rx - 4 - w] : [o.y + ry + 4, o.y - ry - 4 - h]));
       return [base, ...steps.sort((m, n) => Math.abs(m - base) - Math.abs(n - base))].map((v) => (p.slide === 'x' ? { left: v, top: p.top } : { left: p.left, top: v }));
     };
     for (const p of spots) {
@@ -1084,7 +1094,7 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
           {live?.keyboard && <span className="hint">Enter saves · Esc cancels</span>}
           {peek === 'focus' && (
             <span className="hint">
-              Arrow keys, <kbd>{altName}</kbd> 1{active.kind === 'split' ? '%' : 'px'}
+              Arrow keys, <kbd>{altName}</kbd>+arrow for 1{active.kind === 'split' ? '%' : 'px'}
             </span>
           )}
           {peek === 'hover' && <span className="hint">Drag to change</span>}

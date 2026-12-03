@@ -4342,7 +4342,8 @@ export function Canvas() {
                   const label = pointLabel(p);
                   return (
                     <span key={p.key} className="ov-add-at">
-                      <Tooltip label={label}>
+                      {/* Below a bottom edge's +, on the side the new section lands. */}
+                      <Tooltip label={label} side={p.side === 'after' ? 'bottom' : undefined}>
                       <button
                         type="button"
                         className={`ov-add ${p.side}`}
