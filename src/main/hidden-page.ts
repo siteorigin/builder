@@ -226,12 +226,13 @@ export async function inHiddenPage<T>(
         // Held only once its page has gone, with nothing to go back to, and nothing ended it meanwhile.
         hold = (await blank(wc, gone.signal)) && !gone.signal.aborted && !w.isDestroyed() && !wc.isCrashed() && keep.reuse(done.value);
       }
-      wc.removeListener('render-process-gone', lose);
-      wc.removeListener('destroyed', lose);
     }
     signal?.removeEventListener('abort', stop);
     opts.open?.delete(w);
     if (hold && keep) {
+      // The next job listens for its own losses; a window destroyed takes these with it.
+      wc.removeListener('render-process-gone', lose);
+      wc.removeListener('destroyed', lose);
       wc.navigationHistory.clear();
       keep.holder.hold(w);
     } else if (!w.isDestroyed()) w.destroy();
