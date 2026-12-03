@@ -94,9 +94,12 @@ export function softwareOf(protocol: WebServerTarget['protocol'], said: string |
   return name ? `FTP server ${name}` : null;
 }
 
+/** Characters that could break a line of the report, or turn its text around; a value of the server's with one is never read. */
+const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
 /** An absolute folder as a target writes one (webServerFolder), or null. */
 const absoluteFolder = (v: unknown): string | null => {
-  const f = typeof v === 'string' ? webServerFolder(v.trim()) : null;
+  const f = typeof v === 'string' && !UNPRINTABLE.test(v) ? webServerFolder(v.trim()) : null;
   return f && f.startsWith('/') ? f : null;
 };
 
@@ -119,7 +122,7 @@ export function folderPlace(homeReal: string, folderReal: string): string | null
 function jsonIn(text: string): Record<string, unknown> | null {
   const end = text.lastIndexOf('}');
   // From the first line that starts with it, or else from the first one at all: a login script's line may not end.
-  for (const start of new Set([text.search(/^\s*\{/m), text.indexOf('{')])) {
+  for (const start of new Set([text.search(/^[ \t]*\{/m), text.indexOf('{')])) {
     if (start < 0 || end < start) continue;
     try {
       const json = objectOf(JSON.parse(text.slice(start, end + 1)));
@@ -148,8 +151,17 @@ export interface SelectorAnswer {
  * (or switched off, turned off, not enabled). Read with quoted text and paths taken out, so a folder named so, or
  * another thing of the selector's switched off (its cache), never reads as the selector off.
  */
-const SWITCHED_OFF = /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:is|are|was|were|has been|have been)\s+(?:disabled|switched off|turned off|not enabled)\b/i;
-const switchedOffSaid = (text: string) => SWITCHED_OFF.test(text.replace(/(["'`])[^"'`\n]*\1/g, ' ').replace(/\S*[/\\]\S*/g, ' '));
+const SWITCHED_OFF = /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:(?:is|are|was|were|has been|have been)\s+)?(?:disabled|switched off|turned off|not enabled)\b/i;
+/** Whether `text` says so: its start only, as such a message is short and an answer may be megabytes long. */
+const switchedOffSaid = (text: string) =>
+  SWITCHED_OFF.test(
+    text
+      .slice(0, 4000)
+      .replace(/(["'`])[^"'`\n]*\1/g, ' ')
+      .split(/\s+/)
+      .filter((word) => !/[/\\]/.test(word))
+      .join(' ')
+  );
 
 /** The statuses the selector gives a version, as CloudLinux documents them: only `enabled` is one an app may use. */
 const STATUSES = new Set(['enabled', 'disabled', 'not_installed', 'installing', 'removing']);
@@ -161,6 +173,7 @@ const versionName = (v: WebServerNodeVersion) => v.full ?? v.name;
 
 /** An app's folder as the selector names it: below the home folder, or absolute inside it (as any of `homes` spells it). */
 function appRoot(key: string, homes: readonly string[]): string | null {
+  if (UNPRINTABLE.test(key)) return null;
   const root = key.trim();
   const inside = root.startsWith('/') ? (homes.map((h) => below(h, root)).find((r) => r !== null) ?? null) : root;
   const r = inside === null ? null : webServerAppRoot(inside);
@@ -178,7 +191,7 @@ function startupFile(v: unknown): string | null {
 function mountPath(v: unknown): string | null {
   if (typeof v !== 'string') return null;
   const path = v.trim().replace(/^\/+|\/+$/g, '');
-  return path === '' || (path.length <= 255 && !/[\u0000-\u001f\u007f]/.test(path) && path.split('/').every((p) => p !== '' && p !== '.' && p !== '..')) ? path : null;
+  return path === '' || (path.length <= 255 && !UNPRINTABLE.test(path) && path.split('/').every((p) => p !== '' && p !== '.' && p !== '..')) ? path : null;
 }
 
 /**
@@ -464,12 +477,13 @@ export function hostReportText(probe: HostProbe, made: { builder: string; at: Da
     'Checks',
     '- Sign in, and put a file in the folder and delete it: done'
   ];
-  for (const check of probe.checks) out.push(`- ${check.name}: ${check.outcome}`);
+  // An outcome may carry what the server said (an exit status), so it goes as the server's.
+  for (const check of probe.checks) out.push(`- ${check.name}: ${said(check.outcome)}`);
   if (facts.versions) out.push(`- Node.js versions offered: ${facts.versions.length ? facts.versions.map((v) => `${said(versionName(v))}${v.enabled ? '' : ' (not enabled)'}`).join(', ') : 'none'}`);
   if (facts.apps) {
     out.push(`- Node.js apps on the account: ${facts.apps.length || 'none'}${probe.appsLeftOut ? ` (and ${probe.appsLeftOut} more that could not be read)` : ''}`);
     for (const a of facts.apps) {
-      const details = [a.domain ? said(`${a.domain}${a.path ? `/${a.path}` : ''}`) : 'no address said', a.version && `Node.js ${said(a.version)}`, a.startupFile && `startup file ${said(a.startupFile)}`, a.mode, a.running === null ? null : a.running ? 'running' : 'stopped'];
+      const details = [a.domain ? said(`${a.domain}${a.path ? `/${a.path}` : ''}`) : 'no address said', a.version && `Node.js ${said(a.version)}`, a.startupFile && `startup file ${said(a.startupFile)}`, a.mode && said(a.mode), a.running === null ? null : a.running ? 'running' : 'stopped'];
       out.push(`  - ${said(a.root)}: ${details.filter(Boolean).join(', ')}`);
     }
   } else if (probe.appsLeftOut) out.push(`- Node.js apps on the account: ${probe.appsLeftOut} that could not be read`);
