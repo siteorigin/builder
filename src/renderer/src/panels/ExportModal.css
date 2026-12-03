@@ -482,6 +482,8 @@
   .publish-domain-cell > code { min-width: 0; padding-top: 3px; }
   .publish-domain-cell .copy-text { flex: none; color: var(--text-2); }
   .publish-domain-managed { display: flex; flex-direction: column; gap: 10px; }
+  .publish-domain-dns-help { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; }
+  .publish-domain-dns-help .link-btn { display: inline-flex; align-items: center; gap: 4px; font-size: inherit; }
   .publish-domain-steps { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 12px; color: var(--text-2); }
   .publish-domain-steps > ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-inline-start: 18px; }
   .publish-domain-steps li { padding-inline-start: 2px; text-wrap: pretty; overflow-wrap: anywhere; }

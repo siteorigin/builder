@@ -529,6 +529,8 @@ const HOSTING_BRIDGE = `
         if (answer) return typeof answer === 'function' ? answer(bindingId) : answer;
         return { ok: true, domains: snapshot };
       }
+    // Who runs the DNS of the records (#3330): window.__dnsManager(names), or unknown, as a failed lookup is.
+    : key === 'hostingDnsManager' ? async (names) => (window.__dnsAsked.push(names), window.__dnsManager ? window.__dnsManager(names) : null)
     : key === 'hostingAddDomain' ? async (request) => {
         window.__calls.push(['addDomain', { ...request }]);
         if (window.__addAnswer) return window.__addAnswer(request);
@@ -560,6 +562,7 @@ const HOSTING_BRIDGE = `
     ${NO_GIT}
     : any('project.' + String(key)) });
   window.__domains = [];
+  window.__dnsAsked = [];
   window.__makeDomain = (name) => name.split('.').length === 2
     ? { name, status: 'waiting-dns', records: [{ type: 'ALIAS', name, value: 'apex-loadbalancer.netlify.com', or: [{ type: 'A', name, value: '75.2.60.5' }] }], needsManagedDns: false }
     : { name, status: 'waiting-dns', records: [{ type: 'CNAME', name, value: 'test-studio.netlify.app' }], needsManagedDns: false };
@@ -6022,7 +6025,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await section().getByRole('button', { name: 'Add domain' }).click();
     };
 
-    it('adds the domain typed, shows its records as registrars name them with copy buttons, and checks again on its own and on demand', async () => {
+    it('adds the domain typed, shows its records as DNS providers name them with copy buttons, and checks again on its own and on demand', async () => {
       await open({ setup: DOMAINS, clock: true });
       await openDomains();
       await expect.poll(() => domainCalls('domains')).toEqual([['domains', 'hb_0123456789abcdef01234567']]);
@@ -6090,8 +6093,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await types(rows)).toEqual(['ALIAS', 'A']);
       expect(await rows.getByTestId('publish-domain-record-value').allInnerTexts()).toEqual(['apex-loadbalancer.netlify.com', '75.2.60.5']);
       expect(await rows.getByTestId('publish-domain-record-name').allInnerTexts()).toEqual(['test-studio.org', 'test-studio.org']);
-      expect(await domain('test-studio.org').getByTestId('publish-domain-records').innerText()).toContain('Or, if your registrar has no ALIAS or ANAME records, add this one instead:');
-      expect(await domain('test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('For test-studio.org itself, some registrars want @.');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-records').innerText()).toContain('Or, if your DNS provider has no ALIAS or ANAME records, add this one instead:');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('For test-studio.org itself, some DNS providers want @.');
       // The host's own refusal is said as it is.
       await page.evaluate("window.__addAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org is already attached to another Netlify site.' })");
       await addDomain('shop.test-studio.org');
@@ -6119,7 +6122,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       await choices.getByRole('radio', { name: 'Use www instead' }).click();
       expect(await choices.getByTestId('publish-domain-choice-move').count()).toBe(0);
-      expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding there from test-studio.org to https://www.test-studio.org');
+      expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding from test-studio.org to https://www.test-studio.org');
       const add = choices.getByRole('button', { name: 'Add www.test-studio.org' });
       expect(await add.getAttribute('class')).not.toContain('btn-primary');
       await add.click();
@@ -6129,8 +6132,56 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // The bare domain stays at the host, said as forwarded to www rather than offered again.
       expect(await status('test-studio.org')).toBe('Not used');
       await unfoldRow('test-studio.org');
-      expect(await domain('test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('Forward test-studio.org to https://www.test-studio.org');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('Forward test-studio.org to https://www.test-studio.org once');
       expect(await domain('test-studio.org').getByTestId('publish-domain-managed').count()).toBe(0);
+    });
+
+    const NAMECHEAP = `window.__dnsManager = () => ({ zone: 'test-studio.org', companies: [{ name: 'Namecheap', help: 'https://www.namecheap.com/support/dns' }], nameservers: [] });`;
+    const UNKNOWN_DNS = `window.__dnsManager = () => ({ zone: 'test-studio.org', companies: [], nameservers: ['a.example', 'b.example', 'c.example'] });`;
+    const text = (name: string) => domain(name).getByTestId('publish-domain-text').innerText();
+
+    it('names the company that runs the domain’s DNS, with a link to its DNS help (#3330)', async () => {
+      await open({ setup: `${DOMAINS} ${NAMECHEAP}` });
+      await addDomain('test-studio.org');
+      await expect.poll(() => text('test-studio.org')).toMatch(/^Add this record at Namecheap, where test-studio\.org’s DNS is managed\. If it’s already there/);
+      expect(await page.evaluate('window.__dnsAsked[0]')).toEqual(['test-studio.org']);
+      const row = domain('test-studio.org');
+      expect(await row.getByTestId('publish-domain-records').innerText()).toContain('Or, if Namecheap has no ALIAS or ANAME records, add this one instead:');
+      await row.getByRole('button', { name: 'Namecheap DNS help' }).click();
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://www.namecheap.com/support/dns']]);
+    });
+
+    it('gives the nameservers’ domains when their company is unknown, and today’s wording when the lookup fails (#3330)', async () => {
+      const records = `[{ type: 'CNAME', name: 'shop.test-studio.org', value: 'x.pages.dev' }, { type: 'TXT', name: '_cf-custom-hostname.shop.test-studio.org', value: 'abc' }]`;
+      await open({ setup: `${DOMAINS} ${UNKNOWN_DNS} window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: ${records}, needsManagedDns: false }];` });
+      await openDomains();
+      await expect.poll(() => text('shop.test-studio.org')).toMatch(/^Add these records in test-studio\.org’s DNS settings: its DNS is managed by a\.example, b\.example and c\.example\. If they’re/);
+      expect(await text('shop.test-studio.org')).not.toContain('registered');
+      expect(await page.evaluate('window.__dnsAsked[0]')).toEqual(['_cf-custom-hostname.shop.test-studio.org', 'shop.test-studio.org']);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-dns-help').count()).toBe(0);
+      // The zone the nameservers gave is what the names are entered under.
+      const hint = () => domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText();
+      expect(await hint()).toBe('If your DNS provider shows .test-studio.org beside Name/Host, enter only the part before it.');
+      // Asked again with the next check; a failed lookup says nothing of a company, nor of a zone it can't be sure of.
+      await page.evaluate("window.__dnsManager = () => Promise.reject(new Error('DNS is down.'))");
+      await choose('shop.test-studio.org', 'Check now');
+      await expect.poll(() => text('shop.test-studio.org')).toMatch(/^Add these records where shop\.test-studio\.org’s DNS is managed, usually the company you registered it with\. If they’re/);
+      expect(await hint()).toContain('shows the end of a name beside Name/Host');
+    });
+
+    it('says where the www record goes in the www choice, asked again with each check, and keeps the nameserver change at the registrar (#3330)', async () => {
+      await open({ setup: `${DOMAINS} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true }];` });
+      await openDomains();
+      const choices = domain('test-studio.org').getByTestId('publish-domain-managed');
+      await choices.getByRole('radio', { name: 'Use www instead' }).click();
+      const www = () => choices.getByTestId('publish-domain-choice-www').innerText();
+      await expect.poll(www).toContain('Add that record where test-studio.org’s DNS is managed, usually the company you registered it with.');
+      expect(await page.evaluate('window.__dnsAsked[0]')).toEqual(['www.test-studio.org']);
+      await page.evaluate(NAMECHEAP);
+      await choose('test-studio.org', 'Check now');
+      await expect.poll(www).toContain('Add that record at Namecheap, where test-studio.org’s DNS is managed.');
+      await choices.getByRole('radio', { name: 'Move DNS to Netlify' }).click();
+      expect(await choices.getByTestId('publish-domain-choice-move').innerText()).toContain('At your registrar, change test-studio.org’s nameservers');
     });
 
     it('offers both ways on when the host refuses a domain until it manages its DNS', async () => {
@@ -6279,7 +6330,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => domainCalls('checkDomain')).toEqual([['checkDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
       expect(await types(domain('shop.test-studio.org').getByTestId('publish-domain-record'))).toEqual(['TXT', 'CNAME']);
       // Never told to enter @ for the whole name, which would replace the bare domain's own record.
-      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your registrar shows the end of a name beside Name/Host, enter only the part before it, or @ if nothing is left.');
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your DNS provider shows the end of a name beside Name/Host, enter only the part before it, or @ if nothing is left.');
       // A check the host refuses is said, and stays said once the host no longer lists the domain.
       await page.evaluate("window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org was added to another Netlify site.' })");
       await choose('shop.test-studio.org', 'Check now');
