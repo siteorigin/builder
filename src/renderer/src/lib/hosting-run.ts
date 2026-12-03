@@ -192,6 +192,8 @@ export interface RunOptions {
    * (hostingRestartApp, #3340): nothing is built or sent, so the way the website goes out now doesn't matter.
    */
   restart?: true;
+  /** The restart is of the target's first publish, whose steps waited on it: they show once it answers as that release. */
+  firstPublish?: true;
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
   alive?(): boolean;
 }
@@ -206,7 +208,8 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
   if (job) return { kind: 'busy' };
   const j: Job = { id: newPublishId(), opening: o.opening, source: o.source, mode: o.mode, asked: false, stopAsked: false, finalizing: false };
   job = j;
-  setState({ hostingRun: { id: j.id, opening: j.opening, source: j.source, provider: null, host: o.host, busy: true, progress: null, stopping: false, finalizing: false, outcome: null } });
+  // A restart (#3340) says so from the start: nothing of the website is prepared.
+  setState({ hostingRun: { id: j.id, opening: j.opening, source: j.source, provider: null, host: o.host, busy: true, progress: o.restart ? { id: j.id, stage: 'restart' } : null, stopping: false, finalizing: false, outcome: null } });
   kept = null;
   // Only this publish's stages: one that has ended, or another editor's, says nothing here.
   const off = api.on('hosting:progress', (p: HostingProgress) => {
@@ -266,7 +269,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // Live is online, whether or not anything is still there to say so. Not one that didn't answer visitors as it should
     // when checked (#2815): it may be private to the host's team.
     if (r.ok) noteSiteOnline(j.opening);
-    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
+    const receiptOutcome = (l: Extract<HostingPublishResult, { receipt: HostingReceipt }>) => ({ kind: 'live' as const, receipt: l.receipt, host: label, siteName: binding.siteName, warnings: l.warnings, notes: l.notes, firstPublish: l.firstPublish || o.firstPublish === true, form: l.form, formTests: l.formTests ?? [], laterEdits: !!l.laterEdits, mode: j.mode, bindingId: binding.id, ...('backup' in l && l.backup ? { backup: l.backup } : {}) });
     if (r.ok) say({ ...receiptOutcome(r), ...(r.upToDate ? { upToDate: true as const } : {}) });
     // Live at the host and recorded, but it did not answer as it should when checked there (#2524): its receipt, and why.
     else if (r.code === 'smoke-failed') say({ ...receiptOutcome(r), unverified: r.message, ...(r.upToDate ? { upToDate: true as const } : {}) });
@@ -386,6 +389,9 @@ export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done
     case 'verify':
       if (progress.total === undefined) return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
       return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'page' : 'pages'} done` };
+    // A web server's Node.js app restarted again (#3340): nothing is built or sent.
+    case 'restart':
+      return { title: 'Restarting the app…', hint: 'Nothing is built or sent: the app is asked to restart, then checked once it runs the new version.' };
     case 'upload':
       return { title: 'Uploading files…', hint: 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
     default:

@@ -919,7 +919,8 @@ describe('Restart app and check again (#3340)', () => {
     await until(() => host.restarts.length === 1);
     expect(host.restarts[0]).toEqual({ bindingId: APP.id, id: store.getState().hostingRun!.id });
     expect(host.publishes).toEqual([]);
-    expect(store.getState().hostingRun).toMatchObject({ busy: true });
+    // Said as a restart from the start: nothing of the website is prepared.
+    expect(store.getState().hostingRun).toMatchObject({ busy: true, progress: { stage: 'restart' } });
     const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
     const failed = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
     host.settle!({ ok: false, code: 'smoke-failed', message: still, receipt: failed, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);

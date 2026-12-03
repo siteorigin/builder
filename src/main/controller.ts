@@ -11412,9 +11412,17 @@ export class Controller {
   /**
    * The adapter a publish to `binding`'s web server folder goes through (#2659), signed in to with the credential kept
    * for it; or why there is none (none kept for this target, in this folder: a copy of the project, say). The publish's
-   * log is opened with it, as `logged.log`.
+   * log is opened with it, as `logged.log`. `operation`: what the log names it (#3334), a publish unless it is the
+   * app's restart (#3340).
    */
-  private async webServerHostFor(s: ProjectSession, binding: HostingBinding, replaceSite: boolean, logged: { log?: WebServerLog }, replaceApp: string | null = null): Promise<WebServerHostAdapter | HostingFailure> {
+  private async webServerHostFor(
+    s: ProjectSession,
+    binding: HostingBinding,
+    replaceSite: boolean,
+    logged: { log?: WebServerLog },
+    replaceApp: string | null = null,
+    operation = 'publish'
+  ): Promise<WebServerHostAdapter | HostingFailure> {
     if (!binding.server) return { ok: false, code: 'invalid', message: 'That is not a web server folder.' };
     let credential: WebServerCredential | null;
     try {
@@ -11423,7 +11431,7 @@ export class Controller {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
     if (!credential) return { ok: false, code: 'not-connected', message: `No password is saved for ${binding.siteName} on this computer. Enter it again under Web server, then publish.` };
-    logged.log = openWebServerLog(this.webServerLog, 'publish', webServerTarget(binding.server, credential));
+    logged.log = openWebServerLog(this.webServerLog, operation, webServerTarget(binding.server, credential));
     return createWebServerHost({
       server: binding.server,
       credential,
@@ -12304,7 +12312,7 @@ export class Controller {
     };
     const stopped = () => (run.abort.signal.reason === STOPPED ? fail('cancelled', HOSTING_CANCELLED) : fail('closed', 'The project was closed before the app was restarted.'));
     try {
-      say('prepare');
+      say('restart');
       const owner = this.deployOwner(s);
       let binding: HostingBinding | null;
       try {
@@ -12316,7 +12324,7 @@ export class Controller {
       const receipt = binding.receipt;
       const asks = receipt?.smoke?.asks;
       if (binding.provider !== 'web-server' || binding.kind !== 'app' || !receipt || !appRestartPending(receipt) || !asks) return fail('invalid', 'The last publish there has no app waiting to restart. Publish to put the website there.');
-      const web = await this.webServerHostFor(s, binding, false, logged);
+      const web = await this.webServerHostFor(s, binding, false, logged, null, 'restart app');
       if ('ok' in web) return fail(web.code, web.message);
       const redact = (text: string) => redactSecrets(text, web.secrets);
       if (run.abort.signal.aborted || this.session !== s) return stopped();

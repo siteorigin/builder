@@ -497,8 +497,10 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     const at = live.current;
     if (busy || holds.current || !at || !binding || !publishable || binding.provider !== 'web-server' || binding.kind !== 'app') return;
     const accountName = targetAccountName(bound, binding);
-    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, alive: () => mounted.current && live.current === at });
-  }, [binding, bound, mode, publishable, busy]);
+    // The first publish's steps, held back while the app hadn't restarted, show once it has.
+    const first = outcome?.kind === 'live' && outcome.firstPublish && outcome.bindingId === binding.id;
+    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, ...(first ? { firstPublish: true as const } : {}), alive: () => mounted.current && live.current === at });
+  }, [binding, bound, mode, publishable, busy, outcome]);
 
   const keep = () => keepOutcome(opening, outcome?.kind === 'live' ? outcome : null);
 
