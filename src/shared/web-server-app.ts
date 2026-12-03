@@ -152,6 +152,16 @@ export function webServerAppSetupValues(app: Pick<WebServerNodeApp, 'root' | 'st
 /** A full site's target as the author's word that its app is set up is given for (#3343): the server, how it is reached, the folder, the address and the app. */
 type AppTarget = { provider: string; server?: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username' | 'folder' | 'publicUrl' | 'trustedFingerprint'>; app?: WebServerNodeApp };
 
+/** A hosting account's way in, as what a test found of its Node.js apps is kept for (#3343). */
+export type WebServerNodeAccount = Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username'>;
+
+/**
+ * Whether `a` and `b` reach the same hosting account's Node.js apps (#3343): the same user on the same server, over SFTP
+ * and FTPS (cPanel's two ways in to one account), or at the very same port. Two SFTP services on one host name at
+ * different ports may be different machines.
+ */
+export const webServerSameNodeAccount = (a: WebServerNodeAccount, b: WebServerNodeAccount): boolean => a.host === b.host && a.username === b.username && (a.protocol !== b.protocol || a.port === b.port);
+
 /** Whether `b` is a Node.js app the author sets up in cPanel and hasn't yet said is set up (#3343): nothing is published to it until they do. */
 export const webServerAppAwaitsSetup = (b: AppTarget | null | undefined): boolean => !!b && b.provider === 'web-server' && !!b.server && b.app?.manualSetup?.confirmed === false;
 

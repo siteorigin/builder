@@ -41,7 +41,7 @@ import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { NODE_SERVER_MIN_VERSION, publishDeployTarget, runsOnNode } from '@shared/deploy-target';
-import { WEB_SERVER_APP_SETUP_NEEDED, WEB_SERVER_STARTUP_FILE, webServerAppAddress, webServerAppAwaitsSetup, webServerAppNotAnswering, webServerAppNotAnsweringMessage, webServerAppRoot, webServerAppSetupKey, webServerNodeUnavailableMessage, type WebServerNodeApp } from '@shared/web-server-app';
+import { WEB_SERVER_APP_SETUP_NEEDED, WEB_SERVER_STARTUP_FILE, webServerAppAddress, webServerAppAwaitsSetup, webServerAppNotAnswering, webServerAppNotAnsweringMessage, webServerAppRoot, webServerAppSetupKey, webServerNodeUnavailableMessage, webServerSameNodeAccount, type WebServerNodeApp } from '@shared/web-server-app';
 import { ownServerHook } from './project/server-hook';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
@@ -9554,6 +9554,11 @@ export class Controller {
   /** The projects whose web server target is being kept as it was saved (hostingSetWebServer): no publish starts meanwhile. */
   private webServerSaving = new Set<ProjectSession>();
   /**
+   * The projects testing a web server for the site with a server, by how many tests (#3343): no full site's publish starts
+   * meanwhile, as a test can find the account runs no Node.js apps, which stops that publish before it sends anything.
+   */
+  private webServerTestingFull = new Map<ProjectSession, number>();
+  /**
    * Where each web server target last found a website in its folder (#2659): replacing it is agreed to there alone
    * (#3294). `app`: the Node.js app in the folder as it was found, when the question was whether to change it (#3341).
    */
@@ -10490,36 +10495,46 @@ export class Controller {
     if (signal.aborted || this.closing || this.session !== s) return closed;
     let found: string[];
     let hostReport: WebServerHostReport;
+    // Until what it found is kept (#3343): a full site's publish started meanwhile could go to a server found to run no apps.
+    if (full) this.webServerTestingFull.set(s, (this.webServerTestingFull.get(s) ?? 0) + 1);
     try {
-      ({ found, host: hostReport } = await testWebServer(tested, this.webServerConnect, signal, {
-        owner: s.state.manifest.projectId,
-        makeFolder: !full && r.makeFolder === true,
-        app: full,
-        // An app's folder that isn't there yet is the first publish's to make, where the server can set the app up (#3341).
-        ...(nodeApp ? { nodeApp: nodeAppWanted(nodeApp.root, address) ?? undefined } : {}),
-        log: openWebServerLog(this.webServerLog, 'Test and connect', tested),
-        builder: app.getVersion()
-      }));
-    } catch (e) {
-      if (signal.aborted || this.closing || this.session !== s) return closed;
-      // No app's folder, on a server found to run no Node.js apps: said as that, which is why there is none (#3343).
-      if (e instanceof NodeAppsUnavailableError) return this.webServerNodeRefused(s, owner, server, e.host, signal);
-      if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
-        const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
-        // What the server shows now is what may be accepted; an identity accepted before for it no longer holds.
-        this.webServerBrowseShown.set(endpoint, { s, fingerprint: identity.fingerprint });
-        if (this.webServerBrowseTrust.get(endpoint)?.fingerprint !== identity.fingerprint) this.webServerBrowseTrust.delete(endpoint);
-        return { ok: false, code: 'untrusted-server', message: reasonOf(e, testSecrets), identity };
+      try {
+        ({ found, host: hostReport } = await testWebServer(tested, this.webServerConnect, signal, {
+          owner: s.state.manifest.projectId,
+          makeFolder: !full && r.makeFolder === true,
+          app: full,
+          // An app's folder that isn't there yet is the first publish's to make, where the server can set the app up (#3341).
+          ...(nodeApp ? { nodeApp: nodeAppWanted(nodeApp.root, address) ?? undefined } : {}),
+          log: openWebServerLog(this.webServerLog, 'Test and connect', tested),
+          builder: app.getVersion()
+        }));
+      } catch (e) {
+        if (signal.aborted || this.closing || this.session !== s) return closed;
+        // No app's folder, on a server found to run no Node.js apps: said as that, which is why there is none (#3343).
+        if (e instanceof NodeAppsUnavailableError) return await this.webServerNodeRefused(s, owner, server, e.host, signal);
+        if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
+          const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
+          // What the server shows now is what may be accepted; an identity accepted before for it no longer holds.
+          this.webServerBrowseShown.set(endpoint, { s, fingerprint: identity.fingerprint });
+          if (this.webServerBrowseTrust.get(endpoint)?.fingerprint !== identity.fingerprint) this.webServerBrowseTrust.delete(endpoint);
+          return { ok: false, code: 'untrusted-server', message: reasonOf(e, testSecrets), identity };
+        }
+        // A message of the app's own, with the server's reply last and already cut short: room for a long folder's name too.
+        const message = reasonOf(e, testSecrets, 2500);
+        if (e instanceof MissingFolderError) return { ok: false, code: 'not-found', message, canMakeFolder: true };
+        if (e instanceof HostingError) return { ok: false, code: e.code, message };
+        return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
       }
-      // A message of the app's own, with the server's reply last and already cut short: room for a long folder's name too.
-      const message = reasonOf(e, testSecrets, 2500);
-      if (e instanceof MissingFolderError) return { ok: false, code: 'not-found', message, canMakeFolder: true };
-      if (e instanceof HostingError) return { ok: false, code: e.code, message };
-      return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
+      if (signal.aborted || this.closing || this.session !== s) return closed;
+      // A site with a server never goes to a server found to run no Node.js apps (#3343): said with why.
+      if (full && hostReport.status === 'unavailable') return await this.webServerNodeRefused(s, owner, server, hostReport, signal);
+    } finally {
+      if (full) {
+        const left = (this.webServerTestingFull.get(s) ?? 0) - 1;
+        if (left > 0) this.webServerTestingFull.set(s, left);
+        else this.webServerTestingFull.delete(s);
+      }
     }
-    if (signal.aborted || this.closing || this.session !== s) return closed;
-    // A site with a server never goes to a server found to run no Node.js apps (#3343): said with why.
-    if (full && hostReport.status === 'unavailable') return this.webServerNodeRefused(s, owner, server, hostReport, signal);
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     // No publish starts while the credential and the target change together (#3294): the credential is kept for how the
     // target signs in, so a publish started in between could find none for the target it read.
@@ -10636,21 +10651,12 @@ export class Controller {
   }
 
   /**
-   * Whether `a` and `b` reach the same hosting account's Node.js apps (#3343): the same user on the same server, over
-   * SFTP and FTPS (cPanel's two ways in to one account), or at the very same port. Two SFTP services on one host
-   * name at different ports may be different machines.
-   */
-  private static webServerSameNodeAccount(a: WebServerFolder, b: WebServerFolder): boolean {
-    return Controller.webServerSameLogin(a, b) && (a.protocol !== b.protocol || a.port === b.port);
-  }
-
-  /**
    * The full site's target `full` with what a test of `server` found of the account's Node.js apps (#3343): that they
    * are unavailable, and why, or that they run after all. The very same `full` when it is no Node.js app on the same
    * account (webServerSameNodeAccount), when the test couldn't tell, or nothing changes.
    */
   private static nodeAppsFound(full: HostingBinding | null, server: WebServerFolder, report: WebServerHostReport): HostingBinding | null {
-    if (report.status === 'unknown' || full?.provider !== 'web-server' || !full.server || !full.app || !Controller.webServerSameNodeAccount(full.server, server)) return full;
+    if (report.status === 'unknown' || full?.provider !== 'web-server' || !full.server || !full.app || !webServerSameNodeAccount(full.server, server)) return full;
     const nodeUnavailable = report.status === 'unavailable' ? report.reason : null;
     return full.app.nodeUnavailable === nodeUnavailable ? full : { ...full, app: { ...full.app, nodeUnavailable } };
   }
@@ -11042,6 +11048,7 @@ export class Controller {
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
     if (s && this.webServerSaving.has(s)) return fail('busy', 'The web server is being saved. Publish once it is done.');
+    if (s && mode === 'full' && this.webServerTestingFull.has(s)) return fail('busy', 'The web server is being tested for the site with a server. Publish once it is done.');
     if (this.settingEnv(s)) return fail('busy', 'A variable or a domain is being changed at the host. Publish once it is done.');
     if (!s || this.closing) return fail('closed', 'No project open.');
     // Registered before anything is waited for, so calling it off, or the project closing, stops it at any point.

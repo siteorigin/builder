@@ -1339,32 +1339,31 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(await publishFull(c)).toMatchObject({ ok: true });
   });
 
-  it('uploads nothing to an app whose server is found to run no Node.js apps while its site is built (#3343)', async () => {
+  it('starts no publish of the site with a server while Test and connect tests its web server, and uploads nothing to an app found meanwhile to have none (#3343)', async () => {
     const at = await appSite();
-    const { c, host } = at;
+    const { c, dir, host, builder } = at;
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok) throw new Error(saved.message);
     await confirmApp(c);
-    // Test and connect started, then Publish while it signs in: the test finds Node.js apps gone from the account while
-    // the site builds, and the build waits until that is kept.
-    let building!: () => void;
-    const built = new Promise<void>((resolve) => (building = resolve));
-    let kept!: () => void;
-    const refusalKept = new Promise<void>((resolve) => (kept = resolve));
-    c.hostingServerBuilder = fixtureServerBuilder({ during: async () => (building(), refusalKept) });
+    // Test and connect started, then Publish while it signs in: the publish waits for what the test finds.
     const connect = c.webServerConnect;
-    let publishing: ReturnType<typeof publishFull> | null = null;
+    let during: unknown = null;
     c.webServerConnect = async (target, signal) => {
       c.webServerConnect = connect;
-      publishing = publishFull(c);
-      await built;
+      during = await publishFull(c);
       return connect(target, signal);
     };
     host.exec = answers({ stdout: shellSays('missing') });
     expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: false, code: 'unsupported-target' });
-    kept();
-    expect(await publishing!).toMatchObject({ ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('no-selector') });
+    expect(during).toMatchObject({ ok: false, code: 'busy' });
+    expect(builder.calls).toEqual([]);
+    // Found to run none while the site builds (kept by another window of it, say): nothing is sent there.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(dir) };
+    const ready = { ...saved.binding, app: { ...saved.binding.app!, manualSetup: { confirmed: true }, nodeUnavailable: null } };
+    await writeDeployBinding(dir, owner, ready);
+    c.hostingServerBuilder = fixtureServerBuilder({ during: () => writeDeployBinding(dir, owner, { ...ready, app: { ...ready.app, nodeUnavailable: 'selector-off' } }) });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('selector-off') });
     expect(existsSync(join(host.root, APP, 'prerendered'))).toBe(false);
     expect(existsSync(join(host.root, APP, NODE_APP_RESTART_FILE))).toBe(false);
   });

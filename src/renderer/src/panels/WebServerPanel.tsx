@@ -30,7 +30,7 @@ import { Segmented, Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import type { HostPanelProps } from './PublishPanel';
 import { Tooltip } from '../components/Tooltip';
-import { hostReportAccount, rememberHostReport, rememberNodeApps, useNodeAppsUnavailable, WebServerHostReport } from './WebServerHostReport';
+import { rememberHostReport, rememberNodeApps, useNodeAppsUnavailable, WebServerHostReport } from './WebServerHostReport';
 import { WebServerAppSetupSteps } from './WebServerAppSetup';
 import './WebServerPanel.css';
 
@@ -307,7 +307,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
         // full site's target already there.
         // Said by the form's own note for that account alone, so it goes once another account is typed.
         if ('hostReport' in r) {
-          rememberNodeApps(hostReportAccount({ host: webServerHost(request.host) ?? request.host, username: request.username }), opening, r.hostReport);
+          rememberNodeApps({ protocol: request.protocol, host: webServerHost(request.host) ?? request.host, port: request.port ?? WEB_SERVER_DEFAULT_PORTS[request.protocol], username: request.username }, opening, r.hostReport);
           return void refresh();
         }
         if (!mounted.current) return;
@@ -361,7 +361,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
   // The app as the form names it (#3343): the values cPanel's Setup Node.js App takes for it, once its folder and address are ones it takes.
   const setupValues = app ? webServerAppSetupValues({ root: appRootOf(draft), startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION }, webServerPublicUrl(draft.publicUrl)) : null;
   // The account the form names, when a host report found it runs no Node.js apps: a site with a server can't go there.
-  const noNode = useNodeAppsUnavailable(app && webServerHost(draft.host) && draft.username.trim() ? hostReportAccount({ host: webServerHost(draft.host)!, username: draft.username.trim() }) : null);
+  const noNode = useNodeAppsUnavailable(app && webServerHost(draft.host) && draft.username.trim() ? { protocol: draft.protocol, host: webServerHost(draft.host)!, port: draft.port.trim() ? Number(draft.port.trim()) : WEB_SERVER_DEFAULT_PORTS[draft.protocol], username: draft.username.trim() } : null);
 
   const shownProblem = problem ? (
     <p className="web-server-problem" id={`${ids}-problem`} role="alert">

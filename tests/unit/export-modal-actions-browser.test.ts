@@ -3068,6 +3068,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => panel.getByTestId('web-server-app-unavailable').innerText()).toMatch(/it has no Setup Node\.js App.*Test and connect checks it again\.$/);
     expect(await panel.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining('it has no Setup Node.js App')]);
     expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(0);
+    // The same account over FTPS is the same cPanel account; an SFTP service at another port may be another machine.
+    await panel.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(1);
+    await panel.getByRole('radio', { name: 'SFTP', exact: true }).click();
+    await panel.getByLabel('Port', { exact: true }).fill('2222');
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
+    await panel.getByLabel('Port', { exact: true }).fill('');
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').count()).toBe(1);
     await panel.getByLabel('User name').fill('shop@books.example');
     await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
     expect(await panel.innerText()).not.toContain('it has no Setup Node.js App');
