@@ -33,9 +33,9 @@ const removalListeners = new Map<string, Set<(succeeded: boolean) => void>>();
 /** One removal's note: each its own object, so a later one is told from an earlier one that says the same. */
 interface LeftRecord {
   text: string;
-  /** It tells of records adding the domain replaced that could not be kept (#3327): nothing else holds them, so a
-   *  removal adds to it rather than forgetting it. */
-  replaced?: true;
+  /** What an add said of records it replaced that could not be kept (#3327), within `text`: nothing else holds them,
+   *  so a removal adds to it, and an add again keeps it, until the author dismisses it. */
+  replaced?: string;
 }
 // What each removal left in DNS (#3326), by target (its binding's ID) and domain: kept here, as the domain's row is gone,
 // and the dialog may be closed or the project opened again by the time it is known. It stays until the author dismisses
@@ -48,10 +48,10 @@ const subscribeLeft = (changed: () => void) => {
   return () => void leftListeners.delete(changed);
 };
 /** Keep (or with '', forget) what removing `name` from the target left in DNS. */
-function keepLeft(bindingId: string, name: string, left: string, replaced?: boolean) {
+function keepLeft(bindingId: string, name: string, left: string, replaced?: string) {
   const { [name]: was, ...rest } = recordsLeft.get(bindingId) ?? NONE_LEFT;
   if (!left && was === undefined) return;
-  const now = left ? { ...rest, [name]: replaced ? { text: left, replaced: true as const } : { text: left } } : rest;
+  const now = left ? { ...rest, [name]: replaced ? { text: left, replaced } : { text: left } } : rest;
   if (Object.keys(now).length) recordsLeft.set(bindingId, now);
   else recordsLeft.delete(bindingId);
   leftListeners.forEach((changed) => changed());
@@ -455,9 +455,9 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         // Records it replaced that could not be kept (#3327) are said the same way, after any such note: nothing else
         // would tell of them.
         const noteNow = recordsLeft.get(bindingId)?.[name];
-        if (r.ok && r.note) keepLeft(bindingId, r.domain.name, noteNow && noteNow !== noteBefore ? `${noteNow.text} ${r.note}` : r.note, true);
-        // A note of records replaced before is the only copy of them: it stays until dismissed.
-        else if (r.ok && noteNow === noteBefore && !noteNow?.replaced) keepLeft(bindingId, r.domain.name, '');
+        if (r.ok && r.note) keepLeft(bindingId, r.domain.name, noteNow && noteNow !== noteBefore ? `${noteNow.text} ${r.note}` : r.note, r.note);
+        // What a removal left is over; a note of records replaced before is the only copy of them, and stays until dismissed.
+        else if (r.ok && noteNow === noteBefore) keepLeft(bindingId, r.domain.name, noteNow?.replaced ?? '', noteNow?.replaced);
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [r.domain.name]: _gone, ...rest }) => rest);
@@ -518,7 +518,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         // Kept whatever the dialog shows by now: nothing else would tell the author of it. Nor of records adding it
         // replaced that could not be kept (#3327): what the removal left is said before them.
         const was = recordsLeft.get(bindingId)?.[name];
-        if (r.ok) keepLeft(bindingId, name, was?.replaced ? [r.left, was.text].filter(Boolean).join(' ') : (r.left ?? ''), was?.replaced);
+        if (r.ok) keepLeft(bindingId, name, was?.replaced ? [r.left, was.replaced].filter(Boolean).join(' ') : (r.left ?? ''), was?.replaced);
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [name]: _gone, ...rest }) => rest);

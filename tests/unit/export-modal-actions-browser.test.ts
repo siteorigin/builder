@@ -6978,11 +6978,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const note = page.locator('[data-testid="publish-domain-left"][data-domain="cart.test-studio.org"]');
       await expect.poll(() => note.innerText()).toContain('Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net, but SiteOrigin Builder could not keep it with this project.');
 
-      // Removed later with nothing left in its DNS: that note stays, as nothing else holds what it replaced.
+      // Removed later, leaving its CNAME: said first, and the note of what it replaced stays, as nothing else holds it.
+      await page.evaluate("window.__removeAnswer = (r) => ((window.__domains = window.__domains.filter((d) => d.name !== r.name)), { ok: true, left: 'The CNAME record for ' + r.name + ' is still there.' })");
       await choose('cart.test-studio.org', 'Remove…');
       await page.getByRole('dialog', { name: 'Remove cart.test-studio.org?' }).getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('cart.test-studio.org').count()).toBe(0);
-      expect(await note.innerText()).toContain('Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net');
+      expect(await note.innerText()).toMatch(/The CNAME record for cart\.test-studio\.org is still there\. Adding cart\.test-studio\.org replaced a CNAME record pointing at old-host\.example\.net/);
+      await page.evaluate('window.__removeAnswer = null');
 
       // Refused once agreed to: told under the field, which takes the focus as the Replace button has gone.
       await addDomain('gone.test-studio.org');
@@ -6993,10 +6995,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await offer.innerText()).toContain('Cloudflare refused the change.');
       await expect.poll(() => page.evaluate<string>('document.activeElement?.getAttribute("inputmode") ?? ""')).toBe('url');
 
-      // Added again with nothing to replace: the note of what it replaced before is still the only copy, and stays.
+      // Added again with nothing to replace: what the removal left is over, and the note of what it replaced before is
+      // still the only copy, so it stays.
       await page.evaluate("window.__addAnswer = (r) => { const d = { name: r.name, status: 'verifying', records: [], needsManagedDns: false }; window.__domains = [...window.__domains, d]; return { ok: true, domain: d }; }");
       await addDomain('cart.test-studio.org');
       await domain('cart.test-studio.org').waitFor();
+      await expect.poll(() => note.innerText()).not.toContain('is still there');
       expect(await note.innerText()).toContain('Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net');
     });
 

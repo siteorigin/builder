@@ -874,6 +874,12 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     expect(two.attached()).toEqual(['shop.example.com']);
     expect(at(two.cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
 
+    // Busy, the records still there: an answer that refuses nothing, so the same.
+    const busy = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    busy.cf.hook = (req) => (req.path.endsWith('/dns_records/batch') ? new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Service unavailable' }] }), { status: 503 }) : undefined);
+    expect((await failure(busy.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(/stays attached to the project: add it again to finish, or remove it\. If its DNS records were replaced after all/);
+    expect(busy.attached()).toEqual(['shop.example.com']);
+
     // Nothing can be read afterwards: the domain stays, and the records it was replacing are said as they were.
     const three = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
     let reads = 0;
