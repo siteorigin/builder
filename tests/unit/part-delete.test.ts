@@ -91,7 +91,7 @@ function cardDesign(): ComponentDefinition {
         b.text('again', 'h3', prop('twice')),
         b.link('cta', prop('ctaLink'), prop('cta'), 'primary', { when: prop('cta') }),
         b.text('fixed', 'p', 'Written in the design'),
-        b.repeat('rows', 'items', [b.el('row', 'article', {}, [b.text('quote', 'blockquote', item('quote')), b.text('role', 'span', item('role'), { when: item('role') }), b.text('stamp', 'em', prop('stamp'), { when: prop('stamp') })])])
+        b.repeat('rows', 'items', [b.el('row', 'article', {}, [b.text('quote', 'blockquote', item('quote')), b.text('role', 'span', item('role'), { when: item('role') }), b.text('stamp', 'small', prop('stamp'), { when: prop('stamp') })])])
       ])
   };
   return { ...FOUNDATION_AUTHOR.managed(spec), owner: 'project' as const };
