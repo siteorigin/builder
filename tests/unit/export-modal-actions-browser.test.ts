@@ -2705,6 +2705,39 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.getByTestId('publish-next').innerText()).toContain('Share your website’s address');
   });
 
+  it('restarts a Node.js app from its target, trusting a changed identity on the way, while a link to a draft stops publishing (#3340)', async () => {
+    // Home links to a draft page: the website waits on it.
+    const start = blank('https://books.example');
+    start.site.deployTarget = 'node';
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Internal bridge plan', route: '/bridge-plan/' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
+    ]);
+    const receipt = { url: 'https://books.example/', revision: 3, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {}, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'a'.repeat(43) } };
+    const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+    await open({ state, setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__binding = ${JSON.stringify(app)};` });
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'live', by: 'host', host: 'Your web server', site: 'books.example', address: 'https://books.example/', hostTarget: { bindingId: '${app.id}', host: 'Your web server', site: 'books.example', provider: 'web-server', state: 'live', checkFailed: ${JSON.stringify(still)} } } } }))`);
+    // The draft link stops publishing, not the restart: nothing of the project is sent.
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    const restart = page.getByTestId('publish-restart-app');
+    await expect.poll(() => restart.count()).toBe(1);
+    expect(await restart.getAttribute('aria-disabled')).toBeNull();
+    await restart.click();
+    await expect.poll(() => page.evaluate('window.__restarts?.length ?? 0')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 shows another host key.', identity: { kind: 'host-key', fingerprint: 'SHA256:${'b'.repeat(43)}', changed: true }, warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    const trust = outcome.getByRole('button', { name: 'Trust the new identity and restart the app' });
+    expect(await trust.getAttribute('aria-disabled')).toBeNull();
+    await trust.click();
+    await expect.poll(() => page.evaluate('window.__restarts.length')).toBe(2);
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+  });
+
   it('browses the server’s folders from the account’s home, asks about its identity first, and saves the folder and the identity accepted (#2660)', async () => {
     const fingerprint = 'SHA256:' + 'c'.repeat(43);
     await open({

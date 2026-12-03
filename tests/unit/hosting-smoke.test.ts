@@ -542,12 +542,13 @@ describe('checking that a Node.js app runs the release just published', () => {
   });
 
   it('asks once more as its time runs out, rather than leaving the end of it unasked', async () => {
-    // Restarted 1.2 s in: with 1 s between asks, the last ask comes at the 1.5 s the app is given, not before it.
+    // Restarted 1.2 s in: with 3 s between asks, the last ask comes at the 1.5 s the app is given, not 3 s in.
     const began = Date.now();
     const at = app(() => (Date.now() - began >= 1_200 ? published : before));
-    const smoke = await check(at.fetch, { releaseBudgetMs: 1_500, backoffMs: [1_000] });
+    const smoke = await check(at.fetch, { releaseBudgetMs: 1_500, backoffMs: [3_000] });
     expect(smoke.checks[0]).toEqual({ kind: 'release', result: 'passed', path: '/venue/' });
-    expect(at.asked).toHaveLength(3);
+    expect(at.asked).toHaveLength(2);
+    expect(Date.now() - began).toBeLessThan(2_700);
   }, 10_000);
 
   it('keeps any address a check asks, however long or written, whole or not at all (#3340)', () => {

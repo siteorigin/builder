@@ -1160,8 +1160,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   {outcome.identity.kind === 'host-key' ? 'Host key fingerprint' : 'Certificate fingerprint'}: <code>{outcome.identity.fingerprint}</code>
                 </span>
                 <span className="publish-receipt-actions">
-                  {/* Asked as the app was restarted (#3340): trusted, it is restarted again, and nothing is published. */}
-                  <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && void hosting.trustServer().then((ok) => ok && (outcome.restart ? void hosting.restartApp() : onPublish()))}>
+                  {/* Asked as the app was restarted (#3340): trusted, it is restarted again, and nothing is published, so
+                      nothing in the draft that would stop a publish holds it back. */}
+                  <button type="button" className="btn btn-primary" aria-describedby={`${targetId}-trust ${targetId}-trust-message ${targetId}-fingerprint`} aria-disabled={locked || (unavailable && !outcome.restart) || !hosting.publishable || undefined} onClick={() => !(locked || (unavailable && !outcome.restart) || !hosting.publishable) && void hosting.trustServer().then((ok) => ok && (outcome.restart ? void hosting.restartApp() : onPublish()))}>
                     {outcome.restart ? (outcome.identity.changed ? 'Trust the new identity and restart the app' : 'Trust this server and restart the app') : outcome.identity.changed ? 'Trust the new identity and publish' : 'Trust this server and publish'}
                   </button>
                   <button type="button" className="btn" onClick={() => (hosting.dismiss(), backToDestination())}>

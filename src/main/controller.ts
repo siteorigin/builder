@@ -11097,6 +11097,8 @@ export class Controller {
         // can make it private to the team, and visitors then get Netlify's sign-in page.
         const visitorCheck = !built && !locked && !behindHost && bound.provider === 'netlify';
         const checkAtHost = !!built || locked || !!behindHost || visitorCheck;
+        // Listed from the build before anything is sent: once the host has it, its receipt is kept without a wait (#3340).
+        const endpoints = checkAtHost && built ? await listEndpoints(built.within).catch(() => []) : [];
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -11318,7 +11320,6 @@ export class Controller {
         // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
-        const endpoints = checkAtHost && built ? await listEndpoints(built.within).catch(() => []) : [];
         // A Node.js app on a web server (#3340) is checked once it answers as the release just put there: what is still to
         // ask is kept from the start, so a project closed while the app restarts can still restart it and check it again.
         const release = checkAtHost ? web?.release : undefined;

@@ -1217,15 +1217,16 @@ describe('a Node.js app’s folder', () => {
       write: async (path, bytes) => {
         if (path !== releaseFile || dropped) return m.remote.write(path, bytes);
         // Half of it written, then the connection lost.
-        dropped = bytes.toString().slice(0, 40);
+        // Up to the end of the key.
+        dropped = bytes.toString().slice(0, 8 + 64);
         m.seed(path, dropped);
         throw new ConnectionLost('the connection was closed');
       }
     });
     const done = await send(dropping, appBuild(), { release: { release: newRelease(), deployId: 'ws_00000000000000d1' } });
-    expect(dropped).toMatch(/^\{"key":"[0-9a-f]{32}/);
+    expect(dropped).toMatch(/^\{"key":"[0-9a-f]{64}$/);
     // The key it began to write, not one made again from the unfinished file.
-    expect(dropped).toContain(done.release!.key.slice(0, 32));
+    expect(dropped).toContain(done.release!.key);
     expect(readReleaseFile(m.files.get(releaseFile)!.bytes)).toMatchObject({ key: done.release!.key });
   });
 
@@ -1254,7 +1255,11 @@ describe('a Node.js app’s folder', () => {
       ['another publish', () => undefined],
       ['another release', () => m.seed(at(NODE_APP_RELEASE_FILE), m.files.get(at(NODE_APP_RELEASE_FILE))!.bytes.toString().replace(published.deployId, 'ws_00000000000000c2'))],
       ['no release', () => m.files.delete(at(NODE_APP_RELEASE_FILE))],
-      ['an upload under way', () => m.seed(at(PUBLISH_RECORD), JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), pending: { phase: 'staging', puts: {} } }))]
+      ['an upload under way', () => m.seed(at(PUBLISH_RECORD), JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), pending: { phase: 'staging', puts: {} } }))],
+      // The record of the files another publish's, though the release file still names this one.
+      ['another record', () => m.seed(at(PUBLISH_RECORD), JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), deployId: 'ws_00000000000000c3' }))],
+      // A second release file the server would take for the same one, in another case.
+      ['a second release file', () => m.seed(at(NODE_APP_RELEASE_FILE.toUpperCase().replace('TMP/', 'tmp/')), m.files.get(at(NODE_APP_RELEASE_FILE))!.bytes.toString())]
     ];
     const kept = new Map([...m.files].map(([k, v]) => [k, v.bytes]));
     for (const [what, change] of refusals) {

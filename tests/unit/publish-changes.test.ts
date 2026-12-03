@@ -955,11 +955,11 @@ describe('Restart app and check again (#3340)', () => {
     await ended;
     expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: {}, bindingId: APP.id });
     // A first publish's steps go along with it, to show once the app answers.
-    const first = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { form: null, formTests: [] } });
+    const first = run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true, firstPublish: { form: 'signup', formTests: ['/join/'] } });
     await until(() => host.restarts.length === 2);
     host.settle!({ ok: false, code: 'untrusted-server', message: 'The server’s identity has changed.', identity: { kind: 'host-key', fingerprint: 'SHA256:abc', changed: true }, warnings: [] } as never);
     await first;
-    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: { firstPublish: { form: null, formTests: [] } } });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'trust', restart: { firstPublish: { form: 'signup', formTests: ['/join/'] } } });
   });
 
   it('shows the first publish’s steps and its forms to test once the app answers as it', async () => {
