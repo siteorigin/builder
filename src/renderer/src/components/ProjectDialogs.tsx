@@ -982,7 +982,7 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     memoryRelease.forgone();
     let r: { ok: boolean; message?: string };
     try {
-      r = await api.projects.create({ name: name.trim(), parentDir: parent, starter, sampleImages: images, themeId: theme.id, ...(variation && starter !== 'showcase' ? { variation } : {}), ...(redesign ? { redesign: true } : {}), attempt: id });
+      r = await api.projects.create({ name: name.trim(), parentDir: parent, starter, sampleImages: images, themeId: theme.id, ...(variation && starter !== 'showcase' && theme.styleVariations?.some((v) => v.id === variation) ? { variation } : {}), ...(redesign ? { redesign: true } : {}), attempt: id });
     } catch (e) {
       r = { ok: false, message: `The project could not be created: ${errorText(e)}` };
     } finally {

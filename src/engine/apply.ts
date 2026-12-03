@@ -5558,7 +5558,6 @@ function themeApply(state: ProjectState, themeId: string, ctx: ApplyContext): Op
   }
   // Fonts ship with their theme. One the site chose itself (a site style, a text style, an element's font, a project
   // component's code) would silently fall back to a system font under a theme without it.
-  const current = getTheme(state.site.themeId);
   const fontTokens = new Set(current.tokens.filter((t) => t.group === 'font').map((t) => t.id));
   for (const f of current.fonts)
     // A font the project imported itself stays whatever the theme.

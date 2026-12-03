@@ -10,7 +10,7 @@
  *
  * The old project's pages stay in the old project, untouched: their sections are the old theme's components.
  */
-import type { CollectionDoc, ProjectState, SiteDoc } from '@shared/types';
+import type { AssetRecord, CollectionDoc, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { clone } from './install';
 import { defaultLayout } from './collection-layouts';
 
@@ -50,6 +50,13 @@ export interface RedesignCarried {
   collections: number;
   entries: number;
   assets: number;
+  /** The library's files the carried records name, under the project folder: the editor copies these, and only these. */
+  files: string[];
+}
+
+/** Every file of the project a library record names: its own, its copies, and the picture an edit was made from. */
+export function assetRecordFiles(a: AssetRecord): string[] {
+  return [a.file, ...(a.variants ?? []).map((v) => v.file), ...(a.edit?.source?.file ? [a.edit.source.file] : [])].filter((f): f is string => typeof f === 'string' && f.startsWith('static/assets/'));
 }
 
 /**
@@ -65,9 +72,11 @@ export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried
   }
   // The library first: entries and site settings name its files.
   let assets = 0;
+  const files: string[] = [];
   for (const [id, a] of Object.entries(from.assets.assets)) {
     if (Object.hasOwn(to.assets.assets, id)) continue;
     to.assets.assets[id] = clone(a);
+    files.push(...assetRecordFiles(a));
     assets++;
   }
   let entries = 0;
@@ -77,7 +86,37 @@ export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried
     settings.template = defaultLayout(to, settings);
     if (settings.archiveTemplate) delete settings.archiveTemplate;
     to.collections[id] = { settings, entries: clone(c.entries) };
+    // A collection synced from an outside source keeps syncing: its source's settings come with it.
+    const sid = settings.sourceId;
+    if (typeof sid === 'string' && Object.hasOwn(from.sources ?? {}, sid)) (to.sources ??= {})[sid] = clone(from.sources![sid]);
+    else if (sid !== undefined) delete settings.sourceId;
     entries += Object.keys(c.entries).length;
   }
-  return { collections: collections.length, entries, assets };
+  site.redirects = carriedRedirects(to, from);
+  if (!(site.redirects as unknown[]).length) delete site.redirects;
+  return { collections: collections.length, entries, assets, files: [...new Set(files)] };
+}
+
+/**
+ * The old site's redirects that still lead somewhere in the new one. One to an old page follows that page's address to
+ * the new site's page there, if it has one; one to an entry or a collection's archive keeps it when it came over. A
+ * redirect from an address the new site now uses for a page of its own is dropped, since that page answers there.
+ */
+function carriedRedirects(to: ProjectState, from: ProjectState): SiteRedirect[] {
+  const pageAt = new Map(Object.values(to.pages).map((p) => [p.route.toLowerCase(), p.id]));
+  const entries = new Set(Object.values(to.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
+  const out: SiteRedirect[] = [];
+  for (const r of from.site.redirects ?? []) {
+    if (pageAt.has(r.from.toLowerCase())) continue;
+    if (r.archiveOf !== undefined && !Object.hasOwn(to.collections ?? {}, r.archiveOf)) continue;
+    if (r.pageId !== undefined) {
+      const route = Object.hasOwn(from.pages, r.pageId) ? from.pages[r.pageId].route : undefined;
+      const id = route ? pageAt.get(route.toLowerCase()) : undefined;
+      if (id) out.push({ ...clone(r), pageId: id });
+      continue;
+    }
+    if (r.entryId !== undefined && !entries.has(r.entryId)) continue;
+    out.push(clone(r));
+  }
+  return out;
 }

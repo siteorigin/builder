@@ -17,7 +17,7 @@ import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, checkPackSignature, t
 import { loadPackDir } from '../../src/main/packs/loader';
 import { zipEntries } from '../../src/main/zip';
 import { createPublicKey } from 'node:crypto';
-import { readdirSync, statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const flag = (name: string) => {
@@ -53,15 +53,12 @@ try {
   const { pack } = await loadPackDir(dir, { dir: dirname(dir), source: 'user' });
   if (!pack.signed) throw new Error('The release did not load as signed.');
   const id = basename(dir);
-  const entries: Array<{ name: string; data: Buffer }> = [];
-  const walk = (rel: string) => {
-    for (const name of readdirSync(join(dir, rel)).sort()) {
-      const r = rel ? `${rel}/${name}` : name;
-      if (statSync(join(dir, r)).isDirectory()) walk(r);
-      else entries.push({ name: `${id}/${r}`, data: readFileSync(join(dir, r)) });
-    }
-  };
-  walk('');
+  // Exactly the files the signed manifest lists, each a plain file: nothing else in the folder goes out.
+  const listed = [PACK_MANIFEST, PACK_SIGNATURE, ...Object.keys((JSON.parse(manifest.toString('utf8')) as { files: Record<string, unknown> }).files).sort()];
+  const entries = listed.map((r) => {
+    if (!lstatSync(join(dir, r)).isFile()) throw new Error(`${r} is not a plain file.`);
+    return { name: `${id}/${r}`, data: readFileSync(join(dir, r)) };
+  });
   const out = resolve(flag('--out') ?? `${id}-${pack.version}.sopack`);
   writeFileSync(out, await zipEntries(entries));
   console.log(`${pack.name} ${pack.version}, signed with ${keyId}: ${out}`);

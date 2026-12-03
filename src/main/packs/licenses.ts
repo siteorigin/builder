@@ -13,6 +13,8 @@ import { randomBytes } from 'node:crypto';
 
 /** One licence the person added. */
 export interface ThemeLicense {
+  /** Names the licence to the editor, which never sees the key itself. */
+  id: string;
   /** As the store issued it; shown only as its last characters. */
   key: string;
   /** The theme it is for, once the store has said. */
@@ -30,7 +32,7 @@ const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9-]{7,99}$/;
 async function read(userData: string): Promise<LicenseFile> {
   try {
     const raw = JSON.parse(await fs.readFile(join(userData, FILE), 'utf8')) as LicenseFile;
-    return { licenses: Array.isArray(raw?.licenses) ? raw.licenses.filter((l) => l && typeof l.key === 'string' && KEY_RE.test(l.key)) : [] };
+    return { licenses: Array.isArray(raw?.licenses) ? raw.licenses.filter((l) => l && typeof l.key === 'string' && KEY_RE.test(l.key) && typeof l.id === 'string' && /^[0-9a-f]{16}$/.test(l.id)) : [] };
   } catch {
     return { licenses: [] };
   }
@@ -45,9 +47,9 @@ async function write(userData: string, data: LicenseFile): Promise<void> {
   await fs.rename(tmp, join(userData, FILE));
 }
 
-/** The licences, each key shown by its last four characters only. */
+/** The licences, each key shown by its last four characters only, named by an ID of its own. */
 export async function listLicenses(userData: string): Promise<Array<{ id: string; hint: string; themeId?: string; addedAt: string }>> {
-  return (await read(userData)).licenses.map((l) => ({ id: l.key.slice(-8), hint: `…${l.key.slice(-4)}`, ...(l.themeId ? { themeId: l.themeId } : {}), addedAt: l.addedAt }));
+  return (await read(userData)).licenses.map((l) => ({ id: l.id, hint: `…${l.key.slice(-4)}`, ...(l.themeId ? { themeId: l.themeId } : {}), addedAt: l.addedAt }));
 }
 
 export async function addLicense(userData: string, key: string): Promise<{ ok: true } | { ok: false; message: string }> {
@@ -55,15 +57,15 @@ export async function addLicense(userData: string, key: string): Promise<{ ok: t
   if (!KEY_RE.test(k)) return { ok: false, message: 'That is not a licence key. Copy the whole key from the email the theme came with.' };
   const data = await read(userData);
   if (data.licenses.some((l) => l.key === k)) return { ok: true };
-  data.licenses.push({ key: k, addedAt: new Date().toISOString() });
+  data.licenses.push({ id: randomBytes(8).toString('hex'), key: k, addedAt: new Date().toISOString() });
   await write(userData, data);
   return { ok: true };
 }
 
-/** Remove the licence `id` names (its last eight characters, as listLicenses gives them). */
+/** Remove the licence `id` names, as listLicenses gives it. */
 export async function removeLicense(userData: string, id: string): Promise<void> {
   const data = await read(userData);
-  const next = data.licenses.filter((l) => l.key.slice(-8) !== id);
+  const next = data.licenses.filter((l) => l.id !== id);
   if (next.length !== data.licenses.length) await write(userData, { licenses: next });
 }
 

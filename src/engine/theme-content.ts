@@ -6,6 +6,7 @@
  * What is placed is the project's own from then on: nothing keeps it tied to the theme.
  */
 import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema } from '@shared/types';
+import { isBinding } from '@shared/types';
 import { newId, stableHash } from '@shared/ids';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
@@ -86,13 +87,15 @@ export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown
       const id = ref(o.assetId)!.key;
       const media = pack.media?.find((m) => m.id === id) ?? fail(`${pack.name} has no sample picture "${id}".`);
       const out: Record<string, unknown> = {};
-      for (const [k, x] of Object.entries(o)) out[k] = k === 'assetId' ? mediaAsset(id) : walk(x);
+      for (const [k, x] of Object.entries(o)) if (k !== '__proto__') out[k] = k === 'assetId' ? mediaAsset(id) : walk(x);
       if (typeof out.alt !== 'string' || !out.alt) out.alt = media.alt;
       return out as unknown as ImageValue;
     }
     const out: Record<string, unknown> = {};
     const cleared: string[] = [];
     for (const [k, x] of Object.entries(o)) {
+      // Pack data is JSON: an own "__proto__" key would set the copy's prototype rather than a value.
+      if (k === '__proto__') continue;
       const link = x as Partial<LinkValue> | null;
       if (link && typeof link === 'object' && !Array.isArray(link) && typeof link.target === 'string' && ref(link.target)) {
         const r = ref(link.target)!;
@@ -166,15 +169,36 @@ function placeInstance(state: ProjectState, pack: ThemePack, n: PackInstanceNode
   const inst = makeInstance(def, {}, variants);
   inst.id = id;
   const given = resolveRefs(state, pack, n.props ?? {}, ctx) as Record<string, unknown>;
+  const itemIds = new Map<string, string>();
   for (const [k, v] of Object.entries(given)) {
     const schema = own(def.properties, k) ?? fail(`${where}: ${def.name} has no property "${k}".`);
+    // A collection layout reads the entry (`{ $entry: field }`): the binding is kept as it is.
+    if (isBinding(v)) {
+      inst.props[k] = clone(v);
+      continue;
+    }
     inst.props[k] = normalizeProp(schema, withItemIds(schema, v), state, `${def.name} → ${schema.label}`);
-    if (schema.type === 'list' && Array.isArray(inst.props[k])) inst.props[k] = (inst.props[k] as ListItem[]).map((it) => ({ ...it, id: newId('i') }));
+    if (schema.type === 'list' && Array.isArray(inst.props[k]))
+      inst.props[k] = (inst.props[k] as ListItem[]).map((it) => {
+        const id = newId('i');
+        itemIds.set(it.id, id);
+        return { ...it, id };
+      });
   }
-  for (const key of ['name', 'anchor', 'overrides', 'itemOverrides', 'appear', 'listSources'] as const) {
+  // A link the content names but this project lacks is no link, and the words that went with it, the component's
+  // own default included, go with it.
+  for (const [k, v] of Object.entries(n.props ?? {})) {
+    const target = v && typeof v === 'object' && !Array.isArray(v) ? (v as { target?: unknown }).target : undefined;
+    const now = given[k] as Partial<LinkValue> | undefined;
+    if (typeof target === 'string' && CONTENT_REF_RE.test(target) && now?.type === 'none')
+      for (const label of pairedLabels(k)) if (own(def.properties, label) && !own(given, label)) inst.props[label] = '';
+  }
+  for (const key of ['name', 'anchor', 'overrides', 'itemOverrides', 'appear', 'listSources', 'when', 'unless'] as const) {
     const v = (n as unknown as Record<string, unknown>)[key];
     if (v !== undefined) (inst as unknown as Record<string, unknown>)[key] = clone(v);
   }
+  // Styles for one item follow it to its new ID.
+  if (inst.itemOverrides) inst.itemOverrides = Object.fromEntries(Object.entries(inst.itemOverrides).flatMap(([id, s]) => (itemIds.has(id) ? [[itemIds.get(id)!, s]] : [])));
   noting?.(def.componentId, Object.fromEntries(Object.keys(given).map((k) => [k, clone(inst.props[k])])));
   if (ctx.owner && ctx.owner.kind !== 'component') fillBusinessDetails(state, ctx.owner, inst, given);
   return inst;
@@ -185,6 +209,11 @@ function placeInstance(state: ProjectState, pack: ThemePack, n: PackInstanceNode
  * `pack`, its placeholders resolved. The returned tree is not attached anywhere yet.
  */
 export function placeTree(state: ProjectState, pack: ThemePack, tree: PackTree, ctx: PlaceContext, where: string): NodeTree {
+  return placeTreeIds(state, pack, tree, ctx, where).tree;
+}
+
+/** placeTree, with the new ID each of the content's nodes was given. */
+export function placeTreeIds(state: ProjectState, pack: ThemePack, tree: PackTree, ctx: PlaceContext, where: string): { tree: NodeTree; ids: Map<string, string> } {
   const order = reachable(tree, where);
   const ids = new Map(order.map((id) => [id, newId('n')]));
   const remap = (list: string[] | undefined) => (list ?? []).map((id) => ids.get(id)!);
@@ -203,7 +232,7 @@ export function placeTree(state: ProjectState, pack: ThemePack, tree: PackTree, 
     if (Array.isArray(copy.children)) copy.children = remap(copy.children);
     nodes[id] = copy;
   }
-  return { rootIds: remap(tree.rootIds), nodes };
+  return { tree: { rootIds: remap(tree.rootIds), nodes }, ids };
 }
 
 /** The installed theme a piece of content comes from: the site's theme unless another is named. */

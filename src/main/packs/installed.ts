@@ -3,6 +3,7 @@
  * anything can open a project or read the catalogue (packs/gate.ts), from the releases in the app's resources and the
  * person's `userData/packs` folder. Adding, changing or removing a pack takes effect at the next start.
  */
+import { recoverInstalls } from './install-file';
 import { join } from 'node:path';
 import { registerPacks, type ThemePack } from '@catalogue/index';
 import { BUNDLED_PACK_IDS } from '@catalogue/pack';
@@ -38,6 +39,7 @@ function register(packs: LoadedPack[]): void {
 
 /** Load and register every valid pack under these folders. */
 export async function loadInstalledPacks(roots: PackRoot[]): Promise<PackCatalogue> {
+  for (const r of roots) if (r.source === 'user') await recoverInstalls(r.dir);
   const { packs, refused } = await loadPacks(roots);
   const userDir = roots.find((r) => r.source === 'user')?.dir ?? '';
   const builtInMissing = !packs.some((p) => p.pack.source === 'bundled' && !p.pack.devOnly);

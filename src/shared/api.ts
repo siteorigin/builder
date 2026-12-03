@@ -2477,7 +2477,8 @@ export interface BuilderApi {
      * Import an installed theme's sample pictures (by their IDs in the theme) into the open project's library, under the
      * IDs its page layouts and patterns name them by, before one of those is placed. Pictures already there are kept.
      */
-    importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number } | { ok: false; message: string }>;
+    /** Add a theme's sample pictures to the library, outside undo; `revision` says what it moved the project from and to. */
+    importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }>;
     addLibraryFont(ref: LibraryFontRef, opening: string): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
     /** A file of a font library family to draw its preview with, and the words to draw. */
     fontLibraryPreview(ref: LibraryFontRef, /** The author's own words, whose characters' files come too. */ text?: string): Promise<{ ok: true; /** The files to draw it with, each for its own characters. */ files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; /** "300 700" for a variable file. */ weight: string }>; sample: string; /** The family's weights ("100 900"), each of them when its files are one weight each, whether it has italics, and its licence. */ facts: { weights: string; steps?: number[]; italic: boolean; license: string }; /** The characters of `text` the family has no file for. */ missing: string; /** Whether a file it needed could not be fetched. */ partial: boolean } | { ok: false; message: string }>;
@@ -3015,6 +3016,8 @@ export interface BuilderApi {
    */
   on(channel: 'project:changed', cb: (snap: ProjectSnapshot) => void): () => void;
   on(channel: 'project:closed', cb: () => void): () => void;
+  /** A theme was installed or removed (Settings → Themes): the catalogue as it is now. */
+  on(channel: 'packs:changed', cb: (catalogue: PackCatalogue) => void): () => void;
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;

@@ -6,10 +6,29 @@
  */
 import { promises as fs } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, comparePackVersions } from '@catalogue/pack';
 import { extractEntries, readZipEntries, ZipError } from '../unzip';
-import { loadPackDir, Refused } from './loader';
+import { LIMITS, loadPackDir, Refused } from './loader';
+import { PACK_SIGNATURE } from './signing';
+
+export interface InstallOptions {
+  /** The version of the theme already installed, if any; an older release than it is refused. */
+  installedVersion?: (id: string) => string | undefined;
+  allowDowngrade?: boolean;
+  /** Why the theme cannot be replaced now (the open project uses it), or null. */
+  inUse?: (id: string) => string | null;
+}
+
+/** Where an installed release is moved while another takes its place: found again at startup if the app stopped. */
+export const asideName = (id: string) => `.old-${id}-${randomBytes(6).toString('hex')}`;
+
+/** Every file under `dir`, as paths relative to it with forward slashes. */
+async function filesUnder(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const e of await fs.readdir(dir, { recursive: true, withFileTypes: true })) if (!e.isDirectory()) out.push(relative(dir, join(e.parentPath, e.name)).split(sep).join('/'));
+  return out;
+}
 
 /** The file extension of a theme release. */
 export const PACK_FILE_EXTENSION = '.sopack';
@@ -21,7 +40,8 @@ export type InstallResult = { ok: true; id: string; name: string; version: strin
  * ship, which an unsigned release may reuse unchanged. `installedVersion`: the version of the theme already there, if
  * any; an older release than it is refused (pass `allowDowngrade` to install it anyway).
  */
-export async function installPackFile(file: string, userDir: string, reviewed: ReadonlySet<string>, installedVersion?: (id: string) => string | undefined, allowDowngrade = false): Promise<InstallResult> {
+export async function installPackFile(file: string, userDir: string, reviewed: ReadonlySet<string>, opts: InstallOptions = {}): Promise<InstallResult> {
+  const { installedVersion, allowDowngrade = false, inUse } = opts;
   let entries;
   try {
     entries = await readZipEntries(file);
@@ -34,6 +54,8 @@ export async function installPackFile(file: string, userDir: string, reviewed: R
   if (tops.size !== 1 || !PACK_ID_RE.test(top) || !entries.some((e) => e.path === `${top}/${PACK_MANIFEST}`))
     return { ok: false, message: `That file is not a theme release: a ${PACK_FILE_EXTENSION} file holds one folder, named after its theme, with ${PACK_MANIFEST} in it.` };
   if ((BUNDLED_PACK_IDS as readonly string[]).includes(top)) return { ok: false, message: `The theme "${top}" ships with SiteOrigin Builder, so it cannot be installed from a file.` };
+  // Unpacked whole before it is checked: held to a theme's size, not a project's.
+  if (entries.reduce((n, e) => n + (e.path.startsWith(`${top}/`) ? e.size : 0), 0) > LIMITS.packBytes) return { ok: false, message: `That theme is larger than ${LIMITS.packBytes / 1024 ** 2} MB, the most a theme may be.` };
   await fs.mkdir(userDir, { recursive: true });
   const staging = join(userDir, `.staging-${randomBytes(6).toString('hex')}`);
   const staged = join(staging, top);
@@ -47,10 +69,15 @@ export async function installPackFile(file: string, userDir: string, reviewed: R
       return { ok: false, message: e instanceof Refused ? `The theme was not installed: ${e.message}` : `The theme could not be read: ${(e as Error).message}` };
     }
     const { pack } = loaded;
+    // Only the files the (signed) manifest lists are kept: anything else the archive carried goes.
+    const listed = new Set([PACK_MANIFEST, PACK_SIGNATURE, ...Object.keys((JSON.parse(await fs.readFile(join(staged, PACK_MANIFEST), 'utf8')) as { files?: object }).files ?? {})]);
+    for (const rel of await filesUnder(staged)) if (!listed.has(rel)) await fs.rm(join(staged, rel), { force: true });
+    const busy = inUse?.(pack.id);
+    if (busy) return { ok: false, message: busy };
     const before = installedVersion?.(pack.id);
     if (before && !allowDowngrade && comparePackVersions(pack.version, before) < 0) return { ok: false, message: `${pack.name} ${before} is installed, which is newer than this file's ${pack.version}.` };
     const dest = join(userDir, pack.id);
-    const old = join(userDir, `.old-${randomBytes(6).toString('hex')}`);
+    const old = join(userDir, asideName(pack.id));
     const had = await fs.lstat(dest).then(() => true).catch(() => false);
     if (had) await fs.rename(dest, old);
     try {
@@ -74,8 +101,22 @@ export async function removeInstalledPack(id: string, userDir: string): Promise<
   const dir = join(userDir, id);
   const st = await fs.lstat(dir).catch(() => null);
   if (!st?.isDirectory()) return { ok: false, message: 'That theme is not installed.' };
-  const gone = join(userDir, `.old-${randomBytes(6).toString('hex')}`);
+  const gone = join(userDir, `.gone-${randomBytes(6).toString('hex')}`);
   await fs.rename(dir, gone);
   await fs.rm(gone, { recursive: true, force: true });
   return { ok: true };
+}
+
+/**
+ * Put right what an install or removal the app stopped in the middle of left: a release moved aside whose
+ * replacement never arrived goes back, and staging and moved-aside folders are cleared. Run before loading.
+ */
+export async function recoverInstalls(userDir: string): Promise<void> {
+  const names = await fs.readdir(userDir).catch(() => [] as string[]);
+  for (const name of names) {
+    const aside = /^\.old-([a-z][a-z0-9-]{0,39})-[0-9a-f]{12}$/.exec(name);
+    const dir = join(userDir, name);
+    if (aside && !names.includes(aside[1]) && !(await fs.lstat(join(userDir, aside[1])).catch(() => null))) await fs.rename(dir, join(userDir, aside[1])).catch(() => undefined);
+    else if (aside || name.startsWith('.staging-') || name.startsWith('.gone-')) await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }

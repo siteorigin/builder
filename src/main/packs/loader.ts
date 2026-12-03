@@ -4,6 +4,7 @@
  * loading one reads and checks files and never runs anything in it. A pack that fails any check is refused
  * whole, with a reason a person can act on, and the rest still load.
  */
+import { validateRoute } from '@shared/routes';
 import { promises as fs, type Stats } from 'node:fs';
 import { join, relative, sep, isAbsolute } from 'node:path';
 import { z } from 'zod';
@@ -431,8 +432,11 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
   const pack = { components: Object.fromEntries(m.components.map((c) => [c.id, c])) } as unknown as ProjectState;
   for (const def of m.components) {
     if (def.kind !== 'managed' || !def.tree) continue;
+    const deps = new Set(def.dependencies ?? []);
     for (const [id, n] of Object.entries(def.tree.nodes)) {
       if (n.kind !== 'instance') continue;
+      // Placing a component installs it with what it names as dependencies, and nothing else.
+      if (n.definitionId !== def.id && !deps.has(n.definitionId)) refuse(`Component ${def.componentId}: node "${id}" places "${n.definitionId}", which the component does not list among its dependencies.`);
       for (const slot of Object.keys(n.slots ?? {})) {
         const decl = slotDecl(pack, n, slot);
         const target = pack.components[n.definitionId];
@@ -522,17 +526,22 @@ function checkContent(m: PackManifest) {
     if (kit.pages.filter((p) => p.route === '/').length !== 1) refuse(`${where} needs exactly one page at "/", its Home page.`);
     const routes = new Set<string>();
     for (const p of kit.pages) {
+      const problem = validateRoute(p.route);
+      if (problem) refuse(`${where}: the page "${p.key}" has the address ${p.route}: ${problem}`);
       if (routes.has(p.route.toLowerCase())) refuse(`${where} has two pages at ${p.route}.`);
       routes.add(p.route.toLowerCase());
     }
     if (kit.variation && !variations.has(kit.variation)) refuse(`${where} uses the style variation "${kit.variation}", which the pack does not have.`);
     const collections = new Set((kit.collections ?? []).map((c) => c.key));
+    // A collection is made in order, so its settings and entries name only those made before it, and itself.
+    const before = new Set<string>();
     for (const c of kit.collections ?? []) {
+      before.add(c.key);
       for (const [field, target] of [['entryLayout', 'entry'], ['archiveLayout', 'archive']] as const) {
         const id = c[field];
         if (id && collectionLayouts.get(id)?.target !== target) refuse(`${where}: the collection "${c.key}" uses the ${target} layout "${id}", which the pack does not have.`);
       }
-      refs(`${where}: the collection "${c.key}"`, c, keys, collections);
+      refs(`${where}: the collection "${c.key}"`, c, keys, new Set(before));
     }
     tree(`${where}: its header`, kit.header, keys, collections);
     tree(`${where}: its footer`, kit.footer, keys, collections);
@@ -716,6 +725,7 @@ export async function loadPacks(roots: PackRoot[]): Promise<{ packs: LoadedPack[
   // A bundled pack's folder is named for it, so its ID stays the app's even when that release fails to load.
   const bundled = new Set([...BUNDLED_PACK_IDS, ...found.filter((f) => f.root.source === 'bundled').map((f) => f.loaded?.pack.id ?? f.dir.split(sep).pop()!)]);
   const userCount = new Map<string, number>();
+  const fileOwner = new Map<string, string>();
   for (const f of found) if (f.loaded && f.root.source === 'user') userCount.set(f.loaded.pack.id, (userCount.get(f.loaded.pack.id) ?? 0) + 1);
   for (const f of found) {
     if (f.refusal) {
@@ -726,7 +736,16 @@ export async function loadPacks(roots: PackRoot[]): Promise<{ packs: LoadedPack[
     if (f.root.source === 'user' && bundled.has(id)) refused.push({ dir: f.dir, packId: id, reason: `A theme with the ID "${id}" ships with SiteOrigin Builder, so an installed pack cannot replace it.` });
     else if (f.root.source === 'user' && userCount.get(id)! > 1) refused.push({ dir: f.dir, packId: id, reason: `More than one installed pack has the ID "${id}". Remove all but one.` });
     else if (f.root.source === 'bundled' && packs.some((p) => p.pack.id === id)) refused.push({ dir: f.dir, packId: id, reason: `Another bundled pack already has the ID "${id}".` });
-    else packs.push(f.loaded!);
+    else {
+      // Each component becomes a file named for its ID (generator defKey): two packs' components may not share one.
+      const clash = f.loaded!.pack.components.find((c) => fileOwner.has(defKey(c.id)));
+      if (clash) {
+        refused.push({ dir: f.dir, packId: id, reason: `Its component ${clash.id} would share a file with ${fileOwner.get(defKey(clash.id))}'s. Rename one of them.` });
+        continue;
+      }
+      for (const c of f.loaded!.pack.components) fileOwner.set(defKey(c.id), id);
+      packs.push(f.loaded!);
+    }
   }
   return { packs, refused };
 }

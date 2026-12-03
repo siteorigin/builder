@@ -135,7 +135,8 @@ export function refuseLocked(state: ProjectState, op: EditOperation): void {
       for (const id of op.nodeIds) replaces(op.owner, id);
       return;
     case 'node.insert':
-      return receives(op.owner, op.parentId);
+    case 'pattern.insert':
+      return receives(op.owner, op.parentId ?? null);
     case 'node.duplicate': {
       // The copy is the author's to change; it goes beside the original, into what holds it.
       const tree = lockedTree(state, op.owner);
@@ -246,7 +247,7 @@ function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: Node
 const SITE_WIDE = new Set<EditOperation['type']>([
   'node.setLocked',
   'token.set', 'token.setColorScheme', 'token.resetAll', 'token.create', 'token.rename', 'token.remove', 'token.replace',
-  'theme.apply', 'theme.refresh',
+  'theme.apply', 'theme.applyVariation', 'theme.refresh',
   'asset.add', 'asset.update', 'asset.remove', 'asset.replace', 'asset.relink', 'asset.edit',
   'storefront.customize', 'component.create', 'component.createCode', 'component.upsert', 'component.updateSource', 'component.rename', 'component.setInsertAs',
   'component.duplicate', 'component.fork', 'component.remove', 'component.setPropSchema', 'component.removePropSchema', 'component.orderProperties',

@@ -736,7 +736,8 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     expect(r).toMatchObject({ ok: true, id: 'studio', signed: false, replaced: null });
     expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe(readFileSync(join(dir, 'pack.json'), 'utf8'));
     // An older release than the one installed is refused.
-    expect(await installPackFile(file, themes, new Set(), () => '9.0.0')).toMatchObject({ ok: false, message: expect.stringMatching(/newer/) });
+    expect(await installPackFile(file, themes, new Set(), { inUse: (id) => (id === 'studio' ? 'In use.' : null) })).toMatchObject({ ok: false, message: 'In use.' });
+    expect(await installPackFile(file, themes, new Set(), { installedVersion: () => '9.0.0' })).toMatchObject({ ok: false, message: expect.stringMatching(/newer/) });
     // A damaged release leaves the installed one as it was.
     edit(dir, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));
     const bad = join(src, 'bad.sopack');

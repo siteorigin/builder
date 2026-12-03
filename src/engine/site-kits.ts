@@ -10,9 +10,17 @@ import { newId } from '@shared/ids';
 import type { ThemePack } from '@catalogue/pack';
 import type { SiteKit } from '@catalogue/content';
 import { applyOperation } from './apply';
-import { applyVariation, contentMedia, findPageLayout, placeTree, resolveRefs, sampleAssetId, type PlaceContext } from './theme-content';
+import { applyVariation, contentMedia, findPageLayout, placeTree, placeTreeIds, resolveRefs, sampleAssetId, type PlaceContext } from './theme-content';
 import { normalizeProp } from './values';
 import { fail } from './tree';
+import { OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
+
+/** A kit's collection or entry as the operation that makes it, read through that operation's schema. */
+function kitOp<T extends 'collection.create' | 'entry.create'>(type: T, value: Record<string, unknown>, where: string): EditOperation {
+  const r = OPERATION_SCHEMAS[type].safeParse(value);
+  if (!r.success) fail(`${where}: ${r.error.issues[0]?.path.join('.') || 'its fields'}: ${r.error.issues[0]?.message ?? 'not valid'}`);
+  return r.data as EditOperation;
+}
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -37,7 +45,7 @@ export function provisionalSamples(state: ProjectState, pack: ThemePack, mediaId
     if (!m) continue;
     const assetId = sampleAssetId(pack.id, id);
     if (own(state.assets.assets, assetId)) continue;
-    const record: AssetRecord = { id: assetId, name: m.name, file: `static/assets/${assetId}.webp`, mime: 'image/webp', bytes: 0, width: m.width, height: m.height, hash: '', kind: 'image', altSuggestion: m.alt, description: `Sample picture from the ${pack.name} theme. Replace it with your own.` };
+    const record: AssetRecord = { id: assetId, name: m.name, file: `static/assets/${assetId}.webp`, mime: 'image/webp', bytes: 0, width: m.width, height: m.height, hash: '', kind: 'image', createdAt: new Date().toISOString(), altSuggestion: m.alt, description: `Sample picture from the ${pack.name} theme. Replace it with your own.` };
     state.assets.assets[assetId] = record;
   }
 }
@@ -53,15 +61,17 @@ function menuRows(kit: SiteKit, pages: ReadonlyMap<string, string>, state: Proje
 /** A header or footer from the kit, its menu filled with the kit's pages unless the kit gives it links of its own. */
 function placeShell(state: ProjectState, pack: ThemePack, kit: SiteKit, part: 'header' | 'footer', ctx: PlaceContext): NodeTree {
   const authored = kit[part];
-  const tree = placeTree(state, pack, authored, { ...ctx, owner: { kind: 'shell', id: part } }, `Site kit ${kit.name}: its ${part}`);
-  for (const n of Object.values(tree.nodes)) {
+  const { tree, ids } = placeTreeIds(state, pack, authored, { ...ctx, owner: { kind: 'shell', id: part } }, `Site kit ${kit.name}: its ${part}`);
+  for (const [from, id] of ids) {
+    const n = tree.nodes[id];
     if (n.kind !== 'instance') continue;
     const inst = n as InstanceNode;
     const def = state.components[inst.definitionId];
     const schema = own(def.properties, 'links');
     if (schema?.type !== 'list') continue;
-    const authoredLinks = Object.values(authored.nodes).some((a) => a.kind === 'instance' && 'componentId' in a && a.componentId === def.componentId && Object.hasOwn(a.props ?? {}, 'links'));
-    if (authoredLinks) continue;
+    // Each placement on its own: one the kit gave links keeps them.
+    const a = authored.nodes[from];
+    if ('componentId' in a && Object.hasOwn(a.props ?? {}, 'links')) continue;
     const rows = menuRows(kit, ctx.pages!, state);
     const most = Math.min(schema.max ?? Infinity, schema.maxTopLevel ?? Infinity);
     inst.props.links = (normalizeProp(schema, rows.slice(0, most), state, `${def.name} → ${schema.label}`) as ListItem[]).map((it) => ({ ...it, id: newId('i') }));
@@ -103,7 +113,8 @@ export function buildKit(s: ProjectState, pack: ThemePack, kit: SiteKit, opts: {
   // Collections before the pages: a page may list a collection's entries or link to its index.
   for (const c of kit.collections ?? []) {
     const settings = resolveRefs(s, pack, c.settings, base) as Record<string, unknown>;
-    applyOperation(s, { type: 'collection.create', collectionId: c.key, ...settings } as never);
+    // The kit's settings are data: read as the operation reads them, its fields only, its type and target the app's.
+    applyOperation(s, kitOp('collection.create', { ...settings, type: 'collection.create', collectionId: c.key, addToNavigation: false }, `Site kit ${kit.name}: the collection "${c.key}"`));
     collections.set(c.key, c.key);
     const col = s.collections[c.key];
     for (const [field, layoutId] of [['template', c.entryLayout], ['archiveTemplate', c.archiveLayout]] as const) {
@@ -114,7 +125,10 @@ export function buildKit(s: ProjectState, pack: ThemePack, kit: SiteKit, opts: {
     for (const e of c.entries) {
       const entry = resolveRefs(s, pack, e, base) as Record<string, unknown>;
       if (entry.featuredImage === '' || entry.featuredImage === null) delete entry.featuredImage;
-      applyOperation(s, { type: 'entry.create', collectionId: c.key, ...entry } as never);
+      const { imported: _imported, redirectFrom: _from, ...fields } = entry;
+      void _imported;
+      void _from;
+      applyOperation(s, kitOp('entry.create', { ...fields, type: 'entry.create', collectionId: c.key }, `Site kit ${kit.name}: an entry of "${c.key}"`));
     }
   }
   for (const p of kit.pages) {

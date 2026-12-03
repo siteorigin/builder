@@ -25,7 +25,7 @@ import type { ProjectState } from '../../src/shared/types';
 import { FONTS_DIR, generateProject, STYLES_DIR } from '../../src/generator/index';
 import type { ChatMessage, Conversation } from '../../src/shared/api';
 import { DONE, envelopeReply, MockOpenAIServer, sseChunk, textReply, toolCallReply, type MockReply } from '../../tests/unit/mock-openai-server';
-import { createStarterState, STARTER_ASSETS } from '../../src/catalogue/starters';
+import { createStarterState, themeSamples } from '../../src/catalogue/starters';
 import { projectFolderName } from '../../src/shared/project-name';
 import { fixturePng, ROOT, type FixtureSpec } from './fixtures';
 import { isAssetSort, sortAssets } from '../../src/shared/asset-order';
@@ -5601,7 +5601,7 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
     const state = createStarterState('business', projectName, true);
     const home = state.pages[state.site.homePageId];
     // The library gets one record per sample image the app ships, made as each is imported (controller.ts).
-    return { pages: Object.keys(state.pages).length, assets: STARTER_ASSETS.length, homeRoute: home.route, heading: findHeading(home)?.heading ?? '' };
+    return { pages: Object.keys(state.pages).length, assets: Object.keys(state.assets.assets).filter((id) => themeSamples(state.site.themeId).some((a) => a.id === id)).length, homeRoute: home.route, heading: findHeading(home)?.heading ?? '' };
   };
   const createdHomeReady = (route: string) => (r: PerfRecord) => r.proc === 'renderer' && r.attrs?.mode === 'edit' && r.attrs?.studio === false && r.attrs?.path === route;
   return {

@@ -18,7 +18,7 @@ import { existsSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AuthoredPack, ThemePack } from '@catalogue/pack';
-import { buildPack, packTokenProblems, writeRelease } from '../src/main/packs/build';
+import { buildPack, buildPackMedia, packTokenProblems, writeRelease } from '../src/main/packs/build';
 import { loadPackDir } from '../src/main/packs/loader';
 import { renderPreviews } from './packs/previews';
 import { packManifestProblems } from '../src/main/codecheck';
@@ -33,7 +33,11 @@ const STAGING = `.staging-${process.pid}`;
 
 /** A release built into a staging folder beside where it goes, loaded back as the app will load it. */
 async function stage(authored: AuthoredPack, fontRoot: string): Promise<{ pack: ThemePack; dir: string; digest: string; line: string }> {
-  const { pack, files } = buildPack(authored, fontRoot);
+  const built = buildPack(authored, fontRoot);
+  // The theme's sample pictures, made into the WebP files the release ships.
+  const { media, bytes: mediaBytes } = await buildPackMedia(authored);
+  const pack: ThemePack = { ...built.pack, ...(media.length ? { media } : {}) };
+  const files = built.files;
   // Each code component takes exactly the properties its manifest declares, with the defaults it declares.
   const disagree = await packManifestProblems(pack.components);
   if (disagree.length) throw new Error(`The ${pack.id} pack's code does not match its manifest. ${disagree.join(' ')}`);
@@ -44,13 +48,13 @@ async function stage(authored: AuthoredPack, fontRoot: string): Promise<{ pack: 
   const dir = join(root, 'resources', authored.devOnly ? 'packs-dev' : 'packs');
   // Named after the pack, as the loader requires, inside a folder the app skips.
   const staged = join(dir, STAGING, pack.id);
-  const digest = writeRelease(staged, { ...pack, previews }, files, bytes);
+  const digest = writeRelease(staged, { ...pack, previews }, files, new Map([...bytes, ...mediaBytes]));
   // The release must load exactly as the app will load it, or it is not put in place.
   const loaded = await loadPackDir(staged, { dir, source: 'bundled' }).catch((e: Error) => {
     rmSync(staged, { recursive: true, force: true });
     throw new Error(`The ${pack.id} release does not load: ${e.message}`);
   });
-  return { pack: loaded.pack, dir, digest, line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size} previews (${drawn} drawn), digest ${digest.slice(0, 12)}` };
+  return { pack: loaded.pack, dir, digest, line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size} previews (${drawn} drawn), ${mediaBytes.size} sample pictures, digest ${digest.slice(0, 12)}` };
 }
 
 /**

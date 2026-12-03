@@ -742,7 +742,7 @@ export async function insertPattern(packId: string, patternId: string, label: st
   const pack = findTheme(packId);
   const pattern = pack?.patterns?.find((p) => p.id === patternId);
   if (!pack || !pattern) return;
-  const problem = await prepareSamples(api.project, pack, pattern.tree);
+  const { problem } = await prepareSamples(api.project, pack, pattern.tree);
   if (problem) toast(`The pattern’s sample pictures couldn’t be added: ${problem}`, 'info');
   const from = getState();
   const op: EditOperation = { type: 'pattern.insert', owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), ...(at.index !== undefined ? { index: at.index } : {}), patternId, ...(packId === snap.state.site.themeId ? {} : { packId }) };

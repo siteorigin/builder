@@ -29,7 +29,7 @@ import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@generator/index';
-import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey, prepareSamples } from '../lib/theme-content';
+import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey, prepareSamples, afterSamples } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
@@ -714,9 +714,11 @@ export function PagesPanel() {
     const chosen = parseOfferKey(starter);
     const offer = chosen ? pageLayoutsOffered(st).find((o) => o.pack.id === chosen.packId) : undefined;
     const layout = chosen && offer?.items.find((l) => l.id === chosen.id);
+    let base = snap?.revision;
     if (offer && layout) {
-      const problem = await prepareSamples(api.project, offer.pack, layout.tree);
+      const { problem, revision } = await prepareSamples(api.project, offer.pack, layout.tree);
       if (problem) toast(`The page’s sample pictures couldn’t be added: ${problem}`, 'info');
+      base = afterSamples(base, revision);
     }
     const layoutOp = offer && layout ? { layoutId: layout.id, ...(offer.own ? {} : { layoutTheme: offer.pack.id }) } : {};
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
@@ -725,7 +727,7 @@ export function PagesPanel() {
       [{ type: 'page.create', title: t, route: newRoute, ...layoutOp, ...(savedAfter ? { afterPageId: savedAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
       `Add page ${t}`,
       undefined,
-      snap?.revision
+      base
     );
     setCreating(false);
     const id = r?.[0]?.pageId as string | undefined;

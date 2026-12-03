@@ -202,7 +202,7 @@ import { MAX_PICTURE_BYTES, type ParsedSource } from './posts-import/source';
 import { heicDecoder, type PhotoDecoder } from './project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './project/asset-files';
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './project/draft-assets';
-import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
+import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { POSTS_COLLECTION_ID, collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry } from '@shared/collections';
 import { fontCoverage, fontInfo } from './project/media';
@@ -2038,11 +2038,21 @@ export class Controller {
       }
       // A redesign: the open project's site details, collections and library carried into the new theme's site.
       if (redesignFrom) {
-        carryOver(state, redesignFrom.state);
-        const assets = join(redesignFrom.dir, 'static', 'assets');
-        if (existsSync(assets)) {
-          own('static');
-          await fs.cp(assets, join(dir, 'static', 'assets'), { recursive: true, force: false, errorOnExist: false });
+        const carried = carryOver(state, redesignFrom.state);
+        // The carried records' own files, each a plain file of the old project's library: nothing else in its folder.
+        if (carried.files.length) own('static');
+        for (const rel of carried.files) {
+          let from: string;
+          try {
+            const looked = safeJoinLooking(redesignFrom.dir, rel);
+            if (!looked.st) continue;
+            from = looked.abs;
+          } catch {
+            continue;
+          }
+          const to = join(dir, rel);
+          await fs.mkdir(dirname(to), { recursive: true });
+          await fs.copyFile(from, to, fsConstants.COPYFILE_EXCL).catch(() => undefined);
         }
         state.site.name = name;
       }
@@ -5373,7 +5383,7 @@ export class Controller {
    * (sampleAssetId), before one of its page layouts or patterns is placed: the content then shows them. Pictures
    * already there are left as they are.
    */
-  async importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number } | { ok: false; message: string }> {
+  async importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }> {
     const s = this.session;
     if (!s) return { ok: false, message: 'No project is open.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
@@ -5395,8 +5405,10 @@ export class Controller {
           ops.push({ type: 'asset.add', asset: { ...record, id, name: m.name, altSuggestion: m.alt, description: `Sample picture from the ${pack.name} theme. Replace it with your own.` } });
         }
         if (!ops.length) return { ok: true as const, imported: 0 };
+        const from = s.revision;
         const r = await s.apply({ operations: ops }, { label: 'Add sample pictures', source: 'user', history: false });
-        return r.ok ? { ok: true as const, imported: ops.length } : { ok: false as const, message: r.error?.message ?? 'The library could not be saved.' };
+        // The revision the pictures moved the project from and to: an edit the caller worked out at `from` follows on.
+        return r.ok ? { ok: true as const, imported: ops.length, revision: { from, to: s.revision } } : { ok: false as const, message: r.error?.message ?? 'The library could not be saved.' };
       })
     );
   }

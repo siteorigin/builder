@@ -165,6 +165,14 @@ const packs = createPacksGate(async () => {
  * offer it at once. A project already open keeps the components it has; the next theme update check sees the new
  * release.
  */
+/** Installs and removals of themes, one at a time, each with the reload that follows it. */
+let themeQueue: Promise<unknown> = Promise.resolve();
+function themeChanges<T>(run: () => Promise<T>): Promise<T> {
+  const next = themeQueue.then(run, run);
+  themeQueue = next.catch(() => undefined);
+  return next;
+}
+
 async function reloadPacks(): Promise<void> {
   const catalogue = await loadInstalledPacks(packRoots(resourcesDir(), app.getPath('userData')));
   if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
@@ -824,17 +832,25 @@ function registerIpc() {
     const cat = installedCatalogue();
     const reviewed = new Set(cat.packs.filter((p) => p.source === 'bundled').flatMap((p) => p.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []))));
     const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
-    const done = await installPackFile(r.filePaths[0], userDir, reviewed, (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version);
-    if (done.ok) await reloadPacks();
-    return done;
+    return themeChanges(async () => {
+      const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
+        installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
+        // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
+        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null)
+      });
+      if (done.ok) await reloadPacks();
+      return done;
+    });
   });
   handle('packs:remove', async (id: unknown) => {
     if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
     const open = controller.openThemeId();
     if (open === id) return { ok: false, message: 'The open project uses this theme. Open another project first.' };
-    const r = await removeInstalledPack(id, installedCatalogue().userDir);
-    if (r.ok) await reloadPacks();
-    return r;
+    return themeChanges(async () => {
+      const r = await removeInstalledPack(id, installedCatalogue().userDir);
+      if (r.ok) await reloadPacks();
+      return r;
+    });
   });
   handle('packs:licenses', () => listLicenses(app.getPath('userData')));
   handle('packs:addLicense', (key: unknown) => (typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a licence key.' }));
