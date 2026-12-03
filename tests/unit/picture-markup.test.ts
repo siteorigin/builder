@@ -11,6 +11,7 @@ import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import type { AssetRecord, ImageValue, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { sampleAssetId } from '@engine/theme-content';
 import { generateEntry, generateProject, pageFile, pictureSets, resolveImage } from '@generator/index';
 import { P, item } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
@@ -22,6 +23,12 @@ const roots: string[] = [];
 afterAll(() => {
   for (const r of roots) rmSync(r, { recursive: true, force: true });
 });
+
+/** The asset IDs of Foundation's sample pictures the Business kit shows: its hero's, its studio's, the About page's dining room and the gallery's kitchen. */
+const HERO = sampleAssetId('foundation', 'hero');
+const STUDIO = sampleAssetId('foundation', 'studio');
+const DINING = sampleAssetId('foundation', 'dining');
+const KITCHEN = sampleAssetId('foundation', 'kitchen');
 
 /**
  * A library picture as the importer records it: copies in its own format at `smaller`, and a WebP and (when `avif`)
@@ -46,7 +53,7 @@ function picture(id: string, opts: { mime?: string; width?: number; smaller?: nu
 function site(asset: AssetRecord | null): ProjectState {
   const s = createStarterState('business', 'Harbour Lane Studio', true);
   s.assets.assets = {};
-  if (asset) s.assets.assets.a_hero = { ...asset, id: 'a_hero' };
+  if (asset) s.assets.assets[HERO] = { ...asset, id: HERO };
   return s;
 }
 
@@ -120,7 +127,7 @@ describe('a library image’s sets', () => {
     const before = [...old.variants!.map((v) => `/${v.file.replace(/^static\//, '')} ${v.width}w`), `/${old.file.replace(/^static\//, '')} ${old.width}w`].join(', ');
     expect(pictureSets(old)).toEqual({ srcset: before, sources: [] });
     const s = site(old);
-    expect(resolveImage({ assetId: 'a_hero', alt: 'Old' }, { state: s })).toEqual({ src: '/assets/old-1a2b3c4d.jpg', alt: 'Old', width: 2000, height: 1000, srcset: before });
+    expect(resolveImage({ assetId: HERO, alt: 'Old' }, { state: s })).toEqual({ src: '/assets/old-1a2b3c4d.jpg', alt: 'Old', width: 2000, height: 1000, srcset: before });
   });
 
   it('offers a WebP’s own copies to its <img> and only its AVIF set before them; an AVIF’s own set first, then its WebP one', () => {
@@ -180,7 +187,7 @@ describe('the image a page renders', () => {
     expect(img.sizes).toBeTruthy();
     for (const x of sources) expect(x.sizes).toBe(img.sizes);
     // An image further down the page loads lazily, its own <picture> too.
-    s.assets.assets.a_studio = { ...picture('studio'), id: 'a_studio' };
+    s.assets.assets[STUDIO] = { ...picture('studio'), id: STUDIO };
     const lower = (await renderHome(s)).body.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/g)!;
     expect(lower).toHaveLength(2);
     expect(attrs(lower[1].match(/<img\b[^>]*>/)![0])).toMatchObject({ loading: 'lazy', decoding: 'async' });
@@ -255,7 +262,7 @@ describe('the hero’s preload', () => {
     } as unknown as (typeof s.components)[string];
     s.components[def.id] = def;
     const home = homeOf(s);
-    const code = { id: 'code', kind: 'instance', definitionId: def.id, props: { photo: { assetId: 'a_hero', alt: 'Ours' } }, ...(opts.slotted ? { slots: { body: ['inside'] } } : {}) } as InstanceNode;
+    const code = { id: 'code', kind: 'instance', definitionId: def.id, props: { photo: { assetId: HERO, alt: 'Ours' } }, ...(opts.slotted ? { slots: { body: ['inside'] } } : {}) } as InstanceNode;
     // Content given to its slot, which its markup never shows.
     if (opts.slotted) home.nodes.inside = { id: 'inside', kind: 'image', image: { assetId: 'a_other', alt: 'Inside' } };
     const other = { id: 'other', kind: 'image', image: { assetId: 'a_other', alt: 'Other' } } as (typeof home.nodes)[string];
@@ -386,11 +393,11 @@ describe('the hero’s preload', () => {
     expect(preloads((await renderHome(lower)).head)).toEqual([]);
   });
 
-  /** The Business starter's About page: a Page introduction, then a Content with image section showing `a_dining`. */
+  /** The Business starter's About page: a Page introduction, then a Content with image section showing `DINING`. */
   const aboutOf = (s: ProjectState) => Object.values(s.pages).find((p) => p.route === '/about/')!;
   const withDining = () => {
     const s = site(picture('hero'));
-    s.assets.assets.a_dining = { ...picture('dining'), id: 'a_dining' };
+    s.assets.assets[DINING] = { ...picture('dining'), id: DINING };
     const about = aboutOf(s);
     expect(about.rootIds.map((id) => s.components[(about.nodes[id] as InstanceNode).definitionId].componentId).slice(0, 2)).toEqual(['intro.page', 'content.media']);
     return s;
@@ -434,7 +441,7 @@ describe('the hero’s preload', () => {
     // Hidden by what is around it, at every size: by itself on phones, by its container everywhere else.
     home.nodes.veil = { id: 'veil', kind: 'element', tag: 'div', children: ['under'], styles: { base: { hidden: true } } } as (typeof home.nodes)[string];
     home.nodes.under = { id: 'under', kind: 'image', image: { assetId: 'a_other', alt: '' }, styles: { phone: { hidden: true } } };
-    home.nodes.shown = { id: 'shown', kind: 'image', image: { assetId: 'a_hero', alt: 'Ours' } };
+    home.nodes.shown = { id: 'shown', kind: 'image', image: { assetId: HERO, alt: 'Ours' } };
     home.rootIds = ['box', ...home.rootIds];
     const { head } = await renderHome(s);
     expect(preloads(head).map((l) => l.imagesrcset.split(', ')[0])).toEqual(['/studio/assets/hero-1a2b3c4d-160w.avif 160w']);
@@ -452,7 +459,7 @@ describe('the hero’s preload', () => {
       parts: {},
       build: (b) => b.el('root', 'section', {}, [b.repeat('each', 'images', [b.el('photo', 'figure', {}, [b.image('media', item('image'))])])])
     });
-    const gallery = makeInstance(def, { images: [1, 2, 3].map((i) => ({ id: `g${i}`, image: { assetId: 'a_hero', alt: '' } as ImageValue })) });
+    const gallery = makeInstance(def, { images: [1, 2, 3].map((i) => ({ id: `g${i}`, image: { assetId: HERO, alt: '' } as ImageValue })) });
     home.nodes[gallery.id] = gallery;
     home.rootIds = [gallery.id, ...home.rootIds];
     const listed = await renderHome(s);
@@ -462,7 +469,7 @@ describe('the hero’s preload', () => {
     // A picture placed straight on the page, in its first section.
     const own = site(picture('hero'));
     const page = homeOf(own);
-    page.nodes.pic = { id: 'pic', kind: 'image', image: { assetId: 'a_hero', alt: 'Ours' } };
+    page.nodes.pic = { id: 'pic', kind: 'image', image: { assetId: HERO, alt: 'Ours' } };
     page.rootIds = ['pic', ...page.rootIds];
     const { head, body } = await renderHome(own);
     const first = attrs(body.match(/<picture\b[^>]*>\s*<source\b[^>]*>/)![0].replace(/^<picture\b[^>]*>\s*/, ''));
@@ -484,7 +491,7 @@ describe('the hero’s preload', () => {
     s.components['project.rows'] = { schemaVersion: 2, id: 'project.rows', componentId: 'project.rows', contractVersion: 1, kind: 'managed', owner: 'project', name: 'Rows', description: '', category: 'custom', tags: [], icon: 'component', properties: { items: { type: 'list', label: 'Items', fields: {}, default: [] } }, parts: { root: { nodeId: 'root', label: 'Root' } }, slots: { media: { label: 'Media' } }, tree, provenance: { createdBy: 'user' }, license: 'Project' } as unknown as (typeof s.components)[string];
     const home = homeOf(s);
     home.nodes.rows = { id: 'rows', kind: 'instance', definitionId: 'project.rows', props: { items: [{ id: 'r1' }] }, slots: { media: ['slotted'] } } as InstanceNode;
-    home.nodes.slotted = { id: 'slotted', kind: 'image', image: { assetId: 'a_hero', alt: 'Slotted' } };
+    home.nodes.slotted = { id: 'slotted', kind: 'image', image: { assetId: HERO, alt: 'Slotted' } };
     home.rootIds = ['rows', ...home.rootIds.filter((id) => id !== 'rows')];
     const { head, body } = await renderHome(s);
     const pic = body.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/)![0];
@@ -517,7 +524,7 @@ describe('the hero’s preload', () => {
     const home = homeOf(s);
     // A figure on the page that opens its picture full size: the page shows a thumbnail of it.
     home.nodes.card = { id: 'card', kind: 'element', tag: 'figure', action: 'image', children: ['pic'] } as (typeof home.nodes)[string];
-    home.nodes.pic = { id: 'pic', kind: 'image', image: { assetId: 'a_hero', alt: 'Ours' } };
+    home.nodes.pic = { id: 'pic', kind: 'image', image: { assetId: HERO, alt: 'Ours' } };
     home.rootIds = ['card', ...home.rootIds];
     const { head, body } = await renderHome(s);
     expect(body).toContain('<a href="/studio/assets/hero-1a2b3c4d.jpg"');
@@ -527,8 +534,8 @@ describe('the hero’s preload', () => {
     // A card holding two pictures opens the first one that shows, which the page works out as it renders: nothing is
     // asked for, not even an ordinary picture after it.
     home.nodes.card = { ...home.nodes.card, children: ['pic', 'pic2'] } as (typeof home.nodes)[string];
-    home.nodes.pic2 = { id: 'pic2', kind: 'image', image: { assetId: 'a_hero', alt: 'Again' } };
-    home.nodes.after = { id: 'after', kind: 'image', image: { assetId: 'a_hero', alt: 'After' } };
+    home.nodes.pic2 = { id: 'pic2', kind: 'image', image: { assetId: HERO, alt: 'Again' } };
+    home.nodes.after = { id: 'after', kind: 'image', image: { assetId: HERO, alt: 'After' } };
     home.nodes.wrap = { id: 'wrap', kind: 'element', tag: 'div', children: ['card', 'after'] } as (typeof home.nodes)[string];
     home.rootIds = ['wrap', ...home.rootIds.filter((id) => id !== 'card')];
     expect(preloads((await renderHome(s)).head)).toEqual([]);
@@ -536,7 +543,7 @@ describe('the hero’s preload', () => {
 
   it('shows a thumbnail that opens full size with only copies narrower than the picture, in every format', async () => {
     const s = site(null);
-    s.assets.assets.a_kitchen = { ...picture('kitchen'), id: 'a_kitchen' };
+    s.assets.assets[KITCHEN] = { ...picture('kitchen'), id: KITCHEN };
     const { body } = await renderHome(s);
     const kitchen = body.slice(body.indexOf('<a href="/studio/assets/kitchen-1a2b3c4d.jpg"'));
     const pic = kitchen.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/)![0];

@@ -258,7 +258,8 @@ if (process.platform === 'darwin') {
   await expectProjectItems(true, 'with no window and the project still open');
   await chooseWithNoWindow('Export…');
   await expectEditorFor('Harbour Bakery', dirA);
-  await exportDialog().waitFor();
+  // The dialog itself, not only its frame while its code loads (panels/Deferred.tsx).
+  await exportDialog().getByRole('tab', { name: 'Export files' }).waitFor();
   await dismiss(exportDialog());
 
   step('no window with a project open (macOS): Open Project brings the editor back and switches projects');

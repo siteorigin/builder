@@ -9,11 +9,14 @@ import { LIBRARY_COUNT, PHOTO_COUNT, photoSpec } from '../../scripts/perf/photos
 import { FIXTURES } from '../../scripts/perf/fixtures';
 import { PROJECT_DEFINITION_ID } from '../../src/shared/component-ids';
 import { framesOf, cmdk, CMDK_QUERY, assets, ASSET_LIBRARIES, ASSET_PICKERS, grownImages, GALLERY_PAGE, galleryComponent, galleryDefinitionId, galleryPlacements, galleryRecord, PREVIEW_IMAGE_READINGS, previewImages, windowPictures, memoryBrowse, BROWSE_PAGES, BROWSE_PREVIEWS, fixturePages } from '../../scripts/perf/scenarios';
+import { posts, POSTS_COUNT, POSTS_FIND, POSTS_TYPED, postsFound } from '../../scripts/perf/scenarios';
 import { SOURCE_SYNC_READINGS, sourceSync, SYNC_PICTURE_HOST, syncPictureName } from '../../scripts/perf/scenarios';
 import { studioEdit } from '../../scripts/perf/scenarios';
+import { pageSwitch } from '../../scripts/perf/scenarios';
 import { welcomeReopens, WELCOME_REOPENS, WELCOME_REOPEN_CLOSES, WELCOME_REOPEN_READINGS, WELCOME_RSS_AFTER_MS } from '../../scripts/perf/scenarios';
 import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
 import { pictureName } from '../../src/main/sources/sync';
+import { publishSite, publishAgain, publishStatus, PUBLISH_STATUS_FOCUSES } from '../../scripts/perf/scenarios';
 
 let seq = 0;
 const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({ kind: 'mark', name, t, proc: 'main', pid: 1, seq: ++seq, ...extra });
@@ -185,6 +188,7 @@ describe('open metrics', () => {
         span('session.open.validate', 1050, 16),
         span('session.generate', 1100, 30, { attrs: { variant: 'clean' } }),
         span('session.generate', 1125, 25, { attrs: { variant: 'dev' } }),
+        r('editor.evaluated', 1400),
         span('session.publish', 1600, 540, { attrs: { initial: false }, dc: { 'files.read': 100, 'files.hashed': 200, 'fs.writes': 2, 'fs.syncCalls': 900, 'files.stats': 300, 'files.hashedBytes': 4_000_000 } }),
         span('session.sweep', 1602, 1),
         span('session.open', 1603, 600, { dc: { 'files.read': 170, 'docs.read': 12, 'files.hashed': 210, 'fs.durableWrites': 1, 'fs.fsyncs': 4 } }),
@@ -235,6 +239,8 @@ describe('open metrics', () => {
     expect([v('open.firstSnapshotSent'), v('open.editorShown'), v('open.runtimeForked'), v('open.runtimeReady')]).toEqual([700, 730, 740, 1000]);
     // The kept page, shown no later than the editor (#1766).
     expect(v('open.keptPageShown')).toBe(731);
+    // The editor's code evaluated, which the click asked for.
+    expect(v('open.editorEvaluated')).toBe(400);
     expect([v('open.runtimeStarted'), v('open.runtimeViteLoaded'), v('open.runtimeServerCreated'), v('open.runtimeFirstRequest'), v('open.runtimeFirstResponse')]).toEqual([790, 850, 950, 1030, 1250]);
     // Fork to listening, listening to the first page answered, that answer to the canvas ready; the editor shown to it.
     expect([v('open.forkToListen'), v('open.listenToFirstResponse'), v('open.firstResponseToCanvasReady'), v('open.editorToCanvasReady')]).toEqual([260, 250, 250, 770]);
@@ -278,6 +284,7 @@ describe('open metrics', () => {
     expect(open.measure(trace((x) => x.name === 'scenario.end'), facts).missing).toEqual(['scenario.end (main)']);
     expect(open.measure(trace((x) => x.name === 'session.publish'), facts).missing).toEqual(['session.publish']);
     expect(open.measure(trace((x) => x.name === 'session.sweep'), facts).missing).toEqual(['session.sweep']);
+    expect(open.measure(trace((x) => x.name === 'editor.evaluated'), facts).missing).toEqual(['editor.evaluated']);
     expect(open.measure(trace((x) => x.name === 'scenario.start' && x.proc === 'main'), facts).missing).toEqual(['scenario.start (main)']);
     // A new project's first publication is never taken for the open's.
     const created = new Trace(trace().records.map((x) => (x.name === 'session.publish' ? { ...x, attrs: { initial: true } } : x)));
@@ -413,6 +420,27 @@ describe('switch metrics', () => {
   });
 });
 
+/** The editor's work counters (lib/perf.ts) as a mark carries them: `n` of each, `ms` for each timed walk. */
+const walkCounters = (renders: number, n: number, ms: number) => ({
+  'react.renders': renders,
+  'store.updates': n,
+  'store.selectorRuns': n * 10,
+  'tree.instancesOf': n,
+  'tree.instancesOfNodes': n * 100,
+  'seo.overviews': 0,
+  'walk.sampleContacts': n,
+  'walk.sampleContactsMs': ms,
+  'walk.sampleContactFields': n * 50,
+  'walk.headerNotices': n,
+  'walk.headerNoticesMs': ms,
+  'walk.assetLabels': n,
+  'walk.assetLabelsMs': ms,
+  'walk.tokenUses': 0,
+  'walk.tokenUsesMs': 0,
+  'walk.seoDocuments': 0,
+  'walk.seoDocumentsMs': 0
+});
+
 describe('edit metrics', () => {
   const base = 7;
   const target = 8;
@@ -423,7 +451,7 @@ describe('edit metrics', () => {
         m('scenario.start', 9000, { attrs: { scenario: 'edit' } }),
         // Before the edit: none of its checks.
         span('session.check', 9500, 99, { attrs: { check: 'updates' } }),
-        r('edit.requested', 10_000, { attrs: { revision: base, operations: 1 }, c: { 'react.commits': 110, 'collections.siteEntries': 4 } }),
+        r('edit.requested', 10_000, { attrs: { revision: base, operations: 1 }, c: { 'react.commits': 110, 'collections.siteEntries': 4, ...walkCounters(500, 2, 3) } }),
         // Another revision's records inside the window: never taken for this edit.
         r('canvas.revisionApplied', 10_002, { attrs: { revision: base } }),
         m('session.changed', 10_003, { attrs: { revision: base } }),
@@ -473,7 +501,7 @@ describe('edit metrics', () => {
         // One run after the acknowledgement: counted as a sweep, not as one the edit waited on.
         span('session.sweep', 10_700, 5),
         m('scenario.end', 11_640, { attrs: { scenario: 'edit' } }),
-        r('scenario.end', 11_641, { attrs: { scenario: 'edit' }, c: { 'react.commits': 160, 'collections.siteEntries': 7 } }),
+        r('scenario.end', 11_641, { attrs: { scenario: 'edit' }, c: { 'react.commits': 160, 'collections.siteEntries': 7, ...walkCounters(900, 5, 7.5) } }),
         // After the scenario: none of its counts.
         m('session.reloadFromDisk', 12_000),
         span('session.check', 12_000.5, 50, { attrs: { check: 'diagnostics' } }),
@@ -534,6 +562,24 @@ describe('edit metrics', () => {
       'edit.reloadFromDisk': '1 count',
       'edit.rendererCommits': '50 count',
       'edit.siteEntryWalks': '3 count',
+      'edit.rendererRenders': '400 count',
+      'edit.storeUpdates': '3 count',
+      'edit.selectorRuns': '30 count',
+      'edit.instancesOf': '3 count',
+      'edit.instancesOfNodes': '300 count',
+      'edit.seoOverviews': '0 count',
+      'edit.sampleContactWalks': '3 count',
+      'edit.sampleContactFields': '150 count',
+      'edit.headerNoticeWalks': '3 count',
+      'edit.assetLabelWalks': '3 count',
+      'edit.tokenUseWalks': '0 count',
+      'edit.seoDocumentWalks': '0 count',
+      'edit.sampleContactMs': '4.5 ms',
+      'edit.headerNoticeMs': '4.5 ms',
+      'edit.assetLabelMs': '4.5 ms',
+      'edit.tokenUseMs': '0 ms',
+      'edit.seoDocumentMs': '0 ms',
+      'edit.walkMs': '13.5 ms',
       'edit.mainStallMax': '70 ms',
       'edit.batchChecks': '1 ms',
       'edit.batchSyncedEntries': '0.25 ms',
@@ -556,6 +602,14 @@ describe('edit metrics', () => {
       'edit.snapshotBuild': '14 ms',
       'edit.snapshotBuilds': '2 count'
     });
+  });
+
+  it('name the editor’s work counters that are missing instead of reporting none', () => {
+    const uncounted = new Trace(trace().records.map((x) => (x.name === 'edit.requested' ? { ...x, c: { 'react.commits': 110, 'collections.siteEntries': 4 } } : x)));
+    const got = edit.measure(uncounted, facts);
+    expect(got.missing).toContain('edit.instancesOf (the editor never counted tree.instancesOf)');
+    expect(got.missing).toContain('edit.sampleContactMs (the editor never counted walk.sampleContactsMs)');
+    expect(got.metrics['edit.instancesOf']).toBeUndefined();
   });
 
   it('count a check the edit no longer works out as none, never missing, and need the batch’s checks', () => {
@@ -604,7 +658,7 @@ describe('edit metrics', () => {
   });
 
   it('leave the editor’s walks of every entry missing when it never counted them, never a false zero', () => {
-    const uncounted = new Trace(trace().records.map((x) => (x.c ? { ...x, c: { 'react.commits': x.c['react.commits'] } } : x)));
+    const uncounted = new Trace(trace().records.map((x) => (x.c ? { ...x, c: Object.fromEntries(Object.entries(x.c).filter(([k]) => k !== 'collections.siteEntries')) } : x)));
     const got = edit.measure(uncounted, facts);
     expect(got.missing).toEqual(['edit.siteEntryWalks (the editor never counted its walks of every entry)']);
     expect(got.metrics['edit.siteEntryWalks']).toBeUndefined();
@@ -764,7 +818,7 @@ describe('edits metrics', () => {
   const target = base + EDITS;
   function trace(drop: (x: PerfRecord) => boolean = () => false) {
     const records: PerfRecord[] = [
-      r('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'react.commits': 10 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'react.commits': 10, ...walkCounters(100, 1, 1) } }),
       m('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'files.read': 100, 'docs.read': 50, 'files.hashed': 5, 'fs.durableWrites': 3, 'fs.fsyncs': 4 } }),
       // An edit that failed: never taken for the revision the project was at.
       span('controller.apply', 1050, 9999, { attrs: { revision: base + 5, ok: false } }),
@@ -789,7 +843,7 @@ describe('edits metrics', () => {
     records.push(
       span('main.stall', 5000, 80),
       m('edits.outside', 12_000, { attrs: { scenario: 'edits', revision: target }, c: { 'files.read': 300, 'docs.read': 150, 'files.hashed': 25, 'fs.durableWrites': 63, 'fs.fsyncs': 124 } }),
-      r('edits.outside', 12_001, { attrs: { scenario: 'edits', revision: target }, c: { 'react.commits': 210 } }),
+      r('edits.outside', 12_001, { attrs: { scenario: 'edits', revision: target }, c: { 'react.commits': 210, ...walkCounters(4100, 41, 21) } }),
       // The watch went off twice for the change made outside: the second look took it.
       m('controller.watchFired', 12_100),
       m('controller.watchFired', 12_440),
@@ -825,6 +879,24 @@ describe('edits metrics', () => {
       'edits.snapshotsSent': `${EDITS} count`,
       'edits.snapshotBytes': `${EDITS * 100} bytes`,
       'edits.rendererCommits': '200 count',
+      'edits.rendererRenders': '4000 count',
+      'edits.storeUpdates': '40 count',
+      'edits.selectorRuns': '400 count',
+      'edits.instancesOf': '40 count',
+      'edits.instancesOfNodes': '4000 count',
+      'edits.seoOverviews': '0 count',
+      'edits.sampleContactWalks': '40 count',
+      'edits.sampleContactFields': '2000 count',
+      'edits.headerNoticeWalks': '40 count',
+      'edits.assetLabelWalks': '40 count',
+      'edits.tokenUseWalks': '0 count',
+      'edits.seoDocumentWalks': '0 count',
+      'edits.sampleContactMs': '20 ms',
+      'edits.headerNoticeMs': '20 ms',
+      'edits.assetLabelMs': '20 ms',
+      'edits.tokenUseMs': '0 ms',
+      'edits.seoDocumentMs': '0 ms',
+      'edits.walkMs': '60 ms',
       'edits.mainStallMax': '80 ms',
       'edits.watchFired': `${EDITS - 1} count`,
       // From the look that took it.
@@ -2545,7 +2617,7 @@ describe('previewImages', () => {
   it('make each photo’s component and the page that places them as the fixture places its cards', () => {
     const ops = galleryPlacements(['pc_a', 'pc_b']);
     expect(ops.map((o) => o.type)).toEqual(['page.create', 'node.insert', 'node.insert', 'node.insert', 'node.insert']);
-    expect(ops[0]).toMatchObject({ pageId: GALLERY_PAGE.pageId, route: '/gallery/', starter: 'empty' });
+    expect(ops[0]).toMatchObject({ pageId: GALLERY_PAGE.pageId, route: '/gallery/' });
     expect(ops[2]).toMatchObject({ parentId: 'n_gals01', slot: 'content', definitionId: 'pc_a', newNodeId: 'n_galc01' });
     expect(ops[3]).toMatchObject({ parentId: null, componentId: 'layout.section', newNodeId: 'n_gals02' });
     expect(galleryComponent(7)).toMatchObject({ type: 'component.upsert', name: 'Gallery photo 07', newDefinitionId: 'proj.gallery-photo-07-bench' });
@@ -2835,6 +2907,70 @@ describe('cmdk metrics', () => {
   });
 });
 
+describe('pageSwitch metrics', () => {
+  const routes = ['/about', '/services', '/about', '/services'];
+  const kinds = ['cold', 'cold', 'warm', 'warm'];
+  /**
+   * Four switches 10 s apart from 10000: each clicked 300 ms in, held `hold` ms, selected in 5 ms, asked at once, the
+   * route ready `route` ms later, the page `load` ms after that, with one document load and `requests` fetches.
+   */
+  function switches(o: { hold?: number; route?: (i: number) => number; load?: (i: number) => number; requests?: number; skip?: string; loads?: number } = {}): PerfRecord[] {
+    const { hold = 400, route = (i) => (i < 2 ? 300 : 30), load = (i) => (i < 2 ? 200 : 100), requests = 2, loads = 1 } = o;
+    const out: PerfRecord[] = [r('scenario.start', 9000, { attrs: { scenario: 'pageSwitch' } })];
+    for (let i = 0; i < 4; i++) {
+      const t = 10_000 * (i + 1);
+      const path = routes[i];
+      const c = (n: number) => ({ 'react.commits': 100 * i + n, 'react.renders': 1000 * i + 10 * n, 'store.selectorRuns': 500 * i + 5 * n });
+      const clicked = t + 300;
+      const selectEnd = clicked + hold + 5;
+      const asked = selectEnd + 1;
+      const navigate = asked + route(i);
+      const ready = navigate + load(i);
+      out.push(r('pageSwitch.step', t, { attrs: { scenario: 'pageSwitch', step: i, kind: kinds[i], path } }));
+      out.push(m('pageSwitch.step', t, { attrs: { scenario: 'pageSwitch', step: i, kind: kinds[i], path } }));
+      out.push(r('pages.rowClicked', clicked, { attrs: { clicks: 1 }, c: c(0) }));
+      out.push(r('page.select', selectEnd, { kind: 'span', ms: 5, attrs: { commits: 1 } }));
+      out.push(r('canvas.pageAsked', asked, { attrs: { navId: i, path } }));
+      out.push(span('preview.routePublished', asked + 2, 1, { attrs: { ok: true } }));
+      out.push(span('preview.routeServed', navigate - 1, route(i) - 3, { attrs: { ok: true, requests } }));
+      out.push(r('canvas.pageNavigate', navigate, { attrs: { navId: i, path, canServe: true, sends: true } }));
+      for (let k = 0; k < loads; k++) out.push(r('canvas.ready', ready - 2 - k, { attrs: { path, mode: 'edit', studio: false } }));
+      // Another page's readiness (home, as the frame left it) is never this switch's.
+      out.push(r('canvas.pageReady', clicked + 1, { attrs: { path: '/', mode: 'edit', studio: false } }));
+      out.push(r('canvas.pageReady', ready, { attrs: { path, mode: 'edit', studio: false }, c: c(4) }));
+    }
+    out.push(r('scenario.end', 50_000, { attrs: { scenario: 'pageSwitch' } }), m('scenario.end', 50_000, { attrs: { scenario: 'pageSwitch' } }));
+    return out.filter((x) => x.name !== o.skip);
+  }
+  it('time each switch from its click to the page ready, in its phases, the cold ones apart from the warm', () => {
+    const got = pageSwitch.measure(new Trace(switches()), facts);
+    expect(got.missing).toEqual([]);
+    const v = (name: string) => got.metrics[name]?.value;
+    // Click to ready: the hold, the select, the ask, the route's wait and the load.
+    expect([v('pageSwitch.cold.total'), v('pageSwitch.warm.total')]).toEqual([400 + 5 + 1 + 300 + 200, 400 + 5 + 1 + 30 + 100]);
+    expect([v('pageSwitch.cold.hold'), v('pageSwitch.cold.select'), v('pageSwitch.cold.ask')]).toEqual([400, 5, 6]);
+    // What every way of choosing a page costs once it is chosen (the command menu and the toolbar have no hold).
+    expect([v('pageSwitch.cold.fromSelect'), v('pageSwitch.warm.fromSelect')]).toEqual([5 + 1 + 300 + 200, 5 + 1 + 30 + 100]);
+    expect([v('pageSwitch.cold.routeReady'), v('pageSwitch.cold.load'), v('pageSwitch.warm.routeReady'), v('pageSwitch.warm.load')]).toEqual([300, 200, 30, 100]);
+    expect([v('pageSwitch.cold.routePublished'), v('pageSwitch.cold.routeServed'), v('pageSwitch.warm.routeServed')]).toEqual([1, 297, 27]);
+    // Counts are the totals over the two switches of each kind.
+    expect([v('pageSwitch.cold.documentLoads'), v('pageSwitch.cold.readyRequests'), v('pageSwitch.cold.rendererCommits'), v('pageSwitch.cold.renders'), v('pageSwitch.cold.selectorRuns')]).toEqual([2, 4, 8, 80, 40]);
+    expect(got.metrics['pageSwitch.cold.documentLoads'].unit).toBe('count');
+  });
+  it('take a switch made in place as no document load, and take a missing mark as missing, never as zero', () => {
+    const inPlace = pageSwitch.measure(new Trace(switches({ loads: 0 })), facts);
+    expect(inPlace.missing).toEqual([]);
+    expect([inPlace.metrics['pageSwitch.cold.documentLoads'].value, inPlace.metrics['pageSwitch.warm.documentLoads'].value]).toEqual([0, 0]);
+    for (const skip of ['pages.rowClicked', 'page.select', 'canvas.pageAsked', 'canvas.pageNavigate', 'canvas.pageReady', 'preview.routeServed']) {
+      const got = pageSwitch.measure(new Trace(switches({ skip })), facts);
+      expect(got.missing.length, skip).toBeGreaterThan(0);
+      expect(got.metrics['pageSwitch.cold.total'], skip).toBeUndefined();
+    }
+    const short = pageSwitch.measure(new Trace(switches().filter((x) => !(x.name === 'pageSwitch.step' && x.attrs?.step === 3))), facts);
+    expect(short.missing).toContain('pageSwitch.step (3 of the 4 switches)');
+  });
+});
+
 describe('assets metrics', () => {
   const frames = { frames: 100, droppedFrames: 3, longTasks: 2, longTaskMs: 130, longestFrameMs: 80 };
   const c = (n: number) => ({ c: { 'react.commits': n, 'react.renders': n * 100, 'panel.assets.renders': n * 50, 'panel.assets.renderMs': n * 2 } });
@@ -2990,5 +3126,145 @@ describe('studioEdit metrics', () => {
 
   it('follows open', () => {
     expect(chainFor(['studioEdit']).map((s) => s.name)).toEqual(['launch', 'open', 'studioEdit']);
+  });
+});
+
+describe('posts metrics', () => {
+  const frames = { droppedFrames: 2, longTasks: 1, longTaskMs: 60, longestFrameMs: 70 };
+  const work = (n: number) => ({ layouts: n, layoutMs: n * 2, styles: n * 3, styleMs: n, scriptMs: n * 10, taskMs: n * 20 });
+  const c = (n: number) => ({ c: { 'react.commits': n, 'react.renders': n * 100, 'panel.posts.renders': n * 60, 'panel.posts.renderMs': n * 3, 'panel.postWriter.renders': n * 10, 'panel.postWriter.renderMs': n } });
+  const w = (window: string, edge: 'start' | 'end', t: number, n: number, attrs: Record<string, number> = {}) => r('posts.window', t, { attrs: { scenario: 'posts', window, edge, ...(edge === 'end' ? frames : {}), ...work(n), ...attrs }, ...c(n) });
+  function run(o: { findKeys?: number; typeKeys?: number } = {}): PerfRecord[] {
+    const out: PerfRecord[] = [r('scenario.start', 10, { attrs: { scenario: 'posts', rows: POSTS_COUNT } }), w('edit', 'start', 100, 0), r('renderer.snapshotReceived', 150, { attrs: { revision: 9 } }), r('renderer.commit', 190, { attrs: { revision: 9 } }), w('edit', 'end', 1000, 1, { revision: 9 }), w('find', 'start', 2000, 1)];
+    for (let k = 1; k <= (o.findKeys ?? POSTS_FIND.length); k++) {
+      out.push(r('posts.findKey', 2000 + k * 100 + 5, { kind: 'span', ms: 4 + k, attrs: { chars: k, commits: 1 } }));
+      out.push(r('posts.listed', 2000 + k * 100 + 6, { attrs: { chars: k, rows: k === POSTS_FIND.length ? 11 : 500, sort: 'newest' } }));
+    }
+    out.push(w('find', 'end', 3500, 3), w('sort', 'start', 4000, 3), r('posts.listed', 4080, { attrs: { chars: 0, rows: 500, sort: 'title' } }), w('sort', 'end', 4600, 4), w('type', 'start', 5000, 4));
+    for (let k = 1; k <= (o.typeKeys ?? POSTS_TYPED.length); k++) out.push(r('post.keystroke', 5000 + k * 100 + 2, { kind: 'span', ms: 2, attrs: { commits: 1 } }));
+    out.push(w('type', 'end', 7000, 6), w('save', 'start', 7100, 6), w('save', 'end', 8000, 8, { revisions: 1 }));
+    return out;
+  }
+  it('measure the edit, the find, the sort, the typing and its save with the list shown', () => {
+    const got = posts.measure(new Trace(run()), facts);
+    expect(got.missing).toEqual([]);
+    const v = (name: string) => got.metrics[name]?.value;
+    expect([v('posts.rows'), v('posts.edit.commitMs'), v('posts.edit.renders'), v('posts.edit.commits'), v('posts.edit.postsRenders'), v('posts.edit.postsRenderMs'), v('posts.edit.pageTaskMs'), v('posts.edit.longTasks')]).toEqual([POSTS_COUNT, 40, 100, 1, 60, 3, 20, 1]);
+    expect([v('posts.find.renders'), v('posts.find.keystrokes'), v('posts.find.keyMs'), v('posts.find.lastResultsMs'), v('posts.find.rowsFound'), v('posts.find.pageScriptMs')]).toEqual([200, POSTS_FIND.length, 9, 14, 11, 20]);
+    // The last key's span started at 2892 (it ended at 2905 after 13 ms) and its whole find was listed at 2906.
+    expect([v('posts.sort.ms'), v('posts.sort.renders'), v('posts.type.keystrokes'), v('posts.type.keyMs'), v('posts.type.postWriterRenders'), v('posts.save.revisions'), v('posts.save.renders')]).toEqual([80, 100, POSTS_TYPED.length, 2, 20, 1, 200]);
+    // Every window's renders added up: 100 + 200 + 100 + 200 + 200.
+    expect(v('posts.renders')).toBe(800);
+  });
+  it('name the keys that were not timed instead of reporting fewer', () => {
+    const got = posts.measure(new Trace(run({ findKeys: 3, typeKeys: 4 })), facts);
+    expect(got.missing).toEqual([`posts.findKey (3 of the ${POSTS_FIND.length} keys typed)`, `post.keystroke (4 of the ${POSTS_TYPED.length} keys typed)`]);
+    const noSave = posts.measure(new Trace(run().filter((x) => x.attrs?.window !== 'save')), facts);
+    expect(noSave.missing).toEqual(['posts.window save start', 'posts.window save end']);
+    expect(noSave.metrics['posts.renders']).toBeUndefined();
+  });
+  it('find the posts whose words hold the find, newest first', () => {
+    expect(postsFound(POSTS_COUNT, POSTS_FIND)).toEqual(['en_fx0129', 'en_fx0128', 'en_fx0127', 'en_fx0126', 'en_fx0125', 'en_fx0124', 'en_fx0123', 'en_fx0122', 'en_fx0121', 'en_fx0120', 'en_fx0012']);
+  });
+});
+
+describe('publish metrics', () => {
+  /** One publish's records from `at`, for the scenario `name`; the publish runs 1000 ms from its span's start. */
+  const one = (name: string, at: number, upload: boolean) => [
+    r('scenario.start', at, { attrs: { scenario: name } }),
+    m('scenario.start', at, { attrs: { scenario: name } }),
+    span('export.stage', at + 100, 90),
+    span('export.build', at + 700, 450),
+    span('hosting.list', at + 900, 150, { attrs: { files: 800 } }),
+    span('main.stall', at + 880, 70),
+    span('hosting.unchanged', at + 905, 3, { attrs: { upToDate: !upload } }),
+    ...(upload ? [span('hosting.upload', at + 950, 40)] : []),
+    span('controller.hostingPublish', at + 1010, 1000, {
+      dc: { 'deploy.filesRead': 800, 'deploy.bytesRead': 9_000_000, 'deploy.bytesHashed': 18_000_000, 'deploy.bytesSearched': 12_000_000, ...(upload ? { 'deploy.uploadReads': 800, 'deploy.uploadBytes': 9_000_000 } : {}) }
+    }),
+    m('publish.output', at + 1500, { attrs: { scenario: name, files: 800, bytes: 9_000_000, uploads: upload ? 800 : 0 } }),
+    m('scenario.end', at + 3000, { attrs: { scenario: name } })
+  ];
+  const trace = (drop: (x: PerfRecord) => boolean = () => false) => new Trace([...one('publish', 10_000, true), ...one('publishAgain', 20_000, false)].filter((x) => !drop(x)));
+  const show = (got: ReturnType<Scenario['measure']>) => Object.fromEntries(Object.entries(got.metrics).map(([k, v]) => [k, `${v.value} ${v.unit}`]));
+
+  it('follow the publish scenarios after open, in order', () => {
+    expect(chainFor(['publishStatus']).map((s) => s.name)).toEqual(['launch', 'open', 'publish', 'publishAgain', 'publishStatus']);
+    expect(chainFor(['publishAgain']).map((s) => s.name)).toEqual(['launch', 'open', 'publish', 'publishAgain']);
+  });
+
+  it('time each phase of a publish, from the span of the whole publish, and count what its listing read', () => {
+    const got = publishSite.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(show(got)).toEqual({
+      'publish.total': '1000 ms',
+      'publish.stage': '90 ms',
+      'publish.build': '450 ms',
+      // From the build's end (700) to the listing starting (750).
+      'publish.verify': '50 ms',
+      'publish.list': '150 ms',
+      'publish.unchanged': '3 ms',
+      'publish.upload': '40 ms',
+      'publish.filesListed': '800 count',
+      'publish.filesRead': '800 count',
+      'publish.bytesRead': '9000000 bytes',
+      'publish.bytesHashed': '18000000 bytes',
+      'publish.bytesSearched': '12000000 bytes',
+      'publish.uploadReads': '800 count',
+      'publish.uploadBytes': '9000000 bytes',
+      'publish.pagesChecked': '0 count',
+      'publish.outputFiles': '800 count',
+      'publish.outputBytes': '9000000 bytes',
+      'publish.mainStallMax': '70 ms',
+      'publish.listStallMax': '70 ms'
+    });
+  });
+
+  it('take the second publish’s records for publishAgain, which uploads nothing', () => {
+    const got = publishAgain.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['publishAgain.upload']).toBeUndefined();
+    expect(got.metrics['publishAgain.uploadReads'].value).toBe(0);
+    expect(got.metrics['publishAgain.bytesSearched'].value).toBe(12_000_000);
+  });
+
+  it('name a phase that is missing instead of reporting the publish without it', () => {
+    for (const name of ['hosting.list', 'hosting.unchanged', 'export.build', 'hosting.upload']) expect(publishSite.measure(trace((x) => x.name === name && x.t < 20_000), facts).missing).toEqual([name]);
+    expect(publishAgain.measure(trace((x) => x.name === 'hosting.list' && x.t > 20_000), facts).missing).toEqual(['hosting.list']);
+    const without = publishSite.measure(trace((x) => x.name === 'controller.hostingPublish' && x.t < 20_000), facts);
+    expect(without.missing).toEqual(expect.arrayContaining(['controller.hostingPublish', 'hosting.list']));
+    expect(without.metrics['publish.total']).toBeUndefined();
+  });
+});
+
+describe('publishStatus metrics', () => {
+  const reads = (n: number, at: number) =>
+    Array.from({ length: n }, (_, i) => [
+      span('publishing.authored', at + i * 1000 + 30, 20 + i, { attrs: { asked: true }, dc: { 'publishing.filesListed': 2000, 'files.stats': 6, 'publishing.filesHashed': i === 0 ? 2 : 0, 'publishing.bytesHashed': i === 0 ? 4000 : 0 } }),
+      span('publishing.read', at + i * 1000 + 40, 30 + i, { dc: { 'publishing.filesListed': 2000, 'files.stats': 6, 'publishing.filesHashed': i === 0 ? 2 : 0, 'publishing.bytesHashed': i === 0 ? 4000 : 0 } })
+    ]).flat();
+  const trace = (n = PUBLISH_STATUS_FOCUSES, asked = true) =>
+    new Trace([
+      span('publishing.read', 500, 30),
+      m('scenario.start', 1000, { attrs: { scenario: 'publishStatus' }, c: { 'files.stats': 100, 'files.read': 3 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'publishStatus' } }),
+      ...reads(n, 1100).map((x) => (x.name === 'publishing.authored' ? { ...x, attrs: { asked } } : x)),
+      m('scenario.end', 20_000, { attrs: { scenario: 'publishStatus' }, c: { 'files.stats': 400, 'files.read': 3 } })
+    ]);
+
+  it('report what each read of the publishing state looked at, per focus', () => {
+    const got = publishStatus.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['publishStatus.read'].value).toBe(34.5);
+    expect(got.metrics['publishStatus.authored'].value).toBe(24.5);
+    expect(got.metrics['publishStatus.filesListedPerRead'].value).toBe(2000);
+    expect(got.metrics['publishStatus.statsPerRead'].value).toBe(6);
+    expect(got.metrics['publishStatus.filesHashedPerRead'].value).toBe(0.2);
+    expect(got.metrics['publishStatus.stats'].value).toBe(300);
+  });
+
+  it('fail when a focus did not read the state once, or a read did not look at the files', () => {
+    expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES - 1), facts).missing.length).toBeGreaterThan(0);
+    expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES, false), facts).missing.length).toBeGreaterThan(0);
   });
 });

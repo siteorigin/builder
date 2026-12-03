@@ -19,7 +19,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
-import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
+import { FORM_SERVICES, TURNSTILE_PROP, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
 import { sameValue } from '@engine/restore';
 import { displayName, headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
@@ -1481,6 +1481,8 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
     if (!Object.hasOwn(properties, service.prop)) continue;
     properties[service.prop] = { ...properties[service.prop], description: `Set only when provider is "${provider}"; leave it out otherwise.` };
   }
+  // A made-up key would leave the form unable to send.
+  if (Object.hasOwn(properties, TURNSTILE_PROP)) properties[TURNSTILE_PROP] = { ...properties[TURNSTILE_PROP], description: 'Set only to a Cloudflare Turnstile site key the user gave, never its secret key; leave it out otherwise.' };
   return { ...props, properties };
 }
 

@@ -12,7 +12,7 @@
  */
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { FORM_DESTINATIONS, isFormContract, sendsFormMessages } from '@shared/form-contract';
+import { FORM_DESTINATIONS, TURNSTILE_PROP, isFormContract, sendsFormMessages } from '@shared/form-contract';
 import { carrySiteName, siteNameText } from '@shared/site-name';
 import { resetBusinessDetails } from './business-details';
 import { enclosingRepeatProp, templateTrees } from './tree';
@@ -60,7 +60,7 @@ const keyOf = (t: Target) => `${t.prop}\u0000${t.field ?? ''}\u0000${t.item ?? '
 
 /**
  * Empties every setting that sends a contact form's messages to someone's account (FORM_DESTINATIONS: an endpoint, a
- * Web3Forms key), on forms and on every design that passes one on to a form inside it, however deep: the placements'
+ * Web3Forms key), and its Turnstile site key, which only works with its owner's service account, on forms and on every design that passes one on to a form inside it, however deep: the placements'
  * own values, and the defaults of the project's own designs. A form keeps its service, so Project health asks for the
  * new site's setting; a Netlify form's name sends to whichever site it is published on, and stays.
  */
@@ -78,7 +78,7 @@ export function clearFormDestinations(state: ProjectState): void {
   // component's API address) is someone else's. A form is the theme's, a copy of it (by where it came from, whatever
   // its code now looks like), or code that reads the settings as the theme's does.
   const isForm = (d: ComponentDefinition) => isFormContract(d.componentId) || isFormContract(d.provenance?.componentId) || sendsFormMessages(d);
-  for (const d of defs) if (isForm(d)) for (const k of FORM_DESTINATIONS) if (Object.hasOwn(d.properties, k)) add(d.id, { prop: k });
+  for (const d of defs) if (isForm(d)) for (const k of [...FORM_DESTINATIONS, TURNSTILE_PROP]) if (Object.hasOwn(d.properties, k)) add(d.id, { prop: k });
   // A design that hands one of its own values on to a destination: that value is one too.
   for (let changed = true; changed; ) {
     changed = false;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catalogueEntries, CATEGORY_LABELS } from '@catalogue/index';
+import { catalogueEntries, CATEGORY_LABELS, getTheme } from '@catalogue/index';
 import { BASICS, basicHay, basicSpec, searchItems } from '../../src/renderer/src/lib/insert-search';
 
 /** What the Insert panel searches: every section of the starter theme (as it reads them), then the basic elements. */
@@ -25,6 +25,17 @@ describe('finding lists in Insert', () => {
     expect(spec('Bulleted list')).toEqual({ primitive: 'richtext', text: '- First item\n- Second item\n- Third item' });
     expect(spec('Numbered list')).toEqual({ primitive: 'richtext', text: '1. First step\n2. Second step\n3. Third step' });
     expect(spec('Heading')).toEqual({ primitive: 'heading' });
+  });
+});
+
+describe('finding the accordion in Insert (#2178)', () => {
+  it.each(['faq', 'accordion', 'syllabus', 'curriculum', 'itinerary', 'specifications'])('finds it for "%s"', (q) => {
+    expect(searchItems(offered(), q).map((it) => it.spec)).toContainEqual({ componentId: 'faq.list' });
+  });
+
+  it('names its list and fields for any use, not only questions', () => {
+    const items = getTheme('foundation').components.find((c) => c.componentId === 'faq.list')!.properties.items;
+    expect(items).toMatchObject({ label: 'Items', itemLabel: 'Item', fields: { question: { label: 'Heading' }, answer: { label: 'Content', type: 'richtext' } } });
   });
 });
 

@@ -1,13 +1,14 @@
 import './SettingsModal.css';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
-import type { AppSettings, GitRuntimeInfo, SettingsPatch, ProviderId } from '@shared/api';
+import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Palette, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
+import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderId } from '@shared/api';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
 import { providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
+import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { sendOnEnterHint } from '../lib/shortcut-keys';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
@@ -167,7 +168,17 @@ export function SettingsModal() {
     closeKeys();
   };
   const closeKeys = () =>
-    unsavedProviders.length
+    // Keys that can't be read can't be saved over either, so the only other answer is to drop what was typed.
+    unsavedProviders.length && providers.some((p) => p.keysProblem)
+      ? void confirmDialog({
+          title: unsavedProviders.length > 1 ? 'Discard the API keys you entered?' : 'Discard the API key you entered?',
+          body: `${unsavedProviders.length > 1 ? 'They' : 'It'} can’t be saved until your saved keys can be read.`,
+          confirmLabel: 'Discard',
+          cancelLabel: 'Keep editing',
+          tone: 'caution',
+          icon: 'key'
+        }).then((ok) => ok && setState({ modal: null }))
+      : unsavedProviders.length
       ? void confirmDialog({
           title: unsavedProviders.length > 1 ? 'Save the API keys you entered?' : 'Save the API key you entered?',
           body: `You typed ${unsavedProviders.length > 1 ? 'keys' : 'a key'} for ${unsavedProviders.map((p) => providers.find((x) => x.id === p)?.label ?? p).join(' and ')} but didn’t save ${unsavedProviders.length > 1 ? 'them' : 'it'}.`,
@@ -352,6 +363,8 @@ export function SettingsModal() {
   };
   // A local server counts as configured with no key, so the saved-key controls check the source instead.
   const keySaved = isLocal ? !!status?.source : !!status?.configured;
+  // Not read yet, or not readable now: there may be a saved key all the same.
+  const keyUnknown = !status || !!status.keysProblem;
   const keyFromEnvironment = status?.source === 'environment';
   const keyUrl = provider === 'anthropic' ? 'https://console.anthropic.com/settings/keys' : 'https://platform.openai.com/api-keys';
   const unsavedKey = !!keys[provider].trim();
@@ -430,32 +443,34 @@ export function SettingsModal() {
     // An address waiting to be completed or confirmed is the question on screen, ahead of a test or a key: the
     // status's answers are the address's (see the action below), so its title must be too.
     if (server?.phase === 'invalid' && server.remoteHost)
-      return neutral('This server is on another machine', `To use ${server.remoteHost}, turn on ‘Allow a server on another machine’ below.${keySaved ? ' Your saved server key goes to it too.' : ''}${server.url ? ` Until then the saved server is ${hostOf(server.url)}.` : ''}`, <TriangleAlert />);
+      return neutral('This server is on another machine', `To use ${server.remoteHost}, turn on ‘Allow a server on another machine’ below.${keySaved ? ' Your saved server key goes to it too.' : keyUnknown ? ' So does a server key saved before, once it can be read.' : ''}${server.url ? ` Until then the saved server is ${hostOf(server.url)}.` : ''}`, <TriangleAlert />);
     if (server?.phase === 'invalid') return neutral(server.url ? 'Still using the saved server' : 'No server in use yet', server.url ? `The saved server, ${hostOf(server.url)}, stays in use until the address below is complete.` : 'Enter a valid address to connect.');
     if (server?.phase === 'pending')
       return neutral(
         server.proposedHost ? `Switch to ${server.proposedHost}?` : 'New address not applied yet',
-        server.proposedHost ? `If you switch, Local model sends your requests and page content${keySaved ? ', and your saved server key,' : ''} to ${server.proposedHost}. Current server: ${server.url ? hostOf(server.url) : 'none'}.` : server.url ? `Still using ${server.url}.` : 'Apply it to connect.',
+        server.proposedHost ? `If you switch, Local model sends your requests and page content${keySaved ? ', and your saved server key,' : keyUnknown ? ', and a server key saved before, once it can be read,' : ''} to ${server.proposedHost}. Current server: ${server.url ? hostOf(server.url) : 'none'}.` : server.url ? `Still using ${server.url}.` : 'Apply it to connect.',
         server.proposedHost ? <TriangleAlert /> : undefined
       );
     if (testingNow) return busy('Testing the connection…', isLocal ? `Listing the models at ${server?.url}, then sending ${model ? localModelName(model) : 'the first one'} a short chat request.` : testedName);
     if (notice?.kind === 'failed') return problem('Could not update the key', notice.message);
+    // Saved but not readable is not the same as none saved: a key pasted here could not be saved over it either.
+    if (status?.keysProblem && !server && !result) return problem('Your saved keys can’t be read', status.keysProblem);
     if (server?.phase === 'checking') return busy('Checking the server…', server.url);
     if (replacing[provider] && !unsavedKey && !server) return neutral(`Replacing your ${label} key`, `Chat keeps using ${currentKey} until you save a new one.`, <KeyRound />);
     // What happened, in the provider's words; what to do about the key is said at the key. A model the server lists
     // can still fail to chat, which is why a local test sends a request rather than reading the list.
     const failedTitle = result?.stage === 'chat' ? 'The model did not answer' : result?.draft ? 'This key didn’t pass the test' : 'Connection failed';
     if (result && !result.ok) return problem(result.draft && keyRejected(result.message) ? `${isLocal ? 'The server' : label} didn’t accept this key` : failedTitle, result.message);
-    if (result?.ok && result.draft) return passed('This key works', 'Save it to use it in chat.');
+    if (result?.ok && result.draft) return passed('This key works', status?.keysProblem ? 'It can’t be saved until your saved keys can be read.' : 'Save it to use it in chat.');
     if (result?.ok) return passed('Connection test passed', server ? result.message.replace(/^Connected\.\s*/, '') : `${testedName} responded.`);
     if (keyProblem) return problem('This key cannot be used here', keyProblem);
     // A server that is not there, or has nothing loaded, outranks a typed key: the key cannot help with either.
     const serverBlocked = server?.phase === 'empty' || (server?.phase === 'unreachable' && server.reason !== 'auth');
-    if (unsavedKey && !serverBlocked) return neutral('Key not saved yet', keySaved ? `Chat keeps using ${currentKey} until you save this one.` : 'Press Save key or Enter to use it in chat.', <KeyRound />);
+    if (unsavedKey && !serverBlocked) return neutral('Key not saved yet', status?.keysProblem ? 'You can test it, but not save it until your saved keys can be read.' : keySaved ? `Chat keeps using ${currentKey} until you save this one.` : 'Press Save key or Enter to use it in chat.', <KeyRound />);
     // A local server's own state says more than its key does, so only hosted providers report the save here.
     if (notice?.kind === 'saved' && !server) return neutral('Key saved, not tested yet', `Test the connection to check ${known ? modelLabel : 'your custom model'} responds.`, <KeyRound />);
     if (server?.phase === 'unreachable') {
-      if (server.reason === 'auth') return problem('The server needs an API key', 'Add or check it under Advanced server options.');
+      if (server.reason === 'auth') return problem('The server needs an API key', status?.keysProblem ?? 'Add or check it under Advanced server options.');
       // Nothing set up yet is not a fault: the usual first visit, before the model app is running.
       if (server.reason === 'offline' && server.firstRun) return neutral('Start your model server', `Nothing is answering at ${hostOf(server.url)} yet. Open your model app, start its server and load a model.`, <Server />);
       if (server.reason === 'offline') return problem('Can’t reach the server', server.remote ? `Nothing answered at ${server.url}. Check that the server is running and that this computer can reach it.` : `Nothing answered at ${server.url}. Start the server in your model app, load a model, then try again.`);
@@ -489,7 +504,8 @@ export function SettingsModal() {
     const getKey = { label: `Get ${withArticle(label)} key`, run: () => void api.app.openExternal(keyUrl), external: true };
     // The one action that moves this state forward, if there is one.
     const action: { label: string; run?: () => void; external?: boolean } | null = !server
-      ? replacing[provider] && !unsavedKey
+      ? // A new key can't be saved over keys that can't be read: only a typed one can still be tested.
+        (replacing[provider] || status?.keysProblem) && !unsavedKey
         ? null
         : !(status?.configured || unsavedKey)
           ? getKey
@@ -577,7 +593,7 @@ export function SettingsModal() {
       groupId="settings-key"
       label={isLocal ? 'API key (optional)' : 'API key'}
       side={
-        !isLocal && enteringKey && (keySaved || unsavedKey) ? (
+        !isLocal && enteringKey && !status.keysProblem && (keySaved || unsavedKey) ? (
           <Tooltip state="Opens in your browser">
             <button className="link-btn settings-row-link" onClick={() => void api.app.openExternal(keyUrl)}>
               Get {withArticle(status.label)} key <ExternalLink aria-hidden="true" />
@@ -585,7 +601,7 @@ export function SettingsModal() {
           </Tooltip>
         ) : undefined
       }
-      error={keyProblem}
+      error={keyProblem ?? (status?.keysProblem ? (isLocal ? status.keysProblem : 'A new key can’t be saved until your saved keys can be read.') : null)}
       hint={
         // A failed test is not proof the key is wrong (the network or the model can fail too), so this is a note.
         draftFailed ? (
@@ -619,7 +635,7 @@ export function SettingsModal() {
               setKeyEdits((n) => ({ ...n, [provider]: n[provider] + 1 }));
               setKeyNotice(null);
             }}
-            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && keys[provider].trim() && !keyProblem && void saveKey()}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && keys[provider].trim() && !keyProblem && !status.keysProblem && void saveKey()}
           />
           <Tooltip label="Show key">
             <button type="button" className="icon-btn" aria-pressed={showKey} aria-label="Show key" onClick={() => setShowKey((v) => !v)}>
@@ -638,7 +654,7 @@ export function SettingsModal() {
               Cancel
             </button>
           )}
-          <button className={`btn${unsavedKey && !draftFailed && !keyProblem && !keyBusy && !(isLocal && (localBlocked || localServer?.phase === 'pending')) ? ' btn-primary' : ''}`} disabled={!unsavedKey || !!keyProblem} aria-disabled={keyBusy || undefined} onClick={() => void saveKey()}>
+          <button className={`btn${unsavedKey && !draftFailed && !keyProblem && !keyBusy && !(isLocal && (localBlocked || localServer?.phase === 'pending')) ? ' btn-primary' : ''}`} disabled={!unsavedKey || !!keyProblem || !!status.keysProblem} aria-disabled={keyBusy || undefined} onClick={() => void saveKey()}>
             {keyBusy ? 'Saving key…' : 'Save key'}
           </button>
         </div>
@@ -817,6 +833,10 @@ export function SettingsModal() {
                       {settings.gitSnapshots && <GitStatus />}
                     </div>
                   </div>
+                  <h3 className="settings-group-title">Saved keys and passwords</h3>
+                  <div className="settings-group">
+                    <CredentialProtectionRow />
+                  </div>
                   <h3 className="settings-group-title" id={SHORTCUT_REFERENCE_HEADING} tabIndex={-1}>
                     Keyboard shortcuts
                   </h3>
@@ -830,6 +850,12 @@ export function SettingsModal() {
                   </div>
                 </>
               )
+            },
+            {
+              value: 'themes',
+              label: 'Themes',
+              icon: <Palette aria-hidden="true" />,
+              panel: () => <MyThemes />
             },
             {
               value: 'ai',
@@ -882,6 +908,78 @@ export function SettingsModal() {
         />
       </div>
     </Modal>
+  );
+}
+
+/** How this system names where it keeps the key, and what turning encryption on may ask. */
+const KEY_STORES: Record<string, { label: string; hint: string }> = {
+  darwin: { label: 'Encrypt with the macOS Keychain', hint: 'with a key kept in your macOS Keychain. macOS may ask you to allow it.' },
+  win32: { label: 'Encrypt with Windows data protection', hint: 'with a key Windows protects for your user account. Windows doesn’t ask for a password.' },
+  linux: { label: 'Encrypt with your desktop’s keyring', hint: 'with a key kept in your desktop’s keyring, such as GNOME Keyring or KWallet. It may ask you to unlock it.' }
+};
+
+/**
+ * Whether the credentials saved on this computer are encrypted with a key the operating system keeps (#3200). Off until
+ * the author turns it on. Asked only while shown, as GitStatus is, and the switch moves once the files are rewritten.
+ */
+function CredentialProtectionRow() {
+  const [now, setNow] = useState<(CredentialProtection & { failed?: string }) | null>(null);
+  const [changing, setChanging] = useState<boolean | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    api.app.credentialProtection().then(
+      (p) => live.current && setNow(p),
+      (e: unknown) => live.current && setNow({ on: false, available: false, problem: errorText(e) })
+    );
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const change = async (on: boolean) => {
+    if (changing !== null) return;
+    setChanging(on);
+    try {
+      const p = await api.app.setCredentialProtection(on);
+      if (live.current) setNow(p);
+      // Keys that were locked can be read now, or the other way around.
+      void refreshProviders();
+    } catch (e) {
+      if (live.current) setNow((p) => p && { ...p, failed: errorText(e) });
+    } finally {
+      if (live.current) setChanging(null);
+    }
+  };
+  const store = KEY_STORES[api.platform] ?? KEY_STORES.linux!;
+  const problem = now?.failed ?? now?.problem;
+  // Asking waits for a change still under way, so a Settings opened again during one shows what came of it.
+  const progress = changing !== null ? (changing ? 'Encrypting saved keys and passwords…' : 'Turning encryption off…') : now ? '' : 'Checking how they’re kept…';
+  return (
+    <div className="settings-row">
+      <SwitchRow
+        id="settings-credential-protection"
+        checked={now?.on ?? false}
+        disabled={!now?.available}
+        onChange={(on) => void change(on)}
+        label={store.label}
+        hint={`Encrypts the API keys, hosting sign-ins, server passwords and source secrets saved on this computer ${store.hint} While it’s off, they’re kept in files in your user account. A project’s .env file isn’t changed.`}
+      />
+      {/* Always there, so a screen reader hears its words change. */}
+      <span className="sr-only" role="status">
+        {progress}
+      </span>
+      {progress ? (
+        <span className="field-hint settings-git-status" aria-hidden="true">
+          <Spinner decorative /> {progress}
+        </span>
+      ) : problem ? (
+        <span className="field-error" role="alert">
+          {problem}
+        </span>
+      ) : (
+        now && !now.available && <span className="field-hint">Encryption can’t be changed in an automated launch.</span>
+      )}
+    </div>
   );
 }
 

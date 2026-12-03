@@ -122,7 +122,10 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
   beforeAll(async () => {
     const { files, dev, formFile } = site();
     hold = holdFrom(dev.get('src/routes/+layout.svelte')!);
-    const [bundled, launched] = await Promise.allSettled([bundleForm(files.get(formFile)!, files), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    // The preview's own Turnstile check, which loads nothing from Cloudflare.
+    const check = `${RUNTIME_DIR}/Turnstile.svelte`;
+    const previewed = new Map(files).set(check, dev.get(check)!);
+    const [bundled, launched] = await Promise.allSettled([bundleForm(files.get(formFile)!, previewed), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
     if (launched.status === 'fulfilled') browser = launched.value;
     if (bundled.status === 'rejected') throw bundled.reason;
     if (launched.status === 'rejected') throw launched.reason;
@@ -362,6 +365,35 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       expect(await values()).toEqual(['', '', '']);
       expect(service.requests).toHaveLength(1);
     });
+  }, 30_000);
+
+  it('practises a send of a form with Cloudflare Turnstile’s check, and offers no live test of it (#2625)', async () => {
+    await withPreview(
+      async ({ fill, field, service, status, results, forms, preview, frame }) => {
+        await preview();
+        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: ENDPOINT, live: false }]);
+        expect(await frame.locator('[data-so-check]').innerText()).toContain('shows here on the published site');
+        await fill();
+        await field('Email').press('Enter');
+        await expect.poll(results, { timeout: 5000 }).toEqual([
+          { kind: 'practice', result: 'sending' },
+          { kind: 'practice', result: 'success' }
+        ]);
+        await expect.poll(status).toBe(SENT);
+        // A viewer of a live session has no practice sends, so theirs stops at the check instead of going out with a
+        // stand-in for a token.
+        await frame.evaluate('window.__siteoriginLiveViewer = true');
+        await fill();
+        await field('Email').press('Enter');
+        await frame.waitForTimeout(400);
+        expect(await results()).toHaveLength(2);
+        expect(await frame.evaluate(`document.activeElement.hasAttribute('data-so-check')`)).toBe(true);
+        // Nothing went to the form service or to Cloudflare.
+        expect(service.requests).toHaveLength(0);
+        expect(await frame.evaluate(`[...document.scripts].some((s) => s.src.includes('cloudflare'))`)).toBe(false);
+      },
+      { turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj' }
+    );
   }, 30_000);
 
   it('practises a send to one of the site’s own API endpoints, and sends one confirmed live test to it (#1879)', async () => {

@@ -1,7 +1,7 @@
 /**
  * The credentials external sources sign in with: a file of the user's own (`userData/source-secrets.json`), readable
- * only by their account, as API keys are (see settings.ts). Never the operating system keychain, so the app never asks
- * for its access; never the project, its history, logs or exports. A source's settings name a secret; its value lives
+ * only by their account, as API keys are (see settings.ts), and encrypted when they turned that on in App settings
+ * (credential-protection.ts); never the project, its history, logs or exports. A source's settings name a secret; its value lives
  * here, by project and by the folder the project is in, so two projects can each have a "token" of their own, and so
  * can two copies of one project (an editable ZIP opened into another folder carries the project's ID): saving a value
  * in the copy never changes what the original signs in with (#1543). A project moved to another folder asks again.
@@ -12,7 +12,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { atomicWrite } from '../project/fsutil';
+import { readCredentialFile, unreadableCredentials, writeCredentialFile } from '../credential-protection';
 import { LocalEnvReferenceError, localEnvOverride, readLocalEnvValue } from '../project/endpoint-env';
 import { isSecretName, MIN_SECRET_LENGTH } from '@shared/sources';
 import { envLinkProblem } from '@shared/endpoint-env';
@@ -114,13 +114,8 @@ export function createSecretStore(file: () => string): SecretFileStore {
    * the read, so the next change never writes over every other project's secrets.
    */
   const read = async (): Promise<SecretFile> => {
-    let text: string;
-    try {
-      text = await fs.readFile(file(), 'utf8');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-      throw new SecretStoreError('Your saved source secrets could not be read.');
-    }
+    const text = await readCredentialFile(file()).catch((e: unknown) => Promise.reject(new SecretStoreError(unreadableCredentials('Your saved source secrets', e))));
+    if (text === null) return {};
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -187,8 +182,7 @@ export function createSecretStore(file: () => string): SecretFileStore {
             else delete folders[dir];
             if (Object.keys(folders).length) all[projectId] = folders;
             else delete all[projectId];
-            // Created with 0600 before the rename, so the secrets are never briefly readable by other accounts.
-            await atomicWrite(file(), JSON.stringify(all), { mode: 0o600 });
+            await writeCredentialFile(file(), JSON.stringify(all));
           });
           writes = write.catch(() => undefined);
           return write;

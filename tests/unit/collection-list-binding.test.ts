@@ -56,7 +56,8 @@ const FACTS = {
     years: { type: 'number', label: 'Years' },
     level: { type: 'enum', label: 'Level', options: [{ value: 'basic', label: 'Basic care' }, { value: 'full', label: 'Full service' }] },
     more: { type: 'link', label: 'More' },
-    answer: { type: 'string', label: 'Answer', required: true }
+    answer: { type: 'string', label: 'Answer', required: true },
+    reply: { type: 'richtext', label: 'Reply', required: true }
   }
 };
 
@@ -74,12 +75,12 @@ function studio() {
       draft: false,
       values: {
         facts: [
-          { id: 'i_fee', name: 'Fee', detail: 'Fixed, *agreed* first.', years: 12500, level: 'full', more: 'document:d_guide', answer: 'Yes' },
-          { id: 'i_time', name: 'Time on site', years: 0, level: 'basic', answer: 'Two days' }
+          { id: 'i_fee', name: 'Fee', detail: 'Fixed, *agreed* first.', years: 12500, level: 'full', more: 'document:d_guide', answer: 'Yes', reply: 'Yes' },
+          { id: 'i_time', name: 'Time on site', years: 0, level: 'basic', answer: 'Two days', reply: 'Two days' }
         ]
       }
     },
-    { type: 'entry.create', collectionId: 'services', entryId: 'en_plaster', title: 'Plastering', draft: false, values: { facts: [{ id: 'i_fee', name: 'Plaster fee', answer: 'By the wall' }] } },
+    { type: 'entry.create', collectionId: 'services', entryId: 'en_plaster', title: 'Plastering', draft: false, values: { facts: [{ id: 'i_fee', name: 'Plaster fee', answer: 'By the wall', reply: 'By the wall' }] } },
     { type: 'entry.create', collectionId: 'services', entryId: 'en_tile', title: 'Tiling', draft: false }
   );
 }
@@ -141,6 +142,15 @@ describe('binding a section list to a list field', () => {
     const to = { type: 'list', label: 'FAQ', itemLabel: 'Question', default: [], fields: { question: { type: 'string', label: 'Question', required: true }, answer: { type: 'string', label: 'Answer', required: true }, level: { type: 'enum', label: 'Level', options: [{ value: 'basic', label: 'Basic' }] } } };
     // `answer` is named alike and fits; `level` offers an option the item's does not, so it is left at its default.
     expect(defaultListMap(FACTS as never, to as never)).toEqual({ question: 'name', answer: 'answer' });
+  });
+
+  it('works out a required rich text field from a rich text cell before a text one (#2178)', () => {
+    const to = { type: 'list', label: 'FAQ', itemLabel: 'Item', default: [], fields: { question: { type: 'string', label: 'Heading', required: true }, answer: { type: 'richtext', label: 'Content', required: true } } };
+    const facts = (body: string) => ({ ...FACTS, fields: { question: { type: 'string', label: 'Question', required: true }, body: { type: body, label: 'Body', required: true } } });
+    expect(defaultListMap(facts('richtext') as never, to as never)).toEqual({ question: 'question', answer: 'body' });
+    expect(nextListMap(facts('richtext') as never, to as never, {}, 'question', 'question')).toEqual({ question: 'question', answer: 'body' });
+    // With text alone, text fills it.
+    expect(defaultListMap(facts('string') as never, to as never).answer).toBe('question');
   });
 
   it('mends a map with two broken pairs from either choice, and fills a list of page cards or a required list only as it can', () => {
@@ -224,8 +234,18 @@ describe('an entry page showing a list field through a section', () => {
 
   it('writes each entry its own rows in the website, and leaves the section out on an entry without any', async () => {
     const p = placed('faq.list');
-    const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'answer' } }), { type: 'node.setBinding', owner: SERVICES, nodeId: p.id, field: 'when', binding: { $entry: 'field.facts' } });
+    // An FAQ's answer is formatted text the item must have: filled from a cell of that kind every row fills.
+    const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'reply' } }), { type: 'node.setBinding', owner: SERVICES, nodeId: p.id, field: 'when', binding: { $entry: 'field.facts' } });
     expect(errors(s)).toEqual([]);
+    // Text every row fills stands for the drawer's required rich text: each row's is a paragraph of its words (#2178).
+    expect(items(s, p.id, 'en_paint').map((i) => i.answer)).toEqual([[{ type: 'p', spans: [{ text: 'Yes' }] }], [{ type: 'p', spans: [{ text: 'Two days' }] }]]);
+    // Text a row may leave empty does not.
+    const loose = run(studio(), { type: 'collection.update', collectionId: 'services', fields: { facts: { ...FACTS, fields: { ...FACTS.fields, answer: { type: 'string', label: 'Answer' } } } } } as unknown as EditOperation);
+    const q = placed('faq.list', loose);
+    expect(refusal(q.s, bind(q.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'answer' } }))).toMatch(/“Content” is required, but “Answer” can be empty/);
+    expect(refusal(q.s, bind(q.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'years' } }))).toMatch(/“Content” of “Items” is filled from a cell of “Facts” that cannot fill it/);
+    // A choice always has a value, yet is neither text nor rich text: refused for a required one.
+    expect(listBindingProblem(FACTS as never, q.s.components[node(q.s, q.id).definitionId].properties.items, { question: 'name', answer: 'level' })).toMatch(/“Content” is required, but “Level” is a enum/);
     const files = generateProject(publishedState(s));
     const paint = await serverHtml(files, 'entry-list-binding-', 'src/routes/services/painting/+page.svelte');
     const HEADING = 'What clients ask before we start';

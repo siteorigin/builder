@@ -29,12 +29,13 @@ import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@generator/index';
-import { catalogueComponent } from '@catalogue/index';
-import { pageStarterComponents, type PageStarter } from '@engine/page-starters';
+import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey, prepareSamples, afterSamples } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
 import { listPageClicks, pageClicks } from '../lib/page-clicks';
+import { perfMark } from '../lib/perf';
+import { activeWorkspace } from '../lib/workspace';
 import { ListPeek, Marked, Runs, fold, found } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
@@ -44,6 +45,15 @@ import { reviewPostImport } from './PostImportReview';
 import { StorefrontTemplates } from './Storefront';
 import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
+
+/** How long a pointer rests on a page's row before the preview compiles that page (see warmPage). */
+const WARM_DWELL_MS = 100;
+
+/** A page a click opened at once, `to`, and `from`, the page it left, in the project `opening`. */
+type PageReturn = { to: string; from: string; opening: string };
+
+/** A page edited on the canvas as itself: not a component everywhere, a layout, Preview, or a workspace over it. */
+const plainEditing = (s: ReturnType<typeof getState>) => s.mode === 'edit' && !s.definitionMode && !s.templateMode && activeWorkspace(s) === null && s.sitePreviewAt === null;
 
 /**
  * The pages whose subpages are folded away, remembered for this viewer and project (a convenience, so it may be lost).
@@ -102,23 +112,24 @@ const rowClipped = (row: HTMLElement) =>
     (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || !el.getClientRects().length
   );
 
-/** What Add page can start a page with, in the order it offers them. */
-const PAGE_STARTERS: Array<[PageStarter, string]> = [
-  ['empty', 'Blank'],
-  ['intro', 'Page introduction'],
-  ['services', 'Services'],
-  ['about', 'About'],
-  ['contact', 'Contact'],
-  ['pricing', 'Pricing'],
-  ['faq', 'FAQ']
-];
-
-/** The sections a starter places with this theme, by the names Insert shows them under. */
-function starterNote(st: ProjectState, starter: PageStarter): string {
-  if (starter === 'empty') return 'No sections, ready for the first one';
-  const names = pageStarterComponents(st, starter).map((id) => catalogueComponent(st.site.themeId, id)?.name ?? id);
-  return names.length ? names.join(', ') : 'No sections: this theme has none of them';
+/** What a page made from `key` (a theme's page layout, or '' for none) starts with, by the names Insert shows. */
+function starterNote(st: ProjectState, key: string): string {
+  const at = parseOfferKey(key);
+  const offer = at && pageLayoutsOffered(st).find((o) => o.pack.id === at.packId);
+  const layout = offer?.items.find((l) => l.id === at!.id);
+  if (!offer || !layout) return 'No sections, ready for the first one';
+  const names = contentSections(offer.pack, layout.tree);
+  const from = offer.own ? '' : ` From the ${offer.pack.name} theme.`;
+  return `${layout.description}${names.length ? ` ${names.join(', ')}.` : ''}${from}`;
 }
+
+/** The layout Add page starts with: the site theme's page introduction, when it has one. */
+function firstLayout(st: ProjectState): string {
+  const own = pageLayoutsOffered(st).find((o) => o.own);
+  const intro = own?.items.find((l) => l.id === 'intro');
+  return own && intro ? offerKey(own.pack.id, intro.id) : '';
+}
+
 /**
  * A page's address. A long one shortens its parent folders from their start and keeps the page's own segment with
  * its slash ("…tfolio/kowhai-street-apartment/"); a segment too long even then ends in an ellipsis, keeping its start
@@ -208,8 +219,8 @@ export function PagesPanel() {
   // The page the new page goes inside (its section), or null for the top level.
   const [parentId, setParentId] = useState<string | null>(null);
   const [addToNav, setAddToNav] = useState(true);
-  // What the new page starts with (see PAGE_STARTERS). News and announcements are posts, never pages (#2318).
-  const [starter, setStarter] = useState<PageStarter>('intro');
+  // What the new page starts with: one of the installed themes' page layouts, or nothing. News and announcements are posts, never pages (#2318).
+  const [starter, setStarter] = useState<string>(() => (snap ? firstLayout(snap.state) : ''));
   // Whether the author chose the menu option themselves: choosing a section then leaves it alone.
   const navChosen = useRef(false);
   const [query, setQuery] = useState('');
@@ -239,9 +250,30 @@ export function PagesPanel() {
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
   const hoverRow = (id: string | null) => {
     window.clearTimeout(hoverTimer.current);
+    window.clearTimeout(warmTimer.current);
     if (!id) return setHover(null);
     hoverTimer.current = window.setTimeout(() => setHover({ id }), TOOLTIP_DELAY);
+    warmTimer.current = window.setTimeout(() => warmPage(id), WARM_DWELL_MS);
   };
+  const warmTimer = useRef<number | undefined>(undefined);
+  /** The preview server and the project's revision, and the routes a pointer resting on their row had it compile. */
+  const warmed = useRef<{ at: string; routes: Set<string> }>({ at: '', routes: new Set() });
+  /**
+   * A pointer resting on a page's row: the preview compiles that page's modules, so a click that opens it does not wait
+   * for them. Once per route for each preview server and revision (Vite keeps what it compiled until a file changes),
+   * never for the page open, and not for a guest in a live session, whose preview is the host's.
+   */
+  const warmPage = (id: string) => {
+    const s = getState();
+    const route = s.snapshot?.state.pages[id]?.route;
+    if (!route || id === s.pageId || s.runtime.state !== 'ready' || isRemoteShell(s)) return;
+    const at = `${s.runtime.url} ${s.snapshot?.revision}`;
+    if (warmed.current.at !== at) warmed.current = { at, routes: new Set() };
+    if (warmed.current.routes.has(route)) return;
+    warmed.current.routes.add(route);
+    void api.project.warmPreviewRoute(route).catch(() => undefined);
+  };
+  useEffect(() => () => window.clearTimeout(warmTimer.current), []);
   // The page just moved here, with the pages listed under it that moved along. Pages and the header menu have orders
   // of their own, so once the project shows the move (`revision`, the project's once it was saved, and `order`, Pages
   // as it left it) the move says what it did to the menu: nothing, for pages outside it or a menu already in that
@@ -435,8 +467,19 @@ export function PagesPanel() {
   // A pointer click on a row opens its page once no second click follows; a double click renames the page where it is
   // (see pageClicks). Anything else done meanwhile, a key or a press anywhere but that row, shows the click was single,
   // and the page opens first, so what comes next (Layers, a shortcut) acts on it.
-  const clickActions = useRef<{ open: (id: string) => void; rename: (id: string) => void }>({ open: () => {}, rename: () => {} });
-  const [clicks] = useState(() => pageClicks({ open: (id) => clickActions.current.open(id), rename: (id) => clickActions.current.rename(id) }));
+  const clickActions = useRef<{ open: (id: string) => void; rename: (id: string) => void; openAtOnce: (id: string) => boolean }>({ open: () => {}, rename: () => {}, openAtOnce: () => false });
+  const [clicks] = useState(() => pageClicks({ open: (id) => clickActions.current.open(id), rename: (id) => clickActions.current.rename(id), openAtOnce: (id) => clickActions.current.openAtOnce(id) }));
+  /**
+   * The page a first click opened at once, the page it left, and the project opening, until the next first click: a second click renames the page it opened, and a rename that changes nothing (Escape, or the
+   * same title) goes back to the page left as it was, so a cancelled rename moves nothing.
+   */
+  const openedAtOnce = useRef<PageReturn | null>(null);
+  /** While a rename that a double click's first click opened its page for is open: where cancelling it goes back to. */
+  const renameReturn = useRef<PageReturn | null>(null);
+  // Any other end of that rename (its page removed, another rename started) leaves nothing to go back for.
+  useEffect(() => {
+    if (renameReturn.current && renameReturn.current.to !== renaming) renameReturn.current = null;
+  }, [renaming]);
   const opening = snap?.workspaceKey;
   useEffect(() => {
     const press = (e: PointerEvent) => {
@@ -635,8 +678,29 @@ export function PagesPanel() {
   // A page clicked a moment ago opens only while it is still in the project.
   clickActions.current = {
     open: (id) => Object.hasOwn(getState().snapshot?.state.pages ?? {}, id) && open(id),
-    // With nothing to rename, a double click opens the page.
-    rename: (id) => (getState().snapshot?.readOnly ? clickActions.current.open(id) : setRenaming(id))
+    // With nothing to rename, a double click opens the page (once: its first click may have opened it).
+    rename: (id) => {
+      const opened = openedAtOnce.current?.to === id ? openedAtOnce.current : null;
+      openedAtOnce.current = null;
+      if (getState().snapshot?.readOnly) return void (opened ? undefined : clickActions.current.open(id));
+      renameReturn.current = opened;
+      setRenaming(id);
+    },
+    // A click opens its page without waiting for a second one where opening it first loses nothing a rename would want
+    // kept: editing a page (not a component everywhere, a layout, or Preview), on the canvas (no workspace over it, no
+    // other address shown), with the list as it is (no find, which opening clears, and no rename open), and another
+    // page than the one open (choosing that again clears its selection). Going back to the page left brings back the
+    // element selected there, but not layers picked together, a slot picked for Insert, or a part of one item of a
+    // list (its section comes back), so those keep the wait.
+    openAtOnce: (id) => {
+      const s = getState();
+      const from = s.pageId;
+      const opening = s.snapshot?.workspaceKey;
+      if (!from || !opening || id === from || !plainEditing(s) || s.layerSet || s.slotTarget || s.selection?.itemPath?.length || finding || renaming || !Object.hasOwn(s.snapshot?.state.pages ?? {}, id)) return false;
+      open(id);
+      openedAtOnce.current = { to: id, from, opening };
+      return true;
+    }
   };
   renameGone.current = (id) => {
     // Still a page, no longer matching the find (the AI changed its address) or now under a folded page: the find
@@ -655,7 +719,7 @@ export function PagesPanel() {
     addFrom.current = null;
     setTitle('');
     setAdding(false);
-    setStarter('intro');
+    setStarter(firstLayout(st));
     setParentId(null);
     // The author's own header-menu choice lasts as long as the form it was made in.
     setAddToNav(true);
@@ -710,13 +774,24 @@ export function PagesPanel() {
     if (!t || creating || titleOver || !canEdit) return;
     setCreating(true);
     const nav = addToNav && (toHeader || toFooter);
+    // The layout's sample pictures are in the library before it is placed, so the page shows them.
+    const chosen = parseOfferKey(starter);
+    const offer = chosen ? pageLayoutsOffered(st).find((o) => o.pack.id === chosen.packId) : undefined;
+    const layout = chosen && offer?.items.find((l) => l.id === chosen.id);
+    let base: number | undefined = snap?.revision;
+    if (offer && layout) {
+      const { problem, revision } = await prepareSamples(api.project, offer.pack, layout.tree);
+      if (problem) toast(`The page’s sample pictures couldn’t be added: ${problem}`, 'info');
+      base = afterSamples(base, revision);
+    }
+    const layoutOp = offer && layout ? { layoutId: layout.id, ...(offer.own ? {} : { layoutTheme: offer.pack.id }) } : {};
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
     const r = await applyOps(
-      [{ type: 'page.create', title: t, route: newRoute, starter, ...(savedAfter ? { afterPageId: savedAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
+      [{ type: 'page.create', title: t, route: newRoute, ...layoutOp, ...(savedAfter ? { afterPageId: savedAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
       `Add page ${t}`,
       undefined,
-      snap?.revision
+      base
     );
     setCreating(false);
     const id = r?.[0]?.pageId as string | undefined;
@@ -792,6 +867,12 @@ export function PagesPanel() {
     const from = renameBase.current;
     renameBase.current = null;
     const was = from?.snap?.state.pages[id]?.title ?? st.pages[id]?.title;
+    // A rename that changed nothing, which a double click opened its page for: the page left shows again as it was, as if
+    // never left, unless the editor has moved on since (another page, view or project).
+    const back = renameReturn.current;
+    renameReturn.current = null;
+    const s = getState();
+    if ((!v || v === was) && back?.to === id && s.pageId === id && s.snapshot?.workspaceKey === back.opening && plainEditing(s) && Object.hasOwn(s.snapshot.state.pages, back.from)) selectPage(back.from);
     if (!v || v === was) return;
     // Too long for a title: nothing is cut off or saved. The whole text goes to the page's Title field, refused there
     // with the reason as if typed there (Escape there keeps the old title), and the page's settings open to show it.
@@ -1134,12 +1215,17 @@ export function PagesPanel() {
                 value={starter}
                 disabled={creating || !canEdit}
                 aria-describedby="pages-add-starter-note"
-                onChange={(e) => setStarter(e.target.value as PageStarter)}
+                onChange={(e) => setStarter(e.target.value)}
               >
-                {PAGE_STARTERS.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
+                <option value="">Blank</option>
+                {pageLayoutsOffered(st).map((o) => (
+                  <optgroup key={o.pack.id} label={o.own ? `${o.pack.name} layouts` : `From ${o.pack.name}`}>
+                    {o.items.map((l) => (
+                      <option key={l.id} value={offerKey(o.pack.id, l.id)}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
               <span className="note" id="pages-add-starter-note">
@@ -1310,7 +1396,13 @@ export function PagesPanel() {
                   }}
                   // One click opens the page, once no second click follows; a double click renames it without
                   // opening it, so Edit everywhere and the page on the canvas stay as they are.
-                  onClick={(e) => clicks.click(id, e.detail)}
+                  onClick={(e) => {
+                    // A page row clicked: where switching pages is timed from (scripts/perf: pageSwitch).
+                    perfMark('pages.rowClicked', { clicks: e.detail });
+                    // A first click starts a new gesture: a page an earlier one opened at once is no longer its to rename.
+                    if (e.detail <= 1) openedAtOnce.current = null;
+                    clicks.click(id, e.detail);
+                  }}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return;
                     if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), open(id, true));

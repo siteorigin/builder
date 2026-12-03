@@ -198,7 +198,7 @@ Turn on **Developer mode** in Settings and the **Code workspace** opens the proj
 
 | Area | What you get |
 | --- | --- |
-| **Forms** | Contact and signup forms with text, choice, date, time and hidden fields, sent to Formspree, Basin, Getform, Web3Forms or Netlify Forms, so you don't need a server. |
+| **Forms** | Contact and signup forms with text, choice, date, time and hidden fields, sent to Formspree, Basin, Getform, Web3Forms or Netlify Forms, so you don't need a server, with Cloudflare Turnstile against spam where the service verifies it. |
 | **Images and fonts** | AVIF and WebP copies made on import, a list of where each image is used, replace everywhere, and your own fonts, with TTF and OTF converted to WOFF2. |
 | **Languages** | Pages linked to their translations, right-to-left text, and `hreflang` in the export. |
 | **Imports** | Posts and pages from a WordPress export, with Yoast, Rank Math and SEOPress search settings and the old addresses kept working, or posts from a folder of Markdown (Jekyll, Hugo, Eleventy and Astro front matter). |
@@ -244,7 +244,7 @@ npm run eval:agent           # agent benchmark (--live costs money)
 npm run dist                 # installers: DMG, NSIS, AppImage
 ```
 
-End-to-end scripts run the real app headless, so nothing pops up while they run. API keys you save live in `api-keys.json` in the app's data folder, readable only by your user account on macOS and Linux; the app never uses the OS keychain. The README's screenshots come from `tests/e2e/design/readme.mjs`.
+End-to-end scripts run the real app headless, so nothing pops up while they run. API keys you save live in `api-keys.json` in the app's data folder, readable only by your user account on macOS and Linux, beside the files the app's other sign-ins are kept in. Encrypting all of them with a key kept by the macOS Keychain, Windows data protection or your Linux desktop's keyring is off until you turn it on in App settings › General; the app never touches the OS keychain before that, nor in an automated launch. The README's screenshots come from `tests/e2e/design/readme.mjs`.
 
 ## Licence
 

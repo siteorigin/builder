@@ -1,5 +1,5 @@
 import { isBinding, type ComponentDefinition, type InstanceNode, type ListItem, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
-import { catalogueComponent, getTheme } from '@catalogue/index';
+import { findTheme, getTheme } from '@catalogue/index';
 import { newId, stableHash } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findVariant } from '@shared/variants';
@@ -10,20 +10,31 @@ export function clone<T>(v: T): T {
   return structuredClone(v);
 }
 
-/** Copy a catalogue component (and its dependency closure) into the project. Returns the definition ID. */
-export function installComponent(state: ProjectState, componentId: string): string {
-  const src = catalogueComponent(state.site.themeId, componentId);
-  if (!src) throw new Error(`Unknown component "${componentId}" in theme ${state.site.themeId}.`);
+/**
+ * Copy a catalogue component (and its dependency closure) into the project. Returns the definition ID. The component
+ * comes from the site's theme unless `packId` names another installed theme: a site may place any installed theme's
+ * components, which read the site's own tokens and base styles (the theme contract, CORE_TOKEN_IDS).
+ */
+export function installComponent(state: ProjectState, componentId: string, packId: string = state.site.themeId): string {
+  const pack = packId === state.site.themeId ? getTheme(packId) : findTheme(packId);
+  if (!pack) throw new Error(`The theme "${packId}" is not installed.`);
+  const src = pack.components.find((c) => c.componentId === componentId);
+  if (!src) throw new Error(`Unknown component "${componentId}" in theme ${pack.id}.`);
   if (!state.components[src.id]) {
     const def = clone(src);
     state.components[def.id] = def;
-    state.themeLock.components[def.id] = { componentId: def.componentId, version: getTheme(state.site.themeId).version, hash: definitionHash(src) };
+    state.themeLock.components[def.id] = { componentId: def.componentId, version: pack.version, hash: definitionHash(src) };
     for (const dep of def.dependencies ?? []) {
-      const depDef = getTheme(state.site.themeId).components.find((c) => c.id === dep);
-      if (depDef) installComponent(state, depDef.componentId);
+      const depDef = pack.components.find((c) => c.id === dep);
+      if (depDef) installComponent(state, depDef.componentId, pack.id);
     }
   }
   return src.id;
+}
+
+/** The installed pack a theme definition came from: its provenance, else the site's theme. */
+export function definitionPack(state: ProjectState, def: ComponentDefinition): string {
+  return def.provenance?.pack ?? state.site.themeId;
 }
 
 /** Give list items new IDs (used for new instances and duplicates). */

@@ -164,7 +164,7 @@ await apply([{ type: 'node.remove', owner: home, nodeId: spareId }], 'Remove the
 await stack('Feature highlight');
 
 // The card is placed across several pages, one with a long title.
-await apply([{ type: 'page.create', title: 'Spring exhibitors and visiting makers programme', route: '/spring-exhibitors/', starter: 'empty' }], 'Add page');
+await apply([{ type: 'page.create', title: 'Spring exhibitors and visiting makers programme', route: '/spring-exhibitors/' }], 'Add page');
 st = await snapshot();
 for (const id of st.site.pageOrder.filter((p) => p !== homeId).slice(0, 5)) await apply([{ type: 'node.insert', owner: { kind: 'page', id }, parentId: null, definitionId: cardDef }], 'Place card');
 await apply([{ type: 'node.insert', owner: home, parentId: null, definitionId: cardDef }], 'Place card again');

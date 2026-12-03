@@ -455,11 +455,11 @@ await attempt('import-disclosure', async () => {
   const labels = ['team-offsite-2026', 'IMG_4821', 'kitchen-renovation-before-after', 'reading-nook', 'DSC00912', 'dining-room-tall-window'];
   // One large photo first, which the review offers a copy of: a batch of only plain files is added without one.
   const large = join(fix, 'harbour-lane-living-room-oak-floor-afternoon-light.jpg');
-  await sharp(resolve('resources/starter-assets', 'kitchen.jpg')).resize({ width: 4200 }).jpeg({ quality: 98 }).toFile(large);
+  await sharp(resolve('tests/fixtures/sample-photos', 'kitchen.jpg')).resize({ width: 4200 }).jpeg({ quality: 98 }).toFile(large);
   const paths = [large];
   for (let i = 0; i < photos.length; i++) {
     const p = join(fix, `${labels[i]}.jpg`);
-    await sharp(resolve('resources/starter-assets', `${photos[i]}.jpg`)).resize({ width: 600 + i * 10 }).jpeg({ quality: 82 }).toFile(p);
+    await sharp(resolve('tests/fixtures/sample-photos', `${photos[i]}.jpg`)).resize({ width: 600 + i * 10 }).jpeg({ quality: 82 }).toFile(p);
     paths.push(p);
   }
   await openRail('Assets');

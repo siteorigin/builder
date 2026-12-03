@@ -25,7 +25,7 @@ mkdirSync(OUT, { recursive: true });
 // Resolved, because Vite fails to import through a symlinked project path (macOS tmpdir is one).
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-media-')));
 const THEMES = ['light', 'dark'];
-const STARTER = resolve('resources/starter-assets');
+const STARTER = resolve('tests/fixtures/sample-photos');
 
 // ---- Fixtures: distinct bytes per file (imports dedupe by hash), long names, odd shapes, one large file ----
 const FIX = join(WORK, 'fixtures');

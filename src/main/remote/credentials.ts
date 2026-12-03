@@ -1,7 +1,7 @@
 /**
  * The credentials the app signs in to hosts with when it pushes a publication (#1157): a file of the user's own
- * (`userData/remote-credentials.json`), readable only by their account, as API keys and source secrets are. Never the
- * operating system keychain, so the app never asks for its access; never the project, its history, a repository's
+ * (`userData/remote-credentials.json`), readable only by their account, as API keys and source secrets are, and encrypted
+ * when they turned that on in App settings (credential-protection.ts); never the project, its history, a repository's
  * settings, an address, logs, exports or the editor's window.
  *
  * Each is kept for one remote binding (an opaque random ID that the project's own `.siteorigin/remote.json` holds) and
@@ -10,9 +10,8 @@
  * folder, so it gets none; a copy the app makes carries neither, and a binding moved to another address or branch gets
  * none until it is signed in again.
  */
-import { promises as fs } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { atomicWrite } from '../project/fsutil';
+import { readCredentialFile, unreadableCredentials, writeCredentialFile } from '../credential-protection';
 import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, remoteAuthOk } from '../git/protocol';
 import { publishBranchOk } from '@shared/git-publish';
 
@@ -92,13 +91,8 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
    * the read, so the next change never writes over every other credential.
    */
   const read = async (): Promise<CredentialFile> => {
-    let text: string;
-    try {
-      text = await fs.readFile(file(), 'utf8');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-      throw new RemoteCredentialError('Your saved publishing credentials could not be read.');
-    }
+    const text = await readCredentialFile(file()).catch((e: unknown) => Promise.reject(new RemoteCredentialError(unreadableCredentials('Your saved publishing credentials', e))));
+    if (text === null) return {};
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -113,8 +107,7 @@ export function createRemoteCredentialStore(file: () => string): RemoteCredentia
     const write = writes.then(async () => {
       const all = await read();
       f(all);
-      // Created with 0600 before the rename, so the credentials are never briefly readable by other accounts.
-      await atomicWrite(file(), JSON.stringify(all), { mode: 0o600 });
+      await writeCredentialFile(file(), JSON.stringify(all));
     });
     writes = write.catch(() => undefined);
     return write;

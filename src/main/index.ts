@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,6 +16,8 @@ import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, isInside, resourcesDir, sourceExportOptions, suggestedProjectsFolder } from './controller';
 import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
+import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
+import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
@@ -31,6 +33,7 @@ import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './b
 import { captureMainErrors, createMainLog } from './main-log';
 import { clearTrace, startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
+import { credentialProtection, credentialWritesBusy, credentialWritesSettled, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
 import { localServerKey } from '@shared/local';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
@@ -41,7 +44,7 @@ import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter,
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
-import { designCalled } from '@generator/index';
+import { defKey, designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
@@ -158,6 +161,23 @@ const packs = createPacksGate(async () => {
     end();
   }
 });
+/**
+ * Load the themes again after one was installed or removed, and tell the editor: new projects, Insert and Add page
+ * offer it at once. A project already open keeps the components it has; the next theme update check sees the new
+ * release.
+ */
+/** Installs and removals of themes, one at a time, each with the reload that follows it. */
+let themeQueue: Promise<unknown> = Promise.resolve();
+function themeChanges<T>(run: () => Promise<T>): Promise<T> {
+  const next = themeQueue.then(run, run);
+  themeQueue = next.catch(() => undefined);
+  return next;
+}
+
+async function reloadPacks(): Promise<void> {
+  const catalogue = await loadInstalledPacks(packRoots(resourcesDir(), app.getPath('userData')));
+  if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
+}
 /** Photographs component previews for Insert's thumbnails, in a hidden window of its own, while the editor is open. */
 const thumbCapturer = createThumbCapturer();
 controller.thumbCapture = (server, path) =>
@@ -188,8 +208,9 @@ controller.onSessionClosed = () => {
   toolsChecker.release();
 };
 
-// Never touch the macOS keychain (Chromium would otherwise use it for its own encrypted storage).
-app.commandLine.appendSwitch('use-mock-keychain');
+// Never touch the macOS keychain (Chromium would otherwise use it for its own encrypted storage). Saved credentials are
+// encrypted with it only once the author turns that on in App settings, and never in an automated launch (#3200).
+app.commandLine.appendSwitch(MOCK_KEYCHAIN);
 // The packaged macOS app declares no Bluetooth use (electron-builder.yml), and macOS ends a process that reaches for
 // Bluetooth without declaring it. Web Bluetooth gets to the hardware without a permission request, so it is off.
 if (process.platform === 'darwin') app.commandLine.appendSwitch('disable-blink-features', 'WebBluetooth');
@@ -198,6 +219,8 @@ if (process.platform === 'darwin') app.commandLine.appendSwitch('disable-blink-f
 // __playwright_run before this module loads; SITEORIGIN_HEADLESS=1 forces it for other drivers, and
 // SITEORIGIN_HEADED=1 shows the window when debugging a test.
 const { headless, automated } = launchMode(process.env, globalThis);
+// Nor do they ever reach the operating system's keys (credential-protection.ts).
+useCredentialKeys(automated ? null : osCredentialKeys({ safeStorage, commandLine: app.commandLine, platform: process.platform, ready: () => app.whenReady() }));
 // Nor do they show a native dialog, open a link or open Finder: the test answers every chooser and sees every hand-off
 // to the desktop (headless-desktop.ts), headed or not. A normal launch keeps Electron's own.
 const desktop = desktopForLaunch(process.env, globalThis, { dialog, shell });
@@ -487,7 +510,13 @@ const orchestratorDeps = {
       const localServer = localServerKey(endpoint.baseURL);
       return { ...opened, provider, ...(auto ? { auto: true } : {}), ...(localServer ? { localServer } : {}) };
     }
-    const key = await getKey(provider);
+    let key: Awaited<ReturnType<typeof getKey>>;
+    try {
+      key = await getKey(provider);
+    } catch (e) {
+      // Locked or unreadable: a new key could not be saved over them either, so it is Settings that helps.
+      return { error: errorText(e), repair: 'settings' };
+    }
     if (!key) return { error: `Add your ${provider === 'openai' ? 'OpenAI' : 'Anthropic'} API key in Settings to use the assistant.`, repair: 'key' };
     const model = s.models[provider];
     const made = await cloudProviders.adapter(provider, key.key, model);
@@ -806,9 +835,57 @@ function registerIpc() {
   });
   handle('app:quit', () => app.quit(), { anytime: true });
   handle('packs:preview', (packId: unknown, file: unknown) => packPreview(packId, file));
+  // My themes: install a theme from its .sopack file, remove one, and keep the license keys bought themes came with.
+  handle('packs:installFile', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Install a theme', properties: ['openFile'], filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false as const, message: '', canceled: true };
+    return themeChanges(async () => {
+      // The catalogue as the installs queued before this one left it.
+      const cat = installedCatalogue();
+      const reviewed = new Set(cat.packs.filter((p) => p.source === 'bundled').flatMap((p) => p.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []))));
+      const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
+      const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
+        installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
+        // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
+        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null),
+        // Each component becomes a file named for its ID: one another installed theme's would share would push that theme out.
+        clashes: (pack) => {
+          const taken = new Map(cat.packs.filter((p) => p.id !== pack.id).flatMap((p) => p.components.map((c) => [defKey(c.id), p.name] as const)));
+          const c = pack.components.find((x) => taken.has(defKey(x.id)));
+          return c ? `The theme was not installed: its component ${c.id} would share a file with one of ${taken.get(defKey(c.id))}'s.` : null;
+        }
+      });
+      if (done.ok) await reloadPacks();
+      return done;
+    });
+  });
+  handle('packs:remove', async (id: unknown) => {
+    if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
+    const open = controller.openThemeId();
+    if (open === id) return { ok: false, message: 'The open project uses this theme. Open another project first.' };
+    return themeChanges(async () => {
+      const r = await removeInstalledPack(id, installedCatalogue().userDir);
+      if (r.ok) await reloadPacks();
+      return r;
+    });
+  });
+  handle('packs:licenses', () => listLicenses(app.getPath('userData')));
+  handle('packs:addLicense', (key: unknown) => (typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a license key.' }));
+  handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
+  handle('packs:store', async () => OFFLINE_STORE.catalogue([]));
   handle('app:getSettings', async () => (await loadSettings()).settings);
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
+  handle('app:credentialProtection', () => credentialProtection(app.getPath('userData')));
+  handle('app:setCredentialProtection', async (on: unknown) => {
+    const dir = app.getPath('userData');
+    if (typeof on !== 'boolean') return credentialProtection(dir);
+    const failed = await setCredentialProtection(dir, on).then(
+      () => null,
+      (e: unknown) => errorText(e)
+    );
+    return { ...(await credentialProtection(dir)), ...(failed ? { failed } : {}) };
+  });
   handle('app:setSettings', async (raw: unknown) => {
     const patch = settingsPatch(raw);
     const before = (await loadSettings()).settings.ai;
@@ -968,6 +1045,7 @@ function registerIpc() {
   handle('project:keepPage', (opening: unknown, frame: unknown) => controller.keepPage(opening, frame));
   handle('project:keepPlace', (opening: unknown, frame: unknown, place: unknown) => controller.keepPlace(opening, frame, place));
   handle('project:previewRouteReady', (route, revision) => typeof route === 'string' && typeof revision === 'number' ? controller.previewRouteReady(route, revision) : false);
+  handle('project:warmPreviewRoute', (route) => (typeof route === 'string' ? controller.warmPreviewRoute(route) : undefined));
   // One node, or several siblings copied together (the session checks they are siblings on that page).
   const nodeIds = (v: unknown): v is string | string[] => typeof v === 'string' || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string'));
   handle('project:copy', (pageId: unknown, nodeId: unknown, rev: unknown, key: unknown) =>
@@ -1097,6 +1175,11 @@ function registerIpc() {
     return r ? controller.fontLibraryPreview(r, typeof text === 'string' ? text.slice(0, 200) : '') : { ok: false, message: 'That font is not in the font library.' };
   });
   handle('project:fontsourceFamilies', () => controller.fontsourceFamilies());
+  handle('project:importThemeSamples', (packId: unknown, mediaIds: unknown) =>
+    typeof packId === 'string' && Array.isArray(mediaIds) && mediaIds.length <= 200 && mediaIds.every((m) => typeof m === 'string')
+      ? controller.importThemeSamples(packId, mediaIds as string[])
+      : { ok: false, message: 'Those are not sample pictures of an installed theme.' }
+  );
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
   const sourceDraft = (d: unknown): SourceSettingsDraft | null => (d && typeof d === 'object' && !Array.isArray(d) && typeof (d as SourceSettingsDraft).sourceId === 'string' && typeof (d as SourceSettingsDraft).name === 'string' ? (d as SourceSettingsDraft) : null);
   handle('project:testSource', (draft: unknown, opening: unknown) => {
@@ -1375,7 +1458,12 @@ function registerIpc() {
         testAborts.delete(abort);
       }
     }
-    const key = typed || (await getKey(p))?.key;
+    let key = typed;
+    try {
+      key ||= (await getKey(p))?.key ?? '';
+    } catch (e) {
+      return { ok: false, message: errorText(e) };
+    }
     if (!key) return { ok: false, message: 'No API key is set.' };
     const model = custom || (await loadSettings()).settings.ai.models[p];
     const opts = deadlineFetch ? { fetch: deadlineFetch } : {};
@@ -2201,8 +2289,10 @@ if (learningConfig) {
   mainLog.write('start', redact(`Learning mode is on: every AI chat is recorded to ${learningConfig.dir}${labels.length ? `, labeled ${labels.join(', ')}` : ''}.`));
   for (const problem of learningConfig.problems) mainLog.write('warn', redact(problem));
 }
-/** Learning mode's last records written before the app quits, waiting no more than two seconds. */
-const drainLearning = (): Promise<void> => (learning?.busy ? Promise.race([learning.flush(), new Promise<void>((resolve) => setTimeout(resolve, 2000))]) : Promise.resolve());
+/** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
+const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy();
+/** Those writes finished before the app quits: the records in two seconds at most, a credential save however long it takes. */
+const drainWrites = (): Promise<unknown> => Promise.all([learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]), credentialWritesSettled()]);
 /** Settles once startup (IPC, the menu) is done: no window may open before then. */
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));
@@ -2263,6 +2353,8 @@ app.whenReady().then(async () => {
   buildMenu();
   markStarted();
   startedUp = true;
+  // Saved credentials a change of their encryption left plain when the app last stopped.
+  resumeCredentialProtection(app.getPath('userData')).catch((e: unknown) => console.warn('Some saved credentials are still to be encrypted:', errorText(e)));
   // Pictures a sync was fetching when the app last stopped, never checked or imported (sources/spool.ts).
   void sweepSpools(sourceSpoolRoot());
   // Registered once, not per window: macOS brings up a new window after the last one closes.
@@ -2305,11 +2397,11 @@ let quitState: 'idle' | 'asking' | 'closing' | 'done' = 'idle';
 let quitAccepted = false;
 app.on('before-quit', (e) => {
   if (quitState === 'done' || (quitState === 'idle' && !controller.session && !controller.remote.active && !controller.isClosing && !controller.isCreating && !controller.isDuplicating && !controller.isWarm)) {
-    // Learning mode's last records are written first (a project closed just before may have left some).
-    if (quitState === 'idle' && learning?.busy) {
+    // Learning mode's last records are written first (a project closed just before may have left some), and saved credentials.
+    if (quitState === 'idle' && writesLeft()) {
       e.preventDefault();
       quitState = 'closing';
-      void drainLearning().finally(() => {
+      void drainWrites().finally(() => {
         quitState = 'done';
         app.quit();
       });
@@ -2342,7 +2434,7 @@ app.on('before-quit', (e) => {
       await controller.close();
     } finally {
       // Even when the close failed: what the project's last request left is written before the app goes.
-      await drainLearning();
+      await drainWrites();
       quitState = 'done';
       app.quit();
     }

@@ -199,10 +199,14 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     // Each item's fields, where Find and replace's Open and a double-click on the page look for them.
     for (const item of items) {
       const row = panel.locator(`[data-field="items"] #list-item-${item.id}`);
-      expect(await row.locator('[data-field="question"]').getByLabel(/^Question/).inputValue()).toBe(item.question);
+      // Foundation's FAQ rows are any heading that opens to formatted text, so the question's field is its Heading.
+      expect(await row.locator('[data-field="question"]').getByLabel(/^Heading/).inputValue()).toBe(item.question);
       expect(await row.locator('[data-field="answer"]').count()).toBe(1);
     }
-    for (const gone of [/^Add/, /^Remove/, /Move/, /Duplicate/]) expect(await panel.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
+    // Each answer is rich text, whose own formatting toolbar rewords a list inside it (#2191): none of its buttons adds,
+    // removes or moves one of the section's items, and nothing else in the panel does either.
+    const sectionButtons = (name: RegExp) => panel.getByRole('button', { name }).evaluateAll((els) => els.filter((e) => !(e as unknown as { closest: (selector: string) => unknown }).closest('[role="toolbar"][aria-label="Text formatting"]')).length);
+    for (const gone of [/^Add/, /^Remove/, /Move/, /Duplicate/]) expect(await sectionButtons(gone), gone.source).toBe(0);
   });
 
   it('never offers a picture where a section has none: adding one changes the layout', async () => {

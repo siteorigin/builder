@@ -30,6 +30,8 @@ import { validateState } from '@engine/validate';
 const contactForm = getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!;
 /** The same form reading its endpoint as a full HTTPS address only, as a customised copy may be written. */
 const httpsOnly: ComponentDefinition = { ...contactForm, source: contactForm.source!.replace(PROJECT_SERVICE_SOURCE, SERVICE_SOURCE) };
+/** The Turnstile site key's own words, tested below: shown for a service that can verify its token. */
+const TURNSTILE = { setup: expect.any(String) as string, problem: undefined };
 const STATIC: FormSite = {};
 const NODE: FormSite = { deployTarget: 'node' };
 /** The settings as the inspector sorts them on a static website, unless another site is named. */
@@ -69,14 +71,15 @@ describe('contact form service settings', () => {
       prop: 'endpoint',
       hidden: ['accessKey', 'formName'],
       setup: FORM_SERVICES.endpoint.setup,
-      problem: FORM_SERVICES.endpoint.missing
+      problem: FORM_SERVICES.endpoint.missing,
+      turnstile: TURNSTILE
     });
     const web3 = formServiceSetup(contactForm, { provider: 'web3forms' })!;
     expect([web3.prop, web3.hidden, web3.problem]).toEqual(['accessKey', ['endpoint', 'formName'], FORM_SERVICES.web3forms.missing]);
     expect(web3.setup).toMatch(/web3forms\.com/);
     // Netlify's form name has a default, so a new Netlify form is connected.
     const netlify = formServiceSetup(contactForm, { provider: 'netlify' })!;
-    expect([netlify.prop, netlify.hidden, netlify.problem]).toEqual(['formName', ['endpoint', 'accessKey'], undefined]);
+    expect([netlify.prop, netlify.hidden, netlify.problem]).toEqual(['formName', ['endpoint', 'accessKey', 'turnstileSiteKey'], undefined]);
     expect(netlify.setup).toMatch(/form detection/);
   });
 
@@ -161,11 +164,11 @@ describe('contact form service settings', () => {
     const copy = after.components[(home(after).nodes[node.id] as InstanceNode).definitionId];
     expect(copy.owner).toBe('project');
     expect(copy.componentId).not.toBe('contact.form');
-    expect(formServiceSetup(copy, { provider: 'web3forms' })).toEqual({ prop: 'accessKey', hidden: ['endpoint', 'formName'], setup: FORM_SERVICES.web3forms.setup, problem: FORM_SERVICES.web3forms.missing });
+    expect(formServiceSetup(copy, { provider: 'web3forms' })).toEqual({ prop: 'accessKey', hidden: ['endpoint', 'formName'], setup: FORM_SERVICES.web3forms.setup, problem: FORM_SERVICES.web3forms.missing, turnstile: TURNSTILE });
     // A copy restyled in code still reads its settings the theme's way.
     const restyled = { ...copy, source: copy.source!.replace('<style>', '<style>\n\t.so-form { outline: 1px solid; }') };
     expect(restyled.source).not.toBe(copy.source);
-    expect(formServiceSetup(restyled, { provider: 'netlify' })).toMatchObject({ prop: 'formName', hidden: ['endpoint', 'accessKey'] });
+    expect(formServiceSetup(restyled, { provider: 'netlify' })).toMatchObject({ prop: 'formName', hidden: ['endpoint', 'accessKey', 'turnstileSiteKey'] });
   });
 
   it('keeps each service’s setting when the author switches away and back', () => {
@@ -244,12 +247,12 @@ describe('contact form service settings', () => {
         // A full HTTPS address works on either.
         expect(formConnectionProblem(def, { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' }, NODE)).toBeUndefined();
       }
-      expect(formServiceSetup(contactForm, { endpoint }, NODE)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName'], setup: PROJECT_ENDPOINT_WORDS.setup, problem: undefined, projectEndpoints: true });
+      expect(formServiceSetup(contactForm, { endpoint }, NODE)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName', 'turnstileSiteKey'], setup: PROJECT_ENDPOINT_WORDS.setup, problem: undefined, projectEndpoints: true });
       expect(formServiceSetup(contactForm, {}, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.missing);
       expect(formServiceSetup(contactForm, { endpoint: '/contact' }, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.invalid);
       expect(formServiceSetup(contactForm, { endpoint: '//evil.example/api/contact' }, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.invalid);
       // A static website keeps the form service's words, and offers no endpoints to pick.
-      expect(formServiceSetup(contactForm, {}, STATIC)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName'], setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing });
+      expect(formServiceSetup(contactForm, {}, STATIC)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName'], setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing, turnstile: TURNSTILE });
       // Another service never takes the path.
       expect(formServiceSetup(contactForm, { provider: 'web3forms', endpoint }, NODE)).toMatchObject({ prop: 'accessKey', problem: FORM_SERVICES.web3forms.missing });
       expect(formServiceSetup(contactForm, { provider: 'web3forms', endpoint }, NODE)).not.toHaveProperty('projectEndpoints');

@@ -3,6 +3,7 @@ import { asksConsent, integrationHead } from '@shared/integrations';
 import { siteMount } from '@shared/crawler-policy';
 import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
+import { CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTurnstile } from './turnstile';
 
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
@@ -32,8 +33,11 @@ export const CONSENT_UI_ATTR = 'data-so-consent-ui';
 export const CONSENT_DAYS = 180;
 
 
-/** Whether the published website shows the banner: the site asks, and something waits for the visitor's consent. */
-export const showsConsent = (site: SiteDoc): boolean => asksConsent(site) && publishedHeadParts(site).waits !== '';
+/**
+ * Whether the published website shows the banner: the site asks, and something waits for the visitor's consent, in the
+ * head or as a form's Turnstile check (./turnstile), which reads the choice itself.
+ */
+export const showsConsent = (state: ProjectState): boolean => asksConsent(state.site) && (publishedHeadParts(state.site).waits !== '' || showsTurnstile(state));
 
 /** The visitor text only the banner and its button say. */
 export const CONSENT_KEYS = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings', 'consentClose'];
@@ -56,8 +60,11 @@ export function publishedHeadParts(site: SiteDoc): { now: string; waits: string 
   return { now: code.now, waits: [integrations, code.waits].filter(Boolean).join('\n') };
 }
 
-/** A fingerprint of what waits, so a choice made for other services is asked again. */
-export const consentPolicy = (waits: string): string => sha256Hex(waits).slice(0, 16);
+/**
+ * A fingerprint of what waits, so a choice made for other services is asked again. Turnstile counts once, whatever the
+ * forms' site keys: a new key is the same service.
+ */
+export const consentPolicy = (waits: string, turnstile = false): string => sha256Hex(turnstile ? `${waits}\n<!-- Cloudflare Turnstile -->` : waits).slice(0, 16);
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */
 const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
@@ -127,8 +134,17 @@ export function consentScript(key: string, policy: string): string {
 		for (let i = 0; i < parts.length - 1; i++) domains.push('; domain=' + parts.slice(i).join('.'));
 		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
 	};
-	let choice = read(), started = false, reopened = false;
+	let choice = read(), started = false, reopened = false, opener = null;
+	// What a form's Turnstile check goes by: the choice, on <html>, and word of each change to it.
+	const tell = () => {
+		if (root.getAttribute(${scriptString(CONSENT_CHOICE_ATTR)}) === choice) return;
+		choice ? root.setAttribute(${scriptString(CONSENT_CHOICE_ATTR)}, choice) : root.removeAttribute(${scriptString(CONSENT_CHOICE_ATTR)});
+		d.dispatchEvent(new Event(${scriptString(CONSENT_CHOICE_EVENT)}));
+	};
+	// Where focus goes back to: the form that opened the banner while it is there, else the Privacy settings button.
+	const back = () => (opener?.isConnected ? opener : d.querySelector('[data-so-consent="settings"]'));
 	const show = (ui) => {
+		tell();
 		root.setAttribute(${scriptString(CONSENT_UI_ATTR)}, ui);
 		// Opened again, the banner says which answer holds, and can close without a new one.
 		const again = reopened && ui === 'choose';
@@ -246,7 +262,9 @@ export function consentScript(key: string, policy: string): string {
 		const control = e.target instanceof Element ? e.target.closest('[data-so-consent]') : null;
 		if (!control) return;
 		const value = control.getAttribute('data-so-consent');
-		if (value === 'settings') {
+		// "open" is a form's own button for it, which goes once what it waits for may load.
+		if (value === 'settings' || value === 'open') {
+			opener = value === 'open' ? control.closest('[${TURNSTILE_BOX_ATTR}]') : null;
 			reopened = true;
 			show('choose');
 			d.getElementById('so-consent-title')?.focus();
@@ -257,6 +275,7 @@ export function consentScript(key: string, policy: string): string {
 		// Only a yes taken back clears cookies: a first no leaves alone what another app on this host set.
 		const withdrawn = value === 'reject' && (choice === 'accept' || started);
 		choice = value;
+		tell();
 		save(value);
 		if (withdrawn) forget();
 		// What has loaded keeps running until the page goes: reloading it stops it.
@@ -270,7 +289,7 @@ export function consentScript(key: string, policy: string): string {
 		show('saved');
 		begin();
 		// Focus goes on from where the banner was: back to the button that opened it, or to the page's content.
-		const next = reopened ? d.querySelector('[data-so-consent="settings"]') : d.getElementById('main');
+		const next = reopened ? back() : d.getElementById('main');
 		if (next && !reopened && !next.hasAttribute('tabindex')) next.setAttribute('tabindex', '-1');
 		next?.focus();
 		reopened = false;
@@ -280,7 +299,7 @@ export function consentScript(key: string, policy: string): string {
 		if (!reopened) return;
 		reopened = false;
 		show(choice ? 'saved' : 'choose');
-		d.querySelector('[data-so-consent="settings"]')?.focus();
+		back()?.focus();
 	};
 	d.addEventListener('keydown', (e) => {
 		if (e.key === 'Escape' && !e.defaultPrevented && reopened && e.target instanceof Element && e.target.closest('.so-consent')) close();
@@ -293,7 +312,7 @@ export function consentScript(key: string, policy: string): string {
 		if (memory && now !== 'reject') return;
 		// Held back at once: nothing still queued is added while the page reloads. A no from another tab takes the yes back
 		// here too; a choice cleared or run out only asks again.
-		if (started && now !== 'accept') return (choice = now), now === 'reject' && forget(), location.reload();
+		if (started && now !== 'accept') return (choice = now), tell(), now === 'reject' && forget(), location.reload();
 		if (now === choice) return;
 		choice = now;
 		memory = false;

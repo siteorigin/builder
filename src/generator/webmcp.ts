@@ -42,8 +42,10 @@ const LEAVE = '\n\t\tleave(form, from);';
 const INVALID = '\n\t\t\tcontrolOf(form, first)?.focus();\n\t\t\treturn;';
 /** Where a form that cannot send yet (or is sending already) turns a send away. */
 const UNREADY = "\n\t\tif (!ready || status === 'sending') return;";
+/** Where Turnstile's check turns a send away: the visitor has not passed it. */
+const UNCHECKED = '\n\t\t\tcheck?.focus();\n\t\t\treturn;';
 /** Where a message a bot filled the trap of is dropped as though it were sent. */
-const TRAPPED = `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\treturn;`;
+const TRAPPED = `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn;`;
 /** The form's opening tag, its class on the line after it. */
 const FORM_OPEN = /\n(\t+)<form\n(\t+)class="so-form__form"/g;
 /**
@@ -78,8 +80,8 @@ const OTHER_NAMES: Array<[string, number]> = [
 /** A name, and what locks a control, however the attribute is spaced (`aria-disabled` aside). */
 const NAME_ATTR = /(?<![\w-])name\s*=/g;
 const LOCK_ATTR = /(?<![\w-])(?:readonly|disabled)\s*=/g;
-/** The one lock outside the fields: the send button's, while the form cannot send. */
-const SEND_LOCK = 'disabled={!ready}';
+/** The one lock outside the fields: the send button's, while the form cannot send (or, with Turnstile's check, before the page runs). */
+const SEND_LOCK = 'disabled={!ready || unchecked}';
 /** The spam trap: off screen, but in the agent's view of the form all the same. */
 const TRAP = /name=\{honeypot\}/g;
 /** What makes a field read-only, or a question unanswerable, while a message sends. */
@@ -170,7 +172,7 @@ export function adaptFormSource(source: string): string | null {
   if (cut < 0) return null;
   const script = source.slice(0, cut);
   const markup = source.slice(cut);
-  if ([PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, TRAPPED, READY].some((piece) => count(script, piece) !== 1) || !script.includes(RESET) || count(script, LEAVE) > 1) return null;
+  if ([PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, UNCHECKED, TRAPPED, READY].some((piece) => count(script, piece) !== 1) || !script.includes(RESET) || count(script, LEAVE) > 1) return null;
   if (count(markup, FORM_OPEN) !== 1 || count(markup, TRAP) < 1) return null;
   const regions = fieldRegions(markup);
   if (!regions) return null;
@@ -207,7 +209,8 @@ export function adaptFormSource(source: string): string | null {
     // Each way a send ends without sending says so, for the agent's answer (see submit).
     .replace(UNREADY, "\n\t\tif (!ready || status === 'sending') return 'unready';")
     .replace(INVALID, "\n\t\t\tcontrolOf(form, first)?.focus();\n\t\t\treturn 'invalid';")
-    .replace(TRAPPED, `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\treturn 'trapped';`)
+    .replace(UNCHECKED, "\n\t\t\tcheck?.focus();\n\t\t\treturn 'unchecked';")
+    .replace(TRAPPED, `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn 'trapped';`)
     // The page after sending waits for the emptying, which waits for the agent's answer (see so_reset).
     .replace(LEAVE, '\n\t\tso_after(() => leave(form, from));')
     // Then, so the emptying the agent's answer waits for is not itself made to wait.
@@ -273,6 +276,7 @@ export function adaptFormSource(source: string): string | null {
 \t\t\tif (outcome === 'unready') return { sent: false, message: 'The form cannot be sent yet.' };
 \t\t\tif (outcome === 'failed') return { sent: false, message: 'The message could not be sent. The visitor can try again.' };
 \t\t\tif (outcome === 'invalid') return { sent: false, message: 'Some fields are missing or not valid. The form shows what is wrong with each; correct them and send again.' };
+\t\t\tif (outcome === 'unchecked') return { sent: false, message: 'The visitor has to pass the security check in the form first. Ask them to complete it and send the form.' };
 \t\t\tif (outcome === 'trapped') return { sent: false, message: 'The message was discarded: the spam trap was filled in.' };
 \t\t\tif (status === 'sent') return { sent: true, message: 'The message was sent.' };
 \t\t\treturn { sent: false, message: status === 'error' ? 'The message could not be sent. The visitor can try again.' : 'The form cannot be sent yet.' };

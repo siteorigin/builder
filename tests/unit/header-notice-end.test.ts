@@ -115,6 +115,30 @@ describe('the header notice’s end date (#2136)', () => {
     expect(healthDiagnostics(s, none, none, TODAY)).toBe(after);
   });
 
+  it('is worked out again for a change to anything but a page’s content, and kept as it was for one', () => {
+    let s = setHeader(fresh(), { notice: NOTICE, noticeEndDate: '2026-01-02' });
+    const none: [] = [];
+    const notices = (state: ProjectState, today = TODAY) => {
+      const listed = healthDiagnostics(state, none, none, today).filter((d) => d.code === HEADER_NOTICE_EXPIRED);
+      expect(listed).toEqual(ended(state, today));
+      return listed;
+    };
+    const first = notices(s);
+    expect(first).toHaveLength(1);
+    // A page's words change: the very notice found before.
+    const home = s.pages[s.site.homePageId];
+    const placed = Object.values(home.nodes).find((n): n is InstanceNode => n.kind === 'instance' && Object.values(n.props).some((v) => typeof v === 'string'))!;
+    const prop = Object.entries(placed.props).find(([, v]) => typeof v === 'string')![0];
+    s = run(s, { type: 'instance.setProp', owner: { kind: 'page', id: home.id }, nodeId: placed.id, prop, value: 'New words' });
+    expect(notices(s)[0]).toBe(first[0]);
+    // The header's end date moves on, a day passes, or every page that shows the header hides it: worked out again.
+    expect(notices(setHeader(s, { noticeEndDate: '2026-01-05' }))).toEqual([]);
+    expect(notices(s, '2026-01-02')).toEqual([]);
+    const hidden = run(s, ...s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showHeader: false })));
+    expect(notices(hidden)).toEqual(ended(hidden));
+    expect(notices(s)).toEqual(first);
+  });
+
   it('leaves the notice on the website past its end date', () => {
     const s = setHeader(fresh(), { notice: NOTICE, noticeEndDate: '2020-01-01' });
     const files = generateProject(s);

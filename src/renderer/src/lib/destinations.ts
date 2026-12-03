@@ -4,7 +4,7 @@ import { RESPONSIVE_SCOPES, parseStyleScopeKey } from '@shared/types';
 import { findParent } from '@engine/tree';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
-import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
+import { TURNSTILE_PROP, formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { withChoiceSources } from '@shared/form-choice-sources';
 import { LOCAL_URL_CODE, websiteTrees } from '@engine/validate';
 import { serviceOf } from '@engine/website-forms';
@@ -26,6 +26,7 @@ type FormDestination = Extract<EditorDestination, { kind: 'form' }>;
 /** The settings a form finding is fixed in, by its code. */
 const FORM_SETTINGS: Record<string, FormDestination['setting']> = {
   FORM_UNCONNECTED: 'connection',
+  FORM_TURNSTILE_KEY: 'turnstile',
   FORM_FIELD_KEYS: 'fieldKeys',
   FORM_NO_CHOICES: 'fieldChoices',
   FORM_NAME_DUPLICATE: 'formName'
@@ -230,7 +231,7 @@ export interface FormLanding {
 
 /**
  * The Content field a form destination opens, found in the project as it is now: the setting the form's service needs
- * (or the service itself, when none is chosen), its Netlify form name, or the field row with the problem (its name,
+ * (or the service itself, when none is chosen), its Turnstile site key, its Netlify form name, or the field row with the problem (its name,
  * or its choices), opened. Null when the form, or that setting, is no longer there.
  */
 export function formDestinationField(state: ProjectState, dest: FormDestination): FormLanding | null {
@@ -248,7 +249,7 @@ export function formDestinationField(state: ProjectState, dest: FormDestination)
     const schema = Object.hasOwn(def.properties, 'provider') ? def.properties.provider : undefined;
     return schema ? { prop: 'provider', label: schema.label } : null;
   }
-  const prop = dest.setting === 'formName' ? 'formName' : 'fields';
+  const prop = dest.setting === 'formName' ? 'formName' : dest.setting === 'turnstile' ? TURNSTILE_PROP : 'fields';
   const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
   if (!schema) return null;
   if (prop !== 'fields') return { prop, label: schema.label };
@@ -323,7 +324,7 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
     if (clashes.some((c) => c.forms.some((f) => f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId))) return 'open';
     return clashes.some((c) => note.message.includes(`“${c.name}”`)) ? null : 'fixed';
   }
-  const unsent = forms.some(({ destination: f }) => f?.kind === 'form' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId);
+  const unsent = forms.some(({ destination: f }) => f?.kind === 'form' && f.setting === 'connection' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId);
   // A form whose service can't work where the site is published (hostFormNotes): open while it still sends to Netlify
   // Forms, the one service that works on Netlify alone, or while the service chosen instead isn't connected yet.
   if (dest.setting === 'service') {
@@ -331,5 +332,6 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
     const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     return unsent || (def && serviceOf({ def, props: node.kind === 'instance' ? node.props : {} }) === 'netlify') ? 'open' : 'fixed';
   }
-  return forms.some(({ destination: f }) => f?.kind === 'form' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId) ? 'open' : 'fixed';
+  // Its connection and its Turnstile site key are each their own note's.
+  return forms.some(({ destination: f }) => f?.kind === 'form' && f.setting === dest.setting && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId) ? 'open' : 'fixed';
 }

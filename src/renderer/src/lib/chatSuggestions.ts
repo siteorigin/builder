@@ -207,7 +207,7 @@ function imageStarter(state: ProjectState, usage: Record<string, number>, page: 
   if (content.images.some((s) => !s.asset && !s.optional)) {
     // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
     if (unused[0]) return `Place the ${quoted(unused[0].name)} image in the empty image on the ${on} page`;
-    return library.length ? `Choose an image from my images for the empty image on the ${on} page` : `Suggest what kind of photo suits the empty image on the ${on} page`;
+    return library.length ? `Fill the empty image on the ${on} page with one of my images` : `Suggest what kind of photo suits the empty image on the ${on} page`;
   }
   if (unused[0]) return `Place the ${quoted(unused[0].name)} image on the ${on} page, where it fits best`;
   const placed = content.images.flatMap((s) => (s.asset && !s.decorative ? [s.asset] : [])).sort(newestFirst)[0];
@@ -413,9 +413,16 @@ function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggest
     return null;
   }
   const n = r.node;
+  const label = refLabel(state, ref);
+  // A part of a code component (a section's container or heading) has no node of its own: what an edit kept to it can
+  // change is its look, as for an element selected inside a component, so its starters are about that, named as the
+  // scope chip names it, not the page's starters behind it.
+  if (!n && r.def && ref.partId && Object.hasOwn(r.def.parts, ref.partId)) {
+    const part = `the ${label} in ${r.def.name}`;
+    return [`Make ${part} stand out more`, `Improve the spacing around ${part} on phones`].map((text) => ({ kind: 'selection', text }));
+  }
   // A selection that no longer exists has nothing to start from; it goes once it is cleared.
   if (!n) return null;
-  const label = refLabel(state, ref);
   const the = `the ${label}`;
   const where = ref.owner.kind === 'shell' ? ` in the site ${ref.owner.id}` : ref.owner.kind === 'component' ? ' wherever it is used' : '';
   const out: string[] = [];

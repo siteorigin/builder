@@ -140,7 +140,7 @@ describe('the sections of a graph', () => {
   });
 
   /** A page made from the FAQ starter, its FAQ the release's code component. */
-  const faqPage = () => run(seoSite().state, { type: 'page.create', pageId: 'pg_faq', title: 'Questions', route: '/faq/', starter: 'faq' });
+  const faqPage = () => run(seoSite().state, { type: 'page.create', pageId: 'pg_faq', title: 'Questions', route: '/faq/', layoutId: 'faq' });
 
   it('says an FAQ page’s questions with their answers, and where the website is searched', () => {
     // The FAQ built in the editor (fixtures/nested-output-designs.ts), whose questions the generator reads from its

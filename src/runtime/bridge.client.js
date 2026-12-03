@@ -2075,9 +2075,11 @@ function ownApi(to) {
 /**
  * Where a form would send a live test: an address of its own on another site, or one of this site's own API endpoints
  * (/api/…, #1879), which the preview's server runs, from a theme form that says it sends to one (data-project-endpoint)
- * and so sends from its own code, where a live test is seen. Netlify only receives on the deployed site.
+ * and so sends from its own code, where a live test is seen. Netlify only receives on the deployed site, and a form with
+ * Cloudflare Turnstile's check sends only with a token, which the editor never asks for.
  */
 function liveTarget(form) {
+  if (Element.prototype.querySelector.call(form, '[data-so-check]')) return '';
   const to = formAttr(form, 'action') && !isNetlify(form) ? targetOf(formAttr(form, 'action')) : '';
   if (!to) return '';
   const u = new URL(to);

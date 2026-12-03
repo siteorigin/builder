@@ -336,6 +336,21 @@ describe('Markdown copies', () => {
     expect(files(published).get('static/index.html.md')).toBe(home);
   });
 
+  it('writes the menu / price list under its categories, as its page shows them', () => {
+    const site = designedSite();
+    const items = [
+      { id: 'm1', category: 'Mains', name: 'Risotto', price: '$24', description: 'Mushrooms and thyme.', tags: 'GF, Vegan' },
+      { id: 'm2', category: '', name: 'Bread', price: '$6', description: '', tags: '' },
+      { id: 'm3', category: 'Desserts', name: 'Tart', price: '$12', description: '', tags: '' },
+      // " mains" is the same category as "Mains", shown where the items first name it.
+      { id: 'm4', category: ' mains', name: 'Gnocchi', price: '$22', description: '', tags: '' }
+    ];
+    const menu = insert(discovery(site.state), site.home, 'pricing.menu', { eyebrow: '', heading: 'Dinner', lead: '', note: 'Ask about allergies.', items });
+    expect(files(menu.state).get('static/index.html.md')).toContain(
+      '### Dinner\n\n- **Bread** — $6\n\n#### Mains\n\n- **Risotto** — $24 Mushrooms and thyme. (GF, Vegan)\n- **Gnocchi** — $22\n\n#### Desserts\n\n- **Tart** — $12\n\nAsk about allergies.'
+    );
+  });
+
   it('leaves out a part of a Foundation section hidden at every size, for every item or for one', () => {
     const site = designedSite();
     const owner = { kind: 'page' as const, id: site.home };

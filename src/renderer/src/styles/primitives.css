@@ -119,21 +119,30 @@
   @media (prefers-reduced-motion: reduce) { .info-bubble { animation: none; } }
   /* An invisible strip over the gap to the button, so a pointer on its way into the bubble never leaves both (WCAG 1.4.13). */
   .info-bubble::after { content: ''; position: absolute; left: 0; right: 0; height: 10px; }
-  /* The app's tooltip (components/Tooltip): a control's name and its keys on one line, an optional muted line of state
-     under them. Raised like a menu, small and quick to read. */
-  .tip { z-index: var(--z-tip); display: flex; flex-direction: column; gap: 2px; width: max-content; max-width: min(280px, var(--radix-tooltip-content-available-width, 280px)); padding: 5px 8px; border-radius: var(--r-sm); background: var(--raised); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); font-size: 12px; line-height: 1.35; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; user-select: none; }
-  /* A fade only after the hover delay: a handoff from the last control is instant, and a closed tooltip has no animation,
-     so it goes at once (Radix keeps an element with an animation until the animation ends). */
-  .tip[data-state='delayed-open'] { animation: fade-in 100ms ease-out; }
-  @media (prefers-reduced-motion: reduce) { .tip[data-state='delayed-open'] { animation: none; } }
-  .tip-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  /* The app's tooltip (components/Tooltip): a small dark label, so it never reads as a menu or a card. A control's name
+     (or, with no name, what it does) and its keys on one line, then an optional muted line of state under them. */
+  .tip { z-index: var(--z-tip); display: flex; flex-direction: column; gap: 2px; width: max-content; max-width: min(280px, var(--radix-tooltip-content-available-width, 280px)); padding: 5px 9px; border-radius: var(--r-sm); background: var(--tip-fill); border: 1px solid var(--tip-edge); box-shadow: var(--tip-shadow); font-size: 12px; line-height: 16px; color: var(--tip-ink); text-wrap: pretty; overflow-wrap: anywhere; user-select: none; -webkit-font-smoothing: antialiased; }
+  /* A fade and a short glide away from the control, only after the hover delay: a handoff from the last control is
+     instant, and a closed tooltip has no animation, so it goes at once (Radix keeps an element with an animation until
+     the animation ends). */
+  .tip[data-state='delayed-open'] { animation: tip-in 120ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .tip[data-side='bottom'] { --tip-from: 0 -3px; }
+  .tip[data-side='top'] { --tip-from: 0 3px; }
+  .tip[data-side='right'] { --tip-from: -3px 0; }
+  .tip[data-side='left'] { --tip-from: 3px 0; }
+  @keyframes tip-in { from { opacity: 0; translate: var(--tip-from, 0 0); } }
+  @media (prefers-reduced-motion: reduce) { .tip[data-state='delayed-open'] { animation: fade-in 100ms ease-out; } }
+  /* The keys sit on the first line's baseline, beside however many lines the words wrap to. */
+  .tip-main { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
   .tip-name { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
-  .tip-keys { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
-  .tip-key { min-width: 18px; padding: 0 4px; border-radius: var(--r-xs); border: 1px solid var(--border-strong); background: var(--panel); font-family: var(--font); font-size: 11px; line-height: 16px; text-align: center; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .tip-join, .tip-state { color: var(--text-3); }
-  .tip-state { overflow-wrap: anywhere; }
+  .tip-keys { display: inline-flex; align-items: baseline; gap: 3px; flex: none; margin-left: auto; }
+  .tip-key { min-width: 18px; padding: 0 4px; border-radius: var(--r-xs); border: 1px solid var(--tip-key-edge); background: var(--tip-key-fill); font-family: var(--font); font-size: 11px; line-height: 14px; text-align: center; color: var(--tip-ink); font-variant-numeric: tabular-nums; }
+  .tip-join, .tip-state { color: var(--tip-ink-2); }
   .tip-join { font-size: 11px; }
-  .tip-state { white-space: pre-line; }
+  .tip-state { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+  /* With no name, what the control does is the tooltip's main line, in its full ink. */
+  .tip-state.tip-lead { color: var(--tip-ink); }
+  .tip-lead .tip-more { display: inline-block; margin-top: 2px; color: var(--tip-ink-2); }
   @media (forced-colors: active) { .tip { border-color: CanvasText; } .tip-key { border-color: CanvasText; } }
   .info-bubble[data-side='above']::after { top: 100%; }
   .info-bubble[data-side='below']::after { bottom: 100%; }
@@ -503,6 +512,10 @@
      control (WCAG 2.4.11), while always keeping room for its title, some body and its footer. */
   .modal { width: min(560px, calc(100vw - 48px)); max-height: max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px)))); display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); animation: pop-in 160ms ease-out; overflow: hidden; outline: none; }
   .modal.wide { width: min(860px, calc(100vw - 48px)); }
+  /* A dialog whose code loaded behind its skeleton (lib/deferred.tsx) takes the skeleton's place as it stands: the
+     skeleton already made the entrance. */
+  .overlay-backdrop.settled, .overlay-backdrop.settled > .modal { animation: none; }
+  .dialog-loading { min-height: 240px; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--text-2); }
   .modal-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; }
   .modal-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
   /* The title icon names the dialog quietly in --text-2; only a meaning hue, set by the dialog (red danger,

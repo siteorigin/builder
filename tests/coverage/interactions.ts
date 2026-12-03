@@ -487,11 +487,11 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'add Lookbook from Pages with Add to header menu checked' },
-      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Add page offers every starter, with the page introduction first chosen' },
+      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Add page offers Blank and the theme’s page layouts, with the page introduction first chosen' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'a new page title over the limit is kept whole in the Add page form, with the reason' },
       { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Blank makes a page with no sections' },
       { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'the page and its sections come in one step, and one Undo takes them all away' },
-      { test: 'tests/unit/page-starters.test.ts', kind: 'unit' }
+      { test: 'tests/unit/theme-content.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'Add page… from the command menu is never chosen by a test', owner: 'pages' }]
   },
@@ -640,8 +640,8 @@ export const INTERACTIONS: Interaction[] = [
     area: 'pages',
     intent: 'Go to another page to edit it',
     start: 'Business site with two pages of the same title',
-    routes: ['panel:Pages › page row', 'toolbar:Page menu', 'command:page:*', 'command:page:more', 'item:Toolbar:<data>', 'panel:Layers › head switcher', 'item:page-switch:<data>'],
-    outcome: 'The toolbar’s page menu and the command menu tell same-title pages apart by address, find a page by its address, follow a rename, and open the page shown when chosen by keyboard; the head of Layers names the page, layout or component it shows and opens another page from the same list',
+    routes: ['panel:Pages › page row', 'toolbar:Page menu', 'command:page:*', 'command:page:more', 'item:Toolbar:<data>', 'item:Toolbar:Home', 'panel:Layers › head switcher', 'item:page-switch:<data>'],
+    outcome: 'The toolbar’s page menu and the command menu tell same-title pages apart by address, find a page by its address, follow a rename, and open the page shown when chosen by keyboard; the head of Layers names the page, layout or component it shows and opens another page from the same list; Home in the toolbar’s project menu opens the home page from anywhere in the editor',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-switchers.mjs', kind: 'e2e', step: 'toolbar page menu shows each address' },
@@ -649,6 +649,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/page-switchers.mjs', kind: 'e2e', step: 'both menus follow a rename' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'another page: chosen in Pages, its heading edited' },
       { test: 'tests/unit/page-switch.test.ts', kind: 'unit' },
+      { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'goes to the home page from Home in the Project menu, wherever the author is (#3313)' },
       { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit', step: 'names the page Layers shows in its head, and switches page from there (#953)' },
       { test: 'tests/unit/layers-panel-browser.test.ts', kind: 'unit', step: 'labels a component or layout with its kind, and opens a page from it even when it is the page underneath (#953)' }
     ],
@@ -3035,10 +3036,10 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Connect an AI provider with my API key',
     start: 'A project open, Settings closed',
     routes: ['toolbar:App menu', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:App settings…', 'item:Chat:Manage providers and keys…', 'dialog:App settings › AI assistant › API key'],
-    outcome: 'The key is stored in a user-only local file and never in the OS keychain; once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
+    outcome: 'The key is stored in a user-only local file, never in the OS keychain, which is not asked for anything unless encryption is turned on (settings.credential-protection); once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'API keys are stored in a user-only local file, never the OS keychain' },
+      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'an automated launch stores API keys in a user-only local file, never the OS keychain' },
       { test: 'tests/e2e/snapshot.mjs', kind: 'driver', step: 'a dialog over the editor, focus in it, and a credential that never comes back' },
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'a credential typed into Settings is kept out of the record' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a credential entered through the actions never comes back, nor does a screenshot while it is known' },
@@ -3049,6 +3050,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'ends with Manage providers and keys, which opens the AI assistant settings' }
     ],
     gaps: [{ missing: 'Settings… from the command menu is never chosen by a test', owner: 'settings' }]
+  },
+  {
+    id: 'settings.credential-protection',
+    area: 'settings',
+    intent: 'Encrypt my saved keys and passwords with a key the operating system keeps (#3200)',
+    start: 'Settings › General, off',
+    routes: ['dialog:Settings › General › Saved keys and passwords'],
+    outcome: 'All five credential files are encrypted in place, and plain 0600 files again when turned off, losing nothing; before that, and in an automated launch, the operating system is never asked for a key; locked credentials say so and are never saved over',
+    scenario: 'any project or none',
+    proof: [
+      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'an automated launch never encrypts them, nor can it be made to' },
+      { test: 'tests/unit/credential-protection.test.ts', kind: 'unit' },
+      { test: 'tests/unit/settings-credential-protection-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'The real macOS Keychain, Windows data protection and Linux keyrings are never reached by a test', owner: 'settings' }]
   },
   {
     id: 'settings.menu',

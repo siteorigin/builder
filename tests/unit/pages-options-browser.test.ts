@@ -85,7 +85,7 @@ const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const state = createStarterState('business', 'Harbour Lane Studio', false);
 const headerMenuId = shellMenus(state, 'header')[0].node.id;
 /** A Spanish home page, with a header of its own in Spanish. */
-const added = applyOperations(state, [{ type: 'page.create', title: 'Inicio', route: '/es/', starter: 'empty' }]);
+const added = applyOperations(state, [{ type: 'page.create', title: 'Inicio', route: '/es/' }]);
 const spanishPage = added.results[0].pageId as string;
 const bilingual = applyOperations(added.state, [{ type: 'page.update', pageId: spanishPage, language: 'es', linkTranslationTo: state.site.homePageId }, { type: 'shell.localize', part: 'header', language: 'es' }]).state;
 const [englishMenu, spanishMenu] = shellMenus(bilingual, 'header').map((m) => m.node.id);

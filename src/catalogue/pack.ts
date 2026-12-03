@@ -4,8 +4,9 @@
  * (a `pack.json` manifest beside its font and preview files), and loaded from those files by the app. Loading
  * a pack only reads data: nothing in a release is ever run.
  */
-import type { ComponentDefinition, NodeTree, TokenDef } from '@shared/types';
+import type { ComponentDefinition, TokenDef } from '@shared/types';
 import type { ContrastPair } from '@shared/contrast';
+import type { PackMedia, ThemeContent } from './content';
 
 /**
  * Worked examples for the assistant, one per component family (ai-profile). A unit test runs every
@@ -62,7 +63,7 @@ export interface ComponentPreviews {
 }
 
 /** A pack as the app uses it: what a release's `pack.json` holds, plus where it was loaded from. */
-export interface ThemePack {
+export interface ThemePack extends ThemeContent {
   id: string;
   name: string;
   version: string;
@@ -77,11 +78,6 @@ export interface ThemePack {
   fonts: PackFont[];
   components: ComponentDefinition[];
   aiProfile: { guidance: string[]; examples?: AiExample[] };
-  /**
-   * The layout a new collection's entries start with: elements and text only (no placed components), reading the
-   * entry through `{ $entry: field }` bindings and styled with the pack's tokens. Without one, Foundation's is used.
-   */
-  articleTemplate?: NodeTree;
   /** Compatibility fixtures are only offered in development builds. */
   devOnly?: boolean;
   /** Insert thumbnails by component ID, made when the pack was built. */
@@ -90,10 +86,21 @@ export interface ThemePack {
   digest?: string;
   /** Packs shipped with the app, or installed by the person under `userData/packs`. */
   source?: 'bundled' | 'user';
+  /**
+   * An installed pack whose release SiteOrigin signed (`pack.sig`, checked against the app's publisher keys): its own
+   * Svelte code is trusted as the app's own is. An unsigned installed pack brings data only.
+   */
+  signed?: boolean;
 }
 
 /** Everything a pack is made from except its components and built files. */
-export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'fonts'> & { fonts: PackFontSource[] };
+export type PackMeta = Omit<ThemePack, 'components' | 'previews' | 'digest' | 'source' | 'signed' | 'fonts' | 'media'> & { fonts: PackFontSource[]; media?: PackMediaSource[] };
+
+/** A sample picture as a pack author declares it: a JPEG, PNG or WebP file, made into the release's WebP when built. */
+export interface PackMediaSource extends Omit<PackMedia, 'file' | 'width' | 'height'> {
+  /** Absolute path of the source file. */
+  src: string;
+}
 
 /**
  * A font as a pack author declares it: the faces come from a stylesheet of @font-face rules whose `src` names
@@ -123,7 +130,7 @@ export interface AuthoredPack extends PackMeta {
 export const BUNDLED_PACK_IDS = ['foundation', 'foundation-alt'];
 
 /** The release format this version of the app reads. */
-export const PACK_FORMAT = 1;
+export const PACK_FORMAT = 2;
 export const PACK_MANIFEST = 'pack.json';
 
 /** A release's manifest: the pack's data and the size and hash of every file it ships. */
@@ -171,7 +178,24 @@ export function comparePackVersions(a: string, b: string): number {
   return 0;
 }
 /** A file in a release: one folder deep, lower-case, no dots or slashes that could leave the pack. */
-export const PACK_FILE_RE = /^(fonts|previews)\/[a-z0-9][a-z0-9._-]{0,119}\.(woff2|webp)$/;
+export const PACK_FILE_RE = /^(fonts|previews|media)\/[a-z0-9][a-z0-9._-]{0,119}\.(woff2|webp)$/;
+
+/**
+ * The tokens every theme defines (the theme contract): a component from any installed theme reads these, so it
+ * renders in the site's look on a site made with another theme. A theme may define more; a component that reads one
+ * of those gives a fallback (`var(--so-x, …)`), so it still renders where the site's theme lacks it.
+ */
+export const CORE_TOKEN_IDS: readonly string[] = [
+  'color.background', 'color.surface', 'color.surface-alt', 'color.text', 'color.muted', 'color.brand', 'color.brand-strong', 'color.on-brand',
+  'color.accent', 'color.inverse', 'color.on-inverse', 'color.border', 'color.focus', 'color.error', 'color.error-on-inverse',
+  'font.body', 'font.display',
+  'text.display', 'text.h1', 'text.h2', 'text.h3', 'text.lead', 'text.body', 'text.small', 'text.eyebrow', 'text.stat', 'text.button',
+  'space.2xs', 'space.xs', 'space.sm', 'space.md', 'space.lg', 'space.xl', 'space.2xl', 'space.3xl', 'space.section',
+  'container.reading', 'container.content', 'container.gutter',
+  'radius.sm', 'radius.md', 'radius.lg', 'radius.pill', 'radius.button',
+  'border.default', 'border.strong',
+  'shadow.sm', 'shadow.md', 'shadow.lg'
+];
 
 /** The file a preview is written to, inside the release. */
 export function previewFile(componentId: string, axis?: string, option?: string): string {

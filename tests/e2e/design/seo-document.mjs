@@ -128,7 +128,7 @@ await apply(
   [
     { type: 'site.update', socialImage: null },
     { type: 'page.update', pageId: about.id, description: 'Meet the team behind Harbour Lane Studio.' },
-    { type: 'page.create', pageId: 'pg_garden', title: 'Garden design', starter: 'services' }
+    { type: 'page.create', pageId: 'pg_garden', title: 'Garden design', layoutId: 'services' }
   ],
   'Seed a new site'
 );

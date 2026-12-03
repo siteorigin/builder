@@ -36,15 +36,20 @@ import { dismissTooltip, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
-import { ExportModal } from './panels/ExportModal';
+// Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
+// the dialog itself was, so it keeps its place in the editor's stylesheet: the cascade is the same before and after
+// the dialog's code loads.
+import { CodeWorkspace, ExportModal, NewCodeComponentModal, PageSourceModal, SourceDialog, SourceModal } from './panels/Deferred';
+import './panels/FindReplace.css';
+import './panels/ExportModal.css';
 import { CommandMenu } from './panels/CommandMenu';
 import { LEFT_TABS, offeredTabs } from './panels/LeftTabs';
 import { RightRail } from './panels/RightRail';
 import { shownDockView } from './lib/right-rail';
 import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
-import { SourceModal, PageSourceModal, NewCodeComponentModal } from './panels/SourceModal';
-import { CodeWorkspace } from './panels/CodeWorkspace';
+import './panels/PropSchemaEditor.css';
+import './panels/CodeWorkspace.css';
 import { CreateComponentModal, DeletePageModal, DuplicateComponentModal, EditDefinitionModal, HistoryModal, MakeUniqueModal, NewComponentModal, RenameComponentModal, RenameSavedModal, SetHomeModal, SwapComponentModal } from './panels/Dialogs';
 import { RemovalReviewModal } from './panels/RemovalReview';
 import { RepeatAsListModal } from './panels/RepeatAsList';
@@ -52,9 +57,10 @@ import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
 import { ImportReviewModal } from './panels/ImportReview';
 import { PostImportReviewModal } from './panels/PostImportReview';
 import { RecordImportDialog } from './panels/RecordImportDialog';
-import { SourceDialog } from './panels/SourceDialog';
+import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
+import { REDESIGN_EVENT } from './lib/redesign';
 import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copySelection, pasteCopy } from './lib/clipboard';
@@ -436,7 +442,10 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   return (
     // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
     <div className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
-      <Tooltip state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more. From the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
+      {/* To the side, over the canvas, level with its grip at the top and clear of the grip's button: the seam runs the
+          pane's whole height, so a bubble above or below it would stand off the window, and one at its middle far from
+          the grip. */}
+      <Tooltip side={side === 'left' ? 'right' : 'left'} align="start" offset={18} state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more.\nFrom the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
         <div
           ref={splitter}
           className={`resizer${lit ? ' dragging' : ''}`}
@@ -630,7 +639,7 @@ export function Editor() {
   const leaving = useStore((s) => s.leaving);
   // New project, or a project to trust, chosen from here: asked over this project, which stays open until the new
   // one has opened (#80).
-  const [switching, setSwitching] = useState<null | { kind: 'new' } | { kind: 'duplicate' } | ({ kind: 'trust' } & TrustRequest)>(null);
+  const [switching, setSwitching] = useState<null | { kind: 'new'; redesign?: boolean } | { kind: 'duplicate' } | ({ kind: 'trust' } & TrustRequest)>(null);
   // A project being opened from here takes no second Open or New project until it has answered: its reply (a
   // trust prompt, the switch itself) must not land over a dialog started meanwhile.
   const openingProject = useRef(false);
@@ -762,6 +771,9 @@ export function Editor() {
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.
     const offClosed = api.on('project:closed', () => setSwitching(null));
+    // Site styles → Redesign: New project, carrying this project's details, collections and library over.
+    const onRedesign = () => setSwitching({ kind: 'new', redesign: true });
+    window.addEventListener(REDESIGN_EVENT, onRedesign);
     // F6 is heard first, before any control can keep it (a rename field stops its keys going further), and types
     // nothing, so it works from a field too. With the page focused, the main process's forwarded copy runs it (see App).
     const onPaneKey = (e: KeyboardEvent) => {
@@ -803,6 +815,7 @@ export function Editor() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('builder-command', onCmd);
       offClosed();
+      window.removeEventListener(REDESIGN_EVENT, onRedesign);
     };
   }, []);
 
@@ -1214,7 +1227,7 @@ export function Editor() {
       {modal?.kind === 'source-settings' && <SourceDialog key={`${modal.opening}:${modal.collectionId}`} collectionId={modal.collectionId} opening={modal.opening} draft={modal.draft} onClose={() => setState({ modal: null })} />}
       {modal?.kind === 'paste-style' && <PasteStyleModal targets={modal.refs} label={modal.label} opening={modal.opening} />}
       {modal?.kind === 'removal-review' && <RemovalReviewModal key={`${modal.opening}:${modal.definitionId}:${modal.slot ?? ''}`} opening={modal.opening} definitionId={modal.definitionId} slot={modal.slot} />}
-      {switching?.kind === 'new' && <NewProjectModal onClose={() => setSwitching(null)} />}
+      {switching?.kind === 'new' && <NewProjectModal redesign={switching.redesign} onClose={() => setSwitching(null)} />}
       {switching?.kind === 'duplicate' && (
         <DuplicateProjectModal
           onClose={() => setSwitching(null)}

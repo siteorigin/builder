@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { liveProvider } from './ai-provider.mjs';
-import { createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { clickPreview, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const { provider, variable, key } = liveProvider(process.env);
 const ONLY = process.env.ONLY ?? 'both';
@@ -34,6 +34,14 @@ await win.waitForTimeout(1000);
 
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
 const chipLabel = async () => ((await win.locator('.ov-chip .label').count()) ? win.locator('.ov-chip .label').first().innerText() : null);
+/** Step the selection out to nothing with Escape, which the editor takes once nothing (the composer included) has focus. */
+async function clearSelection() {
+  for (let i = 0; i < 4 && (await chipLabel()) !== null; i++) {
+    await win.evaluate(() => document.activeElement?.blur());
+    await win.keyboard.press('Escape');
+    await win.waitForTimeout(300);
+  }
+}
 
 /** Send a prompt; `whileRunning` runs once the reply is streaming. Resolves with the finished result card. */
 async function runChat(prompt, shot, whileRunning) {
@@ -62,16 +70,18 @@ if (ONLY !== 'multi') {
   step('A01: a targeted edit changes only the element selected when it was sent');
   const h1 = frame.locator('h1').first();
   const oldHeading = await h1.innerText();
-  await h1.click();
-  await win.waitForTimeout(300);
-  await h1.click();
+  // Each click goes one level deeper (section, container, heading), as in smoke.mjs.
+  for (let i = 0; i < 4 && !/heading/i.test((await chipLabel()) ?? ''); i++) {
+    await clickPreview(win, h1);
+    await win.waitForTimeout(300);
+  }
   await eventually(async () => assert.match((await chipLabel()) ?? '', /heading/i, 'the hero heading is selected'));
   const s0 = await snapshot();
   const home = s0.state.pages[s0.state.site.homePageId];
   const heroId = home.rootIds[0];
   const status = await runChat('Make this headline shorter and more confident.', '20-ai-targeted.png', async () => {
     // While the reply streams: clear the selection, then select a different section.
-    for (let i = 0; i < 3 && (await chipLabel()) !== null; i++) await frame.locator('body').press('Escape');
+    await clearSelection();
     await eventually(async () => assert.equal(await chipLabel(), null, 'the selection is cleared while the run streams'));
     await frame.getByText('Everything your project needs', { exact: false }).first().click();
     await eventually(async () => assert.equal(await chipLabel(), 'Services grid', 'another section is selected while the run streams'));
@@ -92,11 +102,16 @@ if (ONLY !== 'multi') {
   };
   assert.notDeepEqual(s1.state.pages[s1.state.site.homePageId].nodes[heroId].props.heading, s0.state.pages[s0.state.site.homePageId].nodes[heroId].props.heading, 'the hero heading prop changed');
   assert.deepEqual(others(s1), others(s0), 'nothing but the originally selected heading changed');
-  for (let i = 0; i < 3 && (await chipLabel()) !== null; i++) await frame.locator('body').press('Escape');
+  await clearSelection();
 }
 
 if (ONLY !== 'targeted') {
   step('A02: a multi-step request adds a page and updates shared navigation');
+  // A request starts scoped to the page; this one adds a page and edits the shared header, so it may change the whole site.
+  if ((await win.locator('.rail-right [data-rail="ai"]').getAttribute('aria-pressed')) !== 'true') await win.locator('.rail-right [data-rail="ai"]').click();
+  await win.locator('.composer .scope-chip').click();
+  await win.getByRole('menuitemradio', { name: /^Whole site/ }).click();
+  await eventually(async () => assert.match(await win.locator('.composer .scope-chip').getAttribute('aria-label'), /^What the AI may change: Whole site/));
   const status = await runChat('Add a Services page with three service cards, link it from the header navigation, and add a contact call to action at the bottom.', '21-ai-multi.png');
   assert.equal(status, 'completed', 'the multi-step run completes');
   const s = await snapshot();

@@ -35,7 +35,10 @@ export function restorePacks(): Promise<ThemePack[]> {
 
 /** A loaded pack's identity and design data (tokens, contrast pairs, base CSS, profile), as an author's, with no fonts. */
 export function metaOf(pack: ThemePack, over: Partial<PackMeta> = {}): PackMeta {
-  const { components: _c, previews: _p, digest: _d, source: _s, fonts: _f, ...meta } = pack;
+  // Its built media has no source files to make it from again, so a pack authored from it has none: its content
+  // places no sample pictures.
+  const { components: _c, previews: _p, digest: _d, source: _s, fonts: _f, media: _m, signed: _g, ...meta } = pack;
+  void [_m, _g];
   void _c;
   void _p;
   void _d;
