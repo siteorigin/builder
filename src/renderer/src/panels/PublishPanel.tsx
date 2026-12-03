@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
+import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
@@ -235,6 +235,11 @@ export interface HostingState {
   /** Asking the host what the site serves now, after an upload whose outcome was unknown. */
   checking: boolean;
   checkLive(): Promise<void>;
+  /**
+   * Restart the web server's Node.js app the last publish went to, and check it again (#3340): for a receipt whose app
+   * didn't answer as the release that publish put there. Nothing is built or sent.
+   */
+  restartApp(): Promise<void>;
   /** Put the last outcome away: the author kept the live site as it is. */
   dismiss(): void;
   /** The target of the way the website goes out, when a publish found its host no longer has it (#3073): Publish waits. */
@@ -487,6 +492,12 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     [binding, bound, mode, publishable, busy]
   );
 
+  const restartApp = useCallback(async () => {
+    const at = live.current;
+    if (busy || holds.current || !at || !binding || !publishable || binding.provider !== 'web-server' || binding.kind !== 'app') return;
+    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider), target: async () => binding, ready: async () => true, published: () => undefined, restart: true, alive: () => mounted.current && live.current === at });
+  }, [binding, mode, publishable, busy]);
+
   const keep = () => keepOutcome(opening, outcome?.kind === 'live' ? outcome : null);
 
   // Check what's live (#2656): after an upload whose outcome was unknown, what the site serves now, recorded as the
@@ -575,7 +586,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     }
   }, [binding?.id, hold, outcome, refresh]);
 
-  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, dismiss, trustServer, gone, settleGone };
+  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, restartApp, dismiss, trustServer, gone, settleGone };
 }
 
 /** Where the files a publish to a web server replaced were backed up (#2659), with a way to show them. */
@@ -613,6 +624,15 @@ function OpenLive({ url, describedBy }: { url: string; describedBy: string }) {
  * What a publish that went to the host is titled (#2815): live, unless its check at the host didn't pass, when it is only
  * said to have gone there, with what the check found under it.
  */
+/** Restart a web server's Node.js app and check it again (#3340), as a receipt whose app hadn't restarted offers it. */
+function RestartAppButton({ describedBy, disabled, onRestart }: { describedBy: string; disabled: boolean; onRestart: () => Promise<void> }) {
+  return (
+    <button type="button" className="btn btn-primary" data-testid="publish-restart-app" aria-describedby={describedBy} aria-disabled={disabled || undefined} onClick={() => !disabled && void onRestart()}>
+      Restart app and check again
+    </button>
+  );
+}
+
 export const liveTitle = (live: { host: string; unverified?: string }) => (live.unverified ? `Published to ${live.host}, but a check found a problem.` : `Your website is live on ${live.host}.`);
 
 /** Copying an address to the clipboard: how it went, and the copy. */
@@ -809,6 +829,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const boundAccount = binding ? connectedAccount(bound, binding.connectionId) : undefined;
   const label = binding ? hostWithAccount(binding.provider, targetAccountName(bound, binding)) : '';
   const live = outcome?.kind === 'live' ? outcome : null;
+  // The publish's app didn't answer as the release it put there (#3340): not live yet, so nothing says it is.
+  const restartPending = !!live && appRestartPending(live.receipt);
   const hostTarget = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
   // Publish steps aside while it publishes (the card shows how far it is): focus it held goes to Cancel publish.
   useLayoutEffect(() => {
@@ -1073,14 +1095,20 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               </>
             ) : outcome.kind === 'live' ? (
               <>
-                <LiveReceipt receipt={outcome.receipt} primary={!outcome.laterEdits} title={liveTitle(outcome)} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`}>
+                <LiveReceipt receipt={outcome.receipt} primary={!outcome.laterEdits && !restartPending} title={liveTitle(outcome)} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`}>
                   {outcome.unverified && (
-                    <span className="publish-unverified" data-testid="publish-unverified">
+                    <span className="publish-unverified" id={`${targetId}-unverified`} data-testid="publish-unverified">
                       {outcome.unverified}
                     </span>
                   )}
                 </LiveReceipt>
-                {!outcome.firstPublish && outcome.formTests.length > 0 && (
+                {/* A web server's app still running the release before (#3340): restarted, and checked again, with nothing sent. */}
+                {restartPending && binding?.id === outcome.bindingId && (
+                  <span className="publish-receipt-actions">
+                    <RestartAppButton describedBy={`${targetId}-unverified`} disabled={locked || !hosting.publishable} onRestart={hosting.restartApp} />
+                  </span>
+                )}
+                {!outcome.firstPublish && !restartPending && outcome.formTests.length > 0 && (
                   <span className="export-note-line" data-testid="publish-form-test">
                     <Info aria-hidden />
                     {formTestLine(outcome.formTests, outcome.form, !!outcome.unverified)}
@@ -1192,7 +1220,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               ))}
             {(outcome.kind === 'live' || outcome.kind === 'failed' || outcome.kind === 'trust' || outcome.kind === 'existing-site') && outcome.backup && <BackupLine backup={outcome.backup} />}
             {/* A first publish's steps show open, under the receipt: they show once, and the notes fold. */}
-            {live?.firstPublish && <FirstPublishSteps url={live.receipt.url} host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} shareable={!live.unverified} ownDomain={binding?.provider !== 'web-server'} />}
+            {live?.firstPublish && !restartPending && <FirstPublishSteps url={live.receipt.url} host={live.host} form={live.form} formTests={live.formTests} disabled={locked} onLeave={hosting.keep} shareable={!live.unverified} ownDomain={binding?.provider !== 'web-server'} />}
             {live && live.notes.length > 0 && (
               <Disclosure className="publish-more" summary={live.notes.length === 1 ? '1 note about this publish' : `${live.notes.length} notes about this publish`} testId="publish-more">
                 <ReceiptNotes notes={live.notes} disabled={locked} onLeave={hosting.keep} />
@@ -1239,7 +1267,13 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <TriangleAlert aria-hidden />
               <span className="export-note-body">
                 <strong>The check after the last publish found a problem.</strong>
-                <span>{hostTarget.checkFailed}</span>
+                <span id={`${targetId}-check-said`}>{hostTarget.checkFailed}</span>
+                {/* Its app still ran the release before when checked (#3340): restarted, and checked again, with nothing sent. */}
+                {appRestartPending(binding?.receipt) && (
+                  <span className="publish-receipt-actions">
+                    <RestartAppButton describedBy={`${targetId}-check-said`} disabled={locked || !hosting.publishable} onRestart={hosting.restartApp} />
+                  </span>
+                )}
               </span>
             </div>
           )}

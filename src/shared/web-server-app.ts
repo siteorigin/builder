@@ -47,6 +47,18 @@ export const NODE_SERVER_RESERVED: readonly string[] = ['public', 'tmp', 'node_m
 export const NODE_APP_RESTART_FILE = 'tmp/restart.txt';
 
 /**
+ * The file in an app's folder that names the release just published there (#3340): a key kept from one publish to the
+ * next, the release's own value and the publish's ID. The startup file reads it once, as the app starts, so the app can
+ * answer privately, to whoever holds the key, whether it runs that release. Written once a publish's files are all in
+ * place, just before the app is asked to restart; beside the restart file, so never part of a build or Builder's
+ * record, and never served.
+ */
+export const NODE_APP_RELEASE_FILE = 'tmp/siteorigin-release.json';
+
+/** The header a release check is asked with, and answered in (#3340): a name that says nothing of Builder or the site. */
+export const NODE_APP_RELEASE_HEADER = 'x-release-check';
+
+/**
  * `input` as a startup file, or null when it is not one: a `.cjs` file in the app's folder or below it, in plain letters,
  * never where visitors are served files or the host keeps its own. Only `.cjs` is CommonJS whatever the package.json
  * beside it says, and older Passenger releases load nothing else.

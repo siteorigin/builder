@@ -17,7 +17,7 @@ import { isIPv4, isIPv6 } from 'node:net';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_REPLACED_DOMAINS_MAX, HOSTING_REPLACED_RECORDS_MAX, HOSTING_SMOKE_KINDS, hostingDomainName, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingSmoke, type WebServerFolder } from '@shared/hosting';
+import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_REPLACED_DOMAINS_MAX, HOSTING_REPLACED_RECORDS_MAX, HOSTING_SMOKE_KINDS, hostingDomainName, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingSmoke, type HostingSmokeAsks, type WebServerFolder } from '@shared/hosting';
 import { webServerAppAddress, webServerNodeAppOk, type WebServerNodeApp } from '@shared/web-server-app';
 
 /** The file, relative to the project's folder. */
@@ -68,6 +68,31 @@ export function publicHttpsUrl(v: unknown): v is string {
 const smokePathOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.startsWith('/') && v.length <= 2048 && /^[\x21-\x7e]+$/.test(v));
 const smokeAnswerOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.length <= 120 && /^[\x20-\x7e]+$/.test(v));
 
+/** A site's base path as a check keeps it (#3340): empty at the domain's root, else `/` and its folders, in plain characters. */
+const smokeMountOk = (v: unknown) => typeof v === 'string' && (v === '' || (smokePathOk(v) && !v.endsWith('/')));
+
+/** Whether `v` is what a check still has to ask once a Node.js app restarts, as the app writes it (#3340). */
+function smokeAsksOk(v: unknown): v is HostingSmokeAsks {
+  if (!isRecord(v) || !smokeMountOk(v.mount)) return false;
+  const { page, held, unavailable, redirect, endpoint } = v;
+  const address = (a: unknown) => a === undefined || (typeof a === 'string' && smokePathOk(a));
+  const kept = redirect === undefined || (isRecord(redirect) && typeof redirect.path === 'string' && smokePathOk(redirect.path) && typeof redirect.to === 'string' && redirect.to.length > 0 && redirect.to.length <= 2048 && /^[\x21-\x7e]+$/.test(redirect.to));
+  return address(page) && address(endpoint) && kept && (held === undefined || held === true) && (unavailable === undefined || unavailable === true);
+}
+
+/**
+ * `asks` as the app keeps them: an address too long or odd to keep is not asked again, rather than leaving a receipt
+ * that can't be read back. Null when even the base path can't be kept.
+ */
+export function keptSmokeAsks(asks: HostingSmokeAsks): HostingSmokeAsks | null {
+  if (!smokeMountOk(asks.mount)) return null;
+  const pick = <T>(value: T | undefined, ok: (v: T) => boolean) => (value !== undefined && ok(value) ? value : undefined);
+  const page = pick(asks.page, (p) => smokePathOk(p));
+  const endpoint = pick(asks.endpoint, (p) => smokePathOk(p));
+  const redirect = pick(asks.redirect, (r) => smokeAsksOk({ mount: asks.mount, redirect: r }));
+  return { mount: asks.mount, ...(page ? { page } : {}), ...(asks.held ? { held: true as const } : {}), ...(asks.unavailable ? { unavailable: true as const } : {}), ...(redirect ? { redirect: { path: redirect.path, to: redirect.to } } : {}), ...(endpoint ? { endpoint } : {}) };
+}
+
 /** Whether `v` is a full site's check at the host as the app writes it (shared/hosting.ts, HostingSmoke). */
 export function smokeOk(v: unknown): v is HostingSmoke {
   return (
@@ -75,6 +100,7 @@ export function smokeOk(v: unknown): v is HostingSmoke {
     (v.status === 'passed' || v.status === 'failed' || v.status === 'interrupted') &&
     Array.isArray(v.checks) &&
     (v.expect === undefined || v.expect === 'unavailable' || v.expect === 'locked') &&
+    (v.asks === undefined || smokeAsksOk(v.asks)) &&
     v.checks.length <= HOSTING_SMOKE_KINDS.length &&
     v.checks.every((c) => isRecord(c) && HOSTING_SMOKE_KINDS.includes(c.kind as never) && (c.result === 'passed' || c.result === 'failed' || c.result === 'skipped') && smokePathOk(c.path) && smokeAnswerOk(c.answer))
   );
@@ -109,8 +135,11 @@ export function receiptOk(r: unknown): r is HostingReceipt {
   );
 }
 
-/** Only the fields a check has. */
-const plainSmoke = (s: HostingSmoke): HostingSmoke => ({ status: s.status, checks: s.checks.map((c) => ({ kind: c.kind, result: c.result, ...(c.path !== undefined ? { path: c.path } : {}), ...(c.answer !== undefined ? { answer: c.answer } : {}) })) });
+/** Only the fields a check has: what it expected, and what is still to ask (#3340) as it can be kept. */
+const plainSmoke = (s: HostingSmoke): HostingSmoke => {
+  const asks = s.asks && keptSmokeAsks(s.asks);
+  return { status: s.status, checks: s.checks.map((c) => ({ kind: c.kind, result: c.result, ...(c.path !== undefined ? { path: c.path } : {}), ...(c.answer !== undefined ? { answer: c.answer } : {}) })), ...(s.expect ? { expect: s.expect } : {}), ...(asks ? { asks } : {}) };
+};
 
 /** A host name a CNAME record can point at: lower case, labels of letters, digits, hyphens or underscores. */
 const CNAME_TARGET_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;

@@ -14,11 +14,12 @@
 import { randomBytes } from 'node:crypto';
 import type { HostingCapabilities, WebServerBackup, WebServerFolder, WebServerIdentityShown } from '@shared/hosting';
 import { HostingError, type DeployFile, type DeployRequest, type HostingProviderAdapter } from './provider';
-import { credentialSecrets, ExistingSiteError, existingSiteMessage, inspectWebServer, normalizeFolder, uploadToWebServer, WebServerError, type WebServerConnector, type WebServerTarget } from './web-server';
+import { credentialSecrets, ExistingSiteError, existingSiteMessage, inspectWebServer, normalizeFolder, restartWebServerApp, uploadToWebServer, WebServerError, type WebServerConnector, type WebServerTarget } from './web-server';
 import { writeWebServerBackup } from './web-server-backup';
 import type { WebServerLog } from './web-server-log';
 import type { WebServerCredential } from './web-server-credentials';
 import { nodeAppWanted } from './web-server-node-app';
+import { newRelease, type AppRelease } from './web-server-release';
 
 /** What a web server takes: a static site, in a folder; a full site, in a Node.js app the author set up in cPanel (#3339). */
 export const WEB_SERVER_CAPABILITIES: HostingCapabilities = { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } } };
@@ -52,6 +53,16 @@ export interface WebServerHostAdapter extends HostingProviderAdapter {
   question: WebServerQuestion | null;
   /** The files the upload replaced that Builder didn't put there, backed up first. */
   backup: WebServerBackup | null;
+  /**
+   * The release a full site's publish named in the app's folder (#3340), once the app was asked to restart: what the
+   * app is to answer as, privately, when it runs the files just published (web-server-release.ts). Never said or kept.
+   */
+  release: AppRelease | null;
+  /**
+   * Ask the app to restart again for publish `deployId` (#3340), with nothing uploaded: refused once the app's folder
+   * holds another publish's files. Gives back the release the app is to answer as.
+   */
+  restartApp(deployId: string, signal: AbortSignal): Promise<AppRelease>;
   /**
    * Sign in and look at the folder before anything is built: the question for the author, a failure to sign in or
    * reach the folder, or null when the upload can go ahead. Changes nothing on the server.
@@ -112,6 +123,7 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
     secrets: credentialSecrets(target),
     question: null,
     backup: null,
+    release: null,
     verifyToken: unavailable,
     listSites: unavailable,
     createSite: unavailable,
@@ -152,13 +164,26 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
       // Its parts are in the app's own folder (node-server-layout.ts), so every file goes where its path says.
       const { assets, server, config } = request.artifact;
       return upload(request, [...assets.files, ...server.files, ...config.files], true);
+    },
+    async restartApp(deployId, signal) {
+      if (!opts.app) throw new HostingError('unsupported-target', 'Only a Node.js app is restarted.');
+      host.question = null;
+      try {
+        return await restartWebServerApp({ target, deployId, signal, ...(opts.log ? { log: opts.log } : {}) }, opts.connect);
+      } catch (e) {
+        throw asked(e);
+      }
     }
   };
   /** The files to the folder as the uploader sends them, and for an app, the app asked to restart once they are in place. */
   async function upload(request: Omit<DeployRequest, 'files'>, files: readonly DeployFile[], app: boolean) {
     host.question = null;
+    host.release = null;
+    // The site is the folder's contents, served at the address the author gave: each publish is named afresh, and an
+    // app's in its folder, with a release of its own (#3340).
+    const deployId = `ws_${randomBytes(8).toString('hex')}`;
     try {
-      await uploadToWebServer(
+      const done = await uploadToWebServer(
         {
           target,
           files,
@@ -174,18 +199,18 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
               host.backup = await writeWebServerBackup(opts.backupRoot, opts.server.host, backedUp, new Date(), host.backup ?? undefined);
             }
           },
-          ...(app ? { app: true as const } : {}),
+          ...(app ? { app: true as const, release: { release: newRelease(), deployId } } : {}),
           // Set up through the server's Node.js selector, as the check before the build found it can be (#3341).
           // Where it couldn't be found out, the upload looks again (#3341).
           ...(app && managed && wanted ? { nodeApp: { wanted, owner: opts.owner, approved, sure: managed === true } } : {})
         },
         opts.connect
       );
+      host.release = done.release ?? null;
     } catch (e) {
       throw asked(e);
     }
-    // The site is the folder's contents, served at the address the author gave: each publish is named afresh.
-    return { deployId: `ws_${randomBytes(8).toString('hex')}`, url: opts.server.publicUrl };
+    return { deployId, url: opts.server.publicUrl };
   }
   return host;
 }

@@ -165,6 +165,7 @@ const api: BuilderApi = {
     hostingTrustServer: invoke('project:hostingTrustServer'),
     hostingPublish: invoke('project:hostingPublish'),
     hostingCancel: invoke('project:hostingCancel'),
+    hostingRestartApp: invoke('project:hostingRestartApp'),
     hostingCheckLive: invoke('project:hostingCheckLive'),
     publishingFormer: invoke('project:publishingFormer'),
     publishingAdopt: invoke('project:publishingAdopt'),

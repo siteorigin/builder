@@ -24,26 +24,47 @@
  * A static site on Netlify (#2815) has its page asked for alone (`pageOnly`), as a visitor would: a team's default
  * Project visibility can make the site private to the team, and the host then asks every visitor to sign in. Its other
  * answers (a missing address, an old one) are the host's own, and are not asked.
+ *
+ * A Node.js app on a web server (#3340) is asked first, privately, whether it runs the release just published
+ * (web-server-release.ts): Passenger restarts an app at a request some time after it is asked to, so until then the
+ * release before answers, and checked, would pass for the new one. Each request wakes it, and it is asked again within
+ * a time of its own; once it answers as the new release, the rest is checked as for any full site. Until then nothing
+ * else is asked, and what would have been is kept (`asks`), to be asked once the app is restarted and checked again.
  */
 import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
 import type { EndpointFile } from '@shared/endpoints';
-import type { HostingSmoke, HostingSmokeCheck } from '@shared/hosting';
+import type { HostingSmoke, HostingSmokeAsks, HostingSmokeCheck } from '@shared/hosting';
+import { NODE_APP_RELEASE_HEADER } from '@shared/web-server-app';
 import { routeUrl } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
 import { basePath, liveRedirects, nodeRedirectAnswer } from '@generator/index';
 import { maintenanceAnswerProblem } from '../maintenance';
 import { lockAnswerProblem } from '../password-gate';
 import { signInAsked } from './host-sign-in';
+import { releaseAsk, type AppRelease } from './web-server-release';
 import { holdingMode, passwordProtected, PASSWORD_HOST_GUIDES, type PasswordHost } from '@shared/site-visibility';
 
-export interface SmokeOptions {
+export type SmokeOptions = SmokeCommon &
+  (
+    | {
+        /** What visitors get: the published pages and the old addresses that lead to them. */
+        live: ProjectState;
+        /** The project's own endpoints, as the build had them (listEndpoints). */
+        endpoints: readonly EndpointFile[];
+        asks?: undefined;
+      }
+    | {
+        /** What to ask, as a check kept it for a Node.js app that hadn't restarted (#3340), in place of `live`'s. */
+        asks: HostingSmokeAsks;
+        live?: undefined;
+        endpoints?: undefined;
+      }
+  );
+
+interface SmokeCommon {
   /** Where the provider says the deployment is served: only its origin is used, with the site's base path. */
   url: string;
-  /** What visitors get: the published pages and the old addresses that lead to them. */
-  live: ProjectState;
-  /** The project's own endpoints, as the build had them (listEndpoints). */
-  endpoints: readonly EndpointFile[];
   /** Whether the site is in Maintenance on a host that answers it with HTTP 503 (#2617). */
   unavailable?: boolean;
   /** Whether the site is Password protected on a host that checks its password (#2618): every address asks for it. */
@@ -59,9 +80,15 @@ export interface SmokeOptions {
   budgetMs?: number;
   attemptMs?: number;
   backoffMs?: readonly number[];
+  /** The release a Node.js app on a web server is to answer as (#3340): asked first, and nothing else until it does. */
+  release?: AppRelease;
+  /** How long the app is given to answer as that release, before the rest of the check has its own budget. */
+  releaseBudgetMs?: number;
 }
 
 export const SMOKE_BUDGET_MS = 30_000;
+/** How long a Node.js app is given to answer as the release just published (#3340): Passenger restarts it at a request. */
+export const RELEASE_BUDGET_MS = 30_000;
 const ATTEMPT_MS = 5_000;
 /** The least a request asked again is given, however little of the budget is left. */
 const MIN_RETRY_MS = 1_000;
@@ -98,20 +125,62 @@ const sameAddress = (location: string | null, expected: string, asked: string) =
   }
 };
 
+/** What the check asks of the site, besides its release: the addresses, and how the site answers there. */
+interface SmokePlan extends HostingSmokeAsks {
+  /** Password protected on a host that checks its password (#2618). */
+  locked: boolean;
+  /** Left to the host's own protection (#2620). */
+  behindHost?: PasswordHost;
+}
+
+/** What the check asks of `live` as it went live, with its `endpoints`. */
+function smokePlan(live: ProjectState, endpoints: readonly EndpointFile[], opts: Pick<SmokeCommon, 'unavailable' | 'locked' | 'hostProtected'>): SmokePlan {
+  const mount = basePath(live);
+  // The home page (or the first the site has), as a visitor opens it.
+  const pages = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => live.pages[id].route);
+  const home = pages.includes('/') ? '/' : pages[0];
+  // A held site (Coming soon or Maintenance, #2616) answers there with its holding page, not the whole site's Home.
+  const held = isHoldingWebsite(live);
+  // In Maintenance on a host that says so (#2617), every address answers HTTP 503 with Retry-After and the holding page.
+  const unavailable = held && opts.unavailable === true && holdingMode(live.site) === 'maintenance';
+  // Password protected on a host that checks it (#2618): a visitor without the password gets the lock page everywhere.
+  const locked = !held && opts.locked === true && passwordProtected(live.site);
+  // Left to the host's own protection (#2620): refused by the host, whatever the address.
+  const behindHost = !held && passwordProtected(live.site) ? opts.hostProtected : undefined;
+  // The first old address that sends visitors on for good, answered by the site's server code with where it leads now.
+  // Behind the password, an old address answers with the lock page like any other: there is no redirect to see.
+  const redirect = unavailable || locked || behindHost ? undefined : liveRedirects(live).find((r) => !r.temporary);
+  // In Maintenance, every address answers the same: no endpoint is asked.
+  const endpoint = unavailable ? undefined : askableEndpoint(endpoints);
+  return {
+    mount,
+    ...(home !== undefined ? { page: mount + routeUrl(home) } : {}),
+    ...(held ? { held: true as const } : {}),
+    ...(unavailable ? { unavailable: true as const } : {}),
+    ...(redirect ? { redirect: { path: mount + routeUrl(redirect.from), to: nodeRedirectAnswer(live, redirect, '') } } : {}),
+    ...(endpoint ? { endpoint: mount + routeUrl(endpoint.route) } : {}),
+    locked,
+    ...(behindHost ? { behindHost } : {})
+  };
+}
+
 /** Check the full site live at `opts.url`. Never throws: a request that fails is a check that failed. */
 export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   const get = opts.fetch ?? ((input, init) => fetch(input, init));
   const attemptMs = opts.attemptMs ?? ATTEMPT_MS;
   const backoff = opts.backoffMs ?? BACKOFF_MS;
-  const deadline = Date.now() + (opts.budgetMs ?? SMOKE_BUDGET_MS);
+  // Set once the release is answered for (or at once without one): the rest of the check has a budget of its own.
+  let deadline = Date.now() + (opts.budgetMs ?? SMOKE_BUDGET_MS);
   // Each kind of request is asked once with its whole time, however much of the budget the ones before it spent, so a
   // slow host never fails an endpoint for a page's sake; one asked again ends by the deadline. The whole check takes
   // the budget and one attempt for each request after it at most.
-  const timeout = (first: boolean) => AbortSignal.any([signal, AbortSignal.timeout(first ? attemptMs : Math.min(attemptMs, Math.max(MIN_RETRY_MS, deadline - Date.now())))]);
+  const timeout = (first: boolean, until = deadline) => AbortSignal.any([signal, AbortSignal.timeout(first ? attemptMs : Math.min(attemptMs, Math.max(MIN_RETRY_MS, until - Date.now())))]);
   const kept = (path: string) => (path.length <= MAX_KEPT_PATH ? { path } : {});
-  const { signal, live } = opts;
+  const { signal } = opts;
   const origin = new URL(opts.url).origin;
-  const mount = basePath(live);
+  // A kept check asks what it kept: no lock or host protection is checked on a web server, the only place one is kept.
+  const plan: SmokePlan = opts.asks ? { ...opts.asks, locked: false } : smokePlan(opts.live, opts.endpoints, opts);
+  const { mount } = plan;
   const checks: HostingSmokeCheck[] = [];
   let interrupted = false;
 
@@ -143,25 +212,54 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   };
   const status = (res: Response) => `HTTP ${res.status}`;
 
-  // The home page (or the first the site has), as a visitor opens it.
-  const pages = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => live.pages[id].route);
-  const home = pages.includes('/') ? '/' : pages[0];
-  // A held site (Coming soon or Maintenance, #2616) answers there with its holding page, not the whole site's Home.
-  const held = isHoldingWebsite(live);
-  // In Maintenance on a host that says so (#2617), every address answers HTTP 503 with Retry-After and the holding page.
-  const unavailable = held && opts.unavailable === true && holdingMode(live.site) === 'maintenance';
+  // A Node.js app on a web server (#3340): whether it runs the release just published, asked at its own address until
+  // it says so or its time runs out. Every request is the app's to answer, so one asked as the app restarts may not be.
+  if (opts.release) {
+    const release = opts.release;
+    const path = `${mount}/`;
+    const until = Date.now() + (opts.releaseBudgetMs ?? RELEASE_BUDGET_MS);
+    let last = 'no answer';
+    let answered = false;
+    for (let attempt = 0; ; attempt++) {
+      if (signal.aborted) break;
+      const ask = releaseAsk(release);
+      try {
+        const res = await get(origin + path, { method: 'OPTIONS', redirect: 'manual', headers: { [NODE_APP_RELEASE_HEADER]: ask.header, 'cache-control': 'no-cache' }, signal: timeout(attempt === 0, until) });
+        // Not waited for: only the header is read.
+        void res.body?.cancel().catch(() => undefined);
+        const said = ask.answer(res.headers.get(NODE_APP_RELEASE_HEADER));
+        if (said === 'same') {
+          answered = true;
+          break;
+        }
+        last = said === 'different' ? PREVIOUS_RELEASE : status(res);
+      } catch {
+        if (signal.aborted) break;
+        last = 'no answer';
+      }
+      const wait = backoff[Math.min(attempt, backoff.length - 1)] ?? 0;
+      if (Date.now() + wait >= until || !(await pause(wait, signal))) break;
+    }
+    if (signal.aborted) return { status: 'interrupted', checks };
+    if (!answered) {
+      // What would have been asked, kept to ask once the app is restarted and answers as this release.
+      const { locked: _locked, behindHost: _behindHost, ...asks } = plan;
+      return { status: 'failed', checks: [{ kind: 'release', result: 'failed', ...kept(path), answer: last }], asks };
+    }
+    checks.push({ kind: 'release', result: 'passed', ...kept(path) });
+    deadline = Date.now() + (opts.budgetMs ?? SMOKE_BUDGET_MS);
+  }
+
+  const { held, locked, behindHost } = plan;
+  const unavailable = plan.unavailable === true;
   const maintenance = async (res: Response): Promise<Verdict> => {
     const problem = await maintenanceAnswerProblem(res, () => res.text());
     return problem ? { ok: false, answer: problem } : { ok: true };
   };
-  // Password protected on a host that checks it (#2618): a visitor without the password gets the lock page everywhere.
-  const locked = !held && opts.locked === true && passwordProtected(live.site);
   const lock = async (res: Response): Promise<Verdict> => {
     const problem = await lockAnswerProblem(res, () => res.text());
     return problem ? { ok: false, answer: problem } : { ok: true };
   };
-  // Left to the host's own protection (#2620): refused by the host, whatever the address.
-  const behindHost = !held && passwordProtected(live.site) ? opts.hostProtected : undefined;
   const refused = (res: Response, asked: string): Verdict => (hostRefused(res, asked, behindHost!) ? { ok: true } : { ok: false, answer: status(res) });
   const page = async (res: Response): Promise<Verdict> => {
     if (res.status !== 200) return { ok: false, answer: status(res) };
@@ -169,8 +267,8 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
     if (held && !new RegExp(`class="[^"]*\\b${HOLDING_PAGE_CLASS}\\b`).test(await res.text())) return { ok: false, answer: NOT_HOLDING };
     return { ok: true };
   };
-  if (home !== undefined)
-    await probe('page', mount + routeUrl(home), async (res, asked) => {
+  if (plan.page !== undefined)
+    await probe('page', plan.page, async (res, asked) => {
       if (behindHost) return refused(res, asked);
       if (unavailable) return maintenance(res);
       if (locked) return lock(res);
@@ -202,13 +300,12 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   if (!interrupted) await probe('not-found', `${mount}/siteorigin-check-${randomBytes(6).toString('hex')}/`, async (res, asked) => (behindHost ? refused(res, asked) : unavailable ? maintenance(res) : locked ? lock(res) : res.status === 404 ? { ok: true } : { ok: false, answer: status(res) }));
 
   // The first old address that sends visitors on for good, answered by the site's server code with where it leads now.
-  // Behind the password, an old address answers with the lock page like any other: there is no redirect to see.
-  const redirect = unavailable || locked || behindHost ? undefined : liveRedirects(live).find((r) => !r.temporary);
+  const { redirect } = plan;
   if (interrupted) {
     // Nothing more is asked.
   } else if (redirect)
-    await probe('redirect', mount + routeUrl(redirect.from), async (res, asked) => {
-      if (res.status === 301 || res.status === 308) return sameAddress(res.headers.get('location'), nodeRedirectAnswer(live, redirect, ''), asked) ? { ok: true } : { ok: false, answer: 'a redirect elsewhere' };
+    await probe('redirect', redirect.path, async (res, asked) => {
+      if (res.status === 301 || res.status === 308) return sameAddress(res.headers.get('location'), redirect.to, asked) ? { ok: true } : { ok: false, answer: 'a redirect elsewhere' };
       return { ok: false, answer: res.status === 302 || res.status === 307 ? 'a temporary redirect' : status(res) };
     });
   else checks.push({ kind: 'redirect', result: 'skipped' });
@@ -216,11 +313,11 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
   // One of the site's own endpoints: any answer of its own (one that refuses the request without what it needs too),
   // not the host's missing page, a method it does not route, or a server error. One move to its address with or
   // without the trailing slash, as a route's trailingSlash option has it, is followed.
-  const endpoint = unavailable ? undefined : askableEndpoint(opts.endpoints);
+  const { endpoint } = plan;
   if (interrupted) {
     // Nothing more is asked.
   } else if (endpoint) {
-    const path = mount + routeUrl(endpoint.route);
+    const path = endpoint;
     const answered = (res: Response): Verdict => (res.status < 300 || (res.status >= 400 && res.status < 500 && ![404, 405, 429].includes(res.status)) ? { ok: true } : { ok: false, answer: status(res) });
     await probe('endpoint', path, async (res, asked) => {
       if (behindHost) return refused(res, asked);
@@ -271,6 +368,20 @@ const SIGN_IN = 'a sign-in to the host';
 /** What a held site's Home answered when it was a page, but not the holding page (#2616). */
 const NOT_HOLDING = 'another page';
 
+/** What a Node.js app answered that runs another release than the one just published (#3340). */
+const PREVIOUS_RELEASE = 'the previous version';
+
+/**
+ * What a Node.js app's failed release check says (#3340): the upload finished, but the app answering isn't the one it
+ * put there, from what it answered last.
+ */
+function releaseMessage(answer?: string): string {
+  if (answer === PREVIOUS_RELEASE) return 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+  if (!answer || answer === 'no answer')
+    return 'The upload finished, but the app didn’t answer when checked, so it may not have restarted yet, or may not start. Restart the app and check again. If it still doesn’t answer, its log in the app’s folder (stderr.log) says why.';
+  return `The upload finished, but the app didn’t answer as the new version when checked (it answered ${answer}), so it may not have restarted yet. Restart the app and check again.`;
+}
+
 /** What Maintenance answers with on a host that says so (#2617). */
 const MAINTENANCE_ANSWER = 'HTTP 503 with Retry-After and the holding page';
 /** What a Password protected site answers a visitor without its password with (#2618). */
@@ -285,6 +396,9 @@ export function smokeMessage(smoke: HostingSmoke, unavailable = false, locked = 
   const page = (path?: string) => (!path || path === '/' ? 'the home page' : path);
   if (smoke.status === 'interrupted') return `The project was closed before the live site could be checked at ${host}. ${hostProtected ? 'It may be open to anyone: open it in a private window and check that it asks for the password.' : 'Open the live site to check it.'}`;
   const failed = smoke.checks.filter((c) => c.result === 'failed');
+  // A Node.js app that didn't answer as the release just published (#3340): nothing else was asked of it.
+  const release = failed.find((c) => c.kind === 'release');
+  if (release) return releaseMessage(release.answer);
   if (hostProtected) {
     const { label } = PASSWORD_HOST_GUIDES[hostProtected];
     // An answer other than a refusal: visitors got something without a password. None at all: nothing is known.

@@ -22,7 +22,7 @@ import { promises as fs } from 'node:fs';
 import { join, posix, resolve, sep } from 'node:path';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
 import type { HostingProviderId } from '@shared/hosting';
-import { NODE_SERVER_SERVED_DIRS, WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
+import { NODE_APP_RELEASE_FILE, NODE_APP_RELEASE_HEADER, NODE_SERVER_SERVED_DIRS, WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
 import { isPrivateFileName } from '../project/private-files';
 import { nodeServerLayoutProblem } from './node-server-layout';
 import { MAX_DEPLOY_FILES } from './publish';
@@ -266,13 +266,53 @@ async function cloudflareBuild(project: string): Promise<LocatedServerBuild> {
  * as `node index.js` does, by importing it: require() can't load adapter-node's index, which awaits at its top. It
  * exports nothing, since LiteSpeed calls an exported listen() on port 3000 in place of its socket. Started by hand
  * (`node app.cjs`), the server listens on PORT, or 3000, as adapter-node's does.
+ *
+ * It also answers whether the server runs the release a publish named (#3340, web-server-release.ts): the release file
+ * the publish wrote beside the restart file (NODE_APP_RELEASE_FILE) is read once, before the server loads, and a
+ * request proving it holds that file's key gets the server's signed word in a header of its answer, which is otherwise
+ * the site's own. A request without that proof is left alone, so nothing new is served and nothing names Builder.
+ * Without the file, nothing is answered. The steps match releaseAnswer's (web-server-release.ts).
  */
 export const WEB_SERVER_STARTUP = `// Starts this website's Node.js server (index.js) for a host that loads its startup file with require(), as Phusion
 // Passenger and LiteSpeed do for cPanel's Node.js apps, giving it a socket of their own. Started by hand
 // (node ${WEB_SERVER_STARTUP_FILE}), it listens on PORT, or 3000.
-import('./index.js').catch((error) => {
-	process.stderr.write(String(error instanceof Error ? (error.stack ?? error.message) : error) + '\\n', () => process.exit(1));
-});
+const { createHmac, timingSafeEqual } = require('node:crypto');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+
+// The release this server runs, as the publish that put it here named it, read once before the server loads: it
+// answers whoever holds the file's key, and no one else, whether a release they ask about is that one.
+let own = null;
+try {
+	const named = JSON.parse(readFileSync(join(__dirname, ${JSON.stringify(NODE_APP_RELEASE_FILE)}), 'utf8'));
+	if (/^[0-9a-f]{64}$/.test(named.key) && /^[0-9a-f]{32}$/.test(named.release)) own = named;
+} catch {}
+const mac = (...parts) => createHmac('sha256', Buffer.from(own.key, 'hex')).update(parts.join('\0')).digest('hex');
+const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const answer = (asked) => {
+	const [nonce = '', compare = '', proof = ''] = asked.split('.');
+	if (!/^[0-9a-f]{32}$/.test(nonce) || !/^[0-9a-f]{64}$/.test(proof) || !same(proof, mac('ask', nonce))) return null;
+	return mac('answer', nonce, same(compare, mac('compare', nonce, own.release)) ? 'same' : 'different');
+};
+
+import('./index.js').then(
+	({ server }) => {
+		try {
+			if (!own || !server || typeof server.prependListener !== 'function') return;
+			server.prependListener('request', (req, res) => {
+				const asked = req.method === 'OPTIONS' ? req.headers[${JSON.stringify(NODE_APP_RELEASE_HEADER)}] : undefined;
+				if (typeof asked !== 'string') return;
+				try {
+					const signed = answer(asked);
+					if (signed) res.setHeader(${JSON.stringify(NODE_APP_RELEASE_HEADER)}, signed);
+				} catch {}
+			});
+		} catch {}
+	},
+	(error) => {
+		process.stderr.write(String(error instanceof Error ? (error.stack ?? error.message) : error) + '\n', () => process.exit(1));
+	}
+);
 `;
 
 /**

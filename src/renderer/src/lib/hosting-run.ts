@@ -187,6 +187,11 @@ export interface RunOptions {
   hostProtected?: boolean;
   /** The author confirmed replacing the website in the web server folder, backed up first (HostingPublishRequest.replaceSite, #2659). */
   replaceSite?: true;
+  /**
+   * Restart the web server's Node.js app the last publish there went to, and check it again, in place of publishing
+   * (hostingRestartApp, #3340): nothing is built or sent, so the way the website goes out now doesn't matter.
+   */
+  restart?: true;
   /** False once whoever asked is gone (the dialog): nothing more is asked for, and nothing it comes to is shown. */
   alive?(): boolean;
 }
@@ -241,10 +246,11 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
         if (!current()) return null;
         // Set the other way while its edits were saved or its checks ran (an undo, Site settings): nothing goes out,
         // and that is what it says, whatever its checks found for the way it was asked.
-        if (publishModeOf(getState().snapshot) !== j.mode) return { ok: false, code: 'unsupported-target', message: MODE_CHANGED, warnings: [] };
+        if (!o.restart && publishModeOf(getState().snapshot) !== j.mode) return { ok: false, code: 'unsupported-target', message: MODE_CHANGED, warnings: [] };
         if (go === false) return null;
         if (go !== true && 'stop' in go) return go;
         j.asked = true;
+        if (o.restart) return await api.project.hostingRestartApp({ bindingId: binding.id, id: j.id });
         const checked = o.checked?.();
         return await api.project.hostingPublish({ bindingId: binding.id, mode: j.mode, id: j.id, published: o.published(), ...(checked !== undefined ? { checked } : {}), ...(o.replaceLive ? { replaceLive: o.replaceLive } : {}), ...(o.force ? { force: true } : {}), ...(o.replaceSite ? { replaceSite: true as const } : {}), ...(o.hostProtected ? { hostProtected: true } : {}), ...(go === true ? {} : go) });
       }
