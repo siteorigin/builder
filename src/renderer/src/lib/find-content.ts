@@ -6,7 +6,7 @@
 import { RSS_HREF } from '@shared/rss-files';
 import { storefrontPath } from '@shared/storefront/routes';
 import type { EditorDestination } from '@shared/api';
-import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
+import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, PageDoc, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import { archivePages, collectionIndexRoutes, termArchiveKey, termArchiveRoutes } from '@shared/archives';
@@ -27,6 +27,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, type IdentityPatch } from '@shared/site-identity';
 import { walkCount } from './perf-walks';
+import { generationDay } from '@generator/collection-query';
 
 /** A collection entry, as the owner of its title, excerpt and text: `id` is the entry's. */
 export interface EntryOwner {
@@ -334,12 +335,26 @@ function pageSeoFields(state: ProjectState, id: string): ContentField[] {
     .map(([field, value, label, seoField]) => settingField(['page', id, 'seo', field], { kind: 'page', id }, id, value!, page.title, 'Search & sharing', label, { kind: 'page', pageId: id, field }, { kind: 'pageSeo', pageId: id, field: seoField }));
 }
 
+/** A tree whose fields pageFields lists: a page, the shared header or footer, or a collection's layout. */
+interface FieldTree {
+  owner: OwnerRef;
+  tree: NodeTree;
+  where: string;
+  /** For the shared header and footer, how many pages show it. */
+  shared?: number;
+}
+
 /** The fields the pages and the shared header and footer show, in reading order; `seo` adds each page's search settings. */
 function pageFields(state: ProjectState, seo = false, layouts = false): ContentField[] {
+  return fieldTrees(state, layouts).flatMap((t) => treeFields(state, t, seo));
+}
+
+/** The trees pageFields reads, in reading order: the header, the pages in the site's order, the footer, then layouts. */
+function fieldTrees(state: ProjectState, layouts: boolean): FieldTree[] {
   const pages = state.site.pageOrder.filter((id) => own(state.pages, id));
   const headerPages = pagesShowing(state, 'header').length;
   const footerPages = pagesShowing(state, 'footer').length;
-  const trees: Array<{ owner: OwnerRef; tree: NodeTree; where: string; shared?: number }> = [];
+  const trees: FieldTree[] = [];
   if (headerPages) trees.push({ owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header, where: 'Header', shared: headerPages });
   for (const id of pages) trees.push({ owner: { kind: 'page', id }, tree: state.pages[id], where: state.pages[id].title });
   if (footerPages) trees.push({ owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer, where: 'Footer', shared: footerPages });
@@ -351,37 +366,40 @@ function pageFields(state: ProjectState, seo = false, layouts = false): ContentF
     if (hasDetailPages(settings) && layout(settings.template)) trees.push({ owner: { kind: 'template', id }, tree: settings.template, where: `${settings.name} layout` });
     if (hasArchivePages(settings) && layout(settings.archiveTemplate)) trees.push({ owner: { kind: 'archive', id }, tree: settings.archiveTemplate, where: `${settings.name} archive layout` });
   }
+  return trees;
+}
+
+/** The fields one of pageFields' trees shows, in reading order; `seo` adds a page's search settings. */
+function treeFields(state: ProjectState, { owner, tree, where, shared }: FieldTree, seo: boolean): ContentField[] {
   const out: ContentField[] = [];
-  for (const { owner, tree, where, shared } of trees) {
-    const sectionOf = sectionsOf(tree);
-    for (const c of renderedContent(state, tree)) {
-      const root = own(tree.nodes, sectionOf(c.nodeId));
-      const { label, plainAs } = fieldLabel(state, tree, c);
-      out.push({
-        key: JSON.stringify([owner.kind, owner.id, c.nodeId, c.kind, ...sourceKey(c)]),
-        owner,
-        nodeId: c.nodeId,
-        kind: c.kind,
-        value: c.value,
-        rich: !!c.rich,
-        richLinks: !!c.richLinks,
-        ...(plainAs ? { plainAs } : {}),
-        ...(c.source ? { source: c.source } : {}),
-        ...(c.custom ? { custom: true } : {}),
-        ...(c.computed ? { computed: true } : {}),
-        ...(c.defNodeId ? { defNodeId: c.defNodeId } : {}),
-        ...(c.itemPath ? { itemPath: c.itemPath } : {}),
-        direct: !!c.direct,
-        where,
-        ...(shared ? { sharedPages: shared } : {}),
-        section: root ? displayName(state, root) : where,
-        label,
-        // A layout is no page of its own: it opens in the collection's layout, on the element.
-        ...(owner.kind === 'template' || owner.kind === 'archive' ? { destination: { kind: 'element' as const, owner, nodeId: c.nodeId } } : {})
-      });
-    }
-    if (seo && owner.kind === 'page') out.push(...pageSeoFields(state, owner.id));
+  const sectionOf = sectionsOf(tree);
+  for (const c of renderedContent(state, tree)) {
+    const root = own(tree.nodes, sectionOf(c.nodeId));
+    const { label, plainAs } = fieldLabel(state, tree, c);
+    out.push({
+      key: JSON.stringify([owner.kind, owner.id, c.nodeId, c.kind, ...sourceKey(c)]),
+      owner,
+      nodeId: c.nodeId,
+      kind: c.kind,
+      value: c.value,
+      rich: !!c.rich,
+      richLinks: !!c.richLinks,
+      ...(plainAs ? { plainAs } : {}),
+      ...(c.source ? { source: c.source } : {}),
+      ...(c.custom ? { custom: true } : {}),
+      ...(c.computed ? { computed: true } : {}),
+      ...(c.defNodeId ? { defNodeId: c.defNodeId } : {}),
+      ...(c.itemPath ? { itemPath: c.itemPath } : {}),
+      direct: !!c.direct,
+      where,
+      ...(shared ? { sharedPages: shared } : {}),
+      section: root ? displayName(state, root) : where,
+      label,
+      // A layout is no page of its own: it opens in the collection's layout, on the element.
+      ...(owner.kind === 'template' || owner.kind === 'archive' ? { destination: { kind: 'element' as const, owner, nodeId: c.nodeId } } : {})
+    });
   }
+  if (seo && owner.kind === 'page') out.push(...pageSeoFields(state, owner.id));
   return out;
 }
 
@@ -936,22 +954,85 @@ function identityHolds(state: ProjectState, kind: SampleContactKind): boolean {
  * for each that it does: in words visitors read, in the email and phone links they use, and as the publisher's
  * email, telephone or address in Site settings. Drafts are left out, as the website leaves them out, and the shared
  * header and footer count when a published page shows them. The matches are ordinary find results, so Find and
- * Replace changes a group in one step and the inspector opens each one.
+ * Replace changes a group in one step and the inspector opens each one. With `scan`, the scan of the state before
+ * (SampleScan), only what changed since is read again.
  */
-export function sampleContactMatches(state: ProjectState): SampleContactGroup[] {
+export function sampleContactMatches(state: ProjectState, scan?: SampleScan): SampleContactGroup[] {
   // What the published website shows, worked out as it is built (a condition on a link to a draft reads it as gone).
   // A shared part's reach is every page one edit to it changes, drafts too, as Find says it.
   const live = publishedState(state);
   const reach = { header: pagesShowing(state, 'header').length, footer: pagesShowing(state, 'footer').length };
+  // Each tree's matches, worked out again only for a tree the last scan did not see in the same surroundings, on the
+  // same day (a list of entries can show only those from today on: collection-query's generationDay).
+  const day = generationDay(live);
+  const prev = scan?.state?.deref();
+  const kept = scan && prev && scan.day === day && sameSurroundings(prev, state) ? scan.trees : new WeakMap<NodeTree, ContentMatch[][]>();
+  if (scan) Object.assign(scan, { state: new WeakRef(state), day, trees: kept });
   // The pages and shared parts only, where the starters put their sample details; entries are left to Find.
-  const fields = pageFields(live).map((f) => (f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer') ? { ...f, sharedPages: reach[f.owner.id] } : f));
-  // The fields read for the scan, for the performance harness: work that follows the project's size.
-  walkCount('walk.sampleContactFields', fields.length);
+  const found = fieldTrees(live, false).map((t) => {
+    let matches = kept.get(t.tree);
+    if (!matches) kept.set(t.tree, (matches = treeSampleMatches(live, t, reach)));
+    return matches;
+  });
   const groups: SampleContactGroup[] = [];
-  for (const sample of SAMPLE_CONTACT_VALUES) {
+  SAMPLE_CONTACT_VALUES.forEach((sample, i) => {
+    const matches = found.flatMap((m) => m[i]);
+    const identity = identityHolds(live, sample.kind);
+    if (matches.length || identity) groups.push({ ...sample, matches, ...(identity ? { identity: IDENTITY_FIELD[sample.kind] } : {}) });
+  });
+  return groups;
+}
+
+/**
+ * A sample scan carried from one project state to the next (sampleContactMatches): the state it last read, and the
+ * matches it found in each tree (pages and shared parts), one list for each sample detail in SAMPLE_CONTACT_VALUES'
+ * order. What a tree shows depends on the tree itself and on what its fields read around it: the site, its components,
+ * collections and assets, and the other pages' settings (an address, a title, a draft), never another page's content.
+ * So in a state whose surroundings are those of the last one (sameSurroundings), worked out for the same day, a tree
+ * that is the very object read then shows the very matches it did; a change to anything else, or another day, reads
+ * every tree again. It holds only for states that are never changed once made, as the editor's are (a change replaces
+ * every document it touches). The state is held weakly, so a project closed is not kept for its scan.
+ */
+export interface SampleScan {
+  state?: WeakRef<ProjectState>;
+  day?: string;
+  trees: WeakMap<NodeTree, ContentMatch[][]>;
+}
+
+/** A sample scan to carry from one state to the next, empty. */
+export const sampleScan = (): SampleScan => ({ trees: new WeakMap() });
+
+/** A page's own settings, everything but its content: what another tree's fields can read of it. */
+const pageSettings = (page: PageDoc): string => {
+  const { nodes: _nodes, rootIds: _rootIds, ...settings } = page;
+  void _nodes;
+  void _rootIds;
+  return JSON.stringify(settings);
+};
+
+/**
+ * Whether `next` differs from `prev` only in the content of pages: every part of the project but the pages is the very
+ * object it was, the same pages are there, and each page is the same document or one whose settings read the same.
+ */
+export function sameSurroundings(prev: ProjectState, next: ProjectState): boolean {
+  if (prev === next) return true;
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)] as Array<keyof ProjectState>);
+  for (const k of keys) if (k !== 'pages' && prev[k] !== next[k]) return false;
+  const ids = Object.keys(prev.pages);
+  if (ids.length !== Object.keys(next.pages).length) return false;
+  return ids.every((id) => Object.hasOwn(next.pages, id) && (prev.pages[id] === next.pages[id] || pageSettings(prev.pages[id]) === pageSettings(next.pages[id])));
+}
+
+/** The sample details one tree of the published state shows, one list for each in SAMPLE_CONTACT_VALUES' order. */
+function treeSampleMatches(live: ProjectState, t: FieldTree, reach: { header: number; footer: number }): ContentMatch[][] {
+  const fields = treeFields(live, t, false).map((f) => (f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer') ? { ...f, sharedPages: reach[f.owner.id] } : f));
+  // The fields read for the scan, for the performance harness: work that follows what changed.
+  walkCount('walk.sampleContactFields', fields.length);
+  const parts = fields.map((f) => partsOf(live, f));
+  return SAMPLE_CONTACT_VALUES.map((sample) => {
     const matches: ContentMatch[] = [];
-    for (const f of fields) {
-      for (const part of partsOf(live, f)) {
+    fields.forEach((f, i) => {
+      for (const part of parts[i]) {
         if (part.kind === 'link') {
           const type = linkKind(f, part);
           for (const [start, end, held] of type ? sampleInLink(sample.kind, type, part.text) : []) matches.push(matchAt(f, part, start, end, held));
@@ -963,11 +1044,9 @@ export function sampleContactMatches(state: ProjectState): SampleContactGroup[] 
           matches.push(matchAt(f, part, start, end, joinedReason(sample.kind, part.text, start, end)));
         }
       }
-    }
-    const identity = identityHolds(live, sample.kind);
-    if (matches.length || identity) groups.push({ ...sample, matches, ...(identity ? { identity: IDENTITY_FIELD[sample.kind] } : {}) });
-  }
-  return groups;
+    });
+    return matches;
+  });
 }
 
 // ---------------------------------------------------------------------------
