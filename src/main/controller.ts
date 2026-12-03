@@ -9325,9 +9325,11 @@ export class Controller {
   /**
    * What builds a full site with the host's own SvelteKit adapter (#2523): the project's own build with
    * SITEORIGIN_ADAPTER set. Its output is then found and checked as every published website is (#2524). A host is
-   * offered a full site only while there is one, and its adapter can deploy one. Tests give a fixture builder.
+   * offered a full site only while there is one, and its adapter can deploy one. A web server has no adapter of its own:
+   * its site is a Node.js server that holds the packages it imports (#3338), as nothing may be installed there. Tests
+   * give a fixture builder.
    */
-  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal }) => buildProject(projectDir, signal, { host: provider === 'web-server' ? undefined : provider });
+  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal }) => buildProject(projectDir, signal, provider === 'web-server' ? { bundlePackages: true } : { host: provider });
 
   /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
   hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs'> = {};
