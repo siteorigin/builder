@@ -3715,6 +3715,15 @@ export class Controller {
    * releaseComponentPreview once it is no longer shown.
    */
   async prepareComponentPreview(request: unknown): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
+    if (!perf.on) return this.preparedComponentPreview(request);
+    // The whole preparation, as the editor waits for it (scripts/perf: the studioEdit scenario).
+    const end = perf.span('componentPreview.prepare');
+    const r = await this.preparedComponentPreview(request);
+    end({ ok: r.ok });
+    return r;
+  }
+
+  private async preparedComponentPreview(request: unknown): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
     const session = this.session;
     const dev = this.dev;
     if (!session || !dev || dev.status.state !== 'ready') return { ok: false, message: 'The preview is not running.' };
@@ -3738,11 +3747,14 @@ export class Controller {
     // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
     if (!this.stage && !(await session.stillOwner())) return { ok: false, message: 'The preview is not running.' };
     let written: { key: string; path: string };
+    const endWrite = perf.span('componentPreview.write');
     try {
       written = await writeComponentPreview(root, made.files);
     } catch (e) {
+      endWrite();
       return { ok: false, message: `The component preview could not be prepared: ${(e as Error).message}` };
     }
+    endWrite();
     // The preview server it was made for stopped (or started stopping) meanwhile: its files go with it.
     if (this.dev !== dev || dev.status.state !== 'ready' || this.session !== session || (this.stage ?? session.dir) !== root) {
       await removeComponentPreview(root, written.key).catch(() => undefined);

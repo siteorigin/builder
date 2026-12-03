@@ -172,7 +172,17 @@ function previewLanguage(meta: string | null): { lang: string; dir: 'ltr' | 'rtl
   }
 }
 
-export function devPlugin(dir: string) {
+/**
+ * The benchmark's marks of component previews (scripts/perf: the studioEdit scenario), given only while marks are on:
+ * a preview's page asked for and answered, and each file of a preview read for Vite to compile.
+ */
+export interface PreviewMarks {
+  pageAsked(): void;
+  pageAnswered(): void;
+  moduleLoaded(): void;
+}
+
+export function devPlugin(dir: string, marks?: PreviewMarks) {
   const devRoot = join(dir, '.siteorigin', 'cache', 'dev');
   const isolatedRoot = join(devRoot, ISOLATED_DIR);
   const VIRTUAL = 'virtual:siteorigin-bridge';
@@ -268,12 +278,14 @@ export function devPlugin(dir: string) {
           res.end('This component preview is no longer available.');
           return;
         }
+        marks?.pageAsked();
         forgetReleased();
         const { lang, dir } = previewLanguage(previewFile(key, PREVIEW_META));
         server.transformIndexHtml(req.url!, previewDocument(key, lang, dir)).then((html) => {
           res.statusCode = 200;
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           res.end(req.method === 'HEAD' ? undefined : html);
+          marks?.pageAnswered();
         }, next);
       });
     },
@@ -344,6 +356,7 @@ export function devPlugin(dir: string) {
         if (!plainModuleId(id)) return null;
         const file = previewFile(isolated.key, isolated.rel);
         if (!file) throw new Error('This component preview is no longer available.');
+        marks?.moduleLoaded();
         return readFileSync(file, 'utf8');
       }
       // Only the module itself is replaced. A request for something derived from the file (a component's stylesheet

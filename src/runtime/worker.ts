@@ -186,7 +186,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       logLevel: 'warn',
       clearScreen: false,
       plugins: [
-        devPlugin(dir),
+        devPlugin(dir, marks ? { pageAsked: () => mark('runtime.previewPageAsked'), pageAnswered: () => mark('runtime.previewPageAnswered'), moduleLoaded: () => mark('runtime.previewModuleLoaded') } : undefined),
         clientManifestPlugin(dir),
         framePolicyPlugin(frameAncestorsCsp(packaged)),
         liveGuestPlugin(),

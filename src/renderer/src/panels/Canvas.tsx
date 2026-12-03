@@ -1055,6 +1055,8 @@ export function Canvas() {
       return;
     }
     const request = loads.begin();
+    // A preview of this revision is asked for (scripts/perf: the studioEdit scenario).
+    perfMark('studio.asked', { revision: revision ?? null });
     const spec = JSON.parse(studioRequest) as { definitionId: string };
     // Until the first preview of this component is there, what the frame shows (the page, or another component) is
     // not what is being edited: it takes no picks.
@@ -1070,21 +1072,31 @@ export function Canvas() {
       setRetrying(false);
     };
     const timer = setTimeout(
-      () =>
+      () => {
+        perfMark('studio.prepareStart', { revision: revision ?? null });
         api.project.prepareComponentPreview(spec).then(
           (prepared) => {
             if (!prepared.ok) return failed(prepared.message);
             if (!loads.prepared(request, prepared.key)) return;
+            perfMark('studio.prepared', { revision: revision ?? null });
             studioAt.current = { url: server, path: prepared.path, revision, definitionId: prepared.definitionId };
             studioFrom.current = from;
+            // Each prepared preview is loaded in a frame of its own.
+            perfCount('studio.frames');
             setSession(newSessionId());
           },
           (e: unknown) => failed(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`)
-        ),
+        );
+      },
       first ? 0 : 120
     );
     return () => clearTimeout(timer);
   }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The studio's frame says it shows the component, as of the revision its preview was prepared from (scripts/perf:
+  // studioEdit). Only once this frame's bridge has said so: until then `ready` is still the frame's before it.
+  useEffect(() => {
+    if (perfOn && ready && readySession.current === session && showsStudio()) perfMark('studio.shown', { revision: studioAt.current!.revision ?? null });
+  }, [ready, session]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the studio releases its preview, and the frame opens the page again.
   // An inline edit still open there is finished first (committed, or kept for the author when it no longer can be), so
   // leaving never loses what was typed; a preview that does not answer is left without it after a while.
