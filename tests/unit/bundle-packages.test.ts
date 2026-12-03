@@ -56,7 +56,7 @@ export default {
 	logLevel: 'silent',
 	builder: { buildApp: (builder) => builder.build(builder.environments.ssr) },
 	build: { ssr: true, outDir: 'build', rolldownOptions: { input: 'src/index.js', external: ${external} } },
-	plugins: [{ name: 'adapter', apply: 'build', config: () => ({ ssr: { external: Object.keys(JSON.parse(readFileSync('package.json', 'utf8')).dependencies), noExternal: true } }) }]
+	plugins: [{ name: 'adapter', apply: 'build', config: () => ({ ssr: { external: Object.keys(JSON.parse(readFileSync('package.json', 'utf8')).dependencies), noExternal: true } }) }, { name: 'virtual', resolveId: (id) => (id === 'virtual:late' ? '\\0virtual:late' : null), load: (id) => (id === '\\0virtual:late' ? "export const late = () => import('q');" : null) }]
 };
 `
   );
@@ -174,12 +174,24 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
     expect(await refused({ p: esm(`export const read = () => new URL('./data.txt', import.meta['url']);\n`, { 'data.txt': 'x' }) })).toContain('“p” finds files');
     expect(await refused({ p: cjs(`exports.at = () => require('path').dirname(module.filename);\n`) })).toContain('“p” finds files');
     expect(await refused({ p: cjs(`exports.load = () => module.require('q');\n`), q: cjs('module.exports = 1;\n') })).toContain('“q” is loaded in a way that leaves it out');
+    // Which a bundle has none of, even for what Node.js itself holds.
+    expect(await refused({ p: cjs(`exports.sep = module.require('node:path').sep;\n`) })).toContain('“p” loads with Node.js’s own “module.require”');
+    // A caller's own `module` is none of Node.js's.
+    expect(await serves({ p: cjs(`exports.name = (options, module) => module.filename;\n`) }, `import p from 'p';\nexport const answer = () => p.name({}, { filename: 'x' });\n`)).toBe('x');
     // Of every value it is given, and of the package's own name.
     const plugins = { 'plugins/a.js': 'module.exports = 1;\n' };
     expect(await refused({ p: cjs(`exports.load = (n) => {\n\tlet target = './missing.js';\n\ttarget = './plugins/' + n;\n\treturn require(target);\n};\n`, plugins) })).toContain('“p” chooses which of its own modules');
     expect(await refused({ p: cjs(`exports.load = (n) => require('p/plugins/' + n);\n`, plugins) })).toContain('“p” chooses which of its own modules');
     // A name of the module's is not the parameter of the same name.
     expect(await serves({ p: cjs(`const name = 'q';\nexports.name = name;\nexports.load = (name) => require(name);\n`), q: cjs('module.exports = 1;\n') }, `import p from 'p';\nexport const answer = () => [p.name, typeof p.load('node:path').join];\n`)).toEqual(['q', 'function']);
+  });
+
+  it('lets through a guarded require of what an installed package keeps to itself, which fails here too', async () => {
+    const packages: Record<string, Package> = {
+      sdk: esm('export default 1;\n', {}, { exports: { '.': './index.js' } }),
+      p: esm(`import { createRequire } from 'node:module';\nconst require = createRequire(import.meta.url);\nlet found = 'none';\ntry {\n\tfound = require('sdk/package.json').version;\n} catch (e) {\n\tfound = 'unknown';\n}\nexport const version = found;\n`)
+    };
+    expect(await serves(packages, `import { version } from 'p';\nexport const answer = () => version;\n`)).toBe('unknown');
   });
 
   it('refuses a package linked from a folder in the project, by its own name', async () => {
@@ -206,6 +218,8 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
     // Installed beneath the package that loads it, with nothing for `require`.
     const nested = esm(`export const late = () => import('r');\n`, { 'node_modules/r/package.json': '{"name":"r","type":"module","exports":{"import":"./r.js"}}', 'node_modules/r/r.js': 'export default 1;\n' });
     expect(await left(`['r']`, { p: nested }, `import { late } from 'p';\nexport const answer = () => late();\n`)).toContain('“r” is loaded in a way that leaves it out');
+    // By a module a plugin makes, which is in no folder.
+    expect(await left(`['q']`, { q }, `export const answer = () => import('virtual:late').then((m) => m.late());\n`)).toContain('“q” is loaded in a way that leaves it out');
     // By where it is on this computer.
     expect(await left(`[/node_modules.q/]`, { q }, `export const answer = () => import('q');\n`)).toContain('“q” is loaded in a way that leaves it out');
     expect(await left(`[/node_modules.q/]`, { q }, imports)).toContain('“q” is loaded in a way that leaves it out');
