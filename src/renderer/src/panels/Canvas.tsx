@@ -41,7 +41,7 @@ import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
 import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definitionPick, descOf, designCtx, inDefinition, itemStep, needsStudio, placementsOn, refExists, refLabel, resolveRef, selectionFromChain, stepItem, studioDescOf, studioDesignCtx, studioPick, throughPlacement, toDefinitionRef, withoutSlot, type BridgeDesc, type CodeTextTarget } from '../lib/model';
-import { NEW_STUDIO, StudioLoads, studioSpec } from '../lib/studio';
+import { NEW_STUDIO, StudioLoads, studioSpec, swapHold } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
 import { askAiAbout, setShownPageReturn, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
@@ -540,6 +540,10 @@ export function Canvas() {
   /** The studio has stopped the frame taking picks until its first preview of the component arrives. */
   const studioPending = useRef(false);
   const studioLoads = useRef<StudioLoads | null>(null);
+  /** The latest revision the frame has applied (its bridge said so), on the preview server running now. */
+  const frameApplied = useRef<number | null>(null);
+  /** A prepared preview waiting for the frame on screen to apply its save before it replaces it (swapHold). */
+  const studioSwap = useRef<{ revision: number; show: () => void } | null>(null);
   studioLoads.current ??= new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined));
   const [studioRetry, setStudioRetry] = useState(0);
   const studioView = useStore((s) => (s.definitionMode?.studio ? s.definitionMode : null));
@@ -551,6 +555,12 @@ export function Canvas() {
     () => (studioView?.studio && studioDef ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined)) : null),
     [studioView, studioDef, variantStyle, studioPlacementState]
   );
+  /** The prepared preview waiting to replace the frame (if one is) goes in now. */
+  const swapStudio = () => {
+    const swap = studioSwap.current;
+    studioSwap.current = null;
+    swap?.show();
+  };
   /** The frame shows (or is being given) a component preview, on the server running now. */
   const showsStudio = () => !!studioAt.current && studioAt.current.url === url;
   /** The name of the component edited everywhere, for what the canvas says about its preview. */
@@ -1036,7 +1046,7 @@ export function Canvas() {
   useEffect(() => () => endInlineEdit(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Component Studio: a preview of what it shows, prepared again whenever that or the project changes (a quick run of
-  // changes is one preview). While an inline text edit is open the frame is left as it is, since replacing it would
+  // changes is one more preview once it pauses). While an inline text edit is open the frame is left as it is, since replacing it would
   // lose what is being typed: the edit's own commit changes the project, and the preview after it follows.
   useEffect(() => {
     const loads = studioLoads.current!;
@@ -1056,7 +1066,7 @@ export function Canvas() {
     }
     const request = loads.begin();
     // A preview of this revision is asked for (scripts/perf: the studioEdit scenario).
-    perfMark('studio.asked', { revision: revision ?? null });
+    if (perfOn) perfMark('studio.asked', { revision: revision ?? null });
     const spec = JSON.parse(studioRequest) as { definitionId: string };
     // Until the first preview of this component is there, what the frame shows (the page, or another component) is
     // not what is being edited: it takes no picks.
@@ -1071,27 +1081,46 @@ export function Canvas() {
       setFrameError(message);
       setRetrying(false);
     };
+    // A single edit is prepared at once; a quick run of them, once it pauses (StudioLoads.settle).
+    const wait = loads.settle(performance.now(), first);
     const timer = setTimeout(
       () => {
-        perfMark('studio.prepareStart', { revision: revision ?? null });
+        if (perfOn) perfMark('studio.prepareStart', { revision: revision ?? null });
         api.project.prepareComponentPreview(spec).then(
           (prepared) => {
             if (!prepared.ok) return failed(prepared.message);
-            if (!loads.prepared(request, prepared.key)) return;
-            perfMark('studio.prepared', { revision: revision ?? null });
-            studioAt.current = { url: server, path: prepared.path, revision, definitionId: prepared.definitionId };
-            studioFrom.current = from;
-            // Each prepared preview is loaded in a frame of its own.
-            perfCount('studio.frames');
-            setSession(newSessionId());
+            // Out of date already: released.
+            if (!loads.latest(request)) return void loads.prepared(request, prepared.key);
+            if (perfOn) perfMark('studio.prepared', { revision: revision ?? null });
+            // Taken (and the preview it replaces released) only as it goes in the frame: one made out of date while it
+            // waits is released instead.
+            const show = () => {
+              // An inline edit begun while it waited keeps the frame it is typed in: the preview is released.
+              if (inlineEdit.active) loads.supersede();
+              if (!loads.prepared(request, prepared.key)) return;
+              studioAt.current = { url: server, path: prepared.path, revision, definitionId: prepared.definitionId };
+              studioFrom.current = from;
+              // Each prepared preview is loaded in a frame of its own.
+              perfCount('studio.frames');
+              setSession(newSessionId());
+            };
+            // A component's first preview replaces a page, or another component, that has no save of this one to apply.
+            const hold = first ? 0 : swapHold(wait, revision, frameApplied.current);
+            if (hold === 0) return show();
+            // One waits at a time: one still waiting is out of date now, and goes (released) first.
+            swapStudio();
+            const held = setTimeout(swapStudio, hold);
+            studioSwap.current = { revision: revision!, show: () => (clearTimeout(held), show()) };
           },
           (e: unknown) => failed(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`)
         );
       },
-      first ? 0 : 120
+      wait
     );
     return () => clearTimeout(timer);
   }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Revisions start again with another preview server.
+  useEffect(() => void (frameApplied.current = null), [url]);
   // The studio's frame says it shows the component, as of the revision its preview was prepared from (scripts/perf:
   // studioEdit). Only once this frame's bridge has said so: until then `ready` is still the frame's before it.
   useEffect(() => {
@@ -1688,6 +1717,9 @@ export function Canvas() {
           if (at !== undefined) {
             shownRevision.current = at;
             gate.current!.shown(at);
+            // The frame has told the preview server too (src/runtime/bridge.client.js): a preview waiting for it goes in.
+            frameApplied.current = Math.max(frameApplied.current ?? at, at);
+            if (studioSwap.current && at >= studioSwap.current.revision) swapStudio();
           }
           // A change shown by the page clears its own error, not the canvas's report that a page never arrived, and not
           // an error the page had while showing this same change (the change that broke it, shown a moment later).
