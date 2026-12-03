@@ -443,7 +443,7 @@ describe('the picture a release section\'s part shows', () => {
     const s = fresh();
     // Repeated pictures with no item to tell them apart (no PartDef.list), rows of a feed, and parts that are no picture.
     expect(codePartImage(defOf(s, 'content.steps-media'), 'picture')).toBeNull();
-    expect(codePartImage(defOf(s, 'blog.grid'), 'cardImage')).toBeNull();
+    expect(codePartImage(defOf(s, 'blog.posts'), 'cardImage')).toBeNull();
     expect(codePartImage(defOf(s, 'hero.split'), 'heading')).toBeNull();
     expect(codePartImage(defOf(s, 'hero.split'), 'root')).toBeNull();
     expect(codePartImage(defOf(s, 'hero.split'), 'missing')).toBeNull();

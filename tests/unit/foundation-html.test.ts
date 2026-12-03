@@ -22,6 +22,7 @@ import { checkSvelteSource } from '../../src/main/codecheck';
 import { menuSection } from '@generator/menu-section';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 import { entryRoute } from '@shared/collections';
+import { ARCHIVE_LAYOUTS, ARCHIVE_LAYOUT_OPTIONS } from '@shared/archive-presets';
 
 const COMPONENTS = [
   'stats.row',
@@ -57,7 +58,9 @@ const COMPONENTS = [
   'block.video',
   'block.audio',
   'contact.form',
-  'site.search'
+  'site.search',
+  'blog.posts',
+  'blog.featured'
 ] as const;
 type ComponentId = (typeof COMPONENTS)[number];
 
@@ -1716,4 +1719,136 @@ describe('the buttons of a Call to action and the Heroes are parts (#2892)', () 
       expect(bundle.defs[componentId].parts[secondary]).toMatchObject({ nodeId: secondary });
     });
   }
+});
+
+describe('the Posts section and Featured post (#2626)', () => {
+  /** A row as an entry feed fills it, with a picture unless `image` says otherwise. */
+  const row = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    pageLink: { type: 'url', target: `https://site.test/blog/${id}/` },
+    title,
+    date: '2026-04-01',
+    dateLabel: 'April 1, 2026',
+    byline: 'Ana Ruiz',
+    excerpt: `All about ${title}.`,
+    image: { src: `/assets/${id}.jpg`, alt: `${title} photo`, width: 1200, height: 800 },
+    category: 'Studio news',
+    ...extra
+  });
+  // The second has no picture.
+  const ROWS = [row('kiln', 'New kiln'), row('glaze', 'Glaze night', { image: { assetId: null, alt: '' } }), row('wheel', 'Wheel basics'), row('open', 'Open studio')];
+  const posts = (layout: string, props: Record<string, unknown> = {}) => html('blog.posts', { items: ROWS, variant_layout: layout, ...props });
+  /** Each card's classes, in order. */
+  const cards = (out: string) => [...out.matchAll(/<article class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
+  const items = (out: string) => [...out.matchAll(/<li class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
+
+  it('offers the layouts the collection index offers but Full post, under the same names, Grid by default', () => {
+    const axis = bundle.defs['blog.posts'].variantAxes!.layout;
+    expect(axis).toMatchObject({ prop: 'variant_layout', default: 'grid' });
+    expect(Object.keys(axis.options)).toEqual(ARCHIVE_LAYOUTS.filter((l) => l !== 'full'));
+    for (const [id, option] of Object.entries(axis.options)) expect(option.label, id).toBe(ARCHIVE_LAYOUT_OPTIONS[id as keyof typeof ARCHIVE_LAYOUT_OPTIONS].label);
+    // Its one Layout: the option Post grid had beside it is gone.
+    expect(Object.keys(bundle.defs['blog.posts'].variantAxes!)).toEqual(['tone', 'layout']);
+    // Featured post names its two arrangements as the index does.
+    const featured = bundle.defs['blog.featured'].variantAxes!.layout;
+    expect(featured.default).toBe('image-left');
+    expect(Object.fromEntries(Object.entries(featured.options).map(([id, o]) => [id, o.label]))).toEqual({ 'image-left': ARCHIVE_LAYOUT_OPTIONS['image-left'].label, standard: ARCHIVE_LAYOUT_OPTIONS.standard.label });
+  });
+
+  it('draws every layout with each entry in order, its title the card’s one link, and its date as a date', () => {
+    for (const layout of Object.keys(bundle.defs['blog.posts'].variantAxes!.layout.options)) {
+      const out = posts(layout);
+      expect(out, layout).toMatch(classed(`posts--layout-${layout}`));
+      const links = [...out.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
+      expect(links, layout).toEqual(ROWS.map((r) => [r.pageLink.target, r.title]));
+      expect(out, layout).toContain('<time datetime="2026-04-01">April 1, 2026</time>');
+      expect(EMPTY_HEADING.test(out), layout).toBe(false);
+    }
+  });
+
+  it('puts each picture where its layout does, and none in Text only', () => {
+    expect(posts('text')).not.toContain('<img');
+    for (const layout of ['standard', 'image-left', 'image-right', 'alternating', 'grid', 'masonry', 'featured']) expect((posts(layout).match(/<img\b/g) ?? []).length, layout).toBe(3);
+    // Each layout's own shape, another chosen, and none in Masonry, which keeps each picture's own.
+    expect(posts('standard')).toMatch(classed('posts--shape-16-9'));
+    expect(posts('grid')).toMatch(classed('posts--shape-3-2'));
+    expect(posts('grid', { imageShape: '1/1' })).toMatch(classed('posts--shape-1-1'));
+    expect(posts('masonry', { imageShape: '1/1' })).not.toContain('posts--shape-');
+    expect(posts('text', { imageShape: '1/1' })).not.toContain('posts--shape-');
+    // Beside the text only where there is a picture; Alternating turns every second entry, counting every entry.
+    const alternating = cards(posts('alternating'));
+    expect(alternating.map((c) => c.includes('posts__card--side'))).toEqual([true, false, true, true]);
+    expect(alternating.map((c) => c.includes('posts__card--flip'))).toEqual([false, false, false, true]);
+    for (const layout of ['image-left', 'image-right']) {
+      expect(cards(posts(layout)).map((c) => c.includes('posts__card--side')), layout).toEqual([true, false, true, true]);
+      // Their side is the layout's own, whichever way the page's text runs (CSS), never a card's turn.
+      expect(cards(posts(layout)).some((c) => c.includes('posts__card--flip')), layout).toBe(false);
+    }
+    // Featured first: the newest entry leads across every column, beside its picture; the rest are cards.
+    const featured = posts('featured');
+    expect(items(featured).map((c) => c.includes('posts__item--lead'))).toEqual([true, false, false, false]);
+    expect(cards(featured)[0]).toEqual(expect.arrayContaining(['posts__card--lead', 'posts__card--split']));
+    expect(cards(featured).slice(1).some((c) => c.includes('posts__card--lead'))).toBe(false);
+    // A lead without a picture has its text across the card.
+    const bare = cards(html('blog.posts', { items: [ROWS[1], ROWS[0]], variant_layout: 'featured' }));
+    expect(bare[0]).toContain('posts__card--lead');
+    expect(bare[0]).not.toContain('posts__card--split');
+    // The columns chosen, which only the layouts in columns read.
+    expect(posts('grid', { columns: '4' })).toMatch(classed('posts__list--columns-4'));
+    expect(posts('standard', { columns: '4' })).toMatch(classed('posts__list--columns-3'));
+  });
+
+  it('shows of each entry only what it is set to, and a Read more cue only when asked', () => {
+    const all = posts('grid');
+    for (const words of ['Studio news', 'Ana Ruiz', 'April 1, 2026', 'All about New kiln.']) expect(all).toContain(words);
+    expect(all).not.toMatch(classed('posts__more'));
+    const bare = posts('grid', { showExcerpt: false, showDate: false, showAuthor: false, showCategories: false });
+    for (const words of ['Studio news', 'Ana Ruiz', 'April 1, 2026', 'All about New kiln.']) expect(bare).not.toContain(words);
+    expect(bare).not.toMatch(classed('posts__meta'));
+    expect(bare).toContain('New kiln');
+    // The date alone keeps its line.
+    expect(posts('text', { showAuthor: false })).toContain('<span><time datetime="2026-04-01">April 1, 2026</time></span></p>');
+    // Read more: a cue hidden from screen readers under every entry; the title stays each card's one link.
+    const more = posts('grid', { showReadMore: true, readMoreLabel: 'Keep reading' });
+    expect(more.match(/<span class="posts__more[^"]*" aria-hidden="true">Keep reading<\/span>/g)).toHaveLength(4);
+    expect(more.match(/<a\b/g)).toHaveLength(4);
+    expect(cards(more).every((c) => c.includes('posts__card--more'))).toBe(true);
+    expect(posts('grid', { showReadMore: true, readMoreLabel: '  ' })).not.toMatch(classed('posts__more'));
+  });
+
+  it('lists no entry without a page to go to, and draws no list without entries', () => {
+    const none = html('blog.posts', { items: [] });
+    expect(none).toContain('Latest articles');
+    expect(none).not.toContain('<ul');
+    const out = html('blog.posts', { items: [row('draft', 'Nowhere', { pageLink: { type: 'none', target: '' } }), ROWS[0]], variant_layout: 'featured' });
+    expect(out).not.toContain('Nowhere');
+    // The lead is the first entry that is listed.
+    expect(cards(out)[0]).toContain('posts__card--lead');
+  });
+
+  it('lists a collection’s newest published entries in the layout a placement chose, as the website renders them', async () => {
+    let s = createStarterState('business', 'Test Studio', false);
+    s = addPosts(s, [
+      { entryId: 'en_old', title: 'Older post', publishedAt: '2026-01-01' },
+      { entryId: 'en_new', title: 'Newest post', publishedAt: '2026-03-01' },
+      { entryId: 'en_draft', title: 'Unfinished draft', publishedAt: '2026-04-01', draft: true }
+    ]);
+    const home = s.site.homePageId;
+    s = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: home }, componentId: 'blog.posts', variants: { layout: 'featured' }, props: { heading: 'From the studio' } } as never]).state;
+    const out = await renderRoute(s, home);
+    const section = /<section class="posts\b[\s\S]*?<\/section>/.exec(out)![0];
+    expect(section).toMatch(classed('posts--layout-featured'));
+    expect(section).not.toContain('Unfinished draft');
+    expect([...section.matchAll(/<a\b[^>]*>([^<]*)<\/a>/g)].map((m) => m[1])).toEqual(['Newest post', 'Older post']);
+    expect(cards(section)[0]).toContain('posts__card--lead');
+  }, 60_000);
+
+  it('keeps Featured post’s picture beside its text in Image left, and above it in Standard', () => {
+    const one = [ROWS[0]];
+    expect(html('blog.featured', { items: one })).toMatch(classed('featured-post--layout-image-left'));
+    expect(html('blog.featured', { items: one, variant_layout: 'standard' })).toMatch(classed('featured-post--layout-standard'));
+    // Shown half the card's width beside the text, and the whole width above it.
+    expect(html('blog.featured', { items: one })).toContain('sizes="(min-width: 1280px) 584px');
+    expect(html('blog.featured', { items: one, variant_layout: 'standard' })).toContain('sizes="(min-width: 1280px) 1200px');
+  });
 });

@@ -1,13 +1,13 @@
 {
-	"builderThemesCommit": "fa39bff0deeff849874e561e66f1501f172fead6",
+	"builderThemesCommit": "ea8c510e546792508640a2660e11774fc1488848",
 	"packs": {
 		"foundation": {
 			"version": "0.1.0",
-			"digest": "067edf1dd95182f2581ce4a41897847436ac6980d9e3cfcf778ac22b7baf1733"
+			"digest": "ee8808b5c75f2444c67fe55e0e5c85898feebe44aa2dc64993f7d58077e9a68d"
 		},
 		"foundation-alt": {
 			"version": "0.1.0",
-			"digest": "22431bc51976e159dae7381e552fd46717b7d6e108401bb08f70e8d9805ce06b"
+			"digest": "8ec4f31025facbde0692e94436a6488526a4ced3f49c46f53641484347cb3951"
 		}
 	}
 }

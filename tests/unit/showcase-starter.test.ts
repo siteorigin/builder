@@ -116,9 +116,9 @@ describe('Component showcase starter', () => {
   for (const theme of shipped)
     it(`shows Posts sections alone on the Blog page for ${theme.name}`, () => {
       const s = createStarterState('showcase', 'Showcase', false, theme.id);
-      expect(showcasePages(theme.id).find((p) => p.kind === 'blog')!.components.map((c) => c.componentId)).toEqual(['blog.featured', 'blog.grid', 'blog.list']);
+      expect(showcasePages(theme.id).find((p) => p.kind === 'blog')!.components.map((c) => c.componentId)).toEqual(['blog.featured', 'blog.posts']);
       const blog = Object.values(s.pages).find((p) => p.route === '/blog/')!;
-      expect(componentIds(s, placed(blog))).toEqual(['blog.featured', 'blog.grid', 'blog.list']);
+      expect(componentIds(s, placed(blog))).toEqual(['blog.featured', 'blog.posts']);
     });
 
   it('fills empty images, galleries and carousels with the sample photos when asked, and generates', () => {
@@ -238,7 +238,7 @@ describe('Component showcase starter', () => {
     expect(kind('shell.header')).toBeNull();
     expect(kind('block.stat')).toBe('blocks');
     expect(kind('layout.split')).toBe('blocks');
-    expect(kind('blog.grid')).toBe('blog');
+    expect(kind('blog.posts')).toBe('blog');
     expect(kind('pricing.toggle')).toBe('pricing');
     expect(kind('tabs.showcase')).toBe('features');
     expect(kind('content.media')).toBe('content');

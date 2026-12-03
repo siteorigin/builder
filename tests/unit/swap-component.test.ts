@@ -383,7 +383,7 @@ describe('instance.swapComponent', () => {
     const grid = find('features.grid');
     const r0 = applyOperations(base, [
       { type: 'collection.create', collectionId: 'services', kind: 'structured', singularName: 'Service', hasBody: false, pages: { detail: false, archive: false }, fields: { summary: { type: 'string', label: 'Summary' } } },
-      { type: 'node.insert', owner: owner(base), parentId: null, componentId: 'blog.grid' }
+      { type: 'node.insert', owner: owner(base), parentId: null, componentId: 'blog.posts' }
     ] as EditOperation[]);
     const posts = r0.results[1].nodeId as string;
     const query = { collectionId: 'services' };
@@ -391,7 +391,7 @@ describe('instance.swapComponent', () => {
       { type: 'instance.setListSource', owner: owner(base), nodeId: posts, prop: 'items', source: { query, fields: { title: 'title', excerpt: 'field.summary' }, browse: true } },
       { type: 'instance.setListSource', owner: owner(base), nodeId: grid, prop: 'items', source: { query, fields: { title: 'title', linkLabel: 'field.summary' } } }
     ] as EditOperation[]).state;
-    const list = swap(s, posts, { componentId: 'blog.list' });
+    const list = swap(s, posts, { componentId: 'blog.featured' });
     expect(inst(list.state, posts).listSources).toEqual({ items: { query, fields: { excerpt: 'field.summary', title: 'title' }, browse: true } });
     expect(newErrors(s, list.state)).toEqual([]);
     // A list filled by hand that shows the same fields takes the connection too, saying nothing of the feed it overrode.
@@ -514,8 +514,8 @@ describe('instance.swapComponent', () => {
     const news = applyOperations(withList, [{ type: 'node.insert', owner: owner(s), newNodeId: 'n_news', definitionId: addEntryList(withList) }]).state;
     expect(() => swap(news, 'n_news', { componentId: 'features.grid' })).toThrow(/would drop Posts \(the new design does not fill it from the site's published posts\)/);
     // Another design filled from the posts takes them on, and shows them.
-    const listed = swap(news, 'n_news', { componentId: 'blog.list' }).state;
-    expect(inst(listed, 'n_news').definitionId).toBe('foundation.blog.list');
+    const listed = swap(news, 'n_news', { componentId: 'blog.posts' }).state;
+    expect(inst(listed, 'n_news').definitionId).toBe('foundation.blog.posts');
     expect(generateProject(listed).get(pageFile(listed.pages[owner(listed).id]))).toContain('Our new kiln');
   });
 

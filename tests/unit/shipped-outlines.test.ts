@@ -63,8 +63,7 @@ const UNMARKED: Record<string, string[]> = {
   'pricing.toggle': ['monthlyLabel', 'plans.monthlyPrice', 'plans.monthlyNote', 'annualLabel', 'plans.annualPrice', 'plans.annualNote'],
   'content.pages': ['items.title', 'items.description'],
   'blog.featured': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt'],
-  'blog.grid': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt'],
-  'blog.list': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt']
+  'blog.posts': ['items.category', 'items.title', 'items.dateLabel', 'items.byline', 'items.excerpt']
 };
 
 type AstNode = { type: string; start: number; end: number; [key: string]: unknown };

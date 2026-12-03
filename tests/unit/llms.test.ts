@@ -351,6 +351,20 @@ describe('Markdown copies', () => {
     );
   });
 
+  it('writes the Posts section’s entries with only what its placement shows of each (#2626)', () => {
+    const site = designedSite();
+    const md = (props: Record<string, unknown>) => files(insert(discovery(site.state), site.home, 'blog.posts', { eyebrow: '', heading: 'From the studio', lead: '', ...props }).state).get('static/index.html.md')!;
+    const all = md({});
+    expect(all).toContain('### From the studio');
+    expect(all).toContain('Spring pottery classes');
+    expect(all).toContain('Spring wheel classes open for bookings');
+    const bare = md({ showExcerpt: false, showDate: false });
+    expect(bare).toContain('Spring pottery classes');
+    expect(bare).not.toContain('Spring wheel classes open for bookings');
+    expect(all).toMatch(/2027/);
+    expect(bare.slice(bare.indexOf('### From the studio'))).not.toMatch(/2027/);
+  });
+
   it('leaves out a part of a Foundation section hidden at every size, for every item or for one', () => {
     const site = designedSite();
     const owner = { kind: 'page' as const, id: site.home };
