@@ -1,6 +1,6 @@
 /**
- * The Business starter's sample photos (#961): the first project a build makes imports them, and the projects after it
- * are given the very bytes that import wrote, from an entry the build keeps, only while all of it checks.
+ * A theme's sample pictures (#961), Foundation's media here: the first project a build makes imports them, and the
+ * projects after it are given the very bytes that import wrote, from an entry the build keeps, only while all of it checks.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -37,9 +37,18 @@ vi.mock('electron', () => ({
 
 const { importSamples, imageLibrary, sampleKey } = await import('../../src/main/project/starter-samples');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
-const { STARTER_ASSETS } = await import('@catalogue/starters');
+const { themeSamples } = await import('@catalogue/starters');
+const { getTheme } = await import('@catalogue/index');
 
-const ASSETS = join(process.cwd(), 'resources', 'starter-assets');
+/** Foundation's sample pictures, in the order the theme lists them, each with its file in the committed release. */
+const PACK = join(process.cwd(), 'resources', 'packs', 'foundation');
+const MEDIA = getTheme('foundation').media ?? [];
+const ASSETS = themeSamples('foundation');
+/** The file name of each sample, as the release has it under media/. */
+const fileOf = (i: number) => MEDIA[i].file.split('/').pop()!;
+/** The samples to import, their files in `dir` (the release's media/ folder by default). */
+const samplesIn = (dir = join(PACK, 'media')) => ASSETS.map((asset, i) => ({ asset, path: join(dir, fileOf(i)) }));
+const SAMPLES = samplesIn();
 const dirs: string[] = [];
 const temp = (name: string) => {
   const d = realpathSync(mkdtempSync(join(tmpdir(), `so-samples-${name}-`)));
@@ -84,7 +93,7 @@ function writeEntry(at: string, header: unknown, body: Buffer, old?: Buffer) {
 async function encodedFor(c = cache()): Promise<{ dir: string; encoded: boolean }> {
   const dir = temp('project');
   worker.requests = 0;
-  await importSamples(dir, ASSETS, c);
+  await importSamples(dir, SAMPLES, c);
   return { dir, encoded: worker.requests > 0 };
 }
 
@@ -97,20 +106,20 @@ beforeEach(() => {
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 afterAll(() => stopMediaWorker());
 
-describe('the starter’s sample photos', () => {
+describe('a theme’s sample pictures', () => {
   it('are imported by the first project as one by one before, and given to the next as the same bytes, without encoding again', async () => {
     // What importing each photo in turn writes and records, as creation did before.
     const reference = temp('reference');
     const before = [];
-    for (const a of STARTER_ASSETS) before.push((await importAsset(reference, join(ASSETS, a.source), [])).record);
+    for (const s of SAMPLES) before.push((await importAsset(reference, s.path, [])).record);
 
     const first = temp('first');
     // Told as the encoding begins, before any photo is written (creation installs the website tools meanwhile), and only
     // then: the next project's photos come from the cache.
     const encoding: number[] = [];
-    const made = await importSamples(first, ASSETS, cache(), () => encoding.push(Object.keys(files(first)).length));
+    const made = await importSamples(first, SAMPLES, cache(), () => encoding.push(Object.keys(files(first)).length));
     expect(encoding).toEqual([0]);
-    expect(made.map((s) => s.asset.id)).toEqual(STARTER_ASSETS.map((a) => a.id));
+    expect(made.map((s) => s.asset.id)).toEqual(ASSETS.map((a) => a.id));
     expect(files(first)).toEqual(files(reference));
     expect(made.map((s) => stable(s.record))).toEqual(before.map(stable));
     expect(made.map((s) => Object.keys(s.record))).toEqual(before.map((r) => Object.keys(r)));
@@ -119,7 +128,7 @@ describe('the starter’s sample photos', () => {
     worker.requests = 0;
     const second = temp('second');
     const startedAt = Date.now();
-    const again = await importSamples(second, ASSETS, cache(), () => encoding.push(Object.keys(files(second)).length));
+    const again = await importSamples(second, SAMPLES, cache(), () => encoding.push(Object.keys(files(second)).length));
     expect(worker.requests).toBe(0);
     expect(encoding).toEqual([0]);
     // The same files, byte for byte, and the same records but for each one's own ID and the time it was added.
@@ -137,7 +146,7 @@ describe('the starter’s sample photos', () => {
   }, 180_000);
 
   it('import every photo afresh from an entry that does not read back as written, or is another layout, and keep a new one', async () => {
-    await importSamples(temp('fill'), ASSETS, cache());
+    await importSamples(temp('fill'), SAMPLES, cache());
     const [name] = entries();
     const at = join(cacheDir, name);
     const { whole, header, body } = readEntry(at);
@@ -184,13 +193,13 @@ describe('the starter’s sample photos', () => {
     expect((await encodedFor()).encoded).toBe(true);
 
     // Another build reads none of it, and its own entry replaces this build's.
-    const sources = STARTER_ASSETS.map((asset) => ({ asset, bytes: readFileSync(join(ASSETS, asset.source)) }));
+    const sources = SAMPLES.map(({ asset, path }) => ({ asset, bytes: readFileSync(path) }));
     expect((await encodedFor(cache('build 2'))).encoded).toBe(true);
     expect(entries()).toEqual([`${sampleKey('build 2', sources)}.bin`]);
   }, 300_000);
 
   it('are named by the photos, the build, the encoder, the platform and their order', () => {
-    const sources = STARTER_ASSETS.map((asset) => ({ asset, bytes: readFileSync(join(ASSETS, asset.source)) }));
+    const sources = SAMPLES.map(({ asset, path }) => ({ asset, bytes: readFileSync(path) }));
     const changed = sources.map((s, i) => (i === 3 ? { ...s, bytes: Buffer.concat([s.bytes, Buffer.from([0])]) } : s));
     expect(sampleKey('b', changed)).not.toBe(sampleKey('b', sources));
     expect(sampleKey('b', sources)).not.toBe(sampleKey('c', sources));
@@ -202,43 +211,43 @@ describe('the starter’s sample photos', () => {
 
   it('keep nothing from an import missing copies (a worker that failed, for all or one), and work with no cache at all', async () => {
     worker.fail = true;
-    const made = await importSamples(temp('failed'), ASSETS, cache());
-    expect(made).toHaveLength(STARTER_ASSETS.length);
+    const made = await importSamples(temp('failed'), SAMPLES, cache());
+    expect(made).toHaveLength(ASSETS.length);
     expect(made.every((s) => !s.record.variants?.length)).toBe(true);
     expect(entries()).toEqual([]);
     worker.fail = false;
     // The worker fails for the photos 1024 pixels wide only: the others' copies are made, but nothing is kept.
     worker.failWidth = 1024;
-    const some = await importSamples(temp('some'), ASSETS, cache());
+    const some = await importSamples(temp('some'), SAMPLES, cache());
     expect(some.some((s) => s.record.variants?.length)).toBe(true);
     expect(some.some((s) => !s.record.variants?.length)).toBe(true);
     expect(entries()).toEqual([]);
     worker.failWidth = 0;
     worker.requests = 0;
-    const plain = await importSamples(temp('plain'), ASSETS, null);
-    expect(plain).toHaveLength(STARTER_ASSETS.length);
+    const plain = await importSamples(temp('plain'), SAMPLES, null);
+    expect(plain).toHaveLength(ASSETS.length);
     expect(worker.requests).toBeGreaterThan(0);
     expect(entries()).toEqual([]);
   }, 180_000);
 
   it('take the photos shipped: one missing is left out, one unreadable stops the creation as before', async () => {
-    await importSamples(temp('fill'), ASSETS, cache());
+    await importSamples(temp('fill'), SAMPLES, cache());
     const fewer = temp('assets');
-    for (const a of STARTER_ASSETS.slice(1)) copyFileSync(join(ASSETS, a.source), join(fewer, a.source));
+    for (const [i, s] of SAMPLES.entries()) if (i > 0) copyFileSync(s.path, join(fewer, fileOf(i)));
     worker.requests = 0;
-    const made = await importSamples(temp('fewer'), fewer, cache());
-    expect(made.map((s) => s.asset.id)).toEqual(STARTER_ASSETS.slice(1).map((a) => a.id));
+    const made = await importSamples(temp('fewer'), samplesIn(fewer), cache());
+    expect(made.map((s) => s.asset.id)).toEqual(ASSETS.slice(1).map((a) => a.id));
     expect(worker.requests).toBeGreaterThan(0);
     // Kept for those eight, and given to the next project made from them.
     worker.requests = 0;
-    await importSamples(temp('fewer-again'), fewer, cache());
+    await importSamples(temp('fewer-again'), samplesIn(fewer), cache());
     expect(worker.requests).toBe(0);
     // One there that cannot be read is refused by the importer, as it was, never quietly left out.
     if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-      const locked = join(fewer, STARTER_ASSETS[1].source);
+      const locked = join(fewer, fileOf(1));
       chmodSync(locked, 0o000);
       try {
-        await expect(importSamples(temp('locked'), fewer, cache())).rejects.toThrow();
+        await expect(importSamples(temp('locked'), samplesIn(fewer), cache())).rejects.toThrow();
       } finally {
         chmodSync(locked, 0o644);
       }
@@ -247,7 +256,7 @@ describe('the starter’s sample photos', () => {
 
   it('take something at the entry’s place that is not a file (a FIFO) as no entry, without waiting on it', async () => {
     if (process.platform === 'win32') return;
-    await importSamples(temp('fill'), ASSETS, cache());
+    await importSamples(temp('fill'), SAMPLES, cache());
     const [name] = entries();
     rmSync(join(cacheDir, name));
     execFileSync('mkfifo', [join(cacheDir, name)]);
@@ -259,13 +268,13 @@ describe('the starter’s sample photos', () => {
     writeFileSync(join(elsewhere, 'keep.bin'), 'not ours');
     writeFileSync(join(elsewhere, `${'a'.repeat(64)}.bin`), 'looks like ours');
     symlinkSync(elsewhere, cacheDir);
-    await importSamples(temp('linked'), ASSETS, cache());
+    await importSamples(temp('linked'), SAMPLES, cache());
     expect(readdirSync(elsewhere).sort()).toEqual([`${'a'.repeat(64)}.bin`, 'keep.bin']);
     rmSync(cacheDir);
     // In its own folder, the cache leaves alone what it did not write.
-    await importSamples(temp('own'), ASSETS, cache('old build'));
+    await importSamples(temp('own'), SAMPLES, cache('old build'));
     writeFileSync(join(cacheDir, 'notes.txt'), 'someone’s');
-    await importSamples(temp('own2'), ASSETS, cache('new build'));
+    await importSamples(temp('own2'), SAMPLES, cache('new build'));
     expect(readdirSync(cacheDir).sort()).toEqual([entries()[0], 'notes.txt'].sort());
   }, 240_000);
 });

@@ -10,8 +10,9 @@ import type { SampleContactKind } from '@shared/sample-contact';
 import { isSampleFinding, samplePlace } from '@engine/sample-content';
 import { expiredHeaderNotices } from '@generator/checks';
 import { todayDate } from '@shared/dates';
-import { sampleContactMatches, type ContentField, type SampleContactGroup } from './find-content';
+import { sameSurroundings, sampleContactMatches, sampleScan, type ContentField, type SampleContactGroup } from './find-content';
 import { breadcrumb, treeFor } from './model';
+import { walkTimed } from './perf-walks';
 
 /** "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order. */
 export function placesOf(fields: ContentField[]): string {
@@ -45,6 +46,8 @@ export function sampleDiagnostics(groups: readonly SampleContactGroup[], kept: r
 }
 
 const groupsByState = new WeakMap<ProjectState, SampleContactGroup[]>();
+/** The scan carried from each state to the next, so an edit reads again only the pages it changed. */
+const scan = sampleScan();
 
 /**
  * The sample details the website shows, worked out once for each state (states are never changed once made). A
@@ -55,7 +58,7 @@ export function sampleGroups(state: ProjectState): SampleContactGroup[] {
   let groups = groupsByState.get(state);
   if (!groups) {
     try {
-      groups = sampleContactMatches(state);
+      groups = walkTimed('sampleContacts', () => sampleContactMatches(state, scan));
     } catch {
       groups = [];
     }
@@ -65,6 +68,20 @@ export function sampleGroups(state: ProjectState): SampleContactGroup[] {
 }
 
 const NONE: Diagnostic[] = [];
+
+/**
+ * The header notices shown past their end date, as last worked out: the state and the day they were worked out for. They
+ * read the shared header, the components, the collections and which pages are published in which language, never a
+ * page's own content, so a state that differs from that one only in the content of pages (sameSurroundings), on the
+ * same day, has the very same notices. The state is held weakly, so a project closed is not kept for them.
+ */
+let ended: { state?: WeakRef<ProjectState>; today?: string; out: Diagnostic[] } = { out: NONE };
+function endedNotices(state: ProjectState, today: string): Diagnostic[] {
+  const prev = ended.state?.deref();
+  const same = !!prev && ended.today === today && sameSurroundings(prev, state);
+  ended = { state: new WeakRef(state), today, out: same ? ended.out : walkTimed('headerNotices', () => expiredHeaderNotices(state, today)) };
+  return ended.out;
+}
 let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: readonly string[]; today?: string; out: Diagnostic[] } = { out: NONE };
 
 /**
@@ -75,9 +92,9 @@ let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: re
  */
 export function healthDiagnostics(state: ProjectState | undefined, diagnostics: readonly Diagnostic[] | undefined, kept: readonly string[], today = todayDate()): Diagnostic[] {
   if (last.state === state && last.diagnostics === diagnostics && last.kept === kept && last.today === today) return last.out;
-  const ended = state ? expiredHeaderNotices(state, today) : NONE;
+  const notices = state ? endedNotices(state, today) : NONE;
   const samples = state ? sampleDiagnostics(sampleGroups(state), kept) : NONE;
-  const out = samples.length || ended.length ? [...(diagnostics ?? NONE), ...ended, ...samples] : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
+  const out = samples.length || notices.length ? [...(diagnostics ?? NONE), ...notices, ...samples] : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
   last = { state, diagnostics, kept, today, out };
   return out;
 }

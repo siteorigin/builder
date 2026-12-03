@@ -204,7 +204,7 @@ await pause(300);
     ['Gift vouchers', '/services/gift-vouchers/']
   ];
   const create = async (title, route, opts = {}, afterPageId) => {
-    const op = { type: 'page.create', title, route, starter: 'intro', ...(afterPageId ? { afterPageId } : {}) };
+    const op = { type: 'page.create', title, route, layoutId: 'intro', ...(afterPageId ? { afterPageId } : {}) };
     const r = await apply([op], `Add ${title}`);
     if (!r?.ok) throw new Error(`could not add page ${title}: ${JSON.stringify(r?.error)}`);
     const id = r.results?.[0]?.pageId;
@@ -336,7 +336,7 @@ await shot('single', '[data-page]', LIGHT);
     ['Sofia Alvarez', '/about/sofia-alvarez/'],
     ['Contact', '/contact/']
   ]) {
-    const r = await apply([{ type: 'page.create', title, route, starter: 'intro', afterPageId: after }], `Add ${title}`);
+    const r = await apply([{ type: 'page.create', title, route, layoutId: 'intro', afterPageId: after }], `Add ${title}`);
     if (!r?.ok) throw new Error(`could not add page ${title}: ${JSON.stringify(r?.error)}`);
     after = r.results?.[0]?.pageId;
   }

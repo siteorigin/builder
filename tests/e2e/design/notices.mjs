@@ -103,7 +103,7 @@ const { shellMenu } = await server.ssrLoadModule(resolve('src/engine/tree.ts'));
 await loadBundledPacks(resolve('.'));
 function renamed(many) {
   let s = createStarterState('business', 'Harbour Lane Studio', false);
-  const r = applyOperations(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', starter: 'intro', addToNavigation: true }]);
+  const r = applyOperations(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', layoutId: 'intro', addToNavigation: true }]);
   s = r.state;
   const pageId = r.results[0].pageId;
   if (many) {

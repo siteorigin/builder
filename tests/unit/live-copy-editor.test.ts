@@ -584,7 +584,8 @@ describe('the copy of Foundation’s own sections', () => {
 
   /**
    * A blank Foundation site with two library pictures, whose home page holds the release's own Split hero (showing
-   * pic1), another with no picture, and Content with image, whose text links to the FAQ.
+   * pic1, its first button set up by the host as a kit sets it, words and link together), another with no picture,
+   * and Content with image, whose text links to the FAQ and whose button the host set up too.
    */
   function shipped() {
     let state = createStarterState('blank', 'Shipped', false);
@@ -595,9 +596,9 @@ describe('the copy of Foundation’s own sections', () => {
       state = r.state;
       return r.results;
     };
-    const hero = step([{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split', props: { image: { assetId: 'pic1', alt: 'The studio' } } }])[0].nodeId as string;
+    const hero = step([{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split', props: { image: { assetId: 'pic1', alt: 'The studio' }, primaryLabel: 'Book a consultation', primaryLink: { type: 'url', target: 'https://example.com/book' } } }])[0].nodeId as string;
     const bare = step([{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split' }])[0].nodeId as string;
-    const media = step([{ type: 'node.insert', owner, parentId: null, componentId: 'content.media' }])[0].nodeId as string;
+    const media = step([{ type: 'node.insert', owner, parentId: null, componentId: 'content.media', props: { actionLabel: 'Book a first visit', actionLink: { type: 'url', target: 'https://example.com/visit' } } }])[0].nodeId as string;
     step([{ type: 'instance.setProp', owner, nodeId: media, prop: 'body', value: [{ type: 'p', spans: [{ text: 'Call us or ' }, { text: 'read the FAQ', link: { type: 'url', target: 'https://example.com/faq' } }, { text: '.' }] }] }]);
     expect(state.components[SPLIT]).toEqual(catalogueComponent('foundation', 'hero.split'));
     return { state, owner, hero, bare, media, step };

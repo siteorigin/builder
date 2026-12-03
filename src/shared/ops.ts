@@ -566,12 +566,12 @@ export const OPERATION_SCHEMAS = {
     title: z.string().min(1).max(80),
     route: z.string().optional().describe('Static route such as "/services/" or "/お問い合わせ/": lowercase letters, numbers and hyphens, in any script. Defaults to a slug of the title. "/services/design/" is a child page of "/services/".'),
     afterPageId: z.string().optional(),
-    starter: z
-      .enum(['empty', 'intro', 'services', 'about', 'contact', 'pricing', 'faq'])
+    layoutId: z
+      .string()
+      .max(80)
       .optional()
-      .describe(
-        'What the page starts with, from the sections the theme has. Omitted or "empty": no sections. "intro": a page introduction showing the title. "services": the introduction, service cards and a text section. "about": the introduction, a story beside an image and the team. "contact": the introduction, contact details and a contact form. "pricing": the introduction, pricing plans and questions about pricing. "faq": the introduction and expandable questions and answers. Each fills in the theme\'s sample text, to be replaced.'
-      ),
+      .describe('One of the theme\'s page layouts (theme.pageLayouts, listed by inspect_site / list_page_layouts), placed on the new page: its sections with the theme\'s sample text to replace. Omitted: an empty page.'),
+    layoutTheme: z.string().max(40).optional().describe('The installed theme the layout comes from, when not the site\'s own.'),
     addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
     language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.'),
@@ -663,6 +663,20 @@ export const OPERATION_SCHEMAS = {
     shape: z.enum(DIVIDER_SHAPES).optional().describe(`Divider only. ${DIVIDER_SHAPE_TEXT}`),
     icon: z.string().optional().describe('A badge\'s leading icon, or the icon of a divider of shape "icon", by name.')
   }),
+  'pattern.insert': z
+    .object({
+      type: z.literal('pattern.insert'),
+      owner,
+      parentId: z.string().nullable().optional().describe('Parent element or instance node. Omit or null for top-level sections of a page.'),
+      slot: z.string().optional(),
+      index: z.number().int().min(0).optional().describe('Position among siblings. Defaults to the end.'),
+      patternId: z.string().max(80).describe('One of the theme\'s patterns: ready-arranged, filled sections (list_patterns).'),
+      packId: z.string().max(40).optional().describe('The installed theme the pattern comes from, when not the site\'s own.')
+    })
+    .describe('Insert one of a theme\'s patterns: one or more sections arranged and filled for a purpose, as ordinary editable content.'),
+  'theme.applyVariation': z
+    .object({ type: z.literal('theme.applyVariation'), variationId: z.string().max(80).describe("One of the theme's style variations: a ready-made set of colors, fonts and spacing for the same design.") })
+    .describe("Apply one of the theme's style variations to the site's styles. The site's own overrides of the tokens it sets are replaced."),
   'node.remove': z.object({ type: z.literal('node.remove'), owner, nodeId: z.string() }),
   'node.removeKeepContent': z
     .object({

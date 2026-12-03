@@ -259,9 +259,9 @@ export async function resolveAnswer(areas: Record<Area, string>, answer: unknown
 
 const IMAGE = /\.(jpe?g|png|webp|gif)$/i;
 
-/** The sample images a session can put in its imports folder: the starter's own photos. */
+/** The sample images a session can put in its imports folder: the test fixtures' sample photos. */
 export async function sampleImages(appRoot: string): Promise<string[]> {
-  return (await readdir(join(appRoot, 'resources', 'starter-assets')).catch(() => [] as string[])).filter((n) => IMAGE.test(n)).sort();
+  return (await readdir(join(appRoot, 'tests', 'fixtures', 'sample-photos')).catch(() => [] as string[])).filter((n) => IMAGE.test(n)).sort();
 }
 
 /** Copy a sample image into the session's imports folder under a new name. Never replaces a file. */
@@ -277,7 +277,7 @@ export async function stageImport(appRoot: string, imports: string, args: Record
   if ((await realpath(imports).catch(() => null)) !== imports) throw new DriverError('OP_FAILED', 'The session\'s imports folder is no longer the one it made.', { details: { reason: 'moved' } });
   const dest = join(imports, name);
   try {
-    await copyFile(join(appRoot, 'resources', 'starter-assets', a.sample), dest, constants.COPYFILE_EXCL);
+    await copyFile(join(appRoot, 'tests', 'fixtures', 'sample-photos', a.sample), dest, constants.COPYFILE_EXCL);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new DriverError('OP_FAILED', `imports/${name} already exists.`, { details: { reason: 'exists' } });
     throw e;

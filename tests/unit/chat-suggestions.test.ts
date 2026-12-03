@@ -34,7 +34,7 @@ function blankWithWelcome(name: string): ProjectState {
 /** The report's site: a Blank site named 灯台 whose second page, お問い合わせ, was just added. */
 function lighthouse() {
   const s = blankWithWelcome('灯台');
-  const r = applyOperations(s, [{ type: 'page.create', title: 'お問い合わせ', starter: 'intro', addToNavigation: true }]);
+  const r = applyOperations(s, [{ type: 'page.create', title: 'お問い合わせ', layoutId: 'intro', addToNavigation: true }]);
   return { state: r.state, home: r.state.site.homePageId, second: r.results[0].pageId as string };
 }
 
@@ -259,9 +259,9 @@ describe('a missing page is offered explicitly, and a page that goes by another 
     const s = createStarterState('business', 'Studio', false);
     // The business starter has About and Contact.
     expect(create(s)).toMatch(/^Create a new Services page/);
-    const services = applyOperations(s, [{ type: 'page.create', title: 'What we do', starter: 'intro' }]).state;
+    const services = applyOperations(s, [{ type: 'page.create', title: 'What we do', layoutId: 'intro' }]).state;
     expect(create(services)).toMatch(/^Create a new FAQ page with the questions people ask most/);
-    const more = applyOperations(services, [{ type: 'page.create', title: 'FAQ', starter: 'intro' }]).state;
+    const more = applyOperations(services, [{ type: 'page.create', title: 'FAQ', layoutId: 'intro' }]).state;
     expect(create(more)).toBeUndefined();
     // Every starter is still unique and the list never grows past four.
     const all = texts(starters(more, more.site.homePageId));
@@ -537,7 +537,7 @@ describe('other pages and missing pages, more closely', () => {
   it('offers a rich page its own rewrite, picks the first page that is not Home, and falls back to Home only when it is the one other page', () => {
     const { state, home, second } = lighthouse();
     const copy = 'Lighthouse keepers wrote their days down in logbooks and left them for the next watch. ';
-    const third = applyOperations(state, [{ type: 'page.create', title: 'Keepers', starter: 'intro' }]).state;
+    const third = applyOperations(state, [{ type: 'page.create', title: 'Keepers', layoutId: 'intro' }]).state;
     const thirdId = third.site.pageOrder[2];
     third.pages[thirdId].nodes.n_long = { id: 'n_long', kind: 'text', tag: 'p', text: copy.repeat(4) };
     third.pages[thirdId].rootIds.push('n_long');
@@ -664,7 +664,7 @@ describe('selection starters follow the component the element belongs to', () =>
 
   it('points a link at the page it really leads to, and not at a deleted page or an address outside the site', () => {
     const { state, home, second } = lighthouse();
-    const third = applyOperations(state, [{ type: 'page.create', title: 'Keepers', starter: 'intro' }]);
+    const third = applyOperations(state, [{ type: 'page.create', title: 'Keepers', layoutId: 'intro' }]);
     const keepers = third.results[0].pageId as string;
     const link = (target: LinkNode['link']): ElementRef => {
       third.state.pages[home].nodes.n_link = { id: 'n_link', kind: 'link', label: 'Go', link: target, appearance: 'primary' };

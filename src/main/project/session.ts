@@ -87,6 +87,7 @@ import { clearHandoverMark, handoverMarked, stampHandover } from './handover-mar
 import { gitSaveProblem, keptOutOfGit, versionsGit, writeVersionCommit, type VersionsGit } from './versions-git';
 import { HashMemo } from './hash-memo';
 import { captureSnapshotInventory, foldName, GENERATED_MANIFEST, listSnapshotFiles, MAX_SNAPSHOT_FILE } from './snapshot-inventory';
+import { projectFilesIn } from './authored-files';
 import { GitError, type FileInput } from '../git/protocol';
 
 export const LOCAL_DIR = '.siteorigin';
@@ -5917,8 +5918,11 @@ export class ProjectSession extends EventEmitter {
       const generated = new Set([...Object.keys(this.generated.files), ...Object.keys(this.generated.pending ?? {})]);
       const library = new Set(libraryFiles(this.docs.get(ASSETS_DOC)));
       const parts: string[] = [];
-      for (const { path } of await listSnapshotFiles(this.dir)) {
-        if (generated.has(path) || library.has(path) || !writtenByHand(path)) continue;
+      // Only where a file can be written by hand, and only those that are looked at below: the rest are not looked at.
+      const listed = await projectFilesIn(this.dir, BUILD_FILES, (path) => !generated.has(path) && !library.has(path) && writtenByHand(path), (dir) => dir === CUSTOM_DIR);
+      // Every file the listing came across, and of those the ones written by hand, looked at below.
+      perf.count('publishing.filesListed', listed.seen);
+      for (const path of listed.paths) {
         const abs = join(this.dir, path);
         const started = Date.now();
         const st = await lookAt(abs);
@@ -5927,7 +5931,10 @@ export class ProjectSession extends EventEmitter {
         const kept = known.get(abs);
         let hash = kept && kept.stamp === stampOf(st) ? kept.hash : null;
         if (!hash) {
-          const read = await hashFileAt(abs, () => undefined);
+          const read = await hashFileAt(abs, (bytes) => {
+            perf.count('publishing.filesHashed');
+            perf.count('publishing.bytesHashed', bytes);
+          });
           if (typeof read === 'string') return null;
           hash = read.hash;
           // Kept only for a file left alone long enough that its stat can stand for its bytes later.

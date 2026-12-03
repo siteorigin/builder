@@ -38,8 +38,9 @@ function exportedSite(components: string[]) {
   home.rootIds = [];
   home.nodes = {};
   for (const id of components) {
-    // Default copy; the hero buttons get destinations, so they are links a keyboard can reach.
-    const links = id.startsWith('hero.') ? { primaryLink: page(contactId), secondaryLink: page(aboutId) } : {};
+    // Default copy; the hero buttons get their words and destinations together (the theme ships no label without a
+    // link), so they are links a keyboard can reach.
+    const links = id.startsWith('hero.') ? { primaryLabel: 'Book a consultation', primaryLink: page(contactId), secondaryLabel: 'See recent projects', secondaryLink: page(aboutId) } : {};
     const node = makeInstance(s.components[installComponent(s, id)], links);
     home.nodes[node.id] = node;
     home.rootIds.push(node.id);

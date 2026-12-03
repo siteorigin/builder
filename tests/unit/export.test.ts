@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync, inflateRawSync, crc32 } from 'node:zlib';
 import { createStarterState } from '@catalogue/starters';
+import { sampleAssetId } from '@engine/theme-content';
 import { findTheme, installedThemeRequirement, listThemes, registerPacks } from '@catalogue/index';
 import { applyOperations, assetUsages } from '@engine/apply';
 import { defFile, generateProject, publishedState, RUNTIME_DIR } from '@generator/index';
@@ -1057,7 +1058,8 @@ describe('source export helpers', () => {
 
   it('refreshes an untouched README and adds the sample image notice', async () => {
     const state = createStarterState('business', 'New Name', true);
-    state.assets.assets['a_hero'] = { id: 'a_hero', name: 'Hero', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, hash: 'x', kind: 'image', createdAt: '' };
+    const hero = sampleAssetId('foundation', 'hero');
+    state.assets.assets[hero] = { id: hero, name: 'Hero', file: 'static/assets/hero.jpg', mime: 'image/jpeg', bytes: 1, hash: 'x', kind: 'image', createdAt: '' };
     const dest = temp();
     write(dest, 'README.md', projectReadme('Old Name'));
     write(dest, 'src/lib/siteorigin/fonts/NOTICE.txt', 'theme fonts');

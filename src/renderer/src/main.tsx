@@ -48,6 +48,12 @@ api.app
     }
     registerPacks(catalogue.packs);
     setState({ packs: { ready: true, refused: catalogue.refused, userDir: catalogue.userDir } });
+    // A theme installed or removed (My themes): the catalogue every lookup reads is replaced.
+    api.on('packs:changed', (c) => {
+      if (!c?.packs?.length) return;
+      registerPacks(c.packs);
+      setState({ packs: { ready: true, refused: c.refused, userDir: c.userDir } });
+    });
     perfMark('launch.catalogueReceived');
   })
   .catch((e: Error) => {

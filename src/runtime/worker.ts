@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
+import { bundlePackages } from './bundle-packages';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
@@ -29,7 +30,8 @@ type Msg =
   /** Compile the modules of the page at `route` ahead of it being opened (warmRoute). */
   | { type: 'warmRoute'; route: string }
   | { type: 'release'; id: string; files: string[] }
-  | { type: 'build'; dir: string }
+  /** `bundlePackages`: a Node.js server's own packages go in its server code (bundle-packages.ts). */
+  | { type: 'build'; dir: string; bundlePackages?: boolean }
   /** Serve a website built as a Node.js server (its adapter-node folder) on loopback, for the export's checks. */
   | { type: 'serve-built'; dir: string }
   | { type: 'stop' };
@@ -312,24 +314,27 @@ async function flushOutput() {
   await Promise.race([Promise.all([flush(process.stdout), flush(process.stderr)]), new Promise((done) => setTimeout(done, 2000))]);
 }
 
-async function build(dir: string) {
+async function build(dir: string, bundled = false) {
   const logs: string[] = [];
   // Errors keep their own room, so a flood of warnings cannot push one out.
   const errors: string[] = [];
   // Progress lines are only read when the build fails; a successful build reports warnings and errors alone.
   const info: string[] = [];
+  let packages: ReturnType<typeof bundlePackages> | null = null;
   try {
     // An adapter's links must not need Windows' symbolic-link privilege (windows-links).
     allowLinksWithoutPrivilege();
     // Finding the project and loading its Vite are part of the build: a failure there is a build failure.
     const real = useRealProjectDir(dir);
     const vite = await loadVite(real);
+    if (bundled) packages = bundlePackages(real);
     // Multi-environment build, equivalent to the `vite build` command.
     const builder = await vite.createBuilder({
       root: real,
       configFile: join(real, 'vite.config.js'),
       logLevel: 'warn',
       clearScreen: false,
+      ...(packages ? { plugins: [packages.plugin] } : {}),
       customLogger: {
         info: (m: string) => keep(info, m, INFO_KEPT),
         warn: (m: string) => keep(logs, m),
@@ -343,7 +348,8 @@ async function build(dir: string) {
     await builder.buildApp();
     post({ type: 'built', ok: true, logs: [...logs, ...errors] });
   } catch (e) {
-    const failure = serializeBuildError(e);
+    // A package that can't be bundled is the cause itself, not the bundler's account of the plugin that found it.
+    const failure = serializeBuildError(packages?.refusal() ?? e);
     await flushOutput();
     post({ type: 'built', ok: false, error: failure.message, failure, logs: [...info, ...logs, ...errors] });
   }
@@ -403,7 +409,7 @@ port.on('message', async (ev) => {
       if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
     }
     else if (m.type === 'build') {
-      await build(m.dir);
+      await build(m.dir, m.bundlePackages);
       // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
       // is still being written when the process goes, and the build read as one that exited without a word. Only a
       // worker nobody ended goes on its own, long after.

@@ -1,0 +1,56 @@
+# Themes
+
+A theme is a coherent set of starting points: its components, and the content built from them. Themes are authored
+in the private [`siteorigin/builder-themes`](https://github.com/siteorigin/builder-themes) repository; the free ones
+(Foundation, and its development fixture `foundation-alt`) are built into `resources/` by `npm run build:packs`
+(CONTRIBUTING.md, "Theme releases"), and sold ones are installed from a signed `.sopack` file.
+
+## What a theme ships
+
+`ThemePack` (`src/catalogue/pack.ts`) extends `ThemeContent` (`src/catalogue/content.ts`):
+
+| Content | What it is | Where people meet it |
+| --- | --- | --- |
+| Components | Svelte 5 components with manifests, copied into a project when placed | Insert |
+| Page layouts | A whole page of sections, filled with sample copy | Pages → Add page → Starts with; `page.create` `layoutId` |
+| Patterns | One or a few sections arranged and filled for a purpose | Insert → Patterns; `pattern.insert` |
+| Site kits | A complete website: pages, shared header and footer, collections with entries, a style variation | New project |
+| Style variations | A partial set of token values: another look for the same design | Site styles; `theme.applyVariation` |
+| Collection layouts | Entry and archive layouts for collections | New collections (`defaults.entryLayout`) |
+| Media | Sample pictures with their licenses | Placed by kits, layouts and patterns when sample pictures are wanted |
+
+Content names components by their ID in the theme (`componentId`), stores only the values it changes, and refers to
+what exists only once it is placed through placeholders: `@page:<key>`, `@media:<id>`, `@collection:<key>`,
+`{siteName}`, `{pageTitle}`. `src/engine/theme-content.ts` places it (`placeTree`), `src/engine/site-kits.ts` makes a
+site from a kit, and the loader (`src/main/packs/loader.ts`, `checkContent`) refuses content that names anything the
+pack lacks. Placed content is ordinary project content, with no link back to the theme.
+
+## Mixing themes, switching and redesigning
+
+- Any installed theme's patterns, layouts and components can be placed in any project: `installComponent` takes the
+  pack ID, and each component reads the site's tokens. Components outside the site's theme keep their own updates.
+- A site switches theme in place (`theme.apply`) only between themes of one `switchFamily` (Foundation and
+  foundation-alt), which implement the same component contracts.
+- Any other theme is a different design: Site styles → Redesign starts a new project from one of its site kits,
+  carrying the site's details, collections and entries, and library over (`src/engine/redesign.ts`). The old
+  project is left as it is.
+
+## The theme contract
+
+Components meant to sit in any site read the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`) and the core
+base classes (`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …).
+A token outside the core is read with a fallback (`var(--so-x, <fallback>)`), so a component placed in another
+theme's site still draws.
+
+## Installed and sold themes
+
+- A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is
+  unpacked into a staging folder, loaded as the app loads installed themes, and only then put in place.
+- A release SiteOrigin signed carries `pack.sig`, an Ed25519 signature over `pack.json` (which lists every file's
+  hash). A signed release may bring Svelte code of its own and the commercial license
+  `LicenseRef-SiteOrigin-Commercial-1.0`; an unsigned installed release brings data only. Trusted public keys are in
+  `src/main/packs/signing.ts`; the private key stays outside every repository. `npm run pack:sopack` signs and
+  packages a built release.
+- License keys of bought themes are kept in `userData/theme-licenses.json` (mode 0600). They only fetch releases:
+  an installed theme works offline for good. The store (`ThemeStore` in `src/main/packs/licenses.ts`) is a stub until
+  SiteOrigin's entitlement service is live.

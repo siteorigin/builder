@@ -73,7 +73,10 @@ const { cleanPhoto, photoMetadata } = await import('../../src/main/project/photo
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { assetUsages } = await import('@engine/apply');
-const { createStarterState, STARTER_ASSETS } = await import('@catalogue/starters');
+const { createStarterState } = await import('@catalogue/starters');
+const { themeSampleFiles } = await import('./theme-samples');
+/** The theme's sample pictures, Foundation's: the first is its hero picture, which the Business kit shows. */
+const SAMPLES = themeSampleFiles();
 const { sha } = await import('../../src/main/project/fsutil');
 
 const HEIC = readFileSync(join(import.meta.dirname, 'fixtures/portrait-rotated.heic'));
@@ -372,7 +375,7 @@ describe('a web-sized copy of a large photo', () => {
 
 /** A Business site opened in the Controller, with its sample pictures in use on its pages. */
 /**
- * The starter photos as a project's library holds them, with all their copies. They are the same for every project
+ * The theme's sample pictures as a project's library holds them, with all their copies. They are the same for every project
  * here, so they are imported once for the whole file and their files copied into each project: importing them again
  * for every test encodes the same nine WebP and AVIF sets each time, which under the whole suite's load on a small CI
  * runner left too little of a test's time for the work it is about.
@@ -383,8 +386,8 @@ const starterFiles = () =>
   (starterLibrary ??= (async () => {
     const dir = (starterDir = realpathSync(mkdtempSync(join(tmpdir(), 'so-photo-starter-'))));
     const records: Record<string, Awaited<ReturnType<typeof importAsset>>['record']> = {};
-    for (const a of STARTER_ASSETS) {
-      const { record } = await importAsset(dir, join('resources/starter-assets', a.source), []);
+    for (const a of SAMPLES) {
+      const { record } = await importAsset(dir, a.path, []);
       records[a.id] = { ...record, id: a.id, name: a.name, altSuggestion: a.alt };
     }
     return records;
@@ -398,7 +401,7 @@ async function openProject(): Promise<{ c: InstanceType<typeof Controller>; dir:
   const state = createStarterState('business', 'Field Notes', true);
   const starter = await starterFiles();
   cpSync(starterDir!, dir, { recursive: true });
-  for (const a of STARTER_ASSETS) state.assets.assets[a.id] = structuredClone(starter[a.id]);
+  for (const a of SAMPLES) state.assets.assets[a.id] = structuredClone(starter[a.id]);
   const created = await ProjectSession.create(dir, state);
   await created.close();
   const pkg = '{"name":"site","type":"module"}';
@@ -614,7 +617,7 @@ describe('making a web-sized copy of a large library image', () => {
     expect(big.ok).toBe(true);
     const bigId = big.assetIds[0];
     expect((await c.session!.apply({ operations: [{ type: 'asset.update', assetId: bigId, description: 'Our front room', altSuggestion: 'The front room at dusk' }] }, { label: 'Describe', source: 'user' })).ok).toBe(true);
-    const hero = STARTER_ASSETS[0].id;
+    const hero = SAMPLES[0].id;
     const used = assetUsages(c.session!.state)[hero];
     expect(used).toBeGreaterThan(0);
     expect((await c.session!.apply({ operations: [{ type: 'asset.replace', assetId: hero, withAssetId: bigId }] }, { label: 'Use big', source: 'user' })).ok).toBe(true);
@@ -656,7 +659,7 @@ describe('making a web-sized copy of a large library image', () => {
     expect((await describe(bigId, 'The front room at dusk')).ok).toBe(true);
     const first = await c.makeWebCopy(bigId, { replace: false, opening: c.openingKey! });
     expect((await describe(first.assetId!, 'Notes for the copy')).ok).toBe(true);
-    expect((await c.session!.apply({ operations: [{ type: 'asset.replace', assetId: STARTER_ASSETS[0].id, withAssetId: bigId }] }, { label: 'Use big', source: 'user' })).ok).toBe(true);
+    expect((await c.session!.apply({ operations: [{ type: 'asset.replace', assetId: SAMPLES[0].id, withAssetId: bigId }] }, { label: 'Use big', source: 'user' })).ok).toBe(true);
     /** The alt text of every use of an image, in page order. */
     const altsOf = (id: string) => {
       const out: string[] = [];
@@ -861,7 +864,7 @@ describe('photos usable before their copies are made (#979)', () => {
       expect(readFileSync(join(dir, rec.file)).equals(bytes)).toBe(true);
       expect(copiesOnDisk(dir, rec.file)).toEqual([]);
       // Placed at once, a page shows it from its own file.
-      expect((await c.session!.apply({ operations: [{ type: 'asset.replace', assetId: STARTER_ASSETS[0].id, withAssetId: rec.id }] }, { label: 'Use it', source: 'user' })).ok).toBe(true);
+      expect((await c.session!.apply({ operations: [{ type: 'asset.replace', assetId: SAMPLES[0].id, withAssetId: rec.id }] }, { label: 'Use it', source: 'user' })).ok).toBe(true);
       const site = [...generateProject(c.session!.state, { instrument: false }).values()].join('\n');
       expect(site).toContain(rec.file.replace(/^static\//, ''));
       expect(site).not.toContain(`${rec.file.replace(/^static\/|\.jpg$/g, '')}-160w`);

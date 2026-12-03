@@ -1,6 +1,6 @@
 import './SettingsModal.css';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
+import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Palette, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
 import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderId } from '@shared/api';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
 import { providerToActivate } from '../lib/modelPicker';
@@ -8,6 +8,7 @@ import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
+import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { sendOnEnterHint } from '../lib/shortcut-keys';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
@@ -849,6 +850,12 @@ export function SettingsModal() {
                   </div>
                 </>
               )
+            },
+            {
+              value: 'themes',
+              label: 'Themes',
+              icon: <Palette aria-hidden="true" />,
+              panel: () => <MyThemes />
             },
             {
               value: 'ai',

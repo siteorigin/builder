@@ -13,6 +13,8 @@ import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { prepareSamples } from './theme-content';
+import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
 import { focusInspector } from './inspector-focus';
@@ -725,6 +727,33 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown): P
   // Not once the author has gone to another view while it landed: what it made may be out of sight there.
   const now = getState();
   if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode) claimForInsert(tile, ref);
+  return done?.entryId;
+}
+
+/**
+ * Insert one of an installed theme's patterns where a section goes now (catalogue/content.ts): its sample pictures
+ * imported first, then its sections placed as one change and the first of them selected. Resolves to the history entry
+ * the change made.
+ */
+export async function insertPattern(packId: string, patternId: string, label: string): Promise<string | undefined> {
+  const snap = getState().snapshot;
+  const at = insertionPoint('section', getState().selection, snap, undefined, getState().slotTarget);
+  if (!snap || !at) return;
+  if (at.owner.kind === 'shell') return void toast('Patterns go on a page. Select a section on the page to add it after.', 'info');
+  const pack = findTheme(packId);
+  const pattern = pack?.patterns?.find((p) => p.id === patternId);
+  if (!pack || !pattern) return;
+  const { problem } = await prepareSamples(api.project, pack, pattern.tree);
+  if (problem) toast(`The pattern’s sample pictures couldn’t be added: ${problem}`, 'info');
+  const from = getState();
+  const op: EditOperation = { type: 'pattern.insert', owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), ...(at.index !== undefined ? { index: at.index } : {}), patternId, ...(packId === snap.state.site.themeId ? {} : { packId }) };
+  const done = await commitOps([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`);
+  const first = done?.ok ? (done.results?.[0]?.nodeId as string | undefined) : undefined;
+  if (!first) return;
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: first };
+  const now = getState();
+  if (now.mode === 'edit' && now.pageId === from.pageId && now.templateMode === from.templateMode) markArrival(ref);
+  setState({ selection: ref, rightTab: 'inspect' });
   return done?.entryId;
 }
 

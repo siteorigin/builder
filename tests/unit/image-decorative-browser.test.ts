@@ -10,6 +10,8 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { findTheme } from '@catalogue/index';
+import { sampleAssetId } from '@engine/theme-content';
 import type { AssetRecord, ImageValue, ProjectState } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -19,8 +21,13 @@ const src = (path: string) => JSON.stringify(resolve('src', path));
 const CSS = ['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/Inspector.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8')).join('\n');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 
+/** The site's theme, registered in the page as the app registers its themes at launch: its sample pictures among them. */
+const THEME = JSON.stringify(findTheme(createStarterState('blank', 'Decorative', false).site.themeId)).replace(/</g, '\\u003c');
+
 const ENTRY = [
   "import { createElement as h, useState } from 'react';",
+  `import { registerPacks } from ${src('catalogue/index')};`,
+  'registerPacks([window.__theme]);',
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { ImageEditor } from ${src('renderer/src/panels/PropEditors')};`,
@@ -102,7 +109,7 @@ describe.skipIf(!browserInstalled)('An image description still being typed survi
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>` })
     );
     await page.goto(`${SITE}/`);
     await page.evaluate(([s, v]) => (globalThis as unknown as { image(s: unknown, v: unknown): void }).image(s, v), [project() as unknown, { assetId: 'hero', alt: 'Old description' } satisfies ImageValue] as const);
@@ -163,6 +170,8 @@ describe.skipIf(!browserInstalled)('An image description still being typed survi
  */
 describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo leaves its description behind (#2288)', { timeout: 30_000 }, () => {
   const SAMPLE = 'A bright living room with oak furniture and linen curtains';
+  /** Foundation's sample photo with that description, under the ID a project gives it. */
+  const HERO = sampleAssetId('foundation', 'hero');
   let browser: Browser;
   let script: string;
   let context: BrowserContext;
@@ -172,7 +181,7 @@ describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo 
   /** The Business starter's hero photo, as a new project has it, and a photo of the author's with no suggestion. */
   function library(): ProjectState {
     const state = project();
-    state.assets.assets.a_hero = { ...state.assets.assets.hero, id: 'a_hero', name: 'Hero interior', hash: 'a_hero', altSuggestion: SAMPLE } as AssetRecord;
+    state.assets.assets[HERO] = { ...state.assets.assets.hero, id: HERO, name: 'Hero interior', hash: HERO, altSuggestion: SAMPLE } as AssetRecord;
     state.assets.assets.own = { ...state.assets.assets.hero, id: 'own', name: 'Our clinic', hash: 'own', originalName: 'clinic.jpg' } as AssetRecord;
     delete state.assets.assets.hero;
     return state;
@@ -195,7 +204,7 @@ describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}window.__theme = ${THEME};</script><script src="/app.js"></script></body>` })
     );
     await page.goto(`${SITE}/`);
   });
@@ -216,7 +225,7 @@ describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo 
   };
 
   it('drops the sample photo’s description, and says nothing was kept', async () => {
-    await replaceWithOwn({ assetId: 'a_hero', alt: SAMPLE });
+    await replaceWithOwn({ assetId: HERO, alt: SAMPLE });
     expect((await settled()).alt).toBe('');
     expect(await kept().count()).toBe(0);
   });
@@ -228,13 +237,13 @@ describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo 
 
   it('drops it from the sample photo when the library no longer suggests those words for it', async () => {
     const state = library();
-    delete state.assets.assets.a_hero.altSuggestion;
-    await replaceWithOwn({ assetId: 'a_hero', alt: SAMPLE }, state);
+    delete state.assets.assets[HERO].altSuggestion;
+    await replaceWithOwn({ assetId: HERO, alt: SAMPLE }, state);
     expect((await settled()).alt).toBe('');
   });
 
   it('keeps a description the author wrote, flagged to be checked', async () => {
-    await replaceWithOwn({ assetId: 'a_hero', alt: 'Our waiting room' });
+    await replaceWithOwn({ assetId: HERO, alt: 'Our waiting room' });
     expect((await settled()).alt).toBe('Our waiting room');
     await expect.poll(() => kept().count()).toBeGreaterThan(0);
   });

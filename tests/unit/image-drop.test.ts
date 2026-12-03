@@ -601,7 +601,8 @@ function business() {
   const page = () => state.pages[owner.id];
   const placed = (definitionId: string) => page().rootIds.find((id) => (page().nodes[id] as InstanceNode).definitionId === definitionId)!;
   const step = (ops: EditOperation[]) => (state = applyOperations(state, ops).state);
-  // The starter names its sample pictures; the library gets their records when the project is created on disk.
+  // The starter names its sample pictures, with provisional records the editor replaces with the ones importing their
+  // files makes: here, records of the test's own files.
   const ids = new Set<string>();
   const collect = (v: unknown): void => {
     if (Array.isArray(v)) v.forEach(collect);
@@ -612,7 +613,9 @@ function business() {
     }
   };
   collect(page().nodes);
-  step([...[...ids].map((id) => ({ type: 'asset.add', asset: asset(id, `Sample ${id}`) }) as EditOperation), { type: 'asset.add', asset: studio }]);
+  expect(ids.size).toBeGreaterThan(0);
+  for (const id of ids) if (Object.hasOwn(state.assets.assets, id)) state.assets.assets[id] = asset(id, `Sample ${id}`);
+  step([...[...ids].filter((id) => !Object.hasOwn(state.assets.assets, id)).map((id) => ({ type: 'asset.add', asset: asset(id, `Sample ${id}`) }) as EditOperation), { type: 'asset.add', asset: studio }]);
   const file = (id: string) => `/assets/${id}.png`;
   return { get state() { return state; }, owner, page, placed, step, file, hero: placed('foundation.hero.split'), media: placed('foundation.content.media'), gallery: placed('foundation.media.gallery') };
 }

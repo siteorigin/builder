@@ -192,10 +192,13 @@ describe('Tabbed showcase', () => {
       expect(attrOf(panels[i], 'class')!.split(' ').includes(STATE_OFF_CLASS)).toBe(i > 0);
     }
     for (const words of ['Plans drawn around how you live', 'One team from demolition to handover', 'Looked after long after we leave']) expect(html).toContain(words);
-    // The sample's icons sit beside the labels. The first tab's action waits for somewhere to go, then shows.
+    // The sample's icons sit beside the labels. The theme ships no action words without a link; an action given words
+    // waits for somewhere to go, then shows.
     expect(html.match(/so-link__icon so-link__icon--start/g)).toHaveLength(3);
-    expect(html).not.toContain('See recent projects');
-    const linked = await renderHome(inserted(SHOWCASE, { tabs: sampleTabs({ actionLink: { type: 'url', target: 'https://example.com/work' } }) }).state);
+    const unlinked = await renderHome(inserted(SHOWCASE, { tabs: sampleTabs({ actionLabel: 'See recent projects' }) }).state);
+    expect(unlinked).toContain('Plans drawn around how you live');
+    expect(unlinked).not.toContain('See recent projects');
+    const linked = await renderHome(inserted(SHOWCASE, { tabs: sampleTabs({ actionLabel: 'See recent projects', actionLink: { type: 'url', target: 'https://example.com/work' } }) }).state);
     expect(linked).toMatch(/<a href="https:\/\/example\.com\/work"[^>]*>See recent projects<\/a>/);
   });
 

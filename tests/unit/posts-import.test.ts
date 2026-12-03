@@ -3190,7 +3190,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const undone = applyOperations(applyOperations(s, [{ type: 'page.update', pageId: about.id, title: 'Us' }] as EditOperation[]).state, [{ type: 'page.update', pageId: about.id, title: 'About' }] as EditOperation[]).state;
     expect((await offered(undone, [aboutPage()])).starterPages).toHaveLength(1);
     // A page of the author's at the address, which the starter never made.
-    const blank = applyOperations(createStarterState('blank', 'Riverside Bakery', false), [{ type: 'page.create', title: 'About', route: '/about/', starter: 'intro' }] as EditOperation[]).state;
+    const blank = applyOperations(createStarterState('blank', 'Riverside Bakery', false), [{ type: 'page.create', title: 'About', route: '/about/', layoutId: 'intro' }] as EditOperation[]).state;
     expect((await offered(blank, [aboutPage()])).starterPages).toBeUndefined();
     // A draft there, one whose text was too long and is made a draft, or two pages of the export with that address.
     expect((await offered(s, [aboutPage({ 'wp:status': 'draft' })])).starterPages).toBeUndefined();
