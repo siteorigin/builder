@@ -12,6 +12,7 @@
  * (`panel.<id>.renderMs`). The count walks only what the commit rendered: a subtree React left alone is skipped whole.
  */
 import type { PerfAttrs, PerfSent } from '@shared/perf';
+import type { PerfWalk } from './perf-walks';
 
 const bridge = typeof window === 'undefined' ? undefined : window.builderPerf;
 /** Whether marks are on in this editor. */
@@ -28,6 +29,21 @@ const once = new Set<string>();
 const now = () => performance.timeOrigin + performance.now();
 /** Marks made during a commit's layout effects, sent once React has counted that commit. */
 let atCommit: Array<{ name: string; attrs?: PerfAttrs; t: number }> = [];
+
+/**
+ * `work()`, one of the editor's walks over the whole project (lib/perf-walks.ts), counted as one `walk.<name>` with the
+ * time it took in `walk.<name>Ms`; just `work()` with marks off.
+ */
+export function perfTimed<T>(name: PerfWalk, work: () => T): T {
+  if (!bridge) return work();
+  const t0 = performance.now();
+  try {
+    return work();
+  } finally {
+    counters[`walk.${name}`] = (counters[`walk.${name}`] ?? 0) + 1;
+    counters[`walk.${name}Ms`] = (counters[`walk.${name}Ms`] ?? 0) + (performance.now() - t0);
+  }
+}
 
 /** A point in time (now, or `at`), with the editor's counters as they stand. */
 export function perfMark(name: string, attrs?: PerfAttrs, at?: number): void {

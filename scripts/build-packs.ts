@@ -3,14 +3,14 @@
  * for development fixtures. Each release is written to a staging folder, loaded back through the app's own loader,
  * and only then put in place.
  *
- * Foundation and its fixture, foundation-alt, are authored in siteorigin/builder-components (private) and committed
+ * Foundation and its fixture, foundation-alt, are authored in siteorigin/builder-themes (private) and committed
  * here as built releases, pinned by `resources/packs.lock.json` (scripts/packs/locked-releases.ts). With a
- * builder-components checkout (named by SITEORIGIN_BUILDER_COMPONENTS, or a `builder-components` folder beside this
+ * builder-themes checkout (named by SITEORIGIN_BUILDER_THEMES, or a `builder-themes` folder beside this
  * checkout or the main one), they are built from it against this checkout's own code, and the committed releases and
  * the lock are refreshed together. Without one, or with `--committed`, the committed releases are checked against the
  * lock. Either way, a release of a pack the app no longer ships (a removed theme) is taken out of both folders.
  *
- *   npm run build:packs                   refresh from builder-components when there is a checkout, else check
+ *   npm run build:packs                   refresh from builder-themes when there is a checkout, else check
  *   npm run build:packs -- --committed    never refresh: check the committed releases (dev, build, packaging)
  */
 import { execFileSync } from 'node:child_process';
@@ -18,7 +18,7 @@ import { existsSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AuthoredPack, ThemePack } from '@catalogue/pack';
-import { buildPack, packTokenProblems, writeRelease } from '../src/main/packs/build';
+import { buildPack, buildPackMedia, packTokenProblems, writeRelease } from '../src/main/packs/build';
 import { loadPackDir } from '../src/main/packs/loader';
 import { renderPreviews } from './packs/previews';
 import { packManifestProblems } from '../src/main/codecheck';
@@ -33,7 +33,11 @@ const STAGING = `.staging-${process.pid}`;
 
 /** A release built into a staging folder beside where it goes, loaded back as the app will load it. */
 async function stage(authored: AuthoredPack, fontRoot: string): Promise<{ pack: ThemePack; dir: string; digest: string; line: string }> {
-  const { pack, files } = buildPack(authored, fontRoot);
+  const built = buildPack(authored, fontRoot);
+  // The theme's sample pictures, made into the WebP files the release ships.
+  const { media, bytes: mediaBytes } = await buildPackMedia(authored);
+  const pack: ThemePack = { ...built.pack, ...(media.length ? { media } : {}) };
+  const files = built.files;
   // Each code component takes exactly the properties its manifest declares, with the defaults it declares.
   const disagree = await packManifestProblems(pack.components);
   if (disagree.length) throw new Error(`The ${pack.id} pack's code does not match its manifest. ${disagree.join(' ')}`);
@@ -44,13 +48,13 @@ async function stage(authored: AuthoredPack, fontRoot: string): Promise<{ pack: 
   const dir = join(root, 'resources', authored.devOnly ? 'packs-dev' : 'packs');
   // Named after the pack, as the loader requires, inside a folder the app skips.
   const staged = join(dir, STAGING, pack.id);
-  const digest = writeRelease(staged, { ...pack, previews }, files, bytes);
+  const digest = writeRelease(staged, { ...pack, previews }, files, new Map([...bytes, ...mediaBytes]));
   // The release must load exactly as the app will load it, or it is not put in place.
   const loaded = await loadPackDir(staged, { dir, source: 'bundled' }).catch((e: Error) => {
     rmSync(staged, { recursive: true, force: true });
     throw new Error(`The ${pack.id} release does not load: ${e.message}`);
   });
-  return { pack: loaded.pack, dir, digest, line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size} previews (${drawn} drawn), digest ${digest.slice(0, 12)}` };
+  return { pack: loaded.pack, dir, digest, line: `${pack.id} ${pack.version}: ${files.size} font files, ${bytes.size} previews (${drawn} drawn), ${mediaBytes.size} sample pictures, digest ${digest.slice(0, 12)}` };
 }
 
 /**
@@ -66,7 +70,7 @@ function promote(dir: string, id: string): void {
 
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-/** Build Foundation and its fixture from a builder-components checkout, then replace the committed releases and the lock. */
+/** Build Foundation and its fixture from a builder-themes checkout, then replace the committed releases and the lock. */
 async function refresh(checkout: string): Promise<void> {
   let commit: string;
   try {
@@ -76,26 +80,27 @@ async function refresh(checkout: string): Promise<void> {
     if (git(checkout, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')) throw new Error(`${checkout} has uncommitted changes. Commit them first: ${LOCK_FILE} records the commit the releases are built from.`);
     commit = git(checkout, 'rev-parse', 'HEAD');
   } catch (e) {
-    throw new Error(`builder-components at ${checkout}: ${(e as Error).message}`);
+    throw new Error(`builder-themes at ${checkout}: ${(e as Error).message}`);
   }
-  if (!existsSync(join(checkout, 'node_modules'))) throw new Error(`builder-components at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
-  console.log(`Building Foundation from builder-components at ${checkout} (${commit.slice(0, 12)}).`);
-  // Its themes import this checkout's DSL and types through this run's path aliases, so they build against this code.
-  const { THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'index.ts')).href)) as { THEMES: AuthoredPack[] };
+  if (!existsSync(join(checkout, 'node_modules'))) throw new Error(`builder-themes at ${checkout} has no dependencies installed (its fonts come from them). Run npm ci there.`);
+  console.log(`Building Foundation from builder-themes at ${checkout} (${commit.slice(0, 12)}).`);
+  // Its bundled themes import this checkout's DSL and types through this run's path aliases, so they build against
+  // this code. Only the bundled list is read: the repository's private themes are never built into this one.
+  const { BUNDLED_THEMES: THEMES } = (await import(pathToFileURL(join(checkout, 'themes', 'bundled.ts')).href)) as { BUNDLED_THEMES: AuthoredPack[] };
   const ids = THEMES.map((t) => t.id);
   const expected: string[] = LOCKED_RELEASES.map((r) => r.id);
-  if ([...ids].sort().join() !== [...expected].sort().join()) throw new Error(`builder-components builds ${ids.join(', ')}; this repository locks ${expected.join(', ')}.`);
+  if ([...ids].sort().join() !== [...expected].sort().join()) throw new Error(`builder-themes bundles ${ids.join(', ')}; this repository locks ${expected.join(', ')}.`);
   const staged = [];
   for (const r of LOCKED_RELEASES) {
     const authored = THEMES.find((t) => t.id === r.id)!;
-    if (Boolean(authored.devOnly) !== r.devOnly) throw new Error(`builder-components' ${r.id} ${r.devOnly ? 'must' : 'must not'} be a development fixture.`);
+    if (Boolean(authored.devOnly) !== r.devOnly) throw new Error(`builder-themes' ${r.id} ${r.devOnly ? 'must' : 'must not'} be a development fixture.`);
     const s = await stage(authored, checkout);
     const missing = missingPreviews(s.pack);
     if (missing.length) throw new Error(`The ${r.id} release has no thumbnail for ${missing.join(', ')}.`);
     staged.push(s);
   }
   // Both releases built and loaded: only now is either replaced, and the lock last.
-  const lock: PackLock = { builderComponentsCommit: commit, packs: Object.fromEntries(staged.map((s) => [s.pack.id, { version: s.pack.version, digest: s.digest }])) };
+  const lock: PackLock = { builderThemesCommit: commit, packs: Object.fromEntries(staged.map((s) => [s.pack.id, { version: s.pack.version, digest: s.digest }])) };
   for (const s of staged) promote(s.dir, s.pack.id);
   // Written whole or not at all: a lock cut short would fail every build until restored.
   const lockFile = join(root, LOCK_FILE);
@@ -113,7 +118,7 @@ else {
     const releases = LOCKED_RELEASES.map((r) => `${r.dir}/${r.id}`).join(' ');
     console.error(`The committed theme releases do not match ${LOCK_FILE}:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
     console.error(
-      `Restore them (git checkout -- ${releases} ${LOCK_FILE} && git clean -fdx -- ${releases}), or rebuild them from a builder-components checkout (CONTRIBUTING.md, "Theme releases").`
+      `Restore them (git checkout -- ${releases} ${LOCK_FILE} && git clean -fdx -- ${releases}), or rebuild them from a builder-themes checkout (CONTRIBUTING.md, "Theme releases").`
     );
     process.exit(1);
   }

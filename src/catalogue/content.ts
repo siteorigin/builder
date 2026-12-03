@@ -1,0 +1,195 @@
+/**
+ * A theme's content: the page layouts, patterns, site kits, style variations, collection layouts and sample media it
+ * ships beside its components. A theme is a coherent set of starting points: each of these is copied into a project
+ * as ordinary editable content (engine/theme-content.ts), with no link back to the theme once placed.
+ *
+ * Content names a component by its `componentId` within the theme that ships it, never by a project's definition ID.
+ * A placement stores only the values the content gives it: the component's own defaults fill in the rest when it is
+ * placed, so the theme's sample copy stays the component's and is known as sample content.
+ *
+ * Content refers to things that only exist once it is placed through placeholder strings, resolved when it is placed:
+ *
+ * - `@page:<key>`: a page. In a site kit, the kit page with that key; anywhere else, the project's page whose address
+ *   is `/<key>/` (`@page:home` is the Home page). A link to a page that cannot be found becomes no link, and the label
+ *   paired with it (`actionLink` → `actionLabel`, `link` → `label` / `linkLabel`) is cleared, so no button is left
+ *   going nowhere.
+ * - `@media:<id>`: one of the theme's sample pictures (`ThemePack.media`), imported into the project's library when
+ *   the person asks for sample pictures, otherwise left empty. Its description comes from the theme unless the content
+ *   gives one.
+ * - `@collection:<key>`: a collection a site kit makes.
+ * - `{siteName}` and `{pageTitle}` inside any text: the site's name and the title of the page being made.
+ */
+import type { CollectionKind, GraphNode, InstanceNode, NodeTree, TokenDef } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+
+/** A placement in theme content: a component of the theme, by its ID there, with only the values the content sets. */
+export type PackInstanceNode = Omit<InstanceNode, 'definitionId'> & { componentId: string };
+/** Any node theme content holds: elements and text as a page holds them, and placements of the theme's components. */
+export type PackNode = Exclude<GraphNode, InstanceNode> | PackInstanceNode;
+/** A tree of theme content, laid out as a page's: top-level nodes in order, every node by ID. */
+export interface PackTree {
+  rootIds: string[];
+  nodes: Record<string, PackNode>;
+}
+
+/** What every kind of theme content says of itself, for pickers. */
+export interface ContentCard {
+  /** Unique among the theme's content of the same kind: lowercase letters, numbers and hyphens. */
+  id: string;
+  name: string;
+  description: string;
+  /** Words people may search for it by. */
+  tags?: string[];
+  /** Its thumbnail inside the release (`previews/layout.<id>.webp`, …), drawn when the theme is built. */
+  preview?: string;
+}
+
+/** The kinds of page a layout is for, so a picker can group them and the assistant can choose one. */
+export const PAGE_LAYOUT_CATEGORIES = ['home', 'about', 'services', 'contact', 'pricing', 'faq', 'portfolio', 'team', 'landing', 'legal', 'blog', 'other'] as const;
+export type PageLayoutCategory = (typeof PAGE_LAYOUT_CATEGORIES)[number];
+
+/** A whole page of sections, offered when a page is added. */
+export interface PageLayout extends ContentCard {
+  category: PageLayoutCategory;
+  tree: PackTree;
+  /** Whether the page shows the shared header and footer. Absent: it does. */
+  showHeader?: boolean;
+  showFooter?: boolean;
+}
+
+/** One or a few sections arranged and filled for a purpose, offered in Insert beside the theme's components. */
+export interface Pattern extends ContentCard {
+  /** The Insert group it is offered in: one of the component categories (`hero`, `content`, `conversion`, …). */
+  category: string;
+  tree: PackTree;
+}
+
+/** A partial set of the theme's token values: another look for the same design, chosen in Site styles. */
+export interface StyleVariation extends ContentCard {
+  /** Token ID → value, for tokens the theme defines. Tokens it leaves out keep the theme's values. */
+  tokens: Record<string, TokenDef['value']>;
+}
+
+/** A layout for a collection's entries (`entry`) or for its index and archives (`archive`). */
+export interface CollectionLayout extends ContentCard {
+  target: 'entry' | 'archive';
+  /** The kind of collection it is written for. Absent: any. */
+  kind?: CollectionKind;
+  /**
+   * Elements and text, and placements of the theme's components, reading the entry through `{ $entry: field }`
+   * bindings (an archive layout repeats over `{ $archive: true }`). It names no project definitions.
+   */
+  tree: PackTree;
+}
+
+/** A sample picture a theme ships for its kits, layouts and patterns. */
+export interface PackMedia {
+  id: string;
+  /** The file inside the release: `media/<id>.webp`. */
+  file: string;
+  /** Its name in the project's library. */
+  name: string;
+  /** What it shows, as alternative text. */
+  alt: string;
+  width: number;
+  height: number;
+  /** SPDX identifier, or `LicenseRef-…`, of the picture's license, which must allow publishing it in websites. */
+  license: string;
+  /** Who made it, where the license asks for credit. */
+  attribution?: string;
+}
+
+/** A page of a site kit. */
+export interface KitPage {
+  /** How other content in the kit links to it (`@page:<key>`). */
+  key: string;
+  title: string;
+  /** Its address, such as `/about/`. The kit's first page with `/` is Home. */
+  route: string;
+  /** Its search description. */
+  description?: string;
+  /** One of the theme's page layouts, by ID. */
+  layout?: string;
+  /** Or its own sections. */
+  tree?: PackTree;
+  showHeader?: boolean;
+  showFooter?: boolean;
+  /** Whether it is linked from the shared menus the kit's header and footer build. Absent: it is. */
+  inMenu?: boolean;
+}
+
+type CollectionCreate = Extract<EditOperation, { type: 'collection.create' }>;
+type EntryCreate = Extract<EditOperation, { type: 'entry.create' }>;
+
+/** A collection a site kit makes, and its sample entries, written as the operations that make them. */
+export interface KitCollection {
+  /** How the kit links to it (`@collection:<key>`); also its ID in the project. */
+  key: string;
+  settings: Omit<CollectionCreate, 'type' | 'collectionId' | 'addToNavigation'>;
+  /** Its entry and archive layouts, from the theme's collection layouts. Absent: the theme's defaults. */
+  entryLayout?: string;
+  archiveLayout?: string;
+  /** Sample entries; a featured image may be `@media:<id>`. */
+  entries: Array<Omit<EntryCreate, 'type' | 'collectionId' | 'entryId' | 'imported' | 'redirectFrom'>>;
+  /** Whether the collection's index is linked from the shared menus. Absent: it is not. */
+  inMenu?: boolean;
+}
+
+/** A complete starting website: its pages, shared header and footer, collections and look. */
+export interface SiteKit extends ContentCard {
+  /** One of the theme's style variations, applied when the site is made. */
+  variation?: string;
+  /** The site's description; `{siteName}` is replaced. */
+  siteDescription?: string;
+  /**
+   * The shared header and footer. A menu list named `links` in either is filled with the kit's pages (and collections)
+   * in order unless the kit gives it links of its own.
+   */
+  header: PackTree;
+  footer: PackTree;
+  pages: KitPage[];
+  collections?: KitCollection[];
+  /** Thumbnails of its pages, by page key, drawn when the theme is built. */
+  pagePreviews?: Record<string, string>;
+}
+
+/** The content a theme ships, all optional: a theme of components alone is still a theme. */
+export interface ThemeContent {
+  pageLayouts?: PageLayout[];
+  patterns?: Pattern[];
+  siteKits?: SiteKit[];
+  styleVariations?: StyleVariation[];
+  collectionLayouts?: CollectionLayout[];
+  media?: PackMedia[];
+  /** Which of its content a new project or collection starts with when nobody chooses. */
+  defaults?: {
+    /** The site kit New project selects first. */
+    siteKit?: string;
+    /** The entry layout a new editorial collection (a blog) starts with. */
+    entryLayout?: string;
+  };
+  /**
+   * Themes sharing this key implement the same component contracts, so a project can move between them in place
+   * (Site styles → Theme). A theme without one is only reached by a redesign, which starts a new project from it.
+   */
+  switchFamily?: string;
+}
+
+/** A placeholder string: `@page:<key>`, `@media:<id>` or `@collection:<key>`. */
+export const CONTENT_REF_RE = /^@(page|media|collection):([a-z0-9][a-z0-9-]{0,79})$/;
+
+/** The kinds of content a theme ships, as Insert, Add page and New project name them. */
+export type ContentKind = 'layout' | 'pattern' | 'kit' | 'variation' | 'collectionLayout';
+
+/** The file a content thumbnail is written to inside the release. */
+export function contentPreviewFile(kind: ContentKind, id: string, page?: string): string {
+  return `previews/${kind}.${id}${page ? `--${page}` : ''}.webp`;
+}
+
+/** The release file of a sample picture. */
+export function mediaFile(id: string): string {
+  return `media/${id}.webp`;
+}
+
+/** A tree's nodes as a NodeTree, for code that walks either kind the same way (child lists, bindings). */
+export const asNodeTree = (tree: PackTree): NodeTree => tree as unknown as NodeTree;

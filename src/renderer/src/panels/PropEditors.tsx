@@ -69,6 +69,7 @@ import { MAX_FILE_URL, videoAddress, videoAssetId } from '@shared/video';
 import { audioFacts, audioName, isLibraryAudio, libraryAudio } from '../lib/audio';
 import { audioUrlProblem, isAudioValue } from '@shared/audio';
 import { assetArrived } from '../lib/import-review';
+import { perfTimed } from '../lib/perf';
 
 export { groupFields };
 
@@ -1569,12 +1570,13 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
 const sameImage = (a: ImageValue, b: ImageValue) => a.assetId === b.assetId && a.alt === b.alt && !!a.decorative === !!b.decorative;
 
 /** An image's name as the library shows it (with its ID when another image has the same name). */
-const labels = (state: ProjectState, id: string) => {
-  const images = Object.values(state.assets.assets).filter((a) => a.kind === 'image');
-  const own = assetLabels(images).get(id);
-  const twin = twinDetails(images).get(id);
-  return own && twin ? `${own.name} (${twin})` : own?.label;
-};
+const labels = (state: ProjectState, id: string) =>
+  perfTimed('assetLabels', () => {
+    const images = Object.values(state.assets.assets).filter((a) => a.kind === 'image');
+    const own = assetLabels(images).get(id);
+    const twin = twinDetails(images).get(id);
+    return own && twin ? `${own.name} (${twin})` : own?.label;
+  });
 const added = (iso: string, time: boolean) => {
   const d = new Date(iso);
   const day = `${d.getDate()} ${d.toLocaleString(undefined, { month: 'short' })}`;

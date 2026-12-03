@@ -8,7 +8,8 @@ import type { CollectionDoc, CollectionFieldSchema, ComponentDefinition, GraphNo
 import { conditionRef, isEntryBinding } from '@shared/types';
 import { collectionHasBody, collectionKind } from '@shared/collections';
 import { newId } from '@shared/ids';
-import { articleTemplateFor, catalogueComponent, getTheme } from '@catalogue/index';
+import { entryLayoutFor, catalogueComponent, getTheme } from '@catalogue/index';
+import { placeTree } from './theme-content';
 import { declaredTokens } from './tokens';
 import { bindingSlots } from './schema';
 import { installComponent } from './install';
@@ -25,20 +26,13 @@ const HAIRLINE = '1px solid color-mix(in srgb, currentColor 14%, transparent)';
  * collections' layouts never share a style rule), keeping only the site styles the site has.
  */
 export function themeArticleTemplate(state: ProjectState): NodeTree {
-  const source = articleTemplateFor(state.site.themeId);
+  const source = entryLayoutFor(state.site.themeId);
   if (!source) return { rootIds: [], nodes: {} };
   const tokens = new Set(declaredTokens(state).map((t) => t.id));
-  const ids = new Map(Object.keys(source.nodes).map((id) => [id, newId('n')]));
-  const remap = (list: unknown) => (Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && ids.has(id)).map((id) => ids.get(id)!) : []);
-  const nodes: Record<string, GraphNode> = {};
-  for (const [id, n] of Object.entries(source.nodes)) {
-    const copy = structuredClone(n) as GraphNode & { children?: string[] };
-    copy.id = ids.get(id)!;
-    if ('children' in copy) copy.children = remap(copy.children);
-    if (copy.styles) copy.styles = keptStyles(copy.styles, tokens);
-    nodes[copy.id] = copy;
-  }
-  return { rootIds: remap(source.rootIds), nodes };
+  // Placed as any theme content is: new IDs, and the components it places installed from the theme that ships it.
+  const tree = placeTree(state, source.pack, source.layout.tree, { siteName: state.site.name }, `Collection layout ${source.layout.name}`);
+  for (const n of Object.values(tree.nodes)) if (n.styles) n.styles = keptStyles(n.styles, tokens);
+  return tree;
 }
 
 /** Styles without the values that name a site style the site lacks (a theme pack's template written for others). */

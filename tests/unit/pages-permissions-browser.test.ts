@@ -69,9 +69,9 @@ const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 const starter = createStarterState('business', 'Harbour Lane Studio', false);
 /** Enough pages for Find, with one inside another to fold. */
 const extra: EditOperation[] = [
-  { type: 'page.create', title: 'Design', route: `${starter.pages[starter.site.pageOrder[1]].route}design/`, starter: 'empty', afterPageId: starter.site.pageOrder[1] },
-  ...Array.from({ length: 6 }, (_, i): EditOperation => ({ type: 'page.create', title: `Extra ${i + 1}`, route: `/extra-${i + 1}/`, starter: 'empty' })),
-  { type: 'page.create', title: 'Unfinished', route: '/unfinished/', starter: 'empty', draft: true }
+  { type: 'page.create', title: 'Design', route: `${starter.pages[starter.site.pageOrder[1]].route}design/`, afterPageId: starter.site.pageOrder[1] },
+  ...Array.from({ length: 6 }, (_, i): EditOperation => ({ type: 'page.create', title: `Extra ${i + 1}`, route: `/extra-${i + 1}/` })),
+  { type: 'page.create', title: 'Unfinished', route: '/unfinished/', draft: true }
 ];
 const state = applyOperations(starter, extra).state;
 const [home, second] = state.site.pageOrder;

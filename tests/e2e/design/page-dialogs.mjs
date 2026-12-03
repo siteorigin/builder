@@ -106,11 +106,11 @@ const footerNode = st.site.shell.footer.rootIds[0];
 
 await apply(
   [
-    { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/', afterPageId: about, starter: 'intro', addToNavigation: true },
-    { type: 'page.create', pageId: 'pg_garden', title: 'Garden design', route: '/services/garden-design/', afterPageId: 'pg_services', starter: 'intro' },
-    { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchen and bathroom renovations for heritage villas', route: '/services/kitchen-and-bathroom-renovations/', afterPageId: 'pg_garden', starter: 'intro' },
-    { type: 'page.create', pageId: 'pg_careers', title: 'Careers', route: '/careers/', afterPageId: contact, starter: 'intro' },
-    { type: 'page.create', pageId: 'pg_spring', title: 'Spring open studio', route: '/spring-open-studio/', afterPageId: 'pg_careers', starter: 'intro' },
+    { type: 'page.create', pageId: 'pg_services', title: 'Services', route: '/services/', afterPageId: about, layoutId: 'intro', addToNavigation: true },
+    { type: 'page.create', pageId: 'pg_garden', title: 'Garden design', route: '/services/garden-design/', afterPageId: 'pg_services', layoutId: 'intro' },
+    { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchen and bathroom renovations for heritage villas', route: '/services/kitchen-and-bathroom-renovations/', afterPageId: 'pg_garden', layoutId: 'intro' },
+    { type: 'page.create', pageId: 'pg_careers', title: 'Careers', route: '/careers/', afterPageId: contact, layoutId: 'intro' },
+    { type: 'page.create', pageId: 'pg_spring', title: 'Spring open studio', route: '/spring-open-studio/', afterPageId: 'pg_careers', layoutId: 'intro' },
     { type: 'page.update', pageId: 'pg_spring', draft: true }
   ],
   'Add pages'

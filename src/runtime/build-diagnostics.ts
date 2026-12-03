@@ -19,6 +19,9 @@ export interface BuildErrorInfo {
   cause?: BuildErrorInfo;
 }
 
+/** The code of the error that stops a build whose packages had to be bundled, when one can't be (bundle-packages.ts): its message is the author's. */
+export const UNBUNDLED_PACKAGE = 'UNBUNDLED_PACKAGE';
+
 /** Each error in a chain keeps its own message, so a long stack on the wrapper cannot crowd out the cause. */
 export const ERROR_LIMITS = { depth: 5, message: 2000, stack: 3000, frame: 1500, field: 500 };
 

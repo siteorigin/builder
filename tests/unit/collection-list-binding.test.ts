@@ -56,7 +56,8 @@ const FACTS = {
     years: { type: 'number', label: 'Years' },
     level: { type: 'enum', label: 'Level', options: [{ value: 'basic', label: 'Basic care' }, { value: 'full', label: 'Full service' }] },
     more: { type: 'link', label: 'More' },
-    answer: { type: 'string', label: 'Answer', required: true }
+    answer: { type: 'string', label: 'Answer', required: true },
+    reply: { type: 'richtext', label: 'Reply', required: true }
   }
 };
 
@@ -74,12 +75,12 @@ function studio() {
       draft: false,
       values: {
         facts: [
-          { id: 'i_fee', name: 'Fee', detail: 'Fixed, *agreed* first.', years: 12500, level: 'full', more: 'document:d_guide', answer: 'Yes' },
-          { id: 'i_time', name: 'Time on site', years: 0, level: 'basic', answer: 'Two days' }
+          { id: 'i_fee', name: 'Fee', detail: 'Fixed, *agreed* first.', years: 12500, level: 'full', more: 'document:d_guide', answer: 'Yes', reply: 'Yes' },
+          { id: 'i_time', name: 'Time on site', years: 0, level: 'basic', answer: 'Two days', reply: 'Two days' }
         ]
       }
     },
-    { type: 'entry.create', collectionId: 'services', entryId: 'en_plaster', title: 'Plastering', draft: false, values: { facts: [{ id: 'i_fee', name: 'Plaster fee', answer: 'By the wall' }] } },
+    { type: 'entry.create', collectionId: 'services', entryId: 'en_plaster', title: 'Plastering', draft: false, values: { facts: [{ id: 'i_fee', name: 'Plaster fee', answer: 'By the wall', reply: 'By the wall' }] } },
     { type: 'entry.create', collectionId: 'services', entryId: 'en_tile', title: 'Tiling', draft: false }
   );
 }
@@ -233,7 +234,8 @@ describe('an entry page showing a list field through a section', () => {
 
   it('writes each entry its own rows in the website, and leaves the section out on an entry without any', async () => {
     const p = placed('faq.list');
-    const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'answer' } }), { type: 'node.setBinding', owner: SERVICES, nodeId: p.id, field: 'when', binding: { $entry: 'field.facts' } });
+    // An FAQ's answer is formatted text the item must have: filled from a cell of that kind every row fills.
+    const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'reply' } }), { type: 'node.setBinding', owner: SERVICES, nodeId: p.id, field: 'when', binding: { $entry: 'field.facts' } });
     expect(errors(s)).toEqual([]);
     // Text every row fills stands for the drawer's required rich text: each row's is a paragraph of its words (#2178).
     expect(items(s, p.id, 'en_paint').map((i) => i.answer)).toEqual([[{ type: 'p', spans: [{ text: 'Yes' }] }], [{ type: 'p', spans: [{ text: 'Two days' }] }]]);

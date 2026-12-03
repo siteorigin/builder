@@ -1,0 +1,293 @@
+// A theme's content (catalogue/content.ts): page layouts, patterns, site kits and style variations, placed into
+// projects as ordinary content through the engine (engine/theme-content.ts, engine/site-kits.ts).
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ImageValue, InstanceNode, LinkValue, ProjectState } from '@shared/types';
+import type { ThemePack } from '@catalogue/pack';
+import type { ThemeContent } from '@catalogue/content';
+import { collectionLink, kitPage, pageLayout, pageLink, pattern, sampleImage, siteKit, styleVariation } from '@catalogue/content-dsl';
+import { getTheme, listThemes, registerPacks } from '@catalogue/index';
+import { createStarterState, startersFor, starterProblem } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { placeTree, resolveRefs, sampleAssetId } from '@engine/theme-content';
+import { kitMedia } from '@engine/site-kits';
+import { carryOver } from '@engine/redesign';
+import { afterSamples } from '../../src/renderer/src/lib/theme-content';
+import { validateState } from '@engine/validate';
+import { restorePacks } from './fixtures/packs';
+
+const CONTENT: ThemeContent = {
+  pageLayouts: [
+    pageLayout({ id: 'intro', name: 'Page introduction', description: 'A title and a lead.', category: 'other' }, (b) => [b.place('intro.page', { heading: '{pageTitle}' })]),
+    pageLayout({ id: 'cta-only', name: 'Call to action', description: 'One button to a page.', category: 'other' }, (b) => [b.place('content.media', { heading: 'Talk to us', actionLink: pageLink('contact') })]),
+    pageLayout({ id: 'about-test', name: 'About', description: 'Who we are.', category: 'about' }, (b) => [
+      b.place('intro.page', { heading: 'About {siteName}' }),
+      b.place('content.media', { heading: 'Our story', image: sampleImage('room'), actionLabel: 'Get in touch', actionLink: pageLink('contact') }, { variant: { layout: 'media-end' } })
+    ])
+  ],
+  patterns: [
+    pattern({ id: 'cta-pair', name: 'Two calls to action', description: 'A banner after a media split.', category: 'conversion' }, (b) => [
+      b.place('content.media', { heading: 'Made here' }),
+      b.place('cta.banner', { heading: 'Ready when you are', primaryLabel: 'Book', primaryLink: pageLink('home') })
+    ])
+  ],
+  styleVariations: [
+    styleVariation({ id: 'ink', name: 'Ink', description: 'Dark accents.', tokens: { 'color.brand': '#112233' } }),
+    styleVariation({ id: 'paper', name: 'Paper', description: 'A pale ground.', tokens: { 'color.surface': '#fafaf5' } })
+  ],
+  media: [{ id: 'room', file: 'media/room.webp', name: 'A room', alt: 'A bright room with a long table', width: 1600, height: 1067, license: 'CC0-1.0' }],
+  siteKits: [
+    siteKit(
+      {
+        id: 'mini',
+        name: 'Mini',
+        description: 'Two pages and a journal.',
+        siteDescription: '{siteName} makes things.',
+        variation: 'ink',
+        pages: [
+          kitPage({ key: 'home', title: 'Home', route: '/' }, (b) => [b.place('hero.split', { heading: 'Welcome to {siteName}', primaryLabel: 'About us', primaryLink: pageLink('about'), secondaryLabel: 'Journal', secondaryLink: collectionLink('journal'), image: sampleImage('room') })]),
+          kitPage({ key: 'about', title: 'About', route: '/about/', layout: 'about-test', description: 'About {siteName}.' })
+        ],
+        collections: [{ key: 'journal', settings: { name: 'Journal', route: '/journal/', kind: 'editorial' }, entries: [{ title: 'First post', featuredImage: '@media:room' }], inMenu: true }]
+      },
+      { header: (b) => [b.place('shell.header')], footer: (b) => [b.place('shell.footer', { tagline: 'Made by {siteName}' })] }
+    )
+  ],
+  defaults: { siteKit: 'mini' }
+};
+
+let original: ThemePack[];
+beforeAll(() => {
+  original = listThemes();
+  const foundation = getTheme('foundation');
+  registerPacks(original.map((p) => (p.id === foundation.id ? { ...p, ...CONTENT, switchFamily: 'foundation' } : p.id === 'foundation-alt' ? { ...p, switchFamily: 'foundation' } : p)));
+});
+afterAll(async () => {
+  await restorePacks();
+});
+
+const blank = () => createStarterState('blank', 'Kowhai Studio', false, 'foundation');
+const instances = (s: ProjectState, pageId: string) => Object.values(s.pages[pageId].nodes).filter((n): n is InstanceNode => n.kind === 'instance');
+
+describe('page layouts', () => {
+  it('places a layout on a new page, filling placeholders and clearing links to pages the site does not have', () => {
+    const r = applyOperations(blank(), [{ type: 'page.create', title: 'Our story', route: '/story/', layoutId: 'about-test' }]);
+    const page = r.state.pages[r.results[0].pageId as string];
+    const [intro, media] = page.rootIds.map((id) => page.nodes[id] as InstanceNode);
+    expect(intro.definitionId).toBe('foundation.intro.page');
+    expect(intro.props.heading).toBe('About Kowhai Studio');
+    expect(media.variants).toEqual({ layout: 'media-end' });
+    // No Contact page: the button goes nowhere, so it is not there at all.
+    expect(media.props.actionLink).toMatchObject({ type: 'none' });
+    expect(media.props.actionLabel).toBe('');
+    // No sample pictures in the library: the picture is left empty, keeping the theme's description.
+    expect((media.props.image as ImageValue).assetId).toBeNull();
+  });
+
+  it('links to a page the site has by its address, and shows a sample picture once it is in the library', () => {
+    let s = applyOperations(blank(), [{ type: 'page.create', title: 'Contact', route: '/contact/' }]).state;
+    const contact = Object.values(s.pages).find((p) => p.route === '/contact/')!;
+    const assetId = sampleAssetId('foundation', 'room');
+    s = applyOperations(s, [{ type: 'asset.add', asset: { id: assetId, name: 'A room', file: `static/assets/${assetId}.webp`, mime: 'image/webp', bytes: 10, width: 1600, height: 1067, hash: 'h', kind: 'image', createdAt: '2026-12-03T00:00:00.000Z' } }]).state;
+    const r = applyOperations(s, [{ type: 'page.create', title: 'About', route: '/about/', layoutId: 'about-test' }]);
+    const media = instances(r.state, r.results[0].pageId as string).find((n) => n.definitionId === 'foundation.content.media')!;
+    expect(media.props.actionLink).toEqual({ type: 'page', target: contact.id });
+    expect(media.props.actionLabel).toBe('Get in touch');
+    expect(media.props.image).toEqual({ assetId, alt: 'A bright room with a long table' });
+  });
+
+  it('refuses a layout the theme does not have, and makes nothing', () => {
+    const s = blank();
+    expect(() => applyOperations(s, [{ type: 'page.create', title: 'X', route: '/x/', layoutId: 'nope' }])).toThrow(/no page layout/i);
+  });
+
+  it('gives every placed node and list item an ID of its own', () => {
+    const r = applyOperations(blank(), [
+      { type: 'page.create', title: 'A', route: '/a/', layoutId: 'about-test' },
+      { type: 'page.create', title: 'B', route: '/b/', layoutId: 'about-test' }
+    ]);
+    const a = r.state.pages[r.results[0].pageId as string];
+    const b = r.state.pages[r.results[1].pageId as string];
+    expect(a.rootIds.some((id) => b.rootIds.includes(id))).toBe(false);
+  });
+});
+
+describe('patterns', () => {
+  it('inserts a pattern at a position on a page, as one step', () => {
+    const s = blank();
+    const home = s.site.homePageId;
+    const r = applyOperations(s, [{ type: 'pattern.insert', owner: { kind: 'page', id: home }, patternId: 'cta-pair', index: 0 }]);
+    const page = r.state.pages[home];
+    expect(page.rootIds).toHaveLength(2);
+    expect((page.nodes[page.rootIds[1]] as InstanceNode).props.primaryLink).toEqual({ type: 'page', target: home });
+    expect(r.results[0].nodeIds).toEqual(page.rootIds);
+  });
+
+  it('is refused in the shared header', () => {
+    expect(() => applyOperations(blank(), [{ type: 'pattern.insert', owner: { kind: 'shell', id: 'header' }, patternId: 'cta-pair' }])).toThrow(/Patterns go on a page/);
+  });
+});
+
+describe('style variations', () => {
+  it('sets the tokens it gives as the site’s own values', () => {
+    const r = applyOperations(blank(), [{ type: 'theme.applyVariation', variationId: 'ink' }]);
+    expect(r.state.tokens.overrides['color.brand']).toBe('#112233');
+  });
+});
+
+describe('site kits', () => {
+  it('are offered first by New project, the theme’s default kit first, with sample pictures when they show any', () => {
+    const offered = startersFor('foundation');
+    expect(offered[0]).toMatchObject({ id: 'mini', kit: true, samples: true, pages: ['Home', 'About'] });
+    expect(offered.map((o) => o.id)).toContain('blank');
+    expect(starterProblem('mini', 'foundation')).toBeNull();
+    expect(starterProblem('missing', 'foundation')).toMatch(/no starting point/);
+  });
+
+  it('make every page, resolving links between them, the collection, its entries, menus and the variation', () => {
+    const s = createStarterState('mini', 'Kowhai Studio', true, 'foundation');
+    const pages = Object.values(s.pages);
+    const home = pages.find((p) => p.route === '/')!;
+    const about = pages.find((p) => p.route === '/about/')!;
+    expect(s.site.homePageId).toBe(home.id);
+    expect(s.site.pageOrder).toEqual([home.id, about.id]);
+    expect(s.site.description).toBe('Kowhai Studio makes things.');
+    expect(about.seo.description).toBe('About Kowhai Studio.');
+    expect(s.tokens.overrides['color.brand']).toBe('#112233');
+    const hero = instances(s, home.id)[0];
+    expect(hero.props.heading).toBe('Welcome to Kowhai Studio');
+    expect(hero.props.primaryLink).toEqual({ type: 'page', target: about.id });
+    expect(hero.props.secondaryLink).toEqual({ type: 'collection', target: 'journal' } satisfies LinkValue);
+    // The sample picture's record is made with the site, for the editor to import its file into.
+    const assetId = sampleAssetId('foundation', 'room');
+    expect(s.assets.assets[assetId]).toMatchObject({ kind: 'image', altSuggestion: 'A bright room with a long table' });
+    expect((hero.props.image as ImageValue).assetId).toBe(assetId);
+    expect(s.collections.journal.settings.name).toBe('Journal');
+    // The menu holds the kit's pages and the collection it lists, in order.
+    const header = Object.values(s.site.shell.header.nodes)[0] as InstanceNode;
+    const links = header.props.links as Array<{ label: string; link: LinkValue }>;
+    expect(links.map((l) => l.label)).toEqual(['Home', 'About', 'Journal']);
+    const footer = Object.values(s.site.shell.footer.nodes)[0] as InstanceNode;
+    expect(footer.props.tagline).toBe('Made by Kowhai Studio');
+    expect(s.manifest.starterKit).toEqual({ theme: 'foundation', kit: 'mini' });
+  });
+
+  it('without sample pictures make no library records and leave pictures empty', () => {
+    const s = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
+    expect(Object.keys(s.assets.assets)).toEqual([]);
+    const home = Object.values(s.pages).find((p) => p.route === '/')!;
+    expect((instances(s, home.id)[0].props.image as ImageValue).assetId).toBeNull();
+  });
+
+  it('name the sample pictures they show', () => {
+    const pack = getTheme('foundation');
+    expect(kitMedia(pack, pack.siteKits![0])).toEqual(['room']);
+  });
+
+  it('a chosen variation replaces the kit’s own, and null means none', () => {
+    expect(createStarterState('mini', 'K', false, 'foundation', null).tokens.overrides).toEqual({});
+  });
+});
+
+describe('placing theme content', () => {
+  it('refuses a node reached twice', () => {
+    const s = blank();
+    const tree = { rootIds: ['a', 'a'], nodes: { a: { id: 'a', kind: 'instance', componentId: 'intro.page', props: {} } } } as never;
+    expect(() => placeTree(s, getTheme('foundation'), tree, { owner: { kind: 'page', id: s.site.homePageId } }, 'Test')).toThrow();
+  });
+
+  it('resolves placeholders inside nested values', () => {
+    const s = blank();
+    expect(resolveRefs(s, getTheme('foundation'), { a: ['{siteName}', { b: '@page:home' }] }, { siteName: 'K' })).toEqual({ a: ['K', { b: s.site.homePageId }] });
+  });
+});
+
+describe('theme families', () => {
+  it('switch in place between themes of one family, and refuse a theme of another design', () => {
+    const s = blank();
+    expect(applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state.site.themeId).toBe('foundation-alt');
+    const other = getTheme('foundation');
+    registerPacks([...listThemes(), { ...other, id: 'lone', name: 'Lone', switchFamily: undefined, components: other.components.map((c) => ({ ...c, id: c.id.replace(/^foundation\./, 'lone.'), provenance: c.provenance ? { ...c.provenance, pack: 'lone' } : c.provenance })) }]);
+    try {
+      expect(() => applyOperations(s, [{ type: 'theme.apply', themeId: 'lone' }])).toThrow(/different design/);
+    } finally {
+      registerPacks(listThemes().filter((t) => t.id !== 'lone'));
+    }
+  });
+});
+
+describe('placing content, as the review found it', () => {
+  it('clears the component’s own default label with a link the site cannot have', () => {
+    const r = applyOperations(blank(), [{ type: 'page.create', title: 'Talk', route: '/talk/', layoutId: 'cta-only' }]);
+    const media = instances(r.state, r.results[0].pageId as string)[0];
+    expect(media.props.actionLink).toMatchObject({ type: 'none' });
+    expect(media.props.actionLabel).toBe('');
+  });
+
+  it('does not let pack data set an object’s prototype', () => {
+    const value = JSON.parse('{"link": {"__proto__": {"type": "page", "target": "pg_evil"}, "type": "url", "target": "https://example.com"}}');
+    const out = resolveRefs(blank(), getTheme('foundation'), value, {}) as { link: Record<string, unknown> };
+    expect(Object.getPrototypeOf(out.link)).toBe(Object.prototype);
+    expect(out.link).toEqual({ type: 'url', target: 'https://example.com' });
+  });
+});
+
+describe('redesign (engine/redesign.ts)', () => {
+  it('carries the site’s details, collections, sources and library, and only redirects that still lead somewhere', () => {
+    let old = applyOperations(blank(), [
+      { type: 'page.create', title: 'About', route: '/about/' },
+      { type: 'page.create', title: 'Gone', route: '/gone/' }
+    ]).state;
+    const about = Object.values(old.pages).find((p) => p.route === '/about/')!;
+    const gone = Object.values(old.pages).find((p) => p.route === '/gone/')!;
+    old.site.description = 'We make tables.';
+    old.site.redirects = [
+      { from: '/old-about/', pageId: about.id },
+      { from: '/old-gone/', pageId: gone.id },
+      { from: '/elsewhere/', to: 'https://example.com/' },
+      // The new site has a page here: it answers, not the redirect.
+      { from: '/about/', to: '/' },
+      // And its journal's index: the same.
+      { from: '/journal/', to: '/' }
+    ];
+    old = applyOperations(old, [{ type: 'collection.create', collectionId: 'work', name: 'Work', route: '/work/', kind: 'editorial' }]).state;
+    old.collections.work.settings.sourceId = 'feed';
+    old.sources = { feed: { schemaVersion: 1, id: 'feed', name: 'Feed', adapter: 'rest', collectionId: 'work', config: { url: 'https://example.com/feed.json' } as never } };
+    old.assets.assets.a_photo = { id: 'a_photo', name: 'Photo', file: 'static/assets/photo-1.jpg', variants: [{ width: 640, file: 'static/assets/photo-1-640.jpg' }], mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'h', kind: 'image', createdAt: '2026-12-03T00:00:00.000Z' };
+
+    const fresh = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
+    const carried = carryOver(fresh, old);
+    expect(fresh.site.description).toBe('We make tables.');
+    const newAbout = Object.values(fresh.pages).find((p) => p.route === '/about/')!;
+    expect(fresh.site.redirects).toEqual([
+      { from: '/old-about/', pageId: newAbout.id },
+      { from: '/elsewhere/', to: 'https://example.com/' }
+    ]);
+    expect(fresh.collections.work.settings.sourceId).toBe('feed');
+    expect(fresh.sources?.feed.collectionId).toBe('work');
+    expect(carried.files.sort()).toEqual(['static/assets/photo-1-640.jpg', 'static/assets/photo-1.jpg']);
+    expect(validateState(fresh).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('adding a page after its sample pictures (renderer/lib/theme-content.ts afterSamples)', () => {
+  it('sends the page against the revision the pictures moved the project to, and only from the one it was worked out at', () => {
+    expect(afterSamples(4, { from: 4, to: 5 })).toBe(5);
+    // Something else changed the project first: the edit is still checked against what it was worked out from.
+    expect(afterSamples(4, { from: 6, to: 7 })).toBe(4);
+    expect(afterSamples(4, undefined)).toBe(4);
+    expect(afterSamples(undefined, { from: 4, to: 5 })).toBeUndefined();
+  });
+});
+
+describe('style variations, one after another', () => {
+  it('puts back what the last variation set before applying the next, and keeps the site’s other choices', () => {
+    let s = blank();
+    s.tokens.overrides['space.section'] = '6rem';
+    s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
+    expect(s.tokens.overrides['color.brand']).toBe('#112233');
+    s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'paper' }]).state;
+    expect(s.tokens.overrides['color.surface']).toBe('#fafaf5');
+    expect(Object.hasOwn(s.tokens.overrides, 'color.brand')).toBe(false);
+    expect(s.tokens.overrides['space.section']).toBe('6rem');
+  });
+});

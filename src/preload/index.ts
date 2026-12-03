@@ -32,11 +32,11 @@ const invoke = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(c
 const releaseGate = createReleaseGate(() => webFrame.clearCache());
 const opening = (channel: string) => releaseGate.during(invoke(channel));
 ipcRenderer.on('project:closed', () => releaseGate.closed());
-const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'hosting:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:view-command', 'menu:history', 'menu:paste-plain', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'remote:undone', 'notes:changed', 'library:changed']);
+const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'hosting:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:view-command', 'menu:history', 'menu:paste-plain', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'remote:undone', 'notes:changed', 'library:changed', 'packs:changed']);
 
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
-  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), credentialProtection: invoke('app:credentialProtection'), setCredentialProtection: invoke('app:setCredentialProtection'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
+  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), installTheme: invoke('packs:installFile'), removeTheme: invoke('packs:remove'), themeLicenses: invoke('packs:licenses'), addThemeLicense: invoke('packs:addLicense'), removeThemeLicense: invoke('packs:removeLicense'), themeStore: invoke('packs:store'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), credentialProtection: invoke('app:credentialProtection'), setCredentialProtection: invoke('app:setCredentialProtection'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
   edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo'), plainText: invoke('edit:plainText'), pasteAndMatchStyle: invoke('edit:pasteAndMatchStyle') } as BuilderApi['edit'],
   dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], chooseTableFile: invoke('dialogs:chooseTableFile'), defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
   projects: {
@@ -63,6 +63,7 @@ const api: BuilderApi = {
     apply: invoke('project:apply'),
     saveWhileAsking: invoke('project:saveWhileAsking'),
     previewRouteReady: invoke('project:previewRouteReady'),
+    warmPreviewRoute: invoke('project:warmPreviewRoute'),
     keepPage: invoke('project:keepPage'),
     keepPlace: invoke('project:keepPlace'),
     copy: invoke('project:copy'),
@@ -96,6 +97,7 @@ const api: BuilderApi = {
     addLibraryFont: invoke('project:addLibraryFont'),
     fontLibraryPreview: invoke('project:fontLibraryPreview'),
     fontsourceFamilies: invoke('project:fontsourceFamilies'),
+    importThemeSamples: invoke('project:importThemeSamples'),
     testSource: invoke('project:testSource'),
     saveSource: invoke('project:saveSource'),
     syncSource: invoke('project:syncSource'),

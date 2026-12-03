@@ -113,7 +113,7 @@ step('a site with an external link and a page outside the menu');
 const s1 = await snapshot();
 const header = s1.state.site.shell.header.rootIds[0];
 assert.ok((await apply([{ type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header, prop: 'links', index: 3, item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } } }], 'Add shop link')).ok);
-assert.ok((await apply([{ type: 'page.create', title: 'Notes', starter: 'intro' }], 'Add page Notes')).ok);
+assert.ok((await apply([{ type: 'page.create', title: 'Notes', layoutId: 'intro' }], 'Add page Notes')).ok);
 await pageRow('Notes').waitFor();
 await eventually(async () => assert.deepEqual(await menu(), ['Home', 'About', 'Contact', 'Shop', 'Lookbook']), 30000);
 

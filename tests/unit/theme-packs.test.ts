@@ -120,7 +120,12 @@ describe('a pack release', () => {
     // The themes the app ships, built again from what their releases hold.
     const sources = [authored('foundation'), authored('foundation-alt')];
     const built = sources.map((a) => buildPack(a));
-    for (const b of built) writeRelease(join(root, b.pack.id), b.pack, b.files);
+    // Their sample pictures are the committed releases' own files: pictures are made once, from the author's photos.
+    for (const b of built) {
+      const shipped = findTheme(b.pack.id)!;
+      const dir = join(ROOT, 'resources', b.pack.id === 'foundation' ? 'packs' : 'packs-dev', b.pack.id);
+      writeRelease(join(root, b.pack.id), { ...b.pack, media: shipped.media }, b.files, new Map((shipped.media ?? []).map((m) => [m.file, readFileSync(join(dir, m.file))])));
+    }
     const loaded = await Promise.all(built.map((b) => loadPackDir(join(root, b.pack.id), { dir: root, source: 'bundled' })));
     for (const [i, l] of loaded.entries()) {
       expect(JSON.stringify(l.pack.components)).toBe(JSON.stringify(sources[i].components));
@@ -181,8 +186,9 @@ describe('starting a project on a theme', () => {
     const author = createPack({ ...meta, id: 'sparse', name: 'Sparse', version: '1.0.0', license: 'MIT' });
     registerPacks([...listThemes(), buildPack(author.define(components.filter((c) => c.componentId !== 'hero.split').map((c) => author.adopt(c)))).pack]);
     expect(starterProblem('blank', 'sparse')).toBeNull();
-    expect(starterProblem('business', 'sparse')).toMatch(/^The Sparse theme cannot make the Business starter: Unknown component "hero\.split"/);
-    // One with every section, but a header without the navigation the starters fill in.
+    expect(starterProblem('business', 'sparse')).toMatch(/^The Sparse theme cannot make the Business: Site kit Business: the page "home": Sparse has no component "hero\.split"\./);
+    // One with every section, but a header without the navigation a kit fills in: a blank site places the header as it
+    // comes, with no menu, while the Business kit, whose header menu lists its pages, still makes its site.
     const bare = createPack({ ...meta, id: 'bare', name: 'Bare', version: '1.0.0', license: 'MIT' });
     const headless = components.map((c) => {
       const d = bare.adopt(c);
@@ -190,7 +196,8 @@ describe('starting a project on a theme', () => {
       return d;
     });
     registerPacks([...listThemes(), buildPack(bare.define(headless)).pack]);
-    expect(starterProblem('blank', 'bare')).toMatch(/^The Bare theme cannot make the Blank site: Header: property "links" is not compatible\./);
+    expect(starterProblem('blank', 'bare')).toBeNull();
+    expect(Object.values(createStarterState('business', 'Bare', false, 'bare').site.shell.header.nodes).every((n) => !('props' in n) || !Object.hasOwn(n.props, 'links'))).toBe(true);
     // And one whose image section lost the layout the Business starter chooses for it.
     const plain = createPack({ ...meta, id: 'plain', name: 'Plain', version: '1.0.0', license: 'MIT' });
     const fixed = components.map((c) => {
@@ -200,17 +207,15 @@ describe('starting a project on a theme', () => {
     });
     registerPacks([...listThemes(), buildPack(plain.define(fixed)).pack]);
     expect(starterProblem('blank', 'plain')).toBeNull();
-    expect(starterProblem('business', 'plain')).toMatch(/^The Plain theme cannot make the Business starter: Content with image: layout variant "media-end" is missing\./);
-    // A pack whose definitions cannot be compared is refused on its own; the others are still offered.
-    const broken = createPack({ ...meta, id: 'broken', name: 'Broken', version: '1.0.0', license: 'MIT' });
-    const odd = components.map((c) => {
-      const d = broken.adopt(c);
-      if (d.componentId === 'shell.header') (d.properties.ctaStyle as { options: unknown[] }).options.unshift(null);
-      return d;
-    });
-    registerPacks([...listThemes(), buildPack(broken.define(odd)).pack]);
-    expect(starterProblem('blank', 'broken')).toMatch(/^The Broken theme cannot make the Blank site: its sections could not be read/);
-    expect(starterProblem('blank', 'foundation-alt')).toBeNull();
+    expect(starterProblem('business', 'plain')).toMatch(/^The Plain theme cannot make the Business: Site kit Business: the page "home": Content with image has no option "media-end" on "layout"\./);
+    // A kit that cannot be made is refused on its own; the theme's other kits, and other themes, are still offered.
+    const siteKits = meta.siteKits!.map((k) => (k.id === 'business' ? { ...k, pages: k.pages.map((p) => (p.key === 'about' ? { ...p, tree: undefined, layout: 'nope' } : p)) } : k));
+    const broken = createPack({ ...meta, siteKits, id: 'broken', name: 'Broken', version: '1.0.0', license: 'MIT' });
+    registerPacks([...listThemes(), buildPack(broken.define(components.map((c) => broken.adopt(c)))).pack]);
+    expect(starterProblem('business', 'broken')).toMatch(/^The Broken theme cannot make the Business: Broken has no page layout "nope"\./);
+    expect(starterProblem('studio', 'broken')).toBeNull();
+    expect(starterProblem('blank', 'broken')).toBeNull();
+    expect(starterProblem('business', 'foundation-alt')).toBeNull();
   });
 });
 

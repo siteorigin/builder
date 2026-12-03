@@ -250,7 +250,7 @@ await apply(
   'Build Feature cards'
 );
 const [{ nodeId: cardsPlacement }] = await apply([{ type: 'node.insert', owner: home, parentId: null, definitionId: cardsId }], 'Place Feature cards');
-await apply([{ type: 'page.create', title: 'Opening times', route: '/opening-times/', starter: 'empty' }], 'Add a page');
+await apply([{ type: 'page.create', title: 'Opening times', route: '/opening-times/' }], 'Add a page');
 {
   const guide = Object.values((await snapshot()).state.pages).find((p) => p.title === 'Opening times');
   const owner = { kind: 'page', id: guide.id };

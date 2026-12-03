@@ -310,7 +310,9 @@ describe('the blocks (#664)', () => {
   });
 
   it('callout box: its heading, text and button', () => {
-    const out = html('block.callout', { actionLink: { href: '/contact/' } });
+    // The button shows only with its label, which the design leaves for the author to write beside its link.
+    expect(html('block.callout', { actionLink: { href: '/contact/' } })).not.toMatch(/<a href="\/contact\/"/);
+    const out = html('block.callout', { actionLabel: 'Book a call', actionLink: { href: '/contact/' } });
     expect(tags(out, 'h3')).toEqual(['Free first consultation']);
     expect(out).toContain('Tell us about the rooms you have in mind');
     expect(out).toMatch(/<a href="\/contact\/"[^>]*>Book a call<\/a>/);

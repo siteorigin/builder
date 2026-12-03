@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { ELEMENT_TAGS, TEXT_TAGS } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { createStarterState, STARTERS } from '@catalogue/starters';
+import { createStarterState, startersFor } from '@catalogue/starters';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { prop, P, type ComponentSpec } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
@@ -693,7 +693,7 @@ describe('shipped content (#189)', () => {
   // The themes' sections are Svelte code (built and checked in their own repository), so what Builder lays out from
   // element tags is the starters' pages.
   it('has no nesting problems in any starter', () => {
-    for (const { id } of STARTERS) {
+    for (const { id } of startersFor()) {
       const s = createStarterState(id, 'Test', false);
       expect(nesting(s), id).toEqual([]);
     }

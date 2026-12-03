@@ -19,7 +19,7 @@ function deepFreeze<T>(v: T): T {
 function project(): ProjectState {
   let s = createStarterState('business', 'Sharing', false);
   s = applyOperations(s, [
-    { type: 'page.create', pageId: 'pg_extra', title: 'Extra', route: '/extra/', starter: 'about' },
+    { type: 'page.create', pageId: 'pg_extra', title: 'Extra', route: '/extra/', layoutId: 'about' },
     { type: 'collection.create', collectionId: 'posts' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'One', publishedAt: '2026-01-01', draft: false, body: ['One.'] },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_two', title: 'Two', publishedAt: '2026-01-02', draft: false, body: ['Two.'] }
@@ -76,7 +76,7 @@ describe('applying a batch to part of a project', () => {
       setHeading(s, 'Changed'),
       { type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, componentId: 'layout.section' },
       { type: 'node.move', owner: { kind: 'page', id: 'pg_extra' }, nodeId: extraRoot, parentId: null, index: 0 },
-      { type: 'page.create', pageId: 'pg_more', title: 'More', route: '/more/', starter: 'faq' },
+      { type: 'page.create', pageId: 'pg_more', title: 'More', route: '/more/', layoutId: 'faq' },
       { type: 'entry.update', collectionId: 'posts', entryId: 'en_two', title: 'Two, again' },
       { type: 'page.update', pageId: 'pg_extra', route: '/extra-moved/' },
       { type: 'page.remove', pageId: 'pg_more' }

@@ -612,6 +612,7 @@ export function remoteApi(joinId: string): RemoteApi {
       // The host's preview is the host's: this computer has none to check a page on before the canvas opens it (#1529),
       // so the page is opened unchecked, and one the host's preview did not have yet is loaded again on its next reload.
       previewRouteReady: async () => null,
+      warmPreviewRoute: async () => undefined,
       savedComponents: async () => [],
       savedComponentThumb: async () => null,
       componentThumb: async () => ({ state: 'unavailable' as const }),
@@ -624,6 +625,8 @@ export function remoteApi(joinId: string): RemoteApi {
       addLibraryFont: async () => ({ ok: false, message: 'In a live session, the host adds fonts to the project.' }),
       fontLibraryPreview: (ref: LibraryFontRef, text?: string) => local().project.fontLibraryPreview(ref, text),
       fontsourceFamilies: () => local().project.fontsourceFamilies(),
+      // A theme's sample pictures are files on the host's computer: a guest's layout or pattern is placed without them.
+      importThemeSamples: async () => ({ ok: true as const, imported: 0 }),
       photoMetadata: async () => null,
       webCopyPlan: async () => null,
       // The host's store is read by the host's computer, so its products are chosen there.

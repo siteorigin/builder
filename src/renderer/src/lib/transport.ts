@@ -35,6 +35,8 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'lifecycle:request',
   'appearance',
   'create:progress',
+  // The themes installed on this computer.
+  'packs:changed',
   'projects:unpacking',
   'remote:state',
   'remote:changed',

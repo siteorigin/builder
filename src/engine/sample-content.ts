@@ -13,7 +13,9 @@ import { isBinding } from '@shared/types';
 import { hiddenInTree, renderedContentKnown, renderedTables, treeParents, type RenderedContent } from '@generator/checks';
 import { teaserFields } from '@shared/page-teasers';
 import { resolveLink } from '@generator/index';
-import { STARTER_ASSETS, businessStarterCopy, type StarterAsset } from '@catalogue/starters';
+import { kitStarterCopy, type StarterAsset } from '@catalogue/starters';
+import { listThemes } from '@catalogue/index';
+import { sampleAssetId } from './theme-content';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { holdsSampleContact } from '@shared/sample-contact';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -146,13 +148,15 @@ interface CopyLookup {
 /** Values of the shared header and footer that are the site's own (its name, its menus, the copyright line), not sample copy. */
 const OWN_VALUES: Record<string, readonly string[]> = { 'shell.header': ['siteName', 'links'], 'shell.footer': ['siteName', 'links', 'copyright'] };
 
-let lookup: CopyLookup | undefined;
+const lookups = new Map<string, CopyLookup>();
 
-/** The Business starter's copy, read once (null while this build's default theme cannot make the starter). */
-function starterCopy(): CopyLookup | null {
-  if (lookup) return lookup;
+/** A site kit's copy, read once per kit (null while its theme is not installed or cannot make it). */
+function starterCopy(kit: { theme: string; kit: string }): CopyLookup | null {
+  const key = `${kit.theme}\u0000${kit.kit}`;
+  const known = lookups.get(key);
+  if (known) return known;
   try {
-    const made = businessStarterCopy(NAME);
+    const made = kitStarterCopy(kit.theme, kit.kit, NAME);
     const fields = new Map<string, string[]>();
     const byProp = new Map<string, string[]>();
     const add = (componentId: string, key: string, v: unknown) => {
@@ -171,12 +175,18 @@ function starterCopy(): CopyLookup | null {
           for (const it of v as Array<Record<string, unknown>>) for (const [field, x] of Object.entries(it)) field !== 'id' && add(componentId, `${prop}|${field}`, x);
         else add(componentId, `${prop}|`, v);
       }
-    lookup = { fields, byProp, descriptions: made.descriptions.map(stableJson) };
+    const lookup = { fields, byProp, descriptions: made.descriptions.map(stableJson) };
+    lookups.set(key, lookup);
+    return lookup;
   } catch {
     // Its theme not loaded yet, say: read again next time.
     return null;
   }
-  return lookup;
+}
+
+/** Every installed theme's sample pictures, as the assets a project gets for them. */
+function sampleAssets(): StarterAsset[] {
+  return listThemes().flatMap((t) => (t.media ?? []).map((m) => ({ id: sampleAssetId(t.id, m.id), name: m.name, alt: m.alt })));
 }
 
 /**
@@ -205,7 +215,7 @@ function isStarterCopy(written: string[] | undefined, v: unknown, names: readonl
 /** The bundled sample photo whose description `alt` is, word for word. */
 export function starterPhotoFor(alt: unknown): StarterAsset | undefined {
   const text = typeof alt === 'string' ? alt.trim() : '';
-  return text ? STARTER_ASSETS.find((a) => a.alt === text) : undefined;
+  return text ? sampleAssets().find((a) => a.alt === text) : undefined;
 }
 
 /**
@@ -229,7 +239,7 @@ export function suppliedDescription(state: ProjectState, assetId: string | null 
 
 /** The bundled starter photos still in the library, by ID: a file the author picked to replace one (a relink) has its name. */
 function starterPhotos(state: ProjectState): Map<string, StarterAsset> {
-  return new Map(STARTER_ASSETS.flatMap((a) => (Object.hasOwn(state.assets.assets, a.id) && state.assets.assets[a.id]?.kind === 'image' && !state.assets.assets[a.id].originalName ? [[a.id, a] as const] : [])));
+  return new Map(sampleAssets().flatMap((a) => (Object.hasOwn(state.assets.assets, a.id) && state.assets.assets[a.id]?.kind === 'image' && !state.assets.assets[a.id].originalName ? [[a.id, a] as const] : [])));
 }
 
 /** A column's name, as the table shows it: text or a number, anything else nothing. */
@@ -511,7 +521,8 @@ export function sampleContentDiagnostics(state: ProjectState, live: ProjectState
   // Only a site the Business starter made holds its copy; in any other, the same words are the author's own. The name
   // it wrote its copy with: a sentence naming the site any other way is the author's too.
   const made = typeof state.manifest.starterSiteName === 'string' && state.manifest.starterSiteName.trim() ? state.manifest.starterSiteName : null;
-  const copy = made ? starterCopy() : null;
+  const kit = state.manifest.starterKit;
+  const copy = made && kit && typeof kit.theme === 'string' && typeof kit.kit === 'string' ? starterCopy(kit) : null;
   const names = made ? [made] : [];
   const photos = starterPhotos(live);
   const out: Diagnostic[] = [];

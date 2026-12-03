@@ -13,6 +13,8 @@ import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
 import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { prepareSamples } from './theme-content';
+import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
 import { activeWorkspace, canvasCovered, panelAfter, workspaceFor } from './workspace';
 import { focusInspector } from './inspector-focus';
@@ -26,6 +28,7 @@ import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
 import { EARLIER_MS, appliesLanded, refusedWithin, trackApply, within, type ApplyOutcome } from './pending';
 import { keepUnshownLinks } from './richtext';
 import { linkShown } from '@shared/archives';
+import { perfWork } from './perf';
 import { siteFeedGap } from '@generator/rss';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
 import { showAsset } from './place';
@@ -728,6 +731,33 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown): P
 }
 
 /**
+ * Insert one of an installed theme's patterns where a section goes now (catalogue/content.ts): its sample pictures
+ * imported first, then its sections placed as one change and the first of them selected. Resolves to the history entry
+ * the change made.
+ */
+export async function insertPattern(packId: string, patternId: string, label: string): Promise<string | undefined> {
+  const snap = getState().snapshot;
+  const at = insertionPoint('section', getState().selection, snap, undefined, getState().slotTarget);
+  if (!snap || !at) return;
+  if (at.owner.kind === 'shell') return void toast('Patterns go on a page. Select a section on the page to add it after.', 'info');
+  const pack = findTheme(packId);
+  const pattern = pack?.patterns?.find((p) => p.id === patternId);
+  if (!pack || !pattern) return;
+  const { problem } = await prepareSamples(api.project, pack, pattern.tree);
+  if (problem) toast(`The pattern’s sample pictures couldn’t be added: ${problem}`, 'info');
+  const from = getState();
+  const op: EditOperation = { type: 'pattern.insert', owner: at.owner, parentId: at.parentId, ...(at.slot !== undefined ? { slot: at.slot } : {}), ...(at.index !== undefined ? { index: at.index } : {}), patternId, ...(packId === snap.state.site.themeId ? {} : { packId }) };
+  const done = await commitOps([op], `Insert ${label} ${placeWords(snap.state, at.owner)}`);
+  const first = done?.ok ? (done.results?.[0]?.nodeId as string | undefined) : undefined;
+  if (!first) return;
+  const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: first };
+  const now = getState();
+  if (now.mode === 'edit' && now.pageId === from.pageId && now.templateMode === from.templateMode) markArrival(ref);
+  setState({ selection: ref, rightTab: 'inspect' });
+  return done?.entryId;
+}
+
+/**
  * Insert `spec` (called `name`) at `at`, a place the author pointed at (a drop from Insert onto the canvas, one of its
  * Add buttons, or a slot's Add in the Inspector), as one change planned on the project as `snap` had it: refused if the
  * project has moved on since. Selected while the author is still on the page (or layout) it went on, with the arrival
@@ -1332,6 +1362,10 @@ export function setShownPageReturn(back: () => void) {
 }
 
 export function selectPage(pageId: string, target?: ElementRef | null) {
+  // Timed with the React render and commit it sets off (scripts/perf: pageSwitch).
+  perfWork('page.select', () => choosePage(pageId, target));
+}
+function choosePage(pageId: string, target?: ElementRef | null) {
   // A page chosen while a post is previewed ends that preview: the canvas goes to the page (see Editor). One chosen
   // while the post writer or the SEO view covers the canvas puts it away, so the page shows and the editor names it
   // (#578, #700); the page was not on screen, so it opens at its place as another page does.

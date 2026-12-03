@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, ProjectState, ResponsiveStyles, TextNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { STARTERS, createStarterState } from '@catalogue/starters';
+import { createStarterState, startersFor } from '@catalogue/starters';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
@@ -373,7 +373,7 @@ describe('the check as Project health runs it', () => {
 
   it('finds nothing in any starter of any theme', () => {
     for (const theme of listThemes())
-      for (const starter of STARTERS) expect(contrast(createStarterState(starter.id, 'Site', false, theme.id)), `${theme.id} ${starter.id}`).toEqual([]);
+      for (const starter of startersFor(theme.id)) expect(contrast(createStarterState(starter.id, 'Site', false, theme.id)), `${theme.id} ${starter.id}`).toEqual([]);
   });
 
   it('is advice: kept by the validation cache for pages that did not change, and left out of what a save checks', () => {

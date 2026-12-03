@@ -286,7 +286,7 @@ describe('agent orchestrator', () => {
   it('completes a multi-tool run as one history group that can be undone (A02, A09)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'read_project', {})],
-      (req) => [call('c2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.create', title: 'Services', starter: 'intro' }] })],
+      (req) => [call('c2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.create', title: 'Services', layoutId: 'intro' }] })],
       () => [call('c3', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: session.state.site.shell.header.rootIds[0], prop: 'links', item: { label: 'Services', link: '/services/' } }] })],
       () => finish('Added a Services page and linked it from the header.')
     ]);
@@ -4490,7 +4490,7 @@ describe('run budget, parallel calls and validation', () => {
     let session: ProjectSession;
     const env = await setup(
       [
-        () => [call('c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Pricing', starter: 'empty' }] })],
+        () => [call('c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Pricing' }] })],
         () => finish('Added a pricing page.'),
         () => [call('c2', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'node.insert', owner: { kind: 'page', id: pricingPage(session)!.id }, componentId: 'pricing.plans' }] })],
         () => finish('Added a pricing page with plans.')
@@ -4576,7 +4576,7 @@ describe('run budget, parallel calls and validation', () => {
   it('treats a compile error that moved along the same line as new, even with the same message (#132)', async () => {
     const error = (column: number) => ({ severity: 'error' as const, code: 'COMPILE', message: 'Card (line 1): Attributes need to be unique', site: `src/lib/components/custom/Card.svelte:1:${column}` });
     const env = await setup(
-      [() => [call('c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Pricing', starter: 'empty' }] })], () => finish('Done.'), () => finish('Done again.'), () => finish('Really done.')],
+      [() => [call('c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Pricing' }] })], () => finish('Done.'), () => finish('Done again.'), () => finish('Really done.')],
       { compileAll: async (s) => [error(Object.values(s.state.pages).some((p) => p.title === 'Pricing') ? 21 : 7)] }
     );
     const { result } = await env.run('Add a pricing page');
@@ -4588,7 +4588,7 @@ describe('run budget, parallel calls and validation', () => {
   it('reverts when repairs run out (Validating → Repairing → failed)', async () => {
     const { session, run } = await setup(
       [
-        () => [call('c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Pricing', starter: 'empty' }] })],
+        () => [call('c1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'Pricing' }] })],
         () => finish('Done.'),
         () => finish('Done again.'),
         () => finish('Really done.')
@@ -7836,7 +7836,7 @@ describe('the preview check before a changed run finishes (#742)', () => {
   it('checks every page the run changed, however many, and nothing for a component not placed yet', async () => {
     const inspected: Array<[string, number]> = [];
     const titles = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
-    const env = await setup([() => [call('p1', 'apply_operations', { expectedRevision: 0, operations: titles.map((title) => ({ type: 'page.create', title, starter: 'intro' })) })], () => finish('Added six pages.')], {
+    const env = await setup([() => [call('p1', 'apply_operations', { expectedRevision: 0, operations: titles.map((title) => ({ type: 'page.create', title, layoutId: 'intro' })) })], () => finish('Added six pages.')], {
       inspectLayout: async (pageId, width) => (inspected.push([pageId, width]), clean(width))
     });
     const { result } = await env.run('Add six blank pages');

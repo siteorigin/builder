@@ -273,7 +273,7 @@ describe('the typed entity in the page’s connected graph', () => {
   /** A Person's site with a Service page made from the FAQ starter, its FAQ the release's code component. */
   const guide = () => {
     const { state } = seoSite();
-    const s = run(state, { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ruiz' } }, { type: 'page.create', pageId: 'pg_guide', title: 'Glazing guide', route: '/guide/', starter: 'faq' });
+    const s = run(state, { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ruiz' } }, { type: 'page.create', pageId: 'pg_guide', title: 'Glazing guide', route: '/guide/', layoutId: 'faq' });
     return typed(s, { type: 'Service', serviceType: 'Glazing lessons' }, 'pg_guide');
   };
 

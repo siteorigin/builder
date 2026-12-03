@@ -257,7 +257,10 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
   it('counts a call to action beside an empty list once it has words and somewhere to go', () => {
     const { s, placed } = emptied('content.steps', 'steps');
     expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);
+    // Foundation ships the button without words (a kit sets them with its link): somewhere to go alone is no call to action.
     placed[0].props.actionLink = { type: 'url', target: 'https://example.com/book' };
+    expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);
+    placed[0].props.actionLabel = 'Book a home visit';
     expect(emptySections(s, home(s))).toEqual([]);
     placed[0].props.actionLabel = '';
     expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);

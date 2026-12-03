@@ -1,4 +1,4 @@
-// The theme releases built from siteorigin/builder-components and committed here (#997): they load as the app loads
+// The theme releases built from siteorigin/builder-themes and committed here (#997): they load as the app loads
 // them at startup and are the releases the lock pins, so a change to the pack format or the schema that stops them
 // loading fails here, on PR CI too (vitest.config.ts reruns the suite when a release or the lock changes).
 import { afterEach, describe, expect, it } from 'vitest';
@@ -67,7 +67,7 @@ describe('the committed theme releases', () => {
     expect(defaultTheme()).toBe(foundation);
     expect(findTheme('foundation-alt')).toBe(catalogue.packs.find((p) => p.id === 'foundation-alt'));
     expect(findTheme('foundation-alt')?.devOnly).toBe(true);
-    // builder-components' Foundation is made of Svelte components.
+    // builder-themes' Foundation is made of Svelte components.
     expect(foundation.components.every((c) => c.kind === 'code')).toBe(true);
     const blank = createStarterState('blank', 'Pack search', false);
     const pageId = blank.site.homePageId;
@@ -78,7 +78,7 @@ describe('the committed theme releases', () => {
       } }
     ]).state;
     expect(buildSearchIndex(withText).find((entry) => entry.route === '/')?.text).toContain('A walnut bench made for the library.');
-    const withIntro = applyOperations(withText, [{ type: 'page.create', title: 'Gallery', route: '/gallery/', starter: 'intro' }]).state;
+    const withIntro = applyOperations(withText, [{ type: 'page.create', title: 'Gallery', route: '/gallery/', layoutId: 'intro' }]).state;
     const gallery = Object.values(withIntro.pages).find((page) => page.route === '/gallery/')!;
     const heading = renderedContent(withIntro, gallery).find((content) => content.value === 'Gallery');
     expect(heading?.custom).toBeUndefined();
@@ -152,7 +152,7 @@ describe('the committed theme releases', () => {
   });
 
   it('keep the fixture to Foundation with other token values, so a change reaches both releases or neither (#2610)', () => {
-    // builder-components builds foundation-alt from Foundation's own components, stylesheet and profile, changing only
+    // builder-themes builds foundation-alt from Foundation's own components, stylesheet and profile, changing only
     // some tokens' values; a change made to one committed release and not the other is one a rebuild would not make.
     const read = (r: (typeof LOCKED_RELEASES)[number]) => JSON.parse(readFileSync(join(ROOT, r.dir, r.id, PACK_MANIFEST), 'utf8')) as PackManifest;
     const [foundation, alt] = ['foundation', 'foundation-alt'].map((id) => read(LOCKED_RELEASES.find((r) => r.id === id)!));
@@ -212,7 +212,7 @@ describe('the committed theme releases', () => {
     // Exactly as the refresh writes it, so a refresh that changes nothing changes no byte.
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockJson(lock));
     expect(lockJson(lock)).toBe(
-      `{\n\t"builderComponentsCommit": "${lock.builderComponentsCommit}",\n\t"packs": {\n${LOCKED_RELEASES.map(({ id }) => `\t\t"${id}": {\n\t\t\t"version": "${lock.packs[id].version}",\n\t\t\t"digest": "${lock.packs[id].digest}"\n\t\t}`).join(',\n')}\n\t}\n}\n`
+      `{\n\t"builderThemesCommit": "${lock.builderThemesCommit}",\n\t"packs": {\n${LOCKED_RELEASES.map(({ id }) => `\t\t"${id}": {\n\t\t\t"version": "${lock.packs[id].version}",\n\t\t\t"digest": "${lock.packs[id].digest}"\n\t\t}`).join(',\n')}\n\t}\n}\n`
     );
     const write = (v: unknown) => writeFileSync(join(root, LOCK_FILE), JSON.stringify(v));
     write({ ...lock, packs: { ...lock.packs, signal: lock.packs.foundation } });
@@ -221,8 +221,8 @@ describe('the committed theme releases', () => {
     expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a version and a SHA-256 digest.`);
     write({ ...lock, packs: { ...lock.packs, foundation: { ...lock.packs.foundation, version: '' } } });
     expect(() => readLock(root)).toThrow(`${LOCK_FILE}: foundation needs a version and a SHA-256 digest.`);
-    write({ ...lock, builderComponentsCommit: 'main' });
-    expect(() => readLock(root)).toThrow(`${LOCK_FILE} names no builder-components commit.`);
+    write({ ...lock, builderThemesCommit: 'main' });
+    expect(() => readLock(root)).toThrow(`${LOCK_FILE} names no builder-themes commit.`);
     rmSync(join(root, LOCK_FILE));
     expect(await committedReleaseProblems(root)).toEqual([`${LOCK_FILE} is missing.`]);
   });
@@ -262,26 +262,26 @@ describe('the committed theme releases', () => {
   });
 });
 
-describe('finding a builder-components checkout', () => {
+describe('finding a builder-themes checkout', () => {
   it('takes the one the environment names, and refuses a folder that is not one', () => {
     const root = tmp();
     const checkout = join(tmp(), 'components');
     mkdirSync(join(checkout, 'themes'), { recursive: true });
-    writeFileSync(join(checkout, 'themes', 'index.ts'), '');
+    writeFileSync(join(checkout, 'themes', 'bundled.ts'), '');
     expect(findCheckout(root, { [CHECKOUT_ENV]: checkout })).toBe(checkout);
-    expect(() => findCheckout(root, { [CHECKOUT_ENV]: join(root, 'missing') })).toThrow(/is not a builder-components checkout/);
+    expect(() => findCheckout(root, { [CHECKOUT_ENV]: join(root, 'missing') })).toThrow(/is not a builder-themes checkout/);
   });
 
   it('takes a relative path from the checkout it builds, before one beside it', () => {
     const parent = tmp();
     const root = join(parent, 'builder');
-    for (const d of [join(parent, 'builder-components'), join(parent, 'named')]) {
+    for (const d of [join(parent, 'builder-themes'), join(parent, 'named')]) {
       mkdirSync(join(d, 'themes'), { recursive: true });
-      writeFileSync(join(d, 'themes', 'index.ts'), '');
+      writeFileSync(join(d, 'themes', 'bundled.ts'), '');
     }
     mkdirSync(root);
     expect(findCheckout(root, { [CHECKOUT_ENV]: '  ../named ' })).toBe(join(parent, 'named'));
-    expect(findCheckout(root, { [CHECKOUT_ENV]: '' })).toBe(join(parent, 'builder-components'));
+    expect(findCheckout(root, { [CHECKOUT_ENV]: '' })).toBe(join(parent, 'builder-themes'));
   });
 
   it('finds one beside the main checkout from a worktree of it', () => {
@@ -294,10 +294,10 @@ describe('finding a builder-components checkout', () => {
     git(main, 'commit', '-q', '--allow-empty', '-m', 'init');
     git(main, 'worktree', 'add', '-q', '--detach', worktree);
     expect(findCheckout(worktree, {})).toBeNull();
-    mkdirSync(join(parent, 'builder-components', 'themes'), { recursive: true });
-    writeFileSync(join(parent, 'builder-components', 'themes', 'index.ts'), '');
+    mkdirSync(join(parent, 'builder-themes', 'themes'), { recursive: true });
+    writeFileSync(join(parent, 'builder-themes', 'themes', 'bundled.ts'), '');
     // Git names the main checkout by its real path.
-    expect(findCheckout(worktree, {})).toBe(join(realpathSync(parent), 'builder-components'));
+    expect(findCheckout(worktree, {})).toBe(join(realpathSync(parent), 'builder-themes'));
   });
 
   it('finds one beside the checkout, and none when there is none', () => {
@@ -305,8 +305,8 @@ describe('finding a builder-components checkout', () => {
     const root = join(parent, 'builder');
     mkdirSync(root);
     expect(findCheckout(root, {})).toBeNull();
-    mkdirSync(join(parent, 'builder-components', 'themes'), { recursive: true });
-    writeFileSync(join(parent, 'builder-components', 'themes', 'index.ts'), '');
-    expect(findCheckout(root, {})).toBe(join(parent, 'builder-components'));
+    mkdirSync(join(parent, 'builder-themes', 'themes'), { recursive: true });
+    writeFileSync(join(parent, 'builder-themes', 'themes', 'bundled.ts'), '');
+    expect(findCheckout(root, {})).toBe(join(parent, 'builder-themes'));
   });
 });
