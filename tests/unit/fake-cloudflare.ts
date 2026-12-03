@@ -74,7 +74,7 @@ export interface FakeZone {
   status?: 'active' | 'pending';
   /** `partial` when its DNS is kept elsewhere and only some names are sent to Cloudflare (a CNAME setup): full when not said. */
   type?: 'full' | 'partial';
-  records: { id: string; type: string; name: string; content: string; proxied: boolean }[];
+  records: { id: string; type: string; name: string; content: string; proxied: boolean; comment?: string }[];
 }
 
 /** How a new domain goes from pending to active: Cloudflare checks its CNAME, then issues its certificate. */
@@ -423,9 +423,9 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (!m[2] && req.method === 'GET') return page(zone.records.filter((r) => !query.get('name') || r.name === query.get('name')), query, true);
     if (cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
     if (!m[2] && req.method === 'POST') {
-      const b = req.json as { type: string; name: string; content: string; proxied?: boolean };
+      const b = req.json as { type: string; name: string; content: string; proxied?: boolean; comment?: string };
       if (zone.records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME'))) return refusal(400, 81053, 'An A, AAAA, or CNAME record with that host already exists.');
-      const r = { id: `rec-${zone.records.length + 1}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true };
+      const r = { id: `rec-${zone.records.length + 1}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true, ...(b.comment ? { comment: b.comment } : {}) };
       zone.records.push(r);
       return envelope(r);
     }

@@ -466,6 +466,8 @@
   .publish-domain-choices > li { display: flex; flex-direction: column; gap: 4px; text-wrap: pretty; overflow-wrap: anywhere; }
   .publish-domain-choices strong { color: var(--text); font-weight: 600; }
   .publish-domain-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
+  .publish-domain-left { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 0; font-size: 12px; overflow-wrap: anywhere; }
+  .publish-domain-left .publish-domain-warn > span { min-width: 0; text-wrap: pretty; }
   .publish-domain-warn > svg { flex: none; margin-top: 2px; color: var(--amber); }
   .publish-domain-choice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .publish-domain-offer { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--text-2); }

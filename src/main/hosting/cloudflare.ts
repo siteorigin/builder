@@ -624,6 +624,8 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
     getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
     removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal),
+    // Only a Pages project's: Cloudflare makes and removes a Worker's record itself.
+    domainDns: async (token, target, name, signal) => (target.kind === 'worker' ? 'kept' : domains.domainDns(token, target, name, signal)),
     // Signing in through the browser, and renewing and revoking a sign-in (cloudflare-oauth.ts, #2632): each only
     // where the configuration has a client, and signing in only where it is switched on.
     ...createCloudflareOAuth(opts.oauth ?? CLOUDFLARE_OAUTH, { fetch: opts.fetch, now: opts.now })

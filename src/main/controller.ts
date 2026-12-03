@@ -139,6 +139,7 @@ import {
   type HostingConnection,
   type HostingConnectResult,
   type HostingDomain,
+  type HostingDomainDnsResult,
   type HostingDomainResult,
   type HostingDomainsResult,
   type HostingRemoveDomainResult,
@@ -1134,6 +1135,8 @@ const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font
 const DOMAIN_METHODS = ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const;
 /** How long a host has to answer about the author's domains (#2645) before the dialog is told it took too long. */
 const DOMAIN_MS = 60_000;
+/** How long it has to say what removing one would do to its DNS (#3326), which the confirmation waits for. */
+const DOMAIN_DNS_MS = 10_000;
 /** How much longer than that the dialog waits for an adapter that stops slowly, before saying the host took too long. */
 const DOMAIN_GRACE_MS = 5_000;
 
@@ -11618,19 +11621,19 @@ export class Controller {
   }
 
   /**
-   * A host's call about the target's domains, given DOMAIN_MS to answer: a host still working past it (an adapter
+   * A host's call about the target's domains, given `ms` (DOMAIN_MS when not said) to answer: a host still working past it (an adapter
    * confirming a lost answer, say) is said to have taken too long, and the dialog is free again. `settled` runs once the
    * call itself is over, whatever was said meanwhile.
    */
-  private static async domainBounded<T>(call: (signal: AbortSignal) => Promise<T>, settled?: () => void): Promise<T | 'late'> {
-    const going = call(AbortSignal.timeout(DOMAIN_MS));
+  private static async domainBounded<T>(call: (signal: AbortSignal) => Promise<T>, settled?: () => void, ms = DOMAIN_MS): Promise<T | 'late'> {
+    const going = call(AbortSignal.timeout(ms));
     // Its end is heard here too, so an answer that comes after the dialog was told is never an unhandled rejection.
     void going.then(
       () => settled?.(),
       () => settled?.()
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), DOMAIN_MS + DOMAIN_GRACE_MS)));
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), ms + DOMAIN_GRACE_MS)));
     try {
       return await Promise.race([going, late]);
     } finally {
@@ -11747,6 +11750,28 @@ export class Controller {
     }
   }
 
+  /**
+   * What removing the domain would do to its DNS (#3326), for the confirmation to say: read at the host now, and nothing
+   * changed. A host that does not answer soon is `unknown`, so the author is never kept waiting for the question.
+   */
+  hostingDomainDns(request: unknown): Promise<HostingDomainDnsResult> {
+    return timed('controller.hostingDomainDns', () => this.hostingDomainDnsNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingDomainDnsNow(request: unknown): Promise<HostingDomainDnsResult> {
+    const asked = Controller.domainAsked(request);
+    if (!asked) return { ok: false, code: 'invalid', message: 'That isn’t a domain name.' };
+    try {
+      const at = await this.hostingDomainTarget(asked.bindingId);
+      if ('ok' in at) return at;
+      if (!at.adapter.domainDns) return { ok: true, dns: 'kept' };
+      const dns = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => 'unknown' as const);
+      return { ok: true, dns: dns === 'made' || dns === 'kept' ? dns : 'unknown' };
+    } catch {
+      return { ok: true, dns: 'unknown' };
+    }
+  }
+
   /** Take the domain off the target the author confirmed (#2645): one it doesn't have is already off. */
   hostingRemoveDomain(request: unknown): Promise<HostingRemoveDomainResult> {
     return timed('controller.hostingRemoveDomain', () => this.hostingRemoveDomainNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
@@ -11759,8 +11784,9 @@ export class Controller {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
       return await this.hostingDomainWrite(at, true, async (signal): Promise<HostingRemoveDomainResult> => {
-        await at.adapter.removeDomain!(at.token, at.target, asked.name, signal);
-        return { ok: true };
+        const said = await at.adapter.removeDomain!(at.token, at.target, asked.name, signal);
+        // Off the target, whatever became of its DNS record: one still there is told, not taken as a failure (#3326).
+        return { ok: true, ...(said?.left ? { left: redactSecrets(said.left, at.secrets) } : {}) };
       });
     } catch {
       return { ok: false, code: 'failed', message: `${asked.name} could not be removed. Try again.` };

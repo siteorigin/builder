@@ -12,7 +12,7 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -209,8 +209,17 @@ export interface HostingProviderAdapter {
   listDomains?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingDomain[]>;
   /** One domain on the target, as the host has it now; `not-found` when the target has no such domain. */
   getDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain>;
-  /** Detach `name` from the target. Removing one the target does not have is done already, and does nothing. */
-  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<void>;
+  /**
+   * Detach `name` from the target, and delete the DNS record the adapter made for it (#3326), never another. Removing one
+   * the target does not have is done already. A domain that came off while its record stayed, or could not be looked
+   * for, is a removal that says so (`left`, the words the author is told), never a failure.
+   */
+  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<{ left: string } | void>;
+  /**
+   * What removing `name` would do to its DNS (#3326), changing nothing: for a host where the adapter makes DNS records
+   * itself and removes them with the domain. `unknown` when the host does not say.
+   */
+  domainDns?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomainDns>;
   /**
    * Whether `token` still reaches the target, asked before a publish builds anything (#2652): one quick request, never
    * tried again, that resolves when the target is there and the token may publish to it. Throws HostingUnreachable when

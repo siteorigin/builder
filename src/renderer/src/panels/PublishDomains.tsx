@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, CircleCheck, Clock, ExternalLink, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { connectedAccount, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult } from '@shared/hosting';
+import { connectedAccount, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
 import { CopyText } from '../components/CopyText';
 import { Disclosure } from '../components/Disclosure';
@@ -26,6 +26,17 @@ let removeAskSeq = 0;
 // Track in-flight removals by scope across dialog close/reopen so a reopened Publish dialog waits and refreshes on settle.
 const activeRemovals = new Map<string, Set<string>>();
 const removalListeners = new Map<string, Set<(succeeded: boolean) => void>>();
+// What each removal left in DNS (#3326), by scope and domain: kept here, as the domain's row is gone and the dialog may be
+// closed by the time it is known. It stays until the author dismisses it, adds the domain again, or the app closes.
+const recordsLeft = new Map<string, Record<string, string>>();
+/** Keep (or with '', forget) what removing `name` from the scope `key` left in DNS, and say all that scope has left. */
+function keepLeft(key: string, name: string, left: string): Record<string, string> {
+  const { [name]: _was, ...rest } = recordsLeft.get(key) ?? {};
+  const now = left ? { ...rest, [name]: left } : rest;
+  if (Object.keys(now).length) recordsLeft.set(key, now);
+  else recordsLeft.delete(key);
+  return now;
+}
 const hasActiveRemoval = (key: string) => (activeRemovals.get(key)?.size ?? 0) > 0;
 function notifyRemovals(key: string, succeeded: boolean) {
   removalListeners.get(key)?.forEach((fn) => fn(succeeded));
@@ -117,6 +128,8 @@ export interface HostingDomainsState {
   checks: Record<string, DomainCheckResult>;
   /** What the last Remove of each domain came to, when the host refused it. */
   removeErrors: Record<string, string>;
+  /** The DNS record each removed domain left at the host, or that could not be looked for: kept until dismissed. */
+  left: Record<string, string>;
   /** A domain checked on demand that the host no longer lists. */
   missingCheck: (DomainCheckResult & { name: string }) | null;
   /** The most recent manual check completion, for live-region announcements even when nothing changed. */
@@ -126,6 +139,7 @@ export interface HostingDomainsState {
   check(name?: string): void;
   add(name: string): Promise<boolean>;
   remove(name: string): Promise<boolean>;
+  dismissLeft(name: string): void;
 }
 
 /**
@@ -147,6 +161,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, DomainCheckResult>>({});
   const [removeErrors, setRemoveErrors] = useState<Record<string, string>>({});
+  const [left, setLeft] = useState<Record<string, string>>({});
   const [missingCheck, setMissingCheck] = useState<HostingDomainsState['missingCheck']>(null);
   const [lastManual, setLastManual] = useState<HostingDomainsState['lastManual']>(null);
   const [lastRemoved, setLastRemoved] = useState<HostingDomainsState['lastRemoved']>(null);
@@ -311,6 +326,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     setNotes({});
     setChecks({});
     setRemoveErrors({});
+    setLeft(recordsLeft.get(key) ?? {});
     setMissingCheck(null);
     setLastManual(null);
     setLastRemoved(null);
@@ -331,6 +347,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       const next = [...(activeRemovals.get(key) ?? [])][0] ?? null;
       removingNow.current = !!next;
       setRemoving(next);
+      setLeft(recordsLeft.get(key) ?? {});
       if (succeeded) onRemovedRef.current?.();
       onRemovingChangeRef.current?.(!!next);
       if (!next && !mutatingNow.current) void read(null, true);
@@ -409,6 +426,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         if (r.ok) {
           setNotes(({ [r.domain.name]: _gone, ...rest }) => rest);
           setRemoveErrors(({ [r.domain.name]: _gone, ...rest }) => rest);
+          // Its record is in use again.
+          setLeft(keepLeft(at, r.domain.name, ''));
           setChecks(({ [r.domain.name]: _gone, ...rest }) => rest);
           setDomains((now) => {
             const list = now ?? [];
@@ -455,7 +474,10 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       try {
         const r: HostingRemoveDomainResult = await api.project.hostingRemoveDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed. Try again.` }));
         removedOk = r.ok;
+        // Kept whatever the dialog shows by now: nothing else would tell the author of it.
+        const leftNow = r.ok ? keepLeft(at, name, r.left ?? '') : null;
         if (scope.current !== at || e !== epoch.current) return false;
+        if (leftNow) setLeft(leftNow);
         if (r.ok) {
           setNotes(({ [name]: _gone, ...rest }) => rest);
           setChecks(({ [name]: _gone, ...rest }) => rest);
@@ -492,6 +514,10 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     [read, stop, interruptCheck]
   );
 
+  const dismissLeft = useCallback((name: string) => {
+    if (scope.current) setLeft(keepLeft(scope.current, name, ''));
+  }, []);
+
   return {
     domains: key ? domains : null,
     problem: key ? problem : '',
@@ -502,12 +528,14 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     notes: key ? notes : {},
     checks: key ? checks : {},
     removeErrors: key ? removeErrors : {},
+    left: key ? left : {},
     missingCheck: key ? missingCheck : null,
     lastManual: key ? lastManual : null,
     lastRemoved: key ? lastRemoved : null,
     check,
     add,
-    remove
+    remove,
+    dismissLeft
   };
 }
 
@@ -666,6 +694,7 @@ function DomainRow({
   checkingThis,
   checkDisabled,
   removingThis,
+  lookingUp,
   removeDisabled,
   checked,
   note,
@@ -687,6 +716,8 @@ function DomainRow({
   checkingThis: boolean;
   checkDisabled: boolean;
   removingThis: boolean;
+  /** Its DNS is being looked at, before its Remove confirmation opens. */
+  lookingUp: boolean;
   removeDisabled: boolean;
   checked?: DomainCheckResult;
   /** What its last TXT check came to, when the host refused it. */
@@ -720,7 +751,7 @@ function DomainRow({
             aria-disabled={removeDisabled || undefined}
             onClick={() => !removeDisabled && onRemove()}
           >
-            {removingThis ? 'Removing…' : 'Remove'}
+            {removingThis ? 'Removing…' : lookingUp ? 'Checking DNS…' : 'Remove'}
           </button>
         )}
       </div>
@@ -890,6 +921,15 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   domainsRef.current = state.domains;
   const askingRef = useRef<string | null>(null);
   const askingDomainRef = useRef<string | null>(null);
+  // The domain whose DNS is being looked at, before its confirmation opens.
+  const [lookingUp, setLookingUp] = useState<string | null>(null);
+  /** Withdraw the Remove question, open or about to be. */
+  const dropAsk = useCallback(() => {
+    if (askingRef.current) withdrawConfirm(askingRef.current);
+    askingRef.current = null;
+    askingDomainRef.current = null;
+    setLookingUp(null);
+  }, []);
 
   // Withdraw an open Remove confirmation and cancel pending frames if the target changes or the section unmounts.
   useEffect(
@@ -897,26 +937,16 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       pendingSay.current = '';
       cancelAnimationFrame(announceRaf.current);
       cancelAnimationFrame(focusRaf.current);
-      if (askingRef.current) withdrawConfirm(askingRef.current);
-      askingRef.current = null;
-      askingDomainRef.current = null;
+      dropAsk();
     },
-    [scopeKey]
+    [scopeKey, dropAsk]
   );
   useEffect(() => {
-    if ((!writable || hosting.busy) && askingRef.current) {
-      withdrawConfirm(askingRef.current);
-      askingRef.current = null;
-      askingDomainRef.current = null;
-    }
-  }, [writable, hosting.busy]);
+    if ((!writable || hosting.busy) && askingRef.current) dropAsk();
+  }, [writable, hosting.busy, dropAsk]);
   useEffect(() => {
-    if (askingRef.current && askingDomainRef.current && state.domains && !state.domains.some((d) => d.name === askingDomainRef.current)) {
-      withdrawConfirm(askingRef.current);
-      askingRef.current = null;
-      askingDomainRef.current = null;
-    }
-  }, [state.domains]);
+    if (askingRef.current && askingDomainRef.current && state.domains && !state.domains.some((d) => d.name === askingDomainRef.current)) dropAsk();
+  }, [state.domains, dropAsk]);
 
   const saved = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
   const contentOn = useStore((s) => contentMode(s.snapshot));
@@ -932,7 +962,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const settings = HOSTING_DOMAIN_SETTINGS[binding.provider];
   // Before the first publish there is nothing to point a domain at yet: the section comes once the website is live
   // (#2866), unless a domain is already on its way.
-  if (!binding.receipt && !(state.domains?.length)) return null;
+  const left = Object.entries(state.left);
+  if (!binding.receipt && !state.domains?.length && !left.length) return null;
   if (!supported)
     return (
       // Nothing to do here, only where to do it: folded, so it never sits beside Publish as a limitation to read.
@@ -950,7 +981,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       </section>
     );
   const mutating = !!state.adding || !!state.removing;
-  const off = disabled || !writable || mutating || hosting.busy;
+  const off = disabled || !writable || mutating || hosting.busy || !!lookingUp;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (off || !typed.trim()) return;
@@ -960,11 +991,30 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     if (await state.add(name)) (setTyped(''), setAddingAnother(false));
   };
   const useWww = (www: string) => void state.add(www);
+  const dismissLeft = (name: string) => {
+    state.dismissLeft(name);
+    // Its button goes with it: the section's own heading, always there, takes the focus.
+    sectionRef.current?.querySelector<HTMLElement>('.publish-domains-fold > summary')?.focus();
+  };
   const list = state.domains ?? [];
 
   const confirmRemove = async (d: HostingDomain) => {
     const at = scopeRef.current;
     if (!at || off || askingRef.current) return;
+    const ask = `publish-domain-remove-${++removeAskSeq}`;
+    askingRef.current = ask;
+    askingDomainRef.current = d.name;
+    let dns: HostingDomainDns = 'kept';
+    if (binding.provider === 'cloudflare' && binding.kind === 'pages') {
+      // Whose DNS it is, and whether the record is the app's, is asked first, so the question says what will happen.
+      setLookingUp(d.name);
+      const r = await api.project.hostingDomainDns({ bindingId: binding.id, name: d.name }).catch(() => null);
+      // Withdrawn meanwhile: the target or the project changed, a publish began, or the domain is gone.
+      if (askingRef.current !== ask) return;
+      setLookingUp(null);
+      if (disabledRef.current) return dropAsk();
+      dns = r?.ok ? r.dns : 'unknown';
+    }
     const txtOnly = binding.provider === 'netlify' && waitsForTxt(d);
     const body =
       binding.provider === 'netlify'
@@ -986,7 +1036,15 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       });
     }
     if (binding.provider === 'cloudflare' && binding.kind === 'pages') {
-      details.push({ kind: 'note', text: 'Manage its DNS records separately in your DNS settings.' });
+      details.push({
+        kind: 'note',
+        text:
+          dns === 'made'
+            ? `The DNS record SiteOrigin Builder added for ${d.name} is removed as well.`
+            : dns === 'kept'
+              ? `Manage its DNS records separately in your DNS settings. If it has a CNAME record for ${d.name} pointing at this project, delete that too.`
+              : 'Its DNS records could not be checked. If SiteOrigin Builder added one in Cloudflare, it is removed as well. Manage any others separately in your DNS settings.'
+      });
     }
     details.push({
       kind: 'lose',
@@ -1001,9 +1059,6 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     }
     details.push({ kind: 'keep', text: 'Your website files and local project aren’t changed.' });
 
-    const ask = `publish-domain-remove-${++removeAskSeq}`;
-    askingRef.current = ask;
-    askingDomainRef.current = d.name;
     const answer = await confirmDialog({
       title: `Remove ${d.name}?`,
       body,
@@ -1094,6 +1149,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
                     checkingThis={state.checking === d.name}
                     checkDisabled={checkDisabled}
                     removingThis={state.removing === d.name}
+                    lookingUp={lookingUp === d.name}
                     removeDisabled={off}
                     checked={state.checks[d.name]}
                     note={state.notes[d.name]}
@@ -1199,6 +1255,18 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             </p>
           ))}
       </Disclosure>
+      {/* Outside the fold: the domain's row is gone, and nothing else says its record is still there (#3326). */}
+      {left.map(([name, text]) => (
+        <div key={name} className="publish-domain-left" role="alert" data-testid="publish-domain-left" data-domain={name}>
+          <span className="publish-domain-warn">
+            <TriangleAlert size={13} aria-hidden />
+            <span>{text}</span>
+          </span>
+          <button type="button" className="link-btn" aria-label={`Dismiss the note about ${name}`} onClick={() => dismissLeft(name)}>
+            Dismiss
+          </button>
+        </div>
+      ))}
     </section>
   );
 }

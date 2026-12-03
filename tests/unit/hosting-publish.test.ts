@@ -3594,6 +3594,30 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'books.example' })).toEqual({ ok: true });
   });
 
+  it('says what removing a domain would do to its DNS, and which record a removal left there, never with a saved secret (#3326)', async () => {
+    const { c, host, binding } = await bound();
+    const asking = { bindingId: binding.id, name: 'www.books.example' };
+    // A host where the app makes no records of its own leaves DNS as it is.
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'kept' });
+    expect(await c.hostingDomainDns({ bindingId: binding.id, name: 'https://books.example/' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingDomainDns({ ...asking, bindingId: `hb_${'0'.repeat(24)}` })).toMatchObject({ ok: false, code: 'not-bound' });
+
+    const asked: unknown[] = [];
+    host.adapter.domainDns = async (_token, target, name) => (asked.push([target.siteId, name]), 'made');
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'made' });
+    expect(asked).toEqual([[binding.siteId, 'www.books.example']]);
+    host.adapter.domainDns = async () => {
+      throw new Error('The host broke.');
+    };
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'unknown' });
+
+    // The domain came off, so it is a removal, with what it left.
+    host.adapter.removeDomain = async (token) => ({ left: `The record is still there, says ${token}.` });
+    const removed = await c.hostingRemoveDomain(asking);
+    expect(removed).toMatchObject({ ok: true, left: expect.stringMatching(/^The record is still there, says /) });
+    expect(JSON.stringify(removed)).not.toContain(FAKE_HOST_TOKEN);
+  });
+
   it('refuses what isn’t a domain, a target that isn’t the project’s, and a host that can’t take domains', async () => {
     const { c, host, binding } = await bound();
     for (const name of ['https://books.example/', 'books', '', 42, 'books.example:8080'])

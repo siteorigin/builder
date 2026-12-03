@@ -15,7 +15,7 @@ const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
 const PAGES_DEV = 'bookshop-4xk.pages.dev';
 const TARGET: EnvTarget = { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' };
 
-type Domains = Required<Pick<HostingProviderAdapter, 'addDomain' | 'listDomains' | 'getDomain' | 'removeDomain'>>;
+type Domains = Required<Pick<HostingProviderAdapter, 'addDomain' | 'listDomains' | 'getDomain' | 'removeDomain' | 'domainDns'>>;
 
 /**
  * A Cloudflare with one account and its project `bookshop`, the zones given on that account, and the adapter; public
@@ -327,15 +327,169 @@ describe('Cloudflare Pages custom domains', () => {
     expect(JSON.stringify(await adapter.listDomains(TOKEN, TARGET))).not.toContain(TOKEN);
   });
 
-  it('removes a domain, leaves its DNS record, and takes removing one the project does not have as done', async () => {
-    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+  it('removes a domain with the DNS record the app made for it and nothing else, and takes removing one the project does not have as done (#3326)', async () => {
+    const { adapter, cf, attached, writes } = setup({
+      zones: [
+        {
+          name: 'example.com',
+          records: [
+            { id: 'rec-apex', type: 'A', name: 'example.com', content: '192.0.2.10', proxied: true },
+            { id: 'rec-mail', type: 'MX', name: 'example.com', content: 'mail.example.com', proxied: false },
+            { id: 'rec-below', type: 'TXT', name: '_acme.www.example.com', content: 'v=1', proxied: false },
+            { id: 'rec-other', type: 'CNAME', name: 'blog.example.com', content: PAGES_DEV, proxied: true, comment: 'Custom domain of the Cloudflare Pages project.' }
+          ]
+        }
+      ]
+    });
+    const before = cf.zones[0].records.map((r) => r.id);
     await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    const made = cf.zones[0].records.find((r) => r.type === 'CNAME' && r.name === 'www.example.com')!;
+    expect(made.comment).toBe('Custom domain of the Cloudflare Pages project.');
+    const added = writes().length;
     await adapter.removeDomain(TOKEN, TARGET, 'www.example.com');
     expect(attached()).toEqual([]);
-    expect(cf.zones[0].records).toHaveLength(1);
+    expect(cf.zones[0].records.map((r) => r.id)).toEqual(before);
+    expect(writes().slice(added)).toEqual([`DELETE /accounts/${ACCOUNT}/pages/projects/bookshop/domains/www.example.com`, `DELETE /zones/${cf.zones[0].id}/dns_records/${made.id}`]);
+
     await adapter.removeDomain(TOKEN, TARGET, 'www.example.com');
     expect(await adapter.listDomains(TOKEN, TARGET)).toEqual([]);
     expect((await failure(adapter.getDomain(TOKEN, TARGET, 'www.example.com'))).code).toBe('not-found');
+  });
+
+  it.each([
+    ['another comment', { type: 'CNAME', content: PAGES_DEV, comment: 'Added by hand' }],
+    ['no comment', { type: 'CNAME', content: PAGES_DEV }],
+    ['a branch of the project as its target', { type: 'CNAME', content: `staging.${PAGES_DEV}`, comment: 'Custom domain of the Cloudflare Pages project.' }],
+    ['another project as its target', { type: 'CNAME', content: 'cafe-9zz.pages.dev', comment: 'Custom domain of the Cloudflare Pages project.' }],
+    ['another type', { type: 'A', content: '192.0.2.10', comment: 'Custom domain of the Cloudflare Pages project.' }]
+  ])('leaves a record the app did not make at the name of a domain it removes: %s (#3326)', async (_what, record) => {
+    const { adapter, cf, attached, writes } = setup({ zones: [{ name: 'example.com', records: [{ id: 'rec-own', name: 'www.example.com', proxied: true, ...record }] }] });
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'www.example.com')).toBe('kept');
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'www.example.com')).toBeUndefined();
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records.map((r) => r.id)).toEqual(['rec-own']);
+    expect(writes()).toEqual([`DELETE /accounts/${ACCOUNT}/pages/projects/bookshop/domains/www.example.com`]);
+  });
+
+  it('removes the record of an apex, and of a live domain, which the confirmation is told of first (#3326)', async () => {
+    const { adapter, cf, asked, writes } = setup({ zones: [{ name: 'example.com' }] });
+    await adapter.addDomain(TOKEN, TARGET, 'example.com');
+    for (let i = 0; i < 3; i++) await adapter.getDomain(TOKEN, TARGET, 'example.com');
+    expect((await adapter.getDomain(TOKEN, TARGET, 'example.com')).status).toBe('live');
+    const before = writes().length;
+    expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toBe('made');
+    expect(writes()).toHaveLength(before);
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'example.com')).toBeUndefined();
+    expect(cf.zones[0].records).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  it('touches no DNS for a domain kept elsewhere: no zone on the account, a partial one, or a name handed to other name servers (#3326)', async () => {
+    const made = (name: string) => ({ id: 'rec-made', type: 'CNAME', name, content: PAGES_DEV, proxied: true, comment: 'Custom domain of the Cloudflare Pages project.' });
+    const { adapter, cf, asked, writes } = setup({
+      zones: [
+        { name: 'partial.example', type: 'partial', records: [made('www.partial.example')] },
+        { name: 'example.com', records: [{ id: 'ns1', type: 'NS', name: 'eu.example.com', content: 'ns1.elsewhere.example', proxied: false }, made('shop.eu.example.com')] }
+      ]
+    });
+    for (const name of ['www.bookshop.example', 'www.partial.example', 'shop.eu.example.com']) {
+      cf.domains.set(`${ACCOUNT}/bookshop`, [{ name, states: PENDING_TO_ACTIVE, read: 0 }]);
+      expect(await adapter.domainDns(TOKEN, TARGET, name)).toBe('kept');
+      expect(await adapter.removeDomain(TOKEN, TARGET, name)).toBeUndefined();
+    }
+    expect(writes().filter((w) => w.includes('/zones/'))).toEqual([]);
+    // Whether a name is an apex does not matter here: public DNS is not asked.
+    expect(asked).toEqual([]);
+  });
+
+  it('detaches a domain whose record the token may not delete, and says which record is left (#3326)', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    cf.dnsReadOnly.add(cf.zones[0].id);
+    const left = (await adapter.removeDomain(TOKEN, TARGET, 'www.example.com'))?.left;
+    expect(left).toMatch(/CNAME record SiteOrigin Builder added for it, pointing at bookshop-4xk\.pages\.dev, is still in the Cloudflare DNS of example\.com.*Zone › DNS › Edit permission for example\.com.*Delete it/);
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records).toHaveLength(1);
+
+    // The records cannot be read at all: the confirmation and the removal both say it could not be checked.
+    cf.dnsDenied.add(cf.zones[0].id);
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'www.example.com')).toBe('unknown');
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'www.example.com'))?.left).toMatch(/could not check its DNS records in Cloudflare, as the API token does not have the Zone › Zone › Read and Zone › DNS › Edit permissions/);
+    expect(attached()).toEqual([]);
+  });
+
+  it('says the record could not be checked when the removal is called off after the domain came off (#3326)', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    const stop = new AbortController();
+    cf.hook = (req) => {
+      if (req.method === 'GET' && req.path.startsWith('/zones')) stop.abort();
+      return undefined;
+    };
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'www.example.com', stop.signal))?.left).toMatch(/www\.example\.com was removed from the project, but SiteOrigin Builder could not check/);
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records).toHaveLength(1);
+  });
+
+  it('deletes the record when the reply to either removal is lost, and touches no DNS when the domain did not come off (#3326)', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    // Each removal takes effect, and its reply never comes: asked again, Cloudflare says there is no such thing.
+    const lost = new Set<string>();
+    cf.hook = (req) => {
+      if (req.method !== 'DELETE' || lost.has(req.path)) return lost.has(req.path) && req.path.includes('dns_records') ? new Response(JSON.stringify({ success: false, errors: [{ code: 81044, message: 'Record does not exist.' }] }), { status: 404 }) : undefined;
+      lost.add(req.path);
+      if (req.path.includes('dns_records')) cf.zones[0].records = [];
+      else cf.domains.set(`${ACCOUNT}/bookshop`, []);
+      throw new TypeError('fetch failed');
+    };
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'www.example.com')).toBeUndefined();
+    expect(lost.size).toBe(2);
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records).toEqual([]);
+
+    cf.hook = null;
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    cf.hook = (req) => (req.method === 'DELETE' ? new Response('{"success":false,"errors":[]}', { status: 500 }) : undefined);
+    await failure(adapter.removeDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(attached()).toEqual(['www.example.com']);
+    expect(cf.zones[0].records).toHaveLength(1);
+    expect(cf.requests.filter((r) => r.method === 'DELETE' && r.path.includes('dns_records'))).toHaveLength(2);
+  });
+
+  it('keeps the record of a domain added again while it was being removed, and waits out a project a moment behind (#3326)', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    // Added again elsewhere once it came off: the add finds the record there, and uses it.
+    cf.hook = (req) => {
+      if (req.method === 'GET' && req.path.startsWith('/zones') && !attached().length) cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+      return undefined;
+    };
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'www.example.com'))?.left).toMatch(/The project lists www\.example\.com again, so the CNAME record .* is still in the Cloudflare DNS of example\.com/);
+    expect(cf.zones[0].records).toHaveLength(1);
+
+    // Still listed for a moment after it came off: asked again before anything is said.
+    let reads = 0;
+    cf.hook = (req) =>
+      req.method === 'GET' && req.path.endsWith('/domains/www.example.com') && ++reads === 1 ? new Response(JSON.stringify({ success: true, errors: [], result: { name: 'www.example.com', status: 'active' } }), { status: 200 }) : undefined;
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'www.example.com')).toBeUndefined();
+    expect(reads).toBe(2);
+    expect(cf.zones[0].records).toEqual([]);
+  });
+
+  it('never deletes a record another add made when an add takes its own domain off again (#3326)', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    cf.hook = (req) => {
+      if (req.method === 'POST' && req.path.includes('dns_records')) return new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }), { status: 403 });
+      // The other add's record lands just after this one looked for it.
+      if (req.method === 'DELETE') cf.zones[0].records.push({ id: 'rec-theirs', type: 'CNAME', name: 'www.example.com', content: PAGES_DEV, proxied: true, comment: 'Custom domain of the Cloudflare Pages project.' });
+      return undefined;
+    };
+    await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records.map((r) => r.id)).toEqual(['rec-theirs']);
   });
 
   it('refuses a name that is no domain without asking Cloudflare', async () => {

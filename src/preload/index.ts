@@ -173,6 +173,7 @@ const api: BuilderApi = {
     hostingDomains: invoke('project:hostingDomains'),
     hostingAddDomain: invoke('project:hostingAddDomain'),
     hostingCheckDomain: invoke('project:hostingCheckDomain'),
+    hostingDomainDns: invoke('project:hostingDomainDns'),
     hostingRemoveDomain: invoke('project:hostingRemoveDomain'),
     gitRemoteStatus: invoke('project:gitRemoteStatus'),
     gitRemoteConnect: invoke('project:gitRemoteConnect'),
