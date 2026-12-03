@@ -35,8 +35,9 @@ describe('a full site’s target on a web server', () => {
       // Nothing but the target's own fields is written.
       await writeDeployBinding(dir, owner, { ...app, app: { ...app.app!, password: 'hunter2' } as never });
       expect(await readDeployBindings(dir, owner)).toEqual({ static: folder, full: app });
-      const stored = JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'));
-      expect(stored.bindings.full.app).toEqual(app.app);
+      const text = readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8');
+      expect(JSON.parse(text).bindings.full.app).toEqual(app.app);
+      expect(text).not.toContain('hunter2');
     }
     // A damaged full site's target leaves the static one as it is.
     const path = join(dir, DEPLOY_STATE_FILE);
@@ -251,7 +252,8 @@ describe('a Node.js server’s build for a web server', () => {
       'two startup files': [server2({ entries: ['app.cjs', 'index.js'] }), /starts it/],
       'no startup file': [server2({ entries: [] }), /starts it/],
       'a startup file that is not there': [server2({ entries: ['start.cjs'] }), /starts it/],
-      'a startup file outside the contract': [server2({ entries: ['index.js'] }), /starts it/],
+      'a startup file that is an ES module': [server2({ entries: ['index.js'] }), /starts it/],
+      'a startup file named as one': [server2({ entries: ['app.mjs'], files: [...server.files, 'app.mjs'] }), /starts it/],
       'links': [server2({ links: ['again'] }), /links/],
       'no package.json': [{ ...build, config: { dir: '', files: [] } }, /package\.json/]
     };
