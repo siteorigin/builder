@@ -727,7 +727,8 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
   }
   const locked = keysProblem ? { keysProblem } : {};
   for (const id of ['openai', 'anthropic'] as ProviderId[]) {
-    const k = keyFrom(saved, id);
+    // Nor is a development build's from the environment: a request asks for the saved keys first (getKey).
+    const k = keysProblem ? null : keyFrom(saved, id);
     out.push({
       id,
       label: PROVIDER_LABELS[id],

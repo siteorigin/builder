@@ -13,6 +13,7 @@
  * No electron import: index.ts passes what it needs (osCredentialKeys), so this is tested with stand-ins. Until it
  * does, and in every automated launch, there are no keys: plain files work as ever and encrypted ones stay locked.
  */
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { CredentialProtection } from '@shared/api';
@@ -44,6 +45,10 @@ export function useCredentialKeys(next: CredentialKeys | null): void {
 /** The writes of credential files under way, and the change of the setting that waits for them and holds up new ones. */
 const writing = new Set<Promise<unknown>>();
 let switching: Promise<unknown> | null = null;
+/** Every save asked for and not done, one held up by a change included. */
+const saves = new Set<Promise<void>>();
+/** The change the author asked for, from before the system is asked for its key. */
+let changing: Promise<void> | null = null;
 
 const KIND = 'os-keychain';
 const envelope = (data: Buffer) => JSON.stringify({ encrypted: KIND, data: data.toString('base64') });
@@ -69,11 +74,23 @@ const protectedIn = (dir: string): Promise<boolean> =>
     (e: unknown) => (missing(e) ? false : Promise.reject(e as Error))
   );
 
-/** What `file` held before it was encrypted as `data`. The keys take text, so its bytes are encrypted as base64 (see encrypt). */
+const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+/**
+ * What is encrypted for `bytes`, as the keys take text: their base64, after their digest. The macOS key's cipher does not
+ * notice every change made to what it encrypted, nor does reading base64, and a damaged file is never taken for its store's.
+ */
+const pack = (bytes: Buffer) => `${digest(bytes)}:${bytes.toString('base64')}`;
+function unpack(text: string): Buffer {
+  const bytes = Buffer.from(text.slice(65), 'base64');
+  if (text.slice(0, 65) !== `${digest(bytes)}:`) throw new Error('What was encrypted is damaged.');
+  return bytes;
+}
+
+/** What `file` held before it was encrypted as `data`. */
 async function unlock(file: string, data: Buffer): Promise<Buffer> {
   if (!keys) throw new CredentialsLockedError('They are encrypted, and an automated launch never uses this computer’s keychain.');
   try {
-    return Buffer.from(await keys.decrypt(data), 'base64');
+    return unpack(await keys.decrypt(data));
   } catch (e) {
     throw new CredentialsLockedError(
       `They are encrypted with a key kept by ${keyPlace}, which didn’t unlock them. Quit SiteOrigin Builder, open it again, and allow access if you’re asked. If that key is gone for good, remove ${basename(file)} from the app’s data folder to start again.`,
@@ -86,7 +103,7 @@ async function unlock(file: string, data: Buffer): Promise<Buffer> {
 async function encrypt(bytes: Buffer, kept: string): Promise<Buffer> {
   if (!keys) throw new CredentialsLockedError(`${kept}: saved credentials are encrypted, and an automated launch never uses this computer’s keychain.`);
   try {
-    return await keys.encrypt(bytes.toString('base64'));
+    return await keys.encrypt(pack(bytes));
   } catch (e) {
     const why =
       e instanceof NoKeyringError
@@ -95,6 +112,8 @@ async function encrypt(bytes: Buffer, kept: string): Promise<Buffer> {
     throw new CredentialsLockedError(`${kept}: ${why}`, { cause: e });
   }
 }
+
+const ENCRYPTED_WHILE_OFF = 'They are encrypted, but encryption is turned off in App settings. Turn it on there to unlock them.';
 
 /**
  * The text a store keeps in `file`, decrypted when it is encrypted, or null when there is no file. Rejects with
@@ -110,26 +129,32 @@ export async function readCredentialFile(file: string): Promise<string | null> {
   if (!(await protectedIn(dirname(file)))) {
     const now = await readBytes(file);
     if (!now || !sealed(now)) return now && now.toString('utf8');
-    throw new CredentialsLockedError('They are encrypted, but encryption is turned off in App settings. Turn it on there to unlock them.');
+    throw new CredentialsLockedError(ENCRYPTED_WHILE_OFF);
   }
   return (await unlock(file, data)).toString('utf8');
 }
 
 /** Keep `text` as `file`, readable only by the user's account, and encrypted while protection is on. */
-export async function writeCredentialFile(file: string, text: string): Promise<void> {
+export function writeCredentialFile(file: string, text: string): Promise<void> {
+  const save = write(file, text);
+  saves.add(save);
+  return save.finally(() => saves.delete(save));
+}
+
+async function write(file: string, text: string): Promise<void> {
   // A change of the setting reads and writes every file: a write meanwhile waits, and lands in the form it settled on.
   while (switching) await switching.catch(() => undefined);
-  const write = (async () => {
+  const run = (async () => {
     let data = text;
     if (await protectedIn(dirname(file))) data = envelope(await encrypt(Buffer.from(text, 'utf8'), 'Nothing was saved'));
     // Created with 0600 before the rename, so the credentials are never briefly readable by other accounts.
     await atomicWrite(file, data, { mode: 0o600 });
   })();
-  writing.add(write);
+  writing.add(run);
   try {
-    await write;
+    await run;
   } finally {
-    writing.delete(write);
+    writing.delete(run);
   }
 }
 
@@ -146,14 +171,17 @@ const LABELS: Record<string, string> = {
 const filesIn = (dir: string) => CREDENTIAL_STEMS.map((stem) => ({ file: join(dir, `${stem}.json`), label: LABELS[stem] ?? 'Your saved credentials' }));
 
 /**
- * Keep every credential file in `dir` the way `on` says, with no write of one landing meanwhile. Everything is read, and
- * made ready in memory, before anything is written, so a file that cannot be read changes nothing. A write that fails
- * puts the files back as they were; should that fail too, the marker stays and each file is still read as what it is.
+ * Keep the credential files in `dir` (`files`, or all of them) the way `on` says, with no write of one landing meanwhile.
+ * Everything is read, and made ready in memory, before anything is written, so a file that cannot be read changes
+ * nothing. A write that fails puts the files back as they were; should that fail too, the marker stays and each file is
+ * still read as what it is.
  */
-async function convert(dir: string, on: boolean): Promise<void> {
+async function convert(dir: string, on: boolean, files = filesIn(dir)): Promise<void> {
   const was = await protectedIn(dir);
+  // Off already, and no key is asked for while it is.
+  if (!on && !was) return;
   const changes: Array<{ file: string; from: Buffer; to: string | Buffer }> = [];
-  for (const { file, label } of filesIn(dir)) {
+  for (const { file, label } of files) {
     const refuse = (e: unknown) => Promise.reject(new Error(`${unreadableCredentials(label, e)} Nothing was changed.`, { cause: e }));
     const from = await readBytes(file).catch(refuse);
     const data = from && sealed(from);
@@ -162,30 +190,42 @@ async function convert(dir: string, on: boolean): Promise<void> {
     if (!on && from && data) changes.push({ file, from, to: await unlock(file, data).catch(refuse) });
   }
   const marker = join(dir, PROTECTION_MARKER);
+  const mark = () => atomicWrite(marker, '{}', { mode: 0o600 });
   const unmark = async () => {
     await fs.rm(marker, { force: true });
     await syncDir(dir);
   };
   let begun = 0;
+  let unmarking = false;
   try {
-    if (on && !was) await atomicWrite(marker, '{}', { mode: 0o600 });
+    if (on && !was) await mark();
     for (const c of changes) {
       begun++;
       await atomicWrite(c.file, c.to, { mode: 0o600 });
     }
-    if (!on) await unmark();
-  } catch (e) {
-    let outcome = 'so they stay as they were';
-    try {
-      // The marker is there before anything is encrypted again, and goes only once everything is plain.
-      if (was) await atomicWrite(marker, '{}', { mode: 0o600 });
-      // The one that failed too: a write can fail after the file was replaced.
-      for (const c of changes.slice(0, begun)) await atomicWrite(c.file, c.from, { mode: 0o600 });
-      if (!was) await unmark();
-    } catch {
-      outcome = 'and some are encrypted while others are not. SiteOrigin Builder can still read all of them';
+    if (!on) {
+      unmarking = true;
+      await unmark();
     }
+  } catch (e) {
+    // Each step whatever came of the others, but the marker is there before anything is encrypted again, and goes only
+    // once everything is plain. The file that failed is put back too: a write can fail after the file was replaced.
+    let undone = true;
+    const undo = (step: Promise<unknown>) => step.catch(() => void (undone = false));
+    if (unmarking) await undo(mark());
+    if (undone) for (const c of changes.slice(0, begun)) await undo(atomicWrite(c.file, c.from, { mode: 0o600 }));
+    if (undone && !was) await undo(unmark());
+    const outcome = undone ? 'so they stay as they were' : 'and some may be encrypted while others are not. SiteOrigin Builder can still read all of them';
     throw new Error(`Your saved credentials could not all be rewritten, ${outcome}. Check that this computer has free space, then try again.`, { cause: e });
+  }
+}
+
+/** Remove what a write cut off in an earlier launch left beside the files in `dir` (atomicWrite): it may hold credentials in plain. */
+async function sweepStages(dir: string): Promise<void> {
+  for (const name of await fs.readdir(dir)) {
+    if (!/^\.[0-9a-f]{12}\.tmp$/.test(name)) continue;
+    const stage = join(dir, name);
+    if ((await fs.stat(stage)).mtimeMs < performance.timeOrigin) await fs.rm(stage, { force: true });
   }
 }
 
@@ -204,47 +244,82 @@ async function alone<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Whether the credentials in `dir` are encrypted, whether this launch can change that, and what is wrong if anything is. */
-export async function credentialProtection(dir: string): Promise<CredentialProtection> {
-  let on = false;
-  let problem: string | null = null;
-  while (switching) await switching.catch(() => undefined);
+/** What keeps `file` from being read, or encrypted though protection is `on`, or null. No key is reached while it is off. */
+async function problemWith(file: string, label: string, on: boolean): Promise<string | null> {
   try {
-    on = await protectedIn(dir);
-    // Locked, unreadable and still plain ones are said where the setting is. While protection is off no key is reached for this.
-    if (keys)
-      for (const { file, label } of filesIn(dir)) {
-        const read = await readCredentialFile(file).catch((e: unknown) => void (problem = unreadableCredentials(label, e)));
-        // What a crash during a change left, where the launch after it could not finish (resumeCredentialProtection).
-        if (on && read && !sealed((await readBytes(file)) ?? Buffer.alloc(0))) problem = `${label} are not encrypted yet. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.`;
-        if (problem) break;
-      }
-  } catch {
-    problem = 'SiteOrigin Builder couldn’t tell whether your saved credentials are encrypted.';
+    const bytes = await readBytes(file);
+    const data = bytes && sealed(bytes);
+    if (data && !on) throw new CredentialsLockedError(ENCRYPTED_WHILE_OFF);
+    if (data) await unlock(file, data);
+    // What a crash during a change left, where the launch after it could not finish (resumeCredentialProtection).
+    else if (on && bytes?.length) return `${label} are not encrypted yet. Quit SiteOrigin Builder, open it again, and allow access if you’re asked.`;
+    return null;
+  } catch (e) {
+    return unreadableCredentials(label, e);
   }
-  return { on, available: !!keys, problem };
+}
+
+/**
+ * Whether the credentials in `dir` are encrypted, whether this launch can change that, and what is wrong if anything is:
+ * once a change under way is done, so a Settings opened again while the system asks the author shows what came of it.
+ */
+export async function credentialProtection(dir: string): Promise<CredentialProtection> {
+  while (changing) await changing.catch(() => undefined);
+  return alone(async () => {
+    let problem: string | null = null;
+    try {
+      const on = await protectedIn(dir);
+      if (keys) for (const { file, label } of filesIn(dir)) if ((problem = await problemWith(file, label, on))) break;
+      return { on, available: !!keys, problem };
+    } catch {
+      return { on: false, available: false, problem: 'SiteOrigin Builder couldn’t tell whether your saved credentials are encrypted.' };
+    }
+  });
 }
 
 /** Encrypt every credential saved in `dir`, and those saved from now on, or write them all back as plain files. */
 export async function setCredentialProtection(dir: string, on: boolean): Promise<void> {
   if (!keys) throw new Error('An automated launch never uses this computer’s keychain.');
-  if (on) {
-    // Asked before anything waits for it: the system may be asking the person to allow it.
-    const sample = Buffer.from('SiteOrigin Builder');
-    const data = await encrypt(sample, 'Nothing was changed');
-    if (!(await unlock(PROTECTION_MARKER, data).catch(() => null))?.equals(sample)) throw new Error(`Nothing was changed: ${keyPlace} didn’t give back what it was given.`);
+  while (changing) await changing.catch(() => undefined);
+  changing = (async () => {
+    if (on) {
+      // Asked before anything waits for it: the system may be asking the person to allow it.
+      const sample = Buffer.from('SiteOrigin Builder');
+      const data = await encrypt(sample, 'Nothing was changed');
+      if (!(await unlock(PROTECTION_MARKER, data).catch(() => null))?.equals(sample)) throw new Error(`Nothing was changed: ${keyPlace} didn’t give back what it was given.`);
+    }
+    await alone(() => convert(dir, on));
+    if (on) await sweepStages(dir).catch(() => undefined);
+  })();
+  try {
+    await changing;
+  } finally {
+    changing = null;
   }
-  await alone(() => convert(dir, on));
 }
 
-/** At launch: encrypt what a change cut off by a crash left plain. Reaches no key unless protection is on and something is. */
+/**
+ * At launch: encrypt what a change cut off by a crash left plain, each file whatever came of the others. Reaches no key
+ * unless protection is on and something is plain.
+ */
 export async function resumeCredentialProtection(dir: string): Promise<void> {
-  if (keys && (await protectedIn(dir))) await alone(() => convert(dir, true));
+  if (!keys || !(await protectedIn(dir))) return;
+  await alone(async () => {
+    // Asked again now that nothing changes it: it may have been turned off since.
+    if (!(await protectedIn(dir))) return;
+    await sweepStages(dir).catch(() => undefined);
+    const failures: unknown[] = [];
+    for (const f of filesIn(dir)) await convert(dir, true, [f]).catch((e: unknown) => failures.push(e));
+    if (failures.length) throw failures[0];
+  });
 }
 
-/** Settles once no credential file is being written, nor the setting changed: for the app to quit after. */
-export const credentialWritesSettled = async (): Promise<void> => void (await Promise.allSettled([switching, ...writing]));
-export const credentialWritesBusy = (): boolean => !!switching || writing.size > 0;
+/** Whether a credential file is being saved, or is to be, or the setting is changing them. */
+export const credentialWritesBusy = (): boolean => !!switching || saves.size > 0;
+/** Settles once none is, the saves a change held up included: for the app to quit after. */
+export async function credentialWritesSettled(): Promise<void> {
+  while (credentialWritesBusy()) await Promise.allSettled([switching, ...saves]);
+}
 
 /** What osCredentialKeys uses of Electron. */
 export interface OsCredentialKeyParts {

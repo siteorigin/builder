@@ -5,22 +5,27 @@
  * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
  * the system's keys.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { isPackaged: true, getPath: () => env.userData, getVersion: () => '1.0.0' } }));
-/** The writes to make fail, by file name, one after another. */
-const fails = vi.hoisted(() => ({ names: [] as string[] }));
+/** The writes to make fail, by file name, one after another (`late`: once the file is replaced), and a hold on every write. */
+const fails = vi.hoisted(() => ({ names: [] as string[], late: false, hold: null as null | Promise<void>, held: 0 }));
 vi.mock('../../src/main/project/fsutil', async (original) => {
   const real = await original<typeof import('../../src/main/project/fsutil')>();
   return {
     ...real,
     atomicWrite: async (path: string, data: string | Buffer, opts?: Parameters<typeof real.atomicWrite>[2]) => {
+      if (fails.hold) {
+        fails.held++;
+        await fails.hold;
+      }
       if (fails.names[0] && path.endsWith(fails.names[0])) {
         fails.names.shift();
+        if (fails.late) await real.atomicWrite(path, data, opts);
         throw new Error('ENOSPC: no space left on device');
       }
       return real.atomicWrite(path, data, opts);
@@ -115,7 +120,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   useCredentialKeys(null);
-  fails.names = [];
+  Object.assign(fails, { names: [], late: false, hold: null, held: 0 });
   rmSync(env.userData, { recursive: true, force: true });
 });
 
@@ -151,6 +156,7 @@ describe('turning protection on and off', () => {
 
     // A file saved first while protection is on is encrypted too, and every save keeps what was there.
     await setKey('openai', 'sk-proj-notARealKey-9876543210');
+    expect((await getKey('openai'))?.key).toBe('sk-proj-notARealKey-9876543210');
     expect(allRaw()).not.toContain('notARealKey');
     await setKey('openai', null);
     expect(await readAll()).toEqual(ALL);
@@ -179,7 +185,7 @@ describe('turning protection on and off', () => {
     const bytes = Buffer.from([0x7b, 0xff, 0x00, 0xc3, 0x28]);
     writeFileSync(at('api-keys.json'), bytes);
     await setCredentialProtection(env.userData, true);
-    expect(readFileSync(at('source-secrets.json'), 'utf8')).not.toContain('source-tok');
+    for (const f of ['source-secrets.json', 'api-keys.json']) expect(Object.keys(JSON.parse(readFileSync(at(f), 'utf8')))).toEqual(['encrypted', 'data']);
     await expect(sources().names('p1')).rejects.toThrow(/damaged/);
     await setCredentialProtection(env.userData, false);
     expect(readFileSync(at('source-secrets.json'), 'utf8')).toBe('{"p1": {"/site": {"api": "source-tok');
@@ -194,6 +200,30 @@ describe('turning protection on and off', () => {
     expect(raw()).toEqual(before);
     expect(existsSync(at(PROTECTION_MARKER))).toBe(false);
     expect(await credentialProtection(env.userData)).toEqual({ on: false, available: true, problem: null });
+  });
+
+  it('is not turned on by keys that encrypt but do not give back what they were given', async () => {
+    useCredentialKeys({ ...fakeKeys(), decrypt: async () => 'something else' });
+    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/didn’t give back what it was given/);
+    expect(existsSync(at(PROTECTION_MARKER))).toBe(false);
+  });
+
+  it('never takes damaged ciphertext for a store’s text, nor writes it back plain', async () => {
+    const keys = fakeKeys();
+    useCredentialKeys(keys);
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    const good = JSON.parse(readFileSync(at('api-keys.json'), 'utf8')) as { encrypted: string; data: string };
+    // Decrypts as nothing; and as text with a character of its base64 changed, which the key's cipher may not notice.
+    const changed = Buffer.from(good.data, 'base64');
+    changed[80]! ^= 1;
+    for (const data of ['!', changed.toString('base64')]) {
+      const damaged = JSON.stringify({ ...good, data });
+      writeFileSync(at('api-keys.json'), damaged);
+      await expect(getKey('anthropic')).rejects.toThrow(/locked/);
+      await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/^Your API keys are locked\..*Nothing was changed/);
+      expect(readFileSync(at('api-keys.json'), 'utf8')).toBe(damaged);
+    }
   });
 
   it('puts every file back when a write fails, in either direction', async () => {
@@ -211,17 +241,20 @@ describe('turning protection on and off', () => {
     await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/stay as they were/);
     expect(raw()).toEqual(encrypted);
     expect((await credentialProtection(env.userData)).on).toBe(true);
+    // A write can fail after the file was replaced, and the marker's removal after it is gone.
+    Object.assign(fails, { names: ['hosting-credentials.json'], late: true });
+    await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/stay as they were/);
+    expect(raw()).toEqual(encrypted);
     expect(await readAll()).toEqual(ALL);
   });
 
   it('still reads every credential when putting the files back fails too, and the next launch finishes encrypting', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
-    // The last file is not encrypted, then one encrypted before it is not put back.
+    // The last file is not encrypted, then one encrypted before it is not put back: the others are all the same.
     fails.names = ['web-server-credentials.json', 'api-keys.json'];
-    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/some are encrypted while others are not/);
-    expect(allRaw()).toContain(PASSWORD);
-    expect(allRaw()).not.toContain(KEY);
+    await expect(setCredentialProtection(env.userData, true)).rejects.toThrow(/some may be encrypted while others are not/);
+    for (const s of SECRETS) expect(allRaw().includes(s)).toBe(s !== KEY);
     expect(await readAll()).toEqual(ALL);
     expect((await credentialProtection(env.userData)).on).toBe(true);
     await resumeCredentialProtection(env.userData);
@@ -250,6 +283,26 @@ describe('turning protection on and off', () => {
   });
 });
 
+describe('what an earlier launch left', () => {
+  it('encrypts each plain file whatever came of the others, and removes the temporary files of a write cut off', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    const plain = raw();
+    await setCredentialProtection(env.userData, true);
+    writeFileSync(at('web-server-credentials.json'), plain['web-server-credentials.json']!);
+    rmSync(at('source-secrets.json'));
+    mkdirSync(at('source-secrets.json'));
+    // A plain copy a crash left between its writing and its rename, and one this launch is still writing.
+    writeFileSync(at('.0123456789ab.tmp'), plain['api-keys.json']!);
+    utimesSync(at('.0123456789ab.tmp'), 1, 1);
+    writeFileSync(at('.ba9876543210.tmp'), 'in use');
+    utimesSync(at('.ba9876543210.tmp'), Date.now() / 1000 + 5, Date.now() / 1000 + 5);
+    await expect(resumeCredentialProtection(env.userData)).rejects.toThrow(/source secrets could not be read/);
+    expect(readFileSync(at('web-server-credentials.json'), 'utf8')).not.toContain(PASSWORD);
+    expect(readdirSync(env.userData).filter((n) => n.endsWith('.tmp'))).toEqual(['.ba9876543210.tmp']);
+  });
+});
+
 describe('saves made during a change', () => {
   it('loses no save of any store, whichever way the change goes', async () => {
     useCredentialKeys(fakeKeys());
@@ -264,7 +317,28 @@ describe('saves made during a change', () => {
       expect(allRaw().includes('value-3')).toBe(!on);
       expect(await readAll()).toEqual(ALL);
     }
-    await credentialWritesSettled();
+  });
+
+  it('holds quitting until a save the change held up is on disk', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    let release!: () => void;
+    fails.hold = new Promise((r) => (release = r));
+    const change = setCredentialProtection(env.userData, true);
+    await vi.waitFor(() => expect(fails.held).toBe(1));
+    const save = writeCredentialFile(at('api-keys.json'), JSON.stringify({ openai: 'sk-proj-late-0123456789' }));
+    expect(credentialWritesBusy()).toBe(true);
+    let settled = false;
+    const quit = credentialWritesSettled().then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 50));
+    // Only the change's own write is under way: the save waits for it, and quitting for both.
+    expect([fails.held, settled]).toEqual([1, false]);
+    fails.hold = null;
+    release();
+    await quit;
+    expect((await getKey('openai'))?.key).toBe('sk-proj-late-0123456789');
+    expect(allRaw()).not.toContain('sk-proj-late');
+    await Promise.all([change, save]);
     expect(credentialWritesBusy()).toBe(false);
   });
 
@@ -275,8 +349,17 @@ describe('saves made during a change', () => {
     const c = await store.connect('cloudflare', 'Me', { kind: 'cloudflare-oauth', accessToken: 'cfat_old0123456789', refreshToken: 'cfrt_old0123456789', expiresAt: 1_000_001 });
     const access = store.access(c.id);
     await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
-    await setCredentialProtection(env.userData, true);
+    let release!: () => void;
+    fails.hold = new Promise((r) => (release = r));
+    const change = setCredentialProtection(env.userData, true);
+    await vi.waitFor(() => expect(fails.held).toBe(1));
+    // Answered while the files are being rewritten: its save waits, then lands encrypted.
     answer({ accessToken: 'cfat_new0123456789', refreshToken: 'cfrt_new0123456789', expiresAt: 9_000_000 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fails.held).toBe(1);
+    fails.hold = null;
+    release();
+    await change;
     expect(await access).toMatchObject({ ok: true, token: 'cfat_new0123456789' });
     expect(allRaw()).not.toContain('cfrt_');
     expect(await hosting().values()).toEqual(['cfat_new0123456789', 'cfrt_new0123456789']);
@@ -288,7 +371,14 @@ describe('encrypted credentials that are locked', () => {
     const keys = fakeKeys();
     useCredentialKeys(keys);
     await saveAll();
+    await setKey('local', 'local-server-key');
     await setCredentialProtection(env.userData, true);
+    expect((await localEndpoint()).apiKey).toBe('local-server-key');
+    // The keys are read once for every provider's status, which holds none of them.
+    keys.asked = 0;
+    const statuses = JSON.stringify(await providerStatuses());
+    expect(keys.asked).toBe(1);
+    for (const s of [KEY, 'local-server-key']) expect(statuses).not.toContain(s);
     const before = raw();
     keys.locked = true;
 
@@ -327,6 +417,9 @@ describe('encrypted credentials that are locked', () => {
     await expect(setKey('anthropic', KEY)).rejects.toThrow(/locked/);
     expect((await credentialProtection(env.userData)).problem).toMatch(/Turn it on there/);
     expect(keys.asked).toBe(0);
+    // Asked for off, it is off already: still no key.
+    await setCredentialProtection(env.userData, false);
+    expect(keys.asked).toBe(0);
     await setCredentialProtection(env.userData, true);
     expect(await readAll()).toEqual(ALL);
   });
@@ -344,7 +437,10 @@ describe('an automated launch', () => {
   it('uses no key: plain files work, encrypted ones stay as they are, and the setting cannot be changed', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
+    const plain = raw();
     await setCredentialProtection(env.userData, true);
+    // One a crash left plain, which a launch with keys would encrypt.
+    writeFileSync(at('remote-credentials.json'), plain['remote-credentials.json']!);
     const before = raw();
     useCredentialKeys(null);
     await expect(getKey('anthropic')).rejects.toThrow(/automated launch never uses/);

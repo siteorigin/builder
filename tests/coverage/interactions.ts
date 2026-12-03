@@ -3036,7 +3036,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Connect an AI provider with my API key',
     start: 'A project open, Settings closed',
     routes: ['toolbar:App menu', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:App settings…', 'item:Chat:Manage providers and keys…', 'dialog:App settings › AI assistant › API key'],
-    outcome: 'The key is stored in a user-only local file and never in the OS keychain; once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
+    outcome: 'The key is stored in a user-only local file, never in the OS keychain, which is not asked for anything unless encryption is turned on (settings.credential-protection); once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'API keys are stored in a user-only local file, never the OS keychain' },

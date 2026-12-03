@@ -135,13 +135,16 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     expect(await toggle.getAttribute('aria-checked')).toBe('false');
     await toggle.click();
     expect(await changes()).toEqual([true]);
+    const asked = () => page.evaluate(() => (globalThis as unknown as { bridge: Bridge }).bridge.calls.filter((c) => c[0] === 'ai.providers').length);
+    const before = await asked();
     await release();
     await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('true');
     // Keys that were locked may be readable now.
-    expect(await page.evaluate(() => (globalThis as unknown as { bridge: Bridge }).bridge.calls.some((c) => c[0] === 'ai.providers'))).toBe(true);
+    await expect.poll(asked).toBe(before + 1);
 
     await toggle.click();
     await page.getByRole('status').filter({ hasText: 'Turning encryption off…' }).waitFor();
+    expect(await toggle.getAttribute('aria-checked')).toBe('true');
     await release();
     await expect.poll(() => toggle.getAttribute('aria-checked')).toBe('false');
     expect(await changes()).toEqual([true, false]);
@@ -160,18 +163,24 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     await mount({ platform: 'win32', start: { on: true, available: true, problem: 'Your API keys are locked. Open it again.' } });
     await page.getByRole('alert').filter({ hasText: 'Your API keys are locked.' }).waitFor();
     expect(await page.getByRole('switch', { name: 'Encrypt with Windows data protection' }).getAttribute('aria-checked')).toBe('true');
+    expect(await row().isEnabled()).toBe(true);
   });
 
   it('cannot be changed in an automated launch', async () => {
-    await mount({ start: { on: false, available: false, problem: null } });
+    await mount({ start: { on: true, available: false, problem: null } });
     await page.getByText('Encryption can’t be changed in an automated launch.').waitFor();
     expect(await row().isDisabled()).toBe(true);
+    expect(await row().getAttribute('aria-checked')).toBe('true');
   });
 
-  it('says in the AI assistant tab that saved keys are locked, not that there are none', async () => {
+  it('says in the AI assistant tab that saved keys are locked, and takes no new key meanwhile', async () => {
     const locked = { keysProblem: 'Your API keys are locked. Quit SiteOrigin Builder, open it again.' };
     await mount({ tab: 'ai', providers: [provider('openai', locked), provider('anthropic', locked)] });
     await page.getByText('Your saved keys can’t be read').waitFor();
     await page.getByText(locked.keysProblem).waitFor();
+    expect(await page.getByRole('button', { name: /^Get an OpenAI key/ }).count()).toBe(0);
+    await page.locator('#settings-api-key').fill('sk-proj-notARealKey');
+    await page.getByText('A new key can’t be saved until your saved keys can be read.').waitFor();
+    expect(await page.getByRole('button', { name: 'Save key', exact: true }).isDisabled()).toBe(true);
   });
 });

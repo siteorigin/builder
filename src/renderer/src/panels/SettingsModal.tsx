@@ -430,12 +430,12 @@ export function SettingsModal() {
     // An address waiting to be completed or confirmed is the question on screen, ahead of a test or a key: the
     // status's answers are the address's (see the action below), so its title must be too.
     if (server?.phase === 'invalid' && server.remoteHost)
-      return neutral('This server is on another machine', `To use ${server.remoteHost}, turn on ‘Allow a server on another machine’ below.${keySaved ? ' Your saved server key goes to it too.' : ''}${server.url ? ` Until then the saved server is ${hostOf(server.url)}.` : ''}`, <TriangleAlert />);
+      return neutral('This server is on another machine', `To use ${server.remoteHost}, turn on ‘Allow a server on another machine’ below.${keySaved ? ' Your saved server key goes to it too.' : status?.keysProblem ? ' So does a server key saved before, once it can be read again.' : ''}${server.url ? ` Until then the saved server is ${hostOf(server.url)}.` : ''}`, <TriangleAlert />);
     if (server?.phase === 'invalid') return neutral(server.url ? 'Still using the saved server' : 'No server in use yet', server.url ? `The saved server, ${hostOf(server.url)}, stays in use until the address below is complete.` : 'Enter a valid address to connect.');
     if (server?.phase === 'pending')
       return neutral(
         server.proposedHost ? `Switch to ${server.proposedHost}?` : 'New address not applied yet',
-        server.proposedHost ? `If you switch, Local model sends your requests and page content${keySaved ? ', and your saved server key,' : ''} to ${server.proposedHost}. Current server: ${server.url ? hostOf(server.url) : 'none'}.` : server.url ? `Still using ${server.url}.` : 'Apply it to connect.',
+        server.proposedHost ? `If you switch, Local model sends your requests and page content${keySaved ? ', and your saved server key,' : status?.keysProblem ? ', and a server key saved before, once it can be read again,' : ''} to ${server.proposedHost}. Current server: ${server.url ? hostOf(server.url) : 'none'}.` : server.url ? `Still using ${server.url}.` : 'Apply it to connect.',
         server.proposedHost ? <TriangleAlert /> : undefined
       );
     if (testingNow) return busy('Testing the connection…', isLocal ? `Listing the models at ${server?.url}, then sending ${model ? localModelName(model) : 'the first one'} a short chat request.` : testedName);
@@ -491,7 +491,8 @@ export function SettingsModal() {
     const getKey = { label: `Get ${withArticle(label)} key`, run: () => void api.app.openExternal(keyUrl), external: true };
     // The one action that moves this state forward, if there is one.
     const action: { label: string; run?: () => void; external?: boolean } | null = !server
-      ? replacing[provider] && !unsavedKey
+      ? // A new key can't be saved over keys that can't be read: only a typed one can still be tested.
+        (replacing[provider] || status?.keysProblem) && !unsavedKey
         ? null
         : !(status?.configured || unsavedKey)
           ? getKey
@@ -587,7 +588,7 @@ export function SettingsModal() {
           </Tooltip>
         ) : undefined
       }
-      error={keyProblem}
+      error={keyProblem ?? (status?.keysProblem ? (isLocal ? status.keysProblem : 'A new key can’t be saved until your saved keys can be read.') : null)}
       hint={
         // A failed test is not proof the key is wrong (the network or the model can fail too), so this is a note.
         draftFailed ? (
@@ -621,7 +622,7 @@ export function SettingsModal() {
               setKeyEdits((n) => ({ ...n, [provider]: n[provider] + 1 }));
               setKeyNotice(null);
             }}
-            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && keys[provider].trim() && !keyProblem && void saveKey()}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && keys[provider].trim() && !keyProblem && !status.keysProblem && void saveKey()}
           />
           <Tooltip label="Show key">
             <button type="button" className="icon-btn" aria-pressed={showKey} aria-label="Show key" onClick={() => setShowKey((v) => !v)}>
@@ -640,7 +641,7 @@ export function SettingsModal() {
               Cancel
             </button>
           )}
-          <button className={`btn${unsavedKey && !draftFailed && !keyProblem && !keyBusy && !(isLocal && (localBlocked || localServer?.phase === 'pending')) ? ' btn-primary' : ''}`} disabled={!unsavedKey || !!keyProblem} aria-disabled={keyBusy || undefined} onClick={() => void saveKey()}>
+          <button className={`btn${unsavedKey && !draftFailed && !keyProblem && !keyBusy && !(isLocal && (localBlocked || localServer?.phase === 'pending')) ? ' btn-primary' : ''}`} disabled={!unsavedKey || !!keyProblem || !!status.keysProblem} aria-disabled={keyBusy || undefined} onClick={() => void saveKey()}>
             {keyBusy ? 'Saving key…' : 'Save key'}
           </button>
         </div>
@@ -932,6 +933,8 @@ function CredentialProtectionRow() {
   };
   const store = KEY_STORES[api.platform] ?? KEY_STORES.linux!;
   const problem = now?.failed ?? now?.problem;
+  // Asking waits for a change still under way, so a Settings opened again during one shows what came of it.
+  const progress = changing !== null ? (changing ? 'Encrypting saved keys and passwords…' : 'Turning encryption off…') : now ? '' : 'Checking how they’re kept…';
   return (
     <div className="settings-row">
       <SwitchRow
@@ -942,9 +945,13 @@ function CredentialProtectionRow() {
         label={store.label}
         hint={`Encrypts the API keys, hosting sign-ins, server passwords and source secrets saved on this computer ${store.hint} While it’s off, they’re kept in files in your user account. A project’s .env file isn’t changed.`}
       />
-      {changing !== null ? (
-        <span className="field-hint settings-git-status" role="status">
-          <Spinner decorative /> {changing ? 'Encrypting saved keys and passwords…' : 'Turning encryption off…'}
+      {/* Always there, so a screen reader hears its words change. */}
+      <span className="sr-only" role="status">
+        {progress}
+      </span>
+      {progress ? (
+        <span className="field-hint settings-git-status" aria-hidden="true">
+          <Spinner decorative /> {progress}
         </span>
       ) : problem ? (
         <span className="field-error" role="alert">
