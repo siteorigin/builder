@@ -51,6 +51,10 @@ const { createStarterState } = await import('@catalogue/starters');
 const { DEPLOY_STATE_FILE, readDeployBinding, writeDeployBinding } = await import('../../src/main/hosting/binding');
 const { canonicalDir } = await import('../../src/runtime/policy');
 const { WEB_SERVER_CREDENTIALS_FILE } = await import('../../src/main/hosting/web-server-credentials');
+const { fakeLiveSite, fixtureServerBuilder } = await import('./fixtures/fake-hosting');
+const { appFolderMissingMessage } = await import('../../src/main/hosting/web-server');
+const { NODE_APP_RESTART_FILE, WEB_SERVER_STARTUP_FILE } = await import('@shared/web-server-app');
+const { NODE_SERVER_MIN_VERSION } = await import('@shared/deploy-target');
 type WebServerBindingRequest = import('@shared/hosting').WebServerBindingRequest;
 
 const PASSWORD = 'sftp-password-for-tests';
@@ -94,7 +98,7 @@ async function site(opts: { url?: string; name?: string } = {}) {
   hosts.push(host);
   // The folder the website is served from is there, as on a cPanel account.
   mkdirSync(join(host.root, 'public_html'));
-  const request = (extra: Partial<WebServerBindingRequest> = {}): WebServerBindingRequest => ({ protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: PASSWORD, ...extra });
+  const request = (extra: Partial<WebServerBindingRequest> = {}): WebServerBindingRequest => ({ mode: 'static', protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: PASSWORD, ...extra });
   const served = (folder = 'public_html') => join(host.root, folder);
   return { c, dir, host, sent, request, served };
 }
@@ -740,5 +744,118 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     expect(await saving).toMatchObject({ ok: false, code: 'closed' });
     expect(seen!.aborted).toBe(true);
     expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
+  });
+});
+
+/**
+ * A site with a server published to a Node.js app already set up in cPanel's Setup Node.js App (#3339), against a local
+ * SFTP server: the target is kept for the full site beside the static site's, the app's folder is never made, and a
+ * publish builds the site with adapter-node, uploads it into the app's folder as a static site goes up, asks the app to
+ * restart, then checks the site at its address.
+ */
+describe('publishing a site with a server to a Node.js app on the author’s own web server', () => {
+  const APP = 'apps/books';
+  /** The site with a server, built by the fixture's adapter-node and checked live by a fake, with the app's folder made as cPanel makes it. */
+  async function appSite() {
+    const at = await site();
+    const builder = fixtureServerBuilder();
+    const live = fakeLiveSite();
+    at.c.hostingServerBuilder = builder;
+    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
+    expect((await at.c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
+    mkdirSync(join(at.host.root, APP), { recursive: true });
+    // cPanel's own: the startup file's stub, and the link to the app's packages.
+    writeFileSync(join(at.host.root, APP, WEB_SERVER_STARTUP_FILE), "require('http').createServer((q, r) => r.end('It works!')).listen(process.env.PORT);\n");
+    mkdirSync(join(at.host.root, APP, 'node_modules'));
+    writeFileSync(join(at.host.root, APP, 'node_modules', 'kept.js'), 'cPanel’s');
+    const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, publicUrl: 'https://books.example', trustedFingerprint: at.host.fingerprint, ...extra });
+    return { ...at, builder, live, app };
+  }
+  /** Publish the site with a server to its target, as the editor confirms it. */
+  const publishFull = async (c: Opened['c'], extra: { replaceSite?: true } = {}) => {
+    const now = await c.hostingBinding('full');
+    if (!now.ok || !now.binding) throw new Error('not bound');
+    return c.hostingPublish({ bindingId: now.binding.id, mode: 'full', id: `pub-${Math.random()}`, ...extra });
+  };
+
+  it('keeps the app as the full site’s target beside the static site’s folder, and never makes or takes an app folder it can’t open', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    const status = await c.hostingStatus();
+    expect(status.ok && status.connections.find((h) => h.provider === 'web-server')).toMatchObject({ capabilities: { targets: { folder: { modes: ['static'] }, app: { modes: ['full'] } } } });
+    const folder = await trusted(at);
+    // Not an address cPanel's Setup Node.js App gives, nor an app's folder without its root.
+    expect(await c.hostingSetWebServer(at.app({ publicUrl: 'https://books.example:3000' }))).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingSetWebServer(at.app({ appRoot: undefined }))).toMatchObject({ ok: false, code: 'invalid' });
+    // Never made: cPanel makes the app's folder with the app.
+    expect(await c.hostingSetWebServer(at.app({ folder: 'apps/gone', appRoot: 'apps/gone', makeFolder: true }))).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('Setup Node.js App') });
+    const missing = await c.hostingSetWebServer(at.app({ folder: 'apps/gone', appRoot: 'apps/gone' }));
+    expect(missing).toEqual({ ok: false, code: 'not-found', message: appFolderMissingMessage('apps/gone') });
+    expect(existsSync(join(host.root, 'apps/gone'))).toBe(false);
+    expect(host.requests.filter((r) => r.startsWith('MKDIR'))).toEqual([]);
+
+    // Saved with the password the static site's target keeps for the same account: none typed again.
+    const set = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    expect(set).toMatchObject({ ok: true, binding: { provider: 'web-server', kind: 'app', mode: 'full', siteId: APP, app: { root: APP, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION }, server: { folder: APP, publicUrl: 'https://books.example', trustedFingerprint: host.fingerprint } } });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: folder.id, kind: 'folder', siteId: 'public_html' } });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { kind: 'app', siteId: APP } });
+    // cPanel's stub startup file is no app of the author's own: nothing to ask about.
+    expect(set.ok && set.existingSite).toBe(false);
+  });
+
+  it('builds with adapter-node, uploads into the app’s folder, restarts the app and checks the site at its address', async () => {
+    const at = await appSite();
+    const { c, host, builder, live } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    const r = await publishFull(c);
+    expect(r).toMatchObject({ ok: true, firstPublish: true, receipt: { url: 'https://books.example/', kind: 'app', mode: 'full', smoke: { status: 'passed' } } });
+    if (!r.ok) throw new Error(r.message);
+    expect(builder.calls.map((b) => b.provider)).toEqual(['web-server']);
+    const root = join(host.root, APP);
+    const up = filesIn(root);
+    expect(up).toEqual(expect.arrayContaining([WEB_SERVER_STARTUP_FILE, 'package.json', 'index.js', 'handler.js', 'adapter-node.js', 'server/handler.js', 'prerendered/index.html', 'prerendered/about/index.html', 'client/_app/immutable/app.js', NODE_APP_RESTART_FILE, '.siteorigin-publish.json']));
+    expect(readFileSync(join(root, WEB_SERVER_STARTUP_FILE), 'utf8')).toContain("import('./index.js')");
+    expect(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))).toMatchObject({ type: 'module', engines: { node: `>=${NODE_SERVER_MIN_VERSION}` } });
+    // cPanel's stub was backed up before it was replaced, and the rest of what cPanel keeps there is as it was.
+    expect(r.backup?.files).toBe(1);
+    expect(readFileSync(join(root, 'node_modules', 'kept.js'), 'utf8')).toBe('cPanel’s');
+    // No static site's files: no .htaccess of Builder's, nothing in public_html.
+    expect(up).not.toContain('.htaccess');
+    expect(filesIn(at.served())).toEqual([]);
+    // The app asked to restart after the record of the files was final, then the site checked at its address.
+    const order = host.requests.filter((rq) => rq.includes(`/${APP}/.siteorigin-publish.json`) || rq.includes(`/${APP}/${NODE_APP_RESTART_FILE}`)).map((rq) => rq.replace(/ \/.*\//, ' '));
+    expect(order.lastIndexOf(`OPEN w ${NODE_APP_RESTART_FILE.split('/').pop()}`)).toBe(order.length - 1);
+    expect(live.requests[0]).toBe('/');
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { receipt: { deployId: r.receipt.deployId, smoke: { status: 'passed' } } } });
+
+    // Again, with nothing changed: no file sent again, and the app still asked to restart.
+    const restarted = statSync(join(root, NODE_APP_RESTART_FILE)).mtimeMs;
+    const before = host.requests.length;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await publishFull(c)).toMatchObject({ ok: true, firstPublish: false });
+    const opened = host.requests.slice(before).filter((rq) => rq.startsWith('OPEN w '));
+    expect(opened.filter((rq) => !rq.includes('.siteorigin-publish.json'))).toEqual([`OPEN w /${APP}/${NODE_APP_RESTART_FILE}`]);
+    expect(statSync(join(root, NODE_APP_RESTART_FILE)).mtimeMs).toBeGreaterThan(restarted);
+  });
+
+  it('asks before replacing an app of the author’s own in the folder, and leaves its other files there', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    const root = join(host.root, APP);
+    writeFileSync(join(root, 'package.json'), '{"name":"my-api"}');
+    writeFileSync(join(root, 'server.js'), 'listen();');
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    expect(saved).toMatchObject({ ok: true, existingSite: true });
+    const stopped = await publishFull(c);
+    expect(stopped).toMatchObject({ ok: false, code: 'existing-site', found: ['package.json'] });
+    expect(readFileSync(join(root, 'package.json'), 'utf8')).toBe('{"name":"my-api"}');
+    expect(existsSync(join(root, NODE_APP_RESTART_FILE))).toBe(false);
+    expect(await publishFull(c, { replaceSite: true })).toMatchObject({ ok: true });
+    expect(readFileSync(join(root, 'server.js'), 'utf8')).toBe('listen();');
+    expect(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))).toMatchObject({ type: 'module' });
+    expect(existsSync(join(root, NODE_APP_RESTART_FILE))).toBe(true);
   });
 });
