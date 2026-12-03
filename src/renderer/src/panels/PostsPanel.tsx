@@ -1,5 +1,5 @@
 import './PostsPanel.css';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
@@ -25,11 +25,12 @@ import { contentRows, entryNoun, entryNounLower, isReadOnlyCollection, previewSh
 import { contentChoiceCount, noteContentChoice, openLayout, openSeoChat, showContentIndex } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
-import type { AssetRecord, Collection, ImageValue, ProjectState } from '@shared/types';
+import type { AssetRecord, Collection, EntryDoc, ImageValue, ProjectState } from '@shared/types';
 import { saveOpenPost, savePostIfOpen, startOpenPost } from '../lib/post-draft';
 import { entryMarkdown } from '@generator/entry-markdown';
 import { typedAhead, typedAheadSettled } from '../lib/typed-ahead';
 import { trackApply } from '../lib/pending';
+import { perfMark, perfOn, perfWork } from '../lib/perf';
 import { isCalendarDate, formatCalendarDate, todayDate } from '@shared/dates';
 
 /** A term of a grouping as the list's grouping filter names it in its value: `grouping/term` (neither ID has a slash). */
@@ -402,6 +403,185 @@ const labelFits = (el: HTMLElement) => {
 };
 
 /**
+ * What matched, when it is not in the title: the byline, the address, the excerpt, the post's own text, a term it is
+ * filed under or a field's value (each of the last two after its name), from a little before the first match so the
+ * words are in view on a narrow row. `text` is the same words, for the row's description.
+ */
+function findReason(r: PostRow, words: string[]): { node: React.ReactNode; text: string } | null {
+  if (!words.length || !r.matched || r.matched === 'title' || !r.matchedText) return null;
+  const full = r.matchedText;
+  // In characters (as found() counts them): from a word or folder boundary at most 16 before the first hit, never past
+  // it, so the hit stays inside the two lines a 200px row shows.
+  const chars = [...full];
+  const hit = Math.max(0, found(full, words).indexOf(true));
+  let from = 0;
+  const LEAD = 16;
+  if (hit > LEAD) {
+    const stop = r.matched === 'route' ? '/' : ' ';
+    const b = chars.slice(hit - LEAD, hit).indexOf(stop);
+    from = b >= 0 ? hit - LEAD + b + (r.matched === 'route' ? 0 : 1) : hit - LEAD;
+  }
+  const shown = chars.slice(from).join('');
+  const lead = r.matched === 'author' ? 'By ' : r.matchedLabel ? `${r.matchedLabel}: ` : '';
+  const said = r.matched === 'author' ? 'By' : r.matched === 'route' ? 'Address' : r.matched === 'excerpt' ? 'Excerpt' : r.matched === 'body' ? 'Text' : (r.matchedLabel ?? 'Field');
+  return {
+    node: (
+      <>
+        {lead}
+        {from > 0 && '…'}
+        <Marked text={shown} words={words} />
+      </>
+    ),
+    text: `${said}: ${full}`
+  };
+}
+
+/** An article's byline and opening words, as its card shows them and its row's description says them. What a find
+ *  matched is said once, by its reason; the rest follows. */
+function articleWordsOf(e: EntryDoc | undefined, matched?: string): string[] {
+  const excerpt = e?.excerpt?.trim();
+  return [matched !== 'author' && e?.author && `By ${e.author}`, matched !== 'excerpt' && excerpt && (excerpt.length > 160 ? `${excerpt.slice(0, 157).trimEnd()}…` : excerpt)].filter(Boolean) as string[];
+}
+
+/** What a row of the Posts list does when it is clicked, keyed or asks for its options: the panel's own, as it is now. */
+interface RowActions {
+  click: (e: React.MouseEvent<HTMLDivElement>, r: PostRow) => void;
+  keyDown: (e: React.KeyboardEvent<HTMLDivElement>, r: PostRow) => void;
+  menu: (at: HTMLElement | { x: number; y: number; row: HTMLElement }, r: PostRow) => void;
+}
+
+interface PostListRowProps {
+  r: PostRow;
+  /** The entry, for an article's byline and opening words in the row's description. */
+  entry: EntryDoc | undefined;
+  current: boolean;
+  /** Some posts are picked: the picked ones are the selection, not the open one. */
+  picking: boolean;
+  isPicked: boolean;
+  menuOpen: boolean;
+  /** The list's one tab stop. */
+  tabbable: boolean;
+  dated: boolean;
+  language: string | undefined;
+  /**
+   * This year, read when the panel is drawn: a date in it is shown without its year, so a row is drawn again when the
+   * year turns, as every row was with each change to the project before rows kept their drawing.
+   */
+  year: number;
+  summary: PostSummary | undefined;
+  pic: AssetRecord | null;
+  devUrl: string | null;
+  /** What the find marks, folded. */
+  words: string[];
+  readOnly: boolean;
+  optionsLabel: string;
+  actions: RowActions;
+}
+
+/** A row is the same while every prop is, its post's row and the find's words by what they hold. */
+const sameRow = (a: PostListRowProps, b: PostListRowProps): boolean => {
+  for (const k of Object.keys(a) as Array<keyof PostListRowProps>) {
+    if (k === 'r' || k === 'words' || k === 'summary') continue;
+    if (a[k] !== b[k]) return false;
+  }
+  const [x, y] = [a.r, b.r];
+  return (
+    x.id === y.id && x.title === y.title && x.date === y.date && x.draft === y.draft && x.route === y.route && x.matched === y.matched && x.matchedText === y.matchedText && x.matchedLabel === y.matchedLabel &&
+    a.words.length === b.words.length && a.words.every((w, i) => w === b.words[i]) &&
+    // Summaries are made again for any change to the project: the same words are the same summary.
+    a.summary?.text === b.summary?.text && a.summary?.spoken === b.summary?.spoken
+  );
+};
+
+/** A row's options button: the same while the find's words change under it. */
+const RowMore = memo(function RowMore({ label, title, menuOpen, onMenu }: { label: string; title: string; menuOpen: boolean; onMenu: (at: HTMLElement) => void }) {
+  return (
+    <span className="actions">
+      <Tooltip label={label} keys="Shift+F10">
+        <button
+          className="icon-btn sm hover-only"
+          tabIndex={-1}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-label={`${title} options`}
+          // The button is for the pointer; anything that hands it focus (a menu or dialog closing) hands it
+          // on to the row, where the row's keys work.
+          onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
+          onClick={(e) => (e.stopPropagation(), onMenu(e.currentTarget))}
+        >
+          <MoreHorizontal />
+        </button>
+      </Tooltip>
+    </span>
+  );
+});
+
+/** A row's picture or icon: the same while the find's words change under it. */
+const RowGlyph = memo(function RowGlyph({ isPicked, pic, devUrl, dated }: { isPicked: boolean; pic: AssetRecord | null; devUrl: string | null; dated: boolean }) {
+  const glyph = dated ? <Newspaper /> : <FileText />;
+  return isPicked ? <Check /> : pic ? <Picture a={pic} devUrl={devUrl} lazy fallback={glyph} /> : glyph;
+});
+
+/** One post in the list, drawn again only when what it shows changes (a list of hundreds is drawn for every change). */
+const PostListRow = memo(function PostListRow({ r, entry, current, picking, isPicked, menuOpen, tabbable, dated, language, summary, pic, devUrl, words, readOnly, optionsLabel, actions }: PostListRowProps) {
+  const date = dated && r.date ? shortDate(r.date, language) : null;
+  // The row's name says the date with its year, which the row itself leaves out for this year's.
+  const status = [r.draft && 'draft', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
+  const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', menuOpen && 'menu-open'].filter(Boolean).join(' ');
+  const why = findReason(r, words);
+  const meta = r.draft || !!date || !!summary;
+  // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
+  // a row with no such line keeps it in a slot of its own.
+  // The row as it is now, for the options button, which is drawn again only when what it shows changes.
+  const latest = useRef(r);
+  latest.current = r;
+  const onMenu = useCallback((at: HTMLElement) => actions.menu(at, latest.current), [actions]);
+  const more = <RowMore label={optionsLabel} title={r.title} menuOpen={menuOpen} onMenu={onMenu} />;
+  return (
+    <div
+      className={cls}
+      role="option"
+      data-post={r.id}
+      // Picked rows are the selection once one is picked; until then the open entry is.
+      aria-selected={picking ? isPicked : current}
+      aria-current={current || undefined}
+      aria-label={status ? `${r.title}, ${status}` : r.title}
+      // What the preview card shows the eye, said once: the byline and opening words (an article's), the address.
+      aria-description={[summary?.spoken, why?.text, ...(dated ? articleWordsOf(entry, r.matched) : []), r.matched === 'route' ? undefined : r.route].filter(Boolean).join('. ') || undefined}
+      aria-keyshortcuts="Shift+F10"
+      tabIndex={tabbable ? 0 : -1}
+      // Shift's click picks rows, never the page's text between them.
+      onMouseDown={(e) => !readOnly && e.shiftKey && e.preventDefault()}
+      onClick={(e) => actions.click(e, r)}
+      onKeyDown={(e) => actions.keyDown(e, r)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        actions.menu({ x: e.clientX, y: e.clientY, row: e.currentTarget }, r);
+      }}
+    >
+      <span className={`post-glyph${pic ? ' pictured' : ''}`} aria-hidden="true">
+        <RowGlyph isPicked={isPicked} pic={pic} devUrl={devUrl} dated={dated} />
+      </span>
+      <span className="post-text">
+        <span className="post-title">
+          <Marked text={r.title} words={words} />
+        </span>
+        {meta && (
+          <span className="post-meta">
+            {r.draft && <span className="badge post-status">Draft</span>}
+            {date && <time dateTime={r.date}>{date}</time>}
+            {summary && <span className="post-summary">{summary.text}</span>}
+            {more}
+          </span>
+        )}
+        {why && <span className="post-found">{why.node}</span>}
+      </span>
+      {!meta && more}
+    </div>
+  );
+}, sameRow);
+
+/**
  * The Content panel (#675): the project's collections (a blog, a team, projects…), each with its entries found by their
  * words and sorted by date or title, each marked Draft or Published. Choosing one opens it in the writer beside the
  * panel; New <entry> asks for a title and opens the new draft.
@@ -483,6 +663,8 @@ export function PostsPanel() {
   const hoverOn = useRef<string | null>(null);
   /** Whether a row has a card to show (set where the list is drawn): a picture, words, or a title it cuts short. */
   const hasCard = useRef<(id: string, row: HTMLElement) => boolean>(() => true);
+  const rowHandlers = useRef<RowActions>(null!);
+  const rowActions = useMemo<RowActions>(() => ({ click: (e, r) => rowHandlers.current.click(e, r), keyDown: (e, r) => rowHandlers.current.keyDown(e, r), menu: (at, r) => rowHandlers.current.menu(at, r) }), []);
   useEffect(
     () => () => {
       window.clearTimeout(hoverPeek.current);
@@ -621,9 +803,16 @@ export function PostsPanel() {
   });
   const projectCollections = state?.collections;
   const rows = useMemo(() => (collection ? postRows(collection, query, sort, { status, grouping: groupKeyToFilter(groupKey) }, projectCollections) : []), [collection, projectCollections, query, sort, status, groupKey]);
+  // With timing marks on (scripts/perf), each list of rows as it is committed, with the find it was made for.
+  useLayoutEffect(() => {
+    if (perfOn) perfMark('posts.listed', { chars: query.length, rows: rows.length, sort });
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
   // A record's facts under its title (#2869), read once for every entry, so a find or sort only looks them up; an
   // article's line is its date.
   const summaries = useMemo(() => (state && collection ? postSummaries(state, collection, Object.keys(collection.entries)) : new Map<string, PostSummary>()), [state, collection]);
+  // Each entry's picture, read again only when the library or the collection changes (entryPicture reads nothing else).
+  const assets = state?.assets;
+  const pictures = useMemo(() => (state && collection ? new Map(Object.keys(collection.entries).map((id) => [id, entryPicture(state, collection, id)] as const)) : new Map<string, AssetRecord | null>()), [assets, collection]); // eslint-disable-line react-hooks/exhaustive-deps
   // A pick is of the posts shown: another collection or project starts again, and a post a filter or find hides (or
   // one deleted, or undone away) is let go of, so nothing hidden is ever changed with the rest.
   const pickScope = `${snap?.workspaceKey ?? ''}:${collection?.settings.id ?? ''}`;
@@ -1554,40 +1743,6 @@ export function PostsPanel() {
     }
   };
 
-  /**
-   * What matched, when it is not in the title: the byline, the address, the excerpt, the post's own text, a term it is
-   * filed under or a field's value (each of the last two after its name), from a little before the first match so the
-   * words are in view on a narrow row. `text` is the same words, for the row's description.
-   */
-  const reason = (r: PostRow): { node: React.ReactNode; text: string } | null => {
-    if (!finding || !r.matched || r.matched === 'title' || !r.matchedText) return null;
-    const full = r.matchedText;
-    // In characters (as found() counts them): from a word or folder boundary at most 16 before the first hit, never past
-    // it, so the hit stays inside the two lines a 200px row shows.
-    const chars = [...full];
-    const hit = Math.max(0, found(full, words).indexOf(true));
-    let from = 0;
-    const LEAD = 16;
-    if (hit > LEAD) {
-      const stop = r.matched === 'route' ? '/' : ' ';
-      const b = chars.slice(hit - LEAD, hit).indexOf(stop);
-      from = b >= 0 ? hit - LEAD + b + (r.matched === 'route' ? 0 : 1) : hit - LEAD;
-    }
-    const shown = chars.slice(from).join('');
-    const lead = r.matched === 'author' ? 'By ' : r.matchedLabel ? `${r.matchedLabel}: ` : '';
-    const said = r.matched === 'author' ? 'By' : r.matched === 'route' ? 'Address' : r.matched === 'excerpt' ? 'Excerpt' : r.matched === 'body' ? 'Text' : (r.matchedLabel ?? 'Field');
-    return {
-      node: (
-        <>
-          {lead}
-          {from > 0 && '…'}
-          <Marked text={shown} words={words} />
-        </>
-      ),
-      text: `${said}: ${full}`
-    };
-  };
-
   const importButton = canImport && !guest && !snap.readOnly && (
     <Tooltip label="Import posts" skip={labelFits}>
       <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label="Import posts" disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
@@ -1682,28 +1837,56 @@ export function PostsPanel() {
       </div>
     );
 
-  // The glyph says what the collection's entries are (articles or records); Draft is said once, by its badge.
-  const RowGlyph = () => (dated ? <Newspaper /> : <FileText />);
   // Find, and the filters, once the list is long enough to need them, or while one is in use: a short list is read
   // whole, and its Draft badges say its state. By the collection's whole count, so finding never hides its own field.
   const totals = postCounts(collection);
   // Entries shown by their pictures: once any entry has one, every row keeps a picture's room, so titles share one edge,
   // and keep it while a find or filter narrows the list (the column never moves under the eye).
-  const pictures = new Map(Object.keys(collection.entries).map((id) => [id, entryPicture(state, collection, id)] as const));
   const pictured = [...pictures.values()].some(Boolean);
   /** The entry open in the writer, when it is this collection's: its row never shows a card. */
   const openId = post?.collectionId === collection.settings.id ? post.entryId : null;
-  /** An article's byline and opening words, as its card shows them and its row's description says them. */
-  // What a find matched is said once, by its reason; the rest follows.
-  const articleWords = (id: string, matched?: string) => {
-    const e = collection.entries[id];
-    const excerpt = e?.excerpt?.trim();
-    return [matched !== 'author' && e?.author && `By ${e.author}`, matched !== 'excerpt' && excerpt && (excerpt.length > 160 ? `${excerpt.slice(0, 157).trimEnd()}…` : excerpt)].filter(Boolean) as string[];
-  };
   hasCard.current = (id, row) => {
     if (id === openId) return false;
     const e = collection.entries[id];
     return !!pictures.get(id) || !!(dated ? e?.excerpt?.trim() : summaries.get(id)?.text) || titleCut(row);
+  };
+  // A row's handlers, as the panel has them now: the rows (PostListRow, memoized) call them through rowActions, which
+  // never changes, so a row is drawn again only when what it shows changes.
+  rowHandlers.current = {
+    click: (e, r) => {
+      if (!readOnly && (e.shiftKey || pickKey(e))) {
+        e.currentTarget.focus({ preventScroll: true });
+        return pick(r.id, e.shiftKey ? 'range' : 'toggle');
+      }
+      // A plain click opens the entry, the selection again, and the start of a later range.
+      unpick();
+      anchor.current = r.id;
+      window.clearTimeout(hoverPeek.current);
+      setPeek(null);
+      void open(r.id);
+    },
+    keyDown: (e, r) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === ' ' && !readOnly && pickKey(e)) (e.preventDefault(), pick(r.id, 'toggle'));
+      else if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), unpick(), (anchor.current = r.id), void open(r.id));
+      // Escape lets go of the picked posts first.
+      else if (e.key === 'Escape' && picked?.size) (e.stopPropagation(), unpick());
+      // Escape puts away a card that shows (the row cut short); a find's whole titles show none, so it leaves the find.
+      else if (e.key === 'Escape' && finding) {
+        // Escape leaves the find and keeps this row, now in its place in the whole list (its card goes too).
+        e.stopPropagation();
+        setPeek(null);
+        setQuery('');
+        requestAnimationFrame(() => (rowEl(r.id)?.scrollIntoView({ block: 'nearest' }), rowEl(r.id)?.focus({ preventScroll: true })));
+      } else if (e.key === 'Escape' && peek && peek.id !== openId) (e.stopPropagation(), setPeek(null));
+      else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
+        e.preventDefault();
+        const b = e.currentTarget.getBoundingClientRect();
+        setPeek(null);
+        postMenu({ x: b.left + 24, y: b.bottom, row: e.currentTarget }, r);
+      }
+    },
+    menu: (at, r) => postMenu(at, r)
   };
   const showFind = all >= 6 || !!query;
   const showStatus = (all >= 4 && totals.published > 0 && totals.drafts > 0) || status !== 'all';
@@ -1771,7 +1954,7 @@ export function PostsPanel() {
               aria-controls={`${uid}-list`}
               value={query}
               spellCheck={false}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={perfOn ? (e) => perfWork('posts.findKey', () => setQuery(e.target.value), { chars: e.target.value.length }) : (e) => setQuery(e.target.value)}
               onKeyDown={onFindKey}
             />
             {query && (
@@ -2018,109 +2201,27 @@ export function PostsPanel() {
         >
           {rows.map((r) => {
             const current = post?.entryId === r.id && post.collectionId === collection.settings.id;
-            const date = dated && r.date ? shortDate(r.date, language) : null;
-            // The row's name says the date with its year, which the row itself leaves out for this year's.
-            const status = [r.draft && 'draft', dated && r.date && shortDate(r.date, language, { withYear: true })].filter(Boolean).join(', ');
-            const summary = dated ? undefined : summaries.get(r.id);
-            const isPicked = !!picked?.has(r.id);
-            const pic = pictures.get(r.id) ?? null;
-            const cls = ['list-item', 'post-row', r.draft && 'draft', current && 'selected', isPicked && 'picked', rowMenu.isOpen && rowMenuFor === r.id && 'menu-open'].filter(Boolean).join(' ');
-            const why = reason(r);
-            const meta = r.draft || !!date || !!summary;
-            // On a dated row (or a record with facts) the … sits at the end of the Draft and date (or facts) line, so the title keeps the row's whole width;
-            // a row with no such line keeps it in a slot of its own.
-            const actions = (
-              <span className="actions">
-                <Tooltip label={`${entryNoun(collection)} options`} keys="Shift+F10">
-                  <button
-                    className="icon-btn sm hover-only"
-                    tabIndex={-1}
-                    aria-haspopup="menu"
-                    aria-expanded={rowMenu.isOpen && rowMenuFor === r.id}
-                    aria-label={`${r.title} options`}
-                    // The button is for the pointer; anything that hands it focus (a menu or dialog closing) hands it
-                    // on to the row, where the row's keys work.
-                    onFocus={(e) => e.currentTarget.closest<HTMLElement>('[role="option"]')?.focus()}
-                    onClick={(e) => (e.stopPropagation(), postMenu(e.currentTarget, r))}
-                  >
-                    <MoreHorizontal />
-                  </button>
-                </Tooltip>
-              </span>
-            );
             return (
-              <div
+              <PostListRow
                 key={r.id}
-                className={cls}
-                role="option"
-                data-post={r.id}
-                // Picked rows are the selection once one is picked; until then the open entry is.
-                aria-selected={picked ? isPicked : current}
-                aria-current={current || undefined}
-                aria-label={status ? `${r.title}, ${status}` : r.title}
-                // What the preview card shows the eye, said once: the byline and opening words (an article's), the address.
-                aria-description={[summary?.spoken, why?.text, ...(dated ? articleWords(r.id, r.matched) : []), r.matched === 'route' ? undefined : r.route].filter(Boolean).join('. ') || undefined}
-                aria-keyshortcuts="Shift+F10"
-                tabIndex={r.id === tabStop ? 0 : -1}
-                // Shift's click picks rows, never the page's text between them.
-                onMouseDown={(e) => !readOnly && e.shiftKey && e.preventDefault()}
-                onClick={(e) => {
-                  if (!readOnly && (e.shiftKey || pickKey(e))) {
-                    e.currentTarget.focus({ preventScroll: true });
-                    return pick(r.id, e.shiftKey ? 'range' : 'toggle');
-                  }
-                  // A plain click opens the entry, the selection again, and the start of a later range.
-                  unpick();
-                  anchor.current = r.id;
-                  window.clearTimeout(hoverPeek.current);
-                  setPeek(null);
-                  void open(r.id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === ' ' && !readOnly && pickKey(e)) (e.preventDefault(), pick(r.id, 'toggle'));
-                  else if (e.key === 'Enter' || e.key === ' ') (e.preventDefault(), unpick(), (anchor.current = r.id), void open(r.id));
-                  // Escape lets go of the picked posts first.
-                  else if (e.key === 'Escape' && picked?.size) (e.stopPropagation(), unpick());
-                  // Escape puts away a card that shows (the row cut short); a find's whole titles show none, so it leaves the find.
-                  else if (e.key === 'Escape' && finding) {
-                    // Escape leaves the find and keeps this row, now in its place in the whole list (its card goes too).
-                    e.stopPropagation();
-                    setPeek(null);
-                    setQuery('');
-                    requestAnimationFrame(() => (rowEl(r.id)?.scrollIntoView({ block: 'nearest' }), rowEl(r.id)?.focus({ preventScroll: true })));
-                  } else if (e.key === 'Escape' && peek && peek.id !== openId) (e.stopPropagation(), setPeek(null));
-                  else if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') {
-                    e.preventDefault();
-                    const b = e.currentTarget.getBoundingClientRect();
-                    setPeek(null);
-                    postMenu({ x: b.left + 24, y: b.bottom, row: e.currentTarget }, r);
-                  }
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  postMenu({ x: e.clientX, y: e.clientY, row: e.currentTarget }, r);
-                }}
-              >
-                <span className={`post-glyph${pic ? ' pictured' : ''}`} aria-hidden="true">
-                  {isPicked ? <Check /> : pic ? <Picture a={pic} devUrl={devUrl} lazy fallback={RowGlyph()} /> : RowGlyph()}
-                </span>
-                <span className="post-text">
-                  <span className="post-title">
-                    <Marked text={r.title} words={words} />
-                  </span>
-                  {meta && (
-                    <span className="post-meta">
-                      {r.draft && <span className="badge post-status">Draft</span>}
-                      {date && <time dateTime={r.date}>{date}</time>}
-                      {summary && <span className="post-summary">{summary.text}</span>}
-                      {actions}
-                    </span>
-                  )}
-                  {why && <span className="post-found">{why.node}</span>}
-                </span>
-                {!meta && actions}
-              </div>
+                r={r}
+                entry={Object.hasOwn(collection.entries, r.id) ? collection.entries[r.id] : undefined}
+                current={current}
+                picking={!!picked}
+                isPicked={!!picked?.has(r.id)}
+                menuOpen={rowMenu.isOpen && rowMenuFor === r.id}
+                tabbable={r.id === tabStop}
+                dated={dated}
+                language={language}
+                year={new Date().getFullYear()}
+                summary={dated ? undefined : summaries.get(r.id)}
+                pic={pictures.get(r.id) ?? null}
+                devUrl={devUrl}
+                words={words}
+                readOnly={readOnly}
+                optionsLabel={`${entryNoun(collection)} options`}
+                actions={rowActions}
+              />
             );
           })}
         </div>

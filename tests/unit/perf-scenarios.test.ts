@@ -9,6 +9,7 @@ import { LIBRARY_COUNT, PHOTO_COUNT, photoSpec } from '../../scripts/perf/photos
 import { FIXTURES } from '../../scripts/perf/fixtures';
 import { PROJECT_DEFINITION_ID } from '../../src/shared/component-ids';
 import { framesOf, cmdk, CMDK_QUERY, assets, ASSET_LIBRARIES, ASSET_PICKERS, grownImages, GALLERY_PAGE, galleryComponent, galleryDefinitionId, galleryPlacements, galleryRecord, PREVIEW_IMAGE_READINGS, previewImages, windowPictures, memoryBrowse, BROWSE_PAGES, BROWSE_PREVIEWS, fixturePages } from '../../scripts/perf/scenarios';
+import { posts, POSTS_COUNT, POSTS_FIND, POSTS_TYPED, postsFound } from '../../scripts/perf/scenarios';
 import { SOURCE_SYNC_READINGS, sourceSync, SYNC_PICTURE_HOST, syncPictureName } from '../../scripts/perf/scenarios';
 import { welcomeReopens, WELCOME_REOPENS, WELCOME_REOPEN_CLOSES, WELCOME_REOPEN_READINGS, WELCOME_RSS_AFTER_MS } from '../../scripts/perf/scenarios';
 import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
@@ -2927,5 +2928,44 @@ describe('photoReads metrics', () => {
     // A build that never counted its media reads reports none of them, never a zero.
     const uncounted = photoReads.measure(new Trace([{ ...start, c: {} }, ...windows(false), ...answers(LIBRARY_COUNT)]), facts, readings);
     expect(uncounted.missing).toEqual(['media.readBytes (counted before the windows)']);
+  });
+});
+
+describe('posts metrics', () => {
+  const frames = { droppedFrames: 2, longTasks: 1, longTaskMs: 60, longestFrameMs: 70 };
+  const work = (n: number) => ({ layouts: n, layoutMs: n * 2, styles: n * 3, styleMs: n, scriptMs: n * 10, taskMs: n * 20 });
+  const c = (n: number) => ({ c: { 'react.commits': n, 'react.renders': n * 100, 'panel.posts.renders': n * 60, 'panel.posts.renderMs': n * 3, 'panel.postWriter.renders': n * 10, 'panel.postWriter.renderMs': n } });
+  const w = (window: string, edge: 'start' | 'end', t: number, n: number, attrs: Record<string, number> = {}) => r('posts.window', t, { attrs: { scenario: 'posts', window, edge, ...(edge === 'end' ? frames : {}), ...work(n), ...attrs }, ...c(n) });
+  function run(o: { findKeys?: number; typeKeys?: number } = {}): PerfRecord[] {
+    const out: PerfRecord[] = [r('scenario.start', 10, { attrs: { scenario: 'posts', rows: POSTS_COUNT } }), w('edit', 'start', 100, 0), r('renderer.snapshotReceived', 150, { attrs: { revision: 9 } }), r('renderer.commit', 190, { attrs: { revision: 9 } }), w('edit', 'end', 1000, 1, { revision: 9 }), w('find', 'start', 2000, 1)];
+    for (let k = 1; k <= (o.findKeys ?? POSTS_FIND.length); k++) {
+      out.push(r('posts.findKey', 2000 + k * 100 + 5, { kind: 'span', ms: 4 + k, attrs: { chars: k, commits: 1 } }));
+      out.push(r('posts.listed', 2000 + k * 100 + 6, { attrs: { chars: k, rows: k === POSTS_FIND.length ? 11 : 500, sort: 'newest' } }));
+    }
+    out.push(w('find', 'end', 3500, 3), w('sort', 'start', 4000, 3), r('posts.listed', 4080, { attrs: { chars: 0, rows: 500, sort: 'title' } }), w('sort', 'end', 4600, 4), w('type', 'start', 5000, 4));
+    for (let k = 1; k <= (o.typeKeys ?? POSTS_TYPED.length); k++) out.push(r('post.keystroke', 5000 + k * 100 + 2, { kind: 'span', ms: 2, attrs: { commits: 1 } }));
+    out.push(w('type', 'end', 7000, 6), w('save', 'start', 7100, 6), w('save', 'end', 8000, 8, { revisions: 1 }));
+    return out;
+  }
+  it('measure the edit, the find, the sort, the typing and its save with the list shown', () => {
+    const got = posts.measure(new Trace(run()), facts);
+    expect(got.missing).toEqual([]);
+    const v = (name: string) => got.metrics[name]?.value;
+    expect([v('posts.rows'), v('posts.edit.commitMs'), v('posts.edit.renders'), v('posts.edit.commits'), v('posts.edit.postsRenders'), v('posts.edit.postsRenderMs'), v('posts.edit.pageTaskMs'), v('posts.edit.longTasks')]).toEqual([POSTS_COUNT, 40, 100, 1, 60, 3, 20, 1]);
+    expect([v('posts.find.renders'), v('posts.find.keystrokes'), v('posts.find.keyMs'), v('posts.find.lastResultsMs'), v('posts.find.rowsFound'), v('posts.find.pageScriptMs')]).toEqual([200, POSTS_FIND.length, 9, 14, 11, 20]);
+    // The last key's span started at 2892 (it ended at 2905 after 13 ms) and its whole find was listed at 2906.
+    expect([v('posts.sort.ms'), v('posts.sort.renders'), v('posts.type.keystrokes'), v('posts.type.keyMs'), v('posts.type.postWriterRenders'), v('posts.save.revisions'), v('posts.save.renders')]).toEqual([80, 100, POSTS_TYPED.length, 2, 20, 1, 200]);
+    // Every window's renders added up: 100 + 200 + 100 + 200 + 200.
+    expect(v('posts.renders')).toBe(800);
+  });
+  it('name the keys that were not timed instead of reporting fewer', () => {
+    const got = posts.measure(new Trace(run({ findKeys: 3, typeKeys: 4 })), facts);
+    expect(got.missing).toEqual([`posts.findKey (3 of the ${POSTS_FIND.length} keys typed)`, `post.keystroke (4 of the ${POSTS_TYPED.length} keys typed)`]);
+    const noSave = posts.measure(new Trace(run().filter((x) => x.attrs?.window !== 'save')), facts);
+    expect(noSave.missing).toEqual(['posts.window save start', 'posts.window save end']);
+    expect(noSave.metrics['posts.renders']).toBeUndefined();
+  });
+  it('find the posts whose words hold the find, newest first', () => {
+    expect(postsFound(POSTS_COUNT, POSTS_FIND)).toEqual(['en_fx0129', 'en_fx0128', 'en_fx0127', 'en_fx0126', 'en_fx0125', 'en_fx0124', 'en_fx0123', 'en_fx0122', 'en_fx0121', 'en_fx0120', 'en_fx0012']);
   });
 });
