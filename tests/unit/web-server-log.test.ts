@@ -247,5 +247,16 @@ describe('the log of a web server’s operations (#3334)', () => {
     const short = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'xy', folder: '.' })!;
     short.note('refused for xy, proxy kept');
     expect(log.text()).toContain('refused for [secret], proxy kept');
+    // Escapes are found in either case, and nothing the log shows is written over to find them.
+    const caseless = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: '%2f', folder: '.' })!;
+    caseless.note('refused %2f and %2F, kept apps/a%2fb');
+    expect(log.text()).toContain('refused [secret] and [secret], kept apps/a%2fb\n');
+    const inEscape = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'ab-secret', folder: '.' })!;
+    inEscape.note('refused %ab-secret');
+    expect(log.text()).toContain('refused %[secret]\n');
+    const accented = openWebServerLog(log.write, 'publish', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'correct-horse/é', folder: '.' })!;
+    accented.note('cut at correct-horse%2f%c… and at correct-horse%2F%c…');
+    expect(log.text()).toContain('cut at [secret]… and at [secret]…');
+    for (const leak of ['%2F,', 'AB-secret', 'ab-secret', 'correct-horse']) expect(log.text()).not.toContain(leak);
   });
 });

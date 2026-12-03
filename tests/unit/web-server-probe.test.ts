@@ -119,6 +119,9 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector is disabled for this account', timestamp: 1 }), 1), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran('', 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector disabled for this account' }), 1), READ_AS)).toEqual(off);
+    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector not enabled for this account' }), 1), READ_AS)).toEqual(off);
+    expect(readSelectorAnswer(ran('Node.js selector disabled (contact support)\n', 1), READ_AS)).toEqual(off);
+    expect(readSelectorAnswer(ran('ERROR: Node.js selector disabled\nSee the host’s help pages.\n', 1), READ_AS)).toEqual(off);
     // Said on its error output, after a login script's long banner.
     expect(readSelectorAnswer(ran(`${'Welcome to Books Hosting. '.repeat(400)}\n`, 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), READ_AS)).toEqual(off);
   });
@@ -132,6 +135,8 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     notOff(ran(JSON.stringify({ result: 'Node.js selector cache refresh is disabled' }), 1));
     notOff(ran(JSON.stringify({ result: 'Node.js selector is not disabled' }), 1));
     notOff(ran(JSON.stringify({ result: 'Node.js selector disabled cache refresh after a permissions error' }), 1));
+    // The start and the end of a long answer are read apart, never as one sentence.
+    notOff(ran(`${' '.repeat(3984)}Node.js selector${'x '.repeat(1000)}${'is disabled for caching. '.repeat(160)}`, 1));
     notOff(ran(JSON.stringify({ result: 'Cannot read "/var/lib/selector is disabled/config.json"' }), 1));
   });
 
@@ -149,11 +154,19 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     // As long as SELECTOR_MAX_BYTES allows, and shaped to make a careless pattern go back over it again and again.
     const slashes = { domain: 'books.example', app_uri: `a${'/'.repeat(2_000_000)}b`, startup_file: 'app.cjs' };
     const app = JSON.stringify({ result: 'success', available_versions: { '22.18.0': { status: 'enabled', users: { books: { applications: { [`apps/${'/'.repeat(1_000_000)}x`]: slashes, 'apps/shop': slashes } } } } } });
-    for (const r of [ran(JSON.stringify({ result: 'x'.repeat(3_000_000) }), 1), ran('x'.repeat(4_000_000), 1), ran(`${'\n'.repeat(2_000_000)}x`, 1), ran(`${' '.repeat(2_000_000)}x`, 1), ran(app)]) {
+    for (const [r, versions] of [
+      [ran(JSON.stringify({ result: 'x'.repeat(3_000_000) }), 1), null],
+      [ran('x'.repeat(4_000_000), 1), null],
+      [ran(`${'\n'.repeat(2_000_000)}x`, 1), null],
+      [ran(`${' '.repeat(2_000_000)}x`, 1), null],
+      [ran(app), [{ full: '22.18.0', enabled: true }]]
+    ] as const) {
       const started = performance.now();
-      expect(readSelectorAnswer(r, READ_AS)).toMatchObject({ selector: 'on' });
+      expect(readSelectorAnswer(r, READ_AS)).toMatchObject({ selector: 'on', versions });
       expect(performance.now() - started).toBeLessThan(1000);
     }
+    // A path padded with slashes is still its path.
+    expect(listing({ '22.18.0': { status: 'enabled', users: { books: { applications: { 'apps/shop': { domain: 'books.example', app_uri: `${'/'.repeat(1001)}shop/` } } } } } }).apps?.[0]).toMatchObject({ path: 'shop' });
   });
 
   it('takes the apps of the user signed in as, wherever the selector puts its home folder, and no other user’s', () => {
