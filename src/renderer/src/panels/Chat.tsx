@@ -19,7 +19,7 @@ import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sa
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
-import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
+import { AI_ATTACHMENT_FACTS } from '../lib/ai-privacy';
 import { readTextFile, sizeLabel } from '@shared/chat-text-files';
 import { downloadFormatLabel, storedGeneratedFiles } from '@shared/chat-downloads';
 import { auditOnce } from '../lib/seo-health';
@@ -44,7 +44,7 @@ import { textBlocks, textSpans, type TextBlock, type TextSpan } from '../lib/mod
 import { perfCount, perfOn, perfWork } from '../lib/perf';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
-import { openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
+import { DisclosureMark, openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { ImageChips, ImageChoices, MissingImageChoices, TextFileChips } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
@@ -545,7 +545,7 @@ export function Chat() {
   // Write with AI before an AI provider is connected: the box still takes the page's copy, which waits there as the
   // conversation's draft and is sent once a provider is connected.
   const [draftFirst, setDraftFirst] = useState(false);
-  // What is sent of files and images, folded under the empty conversation's privacy line.
+  // What happens to files and images, folded under the empty conversation's privacy line.
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const privacyId = useId();
   const logRef = useRef<HTMLDivElement>(null);
@@ -781,8 +781,9 @@ export function Chat() {
     const ro = new ResizeObserver((entries) => {
       const below = el.scrollHeight - el.scrollTop - el.clientHeight;
       // The log itself resizing (the composer grows, a question arrives) keeps a reader at the end there. A turn growing
-      // because the reader opened its details is left where they put it.
-      if (nearBottom.current && entries.some((e) => e.target === el)) {
+      // because the reader opened its details is left where they put it. An empty conversation reads from its top
+      // (its heading first) however short the log gets.
+      if (msgs.length > 0 && nearBottom.current && entries.some((e) => e.target === el)) {
         if (below > 1) el.scrollTop = el.scrollHeight;
       } else if (!jumping.current) setAway(below >= FOLLOW_PX);
     });
@@ -2055,6 +2056,9 @@ export function Chat() {
     lastRequest = m;
   });
 
+  // A starter about another page, a new page or the whole site needs more than the page or element in the chip, so
+  // picking it widens the chip to Whole site; in a component, or a question, nothing widens.
+  const starterWidens = (kind: string) => !askMode && !component && kind !== 'page' && kind !== 'selection' && kind !== 'workspace';
   // Where the next message goes, as Settings say now: the provider statuses that carry the warning can lag behind.
   const remoteHost = provider?.id === 'local' ? remoteServerHost(next?.localServer) : null;
   // Where the page goes leads, in one line under the starters; what is sent of files and images is a click away.
@@ -2066,7 +2070,6 @@ export function Chat() {
           ? `Page text and structure go to the server at ${remoteHost}, which is not this computer.`
           : 'Page text and structure go to your local model, on this computer.'
       : `Page text and structure go to ${configured && provider ? provider.label : 'the provider you choose'}.`;
-  const privacyMore = `${AI_TEXT_FILE_PRIVACY} ${AI_IMAGE_PRIVACY}`;
 
   const runStrip = runHere ? (
     // Two rows: what the AI is doing now has the whole first row, and what it may change sits under it with Stop at
@@ -2184,7 +2187,10 @@ export function Chat() {
         {msgs.length === 0 && (
           // Quiet on purpose: it sits beside the user's own site. It starts at the top of the log, where the first
           // request will land, so nothing jumps when one is sent.
-          <div className="chat-empty">
+          // Once the composer is there, what leaves the computer sits at the foot, just above the box it is about, in
+          // every state: ready, typing (the starters step aside), Ask, and a draft written before a provider is connected.
+          // Without one, it follows the way to connect.
+          <div className={`chat-empty${configured || draftFirst ? ' composing' : ''}`}>
             {/* A local model that failed its check leads with the problem, not with what the panel could do. */}
             {!notReady && (
             <div className="chat-empty-head">
@@ -2229,17 +2235,21 @@ export function Chat() {
                 <div className="suggestions" role="group" aria-labelledby="chat-starters-label">
                   {/* Says what a starter does, since many chats send one at a click: here it only fills the box. */}
                   <p className="suggestions-label" id="chat-starters-label">
-                    Pick one to fill the box
+                    Choose one to fill the message box
                   </p>
-                  {suggestions.slice(0, 3).map((s) => (
+                  {suggestions.slice(0, 3).map((s, i) => {
+                    // A starter that will widen the chip says so on its card, before it is pressed.
+                    const widensNow = starterWidens(s.kind) && chosen !== 'site';
+                    return (
                     <button
                       key={s.text}
                       className="suggestion"
                       data-kind={s.kind}
+                      aria-describedby={widensNow ? `chat-starter-${i}-scope` : undefined}
                       onClick={() => {
                         // A starter about another page, a new page or the whole site needs more than this page, so it
                         // widens the chip to Whole site, where the change shows before anything is sent.
-                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && s.kind !== 'workspace' && chosen !== 'site') {
+                        if (widensNow) {
                           starterWidened.current.set(conversation.id, ctxChosen.scope);
                           widenedHere.current = conversation.id;
                           widen();
@@ -2252,25 +2262,54 @@ export function Chat() {
                         });
                       }}
                     >
-                      {s.text}
+                      {/* What the starter works on, in the scope chip's own glyph: the page, the element, or the whole site
+                          for one that widens the chip. */}
+                      {starterWidens(s.kind) ? <Globe aria-hidden="true" /> : s.kind === 'selection' ? <MousePointerClick aria-hidden="true" /> : s.kind === 'page' ? <FileText aria-hidden="true" /> : (scopeNow?.icon ?? <FileText aria-hidden="true" />)}
+                      <span className="suggestion-body">
+                        <span className="suggestion-text">{s.text}</span>
+                        {/* Its description, not part of its name: the button is named by what it fills in. */}
+                        {widensNow && (
+                          <span className="suggestion-scope" id={`chat-starter-${i}-scope`} aria-hidden="true">
+                            Switches to Whole site
+                          </span>
+                        )}
+                      </span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )
             )}
-            {/* What leaves the computer, before the first message: where the page goes, then files and images. */}
+            {/* What leaves the computer, before the first message: where the page goes on its own line, then what is
+                sent of files and images behind the house fold, one fact a line. Each line leads with its glyph in one
+                column, so the fold reads as a control of its own, never as a heading for the line above it. */}
             <div className="chat-privacy">
-              <Info aria-hidden="true" />
-              <div className="chat-privacy-text">
-                {privacyLead && <span>{privacyLead} </span>}
-                <button className="chat-privacy-toggle" aria-expanded={privacyOpen} aria-controls={privacyId} onClick={() => setPrivacyOpen(!privacyOpen)}>
-                  {privacyLead ? 'Files and images' : 'What is sent of files and images'}
-                  <ChevronDown aria-hidden="true" />
-                </button>
-                <p id={privacyId} className="chat-privacy-more" hidden={!privacyOpen}>
-                  {privacyMore}
+              {privacyLead && (
+                <p className="chat-privacy-lead" id={`${headroomId}-privacy`}>
+                  <Info aria-hidden="true" />
+                  <span>{privacyLead}</span>
                 </p>
-              </div>
+              )}
+              <button
+                className="disclosure-trigger chat-privacy-toggle"
+                aria-expanded={privacyOpen}
+                aria-controls={privacyId}
+                onClick={() => {
+                  setPrivacyOpen(!privacyOpen);
+                  // Opened at the foot of a short log, the facts may land under its edge: they are brought into view.
+                  if (!privacyOpen) requestAnimationFrame(() => document.getElementById(privacyId)?.scrollIntoView({ block: 'nearest' }));
+                }}
+              >
+                <DisclosureMark />
+                What happens to files and images
+              </button>
+              <ul id={privacyId} className="chat-privacy-more" hidden={!privacyOpen}>
+                {AI_ATTACHMENT_FACTS.map((f) => (
+                  <li key={f.what}>
+                    <strong>{f.what}</strong> {f.sent}
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         )}
@@ -2710,7 +2749,7 @@ export function Chat() {
                         : 'What would you like to change?'
             }
             aria-label={asking ? 'Your answer' : 'Message'}
-            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}` : [`${headroomId}-sends`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ')}
+            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}` : [`${headroomId}-sends`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '', msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''].filter(Boolean).join(' ')}
             rows={1}
             // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
             aria-autocomplete={asking ? undefined : 'list'}

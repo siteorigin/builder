@@ -309,6 +309,22 @@ describe('starters for a selection', () => {
     expect(picked(state, { owner: { kind: 'page', id: 'pg_removed' }, instancePath: [], nodeId: heading.id })).toEqual(starters(state, home));
   });
 
+  it('offers a part of a code component its own starters, not the page’s behind it', () => {
+    // A section's container in a shipped code component has no node of its own to resolve, but the chip names it.
+    const state = createStarterState('business', 'Harbour Lane', false);
+    const home = state.site.homePageId;
+    const inst = Object.values(state.pages[home].nodes).find(
+      (n): n is InstanceNode => n.kind === 'instance' && !state.components[n.definitionId]?.tree && Object.keys(state.components[n.definitionId]?.parts ?? {}).length > 0
+    )!;
+    expect(inst).toBeDefined();
+    const def = state.components[inst.definitionId];
+    const [partId, part] = Object.entries(def.parts)[0];
+    const list = picked(state, { owner: { kind: 'page', id: home }, instancePath: [inst.id], nodeId: part.nodeId, partId });
+    expect(list.map((s) => s.kind)).toEqual(['selection', 'selection']);
+    for (const text of texts(list)) expect(text).toContain(` in ${def.name}`);
+    expect(list).not.toEqual(starters(state, home));
+  });
+
   it('writes for text that is empty and rewrites text that is not', () => {
     const { state, home } = lighthouse();
     const heading = Object.values(state.pages[home].nodes).find((n) => n.kind === 'text' && n.tag === 'h1')!;
@@ -488,7 +504,7 @@ describe('the image starter picks a real target', () => {
     expect(starters(state, second)[0].text).toBe('Place the “Older” image in the empty image on the “お問い合わせ” page');
     // Everything is in use: the AI is told to choose, and no used image is named.
     addHero(state, home, { assetId: 'a_aold', alt: 'Used on Home too' });
-    expect(starters(state, second)[0].text).toBe('Choose an image from my images for the empty image on the “お問い合わせ” page');
+    expect(starters(state, second)[0].text).toBe('Fill the empty image on the “お問い合わせ” page with one of my images');
   });
 
   it('breaks a tie between equally new images by ID, whatever order they were added in', () => {
