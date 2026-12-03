@@ -3006,7 +3006,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     for (const [what, copied] of [['Application URL path', 'shop'], ['Application startup file', 'app.cjs'], ['Node.js version', '22.17.0'], ['Application mode', 'Production']]) {
       await draft.getByRole('button', { name: `Copy ${what}` }).click();
       await expect.poll(() => page.evaluate('window.__copied')).toBe(copied);
+      await expect.poll(() => draft.getByRole('status').allInnerTexts()).toContain(`${what} copied.`);
     }
+    // A copy that lands once the value has changed is not said to have copied the value now shown.
+    await page.evaluate('window.__writes = []; navigator.clipboard.writeText = () => new Promise((resolve) => window.__writes.push(resolve))');
+    await draft.getByRole('button', { name: 'Copy Application URL path' }).click();
+    await expect.poll(() => page.evaluate('window.__writes.length')).toBe(1);
+    await panel.getByLabel('Website address').fill('https://books.example/store/');
+    await expect.poll(() => fields(draft)).toContainEqual(['Application URL path', 'store']);
+    await page.evaluate('window.__writes[0]()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+    expect(await draft.getByRole('status').allInnerTexts()).not.toContain('Application URL path copied.');
+    await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
+    await panel.getByLabel('Website address').fill('https://books.example/shop/');
     // A server found to run no Node.js apps: said in plain words in place of the step, while the form names that account.
     await panel.getByLabel('User name').fill('nonode');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
