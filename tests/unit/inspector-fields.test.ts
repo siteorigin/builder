@@ -311,6 +311,8 @@ describe('locateField', () => {
     // A layout bound to data is known only where the page renders: both stay.
     posts.variants = { layout: { $prop: 'layout' } };
     expect(offered()).toEqual({ columns: true, imageShape: true });
+    // So is one that follows UI state of the design around it.
+    expect(postsHiddenProps(def, {}, { layout: { $state: 'view' } })).toEqual(['readMoreLabel']);
     // The wording of Read more, while the cue shows; the switch keeps its words for when it is on again.
     expect(shown('readMoreLabel')).toBe(false);
     posts.props.showReadMore = true;
