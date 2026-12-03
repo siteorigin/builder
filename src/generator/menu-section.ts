@@ -47,7 +47,7 @@ export function menuSection(def: ComponentDefinition, props: Readonly<Record<str
   const field = (r: Record<string, unknown>, k: string) => words(Object.hasOwn(r, k) || !filled ? r[k] : (fields[k] as { default?: unknown } | undefined)?.default);
   const named = new Map<string, MenuGroup>();
   const plain: MenuGroup = { label: '', items: [] };
-  const [noItems, noNames, noPrices, noCategories] = [hidden('item'), hidden('name'), hidden('price'), hidden('category')];
+  const [noItems, noNames, noPrices, noCategories] = [hidden('item'), hidden('item', 'name'), hidden('item', 'price'), hidden('category')];
   for (const r of Array.isArray(props.items) ? (props.items as unknown[]) : []) {
     if (!r || typeof r !== 'object') continue;
     const row = r as Record<string, unknown>;

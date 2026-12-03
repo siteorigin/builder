@@ -54,7 +54,12 @@ describe('the Menu / price list outside its code (#2283)', () => {
   it('keeps what its placement hides out of the search, and counts a list of nothing shown as empty', () => {
     const { state, owner, node } = withMenu();
     expect(searched(hide(state, owner, node.id, 'price'))).not.toContain('$9');
-    expect(searched(hide(state, owner, node.id, 'item'))).not.toContain('Soup');
+    for (const words of ['Soup', 'With bread']) expect(searched(hide(state, owner, node.id, 'item')), words).not.toContain(words);
+    // Hidden on a phone with its item and on the other sizes by itself, a price shows at none.
+    const split = applyOperations(state, [['item', 'phone'], ['price', 'tablet'], ['price', 'desktop']].map(([partId, scope]) => ({ type: 'node.setStyle', owner, nodeId: node.id, partId, scope, property: 'hidden', value: true }) as EditOperation)).state;
+    expect(searched(split)).not.toContain('$9');
+    expect(markdown(split)).not.toContain('$9');
+    expect(searched(split)).toContain('Soup');
     const empty = (s: ProjectState) => emptySections(s, s.pages[owner.id]).length;
     expect(empty(state)).toBe(0);
     expect(empty(hide(state, owner, node.id, 'item'))).toBe(1);
