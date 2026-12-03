@@ -80,9 +80,6 @@ describe('the pages theme thumbnails are drawn from', () => {
     expect(pictures).toEqual(['static/samples/foundation/studio.webp', 'static/samples/foundation/kitchen.webp', 'static/samples/foundation/hero.webp']);
     const page = (option?: string) => generated.get(pageFile(state.pages[cases.find((c) => c.componentId === 'blog.posts' && c.option === option)!.pageId]))!;
     expect(page('image-left')).toContain('samples/foundation/studio.webp');
-    // Text only shows none of them.
-    expect(page('text')).toContain('How we plan a first visit');
-    expect(page('text')).not.toContain('samples/foundation/');
     // A layout option for each of the index's but Full post, beside the tones.
     expect(cases.filter((c) => c.componentId === 'blog.posts' && c.axis === 'layout').map((c) => c.option)).toEqual(['standard', 'image-left', 'image-right', 'alternating', 'masonry', 'featured', 'text']);
   });

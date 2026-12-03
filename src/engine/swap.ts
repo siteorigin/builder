@@ -11,6 +11,7 @@ import { repeatedPartList } from '@shared/item-styles';
 import { newId } from '@shared/ids';
 import { isWebMcpForm, toolOverrides } from '@shared/webmcp';
 import { takesChoiceSources } from '@shared/form-choice-sources';
+import { contentHiddenProps } from '@shared/hidden-fields';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { EngineError, anchorCapable, entranceCapable, findParent } from './tree';
 import { clone } from './install';
@@ -53,7 +54,11 @@ export interface SwapPlan {
   kept: SwapCarry[];
   /** Content that would be lost. The change is refused unless it is allowed to drop it. */
   dropped: SwapLoss[];
-  /** Style choices and styles the new design has no place for. They go without a refusal: the content stays. */
+  /**
+   * Style choices, styles and settings the new design has no place for, and words the old design's own settings left
+   * off the page (the Posts section's Read more wording while the cue is off). They go without a refusal: the content
+   * the page shows stays.
+   */
   restyled: string[];
   /** Why the change cannot be made at all. */
   problems: string[];
@@ -367,6 +372,8 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       else if (setting) restyled.push(setting);
     }
   }
+  // What the old design's own settings leave unused, which its Content does not offer (shared/hidden-fields.ts).
+  const unused = new Set(contentHiddenProps(state, source, node.props, node.variants));
   for (const [key, schema] of Object.entries(source.properties)) {
     if (carried.has(key)) continue;
     if (schema.type === 'list' && schema.feed) {
@@ -377,6 +384,11 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       continue;
     }
     const v = effectiveValue(node, key, schema);
+    if (CONTENT_TYPES.has(schema.type) && unused.has(key) && !isBinding(v)) {
+      // Words the page does not show go like a setting: said only when the author changed them from the design's.
+      if (hasContent(schema, v) && JSON.stringify(v) !== JSON.stringify(schema.default ?? null)) restyled.push(typeof v === 'string' ? `${schema.label}: ${v.trim()}` : schema.label);
+      continue;
+    }
     // A setting (a yes/no, a number, a choice) is the design's; one connected to the enclosing design is content.
     if (CONTENT_TYPES.has(schema.type) ? hasContent(schema, v) : isBinding(v)) dropped.push({ label: schema.label });
     else {

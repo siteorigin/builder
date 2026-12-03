@@ -48,6 +48,10 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
     // The form is named by the heading's ID (`aria-labelledby`): rewording the heading renames the form, nothing more.
     heading: [1, 3, 4, 5, 6, 2].map((level, i) => `“heading” at line ${424 + i} is inside <h${level}>, which has an ID.`)
   },
+  'blog.posts': {
+    // The Read more cue is the same words under every entry, hidden from screen readers: rewording it changes only them.
+    readMoreLabel: ['“readMoreLabel” at line 115 is inside EachBlock.']
+  },
   'content.steps-media': {
     // A step's title is the words of the button that opens it, which acts by the step's ID.
     'steps.title': ['“steps.title” at line 67 is inside <SoLink>, which has onclick.'],

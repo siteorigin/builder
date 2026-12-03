@@ -1212,7 +1212,7 @@ describe('posts in an AI turn', () => {
     await env.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
     const req = env.adapter.requests[0];
     expect(req.tools.map((t) => t.name)).toContain('connect_collection_list');
-    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), use a collection loop or a placed section with a list of its own items \(never a ready-made feed such as blog\.grid, whose own Category, Tag and count controls would then do nothing\) and connect it with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
+    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), use a collection loop or a placed section with a list of its own items \(never a ready-made feed such as blog\.posts, whose own Category, Tag and count controls would then do nothing\) and connect it with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
     await env.session.close();
     const locked = blog();
     locked.manifest = { ...locked.manifest, editingMode: 'content' };

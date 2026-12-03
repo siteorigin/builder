@@ -410,6 +410,22 @@ describe('instance.swapComponent', () => {
     expect(steps.dropped).toContainEqual({ label: 'Cards from Services → Link label', reason: 'the new design’s Steps have no place for it' });
   });
 
+  it('changes Posts to Featured post freely while its Read more cue is off, saying only wording the author changed (#2626)', () => {
+    const { s } = project();
+    const r0 = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'blog.posts', props: { heading: 'From the studio' } }] as EditOperation[]);
+    const posts = r0.results[0].nodeId as string;
+    // Its wording waits in the Posts section for the cue, and the page shows none of it.
+    const fresh = swap(r0.state, posts, { componentId: 'blog.featured' });
+    expect(fresh.results[0]).toMatchObject({ dropped: [], restyled: [] });
+    expect(inst(fresh.state, posts).props).toMatchObject({ heading: 'From the studio' });
+    const set = (props: Record<string, unknown>) => applyOperations(r0.state, Object.entries(props).map(([prop, value]) => ({ type: 'instance.setProp', owner: owner(s), nodeId: posts, prop, value })) as EditOperation[]).state;
+    expect(swap(set({ readMoreLabel: 'Keep reading' }), posts, { componentId: 'blog.featured' }).results[0]).toMatchObject({ dropped: [], restyled: ['Read more wording: Keep reading'] });
+    // Shown under every entry, it is content the new design has no place for.
+    const shown = set({ showReadMore: true, readMoreLabel: 'Keep reading' });
+    expect(() => swap(shown, posts, { componentId: 'blog.featured' })).toThrow(/would drop Read more wording/);
+    expect(swap(shown, posts, { componentId: 'blog.featured' }, true).results[0].dropped).toEqual(['Read more wording']);
+  });
+
   it('swaps to a project component by its definition ID', () => {
     const { s, find } = project();
     const id = find('hero.split');

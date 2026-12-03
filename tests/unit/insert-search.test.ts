@@ -140,3 +140,14 @@ describe('word forms in Insert (#1360)', () => {
     expect(names('map')).toEqual(['Map', 'Compact map', 'Contact details']);
   });
 });
+
+describe('finding the Posts section in Insert (#2626)', () => {
+  it.each(['posts', 'post grid', 'post list', 'headlines'])('offers it first for "%s"', (q) => {
+    expect(searchItems(offered(), q)[0]?.spec).toEqual({ componentId: 'blog.posts' });
+  });
+
+  it('offers no section by the names it replaced', () => {
+    expect(catalogueEntries('foundation').map((e) => e.componentId)).not.toContain('blog.grid');
+    expect(catalogueEntries('foundation').map((e) => e.componentId)).not.toContain('blog.list');
+  });
+});

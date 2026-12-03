@@ -464,7 +464,7 @@ const feedSetup = await win.evaluate(
           { type: 'entry.update', collectionId: 'posts', entryId: 'en_hours01', terms: { categories: ['news'] } },
           { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring01', terms: { categories: ['craft'] } },
           { type: 'entry.update', collectionId: 'posts', entryId: 'en_secret01', terms: { categories: ['events'] } },
-          { type: 'node.insert', owner: { kind: 'page', id: homeId }, componentId: 'blog.grid', props: { heading } }
+          { type: 'node.insert', owner: { kind: 'page', id: homeId }, componentId: 'blog.posts', props: { heading } }
         ]
       },
       { label: 'Show the latest posts on Home' }

@@ -1722,10 +1722,10 @@ describe('the buttons of a Call to action and the Heroes are parts (#2892)', () 
 });
 
 describe('the Posts section and Featured post (#2626)', () => {
-  /** A row as an entry feed fills it, with a picture unless `image` says otherwise. */
+  /** A row as the generated page hands an entry feed's to the section, with a picture unless `image` says otherwise. */
   const row = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
     id,
-    pageLink: { type: 'url', target: `https://site.test/blog/${id}/` },
+    pageLink: { href: `/blog/${id}/` },
     title,
     date: '2026-04-01',
     dateLabel: 'April 1, 2026',
@@ -1736,7 +1736,7 @@ describe('the Posts section and Featured post (#2626)', () => {
     ...extra
   });
   // The second has no picture.
-  const ROWS = [row('kiln', 'New kiln'), row('glaze', 'Glaze night', { image: { assetId: null, alt: '' } }), row('wheel', 'Wheel basics'), row('open', 'Open studio')];
+  const ROWS = [row('kiln', 'New kiln'), row('glaze', 'Glaze night', { image: { src: '', alt: '' } }), row('wheel', 'Wheel basics'), row('open', 'Open studio')];
   const posts = (layout: string, props: Record<string, unknown> = {}) => html('blog.posts', { items: ROWS, variant_layout: layout, ...props });
   /** Each card's classes, in order. */
   const cards = (out: string) => [...out.matchAll(/<article class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
@@ -1760,8 +1760,8 @@ describe('the Posts section and Featured post (#2626)', () => {
       const out = posts(layout);
       expect(out, layout).toMatch(classed(`posts--layout-${layout}`));
       const links = [...out.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
-      expect(links, layout).toEqual(ROWS.map((r) => [r.pageLink.target, r.title]));
-      expect(out, layout).toContain('<time datetime="2026-04-01">April 1, 2026</time>');
+      expect(links, layout).toEqual(ROWS.map((r) => [r.pageLink.href, r.title]));
+      expect(out, layout).toMatch(/<time datetime="2026-04-01"[^>]*>April 1, 2026<\/time>/);
       expect(EMPTY_HEADING.test(out), layout).toBe(false);
     }
   });
@@ -1807,7 +1807,7 @@ describe('the Posts section and Featured post (#2626)', () => {
     expect(bare).not.toMatch(classed('posts__meta'));
     expect(bare).toContain('New kiln');
     // The date alone keeps its line.
-    expect(posts('text', { showAuthor: false })).toContain('<span><time datetime="2026-04-01">April 1, 2026</time></span></p>');
+    expect(posts('text', { showAuthor: false })).toMatch(/<p class="posts__meta[^"]*"><span[^>]*><time datetime="2026-04-01"[^>]*>April 1, 2026<\/time><\/span>\s*<\/p>/);
     // Read more: a cue hidden from screen readers under every entry; the title stays each card's one link.
     const more = posts('grid', { showReadMore: true, readMoreLabel: 'Keep reading' });
     expect(more.match(/<span class="posts__more[^"]*" aria-hidden="true">Keep reading<\/span>/g)).toHaveLength(4);
@@ -1820,7 +1820,7 @@ describe('the Posts section and Featured post (#2626)', () => {
     const none = html('blog.posts', { items: [] });
     expect(none).toContain('Latest articles');
     expect(none).not.toContain('<ul');
-    const out = html('blog.posts', { items: [row('draft', 'Nowhere', { pageLink: { type: 'none', target: '' } }), ROWS[0]], variant_layout: 'featured' });
+    const out = html('blog.posts', { items: [row('draft', 'Nowhere', { pageLink: { href: '' } }), ROWS[0]], variant_layout: 'featured' });
     expect(out).not.toContain('Nowhere');
     // The lead is the first entry that is listed.
     expect(cards(out)[0]).toContain('posts__card--lead');
@@ -1844,7 +1844,7 @@ describe('the Posts section and Featured post (#2626)', () => {
   }, 60_000);
 
   it('keeps Featured post’s picture beside its text in Image left, and above it in Standard', () => {
-    const one = [ROWS[0]];
+    const one = [{ ...ROWS[0], image: { ...ROWS[0].image, srcset: '/assets/kiln-480w.jpg 480w, /assets/kiln.jpg 1200w' } }];
     expect(html('blog.featured', { items: one })).toMatch(classed('featured-post--layout-image-left'));
     expect(html('blog.featured', { items: one, variant_layout: 'standard' })).toMatch(classed('featured-post--layout-standard'));
     // Shown half the card's width beside the text, and the whole width above it.
