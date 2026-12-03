@@ -247,5 +247,38 @@ describe('the log of a web server’s operations (#3334)', () => {
     const short = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'xy', folder: '.' })!;
     short.note('refused for xy, proxy kept');
     expect(log.text()).toContain('refused for [secret], proxy kept');
+    // Escapes are found in either case, and nothing the log shows is written over to find them.
+    const caseless = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: '%2f', folder: '.' })!;
+    caseless.note('refused %2f and %2F, kept apps/a%2fb');
+    expect(log.text()).toContain('refused [secret] and [secret], kept apps/a%2fb\n');
+    const inEscape = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'ab-secret', folder: '.' })!;
+    inEscape.note('refused %ab-secret');
+    expect(log.text()).toContain('refused %[secret]\n');
+    const accented = openWebServerLog(log.write, 'publish', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'correct-horse/é', folder: '.' })!;
+    accented.note('cut at correct-horse%2f%c… and at correct-horse%2F%c…');
+    expect(log.text()).toContain('cut at [secret]… and at [secret]…');
+    for (const leak of ['%2F,', 'AB-secret', 'ab-secret', 'correct-horse']) expect(log.text()).not.toContain(leak);
+    // Escaped twice over, and found again where it overlaps itself.
+    const twice = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'horse+pond/42', folder: '.' })!;
+    twice.note('mounted at horse%252Bpond%252F42');
+    twice.note('mounted at horse%252bpond%252f42');
+    const overlapping = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'borderborder', folder: '.' })!;
+    overlapping.note('refused xx borderborderborder yy');
+    expect(log.text()).toContain('mounted at [secret]\n');
+    expect(log.text()).toContain('refused xx [secret] yy\n');
+    expect(log.text()).not.toMatch(/horse%25/i);
+    // An escaped % before letters is that and no more: the letters are neither read as an escape nor taken for a secret.
+    const percent = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'key+%a', folder: '.' })!;
+    percent.note('refused key%2b%25ab');
+    const marker = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'AB-marker', folder: '.' })!;
+    marker.note('kept %25ab-marker');
+    expect(log.text()).toContain('refused [secret]b\n');
+    expect(log.text()).toContain('kept %25ab-marker\n');
+    // A secret made of one character over and over, in a reply made of it too, is found again everywhere in no time.
+    const repeated = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'a'.repeat(16 * 1024), folder: '.' })!;
+    const started = performance.now();
+    repeated.note(`refused ${'a'.repeat(1024 * 1024)}`);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(log.text()).toContain('refused [secret]\n');
   });
 });

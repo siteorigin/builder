@@ -151,16 +151,31 @@ export interface SelectorAnswer {
  * (or switched off, turned off, not enabled). Read with quoted text and paths taken out, so a folder named so, or
  * another thing of the selector's switched off (its cache), never reads as the selector off.
  */
-const SWITCHED_OFF = /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:(?:is|are|was|were|has been|have been)\s+(?:disabled|switched off|turned off|not enabled)\b|(?:disabled|switched off|turned off)(?=\s*(?:$|[.!,;:)]|(?:for|on|in|by)\b)))/i;
-/** Whether `text` says so: at its start or end only, as such a message is short and an answer may be megabytes long. */
-const switchedOffSaid = (text: string) =>
+/** Room between two words of one phrase: spaces, or the end of a line it wraps at, never a blank line. */
+const GAP = String.raw`(?:[ \t]+|[ \t]*\n[ \t]*)`;
+const OFF = String.raw`(?:disabled|switched${GAP}off|turned${GAP}off|not${GAP}enabled)`;
+const SWITCHED_OFF = new RegExp(
+  String.raw`\b(?:node\.?js(?: selector| apps?)?|selector)${GAP}(?:(?:is|are|was|were|has${GAP}been|have${GAP}been)${GAP}${OFF}(?![\w-])|${OFF}(?=[ \t]*(?:$|[.!,;:()[\]–—]|(?:for|on|in|by|at)\b)|[ \t]+-))`,
+  'im'
+);
+/** Whether `sample` says so, outside quotes and paths, line by line. */
+const saysOff = (sample: string) =>
   SWITCHED_OFF.test(
-    (text.length > 8000 ? `${text.slice(0, 4000)}\n${text.slice(-4000)}` : text)
+    sample
       .replace(/(["'`])[^"'`\n]*\1/g, ' ')
-      .split(/\s+/)
-      .filter((word) => !/[/\\]/.test(word))
-      .join(' ')
+      .split('\n')
+      .map((line) => line.split(/[ \t\r\f\v\u00a0]+/).filter((word) => !/[/\\]/.test(word)).join(' '))
+      .join('\n')
   );
+/**
+ * Whether `text` says so: in its first or its last lines, each on its own, as such a message is short and an answer may
+ * be megabytes long. Only whole lines are read, so a cut never ends a sentence or opens a quote; one long line is not.
+ */
+const switchedOffSaid = (text: string) => {
+  if (text.length <= 8000) return saysOff(text);
+  const end = text.slice(-4001);
+  return saysOff(text.slice(0, text.lastIndexOf('\n', 4000) + 1)) || (end.includes('\n') && saysOff(end.slice(end.indexOf('\n') + 1)));
+};
 
 /** The statuses the selector gives a version, as CloudLinux documents them: only `enabled` is one an app may use. */
 const STATUSES = new Set(['enabled', 'disabled', 'not_installed', 'installing', 'removing']);
@@ -188,9 +203,14 @@ function startupFile(v: unknown): string | null {
 
 /** A path an app is mounted at below its domain, without slashes at either end; null when it can't be one. */
 function mountPath(v: unknown): string | null {
-  // Long before it is trimmed, which goes back over a run of slashes from each place in it.
-  if (typeof v !== 'string' || v.length > 1000) return null;
-  const path = v.trim().replace(/^\/+|\/+$/g, '');
+  if (typeof v !== 'string') return null;
+  // Its slashes trimmed by hand: a pattern for them at the end goes back over a long run of them from each place in it.
+  const text = v.trim();
+  let from = 0;
+  let to = text.length;
+  while (from < to && text[from] === '/') from++;
+  while (to > from && text[to - 1] === '/') to--;
+  const path = text.slice(from, to);
   return path === '' || (path.length <= 255 && !UNPRINTABLE.test(path) && path.split('/').every((p) => p !== '' && p !== '.' && p !== '..')) ? path : null;
 }
 

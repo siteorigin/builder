@@ -10,7 +10,7 @@
  * line of its own. A file's contents are never logged: of a reply to a request that carried one, which may quote it,
  * only its code and well-known words are written (KNOWN_WORDS). Logging never throws, and never changes what an operation does.
  */
-import { redactSecrets } from '../sources/redact';
+import { REDACTED } from '../sources/redact';
 import { MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
 import { ConnectionLost, credentialSecrets, normalizeFolder, privateKeyLines, WebServerError, type RemoteFolder, type WebServerTarget } from './web-server';
 
@@ -87,6 +87,16 @@ const inHtml = (v: string) => {
   return ['&#39;', '&#x27;', '&apos;', "'"].flatMap((quote) => ['&quot;', '&#34;', '"'].map((double) => escaped.replace(/'/g, quote).replace(/"/g, double)));
 };
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The least shift that lays `f` over itself (abab: 2): finds of it that overlap are each a whole number of these on. */
+function period(f: string): number {
+  const border = new Int32Array(f.length);
+  for (let i = 1, k = 0; i < f.length; i++) {
+    while (k && f[i] !== f[k]) k = border[k - 1];
+    if (f[i] === f[k]) k++;
+    border[i] = k;
+  }
+  return f.length - border[f.length - 1];
+}
 const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
 /** Characters that could end a line, or be acted on by what shows the log: all but a newline, when `lines` are kept. */
 // eslint-disable-next-line no-control-regex
@@ -96,37 +106,66 @@ const CONTROL_BUT_NEWLINE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u202
 
 /** Takes a credential out of text, however a server may write it, and anything that could forge a line. */
 function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>) {
+  // An escape in either case is the same character (%2b, %2B). Text is searched as it is and with each of its escapes in
+  // capitals, which keeps every character where it was, so what either finds comes out of the text as it is.
+  const upperEscapes = (text: string) => text.replace(/%[0-9a-f]{2}/gi, (x) => x.toUpperCase());
   const values = new Set<string>();
   const short: RegExp[] = [];
   const add = (v: string) => {
     if (v.length >= MIN_SECRET_LENGTH) values.add(v);
     // A secret this short is in half the words there are: only where it stands alone.
-    else if (v) short.push(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(v)}(?![\\p{L}\\p{N}])`, 'gu'));
+    else if (v) for (const s of new Set([v, upperEscapes(v)])) short.push(new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(s)}(?![\\p{L}\\p{N}])`, 'gu'));
   };
   for (const v of credentialSecrets(credential)) {
     add(v);
     for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url'), ...inHtml(v)]) if (form !== v) add(form);
   }
   if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
-  // An escape in either case is the same character (%2b, %2B), so the text is read with each in capitals: a form with
-  // its escapes in any mix of cases is then the one form, and the text keeps its length.
-  const upperEscapes = (text: string) => text.replace(/%[0-9a-f]{2}/gi, (x) => x.toUpperCase());
-  const redact = (text: string) => short.reduce((t, re) => t.replace(re, '[secret]'), redactSecrets(upperEscapes(text).replace(PRIVATE_KEY, '[private key]'), [...values]));
-  // An address may be escaped in either case (%2F, %2f).
-  for (const v of [...values])
-    for (const form of secretForms(v)) {
-      values.add(form);
-      values.add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
+  // As an address or a JSON body would carry each, its escapes in either case, so escaped again it is found either way (%252b).
+  for (const v of [...values]) for (const form of secretForms(v)) values.add(form).add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
+  const forms = [...new Set([...values].flatMap((v) => secretForms(v)).flatMap((v) => [v, upperEscapes(v)]))].map((f) => [f, period(f)] as const);
+  const redact = (input: string) => {
+    const text = input.replace(PRIVATE_KEY, '[private key]');
+    const upper = upperEscapes(text);
+    // How far a find starting at each place reaches, every find counted where finds overlap.
+    let reach: Int32Array | undefined;
+    for (const within of new Set([text, upper])) {
+      for (const [f, p] of forms)
+        for (let at = within.indexOf(f); at !== -1; at = within.indexOf(f, at + 1)) {
+          // A run of finds each `p` on from the last is followed in one pass, to the last whole find in it.
+          const first = at;
+          for (let end = at + f.length; end < within.length && within[end] === within[end - p]; ) if (++end - at - p >= f.length) at += p;
+          reach ??= new Int32Array(text.length + 1);
+          reach[first] = Math.max(reach[first], at + f.length);
+        }
+      for (const re of short)
+        for (const m of within.matchAll(re)) {
+          reach ??= new Int32Array(text.length + 1);
+          reach[m.index] = Math.max(reach[m.index], m.index + m[0].length);
+        }
     }
-  for (const v of [...values]) values.add(upperEscapes(v));
+    if (!reach) return text;
+    // Where finds overlap they are one secret, gone whole.
+    let out = '';
+    let shown = 0;
+    for (let i = 0, start = 0, end = 0; i <= text.length; i++) {
+      if (i === end && end > start) [out, shown] = [`${out}${text.slice(shown, start)}${REDACTED}`, end];
+      if (reach[i] > Math.max(i, end)) [start, end] = [i < end ? start : i, reach[i]];
+    }
+    return out + text.slice(shown);
+  };
+  // A secret's start, with its escapes in capitals as far as they go (%2F%C of %2f%c3).
+  const escapesUp = (text: string) => text.replace(/%[0-9a-f]{1,2}/gi, (x) => x.toUpperCase());
+  const starts = [...values].map((v) => [v, escapesUp(v)] as const);
   /** Words of the app's own may carry a reply already cut short (reasonOf), and with it the start of a secret's other form. */
   const redactCut = (text: string) => {
     const parts = text.split('…');
     return parts
       .map((part, i) => {
         if (i === parts.length - 1) return part;
+        const up = escapesUp(part);
         let cut = 0;
-        for (const v of values) for (let n = Math.min(v.length, part.length); n > cut && n >= MIN_SECRET_LENGTH; n--) if (part.endsWith(v.slice(0, n))) cut = n;
+        for (const [v, vUp] of starts) for (let n = Math.min(v.length, part.length); n > cut && n >= MIN_SECRET_LENGTH; n--) if (part.endsWith(v.slice(0, n)) || up.endsWith(vUp.slice(0, n))) cut = n;
         return cut ? `${part.slice(0, -cut)}[secret]` : part;
       })
       .join('…');
