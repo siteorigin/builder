@@ -16,6 +16,7 @@ import { validateOperation, type ApplyResult, type EditBatch, type EditOperation
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
+import type { WebServerHostReport } from '@shared/web-server-app';
 import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -10416,8 +10417,14 @@ export class Controller {
     const closed: HostingFailure = { ok: false, code: 'closed', message: 'No project open.' };
     if (signal.aborted || this.closing || this.session !== s) return closed;
     let found: string[];
+    let hostReport: WebServerHostReport;
     try {
-      ({ found } = await testWebServer(tested, this.webServerConnect, signal, { owner: s.state.manifest.projectId, makeFolder: r.makeFolder === true, log: openWebServerLog(this.webServerLog, 'Test and connect', tested) }));
+      ({ found, host: hostReport } = await testWebServer(tested, this.webServerConnect, signal, {
+        owner: s.state.manifest.projectId,
+        makeFolder: r.makeFolder === true,
+        log: openWebServerLog(this.webServerLog, 'Test and connect', tested),
+        builder: app.getVersion()
+      }));
     } catch (e) {
       if (signal.aborted || this.closing || this.session !== s) return closed;
       if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
@@ -10515,7 +10522,7 @@ export class Controller {
       this.webServerSeen.delete(id);
       if (browsed) this.webServerBrowseTrust.delete(endpoint);
       await this.refreshPublishing(s);
-      return { ok: true, binding: written, existingSite: found.length > 0 };
+      return { ok: true, binding: written, existingSite: found.length > 0, hostReport };
     } finally {
       this.webServerSaving.delete(s);
     }

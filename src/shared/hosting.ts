@@ -8,7 +8,7 @@
  */
 import type { ExportBrowserCheck, ExportNote } from './api';
 import { checkPublicUrl } from './public-url';
-import type { WebServerNodeApp } from './web-server-app';
+import type { WebServerHostReport, WebServerNodeApp } from './web-server-app';
 
 /**
  * The hosting providers a static website can be published to directly, and `web-server`: a folder on the author's own
@@ -854,10 +854,10 @@ export interface WebServerBindingRequest {
 /**
  * Saving a web server folder (#3161), which first signs in, checks the folder is there and puts a file in it and
  * deletes it again. `existingSite`: the folder holds a website Builder didn't put there, which the first publish asks
- * about. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
+ * about. `hostReport`: what the server was found to run (#3336), with the host report to copy. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
  * nothing was saved; saving again with its fingerprint accepts it.
  */
-export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure;
+export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean; hostReport: WebServerHostReport } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure;
 
 /**
  * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it

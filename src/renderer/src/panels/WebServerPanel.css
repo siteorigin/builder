@@ -28,6 +28,11 @@
   .web-server-folder > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .web-server-folder > svg { flex: none; color: var(--text-2); }
   .web-server-suggested { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 11px; }
+  /* What Test and connect found the server can run (#3336), as a host report to copy. */
+  .web-server-report { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .web-server-report > .web-server-note { flex: 1 1 220px; }
+  .web-server-report > .btn { flex: none; }
+  .web-server-report-text { flex: 1 1 100%; min-height: 120px; resize: vertical; font-family: var(--mono); font-size: 11.5px; white-space: pre; }
   .web-server-trust { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
   .web-server-trust code { font-family: var(--mono); font-size: 11.5px; }
   @media (max-width: 480px) {

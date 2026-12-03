@@ -9,11 +9,14 @@
  * goes to the main process once, as the target is saved, and is never shown again or sent back: the panel keeps it
  * only while it is being typed. Once the target is saved, Site details › Public URL is set to the address given, as an
  * edit that can be undone, so the website is built for where it is served; a save that is refused changes neither. Publishing, the server's identity to accept, a website
- * already in the folder, and the receipt are the shell's (PublishPanel).
+ * already in the folder, and the receipt are the shell's (PublishPanel). Test and connect also finds out what the
+ * server can run (#3336), offered once saved as a host report: plain text to copy in one click, for the target it was
+ * found for.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, FolderPlus, Server, ShieldCheck } from 'lucide-react';
-import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerHost, webServerPortField, webServerPortOnProtocol, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
+import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerHost, webServerPortField, webServerPortOnProtocol, type HostingBinding, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
+import type { WebServerHostReport } from '@shared/web-server-app';
 import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
@@ -35,6 +38,9 @@ interface Draft {
   privateKey: string;
   passphrase: string;
 }
+
+/** The target a host report was found for: the same server, account and folder, and no other. */
+export const hostReportKey = (b: HostingBinding): string => (b.server ? JSON.stringify([b.id, b.server.protocol, b.server.host, b.server.port, b.server.username, b.server.folder]) : '');
 
 /** The fields that say which server, and who signs in there: a change to any of them makes a browse under way stale. */
 const CONNECTION_FIELDS: ReadonlyArray<keyof Draft> = ['protocol', 'host', 'port', 'username', 'auth', 'password', 'privateKey', 'passphrase'];
@@ -108,6 +114,16 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
    * and connect (#3161). Any other folder that isn't on the server is asked about first (`offer`), as it may be a slip.
    */
   const [newIn, setNewIn] = useState<string | null>(null);
+  /** What Test and connect found the server can run (#3336), for the target it was saved as (hostReportKey). */
+  const [found, setFound] = useState<{ key: string; report: WebServerHostReport } | null>(null);
+  /** Whether Copy host report worked, said for three seconds; once it hasn't, the report shows to select and copy by hand. */
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  const [reportShown, setReportShown] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 3000);
+    return () => clearTimeout(timer);
+  }, [copied]);
   /** Counts each browse, and each change that makes one under way stale: only the latest one's answer is shown. */
   const browseGen = useRef(0);
   const mounted = useRef(true);
@@ -268,6 +284,9 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
       }
       // Saved: the password or key is the main process's alone now.
       if (mounted.current) {
+        setFound({ key: hostReportKey(r.binding), report: r.hostReport });
+        setCopied(null);
+        setReportShown(false);
         setDraft((d) => ({ ...d, password: '', privateKey: '', passphrase: '' }));
         setEditing(false);
         setNewIn(null);
@@ -298,6 +317,16 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
       setWorking(false);
       if (mounted.current) setSaving(false);
     }
+  };
+
+  /** The host report of the target as it is now: none for another target, or another project's. */
+  const report = found && binding && found.key === hostReportKey(binding) ? found.report : null;
+  const copyReport = (text: string) => {
+    setCopied(null);
+    void (navigator.clipboard?.writeText(text) ?? Promise.reject(new Error('No clipboard'))).then(
+      () => mounted.current && setCopied('yes'),
+      () => mounted.current && (setCopied('no'), setReportShown(true))
+    );
   };
 
   // Shown only while the form names the account and folder it was said of.
@@ -336,6 +365,18 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
         <p className="web-server-note" role="status" data-testid="web-server-note">
           {note}
         </p>
+      )}
+      {report && !editing && (
+        <div className="web-server-report" data-testid="web-server-host-report">
+          <p className="web-server-note">Test and connect also checked what this server can run. The host report says what it found, to send if you ask for help.</p>
+          <button type="button" className="btn btn-sm" onClick={() => copyReport(report.text)}>
+            {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy host report'}
+          </button>
+          <span className="sr-only" role="status">
+            {copied === 'yes' ? 'Host report copied.' : copied === 'no' ? 'Could not copy the host report. Select it below and copy it instead.' : ''}
+          </span>
+          {reportShown && <textarea className="input web-server-report-text" readOnly rows={8} value={report.text} aria-label="Host report" spellCheck={false} />}
+        </div>
       )}
       {editing && mode === 'static' && (
         <form className="web-server-form" onSubmit={(e) => void save(e)} noValidate data-testid="web-server-form">

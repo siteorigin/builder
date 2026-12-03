@@ -233,6 +233,10 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
         mkdir: (path) => request('make folder', path, remote.mkdir(path)),
         rename: (from, to) => request('rename', `${from} to ${to}`, remote.rename(from, to)),
         remove: (path) => request('delete', path, remote.remove(path)),
+        // A command's output is never written here: what it prints may be the account's secrets (#3336).
+        ...(remote.run ? { run: (command: string, opts: { timeoutMs: number; maxBytes: number }) => request('run', command, remote.run!(command, opts)) } : {}),
+        ...(remote.realpath ? { realpath: (path: string) => request('realpath', path, remote.realpath!(path)) } : {}),
+        software: remote.software,
         close() {
           const first = !closed;
           closed = true;
