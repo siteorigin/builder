@@ -1736,7 +1736,12 @@ describe('the Posts section and Featured post (#2626)', () => {
     ...extra
   });
   // The second has no picture.
-  const ROWS = [row('kiln', 'New kiln'), row('glaze', 'Glaze night', { image: { src: '', alt: '' } }), row('wheel', 'Wheel basics'), row('open', 'Open studio')];
+  const ROWS = [
+    row('kiln', 'New kiln', { date: '2026-04-04', dateLabel: 'April 4, 2026' }),
+    row('glaze', 'Glaze night', { image: { src: '', alt: '' }, date: '2026-04-03', dateLabel: 'April 3, 2026' }),
+    row('wheel', 'Wheel basics', { date: '2026-04-02', dateLabel: 'April 2, 2026' }),
+    row('open', 'Open studio')
+  ];
   const posts = (layout: string, props: Record<string, unknown> = {}) => html('blog.posts', { items: ROWS, variant_layout: layout, ...props });
   /** Each card's classes, in order. */
   const cards = (out: string) => [...out.matchAll(/<article class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
@@ -1761,7 +1766,8 @@ describe('the Posts section and Featured post (#2626)', () => {
       expect(out, layout).toMatch(classed(`posts--layout-${layout}`));
       const links = [...out.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
       expect(links, layout).toEqual(ROWS.map((r) => [r.pageLink.href, r.title]));
-      expect(out, layout).toMatch(/<time datetime="2026-04-01"[^>]*>April 1, 2026<\/time>/);
+      // Each entry's own date, as a date.
+      expect([...out.matchAll(/<time datetime="([^"]+)"[^>]*>([^<]+)<\/time>/g)].map((m) => [m[1], m[2]]), layout).toEqual(ROWS.map((r) => [r.date, r.dateLabel]));
       expect(EMPTY_HEADING.test(out), layout).toBe(false);
     }
   });
@@ -1794,20 +1800,23 @@ describe('the Posts section and Featured post (#2626)', () => {
     expect(bare[0]).toContain('posts__card--lead');
     expect(bare[0]).not.toContain('posts__card--split');
     // The columns chosen, which only the layouts in columns read.
-    expect(posts('grid', { columns: '4' })).toMatch(classed('posts__list--columns-4'));
-    expect(posts('standard', { columns: '4' })).toMatch(classed('posts__list--columns-3'));
+    for (const layout of ['grid', 'masonry', 'featured']) for (const columns of ['2', '4']) expect(posts(layout, { columns }), `${layout} ${columns}`).toMatch(classed(`posts__list--columns-${columns}`));
+    for (const layout of ['standard', 'image-left', 'text']) expect(posts(layout, { columns: '4' }), layout).toMatch(classed('posts__list--columns-3'));
   });
 
   it('shows of each entry only what it is set to, and a Read more cue only when asked', () => {
+    const FIELDS = { showCategories: 'Studio news', showAuthor: 'Ana Ruiz', showDate: 'April 4, 2026', showExcerpt: 'All about New kiln.' };
+    const shown = (out: string) => Object.fromEntries(Object.entries(FIELDS).map(([setting, words]) => [setting, out.includes(words)]));
     const all = posts('grid');
-    for (const words of ['Studio news', 'Ana Ruiz', 'April 1, 2026', 'All about New kiln.']) expect(all).toContain(words);
+    expect(shown(all)).toEqual({ showCategories: true, showAuthor: true, showDate: true, showExcerpt: true });
     expect(all).not.toMatch(classed('posts__more'));
+    // Each setting takes its own field out, and only that one.
+    for (const setting of Object.keys(FIELDS)) expect(shown(posts('grid', { [setting]: false })), setting).toEqual({ ...shown(all), [setting]: false });
     const bare = posts('grid', { showExcerpt: false, showDate: false, showAuthor: false, showCategories: false });
-    for (const words of ['Studio news', 'Ana Ruiz', 'April 1, 2026', 'All about New kiln.']) expect(bare).not.toContain(words);
     expect(bare).not.toMatch(classed('posts__meta'));
     expect(bare).toContain('New kiln');
     // The date alone keeps its line.
-    expect(posts('text', { showAuthor: false })).toMatch(/<p class="posts__meta[^"]*"><span[^>]*><time datetime="2026-04-01"[^>]*>April 1, 2026<\/time><\/span>\s*<\/p>/);
+    expect(posts('text', { showAuthor: false })).toMatch(/<p class="posts__meta[^"]*"><span[^>]*><time datetime="2026-04-04"[^>]*>April 4, 2026<\/time><\/span>\s*<\/p>/);
     // Read more: a cue hidden from screen readers under every entry; the title stays each card's one link.
     const more = posts('grid', { showReadMore: true, readMoreLabel: 'Keep reading' });
     expect(more.match(/<span class="posts__more[^"]*" aria-hidden="true">Keep reading<\/span>/g)).toHaveLength(4);

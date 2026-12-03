@@ -122,7 +122,7 @@ describe.skipIf(!browserInstalled)('theme thumbnails', () => {
     }
   }, 120_000);
 
-  it('show where each Posts layout puts the pictures, and draw none whose picture does not load (#2626)', async () => {
+  it('show which side Image left and Image right put the pictures on, and draw none whose picture does not load (#2626)', async () => {
     const { pack, files, media } = foundation();
     const posts = { ...pack, components: pack.components.filter((c) => c.componentId === 'blog.posts' || c.category === 'shell') };
     const cache = mkdtempSync(join(tmpdir(), 'so-pack-previews-test-'));

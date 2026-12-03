@@ -11,7 +11,7 @@ import { repeatedPartList } from '@shared/item-styles';
 import { newId } from '@shared/ids';
 import { isWebMcpForm, toolOverrides } from '@shared/webmcp';
 import { takesChoiceSources } from '@shared/form-choice-sources';
-import { contentHiddenProps } from '@shared/hidden-fields';
+import { postsHiddenProps } from '@shared/posts-section';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { EngineError, anchorCapable, entranceCapable, findParent } from './tree';
 import { clone } from './install';
@@ -55,9 +55,8 @@ export interface SwapPlan {
   /** Content that would be lost. The change is refused unless it is allowed to drop it. */
   dropped: SwapLoss[];
   /**
-   * Style choices, styles and settings the new design has no place for, and words the old design's own settings left
-   * off the page (the Posts section's Read more wording while the cue is off). They go without a refusal: the content
-   * the page shows stays.
+   * Style choices, styles and settings the new design has no place for, and the Posts section's Read more wording while
+   * its cue is off, which the page does not show. They go without a refusal: the content the page shows stays.
    */
   restyled: string[];
   /** Why the change cannot be made at all. */
@@ -372,8 +371,9 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       else if (setting) restyled.push(setting);
     }
   }
-  // What the old design's own settings leave unused, which its Content does not offer (shared/hidden-fields.ts).
-  const unused = new Set(contentHiddenProps(state, source, node.props, node.variants));
+  // Words the Posts section keeps for a setting that is off (shared/posts-section.ts). Not every field a Content leaves
+  // out: a form's saved destinations for other services are still the author's to lose (#2626).
+  const unused = new Set(postsHiddenProps(source, node.props, node.variants));
   for (const [key, schema] of Object.entries(source.properties)) {
     if (carried.has(key)) continue;
     if (schema.type === 'list' && schema.feed) {

@@ -319,7 +319,13 @@ describe('locateField', () => {
     posts.props.showReadMore = false;
     expect(shown('readMoreLabel')).toBe(false);
     expect(posts.props.readMoreLabel).toBe('Keep reading');
-    // Only for Foundation's Posts: another section's settings of those names stay.
+    // A layout left unchosen is the design's default, whichever that is.
+    const textFirst = structuredClone(def);
+    textFirst.variantAxes!.layout.default = 'text';
+    expect(postsHiddenProps(textFirst, {}, undefined)).toEqual(['columns', 'imageShape', 'readMoreLabel']);
+    expect(postsHiddenProps(textFirst, {}, { layout: 'grid' })).toEqual(['readMoreLabel']);
+    // Only for Foundation's Posts: another section's settings of those names stay, even with the same contract.
+    expect(postsHiddenProps({ ...structuredClone(def), componentId: 'studio.posts' }, {}, { layout: 'text' })).toEqual([]);
     expect(postsHiddenProps(state.components[installComponent(state, 'blog.featured')], {}, { layout: 'text' })).toEqual([]);
     expect(postsHiddenProps(undefined, {}, undefined)).toEqual([]);
   });

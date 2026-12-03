@@ -366,9 +366,17 @@ export async function renderPreviews(
         await page.evaluate('document.fonts.ready.then(() => undefined)');
         // Every picture loads now (a lazy one below the window would never start), and is decoded before the photograph.
         await page.evaluate(`Promise.all([...document.images].map((i) => { i.loading = 'eager'; return i.decode().catch(() => null); }))`);
-        // A sample picture that did not load would leave a hole where the layout places it.
-        const broken: number = await page.evaluate(`[...document.images].filter((i) => !i.naturalWidth && new URL(i.currentSrc || i.src, location.href).pathname.startsWith('/samples/')).length`);
-        if (broken && opts.require) throw new Error(`${previewFile(d.c.componentId, d.c.axis, d.c.option)}: ${broken} picture${broken === 1 ? '' : 's'} did not load.`);
+        // A sample picture that did not load would leave a hole where the layout places it: such a thumbnail is never
+        // kept, so a later build draws it again rather than reusing it.
+        const broken: number = await page.evaluate(
+          `[...document.images].filter((i) => { const u = new URL(i.currentSrc || i.src, location.href); return !i.naturalWidth && u.origin === location.origin && u.pathname.startsWith('/samples/'); }).length`
+        );
+        if (broken) {
+          const message = `${previewFile(d.c.componentId, d.c.axis, d.c.option)}: ${broken} picture${broken === 1 ? '' : 's'} did not load.`;
+          if (opts.require) throw new Error(message);
+          console.warn(`${pack.id}: ${message} Building without that thumbnail.`);
+          continue;
+        }
         const png = await page.screenshot({ clip: await frameOf(page, ink, d.c.block), type: 'png' });
         writeFileSync(d.cached, await sharp(png).resize(THUMB_SIZE).webp({ quality: 80, effort: 6 }).toBuffer());
       }

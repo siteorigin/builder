@@ -6,7 +6,7 @@
  * a switch back, and a layout or setting bound to data, only known where the page renders, leaves them in.
  */
 import { ARCHIVE_LAYOUT_OPTIONS, type ArchiveLayoutId } from './archive-presets';
-import { isBinding, type ComponentDefinition, type InstanceNode } from './types';
+import type { ComponentDefinition, InstanceNode } from './types';
 
 export const POSTS_COMPONENT_ID = 'blog.posts';
 
@@ -15,7 +15,7 @@ export function postsHiddenProps(def: ComponentDefinition | undefined, props: Re
   if (!def || def.componentId !== POSTS_COMPONENT_ID || !axis) return [];
   const hidden: string[] = [];
   const layout = variants?.layout ?? axis.default;
-  if (!isBinding(layout) && Object.hasOwn(ARCHIVE_LAYOUT_OPTIONS, layout)) {
+  if (typeof layout === 'string' && Object.hasOwn(ARCHIVE_LAYOUT_OPTIONS, layout)) {
     const options = ARCHIVE_LAYOUT_OPTIONS[layout as ArchiveLayoutId];
     if (!options.columns && def.properties.columns) hidden.push('columns');
     if (!options.shape && def.properties.imageShape) hidden.push('imageShape');
