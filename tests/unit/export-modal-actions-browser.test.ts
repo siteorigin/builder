@@ -480,7 +480,10 @@ const HOSTING_BRIDGE = `
         window.__calls.push(['trust', id, fingerprint]);
         // Held by window.__trustHold until window.__settleTrust() is called.
         if (window.__trustHold) await new Promise((r) => (window.__settleTrust = r));
-        window.__binding = { ...window.__binding, server: { ...window.__binding.server, trustedFingerprint: fingerprint } };
+        // A changed identity of a server whose Node.js app the author said is set up asks for their word again (#3343).
+        const was = window.__binding.server.trustedFingerprint;
+        const app = window.__binding.app;
+        window.__binding = { ...window.__binding, server: { ...window.__binding.server, trustedFingerprint: fingerprint }, ...(app && app.manualSetup && app.manualSetup.confirmed && was && was !== fingerprint ? { app: { ...app, manualSetup: { confirmed: false } } } : {}) };
         return { ok: true, binding: window.__binding };
       }
     // A full site's variables (#2526): window.__env as the host and .env have them. A read held by window.__envHold
@@ -3045,6 +3048,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await page.evaluate('window.__writes[0]()');
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
     expect(await draft.getByRole('status').allInnerTexts()).not.toContain('Application URL path copied.');
+    // Two copies of the same value, answered out of order: the later one's answer is what is said.
+    await page.evaluate('window.__writes = []; navigator.clipboard.writeText = () => new Promise((resolve, reject) => window.__writes.push({ resolve, reject }))');
+    for (let i = 0; i < 2; i++) await draft.getByRole('button', { name: 'Copy Application root' }).click();
+    await expect.poll(() => page.evaluate('window.__writes.length')).toBe(2);
+    await page.evaluate('window.__writes[1].resolve()');
+    await expect.poll(() => draft.getByRole('status').allInnerTexts()).toContain('Application root copied.');
+    await page.evaluate("window.__writes[0].reject(new Error('late'))");
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+    expect(await draft.getByRole('status').allInnerTexts()).toContain('Application root copied.');
+    expect(await draft.getByRole('status').allInnerTexts()).not.toContain('Application root couldn’t be copied.');
     await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
     await panel.getByLabel('Website address').fill('https://books.example/shop/');
     // A server found over SFTP to run no Node.js apps: said in plain words in place of the step, while the form names
@@ -3102,6 +3115,28 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await values.innerText()).toContain('The last publish found no app answering at https://books.example.');
     expect(await fields(values)).toEqual(ROOT_APP_FIELDS);
     expect(await publishButton().getAttribute('aria-disabled')).toBe(null);
+  });
+
+  it('publishes nothing on trusting a changed identity of a server whose Node.js app the author set up: the step is asked for again (#3343)', async () => {
+    const was = 'SHA256:' + 'k'.repeat(43);
+    const next = 'SHA256:' + 'n'.repeat(43);
+    const server = { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: was };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt: null, replaces: null, server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: true }, nodeUnavailable: null } };
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({ state, setup: `window.__binding = ${JSON.stringify(app)}; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } };` });
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 shows another host key.', identity: { kind: 'host-key', fingerprint: '${next}', changed: true }, warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    await outcome.getByRole('button', { name: 'Trust the new identity and publish' }).click();
+    // Trusted, and then the step, not a publish the main process would refuse.
+    await expect.poll(() => page.getByTestId('publish-target').getByTestId('web-server-app-setup').count()).toBe(1);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "trust")')).toEqual([['trust', app.id, next]]);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
   });
 
   it('says why a saved Node.js app’s server can’t run it, and publishes nothing there (#3343)', async () => {

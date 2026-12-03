@@ -10588,7 +10588,8 @@ export class Controller {
         if (same && all[mode]) written = { ...next, receipt: all[mode]!.receipt };
         // The author's word that the app is set up holds for the very same app, reached the same way (#3343).
         const prior = same ? all[mode] : null;
-        if (written.app?.manualSetup && prior?.app?.manualSetup?.confirmed && webServerAppSetupKey(prior) === webServerAppSetupKey(written)) written = { ...written, app: { ...written.app, manualSetup: { confirmed: true } } };
+        // Not once its server was found to run no Node.js apps: a test that can't tell since asks for their word again.
+        if (written.app?.manualSetup && prior?.app?.manualSetup?.confirmed && !prior.app.nodeUnavailable && webServerAppSetupKey(prior) === webServerAppSetupKey(written)) written = { ...written, app: { ...written.app, manualSetup: { confirmed: true } } };
         // What a static site's test found its server runs is the full site's target's too, on the same account.
         await writeDeployBindings(s.dir, owner, { ...all, [mode]: written, ...(mode === 'static' ? { full: Controller.nodeAppsFound(all.full, server, hostReport) } : {}) });
       }).catch(() => ((failed = true), false));
@@ -10635,12 +10636,21 @@ export class Controller {
   }
 
   /**
+   * Whether `a` and `b` reach the same hosting account's Node.js apps (#3343): the same user on the same server, over
+   * SFTP and FTPS (cPanel's two ways in to one account), or at the very same port. Two SFTP services on one host
+   * name at different ports may be different machines.
+   */
+  private static webServerSameNodeAccount(a: WebServerFolder, b: WebServerFolder): boolean {
+    return Controller.webServerSameLogin(a, b) && (a.protocol !== b.protocol || a.port === b.port);
+  }
+
+  /**
    * The full site's target `full` with what a test of `server` found of the account's Node.js apps (#3343): that they
    * are unavailable, and why, or that they run after all. The very same `full` when it is no Node.js app on the same
-   * account (the same user on the same server, over SFTP or FTPS), when the test couldn't tell, or nothing changes.
+   * account (webServerSameNodeAccount), when the test couldn't tell, or nothing changes.
    */
   private static nodeAppsFound(full: HostingBinding | null, server: WebServerFolder, report: WebServerHostReport): HostingBinding | null {
-    if (report.status === 'unknown' || full?.provider !== 'web-server' || !full.server || !full.app || !Controller.webServerSameLogin(full.server, server)) return full;
+    if (report.status === 'unknown' || full?.provider !== 'web-server' || !full.server || !full.app || !Controller.webServerSameNodeAccount(full.server, server)) return full;
     const nodeUnavailable = report.status === 'unavailable' ? report.reason : null;
     return full.app.nodeUnavailable === nodeUnavailable ? full : { ...full, app: { ...full.app, nodeUnavailable } };
   }
@@ -11263,7 +11273,10 @@ export class Controller {
             // Marked before the checks below, which are the last things waited for before anything is sent.
             notSent = await this.publishSending(s, publishSlot('host', bound.mode), bound.id);
             if (!(await s.stillOwner())) return { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
-            if (!sameTarget(await readDeployBinding(s.dir, owner, bound.mode).catch(() => null))) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
+            const now = await readDeployBinding(s.dir, owner, bound.mode).catch(() => null);
+            if (!sameTarget(now)) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
+            // Its server found since to run no Node.js apps (#3343): nothing is sent to it.
+            if (now?.app?.nodeUnavailable) return { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage(now.app.nodeUnavailable, now.app.minNode) };
             // Still serving what it served before the build: one published or rolled back meanwhile is asked about.
             const changed = await liveGuard();
             if (changed) {

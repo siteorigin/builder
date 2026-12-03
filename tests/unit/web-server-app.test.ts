@@ -145,9 +145,10 @@ describe('the Setup Node.js App step (#3343)', () => {
     expect(['no answer', 'HTTP 403', 'HTTP 404', 'HTTP 500', 'HTTP 502', 'HTTP 503'].map((a) => webServerAppNotAnswering(page(a)))).toEqual(Array(6).fill(true));
     // Something answering as an app may: a redirect, a page that isn't HTML, another page, a sign-in to the host.
     expect(['HTTP 302', 'HTTP 401', 'HTTP 200 without a page', 'another page', 'a sign-in to the host'].map((a) => webServerAppNotAnswering(page(a)))).toEqual(Array(5).fill(false));
-    // The site's own server code answered: the app is there, whatever its home page did.
-    for (const kind of ['endpoint', 'redirect'] as const) expect(webServerAppNotAnswering({ ...page('HTTP 404'), checks: [...page('HTTP 404').checks, { kind, result: 'passed' }] }), kind).toBe(false);
-    expect(webServerAppNotAnswering({ ...page('HTTP 404'), checks: [...page('HTTP 404').checks, { kind: 'endpoint', result: 'failed', answer: 'HTTP 404' }] })).toBe(true);
+    // An old address the site's own server code redirects did redirect: the app is there, whatever its home page did.
+    expect(webServerAppNotAnswering({ ...page('HTTP 404'), checks: [...page('HTTP 404').checks, { kind: 'redirect', result: 'passed' }] })).toBe(false);
+    // An endpoint's check passes on the server's own refusal (403) as well, so it says nothing of the app.
+    for (const result of ['passed', 'failed'] as const) expect(webServerAppNotAnswering({ ...page('HTTP 403'), checks: [...page('HTTP 403').checks, { kind: 'endpoint', result, ...(result === 'failed' ? { answer: 'HTTP 404' } : {}) }] }), result).toBe(true);
     expect(webServerAppNotAnswering({ status: 'failed', checks: [{ kind: 'page', result: 'passed' }, { kind: 'endpoint', result: 'failed', answer: 'HTTP 500' }] })).toBe(false);
     expect(webServerAppNotAnswering({ status: 'interrupted', checks: [] })).toBe(false);
     expect(webServerAppNotAnswering({ ...page('HTTP 503'), expect: 'unavailable' })).toBe(false);

@@ -174,15 +174,16 @@ const NO_APP_ANSWER = /^(?:no answer|HTTP (?:403|404|5\d\d))$/;
 
 /**
  * Whether a full site's check at its address (#3339) found no Node.js app answering there (#3343): its home page didn't
- * load, as when the app isn't set up for that address, or won't start, and nothing only the site's own server code
- * answers (an old address it redirects, one of its endpoints) did. A host asking visitors to sign in, a page that came
- * back as something else (a redirect, a page that isn't HTML), and a check of a held or locked site are not that.
+ * load, as when the app isn't set up for that address, or won't start, and the old address only the site's own server
+ * code redirects didn't redirect either. (An endpoint's check passes on the server's own refusal, 403, so it says
+ * nothing of the app.) A host asking visitors to sign in, a page that came back as something else (a redirect, a page
+ * that isn't HTML), and a check of a held or locked site are not that.
  */
 export const webServerAppNotAnswering = (smoke: HostingSmoke | null | undefined): boolean =>
   smoke?.status === 'failed' &&
   !smoke.expect &&
   smoke.checks.some((c) => c.kind === 'page' && c.result === 'failed' && NO_APP_ANSWER.test(c.answer ?? '')) &&
-  !smoke.checks.some((c) => (c.kind === 'endpoint' || c.kind === 'redirect') && c.result === 'passed');
+  !smoke.checks.some((c) => c.kind === 'redirect' && c.result === 'passed');
 
 /** What a publish says when its app is set up by the author and their word for it isn't given yet (#3343). */
 export const WEB_SERVER_APP_SETUP_NEEDED = 'Set up the Node.js app in cPanel’s Setup Node.js App with the values shown under the web server, then confirm it there. Nothing was published.';

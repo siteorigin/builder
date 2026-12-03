@@ -60,6 +60,7 @@ type AppRelease = import('../../src/main/hosting/web-server-release').AppRelease
 const { appRestartPending } = await import('@shared/hosting');
 const { NODE_SERVER_MIN_VERSION } = await import('@shared/deploy-target');
 type WebServerBindingRequest = import('@shared/hosting').WebServerBindingRequest;
+type HostingBinding = import('@shared/hosting').HostingBinding;
 
 const PASSWORD = 'sftp-password-for-tests';
 const dirs: string[] = [];
@@ -1329,11 +1330,43 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     for (const extra of [{}, { replaceSite: true as const }]) expect(await publishFull(c, extra)).toMatchObject(refused);
     expect(await c.hostingPublish({ bindingId: saved.binding.id, mode: 'full', force: true })).toMatchObject(refused);
     expect(builder.calls).toEqual([]);
-    // Saved again where Builder can't see what the server runs (no commands): no longer said to run none, and the
-    // author's word for this very app still holds.
+    // Saved again where Builder can't see what the server runs (no commands): no longer said to run none, but the
+    // author's word that the app is set up is asked for again, there being none when it was last found.
     host.exec = null;
-    expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: true, binding: { id: saved.binding.id, app: { nodeUnavailable: null, manualSetup: { confirmed: true } } } });
+    expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: true, binding: { id: saved.binding.id, app: { nodeUnavailable: null, manualSetup: { confirmed: false } } } });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'invalid', message: WEB_SERVER_APP_SETUP_NEEDED });
+    await confirmApp(c);
     expect(await publishFull(c)).toMatchObject({ ok: true });
+  });
+
+  it('uploads nothing to an app whose server is found to run no Node.js apps while its site is built (#3343)', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
+    // Test and connect started, then Publish while it signs in: the test finds Node.js apps gone from the account while
+    // the site builds, and the build waits until that is kept.
+    let building!: () => void;
+    const built = new Promise<void>((resolve) => (building = resolve));
+    let kept!: () => void;
+    const refusalKept = new Promise<void>((resolve) => (kept = resolve));
+    c.hostingServerBuilder = fixtureServerBuilder({ during: async () => (building(), refusalKept) });
+    const connect = c.webServerConnect;
+    let publishing: ReturnType<typeof publishFull> | null = null;
+    c.webServerConnect = async (target, signal) => {
+      c.webServerConnect = connect;
+      publishing = publishFull(c);
+      await built;
+      return connect(target, signal);
+    };
+    host.exec = answers({ stdout: shellSays('missing') });
+    expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: false, code: 'unsupported-target' });
+    kept();
+    expect(await publishing!).toMatchObject({ ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('no-selector') });
+    expect(existsSync(join(host.root, APP, 'prerendered'))).toBe(false);
+    expect(existsSync(join(host.root, APP, NODE_APP_RESTART_FILE))).toBe(false);
   });
 
   it('keeps what a static site’s test found the account runs on its full site’s app, until a test finds otherwise (#3343)', async () => {
@@ -1358,5 +1391,17 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(found).toMatchObject({ ok: true, hostReport: { status: 'available' } });
     expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { app: { nodeUnavailable: null, manualSetup: { confirmed: true } } } });
     expect(await publishFull(c)).toMatchObject({ ok: true });
+    // The same user's FTPS on that server is the same cPanel account, and takes what SFTP found; an SFTP service at
+    // another port of the same name may be another machine, and doesn't.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(at.dir) };
+    const full = (await c.hostingBinding('full')) as { binding: HostingBinding };
+    host.exec = answers({ stdout: shellSays('missing') });
+    for (const [other, carried] of [[{ protocol: 'ftps' as const, port: 21 }, 'no-selector'], [{ port: host.port + 1 }, null]] as const) {
+      const server = { ...full.binding.server!, ...other, ...(other.protocol === 'ftps' ? { trustedFingerprint: null } : {}) };
+      const elsewhere = { ...full.binding, accountId: `${server.protocol}://${server.username}@${server.host}:${server.port}`, server, app: { ...full.binding.app!, nodeUnavailable: null } };
+      await writeDeployBinding(at.dir, owner, elsewhere);
+      expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, hostReport: { status: 'unavailable' } });
+      expect(await c.hostingBinding('full'), JSON.stringify(other)).toMatchObject({ ok: true, binding: { app: { nodeUnavailable: carried } } });
+    }
   });
 });

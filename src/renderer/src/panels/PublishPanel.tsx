@@ -585,8 +585,9 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
       setOutcome(null);
       forgetHostingOutcome();
       await refresh();
-      // Still this attempt, for the same target, once the target is read again.
-      return live.current === at && attempt === trustAttempt.current && mounted.current && boundId.current === o.bindingId;
+      // Still this attempt, for the same target, once the target is read again; and not an app whose server is now
+      // another, which waits for the author's word that it is set up there (#3343): its card asks for it.
+      return live.current === at && attempt === trustAttempt.current && mounted.current && boundId.current === o.bindingId && !webServerAppAwaitsSetup(r.binding);
     } catch {
       if (live.current === at) setProblem('The server could not be trusted. Try again.');
       return false;
@@ -1335,7 +1336,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               web server's own controls are open below, which offer it then. */}
           {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && <WebServerHostReport binding={binding} />}
           {/* Its Node.js app (#3343): the Setup Node.js App step until the author says it is done, then its values to hand. */}
-          {!(changing && boundReady) && binding.provider === 'web-server' && <WebServerAppCard binding={binding} disabled={locked || unavailable || choice.disabled || hosting.busy || hosting.held} refresh={hosting.refresh} describedId={`${targetId}-app`} smoke={live?.bindingId === binding.id ? (live.receipt.smoke ?? null) : undefined} />}
+          {!(changing && boundReady) && binding.provider === 'web-server' && <WebServerAppCard binding={binding} disabled={locked || domains.readOnly || hosting.busy || hosting.held} refresh={hosting.refresh} describedId={`${targetId}-app`} smoke={live?.bindingId === binding.id ? (live.receipt.smoke ?? null) : undefined} />}
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />

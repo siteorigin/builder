@@ -128,7 +128,8 @@ export function WebServerAppCard({
         if (!r.ok && mounted.current) setProblem(r.message);
         await refresh();
         // The button is gone with the step: focus goes on to Publish, which the word was for.
-        if (r.ok && card) card.querySelector<HTMLButtonElement>('.publish-go')?.focus();
+        const at = document.activeElement;
+        if (r.ok && card && (at === confirmButton.current || !at || at === document.body)) card.querySelector<HTMLButtonElement>('.publish-go')?.focus();
       } catch (x) {
         if (mounted.current) setProblem((x as Error).message || 'That could not be saved.');
       } finally {
