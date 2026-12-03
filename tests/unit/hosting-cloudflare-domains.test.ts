@@ -872,7 +872,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(cf.zones[0].records).toHaveLength(2);
   });
 
-  it('removes the placeholder and says what is left when the token may no longer change redirects, or DNS', async () => {
+  it('keeps the placeholder while the rule may stay, and says what is left, when the token may no longer change redirects, or DNS', async () => {
     const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
     const zone = cf.zones[0];
     await adapter.addDomain(TOKEN, TARGET, 'example.com');
@@ -881,19 +881,122 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     // Its placeholder says the app made the redirect, though its rules can no longer be read.
     expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toEqual({ record: 'made', www: 'made' });
     const left = (await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left;
-    expect(left).toMatch(/could not check the redirect rules of example\.com: checking them takes the Zone › Single Redirect › Edit permission for example\.com\. If one there sends www\.example\.com to example\.com, delete it/);
+    expect(left).toMatch(/could not check the redirect rules of example\.com: checking them takes the Zone › Single Redirect › Edit permission for example\.com\. If the redirect rule from www\.example\.com .*described “Sends www to the custom domain of the Cloudflare Pages project\.”, is there, delete it/);
+    // The placeholder stays with the rule that may still run: it shows whose the rule is, and keeps a wildcard record from taking www.
+    expect(left).toMatch(/The AAAA record SiteOrigin Builder added at www\.example\.com .* was kept until that rule is gone/);
     expect(attached()).toEqual([]);
-    expect(zone.records).toEqual([]);
+    expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
     expect(ownRules(zone)).toHaveLength(1);
 
-    // Its rules readable, its DNS not to be changed: the rule goes, and the record left is said.
+    // Its rules readable but not to be deleted: the rule and the placeholder both stay, and the permission is named.
     cf.redirectsDenied.clear();
-    zone.records.push({ id: 'rec-www', ...PLACEHOLDER });
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    cf.hook = (req) => (req.method === 'DELETE' && req.path.includes('/rulesets/') ? refusal(403, 10000, 'Authentication error') : undefined);
+    const denied = (await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left;
+    expect(denied).toMatch(/^The redirect rule from www\.example\.com .* is still in the redirect rules of example\.com, as the API token does not have the Zone › Single Redirect › Edit permission for example\.com\./);
+    expect(denied).toMatch(/was kept until that rule is gone/);
+    expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
+    expect(ownRules(zone)).toHaveLength(1);
+
+    // The rule deleted, its DNS not to be changed: the record left is said.
+    cf.hook = null;
     cf.dnsReadOnly.add(zone.id);
     cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
     const again = (await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left;
-    expect(again).toMatch(/^The AAAA record SiteOrigin Builder added at www\.example\.com for its redirect is still in the Cloudflare DNS of example\.com, as the API token does not have the Zone › DNS › Edit permission/);
+    expect(again).toMatch(/^The AAAA record SiteOrigin Builder added at www\.example\.com for that redirect, .* is still in the Cloudflare DNS of example\.com, as the API token does not have the Zone › DNS › Edit permission/);
     expect(zone.redirects!.rules).toEqual([]);
-    expect(zone.records.map((r) => r.id)).toEqual(['rec-www']);
+    expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
   });
+
+  it('says a redirect standing on the author’s CNAME may be left when its rules cannot be read, and nothing where the app made none', async () => {
+    const own = { id: 'rec-www', type: 'CNAME', name: 'www.example.com', content: 'example.com', proxied: true };
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', records: [{ ...own }] }] });
+    const zone = cf.zones[0];
+    await adapter.addDomain(TOKEN, TARGET, 'example.com');
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'made' });
+    cf.redirectsDenied.add(zone.id);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toEqual({ record: 'made', www: 'unknown' });
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left).toMatch(/could not check the redirect rules of example\.com: checking them takes the Zone › Single Redirect › Edit permission/);
+    expect(zone.records).toEqual([own]);
+
+    // Nothing at www the app's rule could stand on: a token without the permission made none, and nothing is said.
+    zone.records = [];
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toEqual({ record: 'kept', www: 'kept' });
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'example.com')).toBeUndefined();
+    // Any other failure to read them is said, wherever.
+    cf.redirectsDenied.clear();
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    cf.hook = (req) => (req.path.includes('/rulesets/') ? refusal(500, 10000, 'Internal error') : undefined);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toEqual({ record: 'kept', www: 'unknown' });
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left).toMatch(/^SiteOrigin Builder could not check the redirect rules of example\.com\. If the redirect rule/);
+  });
+
+  it('names the permission when Cloudflare refuses the rule itself, though the token may read the rules', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', redirects: { id: 'redirects'.padEnd(32, '0'), rules: [{ ...shop }] } }] });
+    await adapter.addDomain(TOKEN, TARGET, 'example.com');
+    cf.hook = (req) => (req.method === 'POST' && req.path.includes('/rulesets') ? refusal(403, 10000, 'Authentication error') : undefined);
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/does not have the Zone › Single Redirect › Edit permission for example\.com/) });
+    expect(cf.zones[0].redirects!.rules).toEqual([shop]);
+    expect(cf.zones[0].records.map((r) => r.type)).toEqual(['CNAME']);
+  });
+
+  it('takes back what it made when a record is put at www meanwhile, so that record’s visitors are never redirected', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    const zone = cf.zones[0];
+    await adapter.addDomain(TOKEN, TARGET, 'example.com');
+    // The author adds an address record for www, not proxied, while the redirect is being set up.
+    cf.hook = (req) => {
+      if (req.method === 'POST' && req.path.endsWith('/dns_records')) zone.records.push({ id: 'rec-origin', type: 'A', name: 'www.example.com', content: '192.0.2.44', proxied: false });
+      return undefined;
+    };
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/already has an A record .*pointing at 192\.0\.2\.44, not proxied, which SiteOrigin Builder leaves as it is/) });
+    expect(zone.records.filter((r) => r.name === 'www.example.com').map((r) => r.id)).toEqual(['rec-origin']);
+    expect(zone.redirects!.rules).toEqual([]);
+  });
+
+  it('leaves a rule the author made for www in an entrypoint made meanwhile, and a placeholder whose proxy was turned off', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    const zone = cf.zones[0];
+    await adapter.addDomain(TOKEN, TARGET, 'example.com');
+    const campaign: FakeRedirectRule = { id: 'campaign'.padEnd(32, '0'), expression: 'http.host eq "www.example.com"', description: 'Spring campaign', action: 'redirect' };
+    cf.hook = (req) => {
+      if (req.method !== 'POST' || req.path !== `/zones/${zone.id}/rulesets`) return undefined;
+      zone.redirects = { id: 'redirects'.padEnd(32, '0'), rules: [{ ...campaign }] };
+      return refusal(400, 20021, 'A similar configuration with rules already exists and overwriting will have unintended consequences.');
+    };
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/a redirect rule of example\.com already names www\.example\.com/) });
+    expect(zone.redirects!.rules).toEqual([campaign]);
+    expect(zone.records.map((r) => r.type)).toEqual(['CNAME']);
+
+    cf.hook = null;
+    zone.redirects = undefined;
+    zone.records.push({ id: 'rec-www', ...PLACEHOLDER, proxied: false });
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/added at www\.example\.com for the redirect is not proxied/) });
+    expect(zone.redirects).toBeUndefined();
+  });
+
+  it('never takes off a rule another add made when its own placeholder cannot be made', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', redirects: { id: 'redirects'.padEnd(32, '0'), rules: [] } }] });
+    const zone = cf.zones[0];
+    await adapter.addDomain(TOKEN, TARGET, 'example.com');
+    // Another add's rule lands as this one's append is lost; then this one's placeholder is refused.
+    cf.hook = (req) => {
+      if (req.method === 'POST' && req.path.endsWith('/rules')) {
+        zone.redirects!.rules.push({ id: 'other-add'.padEnd(32, '0'), ...RULE });
+        throw new TypeError('fetch failed');
+      }
+      if (req.method === 'POST' && req.path.endsWith('/dns_records')) return refusal(400, 9000, 'DNS name is invalid.');
+      return undefined;
+    };
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/could not add the record at www\.example\.com that the redirect needs\. Cloudflare said: DNS name is invalid\..* stays in example\.com until example\.com is removed/) });
+    expect(zone.redirects!.rules.map((r) => r.id)).toEqual(['other-add'.padEnd(32, '0')]);
+  });
+
+  it('says nothing for a subdomain whose zone is not on the account', async () => {
+    const { adapter, cf } = setup({ apex: () => false });
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'blog.elsewhere.example')).toBeNull();
+    expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+  });
+
 });

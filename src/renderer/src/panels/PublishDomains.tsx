@@ -1175,8 +1175,12 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const lastNotes = useRef<Record<string, string>>({});
   const lastManualSeq = useRef(0);
   const lastRemovedSeq = useRef(0);
+  const lastDone = useRef(state.left);
   useEffect(() => {
     const list = state.domains;
+    // What an add did as asked (its www sent to it, #3328): said with the row it changed, in the one message.
+    const done = Object.entries(state.left).filter(([name, note]) => note.tone === 'done' && lastDone.current[name] !== note).map(([, note]) => note.text);
+    lastDone.current = state.left;
     const manual = state.lastManual;
     const removedItem = state.lastRemoved;
     const isNewManual = !!manual && manual.seq !== lastManualSeq.current;
@@ -1216,10 +1220,10 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     if (isNewManual) {
       const others = moved.filter((d) => d.name !== manual.name).map((d) => d.text);
       say([removed, manualSaid(manual, moved), ...others].filter(Boolean).join(' '));
-    } else if (removed || moved.length || newProblem || newNotes.length) {
-      say([removed, ...moved.map((d) => d.text), newProblem, ...newNotes].filter(Boolean).join(' '));
+    } else if (removed || moved.length || newProblem || newNotes.length || done.length) {
+      say([removed, ...moved.map((d) => d.text), newProblem, ...newNotes, ...done].filter(Boolean).join(' '));
     }
-  }, [state.domains, state.problem, state.notes, state.checking, state.lastManual, state.lastRemoved, provider, hostLabel, say]);
+  }, [state.domains, state.problem, state.notes, state.checking, state.lastManual, state.lastRemoved, state.left, provider, hostLabel, say]);
 
   // A check can take away what had focus (a row the host no longer lists, a fold with nothing left to do, Check now once
   // nothing is listed): focus goes to that domain's menu, else to the row that took its place, else to the add field.
@@ -1340,14 +1344,18 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     }, 150);
     return () => clearTimeout(t);
   }, [menu.isOpen, say]);
-  // A record left behind is an alert of its own, which is not heard from behind an open menu: said once that closes.
+  // A record left behind is an alert of its own, which is not heard from behind an open menu: said once that closes. What
+  // an add did as asked is said with its row, above.
   const lastLeft = useRef(state.left);
   useEffect(() => {
-    const fresh = Object.entries(state.left).filter(([name, note]) => lastLeft.current[name] !== note);
+    const fresh = Object.entries(state.left).filter(([name, note]) => lastLeft.current[name] !== note && note.tone !== 'done');
     lastLeft.current = state.left;
     if (menuUp.current && fresh.length) say(fresh.map(([, note]) => note.text).join(' '));
   }, [state.left, say]);
-  useEffect(() => setRowOpen({}), [scopeKey]);
+  useEffect(() => {
+    setRowOpen({});
+    setSendWww(true);
+  }, [scopeKey]);
   // A folder on the author's own web server (#2659) has no host to attach a domain at: its DNS points at the server.
   if (!binding || !reachable || !isCloudHostingProvider(binding.provider)) return null;
   const host = HOSTING_PROVIDER_LABELS[binding.provider];
@@ -1466,10 +1474,11 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             ? `The DNS record SiteOrigin Builder added for ${d.name} is removed as well.`
             : dns.record === 'kept'
               ? `Manage its DNS records separately in your DNS settings. A CNAME record for ${d.name} that points at this project stops working.`
-              : 'Its DNS records could not be checked. If SiteOrigin Builder added one in Cloudflare, it tries to remove that too, and says so if it can’t. Manage any others separately in your DNS settings.'
+              : `Its DNS records could not be checked. If SiteOrigin Builder added one in Cloudflare${dns.www === 'unknown' && !d.name.startsWith('www.') ? `, or a redirect from www.${d.name}` : ''}, it tries to remove that too, and says so if it can’t. Manage any others separately in your DNS settings.`
       });
       // The redirect from its www (#3328): said apart from its own record, unless neither could be checked, which that says.
-      if (dns.www === 'made') details.push({ kind: 'note', text: `The redirect from www.${d.name} that SiteOrigin Builder added with it, and the DNS record it needs, are removed as well.` });
+      // Only what SiteOrigin Builder added goes: a record of the author's that the redirect used stays.
+      if (dns.www === 'made') details.push({ kind: 'note', text: `The redirect from www.${d.name} that SiteOrigin Builder added with it is removed as well, with any DNS record it added for that.` });
       else if (dns.www === 'unknown' && dns.record !== 'unknown' && !d.name.startsWith('www.'))
         details.push({ kind: 'note', text: `Whether SiteOrigin Builder sent www.${d.name} here could not be checked. If it did, it tries to remove that redirect too, and says so if it can’t.` });
     }
@@ -1687,7 +1696,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       </Disclosure>
       {/* Outside the fold: the domain's row is gone, and nothing else says its record is still there (#3326). */}
       {left.map(([name, { text, tone }]) => (
-        <div key={name} className="publish-domain-left" role={tone === 'done' ? 'status' : 'alert'} data-testid="publish-domain-left" data-domain={name} data-tone={tone}>
+        <div key={name} className="publish-domain-left" role={tone === 'done' ? undefined : 'alert'} data-testid="publish-domain-left" data-domain={name} data-tone={tone}>
           <span className={tone === 'done' ? 'publish-domain-warn is-done' : 'publish-domain-warn'}>
             {tone === 'done' ? <CircleCheck size={13} aria-hidden /> : <TriangleAlert size={13} aria-hidden />}
             <span>{text}</span>

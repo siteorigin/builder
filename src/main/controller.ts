@@ -1164,6 +1164,13 @@ const DOMAIN_MS = 60_000;
 const DOMAIN_DNS_MS = 10_000;
 /** How much longer than that the dialog waits for an adapter that stops slowly, before saying the host took too long. */
 const DOMAIN_GRACE_MS = 5_000;
+/**
+ * What a redirect of an added domain's www (#3328) leaves of the call's DOMAIN_MS, and how long past its own end it is
+ * waited for: its answer, or that it took too long, always comes before the call's deadline, so a domain the host added
+ * is never said to have failed.
+ */
+const DOMAIN_WWW_SPARE_MS = 3_000;
+const DOMAIN_WWW_GRACE_MS = 1_000;
 
 /** A binding without the name of its account. */
 const withoutAccountName = ({ accountName: _name, ...rest }: HostingBinding): HostingBinding => (void _name, rest);
@@ -11770,7 +11777,7 @@ export class Controller {
     const x = said as Record<string, unknown>;
     if (x.status === 'made') return { status: 'made' };
     if (x.status !== 'skipped') return undefined;
-    const reason = typeof x.reason === 'string' ? redactSecrets(x.reason, secrets).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 600) : '';
+    const reason = typeof x.reason === 'string' ? redactSecrets(x.reason, secrets).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 1200) : '';
     return { status: 'skipped', reason: reason || 'The host did not say why.' };
   }
 
@@ -11909,15 +11916,37 @@ export class Controller {
       // A saved secret typed as a domain is never sent to the host, nor said back.
       if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
       return await this.hostingDomainWrite(at, doing === 'add', async (signal) => {
+        // When the call's time runs out (DOMAIN_MS, from about now): a redirect of its www stops short of it.
+        const deadline = Date.now() + DOMAIN_MS - DOMAIN_WWW_SPARE_MS;
         const said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name, signal) : await at.adapter.getDomain!(at.token, at.target, name, signal);
         const shown = Controller.domainShown(said, name, at.secrets);
         if (!shown.ok || doing !== 'add' || !asked.www || !at.adapter.redirectWww) return shown;
-        // Its www, once the domain is on: whatever comes of it, the domain was added (#3328).
+        // Its www, once the domain is on, in what is left of the call's time: whatever comes of it, the domain was added
+        // (#3328), and said so before the call's own deadline could take that answer away.
+        const late: HostingWwwRedirect = { status: 'skipped', reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.` };
+        const left = deadline - Date.now();
+        if (left <= 0) return { ...shown, www: late };
+        const stop = new AbortController();
+        const stopping = setTimeout(() => stop.abort(), left);
+        let timer: ReturnType<typeof setTimeout> | undefined;
         let www: HostingWwwRedirect | undefined;
         try {
-          www = Controller.wwwShown(await at.adapter.redirectWww(at.token, at.target, name, signal), at.secrets);
+          const ran = at.adapter.redirectWww(at.token, at.target, name, AbortSignal.any([signal, stop.signal]));
+          // A redirect still being made once the add is answered holds publishing and the choice of target, as the add's
+          // own call does, until it is over; its end is heard here too, never an unhandled rejection.
+          const writing = { owner: this.deployOwner(at.s) };
+          this.hostingDomainWrites.add(writing);
+          void ran.then(
+            () => this.hostingDomainWrites.delete(writing),
+            () => this.hostingDomainWrites.delete(writing)
+          );
+          const said = await Promise.race([ran, new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), left + DOMAIN_WWW_GRACE_MS)))]);
+          www = said === 'late' ? late : Controller.wwwShown(said, at.secrets);
         } catch {
-          www = { status: 'skipped', reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.` };
+          www = late;
+        } finally {
+          clearTimeout(timer);
+          clearTimeout(stopping);
         }
         return www ? { ...shown, www } : shown;
       });

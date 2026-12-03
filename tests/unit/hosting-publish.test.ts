@@ -3772,7 +3772,37 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
       throw new HostingError('domain-in-use', 'Another site has it.');
     };
     expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: true })).toMatchObject({ ok: false, code: 'domain-in-use' });
+    // Nor one whose answer could not be read as a domain.
+    host.adapter.addDomain = async () => ({ name: 42 }) as never;
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: true })).toMatchObject({ ok: false });
     expect(asked).toEqual([]);
+  });
+
+  it('says a domain the host added was added when sending its www to it outlasts the call’s time, and holds publishing until it stops (#3328)', async () => {
+    const { c, host, binding } = await bound();
+    let stopped: AbortSignal | undefined;
+    let finish!: () => void;
+    // A host that never hears it was called off: only finishing ends its call.
+    host.adapter.redirectWww = (_token, _target, _name, signal) => ((stopped = signal), new Promise((resolve) => (finish = () => resolve({ status: 'made' }))));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: true });
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+      let said: unknown = null;
+      void adding.then((r) => (said = r));
+      await vi.advanceTimersByTimeAsync(57_000);
+      expect(stopped?.aborted).toBe(true);
+      expect(said).toBeNull();
+      // Its answer comes before the call's own deadline, which would say the add failed.
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(said).toMatchObject({ ok: true, domain: { name: 'books.example' }, www: { status: 'skipped', reason: 'www.books.example is not sent to books.example: the host did not answer in time. Add books.example again to try once more.' } });
+    } finally {
+      vi.useRealTimers();
+    }
+    // The host may still make the redirect: no other target is chosen until it has answered.
+    expect(await c.hostingSetBinding(netlifySite(binding.siteId, binding.siteName))).toMatchObject({ ok: false, code: 'busy' });
+    finish();
+    await vi.waitFor(async () => expect(await c.hostingSetBinding(netlifySite(binding.siteId, binding.siteName))).toMatchObject({ ok: true }));
   });
 
   it('refuses what isn’t a domain, a target that isn’t the project’s, and a host that can’t take domains', async () => {

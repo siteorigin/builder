@@ -6931,8 +6931,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => domain('test-studio.org').count()).toBe(1);
       expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'test-studio.org', www: true }]]);
       await expect.poll(() => note('test-studio.org').getAttribute('data-tone')).toBe('done');
-      expect(await note('test-studio.org').getAttribute('role')).toBe('status');
+      // Said with the row it added, through the section's live region: a status inserted already full may go unheard.
+      expect(await note('test-studio.org').getAttribute('role')).toBeNull();
       expect(await note('test-studio.org').innerText()).toContain('Visitors at www.test-studio.org are sent to test-studio.org.');
+      await expect.poll(() => section().getByTestId('publish-domains-announce').innerText()).toMatch(/^test-studio\.org: .*Visitors at www\.test-studio\.org are sent to test-studio\.org\.$/);
 
       // Skipped: the host's reason is said as a warning, beside the domain, until dismissed.
       const reason = 'www.studio-two.org is not sent to studio-two.org: the Cloudflare API token does not have the Zone › Single Redirect › Edit permission for studio-two.org.';
@@ -6955,13 +6957,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect((await domainCalls('addDomain')).at(-1)).toEqual(['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'studio-three.org' }]);
       await add('studio-four.org');
       expect(await offer().getByRole('checkbox').isChecked()).toBe(true);
+      // A draft unticked and cancelled: the next one offers it on again.
+      await offer().getByRole('checkbox').uncheck();
+      await section().getByRole('button', { name: 'Cancel' }).click();
+      await add('studio-four.org');
+      expect(await offer().getByRole('checkbox').isChecked()).toBe(true);
 
       // Removing the bare domain says its redirect goes too; the note about it goes with the domain.
       await page.evaluate("window.__dnsOf = { 'test-studio.org': { record: 'made', www: 'made' }, 'studio-three.org': { record: 'made', www: 'unknown' } }");
       await choose('test-studio.org', 'Remove…');
       const question = page.getByRole('dialog', { name: 'Remove test-studio.org?' });
       await question.waitFor();
-      expect(await question.innerText()).toContain('The redirect from www.test-studio.org that SiteOrigin Builder added with it, and the DNS record it needs, are removed as well.');
+      expect(await question.innerText()).toContain('The redirect from www.test-studio.org that SiteOrigin Builder added with it is removed as well, with any DNS record it added for that.');
       await question.getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('test-studio.org').count()).toBe(0);
       await expect.poll(() => note('test-studio.org').count()).toBe(0);
@@ -6969,6 +6976,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const unsure = page.getByRole('dialog', { name: 'Remove studio-three.org?' });
       await unsure.waitFor();
       expect(await unsure.innerText()).toContain('Whether SiteOrigin Builder sent www.studio-three.org here could not be checked.');
+      await unsure.getByRole('button', { name: 'Cancel' }).click();
+      // Nothing checked at all: the one note says the redirect may go too.
+      await page.evaluate("window.__dnsOf = { 'studio-three.org': { record: 'unknown', www: 'unknown' } }");
+      await choose('studio-three.org', 'Remove…');
+      await unsure.waitFor();
+      expect(await unsure.innerText()).toContain('If SiteOrigin Builder added one in Cloudflare, or a redirect from www.studio-three.org, it tries to remove that too');
+      expect(await unsure.innerText()).not.toContain('Whether SiteOrigin Builder sent');
       await unsure.getByRole('button', { name: 'Cancel' }).click();
 
       // A Netlify site is never offered it.
