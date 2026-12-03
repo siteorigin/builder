@@ -10316,11 +10316,32 @@ export class Controller {
       // as it was when the same target was saved with a new password, or now signs in to the account another way (it is
       // kept for the account it signs in to, which names the protocol and port).
       const credentialChanged = !same || !!given || was!.accountId !== target.accountId;
-      const previous = same && credentialChanged ? await this.webServerCredentials.resolve(id, wasOwner!).catch(() => null) : null;
+      // What the same target keeps now, to put back: the credential it was just tested with when none was given, else
+      // read first. One that can't be read stops the save before anything changes, rather than being forgotten later.
+      let previous: WebServerCredential | null = null;
+      if (same && credentialChanged) {
+        try {
+          previous = given ? await this.webServerCredentials.resolve(id, wasOwner!) : credential;
+        } catch (e) {
+          return { ok: false, code: 'failed', message: (e as Error).message };
+        }
+      }
+      /**
+       * Put the same target's credential back as it was, unless the target written landed signing in another way
+       * (#3294): the credential is kept for the way it signs in, and one put back for the way before is found by nothing.
+       */
+      const putBack = async () => {
+        const now = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
+        const how = (f: WebServerFolder) => `${f.protocol}:${f.port}:${f.auth}`;
+        if (now?.id === id && now.server && how(now.server) === how(server) && how(server) !== how(was!.server!)) return;
+        await (previous ? this.webServerCredentials.set(id, wasOwner!, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
+      };
       if (credentialChanged) {
         try {
           await this.webServerCredentials.set(id, credOwner, credential);
         } catch (e) {
+          // It may have failed once the file was replaced.
+          if (same) await putBack();
           return { ok: false, code: 'failed', message: (e as Error).message };
         }
       }
@@ -10346,12 +10367,7 @@ export class Controller {
           // Only when the target written is not this one: a write that landed but could not be confirmed keeps its credential.
           const landed = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
           if (landed !== undefined && landed?.id !== id) await this.webServerCredentials.forget(id, owner).catch(() => undefined);
-        } else if (credentialChanged) {
-          // Put back as it was, unless the write landed for the account the target now signs in to (#3294): the
-          // credential is kept for that account, and one put back for the account before would be found by no publish.
-          const landed = was!.accountId !== target.accountId ? await readDeployBinding(s.dir, owner, 'static').catch(() => undefined) : undefined;
-          if (landed?.id !== id || landed.accountId !== target.accountId) await (previous ? this.webServerCredentials.set(id, wasOwner!, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
-        }
+        } else if (credentialChanged) await putBack();
         if (calledOff || signal.aborted || this.closing) return closed;
         if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
         return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };

@@ -13,7 +13,7 @@
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, FolderPlus, Server, ShieldCheck } from 'lucide-react';
-import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerPortField, webServerPortOnProtocol, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
+import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerHost, webServerPortField, webServerPortOnProtocol, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
 import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
@@ -211,7 +211,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   };
   // The same user on the same server signing in the same way keeps its password or key, over SFTP or FTPS and at any
   // port (#3294): those change only how Builder connects.
-  const keepsCredential = !!server && draft.auth === server.auth && draft.host.trim().toLowerCase() === server.host && draft.username === server.username;
+  const keepsCredential = !!server && draft.auth === server.auth && webServerHost(draft.host) === server.host && draft.username.trim() === server.username;
 
   /**
    * Test and connect, then save: with `trusted`, the identity the author just accepted for the server it showed; with

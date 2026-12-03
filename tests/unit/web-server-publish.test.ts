@@ -366,7 +366,8 @@ describe('publishing to the author’s own web server', () => {
     const over = { protocol: 'ftps' as const, port: ftps.port, password: undefined };
     // Another protocol and port is another server: its identity is asked about again, before the kept password is sent.
     const asked = await c.hostingSetWebServer(at.request(over));
-    expect(asked).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: ftps.fingerprint } });
+    // Asked as a server new to the target: the host key accepted over SFTP isn't held against FTPS's certificate.
+    expect(asked).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: ftps.fingerprint, changed: false } });
     expect(ftps.commands.filter((x) => x.startsWith('PASS'))).toEqual([]);
     // Accepted, it signs in with the password kept for the target, and stays the same target with its receipt.
     const set = await c.hostingSetWebServer(at.request({ ...over, trustedFingerprint: ftps.fingerprint }));
@@ -380,10 +381,11 @@ describe('publishing to the author’s own web server', () => {
     expect(again).toMatchObject({ ok: true, firstPublish: false });
     expect(ftps.commands.slice(saving).filter((x) => /^(STOR|APPE) /.test(x))).toEqual([]);
 
-    // Back to SFTP the same way: still the same target, with the identity accepted there asked about again.
-    const back = await saved(at, { password: undefined });
+    // Back to SFTP the same way: still the same target, with the identity accepted there asked about again, as new.
+    expect(await c.hostingSetWebServer(at.request({ password: undefined }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: host.fingerprint, changed: false } });
+    const back = await c.hostingSetWebServer(at.request({ password: undefined, trustedFingerprint: host.fingerprint }));
     expect(back).toMatchObject({ ok: true, binding: { id: was.id, receipt: { url: 'https://books.example/' }, server: { protocol: 'sftp', port: host.port } } });
-    // Another user name on the server is another site: a target of its own, with no receipt and no password kept.
+    // Another user name on the server is not the account the password was kept for: it isn't sent there.
     expect(await c.hostingSetWebServer(at.request({ username: 'someone-else', password: undefined }))).toMatchObject({ ok: false, code: 'invalid' });
   });
 
@@ -417,6 +419,30 @@ describe('publishing to the author’s own web server', () => {
     expect(during).toMatchObject({ ok: false, code: 'busy' });
     // Still SFTP, with its password: the next publish signs in as before, nothing typed again.
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: was.id, server: { protocol: 'sftp' } } });
+    expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('keeps the password for FTPS when the target written over to FTPS could not be confirmed (#3294)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    const was = await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: true });
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    rmSync(ftps.root, { recursive: true });
+    symlinkSync(host.root, ftps.root);
+    expect(await c.hostingSetWebServer(at.request({ protocol: 'ftps', port: ftps.port, password: undefined }))).toMatchObject({ code: 'untrusted-server' });
+    // The target is written, and then the write is said to have failed (its folder's sync, say).
+    const fenced = c as unknown as { writeFence(s: unknown): (f: () => Promise<unknown>) => Promise<unknown> };
+    const fence = fenced.writeFence.bind(c);
+    fenced.writeFence = (s) => async (f) => {
+      fenced.writeFence = fence;
+      await fence(s)(f);
+      throw new Error('could not be confirmed');
+    };
+    expect(await c.hostingSetWebServer(at.request({ protocol: 'ftps', port: ftps.port, password: undefined, trustedFingerprint: ftps.fingerprint }))).toMatchObject({ ok: false, code: 'failed' });
+    // It landed: FTPS, with the password it signs in with kept for it.
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: was.id, server: { protocol: 'ftps' } } });
     expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
   });
 

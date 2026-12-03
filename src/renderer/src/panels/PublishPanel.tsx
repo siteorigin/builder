@@ -550,6 +550,20 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     setOutcome(null);
     forgetHostingOutcome();
   }, []);
+  // A web server's target saved to sign in another way keeps its ID (#3294): what a publish said over the way before (an
+  // identity to accept, the website it found to replace, a refused sign-in) is not said of the way it signs in now.
+  const connection = binding?.server ? `${binding.server.protocol}:${binding.server.port}:${binding.server.auth}` : '';
+  const lastConnection = useRef({ id: binding?.id, connection });
+  useEffect(() => {
+    const was = lastConnection.current;
+    lastConnection.current = { id: binding?.id, connection };
+    const id = binding?.id;
+    if (!id || was.id !== id || was.connection === connection) return;
+    const said = (o: PublishOutcome | null | undefined) => !!o && o.kind !== 'live' && o.kind !== 'cancelled' && o.bindingId === id;
+    trustAttempt.current++;
+    setOutcome((o) => (said(o) ? null : o));
+    if (said(getState().hostingRun?.outcome)) forgetHostingOutcome();
+  }, [binding?.id, connection]);
 
   // Accept the identity the web server showed, for the target it was shown for (#2659): what stops it is said.
   const trustServer = useCallback(async (): Promise<boolean> => {
