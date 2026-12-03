@@ -129,7 +129,7 @@ await pause(1500);
   ];
   let after;
   for (const [title, route] of extra) {
-    const r = await apply([{ type: 'page.create', title, route, ...(after ? { afterPageId: after } : {}), starter: 'intro' }], `Add ${title}`);
+    const r = await apply([{ type: 'page.create', title, route, ...(after ? { afterPageId: after } : {}), layoutId: 'intro' }], `Add ${title}`);
     if (!r?.ok) throw new Error(`could not add page ${title}: ${JSON.stringify(r?.error)}`);
     after = r.results?.[0]?.pageId;
   }

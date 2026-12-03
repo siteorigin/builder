@@ -34,10 +34,10 @@ const UNBROKEN = 'Handthrownstonewaretablewareandgardenpotsmadetoorderinourownwo
  */
 function project(tone: Tone): ProjectState {
   const created = applyOperations(createStarterState('business', 'Riverside Studio', false), [
-    { type: 'page.create', pageId: 'pg_us', title: 'U', route: '/us/', starter: 'empty' },
-    { type: 'page.create', pageId: 'pg_team', title: UNBROKEN, route: '/us/team/', starter: 'empty' },
-    { type: 'page.create', pageId: 'pg_crew', title: 'Go', route: '/us/team/go/', starter: 'empty' },
-    { type: 'page.create', pageId: 'pg_jo', title: 'Jo', route: '/us/team/go/jo/', starter: 'empty' }
+    { type: 'page.create', pageId: 'pg_us', title: 'U', route: '/us/' },
+    { type: 'page.create', pageId: 'pg_team', title: UNBROKEN, route: '/us/team/' },
+    { type: 'page.create', pageId: 'pg_crew', title: 'Go', route: '/us/team/go/' },
+    { type: 'page.create', pageId: 'pg_jo', title: 'Jo', route: '/us/team/go/jo/' }
   ] as EditOperation[]).state;
   return applyOperations(created, [
     { type: 'node.insert', owner: { kind: 'page', id: 'pg_jo' }, componentId: 'intro.page', index: 0, props: { showBreadcrumbs: true }, variants: { tone } } as EditOperation

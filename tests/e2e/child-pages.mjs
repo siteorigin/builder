@@ -116,7 +116,7 @@ try {
   assert.equal(firstExport.ok, true, `the first export succeeds: ${firstExport.message}`);
 
   step('move Kitchens into Work from its page settings: it is listed in Work, the menu stays as it was');
-  const work = await apply([{ type: 'page.create', title: 'Work', route: '/work/', starter: 'intro' }], 'Add page Work');
+  const work = await apply([{ type: 'page.create', title: 'Work', route: '/work/', layoutId: 'intro' }], 'Add page Work');
   assert.equal(work.ok, true);
   const workId = work.results[0].pageId;
   await pageRow('Kitchens').hover();

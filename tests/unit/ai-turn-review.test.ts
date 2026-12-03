@@ -52,7 +52,7 @@ const PICKS = 'pg_staffpicks';
 /** The AI adds a Staff picks page with a link to it in the header: one History step carrying its run. */
 async function addStaffPicks(s: ProjectSession, runId = 'run_picks') {
   expect(await s.beginRun(runId)).toBeNull();
-  await ok(s.apply({ operations: [{ type: 'page.create', pageId: PICKS, title: 'Staff picks', route: '/staff-picks/', starter: 'intro', addToNavigation: true }] }, { label: 'AI', source: 'ai', runId, history: false }));
+  await ok(s.apply({ operations: [{ type: 'page.create', pageId: PICKS, title: 'Staff picks', route: '/staff-picks/', layoutId: 'intro', addToNavigation: true }] }, { label: 'AI', source: 'ai', runId, history: false }));
   expect(await s.completeRun('AI: Add a Staff picks page')).toBe(true);
   const entry = s.historyInfo().entries.find((e) => e.runId === runId)!;
   expect(menuTargets(s)).toContain(PICKS);
@@ -512,7 +512,7 @@ describe('reviewing an AI turn that changed more than documents (#2274)', () => 
     const { s } = await make();
     const runId = 'run_lead';
     expect(await s.beginRun(runId)).toBeNull();
-    await ok(s.apply({ operations: [{ type: 'page.create', pageId: PICKS, title: 'Staff picks', route: '/staff-picks/', starter: 'intro' }] }, { label: 'AI', source: 'ai', runId, history: false }));
+    await ok(s.apply({ operations: [{ type: 'page.create', pageId: PICKS, title: 'Staff picks', route: '/staff-picks/', layoutId: 'intro' }] }, { label: 'AI', source: 'ai', runId, history: false }));
     expect(await s.writeRunFiles(runId, [{ path: LEAD, expected: null, next: 'export const POST = () => new Response("ok");\n' }])).toEqual({ ok: true });
     expect(await s.completeRun('AI: Lead form endpoint')).toBe(true);
     const entryId = s.historyInfo().entries.find((e) => e.runId === runId)!.id;
@@ -708,7 +708,7 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
       s.apply(
         {
           operations: [
-            { type: 'page.create', pageId: 'pg_workshops', title: 'Workshops', route: '/workshops/', starter: 'empty' },
+            { type: 'page.create', pageId: 'pg_workshops', title: 'Workshops', route: '/workshops/' },
             { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 0, componentId: 'hero.centered' },
             { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 1, componentId: 'cta.banner' }
           ]

@@ -610,10 +610,18 @@ export interface SavedAltReview {
 export interface CreateProjectOptions {
   name: string;
   parentDir: string;
-  starter: 'business' | 'blank' | 'showcase';
+  /** One of the theme's site kits by ID, `blank`, or the dev-only `showcase` (catalogue/starters.ts startersFor). */
+  starter: string;
   sampleImages: boolean;
-  /** The theme the site starts with; without one, the default theme. It can be changed any time in Site styles. */
+  /** The theme the site starts with; without one, the default theme. Themes of one family can be swapped in Site styles; any other is a redesign. */
   themeId?: string;
+  /** One of the theme's style variations, over the kit's own; null: none. */
+  variation?: string | null;
+  /**
+   * A redesign of the open project (engine/redesign.ts): the new site, made from `starter` on `themeId`, takes the open
+   * project's site details, collections and entries, and library files. The open project is left as it is.
+   */
+  redesign?: boolean;
   /** Names this attempt in its progress events, so a dialog follows only its own (another may still be running). */
   attempt?: string;
 }
@@ -2220,6 +2228,19 @@ export interface BuilderApi {
     catalogue(): Promise<PackCatalogue>;
     /** A pack's preview image as a data URL, or null when it has none. */
     packPreview(packId: string, file: string): Promise<string | null>;
+    /**
+     * My themes: choose a .sopack file and install the theme in it (a newer release replaces the installed one). The
+     * themes are loaded again at once, and `packs:changed` brings the new catalogue.
+     */
+    installTheme(): Promise<{ ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null } | { ok: false; message: string; canceled?: true }>;
+    /** Remove an installed theme (never one that ships with the app, nor the open project's). */
+    removeTheme(id: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    /** The licence keys of bought themes, each shown by its last characters. */
+    themeLicenses(): Promise<Array<{ id: string; hint: string; themeId?: string; addedAt: string }>>;
+    addThemeLicense(key: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    removeThemeLicense(id: string): Promise<void>;
+    /** The SiteOrigin theme store's themes, once it is open. */
+    themeStore(): Promise<{ ok: true; themes: Array<{ id: string; name: string; description: string; version: string; url: string; owned: boolean }> } | { ok: false; message: string }>;
     getSettings(): Promise<AppSettings>;
     setSettings(patch: SettingsPatch): Promise<AppSettings>;
     /** The Git saved versions use (#1153): the bundled one, ready or why not, and the computer's own if it has one. */
@@ -2452,6 +2473,11 @@ export interface BuilderApi {
      * from Fontsource, downloaded. All its files land together, as the project's own fonts, or none do. Answers with
      * the family the project now has and the font stack that uses it.
      */
+    /**
+     * Import an installed theme's sample pictures (by their IDs in the theme) into the open project's library, under the
+     * IDs its page layouts and patterns name them by, before one of those is placed. Pictures already there are kept.
+     */
+    importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number } | { ok: false; message: string }>;
     addLibraryFont(ref: LibraryFontRef, opening: string): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
     /** A file of a font library family to draw its preview with, and the words to draw. */
     fontLibraryPreview(ref: LibraryFontRef, /** The author's own words, whose characters' files come too. */ text?: string): Promise<{ ok: true; /** The files to draw it with, each for its own characters. */ files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; /** "300 700" for a variable file. */ weight: string }>; sample: string; /** The family's weights ("100 900"), each of them when its files are one weight each, whether it has italics, and its licence. */ facts: { weights: string; steps?: number[]; italic: boolean; license: string }; /** The characters of `text` the family has no file for. */ missing: string; /** Whether a file it needed could not be fetched. */ partial: boolean } | { ok: false; message: string }>;

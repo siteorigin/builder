@@ -3,7 +3,7 @@
  * and a malformed or unsafe one is refused whole with a reason, while the others still load.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -12,7 +12,10 @@ import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalog
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';
-import { loadPackDir, loadPacks, type PackRoot } from '../../src/main/packs/loader';
+import { COMMERCIAL_THEME_LICENSE, loadPackDir, loadPacks, type PackRoot } from '../../src/main/packs/loader';
+import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
+import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
+import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
 import { loadInstalledPacks, packPreview } from '../../src/main/packs/installed';
 import { defaultTheme, findTheme, registerPacks } from '@catalogue/index';
@@ -669,5 +672,80 @@ describe('reading a loaded pack file', () => {
     writeFileSync(join(dir, font), Buffer.alloc(files.get(font)!.size * 4));
     await expect(readPackFile('studio', font)).rejects.toThrow(/changed after it was loaded/);
     await expect(readPackFile('studio', 'fonts/other.woff2')).rejects.toThrow(/has no file/);
+  });
+});
+
+describe('signed releases (packs/signing.ts) and installing from a file (packs/install-file.ts)', () => {
+  const keys = newPackKeyPair();
+  const sign = (dir: string, keyId = 'test-key', privateKey = keys.privateKey) => writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(readFileSync(join(dir, 'pack.json')), privateKey, keyId));
+  const trusted = () => trustPackKeyForTests('test-key', keys.publicKey);
+  /** A release whose first component has code of its own, under the commercial licence. */
+  async function commercial(root: string): Promise<string> {
+    const dir = await release(root);
+    edit(dir, (m) => {
+      asCode(m, 0, '<p>Hello</p>\n');
+      m.license = COMMERCIAL_THEME_LICENSE;
+      for (const c of m.components) c.license = COMMERCIAL_THEME_LICENSE;
+    });
+    return dir;
+  }
+
+  it('loads a release a trusted key signed with code of its own and a commercial licence, marked signed', async () => {
+    const root = tmp();
+    const dir = await commercial(root);
+    sign(dir);
+    const untrust = trusted();
+    try {
+      const { pack } = await loadPackDir(dir, user(root));
+      expect(pack.signed).toBe(true);
+      expect(pack.components[0].kind).toBe('code');
+    } finally {
+      untrust();
+    }
+  });
+
+  it('refuses the same release unsigned, signed by a key it does not trust, or changed after signing', async () => {
+    const root = tmp();
+    const dir = await commercial(root);
+    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/license|code of its own/);
+    sign(dir);
+    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not trust/);
+    const untrust = trusted();
+    try {
+      edit(dir, (m) => void (m.description = 'Changed after signing.'));
+      await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not match the pack/);
+    } finally {
+      untrust();
+    }
+  });
+
+  it('installs a .sopack into the themes folder, replacing an older release in one step, and refuses one that does not load', async () => {
+    const src = tmp();
+    const dir = await release(src);
+    const zip = async (from: string, out: string) => {
+      const entries = (await import('node:fs')).readdirSync(from, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => {
+        const abs = join(e.parentPath, e.name);
+        return { name: `studio/${abs.slice(from.length + 1).split('\\').join('/')}`, data: readFileSync(abs) };
+      });
+      writeFileSync(out, await zipEntries(entries));
+    };
+    const file = join(src, 'studio.sopack');
+    await zip(dir, file);
+    const themes = tmp();
+    const r = await installPackFile(file, themes, new Set());
+    expect(r).toMatchObject({ ok: true, id: 'studio', signed: false, replaced: null });
+    expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe(readFileSync(join(dir, 'pack.json'), 'utf8'));
+    // An older release than the one installed is refused.
+    expect(await installPackFile(file, themes, new Set(), () => '9.0.0')).toMatchObject({ ok: false, message: expect.stringMatching(/newer/) });
+    // A damaged release leaves the installed one as it was.
+    edit(dir, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));
+    const bad = join(src, 'bad.sopack');
+    await zip(dir, bad);
+    expect(await installPackFile(bad, themes, new Set())).toMatchObject({ ok: false, message: expect.stringMatching(/not installed/) });
+    expect(existsSync(join(themes, 'studio', 'pack.json'))).toBe(true);
+    expect((await import('node:fs')).readdirSync(themes)).toEqual(['studio']);
+    expect(await removeInstalledPack('studio', themes)).toEqual({ ok: true });
+    expect(existsSync(join(themes, 'studio'))).toBe(false);
+    expect(await removeInstalledPack('foundation', themes)).toMatchObject({ ok: false });
   });
 });

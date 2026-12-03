@@ -40,7 +40,7 @@ describe('the request for a finding', () => {
   });
 
   it('names a page by its address too when another page has the same title', () => {
-    const twin = applyOperations(base, [{ type: 'page.create', title: 'About', route: '/team/about/', starter: 'intro' }]);
+    const twin = applyOperations(base, [{ type: 'page.create', title: 'About', route: '/team/about/', layoutId: 'intro' }]);
     const id = twin.results[0].pageId as string;
     expect(findingHandoff(twin.state, finding('SEO_DESCRIPTION_MISSING', pageSeo(id, 'description')))?.text).toBe('Write a meta description for the “About” (/team/about/) page');
   });
@@ -686,7 +686,7 @@ describe('the request for a Project health warning', () => {
   });
 
   it('asks for a heading level only where the page can set it, on the heading’s own element', () => {
-    const made = applyOperations(base, [{ type: 'page.create', title: 'Kilns', route: '/kilns/', starter: 'intro' }]);
+    const made = applyOperations(base, [{ type: 'page.create', title: 'Kilns', route: '/kilns/', layoutId: 'intro' }]);
     const pageId = made.results[0].pageId as string;
     const owner = { kind: 'page' as const, id: pageId };
     const inserted = applyOperations(made.state, [{ type: 'node.insert', owner, primitive: 'heading' }]);

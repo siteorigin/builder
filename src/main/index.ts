@@ -16,6 +16,8 @@ import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, isInside, resourcesDir, sourceExportOptions, suggestedProjectsFolder } from './controller';
 import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
+import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
+import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
 import { createLeaveGate, type LeaveAnswer } from './leave-gate';
@@ -158,6 +160,15 @@ const packs = createPacksGate(async () => {
     end();
   }
 });
+/**
+ * Load the themes again after one was installed or removed, and tell the editor: new projects, Insert and Add page
+ * offer it at once. A project already open keeps the components it has; the next theme update check sees the new
+ * release.
+ */
+async function reloadPacks(): Promise<void> {
+  const catalogue = await loadInstalledPacks(packRoots(resourcesDir(), app.getPath('userData')));
+  if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
+}
 /** Photographs component previews for Insert's thumbnails, in a hidden window of its own, while the editor is open. */
 const thumbCapturer = createThumbCapturer();
 controller.thumbCapture = (server, path) =>
@@ -806,6 +817,29 @@ function registerIpc() {
   });
   handle('app:quit', () => app.quit(), { anytime: true });
   handle('packs:preview', (packId: unknown, file: unknown) => packPreview(packId, file));
+  // My themes: install a theme from its .sopack file, remove one, and keep the licence keys bought themes came with.
+  handle('packs:installFile', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Install a theme', properties: ['openFile'], filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false as const, message: '', canceled: true };
+    const cat = installedCatalogue();
+    const reviewed = new Set(cat.packs.filter((p) => p.source === 'bundled').flatMap((p) => p.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []))));
+    const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
+    const done = await installPackFile(r.filePaths[0], userDir, reviewed, (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version);
+    if (done.ok) await reloadPacks();
+    return done;
+  });
+  handle('packs:remove', async (id: unknown) => {
+    if (typeof id !== 'string') return { ok: false, message: 'That theme is not installed.' };
+    const open = controller.openThemeId();
+    if (open === id) return { ok: false, message: 'The open project uses this theme. Open another project first.' };
+    const r = await removeInstalledPack(id, installedCatalogue().userDir);
+    if (r.ok) await reloadPacks();
+    return r;
+  });
+  handle('packs:licenses', () => listLicenses(app.getPath('userData')));
+  handle('packs:addLicense', (key: unknown) => (typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a licence key.' }));
+  handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
+  handle('packs:store', async () => OFFLINE_STORE.catalogue([]));
   handle('app:getSettings', async () => (await loadSettings()).settings);
   // Asked by Settings only while it shows Git snapshots: the first ask starts the Git worker and looks for the computer's Git.
   handle('app:gitRuntime', () => gitRuntime());
@@ -1097,6 +1131,11 @@ function registerIpc() {
     return r ? controller.fontLibraryPreview(r, typeof text === 'string' ? text.slice(0, 200) : '') : { ok: false, message: 'That font is not in the font library.' };
   });
   handle('project:fontsourceFamilies', () => controller.fontsourceFamilies());
+  handle('project:importThemeSamples', (packId: unknown, mediaIds: unknown) =>
+    typeof packId === 'string' && Array.isArray(mediaIds) && mediaIds.length <= 200 && mediaIds.every((m) => typeof m === 'string')
+      ? controller.importThemeSamples(packId, mediaIds as string[])
+      : { ok: false, message: 'Those are not sample pictures of an installed theme.' }
+  );
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.
   const sourceDraft = (d: unknown): SourceSettingsDraft | null => (d && typeof d === 'object' && !Array.isArray(d) && typeof (d as SourceSettingsDraft).sourceId === 'string' && typeof (d as SourceSettingsDraft).name === 'string' ? (d as SourceSettingsDraft) : null);
   handle('project:testSource', (draft: unknown, opening: unknown) => {

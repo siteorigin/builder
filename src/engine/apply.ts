@@ -122,7 +122,7 @@ import { deriveDarkPalette, hasDarkPalette } from '@shared/color-scheme';
 import { slotAccepts, slotDecl, slotFill, slotLandingProblem, takesComponent } from './slots';
 import { formDefaults, settleFormKeys } from './form-keys';
 import { namesFormFields, type FormField } from '@shared/form-contract';
-import { addPageStarter } from './page-starters';
+import { addPageLayout, applyVariation, contentPack, findPattern, placeTree } from './theme-content';
 import { codeImports } from './code-imports';
 import {
   componentRemove,
@@ -589,6 +589,13 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return removeState(state, op);
     case 'theme.apply':
       return themeApply(state, op.themeId, ctx);
+    case 'theme.applyVariation': {
+      const pack = getTheme(state.site.themeId);
+      applyVariation(state, pack, op.variationId);
+      return {};
+    }
+    case 'pattern.insert':
+      return patternInsert(state, op);
     case 'theme.refresh':
       return themeRefresh(state, op);
     case 'asset.add': {
@@ -1561,9 +1568,10 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   if (language) page.language = language;
   // An imported page's address, live on the website it came from: kept working once the page moves (#3092).
   if (op.liveAddress) page.liveAddress = route.toLowerCase();
-  // The starter's sections, from the components the theme has (see page-starters).
-  if (op.starter) addPageStarter(state, page, op.starter);
+  // The layout's sections, from the theme that ships it (engine/theme-content.ts). The page is in the project first,
+  // so a link in the layout to the page itself finds it.
   state.pages[id] = page;
+  if (op.layoutId) addPageLayout(state, page, contentPack(state, op.layoutTheme), op.layoutId);
   // Listed after the page named, else at the end of the section of the page it is inside (#2693), so the Pages list
   // draws it there and not apart from it; a page inside none (or in one not listed) goes last.
   const order = state.site.pageOrder;
@@ -2491,6 +2499,29 @@ function nodeInsert(state: ProjectState, op: Op<'node.insert'>): OpResult {
   landed([nodes[0].id]);
   if (op.owner.kind === 'component' && !settled) followRoot(state.components[op.owner.id]);
   return { nodeId: nodes[0].id };
+}
+
+/**
+ * Insert one of a theme's patterns where Insert puts a section or element: its nodes placed as new content, the
+ * components it uses installed from the theme that ships it, its sample pictures shown once they are in the library.
+ */
+function patternInsert(state: ProjectState, op: Op<'pattern.insert'>): OpResult {
+  if (op.owner.kind === 'shell') fail('Patterns go on a page. The shared header and footer are edited where they are.');
+  const tree = editableTree(state, op.owner);
+  const list = insertionList(tree, op.parentId, op.slot, state);
+  if (op.owner.kind === 'component' && list === tree.rootIds) fail('Insert inside the component, not beside its root.');
+  const pack = contentPack(state, op.packId);
+  const pattern = findPattern(pack, op.patternId);
+  const pageTitle = op.owner.kind === 'page' ? own(state.pages, op.owner.id)?.title : undefined;
+  const placed = placeTree(state, pack, pattern.tree, { owner: op.owner, siteName: state.site.name, pageTitle }, `Pattern ${pattern.name}`);
+  if (op.owner.kind === 'component')
+    for (const n of Object.values(placed.nodes)) if (n.kind === 'instance' && (n.definitionId === op.owner.id || dependsOn(state, n.definitionId, op.owner.id))) fail('A component cannot contain itself.');
+  const landed = slotLanding(state, op.owner, tree, op.parentId, list);
+  Object.assign(tree.nodes, placed.nodes);
+  const index = op.index === undefined ? list.length : Math.min(op.index, list.length);
+  list.splice(index, 0, ...placed.rootIds);
+  landed(placed.rootIds);
+  return { nodeId: placed.rootIds[0], nodeIds: placed.rootIds };
 }
 
 /**
@@ -5489,10 +5520,17 @@ function inheritedValues(state: ProjectState, node: InstanceNode, was: Component
 function themeApply(state: ProjectState, themeId: string, ctx: ApplyContext): OpResult {
   const theme = listThemes().find((t) => t.id === themeId) ?? fail(`Unknown theme "${themeId}".`);
   if (state.site.themeId === themeId) return {};
+  // Only themes made as one family (the same component contracts, another look) take each other's place in a project.
+  // Any other theme is a different design: a redesign starts a new project from it, carrying the content over.
+  const current = getTheme(state.site.themeId);
+  if (!current.switchFamily || current.switchFamily !== theme.switchFamily)
+    throw new EngineError('CONFLICT', `${theme.name} is a different design from ${current.name}, so this project cannot switch to it in place. Use Redesign with ${theme.name} to start a new project from one of its site kits, with your site details, collections and pictures carried over.`, { conflicts: [`${theme.name} is not in the same theme family as ${current.name}.`] });
   const conflicts: string[] = [];
   const mapping = new Map<string, ComponentDefinition>();
   for (const def of Object.values(state.components)) {
     if (def.owner !== 'theme') continue;
+    // A component placed from another installed theme stays that theme's: it reads the site's tokens, whatever they are.
+    if (def.provenance?.pack && def.provenance.pack !== state.site.themeId) continue;
     const next = theme.components.find((c) => c.componentId === def.componentId);
     if (!next) {
       conflicts.push(`${def.name}: not provided by ${theme.name}.`);

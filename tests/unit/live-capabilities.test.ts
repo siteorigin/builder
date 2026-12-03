@@ -353,7 +353,7 @@ describe('checking a batch', () => {
   });
 
   it('lets a collaborator add a page, but not make it a draft', () => {
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', starter: 'services', addToNavigation: true }] })).toMatchObject({ ok: true });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', layoutId: 'services', addToNavigation: true }] })).toMatchObject({ ok: true });
     for (const field of [{ draft: true }, { draft: false }])
       expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'News', ...field }] }), Object.keys(field)[0]).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
   });

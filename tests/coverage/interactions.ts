@@ -491,7 +491,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'a new page title over the limit is kept whole in the Add page form, with the reason' },
       { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Blank makes a page with no sections' },
       { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'the page and its sections come in one step, and one Undo takes them all away' },
-      { test: 'tests/unit/page-starters.test.ts', kind: 'unit' }
+      { test: 'tests/unit/theme-content.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'Add page… from the command menu is never chosen by a test', owner: 'pages' }]
   },

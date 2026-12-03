@@ -36,7 +36,7 @@ const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:pro
 
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
-  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
+  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), installTheme: invoke('packs:installFile'), removeTheme: invoke('packs:remove'), themeLicenses: invoke('packs:licenses'), addThemeLicense: invoke('packs:addLicense'), removeThemeLicense: invoke('packs:removeLicense'), themeStore: invoke('packs:store'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
   edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo'), plainText: invoke('edit:plainText'), pasteAndMatchStyle: invoke('edit:pasteAndMatchStyle') } as BuilderApi['edit'],
   dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], chooseTableFile: invoke('dialogs:chooseTableFile'), defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
   projects: {
@@ -96,6 +96,7 @@ const api: BuilderApi = {
     addLibraryFont: invoke('project:addLibraryFont'),
     fontLibraryPreview: invoke('project:fontLibraryPreview'),
     fontsourceFamilies: invoke('project:fontsourceFamilies'),
+    importThemeSamples: invoke('project:importThemeSamples'),
     testSource: invoke('project:testSource'),
     saveSource: invoke('project:saveSource'),
     syncSource: invoke('project:syncSource'),

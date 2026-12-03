@@ -4,7 +4,7 @@ import type { DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustR
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import { defaultTheme, getTheme, listThemes } from '@catalogue/index';
-import { STARTERS as CATALOGUE_STARTERS, starterProblem, starterTakesSamples, type StarterId } from '@catalogue/starters';
+import { startersFor, starterProblem, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starters';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
@@ -83,23 +83,25 @@ function PathReadout({ path, pending, id, className = '' }: { path: string; pend
 
 type PageSketch = { name: string; sections: Array<{ id: string; variant?: string; whole?: boolean }> };
 
-/**
- * Each starter's pages and their sections, in the order and variants it builds them (`src/catalogue/starters.ts`).
- * Contact leaves out its page intro: the theme's thumbnail of it is About's, and two sheets opening on the same
- * banner read as one page twice.
- */
-const STARTER_PAGES: Record<Exclude<StarterId, 'showcase'>, PageSketch[]> = {
-  business: [
-    { name: 'Home', sections: [{ id: 'hero.split' }, { id: 'logos.strip' }, { id: 'features.grid' }, { id: 'content.media', variant: 'media-end' }, { id: 'stats.row', variant: 'inverse' }] },
-    { name: 'About', sections: [{ id: 'intro.page' }, { id: 'content.media' }, { id: 'team.grid', variant: 'muted' }] },
-    { name: 'Contact', sections: [{ id: 'contact.details', whole: true }, { id: 'faq.list', variant: 'muted' }] }
-  ],
-  blank: [{ name: 'Home', sections: [] }]
-};
+/** A tree's top-level sections, as the thumbnails of the components they place (the first variant option each sets). */
+function treeSketch(tree: { rootIds: string[]; nodes: Record<string, unknown> } | undefined): PageSketch['sections'] {
+  return (tree?.rootIds ?? []).flatMap((id) => {
+    const n = tree!.nodes[id] as { kind?: string; componentId?: string; variants?: Record<string, string> } | undefined;
+    if (n?.kind !== 'instance' || !n.componentId || n.componentId.startsWith('shell.')) return [];
+    const variant = Object.values(n.variants ?? {})[0];
+    return [{ id: n.componentId, ...(variant ? { variant } : {}) }];
+  });
+}
 
-/** A starter's pages on this theme: the showcase's are the theme's own kinds of component (catalogue/showcase.ts). */
+/** A starter's pages on this theme: a kit's pages and sections, or the showcase's kinds of component (catalogue/showcase.ts). */
 function starterPages(starter: StarterId, themeId: string): PageSketch[] {
-  if (starter !== 'showcase') return STARTER_PAGES[starter];
+  if (starter === 'blank') return [{ name: 'Home', sections: [] }];
+  if (starter !== 'showcase') {
+    const theme = getTheme(themeId);
+    const kit = theme.siteKits?.find((k) => k.id === starter);
+    if (!kit) return [{ name: 'Home', sections: [] }];
+    return kit.pages.slice(0, 3).map((p) => ({ name: p.title, sections: treeSketch(p.layout ? theme.pageLayouts?.find((l) => l.id === p.layout)?.tree : p.tree) }));
+  }
   const kinds = showcasePages(themeId);
   return [
     { name: 'Home', sections: showcaseHome(themeId).map((id) => ({ id })) },
@@ -108,12 +110,11 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
 }
 
 /** What each starter makes, pages first: the card's one line under its name. */
-const STARTER_BLURBS: Record<StarterId, string> = {
-  business: 'Home, About and Contact pages, with sample text ready to make your own.',
-  blank: 'One empty Home page with your header and footer.',
-  showcase: 'Every component the theme ships, on a page for each kind.'
-};
-const ALL_STARTERS = CATALOGUE_STARTERS.map((s) => ({ id: s.id, name: s.id === 'business' ? 'Business' : s.name, blurb: STARTER_BLURBS[s.id], devOnly: !!s.devOnly }));
+function starterBlurb(s: StarterOption): string {
+  if (s.id === 'blank') return 'One empty Home page with your header and footer.';
+  if (s.id === 'showcase') return 'Every component the theme ships, on a page for each kind.';
+  return s.pages?.length ? `${s.pages.join(', ')}. ${s.description}` : s.description;
+}
 
 /**
  * The site's own colours and type, from the theme it starts with, so the sketch around the thumbnails matches them.
@@ -217,7 +218,7 @@ function StarterArt({ starter, siteName, themeId }: { starter: StarterId; siteNa
   const name = siteName.trim() || 'Your site';
   const nav = pages.map((p) => p.name);
   return (
-    <div className={`starter-art ${starter}`} aria-hidden="true" data-loading={waiting.size ? '' : undefined} data-theme={themeId} style={siteLook(themeId)}>
+    <div className={`starter-art ${starter === 'blank' || starter === 'showcase' ? starter : 'kit'}`} aria-hidden="true" data-loading={waiting.size ? '' : undefined} data-theme={themeId} style={siteLook(themeId)}>
       <PageSheet key={themeId} themeId={themeId} page={home} nav={nav} siteName={name} className="home" onReady={onReady} />
       {rest.length > 0 && (
         <div className="sheet-side">
@@ -810,12 +811,13 @@ function problemOf(message: string): Problem {
   return { about: 'other', text: message };
 }
 
+
 /** New project, once the themes it offers have arrived: Welcome shows, and takes New project, before they have. */
-export function NewProjectModal({ onClose }: { onClose: () => void }) {
+export function NewProjectModal({ onClose, redesign }: { onClose: () => void; redesign?: boolean }) {
   const ready = useStore((s) => s.packs.ready);
   // The editor's code loads while the form is filled in, so the new project shows as soon as it is made.
   useEffect(() => void loadEditor().catch(() => undefined), []);
-  if (ready) return <NewProjectForm onClose={onClose} />;
+  if (ready) return <NewProjectForm onClose={onClose} redesign={redesign} />;
   return (
     <Modal title="New project" icon={<LayoutTemplate />} onClose={onClose}>
       <p className="muted" role="status">
@@ -825,21 +827,26 @@ export function NewProjectModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function NewProjectForm({ onClose }: { onClose: () => void }) {
-  const [name, setName] = useState('');
+function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?: boolean }) {
+  const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
+  const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
+  const [name, setName] = useState(() => (redesign ? openName : ''));
   const [parent, setParent] = useState('');
-  const [starter, setStarter] = useState<StarterId>('business');
   // Development fixtures are offered only when the app is not packaged; until that is known, none is.
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
-  const STARTERS = useMemo(() => ALL_STARTERS.filter((s) => !s.devOnly || dev), [dev]);
-  // The themes each starter can start with, the default first: development fixtures are only for switching, and an
-  // installed pack must have every section the starter places. A starter the chosen theme cannot make shows the first
-  // that can.
-  const eligible = useMemo(() => new Map(ALL_STARTERS.map((s) => [s.id, listThemes().filter((t) => !t.devOnly && !starterProblem(s.id, t.id))])), []);
-  const themes = eligible.get(starter) ?? [];
-  const [themeId, setThemeId] = useState(() => defaultTheme().id);
+  // Every theme that can start a site: development fixtures are only for switching. The theme is chosen first, and
+  // its site kits are the starting points, its default kit first.
+  const themes = useMemo(() => listThemes().filter((t) => !t.devOnly), []);
+  // A redesign starts on another theme than the site's own: the same theme is the same design.
+  const [themeId, setThemeId] = useState(() => (redesign ? (themes.find((t) => t.id !== openTheme)?.id ?? defaultTheme().id) : defaultTheme().id));
   const theme = themes.find((t) => t.id === themeId) ?? themes[0] ?? getTheme(themeId);
+  const STARTERS = useMemo(() => startersFor(theme.id).filter((s) => (!s.devOnly || dev) && !starterProblem(s.id, theme.id)).map((s) => ({ ...s, blurb: starterBlurb(s) })), [theme.id, dev]);
+  const [chosen, setStarter] = useState<StarterId | null>(null);
+  // A starter the chosen theme does not have shows its first.
+  const starter: StarterId = STARTERS.find((s) => s.id === chosen)?.id ?? STARTERS[0]?.id ?? 'blank';
+  // The theme's style variations; the kit's own until one is chosen.
+  const [variation, setVariation] = useState<string>('');
   const [images, setImages] = useState(true);
   const [progress, setProgress] = useState<ProgressEvent | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -975,7 +982,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
     memoryRelease.forgone();
     let r: { ok: boolean; message?: string };
     try {
-      r = await api.projects.create({ name: name.trim(), parentDir: parent, starter, sampleImages: images, themeId: theme.id, attempt: id });
+      r = await api.projects.create({ name: name.trim(), parentDir: parent, starter, sampleImages: images, themeId: theme.id, ...(variation && starter !== 'showcase' ? { variation } : {}), ...(redesign ? { redesign: true } : {}), attempt: id });
     } catch (e) {
       r = { ok: false, message: `The project could not be created: ${errorText(e)}` };
     } finally {
@@ -1095,7 +1102,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
   const oneTheme = themes.length <= 1;
   return (
     <Modal
-      title="New project"
+      title={redesign ? "Redesign with another theme" : "New project"}
       icon={<LayoutTemplate />}
       onClose={onClose}
       footer={
@@ -1198,7 +1205,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
                 ))}
               </select>
               <p className="np-theme-about" id="new-project-theme-about">
-                {theme.description} <span className="np-theme-later">You can change it any time in Site styles.</span>
+                {theme.description} <span className="np-theme-later">Its style variations are in Site styles, and Redesign moves your content to another theme later.</span>
               </p>
             </div>
           )}
@@ -1267,10 +1274,23 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
           </div>
           {/* The same height for either starter, so choosing one never moves the buttons under the pointer. */}
           <div className="np-option">
-            {starterTakesSamples(starter) ? (
+            {(theme.styleVariations?.length ?? 0) > 0 && starter !== 'showcase' && (
+              <label className="np-variation">
+                <span className="field-label">Style</span>
+                <select className="select" value={variation} onChange={(e) => setVariation(e.target.value)}>
+                  <option value="">{theme.siteKits?.find((k) => k.id === starter)?.variation ? 'The starting point’s own' : `${theme.name} default`}</option>
+                  {theme.styleVariations!.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {starterTakesSamples(starter, theme.id) ? (
               <SwitchRow checked={images} onChange={setImages} label="Include sample images" hint="Adds photos to the empty spaces when your site is created." />
             ) : (
-              <p className="np-option-note">A blank site has no sample images to include.</p>
+              <p className="np-option-note">This starting point has no sample images to include.</p>
             )}
           </div>
         </div>

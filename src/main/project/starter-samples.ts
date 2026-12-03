@@ -1,5 +1,5 @@
 /**
- * The Business starter's sample photos in a new project (#961). One build of the app gives every project it makes the
+ * A theme's sample pictures in a project (#961): a new site's from its kit, or those a page layout or pattern shows. One build of the app gives every project it makes the
  * same files for them, so the first project imports them as any picture is imported (assets.ts), and what that import
  * wrote is kept in a file of the app's own; the projects after it are given those very bytes, without decoding or
  * encoding anything, through the same durable writes.
@@ -12,7 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, promises as fs, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { STARTER_ASSETS, type StarterAsset } from '@catalogue/starters';
+import type { StarterAsset } from '@catalogue/starters';
 import { newId } from '@shared/ids';
 import type { AssetRecord } from '@shared/types';
 import { importAsset, MEDIA_PARALLEL } from './assets';
@@ -97,10 +97,15 @@ export function imageLibrary(): string | null {
  * The sample photos the app ships, in catalogue order: those whose file is there, as the starter has always taken them.
  * One there but unreadable, or too large for the importer, is kept with no bytes: the importer then says why, as before.
  */
-async function readSources(assetsDir: string, read: boolean): Promise<Source[]> {
+/** A sample picture to import: the asset it becomes, and its file (one of a theme release's `media/` files). */
+export interface SampleSource {
+  asset: StarterAsset;
+  path: string;
+}
+
+async function readSources(samples: readonly SampleSource[], read: boolean): Promise<Source[]> {
   const out: Source[] = [];
-  for (const asset of STARTER_ASSETS) {
-    const path = join(assetsDir, asset.source);
+  for (const { asset, path } of samples) {
     const st = await fs.stat(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : e));
     if (st === null) continue;
     const bytes = !read || st instanceof Error || !st.isFile() || st.size > MAX_PHOTO_BYTES ? null : await fs.readFile(path).catch(() => null);
@@ -111,7 +116,7 @@ async function readSources(assetsDir: string, read: boolean): Promise<Source[]> 
 
 /** What an entry for these photos is named by: everything that decides the bytes the importer writes for them. */
 export function sampleKey(build: string, sources: ReadonlyArray<{ asset: StarterAsset; bytes: Buffer }>, encoder: string | null = imageLibrary()): string {
-  const named = { format: FORMAT, build, platform: process.platform, arch: process.arch, encoder, photos: sources.map((s) => ({ id: s.asset.id, source: s.asset.source, sha256: sha(s.bytes) })) };
+  const named = { format: FORMAT, build, platform: process.platform, arch: process.arch, encoder, photos: sources.map((s) => ({ id: s.asset.id, sha256: sha(s.bytes) })) };
   return createHash('sha256').update(JSON.stringify(named)).digest('hex');
 }
 
@@ -249,9 +254,9 @@ export function addedTimes(n: number, now: number = Date.now()): string[] {
  * import made all its copies. The cache costs a creation nothing it would not do anyway: one that cannot be read or
  * kept is passed over. `encoding` is called once the photos are to be imported afresh, as their encoding begins.
  */
-export async function importSamples(projectDir: string, assetsDir: string, cache: SampleCache | null, encoding?: () => void): Promise<ImportedSample[]> {
+export async function importSamples(projectDir: string, samples: readonly SampleSource[], cache: SampleCache | null, encoding?: () => void): Promise<ImportedSample[]> {
   // Without a cache the photos are only looked for, and each importer reads its own, as always.
-  const sources = await readSources(assetsDir, !!cache);
+  const sources = await readSources(samples, !!cache);
   if (!sources.length) return [];
   const read = sources.every((s) => s.bytes) ? (sources as Array<Source & { bytes: Buffer }>) : null;
   const encoder = cache && read ? imageLibrary() : null;

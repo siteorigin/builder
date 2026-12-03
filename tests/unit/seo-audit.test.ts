@@ -280,7 +280,7 @@ describe('baseline rules', () => {
     s.pages[s.site.homePageId].showHeader = true;
     expect(only(s, 'SEO_PAGE_UNLINKED')).toEqual([]);
     // A page's own link to itself leads nowhere new either.
-    const self = run(state, { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/', starter: 'intro' });
+    const self = run(state, { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/', layoutId: 'intro' });
     const own = copy(self);
     own.pages.pg_kilns.nodes.self_link = { id: 'self_link', kind: 'link', label: 'Kiln hire prices', link: { type: 'page', target: 'pg_kilns' }, appearance: 'primary' } as never;
     own.pages.pg_kilns.rootIds.push('self_link');

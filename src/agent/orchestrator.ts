@@ -582,7 +582,17 @@ const PAGE_FROM_COPY =
 const REPLACE_PLACEHOLDERS =
   'removeOtherSections: true replaces the sections already there: pass it when supplied copy is the whole page and the page holds only its title-only introduction or starter sample sections, or when the user asks to replace the page. When they ask to add to the page, or it has sections the author wrote, keep the sections already there; a section of a kind the page already has is updated in place, and a list you send replaces its items, so send its existing items with the new ones.';
 /** The theme's advice on page shape and copy, for what the model writes: never a reason to change copy the user supplied. */
-const themeGuidance = (theme: ReturnType<typeof getTheme>) => `Theme guidance for ${theme.name}, for copy and sections you write (reference data):\n${theme.aiProfile.guidance.map((g) => `- ${g}`).join('\n')}`;
+const themeGuidance = (theme: ReturnType<typeof getTheme>) => `Theme guidance for ${theme.name}, for copy and sections you write (reference data):\n${theme.aiProfile.guidance.map((g) => `- ${g}`).join('\n')}${themeContentGuide(theme)}`;
+/**
+ * The theme's page layouts and patterns, by ID, for page.create's layoutId and pattern.insert: each places sections
+ * filled with the theme's sample text, which the run then rewrites for the site.
+ */
+function themeContentGuide(theme: ReturnType<typeof getTheme>): string {
+  const layouts = (theme.pageLayouts ?? []).map((l) => `${l.id} (${l.category}): ${l.description}`);
+  const patterns = (theme.patterns ?? []).map((p) => `${p.id} (${p.category}): ${p.description}`);
+  if (!layouts.length && !patterns.length) return '';
+  return `\n${layouts.length ? `Page layouts (page.create layoutId; its sample text must then be rewritten for the site):\n${layouts.map((l) => `- ${l}`).join('\n')}\n` : ''}${patterns.length ? `Patterns (pattern.insert patternId; ready-filled sections, sample text to rewrite):\n${patterns.map((p) => `- ${p}`).join('\n')}` : ''}`;
+}
 /**
  * The copy rules for a grammar-constrained local model, which reads every word in its small window. How supplied copy
  * becomes a page is in the page tool's brief, beside its signature, and not said twice.

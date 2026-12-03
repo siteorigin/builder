@@ -20,7 +20,7 @@ import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCata
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
-import { STARTERS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
+import { createStarterState, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
 import { findTheme, installedThemeNote, installedThemeRequirement } from '@catalogue/index';
 import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
@@ -259,7 +259,9 @@ import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envLinkProblem, envNameProblem, 
 import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
-import { readRegularFile } from './packs/files';
+import { packFileInfo, readPackFile, readRegularFile } from './packs/files';
+import { sampleAssetId } from '@engine/theme-content';
+import { carryOver } from '@engine/redesign';
 import { codeBrought, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, updatableComponent, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
@@ -1043,7 +1045,7 @@ function createOptions(opts: unknown): opts is CreateProjectOptions {
   if (!opts || typeof opts !== 'object') return false;
   const o = opts as Record<string, unknown>;
   const optionalText = (v: unknown) => v === undefined || typeof v === 'string';
-  return typeof o.name === 'string' && typeof o.parentDir === 'string' && STARTERS.some((s) => s.id === o.starter) && (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') && optionalText(o.themeId) && optionalText(o.attempt);
+  return typeof o.name === 'string' && typeof o.parentDir === 'string' && typeof o.starter === 'string' && o.starter.length <= 80 && (o.variation === undefined || o.variation === null || (typeof o.variation === 'string' && o.variation.length <= 80)) && (o.sampleImages === undefined || typeof o.sampleImages === 'boolean') && optionalText(o.themeId) && optionalText(o.attempt) && (o.redesign === undefined || typeof o.redesign === 'boolean');
 }
 
 /** An edit batch as the editor window sent it: anything without a list of operations is refused before it is read. */
@@ -1892,7 +1894,11 @@ export class Controller {
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
     // written: the project would otherwise open on another theme, or stop half made.
     if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly) return { ok: false, message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.` };
-    if (app.isPackaged && STARTERS.find((s) => s.id === opts.starter)?.devOnly) return { ok: false, message: `The ${STARTERS.find((s) => s.id === opts.starter)?.name} starter is a development fixture, which cannot start a project. Choose another starter.` };
+    const starterOption = startersFor(opts.themeId).find((s) => s.id === opts.starter);
+    // A redesign reads the project open now, as it is at this moment: it is closed when the new one opens.
+    const redesignFrom = opts.redesign ? (this.session ? { state: structuredClone(this.session.state), dir: this.session.dir } : null) : null;
+    if (opts.redesign && !redesignFrom) return { ok: false, message: 'Open the project to redesign first.' };
+    if (app.isPackaged && starterOption?.devOnly) return { ok: false, message: `The ${starterOption.name} starter is a development fixture, which cannot start a project. Choose another starter.` };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
     if (themeProblem) return { ok: false, message: themeProblem };
     const { folder, fallback } = projectFolder(name);
@@ -1997,9 +2003,15 @@ export class Controller {
         tools = stageDependencies(dir, { 'package.json': pkgText, 'package-lock.json': lockText }, signal);
       };
       const notice = starterNotice();
-      const assetsDir = join(resourcesDir(), 'resources', 'starter-assets');
-      const withImages = starterTakesSamples(opts.starter) && opts.sampleImages && existsSync(assetsDir);
-      const state = createStarterState(opts.starter, name, withImages, opts.themeId);
+      const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
+      const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
+      // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
+      const samplePack = findTheme(state.site.themeId);
+      const samples = (samplePack?.media ?? []).flatMap((m) => {
+        const id = sampleAssetId(samplePack!.id, m.id);
+        const file = packFileInfo(samplePack!.id, m.file);
+        return Object.hasOwn(state.assets.assets, id) && file ? [{ asset: { id, name: m.name, alt: m.alt }, path: file.abs }] : [];
+      });
       // The package name written above is the app's: an editable export renames it after the site (#2755).
       state.manifest.generatedPackageName = pkg.name;
       // Its website's icons are drawn while the rest of it is made.
@@ -2007,20 +2019,32 @@ export class Controller {
       if (withImages) {
         const importing = perf.span('create.images');
         own('static');
-        for (const { asset: a, record } of await importSamples(dir, assetsDir, sampleCache(), stage)) {
+        for (const { asset: a, record } of await importSamples(dir, samples, sampleCache(), stage)) {
           record.id = a.id;
           record.name = a.name;
           // A bundled sample is no file of the author's.
           delete record.originalName;
           record.altSuggestion = a.alt;
-          record.description = `Sample image bundled with the ${STARTERS.find((s) => s.id === opts.starter)?.name ?? 'starter'}. Replace it with your own.`;
+          record.description = `Sample picture from the ${samplePack?.name ?? 'theme'} theme. Replace it with your own.`;
           state.assets.assets[a.id] = record;
         }
+        // A picture that could not be imported leaves no record without a file.
+        for (const { asset } of samples) if (!state.assets.assets[asset.id]?.hash) delete state.assets.assets[asset.id];
         if (existsSync(notice)) {
           own('NOTICE.md');
           await fs.copyFile(notice, join(dir, 'NOTICE.md'));
         }
         importing({ images: Object.keys(state.assets.assets).length });
+      }
+      // A redesign: the open project's site details, collections and library carried into the new theme's site.
+      if (redesignFrom) {
+        carryOver(state, redesignFrom.state);
+        const assets = join(redesignFrom.dir, 'static', 'assets');
+        if (existsSync(assets)) {
+          own('static');
+          await fs.cp(assets, join(dir, 'static', 'assets'), { recursive: true, force: false, errorOnExist: false });
+        }
+        state.site.name = name;
       }
       if (signal.aborted) throw new Error('Canceled');
       own(...SESSION_ENTRIES);
@@ -2086,7 +2110,7 @@ export class Controller {
       attached = true;
       // A new Business site opens with its Get started list, measured against the site as the starter made it. Once the
       // author has hidden the list it starts hidden, and Show Get started (the command menu) brings it back.
-      const seed = opts.starter === 'business';
+      const seed = !!starterOption?.kit;
       const hidden = seed && !!(await loadSettings().catch(() => null))?.getStartedHidden;
       const colorIds = (findTheme(staged.state.site.themeId)?.tokens ?? []).filter((t) => t.group === 'color').map((t) => t.id);
       const firstSteps = seed ? { firstSteps: { start: firstStepsStart(staged.state, colorIds), ...(hidden ? { hidden: true } : {}) } } : {};
@@ -5337,6 +5361,44 @@ export class Controller {
         );
       }
     };
+  }
+
+  /** The theme the open project uses, if a project is open. */
+  openThemeId(): string | null {
+    return this.session?.state.site.themeId ?? null;
+  }
+
+  /**
+   * Import a theme's sample pictures into the open project's library, under the IDs its content names them by
+   * (sampleAssetId), before one of its page layouts or patterns is placed: the content then shows them. Pictures
+   * already there are left as they are.
+   */
+  async importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number } | { ok: false; message: string }> {
+    const s = this.session;
+    if (!s) return { ok: false, message: 'No project is open.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const pack = findTheme(packId);
+    if (!pack) return { ok: false, message: `The theme "${packId}" is not installed.` };
+    const wanted = [...new Set(mediaIds)].flatMap((id) => pack.media?.filter((m) => m.id === id) ?? []).filter((m) => !Object.hasOwn(s.state.assets.assets, sampleAssetId(pack.id, m.id)));
+    if (!wanted.length) return { ok: true, imported: 0 };
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        const ops: EditOperation[] = [];
+        for (const m of wanted) {
+          if (!packFileInfo(pack.id, m.file)) continue;
+          const bytes = await readPackFile(pack.id, m.file);
+          const made = await importImageBytes(s.dir, `${m.id}.webp`, bytes, Object.values(s.state.assets.assets), this.writeFence(s));
+          if (made.restored) await this.checkAssetFiles(s);
+          const id = sampleAssetId(pack.id, m.id);
+          const { originalName: _o, ...record } = made.record;
+          void _o;
+          ops.push({ type: 'asset.add', asset: { ...record, id, name: m.name, altSuggestion: m.alt, description: `Sample picture from the ${pack.name} theme. Replace it with your own.` } });
+        }
+        if (!ops.length) return { ok: true as const, imported: 0 };
+        const r = await s.apply({ operations: ops }, { label: 'Add sample pictures', source: 'user', history: false });
+        return r.ok ? { ok: true as const, imported: ops.length } : { ok: false as const, message: r.error?.message ?? 'The library could not be saved.' };
+      })
+    );
   }
 
   /** The files of a font library family to preview it with, and the words to show (#1916). */

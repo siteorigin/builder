@@ -11,7 +11,8 @@ import { catalogueComponent, catalogueEntries, CATEGORY_LABELS, getTheme } from 
 import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type FrameView } from '../lib/bridge';
 import { perfMark, perfOn, picturesOf } from '../lib/perf';
-import { insert, insertionPoint, insertPlan, openComponentStudio, openLayout, selectPage, type InsertSpec, type Where } from '../lib/actions';
+import { insert, insertionPoint, insertPattern, insertPlan, openComponentStudio, openLayout, selectPage, type InsertSpec, type Where } from '../lib/actions';
+import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
 import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '../lib/insert-at';
 import { BASICS, basicHay, basicSpec, projectInsertDefinitions, searchItems } from '../lib/insert-search';
@@ -344,6 +345,8 @@ interface Item {
   themeCopy?: string;
   /** A component from the personal library (#372), inserted into this project from there. */
   saved?: SavedComponent;
+  /** One of an installed theme's patterns (ready-filled sections), inserted with pattern.insert. */
+  pattern?: { packId: string; id: string };
 }
 
 /** Where a saved component is used: the row's one line, the menu's heading, and the preview's list. */
@@ -764,6 +767,9 @@ const MINE_SHOWN = 4;
 const peekable = (kind?: string) => kind === 'section' || kind === 'block' || kind === 'component';
 /** A theme component's tile: a section, or a block, which is pictured the same way. */
 const fromTheme = (it: Item) => it.kind === 'section' || it.kind === 'block';
+
+/** The group of a theme's patterns. */
+const PATTERNS = 'Patterns';
 
 /** The group of column layouts, offered above the theme's sections. */
 const COLUMN_LAYOUTS = 'Column layouts';
@@ -1304,6 +1310,23 @@ export function InsertPanel() {
     const shipped: Item = { ...base, hay: `${base.hay} theme default ${named.join(' ')}`.toLowerCase().trim(), ...(named.length ? { defaults: named.join(' · ') } : {}) };
     return [shipped, ...options];
   });
+  // Each installed theme's patterns: the site's own theme first, then any other's, whose components come with them.
+  const patternItems: Item[] = patternsOffered(st).flatMap((o) =>
+    o.items.map((p): Item => {
+      const first = p.tree.rootIds.map((id) => p.tree.nodes[id]).find((n) => n?.kind === 'instance');
+      return {
+        key: `p:${o.pack.id}/${p.id}`,
+        kind: 'section',
+        name: p.name,
+        description: o.own ? p.description : `${p.description} From the ${o.pack.name} theme.`,
+        hay: `${p.name} ${p.description} ${(p.tags ?? []).join(' ')} pattern ${CATEGORY_LABELS[p.category] ?? p.category} ${o.pack.name}`.toLowerCase(),
+        group: o.own ? PATTERNS : `${PATTERNS} from ${o.pack.name}`,
+        spec: { componentId: first && first.kind === 'instance' ? first.componentId : undefined },
+        pattern: { packId: o.pack.id, id: p.id },
+        ...(p.preview ? { preview: { pack: o.pack.id, file: p.preview } } : {})
+      };
+    })
+  );
   const elements: Item[] = BASICS.map((b) => ({ key: `e:${b.id}`, kind: 'element', name: b.name, description: '', hay: basicHay(b), group: b.layout ? COLUMN_LAYOUTS : 'Basic elements', spec: basicSpec(b), icon: b.icon }));
   // A list of each collection's entries, designed like any element: it repeats once for each entry it shows.
   for (const c of Object.values(st.collections ?? {}).sort((a, b) => a.settings.name.localeCompare(b.settings.name)))
@@ -1408,13 +1431,13 @@ export function InsertPanel() {
       saved: c
     }));
 
-  const byKey = new Map([...mine, ...savedItems, ...sections, ...slotItems, ...elements].map((it) => [it.key, it]));
+  const byKey = new Map([...mine, ...savedItems, ...sections, ...patternItems, ...slotItems, ...elements].map((it) => [it.key, it]));
 
   const query = q.toLowerCase().trim();
   // A section in Variants is ranked by the name it shows ("Centered hero Dark"), and by its own name, so typing the
   // section's name still finds it first.
   const shown = (it: Item) => ((fromTheme(it) && showVariants) || it.variant ? `${it.name} ${optionLabel(it)}` : it.name);
-  const results = searchItems([...mine, ...savedItems, ...sections, ...slotItems, ...elements], query, shown);
+  const results = searchItems([...mine, ...savedItems, ...sections, ...patternItems, ...slotItems, ...elements], query, shown);
   const current = results[Math.min(active, results.length - 1)];
 
   const sectionAt = insertionPoint('section', selection, snap, undefined, slotTarget);
@@ -1455,7 +1478,7 @@ export function InsertPanel() {
   // The tile stays, since it can still be dragged somewhere else.
   const refusals = new Map<string, string | null>();
   const refusalOf = (it: Item): string | null => {
-    if (!refusals.has(it.key)) refusals.set(it.key, it.saved ? null : slotRefusal(st, planOf(it).at, it.spec));
+    if (!refusals.has(it.key)) refusals.set(it.key, it.saved || it.pattern ? null : slotRefusal(st, planOf(it).at, it.spec));
     return refusals.get(it.key)!;
   };
   // Components as a group go to one place only when each of them does.
@@ -1486,8 +1509,8 @@ export function InsertPanel() {
       const project = prior?.workspaceKey;
       const name = fullName(it);
       // A saved one's place is worked out again as it is inserted, with the revision it is for.
-      const entryId = it.saved ? await insertSaved(it.saved, tile) : await insert(it.spec, name, tile);
-      if (it.saved && !entryId) return;
+      const entryId = it.saved ? await insertSaved(it.saved, tile) : it.pattern ? await insertPattern(it.pattern.packId, it.pattern.id, name) : await insert(it.spec, name, tile);
+      if ((it.saved || it.pattern) && !entryId) return;
       const s = getState();
       const after = s.selection;
       // Landed: the selection moved to a node of this project that exists now and did not before the insert.
@@ -1708,7 +1731,8 @@ export function InsertPanel() {
         if (ev.pointerId !== from.pointer || Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_START) return;
         stop();
         // One insert at a time, as for a click.
-        if (adding.current || !beginInsertDrag({ spec: it.spec, name: fullName(it), tile }, { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId })) return;
+        // A pattern goes in where a click puts it: dragging places one section at a time.
+        if (it.pattern || adding.current || !beginInsertDrag({ spec: it.spec, name: fullName(it), tile }, { x: ev.clientX, y: ev.clientY, pointerId: ev.pointerId })) return;
         dragged.current = true;
         window.getSelection()?.removeAllRanges();
         clearTimeout(peekTimer.current);
@@ -1885,13 +1909,16 @@ export function InsertPanel() {
   // The blocks lead the theme's groups, right after the column layouts they are made to fill.
   const groups = new Map<string, Item[]>(sections.some((it) => it.kind === 'block') ? [[BLOCKS, []]] : []);
   for (const it of sections) groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
+  // The themes' patterns after the sections they are made of.
+  for (const it of patternItems) groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
   // In Variants each section's options sit together, under the section's name.
   const bandsOf = (list: Item[]) => {
     const bands: Array<{ key: string; label: string; items: Item[] }> = [];
     for (const it of list) {
       const last = bands.at(-1);
-      if (last && last.key === it.spec.componentId) last.items.push(it);
-      else bands.push({ key: it.spec.componentId!, label: it.name, items: [it] });
+      const key = it.pattern ? it.key : it.spec.componentId!;
+      if (last && last.key === key) last.items.push(it);
+      else bands.push({ key, label: it.name, items: [it] });
     }
     return bands;
   };

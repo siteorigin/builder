@@ -11,6 +11,8 @@ import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types
 import { COMPONENT_CATEGORIES, LIST_FEEDS, SCHEMA_VERSION, SLOT_PRIMITIVES, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_MANIFEST, PACK_VERSION_RE, type PackManifest, type ThemePack } from '@catalogue/pack';
+import { PACK_SIGNATURE, checkPackSignature } from './signing';
+import { CONTENT_REF_RE, PAGE_LAYOUT_CATEGORIES, type PackNode, type PackTree } from '@catalogue/content';
 import { FONT_FAMILY_RE } from '@shared/fonts';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
@@ -39,18 +41,27 @@ export interface LoadedPack {
 }
 
 export const LIMITS = {
-  manifestBytes: 8 * 1024 * 1024,
-  files: 1024,
+  manifestBytes: 16 * 1024 * 1024,
+  files: 4096,
   fontBytes: 4 * 1024 * 1024,
   previewBytes: 512 * 1024,
-  packBytes: 64 * 1024 * 1024
+  mediaBytes: 2 * 1024 * 1024,
+  packBytes: 256 * 1024 * 1024
 };
 
 /** Licences that allow the components and fonts to be copied into, and published with, a person's website. */
+/**
+ * SiteOrigin's licence for a sold theme: its code may be published in the websites a licence holder makes with it
+ * (that is what it is for) but not redistributed as a theme. Only a release SiteOrigin signed may carry it.
+ */
+export const COMMERCIAL_THEME_LICENSE = 'LicenseRef-SiteOrigin-Commercial-1.0';
+const licenseAllowed = (license: string, signed: boolean) => COMPONENT_LICENSES.has(license) || (signed && license === COMMERCIAL_THEME_LICENSE);
 const COMPONENT_LICENSES = new Set(['MIT-0', 'GPL-3.0-or-later', 'GPL-3.0-only', 'GPL-2.0-or-later', 'LGPL-3.0-or-later', 'MPL-2.0', 'Apache-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'CC0-1.0', 'Unlicense']);
 const FONT_LICENSES = new Set(['OFL-1.1', 'Apache-2.0', 'MIT', 'CC0-1.0', 'Unlicense', 'UFL-1.0']);
+/** Licences that let a sample picture be published in the websites made with it (`LicenseRef-…` for a named grant). */
+const MEDIA_LICENSE = /^(CC0-1\.0|CC-BY-4\.0|CC-BY-SA-4\.0|MIT-0|Unlicense|LicenseRef-[A-Za-z0-9.-]{1,60})$/;
 
-class Refused extends Error {}
+export class Refused extends Error {}
 const refuse = (reason: string): never => {
   throw new Refused(reason);
 };
@@ -137,6 +148,48 @@ const component = z
 
 const previews = z.strictObject({ default: file, variants: z.record(z.string(), z.record(z.string(), file)).optional() });
 
+/** Theme content (catalogue/content.ts): the shapes the loader relies on; what each node holds is checked when placed. */
+const CONTENT_ID = z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/);
+const packTree = z.strictObject({
+  rootIds: z.array(z.string().max(80)).max(200),
+  nodes: z.record(z.string().max(80), z.object({ id: z.string().max(80), kind: z.enum(['element', 'text', 'image', 'link', 'icon', 'divider', 'repeat', 'slot', 'instance']) }).loose())
+});
+const card = { id: CONTENT_ID, name: text(80).min(1), description: text(600), tags: z.array(text(60)).max(40).optional(), preview: file.optional() };
+const pageLayout = z.strictObject({ ...card, category: z.enum(PAGE_LAYOUT_CATEGORIES), tree: packTree, showHeader: z.boolean().optional(), showFooter: z.boolean().optional() });
+const pattern = z.strictObject({ ...card, category: z.string().max(40), tree: packTree });
+const styleVariation = z.strictObject({ ...card, tokens: z.record(z.string().regex(/^[a-z][a-z0-9-]*(\.[a-z0-9-]+)*$/), tokenValue) });
+const collectionLayout = z.strictObject({ ...card, target: z.enum(['entry', 'archive']), kind: z.enum(['editorial', 'structured']).optional(), tree: packTree });
+const media = z.strictObject({ id: CONTENT_ID, file, name: text(120).min(1), alt: text(400), width: z.number().int().positive().max(10000), height: z.number().int().positive().max(10000), license: z.string().max(80), attribution: text(300).optional() });
+const kitPage = z.strictObject({
+  key: CONTENT_ID,
+  title: text(80).min(1),
+  route: z.string().max(200).regex(/^\/([^\s?#]*\/)?$/),
+  description: text(400).optional(),
+  layout: CONTENT_ID.optional(),
+  tree: packTree.optional(),
+  showHeader: z.boolean().optional(),
+  showFooter: z.boolean().optional(),
+  inMenu: z.boolean().optional()
+});
+const kitCollection = z.strictObject({
+  key: z.string().regex(/^[a-z][a-z0-9-]{0,59}$/),
+  settings: z.record(z.string(), z.unknown()),
+  entryLayout: CONTENT_ID.optional(),
+  archiveLayout: CONTENT_ID.optional(),
+  entries: z.array(z.record(z.string(), z.unknown())).max(100),
+  inMenu: z.boolean().optional()
+});
+const siteKit = z.strictObject({
+  ...card,
+  variation: CONTENT_ID.optional(),
+  siteDescription: text(400).optional(),
+  header: packTree,
+  footer: packTree,
+  pages: z.array(kitPage).min(1).max(60),
+  collections: z.array(kitCollection).max(20).optional(),
+  pagePreviews: z.record(CONTENT_ID, file).optional()
+});
+
 const manifestSchema = z.strictObject({
   format: z.literal(PACK_FORMAT),
   schemaVersion: z.number().int(),
@@ -152,13 +205,14 @@ const manifestSchema = z.strictObject({
   components: z.array(component).min(1).max(400),
   aiProfile: z.object({ guidance: z.array(text(600)).max(40), examples: z.array(z.object({ id: z.string(), componentId: z.string(), keywords: z.array(z.string()), description: z.string(), props: z.record(z.string(), z.unknown()) }).loose()).max(200).optional() }).loose(),
   devOnly: z.boolean().optional(),
-  // Elements and text only: a template places no component, so it never needs one the project lacks.
-  articleTemplate: z
-    .strictObject({
-      rootIds: z.array(z.string().max(80)).min(1).max(20),
-      nodes: z.record(z.string().max(80), z.object({ id: z.string().max(80), kind: z.enum(['element', 'text', 'image', 'link', 'icon', 'divider']) }).loose())
-    })
-    .optional(),
+  pageLayouts: z.array(pageLayout).max(400).optional(),
+  patterns: z.array(pattern).max(800).optional(),
+  siteKits: z.array(siteKit).max(60).optional(),
+  styleVariations: z.array(styleVariation).max(60).optional(),
+  collectionLayouts: z.array(collectionLayout).max(200).optional(),
+  media: z.array(media).max(1000).optional(),
+  defaults: z.strictObject({ siteKit: CONTENT_ID.optional(), entryLayout: CONTENT_ID.optional() }).optional(),
+  switchFamily: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).optional(),
   previews: z.record(ID, previews).optional(),
   files: z.record(file, z.strictObject({ size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }))
 });
@@ -285,7 +339,7 @@ function checkTree(def: ComponentDefinition) {
   }
 }
 
-async function checkComponents(m: PackManifest, source: PackRoot['source'], reviewed: ReadonlySet<string>) {
+async function checkComponents(m: PackManifest, source: PackRoot['source'], reviewed: ReadonlySet<string>, signed = false) {
   const ids = new Set<string>();
   const files = new Map<string, string>();
   for (const def of m.components) {
@@ -354,7 +408,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       if (problem) refuse(`${where}: the slot "${slot}" ${problem}.`);
     }
     if (def.provenance?.pack !== m.id || def.provenance?.packVersion !== m.version || def.provenance?.componentId !== def.componentId) refuse(`${where} says it comes from another pack or version.`);
-    if (!COMPONENT_LICENSES.has(def.license ?? '')) refuse(`${where} has the license "${def.license}", which does not allow it to be published in websites.`);
+    if (!licenseAllowed(def.license ?? '', signed)) refuse(`${where} has the license "${def.license}", which does not allow it to be published in websites.`);
     if ('sourcePath' in def) refuse(`${where} names a source file; a pack's code is stored in the pack itself.`);
     if (def.kind === 'managed') {
       if (!def.tree) refuse(`${where} has no elements.`);
@@ -363,7 +417,8 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       if (typeof def.source !== 'string' || !def.source.trim()) refuse(`${where} is a code component without code.`);
       // Code runs in the preview's Node process, which no policy check can sandbox. An installed pack may reuse code
       // the app itself ships, exactly as it ships it, and otherwise brings data only: its components are managed.
-      if (source === 'user' && !reviewed.has(def.source!)) refuse(`${where} has code of its own, which an installed pack may not bring. Make it a managed component, or reuse a code component SiteOrigin Builder ships, unchanged.`);
+      // A release signed by a publisher this app trusts (signing.ts) may bring code of its own.
+      if (source === 'user' && !signed && !reviewed.has(def.source!)) refuse(`${where} has code of its own, which an installed pack may not bring. Make it a managed component, or reuse a code component SiteOrigin Builder ships, unchanged.`);
       // Reused code under a manifest of the pack's own must take exactly what that manifest declares (a bundled pack's
       // code is held to its manifest when the pack is built).
       if (source === 'user') {
@@ -389,10 +444,108 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       }
     }
   }
-  // A collection's layout is copied from the article template as it is, so a divider there is checked as in a design.
-  for (const [id, n] of Object.entries(m.articleTemplate?.nodes ?? {})) {
-    const divider = dividerProblem(n as GraphNode);
-    if (divider) refuse(`Article template: node "${id}" ${divider}`);
+}
+
+/**
+ * The theme's content refers only to what the pack has: its components (by ID in the pack, never a project's
+ * definition), its layouts, variations and sample pictures, and (in a kit) the kit's own pages. Every tree reaches each
+ * of its nodes once. What a placement's values hold is checked when it is placed, as any edit is.
+ */
+function checkContent(m: PackManifest) {
+  const componentIds = new Set(m.components.map((c) => c.componentId));
+  const mediaIds = new Set((m.media ?? []).map((x) => x.id));
+  const unique = (kind: string, ids: string[]) => {
+    const seen = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) refuse(`Two ${kind} have the ID "${id}".`);
+      seen.add(id);
+    }
+  };
+  unique('page layouts', (m.pageLayouts ?? []).map((x) => x.id));
+  unique('patterns', (m.patterns ?? []).map((x) => x.id));
+  unique('site kits', (m.siteKits ?? []).map((x) => x.id));
+  unique('style variations', (m.styleVariations ?? []).map((x) => x.id));
+  unique('collection layouts', (m.collectionLayouts ?? []).map((x) => x.id));
+  unique('sample pictures', (m.media ?? []).map((x) => x.id));
+  const tokenIds = new Set(m.tokens.map((t) => t.id));
+  const refs = (where: string, v: unknown, pages?: ReadonlySet<string>, collections?: ReadonlySet<string>) => {
+    if (typeof v === 'string') {
+      const r = CONTENT_REF_RE.exec(v);
+      if (r?.[1] === 'media' && !mediaIds.has(r[2])) refuse(`${where} shows the sample picture "${r[2]}", which the pack does not have.`);
+      if (r?.[1] === 'page' && pages && !pages.has(r[2])) refuse(`${where} links to the page "${r[2]}", which the kit does not have.`);
+      if (r?.[1] === 'collection' && collections && !collections.has(r[2])) refuse(`${where} names the collection "${r[2]}", which the kit does not make.`);
+      return;
+    }
+    if (Array.isArray(v)) return v.forEach((x) => refs(where, x, pages, collections));
+    if (v && typeof v === 'object') for (const x of Object.values(v)) refs(where, x, pages, collections);
+  };
+  const tree = (where: string, t: PackTree, pages?: ReadonlySet<string>, collections?: ReadonlySet<string>) => {
+    const seen = new Set<string>();
+    const visit = (id: string) => {
+      if (seen.has(id)) refuse(`${where}: node "${id}" is placed twice.`);
+      const n = Object.hasOwn(t.nodes, id) ? (t.nodes[id] as PackNode) : refuse(`${where}: node "${id}" does not exist.`);
+      seen.add(id);
+      if (n.id !== id) refuse(`${where}: node "${id}" is stored under another ID.`);
+      if (n.kind === 'instance') {
+        if (Object.hasOwn(n, 'definitionId')) refuse(`${where}: node "${id}" names a project definition; theme content names components by their ID in the pack.`);
+        if (typeof (n as { componentId?: unknown }).componentId !== 'string' || !componentIds.has((n as { componentId: string }).componentId)) refuse(`${where}: node "${id}" places "${String((n as { componentId?: unknown }).componentId)}", which the pack does not have.`);
+      }
+      const divider = dividerProblem(n as unknown as GraphNode);
+      if (divider) refuse(`${where}: node "${id}" ${divider}`);
+      const kids: unknown[] = n.kind === 'instance' ? Object.values((n as { slots?: Record<string, unknown> }).slots ?? {}).flatMap((l) => (Array.isArray(l) ? l : [l])) : ((n as { children?: unknown[] }).children ?? []);
+      for (const k of kids) {
+        if (typeof k !== 'string') refuse(`${where}: node "${id}" lists a child that is not a node ID.`);
+        visit(k as string);
+      }
+    };
+    t.rootIds.forEach(visit);
+    for (const id of Object.keys(t.nodes)) if (!seen.has(id)) refuse(`${where}: node "${id}" is not placed anywhere.`);
+    refs(where, t.nodes, pages, collections);
+  };
+  for (const l of m.pageLayouts ?? []) tree(`Page layout ${l.name}`, l.tree);
+  for (const p of m.patterns ?? []) {
+    if (!p.tree.rootIds.length) refuse(`Pattern ${p.name} has nothing in it.`);
+    tree(`Pattern ${p.name}`, p.tree);
+  }
+  for (const l of m.collectionLayouts ?? []) tree(`Collection layout ${l.name}`, l.tree);
+  for (const v of m.styleVariations ?? []) for (const id of Object.keys(v.tokens)) if (!tokenIds.has(id)) refuse(`Style variation ${v.name} sets "${id}", which the pack does not define.`);
+  const layouts = new Set((m.pageLayouts ?? []).map((l) => l.id));
+  const variations = new Set((m.styleVariations ?? []).map((v) => v.id));
+  const collectionLayouts = new Map((m.collectionLayouts ?? []).map((l) => [l.id, l]));
+  for (const kit of m.siteKits ?? []) {
+    const where = `Site kit ${kit.name}`;
+    const keys = new Set<string>();
+    for (const p of kit.pages) {
+      if (keys.has(p.key)) refuse(`${where} has two pages with the key "${p.key}".`);
+      keys.add(p.key);
+    }
+    if (kit.pages.filter((p) => p.route === '/').length !== 1) refuse(`${where} needs exactly one page at "/", its Home page.`);
+    const routes = new Set<string>();
+    for (const p of kit.pages) {
+      if (routes.has(p.route.toLowerCase())) refuse(`${where} has two pages at ${p.route}.`);
+      routes.add(p.route.toLowerCase());
+    }
+    if (kit.variation && !variations.has(kit.variation)) refuse(`${where} uses the style variation "${kit.variation}", which the pack does not have.`);
+    const collections = new Set((kit.collections ?? []).map((c) => c.key));
+    for (const c of kit.collections ?? []) {
+      for (const [field, target] of [['entryLayout', 'entry'], ['archiveLayout', 'archive']] as const) {
+        const id = c[field];
+        if (id && collectionLayouts.get(id)?.target !== target) refuse(`${where}: the collection "${c.key}" uses the ${target} layout "${id}", which the pack does not have.`);
+      }
+      refs(`${where}: the collection "${c.key}"`, c, keys, collections);
+    }
+    tree(`${where}: its header`, kit.header, keys, collections);
+    tree(`${where}: its footer`, kit.footer, keys, collections);
+    for (const p of kit.pages) {
+      if (!p.layout === !p.tree) refuse(`${where}: the page "${p.key}" needs a layout or sections of its own (one of them).`);
+      if (p.layout && !layouts.has(p.layout)) refuse(`${where}: the page "${p.key}" uses the page layout "${p.layout}", which the pack does not have.`);
+      if (p.tree) tree(`${where}: the page "${p.key}"`, p.tree, keys, collections);
+    }
+  }
+  for (const d of [m.defaults?.siteKit && !(m.siteKits ?? []).some((k) => k.id === m.defaults!.siteKit) ? `site kit "${m.defaults.siteKit}"` : '', m.defaults?.entryLayout && collectionLayouts.get(m.defaults.entryLayout)?.target !== 'entry' ? `entry layout "${m.defaults.entryLayout}"` : '']) if (d) refuse(`The pack's defaults name the ${d}, which it does not have.`);
+  for (const x of m.media ?? []) {
+    if (x.file !== `media/${x.id}.webp`) refuse(`The sample picture ${x.id} must be the file media/${x.id}.webp.`);
+    if (!MEDIA_LICENSE.test(x.license)) refuse(`The sample picture ${x.id} has the license "${x.license}", which does not allow it to be published in websites.`);
   }
 }
 
@@ -436,9 +589,23 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   if (m.schemaVersion !== SCHEMA_VERSION) refuse(`The pack is written for document schema ${m.schemaVersion}; this app reads ${SCHEMA_VERSION}.`);
   const folder = dir.split(sep).pop();
   if (folder !== m.id) refuse(`The folder is named "${folder}" but holds the pack "${m.id}". Name the folder after the pack.`);
-  if (!COMPONENT_LICENSES.has(m.license)) refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
+  // An installed release may be signed (pack.sig): a bad or untrusted signature refuses it outright, never loads it as
+  // unsigned. A bundled release is the app's own and needs none.
+  let signed = false;
+  if (root.source === 'user') {
+    const sigPath = join(dir, PACK_SIGNATURE);
+    const sigStat = await fs.lstat(sigPath).catch(() => null);
+    if (sigStat) {
+      if (!sigStat.isFile() || sigStat.size > 4096) refuse(`${PACK_SIGNATURE} is not a signature file.`);
+      const checked = checkPackSignature(raw, (await readRegularFile(sigPath, 4096)).toString('utf8'));
+      if (!checked.ok) refuse(checked.reason);
+      signed = true;
+    }
+  }
+  if (!licenseAllowed(m.license, signed)) refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
   checkCss(m.baseCss, 'Its base CSS');
-  await checkComponents(m, root.source, reviewed);
+  await checkComponents(m, root.source, reviewed, signed);
+  checkContent(m);
   if (m.devOnly && root.source === 'user') refuse('Development fixtures cannot be installed.');
 
   // Every file the pack uses is listed, and every listed file is used.
@@ -458,6 +625,14 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
       used.add(f);
     }
   }
+  // Sample pictures and the thumbnails of the theme's content.
+  for (const x of m.media ?? []) used.add(x.file);
+  const thumbs = [...(m.pageLayouts ?? []), ...(m.patterns ?? []), ...(m.siteKits ?? []), ...(m.styleVariations ?? []), ...(m.collectionLayouts ?? [])].flatMap((c) => (c.preview ? [c.preview] : []));
+  for (const kit of m.siteKits ?? []) thumbs.push(...Object.values(kit.pagePreviews ?? {}));
+  for (const f of thumbs) {
+    if (!f.startsWith('previews/')) refuse(`A thumbnail names ${f}, which is not in the previews folder.`);
+    used.add(f);
+  }
   const listed = Object.keys(m.files);
   if (listed.length > LIMITS.files) refuse(`The pack lists ${listed.length} files; at most ${LIMITS.files} are allowed.`);
   for (const f of used) if (!m.files[f]) refuse(`${f} is used but not listed in the pack's files.`);
@@ -472,7 +647,7 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   const files = new Map<string, PackFileSource>();
   let total = raw.length;
   for (const [rel, want] of Object.entries(m.files)) {
-    const limit = rel.startsWith('fonts/') ? LIMITS.fontBytes : LIMITS.previewBytes;
+    const limit = rel.startsWith('fonts/') ? LIMITS.fontBytes : rel.startsWith('media/') ? LIMITS.mediaBytes : LIMITS.previewBytes;
     if (want.size > limit) refuse(`${rel} is larger than ${limit / 1024} KB.`);
     total += want.size;
     if (total > LIMITS.packBytes) refuse(`The pack is larger than ${LIMITS.packBytes / 1024 / 1024} MB.`);
@@ -498,7 +673,7 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   void _files;
   perf.count('files.hashed');
   perf.count('files.hashedBytes', raw.length);
-  return { pack: { ...data, digest: sha(raw), source: root.source }, files };
+  return { pack: { ...data, digest: sha(raw), source: root.source, ...(signed ? { signed: true } : {}) }, files };
 }
 
 /**

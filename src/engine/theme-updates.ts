@@ -14,7 +14,7 @@ import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '
 import { repeatProp, isBinding, sameValueType, slotChildren, slotFallback } from '@shared/types';
 import type { Op } from '@shared/ops';
 import type { ApplyContext } from './apply';
-import { getTheme, themeLockEntry } from '@catalogue/index';
+import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { definitionHash } from '@shared/definition-hash';
 import { variantOptions } from '@shared/variants';
 import { clone } from './install';
@@ -282,7 +282,11 @@ function catalogueText(def: ComponentDefinition): string {
 
 export function themeUpdates(state: ProjectState): ThemeUpdates {
   const out: ThemeUpdates = { available: [], kept: [] };
-  const catalogue = new Map(getTheme(state.site.themeId).components.map((c) => [c.id, c]));
+  // Every installed theme's components, by definition ID: a site may place components from any of them, and each is
+  // kept up with the theme that ships it.
+  const catalogue = new Map(listThemes().flatMap((t) => t.components).map((c) => [c.id, c]));
+  // The site's theme first, so its own definition is the one a shared ID names.
+  for (const c of getTheme(state.site.themeId).components) catalogue.set(c.id, c);
   // A definition retained from a previous theme has no current version here.
   const outdated = Object.values(state.components).filter((d) => {
     const next = d.owner === 'theme' ? catalogue.get(d.id) : undefined;
@@ -333,9 +337,10 @@ export function themeRefresh(state: ProjectState, op: Op<'theme.refresh'>): { up
   }
   const targets = op.definitionIds ? [...new Set(op.definitionIds)] : [...ready];
   for (const id of targets) {
-    const next = theme.components.find((c) => c.id === id)!;
+    const owner = theme.components.some((c) => c.id === id) ? theme : (listThemes().find((t) => t.components.some((c) => c.id === id)) ?? theme);
+    const next = owner.components.find((c) => c.id === id)!;
     state.components[id] = clone(next);
-    state.themeLock.components[id] = { componentId: next.componentId, version: theme.version, hash: definitionHash(next) };
+    state.themeLock.components[id] = { componentId: next.componentId, version: owner.version, hash: definitionHash(next) };
   }
   // The lock's pack version says the whole installed set is current, so it moves only once nothing is left behind.
   const left = themeUpdates(state);

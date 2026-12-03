@@ -1,13 +1,14 @@
 /**
  * Building a pack: an authored pack (TypeScript) becomes the data and files of a release. The fonts' faces are
  * read from the stylesheets the pack names; the files themselves are copied as they are. Used by
- * `npm run build:packs` (through siteorigin/builder-components, which authors the themes) and by tests that author a
+ * `npm run build:packs` (through siteorigin/builder-themes, which authors the themes) and by tests that author a
  * pack of their own.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { SCHEMA_VERSION } from '@shared/types';
 import { PACK_FILE_RE, PACK_FORMAT, PACK_MANIFEST, type AuthoredPack, type ComponentPreviews, type PackFont, type PackFontFace, type PackFontSource, type PackManifest, type ThemePack } from '@catalogue/pack';
+import { mediaFile, type PackMedia } from '@catalogue/content';
 import { sha } from '../project/fsutil';
 import { themeTokenVars, unknownTokenProblems } from '../codecheck';
 import type { PackFileSource } from './files';
@@ -93,8 +94,35 @@ export function buildPack(authored: AuthoredPack, root = process.cwd(), previews
     }
     return built.font;
   });
-  const pack: ThemePack = { ...authored, fonts, ...(previews ? { previews } : {}), source: 'bundled' };
+  const { media: _media, ...rest } = authored;
+  void _media;
+  const pack: ThemePack = { ...rest, fonts, ...(previews ? { previews } : {}), source: 'bundled' };
   return { pack, files };
+}
+
+/** The longest side a sample picture is shipped at, and its WebP quality: large enough for a full-width hero. */
+const MEDIA_MAX_SIDE = 2400;
+const MEDIA_QUALITY = 80;
+
+/**
+ * A pack's sample pictures, each made into the WebP file the release ships (`media/<id>.webp`), no larger than a
+ * hero needs, with its size measured. The source files are the author's JPEG, PNG or WebP photos.
+ */
+export async function buildPackMedia(authored: Pick<AuthoredPack, 'media'>): Promise<{ media: PackMedia[]; bytes: Map<string, Buffer> }> {
+  const bytes = new Map<string, Buffer>();
+  const media: PackMedia[] = [];
+  if (!authored.media?.length) return { media, bytes };
+  const sharp = (await import('sharp')).default;
+  for (const m of authored.media) {
+    if (!existsSync(m.src)) throw new Error(`The sample picture ${m.id} is missing: ${m.src}`);
+    const out = await sharp(readFileSync(m.src)).rotate().resize({ width: MEDIA_MAX_SIDE, height: MEDIA_MAX_SIDE, fit: 'inside', withoutEnlargement: true }).webp({ quality: MEDIA_QUALITY }).toBuffer({ resolveWithObject: true });
+    const file = mediaFile(m.id);
+    bytes.set(file, out.data);
+    const { src: _src, ...rest } = m;
+    void _src;
+    media.push({ ...rest, file, width: out.info.width, height: out.info.height });
+  }
+  return { media, bytes };
 }
 
 /**

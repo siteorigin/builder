@@ -1285,7 +1285,7 @@ assert.equal(await view.locator('.seo-title').innerText(), 'SEO', 'without choos
 await eventually(async () => assert.equal(await ovRow('entry:posts:en_winter').count(), 1, 'and the overview lists it again'));
 
 step('a page opened in the view from its Inspector section, which keeps its fields and meters but no previews (#708)');
-await apply([{ type: 'page.create', title: 'Kitchens', route: '/kitchens/', starter: 'intro' }], 'Add page');
+await apply([{ type: 'page.create', title: 'Kitchens', route: '/kitchens/', layoutId: 'intro' }], 'Add page');
 const kitchensId = Object.values((await snapshot()).state.pages).find((p) => p.title === 'Kitchens').id;
 const kitchensSeo = async () => (await snapshot()).state.pages[kitchensId].seo;
 const inspSearch = inspector.locator('.section', { has: win.locator('button.section-head', { hasText: 'Search & sharing' }) });

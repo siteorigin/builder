@@ -55,6 +55,7 @@ import { RecordImportDialog } from './panels/RecordImportDialog';
 import { SourceDialog } from './panels/SourceDialog';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
+import { REDESIGN_EVENT } from './lib/redesign';
 import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copySelection, pasteCopy } from './lib/clipboard';
@@ -630,7 +631,7 @@ export function Editor() {
   const leaving = useStore((s) => s.leaving);
   // New project, or a project to trust, chosen from here: asked over this project, which stays open until the new
   // one has opened (#80).
-  const [switching, setSwitching] = useState<null | { kind: 'new' } | { kind: 'duplicate' } | ({ kind: 'trust' } & TrustRequest)>(null);
+  const [switching, setSwitching] = useState<null | { kind: 'new'; redesign?: boolean } | { kind: 'duplicate' } | ({ kind: 'trust' } & TrustRequest)>(null);
   // A project being opened from here takes no second Open or New project until it has answered: its reply (a
   // trust prompt, the switch itself) must not land over a dialog started meanwhile.
   const openingProject = useRef(false);
@@ -762,6 +763,9 @@ export function Editor() {
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.
     const offClosed = api.on('project:closed', () => setSwitching(null));
+    // Site styles → Redesign: New project, carrying this project's details, collections and library over.
+    const onRedesign = () => setSwitching({ kind: 'new', redesign: true });
+    window.addEventListener(REDESIGN_EVENT, onRedesign);
     // F6 is heard first, before any control can keep it (a rename field stops its keys going further), and types
     // nothing, so it works from a field too. With the page focused, the main process's forwarded copy runs it (see App).
     const onPaneKey = (e: KeyboardEvent) => {
@@ -803,6 +807,7 @@ export function Editor() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('builder-command', onCmd);
       offClosed();
+      window.removeEventListener(REDESIGN_EVENT, onRedesign);
     };
   }, []);
 
@@ -1214,7 +1219,7 @@ export function Editor() {
       {modal?.kind === 'source-settings' && <SourceDialog key={`${modal.opening}:${modal.collectionId}`} collectionId={modal.collectionId} opening={modal.opening} draft={modal.draft} onClose={() => setState({ modal: null })} />}
       {modal?.kind === 'paste-style' && <PasteStyleModal targets={modal.refs} label={modal.label} opening={modal.opening} />}
       {modal?.kind === 'removal-review' && <RemovalReviewModal key={`${modal.opening}:${modal.definitionId}:${modal.slot ?? ''}`} opening={modal.opening} definitionId={modal.definitionId} slot={modal.slot} />}
-      {switching?.kind === 'new' && <NewProjectModal onClose={() => setSwitching(null)} />}
+      {switching?.kind === 'new' && <NewProjectModal redesign={switching.redesign} onClose={() => setSwitching(null)} />}
       {switching?.kind === 'duplicate' && (
         <DuplicateProjectModal
           onClose={() => setSwitching(null)}
