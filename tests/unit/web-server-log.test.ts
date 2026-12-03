@@ -131,6 +131,10 @@ describe('the log of a web server’s operations (#3334)', () => {
     host.refuseStore = () => '552 Disk quota exceeded for the account';
     await expect(upload(log.write, target, build({ 'index.html': page }))).rejects.toThrow();
     expect(log.text()).toContain('[552] Disk quota exceeded\n');
+    // Nor is the code of a reply that ends the connection lost with it.
+    host.refuseStore = () => '425 No data port';
+    await expect(upload(log.write, target, build({ 'index.html': page }))).rejects.toThrow();
+    expect(log.text()).toMatch(/connection failed: \[425\]/);
   });
 
   it('tells a connection failure, a refused permission and a timeout apart', async () => {

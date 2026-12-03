@@ -99,6 +99,8 @@ export class MissingFolderError extends WebServerError {
 export class ConnectionLost extends Error {
   /** The step the upload was at, once known. */
   step?: WebServerStep;
+  /** The server's reply that ended it, when it gave one (FTP's 425, say), for the log. */
+  code?: number;
 }
 
 /** An entry of a folder on the server. */

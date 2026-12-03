@@ -10824,6 +10824,8 @@ export class Controller {
       const r = await this.hostingPublishNow(request, logged);
       // A receipt means the server has it, whatever its check there said.
       if (r.ok) logged.log?.note(`done: ${r.upToDate ? 'up to date, so nothing was sent' : 'published'}`);
+      // An unknown outcome is always said in the app's own words, so they are never left out.
+      else if (r.code === 'outcome-unknown') logged.log?.note(`not published (${r.code}): ${r.message}`);
       else logged.log?.note(`${'receipt' in r ? 'published, but' : 'not published'} (${r.code})`, r.message);
       return r;
     };

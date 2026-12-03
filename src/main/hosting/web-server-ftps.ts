@@ -304,7 +304,9 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
     } catch (e) {
       if (e instanceof basicFtp().FTPError && !client.closed && !DROPPED.has(e.code)) throw e;
       client.close();
-      throw new ConnectionLost(reasonOf(e, secrets));
+      const lost = new ConnectionLost(reasonOf(e, secrets));
+      if (e instanceof basicFtp().FTPError) lost.code = e.code;
+      throw lost;
     }
   };
   const refused = (e: unknown) => e instanceof basicFtp().FTPError && e.code >= 400;
