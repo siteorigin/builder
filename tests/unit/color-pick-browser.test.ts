@@ -29,7 +29,7 @@ const ENTRY = [
   "  window.undo = () => projectHistory('undo');",
   // An edit made in another field, which answers its own refusals.
   "  window.otherEdit = () => claimRefusals((e) => (window.claimed.push(e.message), true), () => applyOps([{ type: 'token.set', tokenId: 'color.text', value: '#111111' }], 'Change Text'));",
-  "  return open ? h(ColorPick, { value, label: 'Brand color', onPick: (v) => applyOps([{ type: 'token.set', tokenId: 'color.brand', value: v }], 'Change Brand', 'token:color.brand:picker') }) : null;",
+  "  return open ? h(ColorPick, { value, label: 'Brand color', onPreview: (v) => window.previews.push(v), onPick: (v) => applyOps([{ type: 'token.set', tokenId: 'color.brand', value: v }], 'Change Brand', 'token:color.brand:picker') }) : null;",
   '}',
   "flushSync(() => createRoot(document.getElementById('root')).render(h(App)));"
 ].join('\n');
@@ -38,6 +38,8 @@ const ENTRY = [
 const BRIDGE = `
   window.calls = [];
   window.saves = [];
+  /** Every step the picker told of at once, before its save (onPreview). */
+  window.previews = [];
   /** The refusals the other field answered itself. */
   window.claimed = [];
   const any = (path) => new Proxy(function () {}, {
@@ -135,6 +137,8 @@ describe.skipIf(!browserInstalled)('a drag in the colour picker saves one step a
   it('saves the first step, then only the last one taken while it was saving', async () => {
     await drag('#0000ff', '#336699', '#2a9d8f', '#e76f51');
     expect(await calls()).toEqual(['#0000ff']);
+    // Every step is told of the moment it is picked, though its save waits: the canvas can show each one.
+    expect(await page.evaluate('window.previews')).toEqual(['#0000ff', '#336699', '#2a9d8f', '#e76f51']);
     // The picker shows the last step picked, not the one being saved.
     expect(await field().inputValue()).toBe('#e76f51');
     await page.evaluate('window.land()');

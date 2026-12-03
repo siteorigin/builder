@@ -65,7 +65,8 @@ import { focusInspector, recoverInspectorFocus } from '../lib/inspector-focus';
 import { SHOW_OWN_STYLE_EVENT } from '../lib/open-destination';
 import { findField, revealField } from '../lib/field-reveal';
 import { usePanelHidden } from '../lib/hideable';
-import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
+import { MEDIA_QUERIES, STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, scopeForWidth, styleSetFor } from '@shared/styles';
+import { endPick, handOverShown, pickRef, previewPick, stylePreviewDecls } from '../lib/style-preview';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
 import { ContentLanguageContext, contentLanguageOf } from '../lib/content-language';
@@ -402,6 +403,8 @@ function applyTableEdit(owner: OwnerRef, nodeId: string, prop: string, edit: Tab
 const styleKey = (property: string, key: string) => (property === 'objectPosition' ? undefined : key);
 /** A style change's size or container width, and its interactive state (hover, focus, pressed) when it is for one. */
 const styleAt = (scope: StyleScope, inState?: StyleState) => (inState ? { scope, state: inState } : { scope });
+/** Set while a code part's style is being sent, so a held step it sends ahead of it shows nothing over it. */
+let codeStyleSending = false;
 /**
  * A design's rules on one of its nodes as its stylesheet writes them: without the group states no group of the design
  * around that node shows (see interaction-groups), so a dormant one never reads as what a placement starts from.
@@ -1499,6 +1502,41 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const set = (prop: string, value: unknown, edit?: PendingEdit) => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop, value }], fieldLabel(state, def.properties[prop]?.label ?? prop, here), `${node.id}:${prop}`);
   const onStyle = (partId: string) => (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState) =>
     commitOps([{ type: 'node.setStyle', owner, nodeId: node.id, partId, ...styleAt(scope, inState), property, value }], styleLabel(state, property, here, partId === 'root' ? undefined : (def.parts[partId]?.label ?? partId), value, inState), styleKey(property, `${node.id}:${partId}:${styleScopeKey(scope, inState)}:${property}`), expectedRevision);
+  // A code placement's part shows a style the moment it is chosen, before its save (lib/style-preview).
+  const showCodeStyle = (partId: string, property: string, value: StyleValue | null, inState?: StyleState) => {
+    const s = getState();
+    const size = scopeForWidth(s.viewport);
+    const decls = partId === 'root' || s.snapshot?.aiBusy || s.styleState ? null : stylePreviewDecls({ state, owner, nodeId: node.id, partId, scope, inState, property, value, size });
+    return decls ? previewPick(`${node.id}:${partId}:${property}`, pickRef(owner, node.id, partId, state), decls, MEDIA_QUERIES[size]) : null;
+  };
+  const onCodeStyle = (partId: string) => {
+    const save = onStyle(partId);
+    return (property: string, value: StyleValue | null, expectedRevision?: number, inState?: StyleState) => {
+      const id = `${node.id}:${partId}:${property}`;
+      // A colour step held for the save before it, sent now because a newer edit is being sent (see pick-gate): the
+      // newer one is what shows; this step only saves.
+      if (codeStyleSending) {
+        const held = save(property, value, expectedRevision, inState);
+        // The step it showed as it was picked is this one (the newest held): handed to this save.
+        handOverShown(id, held);
+        return held;
+      }
+      const handOver = showCodeStyle(partId, property, value, inState);
+      // One that cannot show early takes the control's last step off the canvas, so the save shows.
+      if (!handOver) endPick(id);
+      codeStyleSending = true;
+      let saved: unknown;
+      try {
+        saved = save(property, value, expectedRevision, inState);
+      } finally {
+        codeStyleSending = false;
+      }
+      handOver?.(saved);
+      return saved;
+    };
+  };
+  // A colour dragged in its picker shows each step at once; the step saved last is the one handed to its save.
+  const previewCodeStyle = (partId: string) => (property: string, value: StyleValue) => void showCodeStyle(partId, property, value);
   // A component whose whole design is one image (made from a cropped page image) chooses its focus here.
   const rootNodeId = rootPart?.nodeId ?? def.tree?.rootIds[0];
   const rootNode = rootNodeId ? def.tree?.nodes[rootNodeId] : undefined;
@@ -1928,7 +1966,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
             gridChild={styledPart === 'root' && isGridChild(state, selection, scope)}
             grouped={partInInteractionGroup(def, styledPart, inGroupAt(state, owner, node.id))}
             tokens={tokens}
-            onSet={onStyle(styledPart)}
+            onSet={onCodeStyle(styledPart)}
+            onPreview={previewCodeStyle(styledPart)}
             onReset={(sc, states) => void applyOps(styleResets({ type: 'node.resetStyles', owner, nodeId: node.id, partId: styledPart }, sc, states), forLabel(state, resetWords('Reset overrides', states), here, styledPart === 'root' ? undefined : def.parts[styledPart]?.label))}
             statePart={styledPart === 'root' ? undefined : styledPart}
             target={styledPart === 'root' ? `the ${def.name.toLowerCase()} itself` : `the ${def.parts[styledPart].label.toLowerCase()}`}
