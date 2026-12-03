@@ -250,7 +250,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
     // process is never asked for it.
     // A restart (#3340) sends nothing of the project: what is still being typed has nothing to do with it.
     const started = await afterEditsSettle(
-      () => (o.restart ? Promise.resolve({ problems: [], finish: () => undefined }) : settleEdits()),
+      () => (o.restart ? Promise.resolve({ problems: [], refused: null, finish: () => undefined }) : settleEdits()),
       async (): Promise<HostingPublishResult | RunStop | null> => {
         if (!current()) return null;
         if (j.stopAsked) return cancelled();

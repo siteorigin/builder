@@ -958,7 +958,8 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     answer();
     expect(await publishing).toMatchObject({ ok: true, receipt: { smoke: { status: 'passed' } } });
     expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'passed' } } } });
-    expect(appRestartPending((await c.hostingBinding('full')).binding?.receipt)).toBe(false);
+    const after = await c.hostingBinding('full');
+    expect(after.ok && appRestartPending(after.binding?.receipt)).toBe(false);
   });
 
   it('never restarts an app whose folder no longer holds just what the publish that is waiting put there (#3340)', async () => {

@@ -13683,7 +13683,7 @@ export class Controller {
         url: host.receipt?.url ?? null,
         last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
         // A Node.js app still to be restarted (#3340) is said too, though the project was closed before its check said so.
-        ...(host.receipt?.smoke?.status === 'failed' || appRestartPending(host.receipt) ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
+        ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt)) ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
       },
       git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
     };
