@@ -386,11 +386,13 @@ describe('a theme section set up on a page (#2148)', () => {
     const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From ten.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: string }>;
+    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: unknown }>;
     expect(new Set(items.map((i) => i.id)).size).toBe(2);
+    // An answer is rich text: the words given are kept as its paragraph.
+    const para = (text: string) => [{ type: 'p', spans: [{ text }] }];
     expect(items.map((i) => [i.question, i.answer])).toEqual([
-      ['Do you open on Sundays?', 'From ten.'],
-      ['Is there parking?', 'Behind the hall.']
+      ['Do you open on Sundays?', para('From ten.')],
+      ['Is there parking?', para('Behind the hall.')]
     ]);
     const part = Object.keys(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId].parts).find((p) => p !== 'root' && repeatedPartList(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId], p) === 'items');
     expect(part).toBeDefined();

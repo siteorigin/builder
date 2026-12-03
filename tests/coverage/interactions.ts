@@ -487,7 +487,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'add Lookbook from Pages with Add to header menu checked' },
-      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Add page offers every starter, with the page introduction first chosen' },
+      { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Add page offers Blank and the theme’s page layouts, with the page introduction first chosen' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'a new page title over the limit is kept whole in the Add page form, with the reason' },
       { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'Blank makes a page with no sections' },
       { test: 'tests/e2e/page-starters.mjs', kind: 'e2e', step: 'the page and its sections come in one step, and one Undo takes them all away' },

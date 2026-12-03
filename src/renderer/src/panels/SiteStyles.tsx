@@ -537,18 +537,20 @@ function StyleVariations({ theme, say, disabled }: { theme: ThemePack; say: (tex
 function VariationTile({ theme, name, description, preview, colors, disabled, onApply }: { theme: ThemePack; id: string; name: string; description: string; preview?: string; colors: string[]; disabled: boolean; onApply: () => void }) {
   const shot = usePackPreview(preview ? theme.id : undefined, preview);
   return (
-    <button type="button" className="ss-variation" disabled={disabled} onClick={onApply} title={description}>
-      {shot ? (
-        <img src={shot} alt="" draggable={false} />
-      ) : (
-        <span className="ss-variation-dots" aria-hidden="true">
-          {colors.map((c, i) => (
-            <span key={i} style={{ background: c }} />
-          ))}
-        </span>
-      )}
-      <span className="ss-variation-name">{name}</span>
-    </button>
+    <Tooltip state={description} silent={!description}>
+      <button type="button" className="ss-variation" disabled={disabled} onClick={onApply}>
+        {shot ? (
+          <img src={shot} alt="" draggable={false} />
+        ) : (
+          <span className="ss-variation-dots" aria-hidden="true">
+            {colors.map((c, i) => (
+              <span key={i} style={{ background: c }} />
+            ))}
+          </span>
+        )}
+        <span className="ss-variation-name">{name}</span>
+      </button>
+    </Tooltip>
   );
 }
 

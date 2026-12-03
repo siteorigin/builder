@@ -12,7 +12,7 @@ import { foundationDesign } from './packs';
 
 const released = (componentId: string) => getTheme('foundation').components.find((c) => c.componentId === componentId)!;
 
-/** An FAQ whose questions open from a summary: each item a `details` holding its question, then its answer. */
+/** An FAQ whose questions open from a summary: each item a `details` holding its question, then its answer (rich text, as the release's is). */
 export function editorFaq(): ComponentDefinition {
   const { properties, variantAxes } = structuredClone(released('faq.list'));
   return foundationDesign({
@@ -31,7 +31,7 @@ export function editorFaq(): ComponentDefinition {
       b.el('root', 'section', { name: 'Section' }, [
         b.text('heading', prop('headingLevel'), prop('heading'), { name: 'Heading', when: prop('heading') }),
         b.el('list', 'div', { name: 'Questions' }, [
-          b.repeat('questions', 'items', [b.el('item', 'details', { name: 'Question' }, [b.el('summary', 'summary', { name: 'Summary' }, [b.text('question', 'span', item('question'), { name: 'Question text' })]), b.text('answer', 'p', item('answer'), { name: 'Answer' })])])
+          b.repeat('questions', 'items', [b.el('item', 'details', { name: 'Question' }, [b.el('summary', 'summary', { name: 'Summary' }, [b.text('question', 'span', item('question'), { name: 'Question text' })]), b.rich('answer', item('answer'), { name: 'Answer' })])])
         ])
       ])
   });

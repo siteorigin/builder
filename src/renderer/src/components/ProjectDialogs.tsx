@@ -4,7 +4,7 @@ import type { DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustR
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import { defaultTheme, getTheme, listThemes } from '@catalogue/index';
-import { startersFor, starterProblem, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starters';
+import { startersFor, starterTakesSamples, type StarterId, type StarterOption } from '@catalogue/starter-options';
 import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
@@ -842,7 +842,27 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
   // A redesign starts on another theme than the site's own: the same theme is the same design.
   const [themeId, setThemeId] = useState(() => (redesign ? (themes.find((t) => t.id !== openTheme)?.id ?? defaultTheme().id) : defaultTheme().id));
   const theme = themes.find((t) => t.id === themeId) ?? themes[0] ?? getTheme(themeId);
-  const STARTERS = useMemo(() => startersFor(theme.id).filter((s) => (!s.devOnly || dev) && !starterProblem(s.id, theme.id)).map((s) => ({ ...s, blurb: starterBlurb(s) })), [theme.id, dev]);
+  // A starting point the theme cannot make is left out: each is made once, as Create would make it, by the engine that
+  // comes with the editor's code (loading while the form is filled in), so Welcome's launch never evaluates it.
+  const [refused, setRefused] = useState<{ themeId: string; ids: ReadonlySet<StarterId> } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void loadEditor()
+      .then(({ starterProblem }) => {
+        if (current) setRefused({ themeId: theme.id, ids: new Set(startersFor(theme.id).flatMap((s) => (starterProblem(s.id, theme.id) ? [s.id] : []))) });
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [theme.id]);
+  const STARTERS = useMemo(
+    () =>
+      startersFor(theme.id)
+        .filter((s) => (!s.devOnly || dev) && !(refused?.themeId === theme.id && refused.ids.has(s.id)))
+        .map((s) => ({ ...s, blurb: starterBlurb(s) })),
+    [theme.id, dev, refused]
+  );
   const [chosen, setStarter] = useState<StarterId | null>(null);
   // A starter the chosen theme does not have shows its first.
   const starter: StarterId = STARTERS.find((s) => s.id === chosen)?.id ?? STARTERS[0]?.id ?? 'blank';

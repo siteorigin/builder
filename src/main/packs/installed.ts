@@ -3,7 +3,7 @@
  * anything can open a project or read the catalogue (packs/gate.ts), from the releases in the app's resources and the
  * person's `userData/packs` folder. Adding, changing or removing a pack takes effect at the next start.
  */
-import { recoverInstalls } from './install-file';
+import { recoverInstalls } from './install-recovery';
 import { join } from 'node:path';
 import { registerPacks, type ThemePack } from '@catalogue/index';
 import { BUNDLED_PACK_IDS } from '@catalogue/pack';

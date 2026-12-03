@@ -10,7 +10,7 @@ import { isBinding } from '@shared/types';
 import { newId, stableHash } from '@shared/ids';
 import { findTheme, getTheme } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
-import { CONTENT_REF_RE, type PackInstanceNode, type PackNode, type PackTree, type PageLayout, type Pattern, type StyleVariation } from '@catalogue/content';
+import { CONTENT_REF_RE, type PackInstanceNode, type PackNode, type PackTree, type PageLayout, type Pattern, type SiteKit, type StyleVariation } from '@catalogue/content';
 import { installComponent, makeInstance, clone } from './install';
 import { normalizeProp } from './values';
 import { fillBusinessDetails } from './business-details';
@@ -295,6 +295,13 @@ export function contentMedia(value: unknown): string[] {
   };
   walk(value);
   return [...out];
+}
+
+/** Every sample picture a kit shows (by ID in the theme): its pages, the layouts they use, its header, footer and collections. */
+export function kitMedia(pack: ThemePack, kit: SiteKit): string[] {
+  const layouts = kit.pages.flatMap((p) => (p.layout ? [pack.pageLayouts?.find((l) => l.id === p.layout)] : []));
+  const collectionLayouts = (kit.collections ?? []).flatMap((c) => [c.entryLayout, c.archiveLayout].map((id) => pack.collectionLayouts?.find((l) => l.id === id)));
+  return contentMedia([kit.header, kit.footer, kit.pages, kit.collections, layouts, collectionLayouts]);
 }
 
 /** Apply a style variation: its token values become the site's, over the theme's. */

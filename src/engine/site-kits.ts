@@ -10,7 +10,9 @@ import { newId } from '@shared/ids';
 import type { ThemePack } from '@catalogue/pack';
 import type { SiteKit } from '@catalogue/content';
 import { applyOperation } from './apply';
-import { applyVariation, contentMedia, findPageLayout, placeTree, placeTreeIds, resolveRefs, sampleAssetId, type PlaceContext } from './theme-content';
+import { applyVariation, findPageLayout, kitMedia, placeTree, placeTreeIds, resolveRefs, sampleAssetId, type PlaceContext } from './theme-content';
+
+export { kitMedia };
 import { normalizeProp } from './values';
 import { fail } from './tree';
 import { OPERATION_SCHEMAS, type EditOperation } from '@shared/ops';
@@ -26,13 +28,6 @@ const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined 
 
 export function findKit(pack: ThemePack, kitId: string): SiteKit {
   return pack.siteKits?.find((k) => k.id === kitId) ?? fail(`${pack.name} has no site kit "${kitId}".`);
-}
-
-/** Every sample picture a kit shows (by ID in the theme): its pages, the layouts they use, its header, footer and collections. */
-export function kitMedia(pack: ThemePack, kit: SiteKit): string[] {
-  const layouts = kit.pages.flatMap((p) => (p.layout ? [pack.pageLayouts?.find((l) => l.id === p.layout)] : []));
-  const collectionLayouts = (kit.collections ?? []).flatMap((c) => [c.entryLayout, c.archiveLayout].map((id) => pack.collectionLayouts?.find((l) => l.id === id)));
-  return contentMedia([kit.header, kit.footer, kit.pages, kit.collections, layouts, collectionLayouts]);
 }
 
 /**

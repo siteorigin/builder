@@ -11,6 +11,7 @@ import { BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, comparePackVersions, type 
 import { extractEntries, readZipEntries, ZipError } from '../unzip';
 import { LIMITS, loadPackDir, Refused } from './loader';
 import { PACK_SIGNATURE } from './signing';
+import { asideName } from './install-recovery';
 
 export interface InstallOptions {
   /** The version of the theme already installed, if any; an older release than it is refused. */
@@ -21,9 +22,6 @@ export interface InstallOptions {
   /** Why the release cannot sit beside the installed themes (a component file another theme's would share), or null. */
   clashes?: (pack: ThemePack) => string | null;
 }
-
-/** Where an installed release is moved while another takes its place: found again at startup if the app stopped. */
-export const asideName = (id: string) => `.old-${id}-${randomBytes(6).toString('hex')}`;
 
 /** Every file under `dir`, as paths relative to it with forward slashes. */
 async function filesUnder(dir: string): Promise<string[]> {
@@ -110,18 +108,4 @@ export async function removeInstalledPack(id: string, userDir: string): Promise<
   await fs.rename(dir, gone);
   await fs.rm(gone, { recursive: true, force: true });
   return { ok: true };
-}
-
-/**
- * Put right what an install or removal the app stopped in the middle of left: a release moved aside whose
- * replacement never arrived goes back, and staging and moved-aside folders are cleared. Run before loading.
- */
-export async function recoverInstalls(userDir: string): Promise<void> {
-  const names = await fs.readdir(userDir).catch(() => [] as string[]);
-  for (const name of names) {
-    const aside = /^\.old-([a-z][a-z0-9-]{0,39})-[0-9a-f]{12}$/.exec(name);
-    const dir = join(userDir, name);
-    if (aside && !names.includes(aside[1]) && !(await fs.lstat(join(userDir, aside[1])).catch(() => null))) await fs.rename(dir, join(userDir, aside[1])).catch(() => undefined);
-    else if (aside || name.startsWith('.staging-') || name.startsWith('.gone-')) await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  }
 }

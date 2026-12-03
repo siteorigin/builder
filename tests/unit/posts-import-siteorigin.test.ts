@@ -273,7 +273,7 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h2', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, secondaryLabel: 'Call', secondaryLink: { type: 'tel', target: '123' }, image: { assetId: expect.stringMatching(/^a_so/), alt: 'The oven' } });
     expect(hero.props.eyebrow).toBe('');
     expect(features.props).toMatchObject({ heading: '', eyebrow: '', lead: '', items: [{ title: 'Organic', description: 'Flour from local mills.', linkLabel: 'Our mills', link: { type: 'url', target: 'https://mills.example/' } }, { title: 'Slow', description: 'Long rests.', linkLabel: '', link: { type: 'none' } }] });
-    expect(faq.props).toMatchObject({ heading: 'Questions', items: [{ question: 'Do you deliver?', answer: 'Within five miles.' }], structuredData: false });
+    expect(faq.props).toMatchObject({ heading: 'Questions', items: [{ question: 'Do you deliver?', answer: [{ type: 'p', spans: [{ text: 'Within five miles.' }] }] }], structuredData: false });
     expect(testimonials.props).toMatchObject({ items: [{ quote: 'Best rye in town.', name: 'Ada', role: 'Neighbour', source: '', portrait: { assetId: expect.stringMatching(/^a_so/), alt: 'Ada' } }] });
     expect(prices.props).toMatchObject({ plans: [{ name: 'Weekly loaf', price: '$5', period: 'per week', badge: '', actionLabel: 'Subscribe', actionLink: { type: 'url', target: 'https://shop.example/' } }] });
     expect(text((prices.props.plans as Array<{ features: RichText }>)[0].features)).toEqual(['ul:One loaf | Free delivery']);
