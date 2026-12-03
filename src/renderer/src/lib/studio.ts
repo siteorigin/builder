@@ -268,16 +268,46 @@ export function studioSpec(def: ComponentDefinition, view: StudioView, styled?: 
   return { definitionId: def.id, ...(Object.keys(variants).length ? { variants } : {}), ...(props ? { props } : {}), ...(placed ?? {}), ...(Object.keys(states).length ? { states } : {}) };
 }
 
+/** How long a quick run of changes in Component Studio must pause before its preview is prepared (ms). */
+export const STUDIO_SETTLE_MS = 120;
+
 /**
  * The previews the studio's frame is given, one after another. Every request is numbered and only the latest one's
  * preview goes into the frame; one prepared after a later request was made is released at once, and the frame's
  * previous preview is released as the next one replaces it (the frame starts again for each). `end` releases
  * whatever is still held. Each preview's files stay in the project's dev cache until released.
  */
+/**
+ * How long a preview just prepared, of the project at `revision`, waits before it replaces the frame on screen, when
+ * it waited `waited` ms (StudioLoads.settle) before it was prepared. The preview server holds the next save until a
+ * page has applied this one's update (src/runtime/publication-gate.ts), and the frame on screen is the page that
+ * applies it: replaced before it has, the next save waits out the server's limit. So the preview waits for `applied`
+ * (the latest revision a frame has applied) to reach `revision`, and at most what makes up STUDIO_SETTLE_MS with the
+ * wait before it: the frame is never replaced sooner after the change than when every preview waited that long
+ * before it was even prepared.
+ */
+export function swapHold(waited: number, revision: number | undefined, applied: number | null): number {
+  if (revision === undefined || (applied !== null && applied >= revision)) return 0;
+  return Math.max(0, STUDIO_SETTLE_MS - waited);
+}
+
 export class StudioLoads {
   private request = 0;
   private key: string | null = null;
+  private askedAt: number | null = null;
   constructor(private readonly release: (key: string) => void) {}
+
+  /**
+   * How long a preview asked for at `now` (ms) waits before it is prepared. An edit made after a pause of
+   * STUDIO_SETTLE_MS since the last ask, or the first preview of a component, is prepared at once. One in a quick run
+   * of changes (a drag, edits a moment apart) waits that long, and each ask cancels the wait before it, so the run is
+   * one more preview once it pauses.
+   */
+  settle(now: number, first: boolean): number {
+    const last = this.askedAt;
+    this.askedAt = now;
+    return first || last === null || now - last >= STUDIO_SETTLE_MS ? 0 : STUDIO_SETTLE_MS;
+  }
 
   /** A new request: any still being prepared is out of date from now on. */
   begin(): number {

@@ -9396,7 +9396,205 @@ export const sourceSync: Scenario = {
 /** The scenarios that show every panel, Insert among them, before `thumbs` could run in the same launch. */
 const PANEL_TOURS = ['firstShow', 'panels', 'panelsInUse'] as const;
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, keptEdits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, keptEditsMemory];
+// ---------------------------------------------------------------------------
+// studioEdit
+// ---------------------------------------------------------------------------
+
+/** The project component the studioEdit scenario makes, then edits in Component Studio. */
+export const STUDIO_CARD = 'Benchmark card';
+/** Its Heading property's starting content, as the studio first shows it. */
+export const STUDIO_HEADING = 'Benchmark studio heading';
+/** The steps of studioEdit, each one edit timed to the studio's preview showing it. */
+export const STUDIO_STEPS = ['content', 'style'] as const;
+type StudioStep = (typeof STUDIO_STEPS)[number];
+
+/** The design the scenario makes: a heading showing a property, a paragraph, and a theme component placed in it. */
+const studioCardOps = () => [
+  {
+    type: 'component.upsert',
+    name: STUDIO_CARD,
+    properties: { heading: { type: 'string', label: 'Heading', default: STUDIO_HEADING } },
+    nodes: [
+      { kind: 'element', id: 'root', tag: 'section', children: ['title', 'body', 'cta'] },
+      { kind: 'text', id: 'title', tag: 'h2', text: { $prop: 'heading' } },
+      { kind: 'text', id: 'body', tag: 'p', text: 'A project component the benchmark edits in Component Studio.' },
+      { kind: 'instance', id: 'cta', definitionId: 'foundation.cta.banner' }
+    ]
+  }
+];
+
+/** What the studio's frame fetched since `since` (epoch ms): every request, the preview's own files, and those its cache answered. */
+async function studioFetches(win: Page, since: number): Promise<{ requests: number; previewRequests: number; cachedRequests: number }> {
+  return preview(win)
+    .locator('html')
+    .evaluate((_, from) => {
+      const p = (globalThis as unknown as { performance: { timeOrigin: number; getEntriesByType(t: string): { name: string; startTime: number; transferSize: number }[] } }).performance;
+      const rs = p.getEntriesByType('resource').filter((r) => p.timeOrigin + r.startTime >= from);
+      return {
+        requests: rs.length,
+        previewRequests: rs.filter((r) => r.name.includes('/.siteorigin/cache/dev/isolated/') || r.name.includes('siteorigin-component-preview')).length,
+        cachedRequests: rs.filter((r) => r.transferSize === 0).length
+      };
+    }, since);
+}
+
+/**
+ * One edit in Component Studio, bracketed as `step`, until the studio's preview shows it: `act` makes the edit,
+ * `shows` is true once the preview's frame shows it. Checks that the project moved exactly one revision and that the
+ * preview the studio says it shows is of that revision or later.
+ */
+async function studioStep(ctx: ScenarioContext, step: StudioStep, act: () => Promise<void>, shows: () => Promise<boolean>) {
+  const { win } = ctx;
+  const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+  expect(before, 'no project is open');
+  const target = before.revision + 1;
+  await ctx.mark('studioEdit.step', { scenario: 'studioEdit', step, phase: 'start' });
+  const since = Date.now();
+  await act();
+  for (const end = Date.now() + 60_000; !(await shows().catch(() => false)); ) {
+    expect(Date.now() < end, `the studio's preview did not show the ${step} edit within 60 s`);
+    await sleep(25);
+  }
+  const t = await ctx.waitTrace((tr) => !!tr.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target), 30_000);
+  expect(t.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target), `the studio never said it shows revision ${target} after the ${step} edit`);
+  const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+  expect(after && after.revision === target, `the ${step} edit left the project at revision ${after?.revision}, not ${target}`);
+  const fetched = await studioFetches(win, since);
+  await sleep(ctx.settleMs);
+  await ctx.mark('studioEdit.step', { scenario: 'studioEdit', step, phase: 'end', ...fetched });
+  return after;
+}
+
+export const studioEdit: Scenario = {
+  name: 'studioEdit',
+  after: 'open',
+  description: `Make a project component, open it in Component Studio, then change its Heading’s starting content and its heading’s alignment in the Inspector, each until the studio’s preview shows it.`,
+  async run(ctx) {
+    const { win, projectDir } = ctx;
+    // Not timed: the component is made and opened in the studio, and its heading picked in the preview.
+    const made = await win.evaluate((operations) => (globalThis as unknown as EditorPage).builder.project.apply({ operations } as never, { label: 'Make benchmark card' }), studioCardOps());
+    expect(made.ok, `the benchmark card could not be made: ${JSON.stringify(made).slice(0, 300)}`);
+    const definitionId = (made as { results?: { definitionId?: string }[] }).results?.[0]?.definitionId;
+    expect(typeof definitionId === 'string', 'making the benchmark card returned no component');
+    await win.keyboard.press('ControlOrMeta+K');
+    const input = win.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    await input.waitFor({ timeout: 15_000 });
+    await input.fill(`Open ${STUDIO_CARD} in Component Studio`);
+    await win.getByRole('option', { name: new RegExp(`Open ${STUDIO_CARD} in Component Studio`) }).first().waitFor({ timeout: 15_000 });
+    await win.keyboard.press('Enter');
+    // The studio's frame, showing the component on its own (not the page it replaces), with its heading.
+    await win.locator('.frame-box iframe[src*="/__siteorigin/component/"]').first().waitFor({ timeout: 60_000 });
+    await preview(win).getByRole('heading', { name: STUDIO_HEADING, exact: true }).first().waitFor({ timeout: 60_000 });
+    const heading = preview(win).locator('h2').first();
+    expect((await heading.textContent())?.trim() === STUDIO_HEADING, `the studio shows “${await heading.textContent()}”, not the card’s heading`);
+    await showRailView(win, 'inspect');
+    const field = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Heading', exact: true }).first();
+    // A pick made a moment before the studio's frame takes picks selects nothing: picked again until the Inspector has it.
+    for (let tries = 0; !(await field.isVisible()); tries++) {
+      expect(tries < 10, 'picking the card’s heading in the studio never selected it');
+      await heading.click();
+      await field.waitFor({ timeout: 3_000 }).catch(() => undefined);
+    }
+    await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+    await ctx.mark('scenario.start', { scenario: 'studioEdit' });
+    const doc = () => {
+      const file = join(projectDir, 'siteorigin', 'components', definitionId!, 'component.json');
+      return existsSync(file) ? readFileSync(file, 'utf8') : '';
+    };
+
+    // The property's starting content, as the studio's sample shows it.
+    const text = `Studio heading ${ctx.iteration}`;
+    const one = await studioStep(
+      ctx,
+      'content',
+      async () => {
+        await field.fill(text);
+        await win.keyboard.press('Tab');
+      },
+      async () => (await heading.textContent({ timeout: 1000 }))?.trim() === text
+    );
+    const def = one.state.components[definitionId!] as { properties: Record<string, { default?: unknown }> } | undefined;
+    expect(def?.properties.heading?.default === text, 'the project does not hold the new starting content');
+    expect((JSON.parse(doc() || '{}') as { properties?: Record<string, { default?: unknown }> }).properties?.heading?.default === text, 'the component’s document on disk does not hold the new starting content');
+
+    // A style of the heading, for every placement.
+    const align = win.locator('#dock-panel-inspect').getByRole('combobox', { name: 'Alignment', exact: true }).first();
+    await align.waitFor({ timeout: 15_000 });
+    const two = await studioStep(
+      ctx,
+      'style',
+      () => align.selectOption({ label: 'Center' }).then(() => undefined),
+      async () => (await heading.evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { textAlign: string } }).getComputedStyle(el).textAlign, undefined, { timeout: 1000 })) === 'center'
+    );
+    expect(JSON.stringify(two.state.components[definitionId!]).includes('center'), 'the project does not hold the heading’s new alignment');
+    expect(doc().includes('center'), 'the component’s document on disk does not hold the heading’s new alignment');
+    expect((await heading.textContent())?.trim() === text, 'the studio no longer shows the starting content after the style edit');
+    await ctx.mark('scenario.end', { scenario: 'studioEdit' });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('studioEdit', 'renderer')) && !!t.first('scenario.end', forScenario('studioEdit', 'main')));
+  },
+  measure: (trace) => measureStudioEdit(trace)
+};
+
+/** studioEdit's metrics, each named `studioEdit.<step>.<metric>`. */
+export function measureStudioEdit(trace: Trace): Collector {
+  const m = new Collector();
+  for (const step of STUDIO_STEPS) {
+    const name = (metric: string) => `studioEdit.${step}.${metric}`;
+    const at = (phase: string, proc: 'main' | 'renderer') => trace.first('studioEdit.step', (r) => r.proc === proc && r.attrs?.step === step && r.attrs?.phase === phase);
+    const start = m.need(`studioEdit.step ${step} start`, at('start', 'renderer'));
+    const end = m.need(`studioEdit.step ${step} end`, at('end', 'renderer'));
+    const startMain = m.need(`studioEdit.step ${step} start (main)`, at('start', 'main'));
+    const endMain = m.need(`studioEdit.step ${step} end (main)`, at('end', 'main'));
+    const req = m.need(`edit.requested (${step})`, trace.first('edit.requested', inProc('renderer'), start?.t ?? Infinity, end?.t ?? -Infinity));
+    const target = typeof req?.attrs?.revision === 'number' ? req.attrs.revision + 1 : NaN;
+    const from = req?.t ?? Infinity;
+    const until = end?.t ?? -Infinity;
+    // The first of each of the studio's steps for the edit's revision or a later one.
+    const studio = (mark: string) => trace.first(mark, (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target, from, until);
+    const applied = m.need(`controller.apply (${step})`, trace.first('controller.apply', atRevision(target), from));
+    const changed = m.need(`session.changed (${step})`, trace.first('session.changed', atRevision(target), from));
+    const asked = m.need(`studio.asked (${step})`, studio('studio.asked'));
+    const prepareStart = m.need(`studio.prepareStart (${step})`, studio('studio.prepareStart'));
+    const prepared = m.need(`studio.prepared (${step})`, studio('studio.prepared'));
+    const shown = m.need(`studio.shown (${step})`, studio('studio.shown'));
+    m.span(name('apply'), applied);
+    m.since(name('changed'), req, changed);
+    m.since(name('asked'), req, asked);
+    m.since(name('prepareStart'), req, prepareStart);
+    m.since(name('prepared'), req, prepared);
+    m.since(name('shown'), req, shown);
+    // The stretches: the edit to the studio asking, its wait before preparing, preparing, and the frame loading it.
+    m.since(name('askedToPrepareStart'), asked, prepareStart);
+    m.since(name('prepareStartToPrepared'), prepareStart, prepared);
+    m.since(name('preparedToShown'), prepared, shown);
+    const shownAt = shown?.t ?? -Infinity;
+    const sum = (rs: PerfRecord[]) => rs.reduce((n, r) => n + (r.ms ?? NaN), 0);
+    // Everything the main process spent preparing previews until the step ended, so a later one is still counted.
+    const prepares = trace.all('componentPreview.prepare', inProc('main'), from, until);
+    m.count(name('prepares'), prepares.length);
+    m.ms(name('prepareMain'), sum(prepares));
+    m.ms(name('generate'), sum(trace.all('componentPreview.generate', inProc('main'), from, until)));
+    m.ms(name('write'), sum(trace.all('componentPreview.write', inProc('main'), from, until)));
+    m.count(name('previewFiles'), counter(endMain, 'componentPreview.files') - counter(startMain, 'componentPreview.files'));
+    m.count(name('previewBytes'), counter(endMain, 'componentPreview.bytes') - counter(startMain, 'componentPreview.bytes'), 'bytes');
+    m.count(name('frames'), counter(end, 'studio.frames') - counter(start, 'studio.frames'));
+    // The preview server: the files of previews it read for Vite to compile, and its answer for the preview's page.
+    m.count(name('modulesLoaded'), trace.all('runtime.previewModuleLoaded', inProc('main'), from, until).length);
+    m.count(name('pagesServed'), trace.all('runtime.previewPageAnswered', inProc('main'), from, until).length);
+    const pageAsked = trace.first('runtime.previewPageAsked', inProc('main'), from, shownAt);
+    m.since(name('pageAnswer'), pageAsked, pageAsked && trace.first('runtime.previewPageAnswered', inProc('main'), pageAsked.t, shownAt));
+    // What the frame fetched for the edit (the scenario reads it from the frame once the edit shows).
+    for (const k of ['requests', 'previewRequests', 'cachedRequests']) {
+      const v = end?.attrs?.[k];
+      if (typeof v === 'number') m.count(name(k), v);
+      else m.need(`${name(k)} (the frame's fetches)`, undefined);
+    }
+    m.ms(name('mainStallMax'), stallMax(trace, req, shown));
+  }
+  return m;
+}
+
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, keptEdits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, keptEditsMemory, studioEdit];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS

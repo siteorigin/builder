@@ -252,6 +252,27 @@ revisions the canvas showed). Then, from the watch going off for the outside
 change (when the system tells of it is not the app's doing): `outsideSent` (its snapshot sent to the editor) and
 `outsideApplied` (the canvas showing it), and `outsideReloads` (reloads until the scenario ends).
 
+**`studioEdit`** (after `open`): a project component edited in Component Studio, to the studio's preview showing the
+edit. Before the timed part (untimed): a managed component, `Benchmark card` (a heading showing a `heading` property, a
+paragraph, and a placement of the theme's CTA banner, so its preview carries a code component as a real design does), is
+made through the API and opened from the command menu's "Open Benchmark card in Component Studio", and its heading is
+picked in the preview. Then two edits, each a step: `content` changes the Heading property's starting content in the
+Inspector, `style` sets the heading's Typography alignment to Center. Checks, per step: the project moved exactly one
+revision, the project and the component's document on disk hold the change, the preview's frame shows it (the heading's
+text, its computed alignment), and the editor said the studio shows a preview prepared from that revision or a later
+one (`studio.shown`, marked once the new frame's bridge reports the component on the page). Per step, named
+`studioEdit.<step>.<metric>`, from `edit.requested`: `apply`, `changed`, `asked` (the studio asking for a preview of the
+new revision, `studio.asked`), `prepareStart` (its request sent to the main process), `prepared` (the answer taken) and
+`shown` (the headline); the stretches `askedToPrepareStart` (the wait before preparing), `prepareStartToPrepared` and
+`preparedToShown` (the frame loading it). Until the step ends (`--settle` ms after it shows): `prepares`
+(`componentPreview.prepare` spans) and their time `prepareMain`, `generate`, `write` (`componentPreview.write`),
+`previewFiles` and `previewBytes` (the files the previews were made of, `componentPreview.files` and `.bytes`), `frames`
+(frames loaded for a preview, `studio.frames`), the preview server's `modulesLoaded` (preview files it read for Vite to
+compile, `runtime.previewModuleLoaded`), `pagesServed` and `pageAnswer` (a preview's page asked for to answered,
+`runtime.previewPageAsked`/`Answered`); what the frame fetched from the edit on, read from it once the edit shows:
+`requests`, `previewRequests` (the preview's own files and entry) and `cachedRequests` (answered from the browser's
+cache); and the longest main-process stall until it shows.
+
 **`switch`** (after `open`, and after every other scenario that follows it): with the fixture open, choose File > Open
 Project… and answer its folder chooser (through the app's chooser fixtures) with a second copy of the fixture, trusted and
 in Recent projects behind the first; to the canvas bridge reporting the second copy's home page ready to edit. The
@@ -1193,7 +1214,8 @@ dependency trees worked out to check what they need, `src/main/runtime/manager.t
 `thumbs.captures` (thumbnails photographed), `kept.wants` and `kept.shots` (kept pages asked for and photographed, `src/main/kept-pages.ts`), `hiddenPage.windows` (hidden windows made for a job, `src/main/hidden-page.ts`), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
 fingerprints worked out, and the time the keys took: `src/main/runtime/component-thumbs.ts`), `componentPreview.files`
 and `componentPreview.bytes` (the files an isolated component preview was made of and their size, counted as it is
-made, for every caller, `src/main/controller.ts`), `main.stalls` (main), and
+made, for every caller, `src/main/controller.ts`), `main.stalls` (main), `studio.frames` (frames Component Studio
+loaded for a preview, renderer), and
 `react.commits`, `react.renders`
 (components rendered, counted from each commit's fibers), per panel marked with `timedPanel`
 (`src/renderer/src/lib/perf-panels.tsx`) `panel.<id>.renders` and `panel.<id>.renderMs` (the time between two probes

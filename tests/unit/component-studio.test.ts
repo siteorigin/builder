@@ -5,7 +5,7 @@ import { installComponent, makeInstance } from '@engine/install';
 import { generateComponentPreview } from '@generator/preview';
 import { PREVIEW_MODULE } from '@shared/component-preview';
 import { descOf, listPropFor, needsStudio, refExists, studioRef, studioCtx, studioDescOf, studioDesignCtx, studioPick, designCtx, type BridgeDesc } from '../../src/renderer/src/lib/model';
-import { NEW_STUDIO, StudioLoads, placementOption, studioChoices, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioSpec, studioStates, studioVariants } from '../../src/renderer/src/lib/studio';
+import { NEW_STUDIO, STUDIO_SETTLE_MS, StudioLoads, placementOption, swapHold, studioChoices, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioSpec, studioStates, studioVariants } from '../../src/renderer/src/lib/studio';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { defFile, generateProject } from '@generator/index';
@@ -409,6 +409,33 @@ describe('Component Studio: the previews its frame is given', () => {
     expect(loads.prepared(pending, 'late')).toBe(false);
     expect(release.mock.calls).toEqual([['late']]);
     expect(loads.shows('shown')).toBe(true);
+  });
+
+  it('prepares a single edit at once, and a quick run of edits once it pauses', () => {
+    const loads = new StudioLoads(vi.fn());
+    // The first preview of a component, then an edit made after a pause: neither waits.
+    expect(loads.settle(1000, true)).toBe(0);
+    expect(loads.settle(1000 + STUDIO_SETTLE_MS, false)).toBe(0);
+    // Edits a moment apart: each waits, and each cancels the wait before it, so the run is one more preview.
+    expect(loads.settle(1050 + STUDIO_SETTLE_MS, false)).toBe(STUDIO_SETTLE_MS);
+    expect(loads.settle(1100 + STUDIO_SETTLE_MS, false)).toBe(STUDIO_SETTLE_MS);
+    // Another component's first preview never waits, even in a run.
+    expect(loads.settle(1110 + STUDIO_SETTLE_MS, true)).toBe(0);
+    // A pause, counted from the last ask: the next edit is prepared at once again.
+    expect(loads.settle(1110 + 2 * STUDIO_SETTLE_MS, false)).toBe(0);
+  });
+
+  it('keeps the frame on screen until it has applied the save its replacement was prepared for, never past the settle time', () => {
+    // The frame has applied the save already (or a later one): the preview goes in at once.
+    expect(swapHold(0, 7, 7)).toBe(0);
+    expect(swapHold(0, 7, 8)).toBe(0);
+    // Not yet (or no frame has said anything on this server): prepared at once, it waits up to the settle time.
+    expect(swapHold(0, 7, 6)).toBe(STUDIO_SETTLE_MS);
+    expect(swapHold(0, 7, null)).toBe(STUDIO_SETTLE_MS);
+    // Prepared after waiting the settle time, it waits no more: never sooner, nor later, than every preview once was.
+    expect(swapHold(STUDIO_SETTLE_MS, 7, 6)).toBe(0);
+    // A project with no revision yet has no save to wait for.
+    expect(swapHold(0, undefined, null)).toBe(0);
   });
 });
 
