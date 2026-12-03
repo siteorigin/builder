@@ -2820,6 +2820,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByLabel('Port').fill('2222');
     expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
     await panel.getByLabel('Port').fill('');
+    // Nor over FTPS at the same port.
+    await panel.getByRole('radio', { name: 'FTPS' }).click();
+    await panel.getByLabel('Port').fill('22');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
+    await panel.getByRole('radio', { name: 'SFTP' }).click();
+    await panel.getByLabel('Port').fill('');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
     await panel.getByLabel('Website address').fill('https://app.books.example/');
     // An app folder the connection can't open is never offered to be made, whatever the answer says.
     await panel.getByLabel('App folder', { exact: true }).fill('apps/gone');

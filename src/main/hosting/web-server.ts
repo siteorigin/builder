@@ -765,7 +765,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
     new WebServerError('failed', `The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart (${why.replace(/\.$/, '')}), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.`, 'restart', undefined, { live: true });
   const stopped = () =>
     inPlace
-      ? new WebServerError('outcome-unknown', 'Publishing was canceled as the app was being asked to restart: the new version is on the server, but the app may still be running the old one. Publish again to restart it.', 'restart')
+      ? new WebServerError('failed', 'Publishing was canceled as the app was being asked to restart: the new version is on the server, but the app may still be running the old one. Publish again to restart it.', 'restart', undefined, { live: true })
       : cancelled(state.live);
   for (;;) {
     if (signal.aborted) throw stopped();
@@ -1449,9 +1449,14 @@ async function restartApp(remote: RemoteFolder, folder: string, signal: AbortSig
   const entry = root.get(dir);
   if (entry && entry.type !== 'dir') throw new Error(`${dir} in the app’s folder is not a plain folder`);
   if (!entry) await remote.mkdir(remoteOf(folder, dir));
-  // Written only as a file of its own: a link there would have the write go wherever it points.
-  const marker = entry ? (await remote.list(remoteOf(folder, dir)))?.get(posix.basename(NODE_APP_RESTART_FILE)) : undefined;
-  if (marker && marker.type !== 'file') throw new Error(`${NODE_APP_RESTART_FILE} in the app’s folder is not a plain file`);
+  else {
+    // Written only as a file of its own, in any case the server spells it: a link there would have the write go wherever
+    // it points. A folder that won't list it can't show it isn't one.
+    const listed = await remote.list(remoteOf(folder, dir));
+    if (!listed) throw new Error(`${dir} in the app’s folder can’t be listed`);
+    const name = posix.basename(NODE_APP_RESTART_FILE);
+    if ([...listed].some(([n, e]) => n.toLowerCase() === name && e.type !== 'file')) throw new Error(`${NODE_APP_RESTART_FILE} in the app’s folder is not a plain file`);
+  }
   if (signal.aborted) throw new ConnectionLost('canceled');
   await remote.write(remoteOf(folder, NODE_APP_RESTART_FILE), Buffer.from(`SiteOrigin Builder published a new version at ${new Date().toISOString()}.\n`));
   asked?.();

@@ -1205,8 +1205,31 @@ describe('a Node.js app’s folder', () => {
       }
     };
     const e = (await send(canceling, appBuild(), { signal: stop.signal }).catch((x: unknown) => x)) as WebServerError;
-    expect(e).toMatchObject({ code: 'outcome-unknown', step: 'restart' });
+    expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
     expect(e.message).toMatch(/^Publishing was canceled as the app was being asked to restart: the new version is on the server/);
+
+    // Canceled before any file was in place: nothing changed, and nothing is said of a restart.
+    const early = appFolder();
+    const before = new AbortController();
+    const first: RemoteFolder = { ...early.remote, write: async (path, bytes) => (path.includes('.so-part') ? (before.abort(), Promise.reject(new ConnectionLost('the connection was closed'))) : early.remote.write(path, bytes)) };
+    expect(await send(first, appBuild(), { signal: before.signal }).catch((x: unknown) => x)).toMatchObject({ code: 'cancelled' });
+  });
+
+  it('says a failure on the connection made again as the restart’s, once the files were in place', async () => {
+    const m = appFolder();
+    let connections = 0;
+    const failing = (): RemoteFolder => {
+      const second = ++connections === 2;
+      return {
+        ...m.remote,
+        list: async (dir) => (second && dir === APP ? Promise.reject(new Error('Failure')) : m.remote.list(dir)),
+        write: async (path, bytes) => (path === restartFile && !second ? Promise.reject(new ConnectionLost('the connection was closed')) : m.remote.write(path, bytes))
+      };
+    };
+    const e = (await send(failing, appBuild()).catch((x: unknown) => x)) as WebServerError;
+    expect(connections).toBe(2);
+    expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
+    expect(e.message).toMatch(/^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(.*Failure/);
   });
 
   it('says the new version is on the server when the app can’t be asked to restart', async () => {
@@ -1225,6 +1248,14 @@ describe('a Node.js app’s folder', () => {
     expect(linked).toMatchObject({ code: 'failed', step: 'restart', live: true });
     expect(linked.message).toContain(`(${NODE_APP_RESTART_FILE} in the app’s folder is not a plain file)`);
     expect(link.requests.filter((r) => r === `write ${restartFile}`)).toEqual([]);
+    // In another case, as a server that ignores case would follow it; and in a tmp folder that won't list what is in it.
+    const cased = memoryFolder({ links: new Set([at('tmp/Restart.txt')]) });
+    for (const dir of ['apps', APP, at('tmp'), at('tmp/Restart.txt')]) cased.dirs.set(dir, dir);
+    expect(await send(cased.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({ code: 'failed', step: 'restart', message: expect.stringContaining('is not a plain file') });
+    const hidden = memoryFolder({ unlistable: new Set([at('tmp')]) });
+    for (const dir of ['apps', APP, at('tmp')]) hidden.dirs.set(dir, dir);
+    expect(await send(hidden.remote, appBuild()).catch((x: unknown) => x)).toMatchObject({ code: 'failed', step: 'restart', message: expect.stringContaining('(tmp in the app’s folder can’t be listed)') });
+    expect([...cased.requests, ...hidden.requests].filter((r) => r.startsWith(`write ${at('tmp/')}`))).toEqual([]);
   });
 
   it('never makes the app’s folder, and says plainly that the connection can’t open it', async () => {
@@ -1301,6 +1332,19 @@ describe('a Node.js app’s folder', () => {
     const after = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString());
     expect(Object.keys(after.files)).not.toContain('public/health.txt');
     expect(after.pending).toBeUndefined();
+  });
+
+  it('never deletes a file of the host’s that an interrupted static publish had already put in place', async () => {
+    const m = appFolder();
+    await uploadToWebServer({ target, files: build({ 'index.html': 'old', 'public/health.txt': 'ok\n' }), signal: new AbortController().signal, existingSite: { owner: 'project-1', replace: false, backup: async () => undefined } }, async () => m.remote);
+    // Dropped once the new public/health.txt was renamed into place, before the record said so.
+    const record = JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString());
+    record.pending = { phase: 'applying', puts: { 'public/health.txt': { sha256: sha256(Buffer.from('new\n')), size: 4, temp: 'public/.health.txt.0123456789abcdef.so-part' } } };
+    m.seed(at(PUBLISH_RECORD), JSON.stringify(record));
+    m.seed(at('public/health.txt'), 'new\n');
+    await send(m.remote, appBuild());
+    expect(m.files.get(at('public/health.txt'))?.bytes.toString()).toBe('new\n');
+    expect(Object.keys(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()).files)).not.toContain('public/health.txt');
   });
 
   it('backs up and replaces the startup file cPanel wrote without asking, but asks before replacing an app of the author’s own', async () => {

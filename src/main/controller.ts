@@ -11227,7 +11227,9 @@ export class Controller {
             // Kept until Check what's live finds it, or a publish goes over it: the host may have it (#2656). A web
             // server's upload picks up from its own record in the folder instead, so it is simply published again.
             if (d.code === 'outcome-unknown' && !web) this.hostingUnknown.set(`${owner.projectId}:${Controller.targetKey(bound)}`, { owner, deployId: d.deployId ?? null, revision, before: seen.observed, live, checked: false, mode: bound.mode });
-            outcome.result = fail(d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}) });
+            // A web server's failure once the files were in place (a Node.js app not asked to restart, #3339) is said as its
+            // own: the new version is there, so nothing says the live site hasn't changed.
+            outcome.result = fail(web && d.mayBeLive ? 'outcome-unknown' : d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}) });
           }
           return { ok: false, message: '', warnings: [] };
         }

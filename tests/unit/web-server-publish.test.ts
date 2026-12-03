@@ -850,6 +850,36 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(statSync(join(root, NODE_APP_RESTART_FILE)).mtimeMs).toBeGreaterThan(restarted);
   });
 
+  it('says a publish whose app couldn’t be asked to restart as unconfirmed, with the new version on the server', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    // Where cPanel keeps the app's tmp folder, a file.
+    writeFileSync(join(host.root, APP, 'tmp'), 'not a folder');
+    const r = await publishFull(c);
+    expect(r).toMatchObject({ ok: false, code: 'outcome-unknown' });
+    expect((r as { message: string }).message).toMatch(/^The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart \(tmp in the app’s folder is not a plain folder\)/);
+    expect(readFileSync(join(host.root, APP, 'prerendered/index.html'), 'utf8')).toContain('Built');
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says an app folder the server refuses this account as one the connection can’t open, never the server’s reply', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    await trusted(at);
+    mkdirSync(join(host.root, 'apps/locked'));
+    chmodSync(join(host.root, 'apps/locked'), 0o000);
+    try {
+      expect(await c.hostingSetWebServer({ ...at.app({ folder: 'apps/locked', appRoot: 'apps/locked' }), password: undefined })).toEqual({ ok: false, code: 'not-found', message: appFolderMissingMessage('apps/locked') });
+      // A static site's folder refused the same way is said with the server's reply, as before.
+      const refused = await c.hostingSetWebServer({ ...at.request({ folder: 'apps/locked' }), password: undefined });
+      expect(refused).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('could not be read on the server') });
+    } finally {
+      chmodSync(join(host.root, 'apps/locked'), 0o755);
+    }
+  });
+
   it('signs in to the app with the static site’s password for the very same sign-in alone, and keeps it for the app too', async () => {
     const at = await appSite();
     const { c, host } = at;
