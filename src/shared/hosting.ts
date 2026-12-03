@@ -367,8 +367,10 @@ export const NETLIFY_SIGNIN_NOTICE = 'Signing in gives SiteOrigin Builder access
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
- * token's accounts, Pages projects (a static site), Workers scripts and routes (a full site and its domains), and a
- * custom domain's zone and DNS records (#2646, #2647). The page drops a key it does not know without a word.
+ * token's accounts, Pages projects (a static site), Workers scripts and routes (a full site and its domains), a custom
+ * domain's zone and DNS records (#2646, #2647), and the zone's Single Redirect rules, which send www to a bare domain
+ * (#3328). The page drops a key it does not know without a word. The browser sign-in's scopes (#2624) take the same
+ * Single Redirect permission once it is switched on.
  */
 export const CLOUDFLARE_TOKEN_PERMISSIONS = [
   { key: 'account_settings', type: 'read' },
@@ -377,7 +379,8 @@ export const CLOUDFLARE_TOKEN_PERMISSIONS = [
   { key: 'workers_scripts', type: 'edit' },
   { key: 'workers_routes', type: 'edit' },
   { key: 'zone', type: 'read' },
-  { key: 'dns', type: 'edit' }
+  { key: 'dns', type: 'edit' },
+  { key: 'dynamic_redirect', type: 'edit' }
 ] as const;
 
 /**
@@ -1103,15 +1106,33 @@ export interface HostingDomainRequest {
   name: string;
 }
 
-/** What adding or checking a domain came to: the domain as the host has it now. */
-export type HostingDomainResult = { ok: true; domain: HostingDomain } | HostingFailure;
+/** A domain to add (#2645): with `www`, the author also asks for `www.<name>` to be sent to it (#3328). */
+export interface HostingAddDomainRequest extends HostingDomainRequest {
+  www?: boolean;
+}
 
 /**
- * What removing a domain does to its DNS (#3326), read before the author confirms it: `made`, the DNS record SiteOrigin
- * Builder made for it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or the record
- * at the name is someone else's), so its records stay as they are; `unknown`, the host did not say.
+ * What came of sending `www.<name>` to a bare domain as it was added (#3328): `made`, visitors there are redirected to
+ * it (the redirect and the record it needs are in place); `skipped`, it was not set up, and `reason` says why and what
+ * the author can do. The domain itself was added either way.
  */
-export type HostingDomainDns = 'made' | 'kept' | 'unknown';
+export type HostingWwwRedirect = { status: 'made' } | { status: 'skipped'; reason: string };
+
+/** What adding or checking a domain came to: the domain as the host has it now, and with an add that asked for it, what became of its www. */
+export type HostingDomainResult = { ok: true; domain: HostingDomain; www?: HostingWwwRedirect } | HostingFailure;
+
+/**
+ * Whether removing a domain takes something SiteOrigin Builder made with it (#3326), read before the author confirms:
+ * `made`, it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or what is there is
+ * someone else's), so the DNS stays as it is; `unknown`, the host did not say.
+ */
+export type HostingDnsMade = 'made' | 'kept' | 'unknown';
+
+/** What removing a domain does to its DNS: its own record (#3326), and the redirect from its www with that one's record (#3328). */
+export interface HostingDomainDns {
+  record: HostingDnsMade;
+  www: HostingDnsMade;
+}
 export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns } | HostingFailure;
 
 /**

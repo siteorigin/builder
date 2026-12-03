@@ -496,6 +496,9 @@
   .publish-domain-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
   .publish-domain-warn > span { min-width: 0; text-wrap: pretty; }
   .publish-domain-warn > svg { flex: none; margin-top: 2px; color: var(--amber); }
+  .publish-domain-warn.is-done > svg { color: var(--green); }
+  .publish-domain-www { display: flex; flex-basis: 100%; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-domain-www input { flex: none; margin: 2px 0 0; }
   @media (max-width: 560px) {
     .publish-domain-records thead { display: none; }
     .publish-domain-records, .publish-domain-records tbody, .publish-domain-records tr, .publish-domain-records td { display: block; width: 100%; }

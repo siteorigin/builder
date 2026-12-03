@@ -130,6 +130,7 @@ import {
   type HostingProductionUrlResult,
   type HostingVisitorAccessResult,
   type HostingVisitorAccess,
+  type HostingWwwRedirect,
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
@@ -141,6 +142,7 @@ import {
   type HostingConnection,
   type HostingConnectResult,
   type DnsManager,
+  type HostingDnsMade,
   type HostingDomain,
   type HostingDomainDnsResult,
   type HostingDomainResult,
@@ -11755,11 +11757,21 @@ export class Controller {
     return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: [...new Set([...access.secrets, ...(await this.hostingSecretValues())])] };
   }
 
-  /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. */
-  private static domainAsked(request: unknown): { bindingId: unknown; name: string } | null {
+  /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. `www` only when asked with `true` (#3328). */
+  private static domainAsked(request: unknown): { bindingId: unknown; name: string; www: boolean } | null {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
     const name = hostingDomainName(r.name);
-    return name ? { bindingId: r.bindingId, name } : null;
+    return name ? { bindingId: r.bindingId, name, www: r.www === true } : null;
+  }
+
+  /** What a host said about sending a domain's www to it (#3328), as the editor is told it: never with a saved secret, and nothing when it said nothing. */
+  private static wwwShown(said: unknown, secrets: readonly string[]): HostingWwwRedirect | undefined {
+    if (!said || typeof said !== 'object') return undefined;
+    const x = said as Record<string, unknown>;
+    if (x.status === 'made') return { status: 'made' };
+    if (x.status !== 'skipped') return undefined;
+    const reason = typeof x.reason === 'string' ? redactSecrets(x.reason, secrets).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 600) : '';
+    return { status: 'skipped', reason: reason || 'The host did not say why.' };
   }
 
   /** What a host's answer about a domain says to the editor: the domain itself, or why it can't be shown. */
@@ -11898,7 +11910,16 @@ export class Controller {
       if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
       return await this.hostingDomainWrite(at, doing === 'add', async (signal) => {
         const said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name, signal) : await at.adapter.getDomain!(at.token, at.target, name, signal);
-        return Controller.domainShown(said, name, at.secrets);
+        const shown = Controller.domainShown(said, name, at.secrets);
+        if (!shown.ok || doing !== 'add' || !asked.www || !at.adapter.redirectWww) return shown;
+        // Its www, once the domain is on: whatever comes of it, the domain was added (#3328).
+        let www: HostingWwwRedirect | undefined;
+        try {
+          www = Controller.wwwShown(await at.adapter.redirectWww(at.token, at.target, name, signal), at.secrets);
+        } catch {
+          www = { status: 'skipped', reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.` };
+        }
+        return www ? { ...shown, www } : shown;
       });
     } catch {
       return { ok: false, code: 'failed', message: doing === 'add' ? `${name} could not be added. Try again.` : `${name} could not be checked. Try again.` };
@@ -11919,11 +11940,13 @@ export class Controller {
     try {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
-      if (!at.adapter.domainDns) return { ok: true, dns: 'kept' };
-      const dns = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => 'unknown' as const);
-      return { ok: true, dns: dns === 'made' || dns === 'kept' ? dns : 'unknown' };
+      if (!at.adapter.domainDns) return { ok: true, dns: { record: 'kept', www: 'kept' } };
+      const dns: unknown = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => null);
+      const said = (dns && typeof dns === 'object' ? dns : {}) as Record<string, unknown>;
+      const made = (v: unknown): HostingDnsMade => (v === 'made' || v === 'kept' ? v : 'unknown');
+      return { ok: true, dns: { record: made(said.record), www: made(said.www) } };
     } catch {
-      return { ok: true, dns: 'unknown' };
+      return { ok: true, dns: { record: 'unknown', www: 'unknown' } };
     }
   }
 

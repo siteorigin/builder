@@ -130,6 +130,8 @@ export const NEEDS_PAGES = needsPermission(PAGES_PERMISSION);
 /** The permissions a token needs, beside Pages › Edit, for the app to find a custom domain's zone and add its DNS record there (#2646). */
 export const ZONE_READ_PERMISSION = 'Zone › Zone › Read';
 export const DNS_EDIT_PERMISSION = 'Zone › DNS › Edit';
+/** The permission a token needs, beside those two, for the app to send www to a bare domain with a redirect rule in its zone (#3328). */
+export const REDIRECT_EDIT_PERMISSION = 'Zone › Single Redirect › Edit';
 export const NEEDS_WORKERS = needsPermission(WORKERS_PERMISSION);
 const RATE_LIMITED = 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.';
 
