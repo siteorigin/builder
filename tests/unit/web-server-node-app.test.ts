@@ -1,0 +1,378 @@
+/**
+ * Setting up and keeping the Node.js app a full site is published to through CloudLinux's Node.js selector over SSH
+ * (#3341), against a local SFTP server whose account answers the selector's commands as a stateful fake
+ * (fixtures/cloudlinux-selector.ts, recorded output): the first publish makes the app's folder and creates the app,
+ * later ones change what the build needs changed and restart it through the selector, another app at the address is
+ * never taken over, an app that isn't this project's is changed only at the author's word, a create whose answer was
+ * lost is found rather than made twice, and every command and how it went is in the log, with no secret in it.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DeployFile } from '../../src/main/hosting/provider';
+import { ExistingSiteError, inspectWebServer, testWebServer, uploadToWebServer, WebServerError, type RemoteRun, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import { connectWebServer } from '../../src/main/hosting/web-server-connect';
+import { openWebServerLog } from '../../src/main/hosting/web-server-log';
+import { createCommand, newestUsable, nodeAppHost, nodeAppWanted, planNodeApp, readSelectorReply, restartCommand, selectorCommand, setCommand, type NodeAppWanted } from '../../src/main/hosting/web-server-node-app';
+import type { HostProbe } from '../../src/main/hosting/web-server-probe';
+import { NODE_APP_RESTART_FILE, WEB_SERVER_STARTUP_FILE, webServerNodeReport, type WebServerExistingApp } from '@shared/web-server-app';
+import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
+import { ACCOUNT, APP_SECRETS, fakeSelector, type FakeApp } from './fixtures/cloudlinux-selector';
+import { serverFacts } from './fixtures/web-server-node';
+import { startSftpHost, type SftpHost } from './sftp-test-server';
+
+const PASSWORD = 'node-app-password-for-tests';
+const APP = 'apps/books';
+/** Short deadlines, so a command that never answers is given up on in a test's time. */
+const QUICK = { shell: 2000, folders: 2000, selector: 2000, change: 400 };
+
+const closing: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const close of closing.splice(0).reverse()) await close();
+});
+
+function build(site: Record<string, string>): DeployFile[] {
+  return Object.entries(site).map(([path, text]) => {
+    const bytes = Buffer.from(text);
+    return { path, size: bytes.length, sha1: createHash('sha1').update(bytes).digest('hex'), sha256: createHash('sha256').update(bytes).digest('hex'), read: async () => bytes };
+  });
+}
+
+/** A full site's build, as it is laid out in the app's folder. */
+const SITE = build({ [WEB_SERVER_STARTUP_FILE]: "import('./index.js');\n", 'package.json': '{"type":"module"}\n', 'index.js': 'export {};\n', 'prerendered/index.html': '<h1>Books</h1>' });
+
+/**
+ * The cPanel account `books` over SFTP, its sessions starting in /home/books, whose selector is `selector`: each command
+ * it is asked to run is in the server's requests too, in order with the files.
+ */
+async function account(selector = fakeSelector(), opts: { start?: string } = {}) {
+  const host = await startSftpHost({ username: ACCOUNT.username, password: PASSWORD, ident: 'OpenSSH_8.0' });
+  closing.push(() => host.close());
+  host.home = opts.start ?? ACCOUNT.home;
+  mkdirSync(join(host.root, 'home/books/public_html'), { recursive: true });
+  host.exec = (command) => {
+    host.requests.push(`EXEC ${command}`);
+    return selector.exec(command);
+  };
+  const target: WebServerTarget = { protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, password: PASSWORD, folder: APP, trustedFingerprint: host.fingerprint };
+  const wanted = nodeAppWanted(APP, 'https://books.example')!;
+  const log: string[] = [];
+  const publish = (extra: Partial<WebServerUploadRequest> & { approved?: string | null; wanted?: NodeAppWanted } = {}) => {
+    const { approved = null, wanted: want = wanted, ...rest } = extra;
+    return uploadToWebServer(
+      {
+        target,
+        files: SITE,
+        signal: new AbortController().signal,
+        app: true,
+        nodeApp: { wanted: want, owner: 'project-1', approved },
+        existingSite: { owner: 'project-1', replace: approved !== null, backup: async () => {} },
+        selectorTimeouts: QUICK,
+        log: openWebServerLog((entry) => void log.push(entry), 'publish', target),
+        ...rest
+      },
+      connectWebServer
+    );
+  };
+  const folder = join(host.root, 'home/books', APP);
+  return { host, selector, target, wanted, publish, folder, log };
+}
+
+const failure = async (p: Promise<unknown>) =>
+  p.then(
+    () => {
+      throw new Error('it went ahead');
+    },
+    (e: unknown) => e as WebServerError
+  );
+
+/** The server's requests that sent a file into place or ran one of the selector's changes, in order. */
+const steps = (host: SftpHost) => host.requests.filter((r) => /^EXEC cloudlinux-selector (create|set|restart) /.test(r) || (/^RENAME /.test(r) && !r.includes('.siteorigin-publish'))).map((r) => (r.startsWith('EXEC') ? r.split(' ')[2] : 'file'));
+
+const fakeApp = (extra: Partial<FakeApp> = {}): FakeApp => ({ domain: 'books.example', uri: '', version: '22.18.0', startup: WEB_SERVER_STARTUP_FILE, mode: 'production', status: 'started', ...extra });
+
+describe('the selector’s commands and answers', () => {
+  it('gives every value of the app’s as a single-quoted --flag=value word, and refuses one the shell would change', () => {
+    const wanted = nodeAppWanted('apps/my books', 'https://books.example/shop')!;
+    expect(createCommand(wanted, '24')).toBe("cloudlinux-selector create --json --interpreter nodejs --app-root='apps/my books' --domain='books.example' --app-uri='shop' --version='24' --app-mode='production' --startup-file='app.cjs'");
+    expect(createCommand(nodeAppWanted(APP, 'https://books.example')!, '22')).toContain("--app-uri=''");
+    expect(setCommand(APP, { version: '24', startupFile: null, address: null })).toBe("cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --new-version='24'");
+    expect(setCommand(APP, { version: null, startupFile: 'app.cjs', address: { domain: 'books.example', path: 'v2' } })).toBe(
+      "cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --startup-file='app.cjs' --new-domain='books.example' --new-app-uri='v2'"
+    );
+    expect(restartCommand('-books')).toBe("cloudlinux-selector restart --json --interpreter nodejs --app-root='-books'");
+    for (const root of ["it's", 'books!', 'a\\b']) expect(() => selectorCommand('restart', root)).toThrow();
+  });
+
+  it('takes success only as the selector says it, and says a failure in its own few words, never the selector’s', () => {
+    const run = (stdout: string, code: number | null = 0, truncated = false): RemoteRun => ({ stdout, stderr: '', code, truncated });
+    expect(readSelectorReply(run('Last login: today\n{"result": "success", "timestamp": 1508666792.86}\n'))).toEqual({ ok: true });
+    expect(readSelectorReply(run('{"result": "success"}', 1))).toMatchObject({ ok: false });
+    expect(readSelectorReply(run('{"result": "success"}', 0, true))).toEqual({ ok: false, why: 'its answer was too long to read', sure: false });
+    expect(readSelectorReply(run('Traceback (most recent call last):', 1))).toEqual({ ok: false, why: 'it stopped with exit status 1', sure: true });
+    expect(readSelectorReply(run('', 0))).toEqual({ ok: false, why: 'its answer wasn’t one it gives', sure: false });
+    expect(readSelectorReply(run('{"result": "Stopped"}', null))).toEqual({ ok: false, why: 'it answered with an error (exit status unknown)', sure: false });
+    const said = readSelectorReply(run(JSON.stringify({ result: `Permission denied: /home/books/.env holds ${APP_SECRETS[1]}`, context: { secret: APP_SECRETS[0] } }), 1));
+    expect(said).toEqual({ ok: false, why: 'it answered with an error: permission denied (exit status 1)', sure: true });
+    expect(readSelectorReply(run('{"result": "Domain shop.example is not owned by user books"}', 1))).toMatchObject({ why: 'it answered with an error: the domain isn’t one of this account’s (exit status 1)' });
+    expect(readSelectorReply(run('{"result": "Something else at /home/books/private"}', 1))).toMatchObject({ why: 'it answered with an error (exit status 1)' });
+  });
+});
+
+describe('what a publish does about the app', () => {
+  const host = (apps: WebServerExistingApp[], versions = serverFacts().versions!) => ({ managed: true as const, apps, version: newestUsable(versions, NODE_SERVER_MIN_VERSION)!, homes: [ACCOUNT.home] });
+  const existing = (extra: Partial<WebServerExistingApp> = {}): WebServerExistingApp => ({ root: APP, domain: 'books.example', path: '', version: '22.18.0', startupFile: 'app.cjs', mode: 'production', running: true, ...extra });
+  const wanted = nodeAppWanted(APP, 'https://books.example')!;
+
+  it('creates the app on the newest Node.js the host offers that the build surely runs on', () => {
+    // 24 is installed but not enabled, so 22.18.0 is the newest an app may use.
+    expect(planNodeApp(host([]), wanted)).toEqual({ do: 'create', version: '22' });
+    const versions = [
+      { name: '22', full: null, enabled: true },
+      { name: '20', full: '20.19.0', enabled: true },
+      { name: '24', full: '24.5.0', enabled: true },
+      { name: '26', full: null, enabled: false }
+    ];
+    expect(newestUsable(versions, NODE_SERVER_MIN_VERSION)).toMatchObject({ name: '24' });
+    // A 22 that doesn't say which release it is may be older than the build needs.
+    expect(newestUsable(versions.slice(0, 2), NODE_SERVER_MIN_VERSION)).toBeNull();
+  });
+
+  it('never takes over another app at the address, and changes only what the build needs of the one in the folder', () => {
+    const other = existing({ root: 'apps/old', version: '18.20.8', startupFile: 'server.mjs' });
+    const refused = planNodeApp(host([other]), wanted);
+    expect(refused).toMatchObject({ do: 'refuse' });
+    expect(refused.do === 'refuse' && refused.message).toBe(
+      'books.example is already the address of another app on the server, in the folder apps/old (Node.js 18.20.8, starting from server.mjs, at books.example, production), so nothing was published. Choose another address, set the App folder to apps/old to publish to that app instead (SiteOrigin Builder asks before changing it), or remove that app in cPanel’s Setup Node.js App first.'
+    );
+    // The same address on another domain, or a path below it, is another address.
+    expect(planNodeApp(host([existing({ root: 'apps/old', domain: 'shop.example' }), existing({ root: 'apps/v1', path: 'v1' })]), wanted)).toMatchObject({ do: 'create' });
+    expect(planNodeApp(host([existing()]), wanted)).toMatchObject({ do: 'keep', changes: null });
+    expect(planNodeApp(host([existing({ domain: 'BOOKS.example' })]), wanted)).toMatchObject({ do: 'keep', changes: null });
+    expect(planNodeApp(host([existing({ version: '20.19.0', startupFile: 'server.js', path: 'old' })]), wanted)).toMatchObject({
+      do: 'keep',
+      changes: { version: '22', startupFile: 'app.cjs', address: { domain: 'books.example', path: '' } }
+    });
+    // A version that may be older than the build needs is changed, and one the selector doesn't say is too.
+    expect(planNodeApp(host([existing({ version: '22' })]), wanted)).toMatchObject({ changes: { version: '22', startupFile: null, address: null } });
+    expect(planNodeApp(host([existing({ version: null })]), wanted)).toMatchObject({ changes: { version: '22' } });
+  });
+
+  it('sets the app up itself only where the selector is usable and the upload’s folder is the app’s folder below the home folder', () => {
+    const probe = (extra: Partial<HostProbe> = {}, facts = serverFacts()): HostProbe => ({ report: webServerNodeReport(facts), software: null, checks: [], appsLeftOut: 0, homeReal: ACCOUNT.home, startReal: ACCOUNT.home, ...extra });
+    expect(nodeAppHost(probe(), APP, wanted)).toMatchObject({ managed: true, version: { name: '22' }, homes: [ACCOUNT.home] });
+    expect(nodeAppHost(probe(), `${ACCOUNT.home}/${APP}`, wanted)).toMatchObject({ managed: true });
+    // The home folder reached through a link is the same home.
+    expect(nodeAppHost(probe({ homeReal: '/home2/books', startReal: '/home2/books' }), `/home2/books/${APP}`, wanted)).toMatchObject({ managed: true, homes: [ACCOUNT.home, '/home2/books'] });
+    // A session that starts somewhere else names another folder by the same path; so does another path.
+    expect(nodeAppHost(probe({ startReal: `${ACCOUNT.home}/public_html` }), APP, wanted)).toEqual({ managed: false, why: null });
+    expect(nodeAppHost(probe(), 'apps/other', wanted)).toEqual({ managed: false, why: null });
+    expect(nodeAppHost(probe({ startReal: null }), APP, wanted)).toEqual({ managed: false, why: null });
+    // No commands, or no Node.js the build runs on: cPanel's own setup.
+    expect(nodeAppHost(probe({}, serverFacts({ commands: false, selector: null, versions: null, apps: null, home: null, folder: null })), APP, wanted)).toEqual({ managed: false, why: null });
+    expect(nodeAppHost(probe({}, serverFacts({ versions: [{ name: '20', full: '20.19.0', enabled: true }] })), APP, wanted)).toEqual({ managed: false, why: null });
+    // A folder whose name the shell would change: said, as it is the one thing the author can change.
+    const quoted = nodeAppWanted("apps/bob's", 'https://books.example')!;
+    expect(nodeAppHost(probe(), "apps/bob's", quoted)).toMatchObject({ managed: false, why: expect.stringContaining("a ' or ! in it") });
+  });
+});
+
+describe('publishing to an app the selector sets up (#3341)', () => {
+  it('makes the folder, creates the app, uploads, and restarts it through the selector, with no restart file', async () => {
+    const { host, selector, publish, folder } = await account();
+    expect(await publish()).toMatchObject({ uploaded: SITE.length });
+    expect(selector.changes()).toEqual([
+      "cloudlinux-selector create --json --interpreter nodejs --app-root='apps/books' --domain='books.example' --app-uri='' --version='24' --app-mode='production' --startup-file='app.cjs'",
+      "cloudlinux-selector restart --json --interpreter nodejs --app-root='apps/books'"
+    ]);
+    expect(selector.apps.get(APP)).toEqual(fakeApp({ version: '24.5.0' }));
+    // The folder made a part at a time below the home folder, before the app was created in it.
+    expect(host.requests.filter((r) => r.startsWith('MKDIR') && !r.startsWith('MKDIR /home/books/apps/books/'))).toEqual(['MKDIR /home/books/apps', 'MKDIR /home/books/apps/books']);
+    expect(host.requests.findIndex((r) => r.startsWith('MKDIR /home/books/apps/books'))).toBeLessThan(host.requests.findIndex((r) => r.includes('selector create')));
+    expect(readFileSync(join(folder, WEB_SERVER_STARTUP_FILE), 'utf8')).toBe("import('./index.js');\n");
+    // Restarted once the record of the files was final, and never by a restart file.
+    expect(steps(host).at(-1)).toBe('restart');
+    expect(host.requests.findLastIndex((r) => r.startsWith('RENAME') && r.endsWith('/.siteorigin-publish.json'))).toBeLessThan(host.requests.findIndex((r) => r.includes('selector restart')));
+    expect(existsSync(join(folder, NODE_APP_RESTART_FILE))).toBe(false);
+
+    // Again: the app found as the build needs it, nothing changed, and restarted again.
+    expect(await publish()).toMatchObject({ uploaded: 0, unchanged: SITE.length });
+    expect(selector.changes('create')).toHaveLength(1);
+    expect(selector.changes('set')).toEqual([]);
+    expect(selector.changes('restart')).toHaveLength(2);
+  });
+
+  it('creates the app at a path below the domain', async () => {
+    const { selector, publish } = await account();
+    await publish({ wanted: nodeAppWanted(APP, 'https://books.example/shop')! });
+    expect(selector.apps.get(APP)).toMatchObject({ domain: 'books.example', uri: 'shop' });
+  });
+
+  it('changes this project’s app as a later build needs: its Node.js before the files go up, its startup file and address after', async () => {
+    const { host, selector, publish, wanted } = await account(fakeSelector({ versions: { '22.18.0': 'enabled', '24.5.0': 'disabled' } }));
+    await publish();
+    expect(selector.apps.get(APP)).toMatchObject({ version: '22.18.0' });
+    // The host enables Node.js 24, and a later Builder's build needs it, starts from another file, and answers at another path.
+    selector.versions['24.5.0'] = 'enabled';
+    const later = { ...wanted, minNode: '24.0.0', startupFile: 'start.cjs', path: 'v2' };
+    const before = host.requests.length;
+    const changed = selector.changes().length;
+    const files = [...SITE, ...build({ 'start.cjs': "import('./index.js');\n" })];
+    expect(await publish({ wanted: later, files })).toMatchObject({ uploaded: 1 });
+    expect(selector.changes().slice(changed)).toEqual([
+      "cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --new-version='24'",
+      "cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --startup-file='start.cjs' --new-domain='books.example' --new-app-uri='v2'",
+      "cloudlinux-selector restart --json --interpreter nodejs --app-root='apps/books'"
+    ]);
+    expect(steps({ ...host, requests: host.requests.slice(before) } as SftpHost)).toEqual(['set', 'file', 'set', 'restart']);
+    expect(selector.apps.get(APP)).toEqual(fakeApp({ version: '24.5.0', startup: 'start.cjs', uri: 'v2' }));
+  });
+
+  it('never takes over another app at the address: nothing is made, created or sent', async () => {
+    const { host, selector, publish } = await account(fakeSelector({ apps: { 'apps/old': fakeApp({ version: '20.19.0', startup: 'server.js', mode: 'development' }) } }));
+    const e = await failure(publish());
+    expect(e).toBeInstanceOf(WebServerError);
+    expect(e).toMatchObject({ code: 'invalid', step: 'app' });
+    expect(e.message).toMatch(/^books\.example is already the address of another app on the server, in the folder apps\/old \(Node\.js 20\.19\.0, starting from server\.js, at books\.example, development\)/);
+    expect(selector.changes()).toEqual([]);
+    expect(host.requests.filter((r) => /^(MKDIR|OPEN w|RENAME)/.test(r))).toEqual([]);
+  });
+
+  it('changes an app that isn’t this project’s only at the author’s word, for the app as they were shown it', async () => {
+    const theirs = fakeApp({ version: '20.19.0', startup: 'server.js', mode: 'development' });
+    const { host, selector, publish, folder } = await account(fakeSelector({ apps: { [APP]: theirs } }));
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'server.js'), 'their own app');
+    const asked = await failure(publish());
+    expect(asked).toBeInstanceOf(ExistingSiteError);
+    expect(asked.message).toBe(
+      'The folder apps/books on the server is already an app in cPanel’s Setup Node.js App (Node.js 20.19.0, starting from server.js, at books.example, development), so nothing was published. Replace it to publish there: SiteOrigin Builder changes the app to Node.js 24, starting from app.cjs, and backs up the files it replaces first.'
+    );
+    expect(selector.changes()).toEqual([]);
+    expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([]);
+    const seen = (asked as ExistingSiteError).app!;
+    // The author's word for another app than this one is no word for it.
+    expect(await failure(publish({ approved: seen.replace('20.19.0', '18.20.8') }))).toBeInstanceOf(ExistingSiteError);
+    await publish({ approved: seen });
+    expect(selector.apps.get(APP)).toEqual({ ...theirs, version: '24.5.0', startup: WEB_SERVER_STARTUP_FILE });
+    // Its mode is the author's: only what the build needs is changed. Their own file is left where it is.
+    expect(readFileSync(join(folder, 'server.js'), 'utf8')).toBe('their own app');
+  });
+
+  it('changes an app set up by hand for this project without asking once its record shows it published there', async () => {
+    const { selector, publish } = await account(fakeSelector({ apps: { [APP]: fakeApp({ version: '22.18.0' }) } }));
+    // Set up by hand as the build needs it: published to, nothing changed.
+    await publish();
+    expect(selector.changes('set')).toEqual([]);
+    // A later build needs Node.js 24: the app is this project's now, its record holding the file it starts from.
+    await publish({ wanted: { ...nodeAppWanted(APP, 'https://books.example')!, minNode: '24.0.0' } });
+    expect(selector.changes('set')).toEqual(["cloudlinux-selector set --json --interpreter nodejs --app-root='apps/books' --new-version='24'"]);
+  });
+
+  it('says a failed create in its own words, with nothing uploaded and no secret repeated', async () => {
+    const selector = fakeSelector();
+    const { host, publish, log } = await account(selector);
+    selector.next.create = { instead: { stdout: JSON.stringify({ result: `Domain books.example is not owned by user books; DATABASE_URL=${APP_SECRETS[1]}`, timestamp: 1 }), code: 1 } };
+    const e = await failure(publish());
+    expect(e).toMatchObject({ code: 'failed', step: 'app' });
+    expect(e.message).toBe(
+      'The server’s Node.js selector couldn’t set up the app (it answered with an error: the domain isn’t one of this account’s (exit status 1)), so nothing was published. Check the app’s folder and address, or set up the app in cPanel’s Setup Node.js App first.'
+    );
+    expect(selector.changes('restart')).toEqual([]);
+    expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([]);
+    expect(log.join('\n')).not.toContain(APP_SECRETS[1]);
+  });
+
+  it('finds an app whose create answer was lost and carries on with it, never creating a second', async () => {
+    const selector = fakeSelector();
+    const { publish } = await account(selector);
+    // Created, then the connection dropped before the answer: the next connection finds it.
+    selector.next.create = { after: 'drop' };
+    expect(await publish({ reconnects: 1 })).toMatchObject({ uploaded: SITE.length });
+    expect(selector.changes('create')).toHaveLength(1);
+    expect(selector.changes('restart')).toHaveLength(1);
+    expect(selector.apps.get(APP)).toEqual(fakeApp({ version: '24.5.0' }));
+  });
+
+  it('carries on with an app created though its answer never came, and stops when the selector doesn’t list one', async () => {
+    const done = fakeSelector();
+    const at = await account(done);
+    done.next.create = { after: 'hang' };
+    expect(await at.publish()).toMatchObject({ uploaded: SITE.length });
+    expect(done.changes('create')).toHaveLength(1);
+
+    const lost = fakeSelector();
+    const other = await account(lost);
+    lost.next.create = { instead: 'hang' };
+    const e = await failure(other.publish());
+    expect(e).toMatchObject({ code: 'failed', step: 'app' });
+    expect(e.message).toBe('SiteOrigin Builder asked the server’s Node.js selector to set up the app, but had no answer it could read, so nothing was published. Publish again: SiteOrigin Builder looks for the app first, and goes on with it if it was set up.');
+    expect(other.host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([]);
+    // The next publish looks first, and creates it then.
+    expect(await other.publish()).toMatchObject({ uploaded: SITE.length });
+    expect(lost.changes('create')).toHaveLength(2);
+  });
+
+  it('says a restart the selector refused, or a change once the files are in place, as the new version being on the server', async () => {
+    const selector = fakeSelector();
+    const { publish } = await account(selector);
+    selector.next.restart = { instead: { stdout: '{"result": "Error restarting /home/books/apps/books"}', code: 1 } };
+    const e = await failure(publish());
+    expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true });
+    expect(e.message).toBe(
+      'The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart (the server’s Node.js selector: it answered with an error (exit status 1)), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.'
+    );
+
+    selector.next.set = { instead: { stdout: '{"result": "Permission denied"}', code: 1 } };
+    const moved = await failure(publish({ wanted: nodeAppWanted(APP, 'https://books.example/v2')! }));
+    expect(moved).toMatchObject({ code: 'failed', step: 'restart', live: true });
+    expect(moved.message).toMatch(/^The new version is on the server, but the server’s Node.js selector couldn’t change the app to at books\.example\/v2 \(it answered with an error: permission denied \(exit status 1\)\)/);
+    // A change whose answer was lost after it was made is found, and the app restarted on the next connection.
+    selector.next.set = { after: 'drop' };
+    await publish({ wanted: nodeAppWanted(APP, 'https://books.example/v2')!, reconnects: 1 });
+    expect(selector.apps.get(APP)).toMatchObject({ uri: 'v2' });
+  });
+
+  it('writes each command and how it went to the log, never the password, the selector’s answers or an app’s secrets', async () => {
+    const selector = fakeSelector({ apps: { 'apps/shop': fakeApp({ uri: 'shop', env: { DATABASE_URL: APP_SECRETS[1] } }) } });
+    const { publish, log } = await account(selector);
+    await publish();
+    const text = log.join('\n');
+    expect(text).toContain("Node.js selector: create the app: cloudlinux-selector create --json --interpreter nodejs --app-root='apps/books'");
+    expect(text).toMatch(/Node\.js selector: create the app: done in \d+ms, success/);
+    expect(text).toMatch(/Node\.js selector: restart the app: done in \d+ms, success/);
+    for (const secret of [PASSWORD, ...APP_SECRETS, 'Welcome back']) expect(text).not.toContain(secret);
+  });
+});
+
+describe('looking at an app the selector sets up, before anything is built (#3341)', () => {
+  it('saves a target whose app’s folder isn’t there yet, the host report saying the first publish sets it up', async () => {
+    const { target, wanted, host } = await account();
+    const tested = await testWebServer(target, connectWebServer, new AbortController().signal, { app: true, nodeApp: wanted, builder: '1.4.0' });
+    expect(tested.found).toEqual([]);
+    expect(tested.host).toMatchObject({ status: 'available' });
+    expect(tested.host.text).toContain('- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder\n');
+    // Nothing made, created or written by the test.
+    expect(host.requests.filter((r) => /^(MKDIR|OPEN w)/.test(r) || r.includes('selector create'))).toEqual([]);
+    // Without the selector, an app's folder that isn't there is cPanel's to make, as before.
+    const plain = await account(fakeSelector());
+    plain.host.exec = null;
+    expect(await failure(testWebServer(plain.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: plain.wanted }))).toMatchObject({ code: 'not-found' });
+    // Another app at the address is said at once.
+    const taken = await account(fakeSelector({ apps: { 'apps/old': fakeApp() } }));
+    expect(await failure(testWebServer(taken.target, connectWebServer, new AbortController().signal, { app: true, nodeApp: taken.wanted }))).toMatchObject({ code: 'invalid', step: 'app' });
+  });
+
+  it('says whether the publish sets the app up, and what of an app that isn’t this project’s it would change', async () => {
+    const { target, wanted } = await account();
+    expect(await inspectWebServer(target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, wanted)).toEqual({ found: [], managed: true });
+    const theirs = await account(fakeSelector({ apps: { [APP]: fakeApp({ version: '20.19.0' }) } }));
+    const looked = await inspectWebServer(theirs.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, theirs.wanted);
+    expect(looked).toMatchObject({ found: [], managed: true, change: { message: expect.stringContaining('changes the app to Node.js 24') } });
+    // Elsewhere than the home folder: cPanel's own setup, and its folder must be there.
+    const elsewhere = await account(fakeSelector(), { start: `${ACCOUNT.home}/public_html` });
+    mkdirSync(join(elsewhere.host.root, 'home/books/public_html', APP), { recursive: true });
+    expect(await inspectWebServer(elsewhere.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, elsewhere.wanted)).toEqual({ found: [] });
+  });
+});

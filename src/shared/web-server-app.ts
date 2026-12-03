@@ -21,7 +21,7 @@ export interface WebServerNodeApp {
   root: string;
   /** The file that starts the app, below its folder (Application startup file). */
   startupFile: string;
-  /** The oldest Node.js the build runs on, as a full version (`22.17.0`): NODE_SERVER_MIN_VERSION or newer. */
+  /** The oldest Node.js the build ran on when the target was saved, as a full version (`22.17.0`). A publish sets the app up for its own build's (#3341). */
   minNode: string;
 }
 
@@ -90,10 +90,13 @@ export function nodeVersionMeets(version: string, min: string): boolean | null {
 /** Whether `v` is a minimum Node.js version as a target keeps it: a full version, no older than every Node.js server build needs. */
 export const webServerMinNodeOk = (v: unknown): v is string => nodeVersionOk(v) && v.split('.').length === 3 && nodeVersionMeets(v, NODE_SERVER_MIN_VERSION) === true;
 
-/** Whether `v` is a Node.js app as a target keeps it. */
+/**
+ * Whether `v` is a Node.js app as a target keeps it. Its minimum is what the build needed when the target was saved, any
+ * full version: a later Builder's build may need a newer one, which publishing sets the app up for (#3341).
+ */
 export function webServerNodeAppOk(v: unknown): v is WebServerNodeApp {
   const a = v as WebServerNodeApp;
-  return !!a && typeof a === 'object' && webServerAppRoot(a.root) !== null && webServerAppRoot(a.root) === a.root && webServerStartupFile(a.startupFile) !== null && webServerMinNodeOk(a.minNode);
+  return !!a && typeof a === 'object' && webServerAppRoot(a.root) !== null && webServerAppRoot(a.root) === a.root && webServerStartupFile(a.startupFile) !== null && nodeVersionOk(a.minNode) && a.minNode.split('.').length === 3;
 }
 
 /** A Node.js version CloudLinux's selector offers. */

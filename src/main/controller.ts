@@ -95,6 +95,7 @@ import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
 import { openWebServerLog, type WebServerLog, type WebServerLogWrite } from './hosting/web-server-log';
 import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, webServerTarget, type WebServerHostAdapter } from './hosting/web-server-host';
+import { nodeAppWanted } from './hosting/web-server-node-app';
 import {
   ownDeployIds,
   receiptDeployIds,
@@ -9549,8 +9550,11 @@ export class Controller {
   private domainConfirmKey = randomBytes(32);
   /** The projects whose web server target is being kept as it was saved (hostingSetWebServer): no publish starts meanwhile. */
   private webServerSaving = new Set<ProjectSession>();
-  /** Where each web server target last found a website in its folder (#2659): replacing it is agreed to there alone (#3294). */
-  private webServerFound = new Map<string, { s: ProjectSession; endpoint: string }>();
+  /**
+   * Where each web server target last found a website in its folder (#2659): replacing it is agreed to there alone
+   * (#3294). `app`: the Node.js app in the folder as it was found, when the question was whether to change it (#3341).
+   */
+  private webServerFound = new Map<string, { s: ProjectSession; endpoint: string; app?: string }>();
   private settingEnv(s: ProjectSession | null): boolean {
     if (!s) return false;
     const owner = this.deployOwner(s);
@@ -10487,6 +10491,8 @@ export class Controller {
         owner: s.state.manifest.projectId,
         makeFolder: !full && r.makeFolder === true,
         app: full,
+        // An app's folder that isn't there yet is the first publish's to make, where the server can set the app up (#3341).
+        ...(nodeApp ? { nodeApp: nodeAppWanted(nodeApp.root, address) ?? undefined } : {}),
         log: openWebServerLog(this.webServerLog, 'Test and connect', tested),
         builder: app.getVersion()
       }));
@@ -11013,7 +11019,7 @@ export class Controller {
         // in another way since (#3294) is asked again, as that server's folder may hold another website.
         const found = this.webServerFound.get(binding.id);
         const replaceSite = r.replaceSite === true && found?.s === s && found.endpoint === Controller.webServerEndpoint(binding.server);
-        const ready = await this.webServerHostFor(s, binding, replaceSite, logged);
+        const ready = await this.webServerHostFor(s, binding, replaceSite, logged, replaceSite ? (found?.app ?? null) : null);
         if ('ok' in ready) return { ...ready, warnings: [] };
         web = ready;
       }
@@ -11403,7 +11409,7 @@ export class Controller {
    * for it; or why there is none (none kept for this target, in this folder: a copy of the project, say). The publish's
    * log is opened with it, as `logged.log`.
    */
-  private async webServerHostFor(s: ProjectSession, binding: HostingBinding, replaceSite: boolean, logged: { log?: WebServerLog }): Promise<WebServerHostAdapter | HostingFailure> {
+  private async webServerHostFor(s: ProjectSession, binding: HostingBinding, replaceSite: boolean, logged: { log?: WebServerLog }, replaceApp: string | null = null): Promise<WebServerHostAdapter | HostingFailure> {
     if (!binding.server) return { ok: false, code: 'invalid', message: 'That is not a web server folder.' };
     let credential: WebServerCredential | null;
     try {
@@ -11413,7 +11419,18 @@ export class Controller {
     }
     if (!credential) return { ok: false, code: 'not-connected', message: `No password is saved for ${binding.siteName} on this computer. Enter it again under Web server, then publish.` };
     logged.log = openWebServerLog(this.webServerLog, 'publish', webServerTarget(binding.server, credential));
-    return createWebServerHost({ server: binding.server, credential, connect: this.webServerConnect, replaceSite, backupRoot: this.webServerBackups(), owner: s.state.manifest.projectId, app: binding.kind === 'app', ...(logged.log ? { log: logged.log } : {}) });
+    return createWebServerHost({
+      server: binding.server,
+      credential,
+      connect: this.webServerConnect,
+      replaceSite,
+      backupRoot: this.webServerBackups(),
+      owner: s.state.manifest.projectId,
+      app: binding.kind === 'app',
+      // Where the server's Node.js selector can set the app up, the publish does (#3341).
+      ...(binding.kind === 'app' && binding.app ? { appRoot: binding.app.root, replaceApp } : {}),
+      ...(logged.log ? { log: logged.log } : {})
+    });
   }
 
   /** Why a site can't be published to `server` as it is: its Public URL (Site details) is not the address the folder is reached at. */
@@ -11438,7 +11455,7 @@ export class Controller {
       this.webServerSeen.set(bound.id, { s, endpoint: Controller.webServerEndpoint(bound.server!), identity: q.identity });
       return { ok: false, code: 'untrusted-server', message: redact(q.message), identity: q.identity, warnings, ...backup };
     }
-    this.webServerFound.set(bound.id, { s, endpoint: Controller.webServerEndpoint(bound.server!) });
+    this.webServerFound.set(bound.id, { s, endpoint: Controller.webServerEndpoint(bound.server!), ...(q.app ? { app: q.app } : {}) });
     return { ok: false, code: 'existing-site', message: redact(q.message), found: q.found, warnings, ...backup };
   }
 

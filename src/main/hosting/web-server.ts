@@ -21,10 +21,14 @@ import { HOSTING_CANCELLED, type HostingErrorCode } from '@shared/hosting';
 import { NODE_APP_RESTART_FILE, NODE_SERVER_RESERVED, WEB_SERVER_STARTUP_FILE, type WebServerHostReport } from '@shared/web-server-app';
 import { HostingError, type DeployFile } from './provider';
 import type { WebServerLog } from './web-server-log';
-import { hostReportText, logHostReport, probeWebServer, type PROBE_TIMEOUTS } from './web-server-probe';
+import { finishNodeApp, nodeAppHost, planNodeApp, prepareNodeApp, appChangeMessage, ownApp, type NodeAppSetup, type NodeAppWanted } from './web-server-node-app';
+import { hostReportText, logHostReport, probeWebServer, type HostProbe, type PROBE_TIMEOUTS } from './web-server-probe';
 
-/** The step an upload was at when it failed, named in its error: `restart`, a Node.js app's, once its files are in place (#3339). */
-export type WebServerStep = 'connect' | 'authenticate' | 'folder' | 'upload' | 'restart';
+/**
+ * The step an upload was at when it failed, named in its error: `app`, a Node.js app set up or changed through the
+ * server's Node.js selector before its files go up (#3341); `restart`, a Node.js app's, once its files are in place (#3339).
+ */
+export type WebServerStep = 'connect' | 'authenticate' | 'folder' | 'app' | 'upload' | 'restart';
 
 export type WebServerProtocol = 'sftp' | 'ftps';
 
@@ -81,7 +85,9 @@ export class WebServerError extends HostingError {
 export class ExistingSiteError extends WebServerError {
   constructor(
     message: string,
-    readonly found: string[]
+    readonly found: string[],
+    /** The Node.js app in the folder as it was found, when what the author is asked is to change it (#3341): their word is for it alone. */
+    readonly app?: string
   ) {
     super('existing-site', message, 'folder');
     this.name = 'ExistingSiteError';
@@ -227,6 +233,15 @@ export interface WebServerUploadRequest {
    * are in place, whether or not any changed, the app is asked to restart (NODE_APP_RESTART_FILE), on the same connection.
    */
   app?: true;
+  /**
+   * The app is set up and kept as the build needs it through the server's Node.js selector (#3341), which the check
+   * before the build found it can be: on each connection, before the files go up, the app is created or its Node.js
+   * version changed (prepareNodeApp); once they are in place, its startup file and address are changed and it is
+   * restarted through the selector (finishNodeApp), in place of the restart file. With `app` alone.
+   */
+  nodeApp?: NodeAppSetup;
+  /** How long the selector's commands may take: tests shorten them. */
+  selectorTimeouts?: Partial<typeof PROBE_TIMEOUTS> & { change?: number };
 }
 
 export interface WebServerUploadResult {
@@ -443,23 +458,43 @@ const foundSaid = (found: readonly string[]) => (found.length ? `a website there
  * Sign in and look at the target folder before anything is built (#2659): throws WebServerError at the step that
  * fails (an identity to accept, a refused password) and says what shows a website already there that Builder didn't
  * put there (existingSiteFound). A folder that isn't there yet holds nothing. Changes nothing on the server.
+ *
+ * A Node.js app's folder (`app`) with what the build needs of the app (`nodeApp`, #3341) is looked at for whether
+ * Builder sets the app up itself through the server's Node.js selector (`managed`): then a folder that isn't there yet
+ * is one the publish makes, another app at the address stops the publish (WebServerError), and an app in the folder
+ * that the build needs changed and isn't this project's is said as `change`, for the author's word.
  */
-export async function inspectWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, owner?: string, log?: WebServerLog, app = false): Promise<{ found: string[] }> {
+export async function inspectWebServer(
+  target: WebServerTarget,
+  connect: WebServerConnector,
+  signal: AbortSignal,
+  owner?: string,
+  log?: WebServerLog,
+  app = false,
+  nodeApp?: NodeAppWanted
+): Promise<{ found: string[]; managed?: boolean; change?: { message: string; app: string } }> {
   const folder = normalizeFolder(target.folder);
   const remote = await openRemote(connect, target, signal, log);
   const onAbort = () => remote.close();
   signal.addEventListener('abort', onAbort, { once: true });
   try {
+    const host = app && nodeApp ? nodeAppHost(await probeWebServer(remote, target, { log }), folder, nodeApp) : null;
+    const plan = host?.managed && nodeApp ? planNodeApp(host, nodeApp) : null;
+    if (plan?.do === 'refuse') throw new WebServerError('invalid', plan.message, 'app');
     const looked = log?.stage('look at folder');
     const root = app ? await listApp(remote, folder) : await remote.list(folder);
-    // A Node.js app's folder is cPanel's to make (#3339): one this connection can't open is said before anything is built.
-    if (!root && app) {
+    // A Node.js app's folder is cPanel's to make (#3339), or the publish's where Builder sets the app up (#3341): one this
+    // connection can't open is otherwise said before anything is built.
+    if (!root && app && !plan) {
       looked?.(entriesSaid(root));
-      throw new WebServerError('not-found', appFolderMissingMessage(folder), 'folder');
+      throw new WebServerError('not-found', (host && !host.managed && host.why) || appFolderMissingMessage(folder), 'folder');
     }
     const found = await siteFoundIn(remote, folder, root, owner, app);
     looked?.(`${entriesSaid(root)}, ${foundSaid(found)}`);
-    return { found };
+    if (!plan) return { found };
+    // The app in the folder changed only as this project's, or at the author's word.
+    const asked = plan.do === 'keep' && plan.changes && !(owner !== undefined && (await ownApp(remote, folder, owner, plan.app)));
+    return { found, managed: true, ...(asked && plan.do === 'keep' && plan.changes ? { change: { message: appChangeMessage(plan.app, plan.changes), app: plan.seen } } : {}) };
   } catch (e) {
     log?.stopped(signal.aborted ? 'canceled' : e);
     if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'folder');
@@ -567,7 +602,17 @@ export async function testWebServer(
   target: WebServerTarget,
   connect: WebServerConnector,
   signal: AbortSignal,
-  opts: { owner?: string; makeFolder?: boolean; timeoutMs?: number; log?: WebServerLog; app?: boolean; builder?: string; probeTimeouts?: Partial<typeof PROBE_TIMEOUTS> } = {}
+  opts: {
+    owner?: string;
+    makeFolder?: boolean;
+    timeoutMs?: number;
+    log?: WebServerLog;
+    app?: boolean;
+    /** What the build needs of the app, for an app's folder (`app`) that isn't there yet: where Builder sets the app up itself (#3341), the first publish makes it. */
+    nodeApp?: NodeAppWanted;
+    builder?: string;
+    probeTimeouts?: Partial<typeof PROBE_TIMEOUTS>;
+  } = {}
 ): Promise<{ found: string[]; host: WebServerHostReport }> {
   const { log, timeoutMs = TEST_TIMEOUT_MS } = opts;
   const secrets = credentialSecrets(target);
@@ -584,11 +629,30 @@ export async function testWebServer(
   /** The test file, once it may be on the server, and whether its deletion's own message names it. */
   let probe: string | null = null;
   let removing = false;
+  /** What the server can run, said as the host report once the folder is settled. */
+  const reported = async (runs: HostProbe, appToMake = false) => {
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), credential: target, appToMake });
+    if (log) logHostReport(log, text);
+    return { status: runs.report.status, reason: runs.report.reason, text } as WebServerHostReport;
+  };
   try {
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     const looked = log?.stage('look at folder');
     let root = opts.app ? await listApp(remote, folder) : await remote.list(folder);
     looked?.(entriesSaid(root));
+    if (!root && opts.app && opts.nodeApp) {
+      // Where Builder sets the app up itself (#3341), the first publish makes its folder: what the server can run says so.
+      clearTimeout(timer);
+      const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
+      const host = nodeAppHost(runs, folder, opts.nodeApp);
+      if (!host.managed) throw new WebServerError('not-found', host.why ?? appFolderMissingMessage(folder), 'folder');
+      // Another app at the address is said now, rather than at the first publish.
+      const plan = planNodeApp(host, opts.nodeApp);
+      if (plan.do === 'refuse') throw new WebServerError('invalid', plan.message, 'app');
+      log?.note('done: the app’s folder isn’t there yet, and the first publish sets up the app');
+      return { found: [], host: await reported(runs, true) };
+    }
     if (!root) {
       // A Node.js app's folder is cPanel's to make, as it sets the app up (#3339): never made here, nor offered to be.
       if (opts.app) throw new WebServerError('not-found', appFolderMissingMessage(folder), 'folder');
@@ -630,11 +694,7 @@ export async function testWebServer(
     log?.note(`done: the folder takes files, ${foundSaid(found)}`);
     // The folder is settled: what the server can run has a deadline of its own, and is never why the test fails.
     clearTimeout(timer);
-    const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
-    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
-    const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), credential: target });
-    if (log) logHostReport(log, text);
-    return { found, host: { status: runs.report.status, reason: runs.report.reason, text } as WebServerHostReport };
+    return { found, host: await reported(await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts })) };
   } catch (e) {
     log?.stopped(timedOut ? `timeout: no answer within ${timeoutMs}ms` : signal.aborted ? 'canceled' : e);
     if (e instanceof WebServerError) throw e;
@@ -789,10 +849,14 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       // Looked at again on a connection made again: an app's restart that dropped is asked for once its files are seen in place.
+      // The app as the build needs it, looked at afresh on each connection: what an attempt before did is found, never done again.
+      if (request.app && request.nodeApp) say('app');
+      const ready = request.app && request.nodeApp ? await prepareNodeApp(remote, target, request.nodeApp, log, request.selectorTimeouts) : null;
       const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true);
       if (request.app) {
         inPlace = true;
-        await restartApp(remote, folder, signal, log);
+        if (ready) await finishNodeApp(remote, target, ready, log, request.selectorTimeouts);
+        else await restartApp(remote, folder, signal, log);
       }
       return done;
     } catch (e) {
@@ -803,7 +867,8 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
         log?.note('the connection was lost, so it is made again to pick up where it stopped');
         continue;
       }
-      if (inPlace) throw restartFailed(e instanceof WebServerError ? e.message : reasonOf(e, credentialSecrets(target)));
+      // One that already says the new version is on the server (an app's change that failed, #3341) is said as it is.
+      if (inPlace) throw e instanceof WebServerError && e.live ? e : restartFailed(e instanceof WebServerError ? e.message : reasonOf(e, credentialSecrets(target)));
       if (e instanceof WebServerError) {
         // Once files are going into place, a failure leaves some of the new version live: the author must know.
         if (state.live && e.code === 'failed') throw new WebServerError('outcome-unknown', `${e.message} Some of the new version may already be on the server: publish again to finish it.`, e.step);

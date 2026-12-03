@@ -68,10 +68,11 @@ describe('a full site’s target on a web server', () => {
       ['no folder', { ...app, server: { ...app.server!, folder: null as never } }],
       ['a startup file Passenger can’t load', webServerAppBinding({}, { startupFile: 'index.js' })],
       ['a receipt of a folder', { ...app, receipt: { ...receipt, kind: 'folder', mode: 'static' } }],
-      ['an old minimum', webServerAppBinding({}, { minNode: '20.0.0' })],
+      ['a minimum without its release', webServerAppBinding({}, { minNode: '22' })],
       ['an absolute root', webServerAppBinding({}, { root: '/home/books/apps/books' })]
     ];
-    expect([app, folder, SUBPATH_APP_BINDING, JAILED_APP_BINDING, { ...app, receipt }].map(bindingOk)).toEqual(Array(5).fill(true));
+    // A target saved by a Builder whose build needed an older Node.js stays one: publishing sets the app up for the build it makes now (#3341).
+    expect([app, folder, SUBPATH_APP_BINDING, JAILED_APP_BINDING, { ...app, receipt }, webServerAppBinding({}, { minNode: '20.0.0' })].map(bindingOk)).toEqual(Array(6).fill(true));
     // Not text at all: refused, never thrown on.
     expect(bindingOk({ ...folder, server: { ...folder.server!, host: null, folder: null, publicUrl: null } })).toBe(false);
     expect(refused.filter(([, b]) => bindingOk(b)).map(([what]) => what)).toEqual([]);
