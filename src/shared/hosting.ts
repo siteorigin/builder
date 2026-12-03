@@ -604,6 +604,8 @@ export function webServerFolderOk(v: unknown): v is WebServerFolder {
     !!f &&
     typeof f === 'object' &&
     WEB_SERVER_PROTOCOLS.includes(f.protocol) &&
+    // Text, each one: what isn't normalizes to null, as a null of its own would.
+    [f.host, f.folder, f.publicUrl].every((x) => typeof x === 'string') &&
     webServerHost(f.host) === f.host &&
     Number.isSafeInteger(f.port) &&
     f.port >= 1 &&

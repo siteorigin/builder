@@ -10,17 +10,8 @@
  *
  * Nothing Passenger serves by itself, and nothing cPanel keeps in an app's folder, is part of a build.
  */
-import { webServerStartupFile } from '@shared/web-server-app';
+import { NODE_SERVER_RESERVED, NODE_SERVER_SERVED_DIRS, webServerStartupFile } from '@shared/web-server-app';
 import type { StagedServerBuild } from './provider';
-
-/** The folders of a build whose files visitors are served. */
-export const NODE_SERVER_SERVED_DIRS: readonly string[] = ['client', 'prerendered'];
-
-/**
- * What an app's folder has that is never a build's, by the first part of a path: what Passenger serves as files
- * (`public`), what restarts the app (`tmp`), and what cPanel puts there (the link to its installed packages, its rules, its log).
- */
-export const NODE_SERVER_RESERVED: readonly string[] = ['public', 'tmp', 'node_modules', '.htaccess', 'stderr.log'];
 
 /** Why `build` is not laid out as a Node.js server's build for a web server, or null when it is. Its paths are checked as any build's by serverArtifact (publish.ts). */
 export function nodeServerLayoutProblem(build: StagedServerBuild): string | null {

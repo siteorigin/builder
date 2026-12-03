@@ -31,9 +31,24 @@ export function webServerAppRoot(input: unknown): string | null {
   return folder === null || folder === '.' || folder.startsWith('/') || folder.startsWith('~') ? null : folder;
 }
 
-/** `input` as a startup file, or null when it is not one: a `.js` or `.cjs` file in the app's folder or below it, in plain letters. */
+/** The folders of a Node.js server's build whose files visitors are served, as the server itself reads them. */
+export const NODE_SERVER_SERVED_DIRS: readonly string[] = ['client', 'prerendered'];
+
+/**
+ * What an app's folder has that is never a build's, by the first part of a path: what Passenger serves as files
+ * (`public`), what restarts the app (`tmp`), and what cPanel puts there (the link to its installed packages, its rules, its log).
+ */
+export const NODE_SERVER_RESERVED: readonly string[] = ['public', 'tmp', 'node_modules', '.htaccess', 'stderr.log'];
+
+/**
+ * `input` as a startup file, or null when it is not one: a `.cjs` file in the app's folder or below it, in plain letters,
+ * never where visitors are served files or the host keeps its own. Only `.cjs` is CommonJS whatever the package.json
+ * beside it says, and older Passenger releases load nothing else.
+ */
 export function webServerStartupFile(input: unknown): string | null {
-  return typeof input === 'string' && input.length <= 255 && /^(?:\w[\w.-]*\/)*\w[\w.-]*\.c?js$/.test(input) ? input : null;
+  if (typeof input !== 'string' || input.length > 255 || !/^(?:\w[\w.-]*\/)*\w[\w.-]*\.cjs$/.test(input)) return null;
+  const top = input.split('/')[0].toLowerCase();
+  return NODE_SERVER_SERVED_DIRS.includes(top) || NODE_SERVER_RESERVED.includes(top) ? null : input;
 }
 
 /**
@@ -146,7 +161,10 @@ export type WebServerNodeVerdict = { status: 'available'; reason: null } | { sta
 /** What a web server can run, as Builder found it: whether a build that needs Node.js `minNode` can run there as a Node.js app, and what that was worked out from. */
 export type WebServerNodeReport = WebServerNodeVerdict & { minNode: string; facts: WebServerFacts };
 
-/** What `facts` say of a server's ability to run a build that needs Node.js `minNode`. */
+/**
+ * What `facts` say of a server's ability to run a build that needs Node.js `minNode` as an app CloudLinux's Node.js selector
+ * manages, which is the one way Builder publishes there (#3333). An app the author set up may still run the build where nothing could be looked at.
+ */
 export function webServerNodeVerdict(facts: WebServerFacts, minNode: string): WebServerNodeVerdict {
   const unknown = (reason: WebServerNodeUnknown): WebServerNodeVerdict => ({ status: 'unknown', reason });
   const unavailable = (reason: WebServerNodeUnavailable): WebServerNodeVerdict => ({ status: 'unavailable', reason });
@@ -175,6 +193,7 @@ const listOf = (v: unknown, max: number, ok: (v: unknown) => boolean, key: strin
 const versionOk = (v: unknown): boolean =>
   exactly(v, ['name', 'full', 'enabled']) &&
   nodeVersionOk(v.name) &&
+  !v.name.includes('.') &&
   // The full version is one of the version it is named by: 22.18.0 of 22.
   (v.full === null || (nodeVersionOk(v.full) && v.full.split('.').length === 3 && `${v.full}.`.startsWith(`${v.name}.`))) &&
   typeof v.enabled === 'boolean';
