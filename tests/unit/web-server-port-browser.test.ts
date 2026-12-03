@@ -1,6 +1,7 @@
 /**
  * The real web server form in a real browser (#3288): a saved SFTP server on port 22, opened with Change and switched to
- * FTPS, reads port 21 rather than keeping SSH's 22, while a port the author chose stays as typed.
+ * FTPS, reads port 21 rather than keeping SSH's 22, while a port the author chose stays as typed; and its saved password
+ * stays saved through that change (#3294).
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -119,5 +120,37 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
     expect(await shown(port)).toEqual({ value: '2222', placeholder: '22' });
     await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
     expect(await shown(port)).toEqual({ value: '2222', placeholder: '21' });
+  });
+
+  it('keeps the saved password through a change of protocol or port, but not for another user (#3294)', async () => {
+    const port = await change({ protocol: 'sftp', port: 22 });
+    const password = page.getByLabel('Password', { exact: true });
+    const kept = 'Saved: leave empty to keep it';
+    expect(await password.getAttribute('placeholder')).toBe(kept);
+    await port.fill('2222');
+    expect(await password.getAttribute('placeholder')).toBe(kept);
+    await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    await port.fill('2121');
+    expect(await password.getAttribute('placeholder')).toBe(kept);
+    // The same user and server, typed another way.
+    await page.getByLabel('User name', { exact: true }).fill(' me ');
+    await page.getByLabel('Server', { exact: true }).fill(' Example.COM ');
+    expect(await password.getAttribute('placeholder')).toBe(kept);
+    await page.getByLabel('User name', { exact: true }).fill('someone-else');
+    expect(await password.getAttribute('placeholder')).toBe('');
+    await page.getByLabel('User name', { exact: true }).fill('me');
+    await page.getByLabel('Server', { exact: true }).fill('other.example.com');
+    expect(await password.getAttribute('placeholder')).toBe('');
+  });
+
+  it('keeps a saved IPv6 server’s password typed with brackets, and a key only for a key (#3294)', async () => {
+    await change({ host: '2001:db8::1' });
+    await page.getByLabel('Server', { exact: true }).fill('[2001:db8::1]');
+    expect(await page.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
+    await page.evaluate((b) => (globalThis as unknown as { panel(b: unknown): void }).panel(b), binding({ auth: 'key' }) as unknown);
+    await page.getByRole('button', { name: 'Change', exact: true }).click();
+    expect(await page.locator('textarea').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
+    await page.getByRole('radio', { name: 'Password', exact: true }).click();
+    expect(await page.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
   });
 });

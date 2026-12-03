@@ -550,6 +550,20 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     setOutcome(null);
     forgetHostingOutcome();
   }, []);
+  // A web server's target saved to sign in another way keeps its ID (#3294): what a publish said over the way before (an
+  // identity to accept, the website it found to replace, a refused sign-in) is not said of the way it signs in now.
+  const connection = binding?.server ? `${binding.server.protocol}:${binding.server.port}:${binding.server.auth}` : '';
+  const lastConnection = useRef({ id: binding?.id, connection });
+  useEffect(() => {
+    const was = lastConnection.current;
+    lastConnection.current = { id: binding?.id, connection };
+    const id = binding?.id;
+    if (!id || was.id !== id || was.connection === connection) return;
+    const said = (o: PublishOutcome | null | undefined) => !!o && o.kind !== 'live' && o.kind !== 'cancelled' && o.bindingId === id;
+    trustAttempt.current++;
+    setOutcome((o) => (said(o) ? null : o));
+    if (said(getState().hostingRun?.outcome)) forgetHostingOutcome();
+  }, [binding?.id, connection]);
 
   // Accept the identity the web server showed, for the target it was shown for (#2659): what stops it is said.
   const trustServer = useCallback(async (): Promise<boolean> => {
@@ -902,7 +916,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // there is nothing to publish to yet, while it can't be published to (connect, replace a token), and while a
   // destination's controls are at work or waiting on the author.
   const [changing, setChanging] = useState(false);
-  const boundKey = binding ? `${binding.provider}:${binding.id}` : '';
+  // A web server's target is the same one over another protocol, port or way of signing in (#3294): saving that is
+  // choosing it again, so the picker folds as for a new target.
+  const boundKey = binding ? `${binding.provider}:${binding.id}${binding.server ? `:${binding.server.protocol}:${binding.server.port}:${binding.server.auth}` : ''}` : '';
   const lastBound = useRef(boundKey);
   const targetRef = useRef<HTMLElement>(null);
   // A site that serves something else, asked about beside the sites it was chosen from: focus goes to the question, and

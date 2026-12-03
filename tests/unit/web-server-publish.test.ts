@@ -7,10 +7,11 @@
  * needs nothing typed again. A folder holding an old WordPress site stops the first publish until the author confirms
  * replacing it, which backs up what it replaces first; a subfolder beside it asks nothing.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
 
 const env = vi.hoisted(() => ({ userData: '' }));
@@ -56,6 +57,7 @@ const PASSWORD = 'sftp-password-for-tests';
 const dirs: string[] = [];
 const controllers: Array<InstanceType<typeof Controller>> = [];
 let hosts: SftpHost[] = [];
+const ftpsHosts: FtpsHost[] = [];
 const temp = (name: string) => {
   const d = realpathSync(mkdtempSync(join(tmpdir(), `so-web-server-publish-${name}-`)));
   dirs.push(d);
@@ -66,7 +68,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
-  await Promise.all(hosts.map((h) => h.close()));
+  await Promise.all([...hosts, ...ftpsHosts.splice(0)].map((h) => h.close()));
   hosts = [];
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
@@ -348,6 +350,143 @@ describe('publishing to the author’s own web server', () => {
     const deployId = (during as { receipt: { deployId: string } }).receipt.deployId;
     expect(saving).toMatchObject({ ok: true, binding: { receipt: { deployId } } });
     expect(await c.hostingBinding('static')).toMatchObject({ binding: { receipt: { deployId } } });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('keeps a live site live when only how Builder signs in changes, SFTP to FTPS (#3294)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    const was = await trusted(at);
+    const first = await publish(c);
+    if (!first.ok) throw new Error(first.message);
+    // The same account over FTPS, serving the very same folders.
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    rmSync(ftps.root, { recursive: true });
+    symlinkSync(host.root, ftps.root);
+    const over = { protocol: 'ftps' as const, port: ftps.port, password: undefined };
+    // Another protocol and port is another server: its identity is asked about again, before the kept password is sent.
+    const asked = await c.hostingSetWebServer(at.request(over));
+    // Asked as a server new to the target: the host key accepted over SFTP isn't held against FTPS's certificate.
+    expect(asked).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: ftps.fingerprint, changed: false } });
+    expect(ftps.commands.filter((x) => x.startsWith('PASS'))).toEqual([]);
+    // Accepted, it signs in with the password kept for the target, and stays the same target with its receipt.
+    const set = await c.hostingSetWebServer(at.request({ ...over, trustedFingerprint: ftps.fingerprint }));
+    expect(set).toMatchObject({ ok: true, binding: { id: was.id, connectionId: was.connectionId, receipt: { deployId: first.receipt.deployId }, server: { protocol: 'ftps', port: ftps.port, trustedFingerprint: ftps.fingerprint } } });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: was.id, receipt: { deployId: first.receipt.deployId, publishedAt: first.receipt.publishedAt } } });
+    // The password moved with it, kept once, for the account it now signs in to.
+    expect((await c.webServerCredentials.values()).filter((v) => v === PASSWORD)).toHaveLength(1);
+    // Publishing over FTPS needs nothing typed, and sends nothing: the site there is already this one.
+    const saving = ftps.commands.length;
+    const again = await publish(c);
+    expect(again).toMatchObject({ ok: true, firstPublish: false });
+    expect(ftps.commands.slice(saving).filter((x) => /^(STOR|APPE) /.test(x))).toEqual([]);
+
+    // Back to SFTP the same way: still the same target, with the identity accepted there asked about again, as new.
+    expect(await c.hostingSetWebServer(at.request({ password: undefined }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: host.fingerprint, changed: false } });
+    const back = await c.hostingSetWebServer(at.request({ password: undefined, trustedFingerprint: host.fingerprint }));
+    expect(back).toMatchObject({ ok: true, binding: { id: was.id, receipt: { url: 'https://books.example/' }, server: { protocol: 'sftp', port: host.port } } });
+    expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
+    // Another user name on the server is not the account the password was kept for: it isn't sent there.
+    expect(await c.hostingSetWebServer(at.request({ username: 'someone-else', password: undefined }))).toMatchObject({ ok: false, code: 'invalid' });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE && process.platform !== 'win32' && process.getuid?.() !== 0)('publishes nothing while a change of protocol is saved, and keeps the password for the way that still signs in when it can’t be saved (#3294)', async () => {
+    const at = await site();
+    const { c, dir, host } = at;
+    const was = await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: true });
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    rmSync(ftps.root, { recursive: true });
+    symlinkSync(host.root, ftps.root);
+    const over = { protocol: 'ftps' as const, port: ftps.port, password: undefined, trustedFingerprint: ftps.fingerprint };
+    expect(await c.hostingSetWebServer(at.request({ ...over, trustedFingerprint: undefined }))).toMatchObject({ code: 'untrusted-server' });
+    // Once the password is kept for FTPS, before the target says FTPS: a publish then is refused, and the target can't
+    // be written.
+    const set = c.webServerCredentials.set.bind(c.webServerCredentials);
+    const state = dirname(join(dir, DEPLOY_STATE_FILE));
+    let during: Awaited<ReturnType<typeof publish>> | null = null;
+    c.webServerCredentials.set = async (...args) => {
+      c.webServerCredentials.set = set;
+      await set(...args);
+      during = await publish(c);
+      chmodSync(state, 0o500);
+    };
+    try {
+      expect(await c.hostingSetWebServer(at.request(over))).toMatchObject({ ok: false, code: 'failed' });
+    } finally {
+      chmodSync(state, 0o700);
+    }
+    expect(during).toMatchObject({ ok: false, code: 'busy' });
+    // Still SFTP, with its password: the next publish signs in as before, nothing typed again.
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: was.id, server: { protocol: 'sftp' } } });
+    expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('keeps the password for FTPS when the target written over to FTPS could not be confirmed (#3294)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    const was = await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: true });
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    rmSync(ftps.root, { recursive: true });
+    symlinkSync(host.root, ftps.root);
+    expect(await c.hostingSetWebServer(at.request({ protocol: 'ftps', port: ftps.port, password: undefined }))).toMatchObject({ code: 'untrusted-server' });
+    // The target is written, and then the write is said to have failed (its folder's sync, say).
+    const fenced = c as unknown as { writeFence(s: unknown): (f: () => Promise<unknown>) => Promise<unknown> };
+    const fence = fenced.writeFence.bind(c);
+    fenced.writeFence = (s) => async (f) => {
+      fenced.writeFence = fence;
+      await fence(s)(f);
+      throw new Error('could not be confirmed');
+    };
+    expect(await c.hostingSetWebServer(at.request({ protocol: 'ftps', port: ftps.port, password: undefined, trustedFingerprint: ftps.fingerprint }))).toMatchObject({ ok: false, code: 'failed' });
+    // It landed: FTPS, with the password it signs in with kept for it.
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: was.id, server: { protocol: 'ftps' } } });
+    expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('asks again before replacing a website found over SFTP once the target signs in over FTPS (#3294)', async () => {
+    const at = await site();
+    const { c, host, served } = at;
+    writeFileSync(join(served(), 'index.php'), '<?php // WordPress');
+    await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: false, code: 'existing-site' });
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    mkdirSync(join(ftps.root, 'public_html'));
+    const over = { protocol: 'ftps' as const, port: ftps.port, password: undefined };
+    expect(await c.hostingSetWebServer(at.request(over))).toMatchObject({ code: 'untrusted-server' });
+    expect(await c.hostingSetWebServer(at.request({ ...over, trustedFingerprint: ftps.fingerprint }))).toMatchObject({ ok: true });
+    // The FTPS account's folder of that name holds another website: the word given for the one over SFTP isn't taken for it.
+    writeFileSync(join(ftps.root, 'public_html', 'index.html'), '<h1>Another site</h1>');
+    expect(await publish(c, { replaceSite: true })).toMatchObject({ ok: false, code: 'existing-site', found: ['index.html'] });
+    expect(readFileSync(join(ftps.root, 'public_html', 'index.html'), 'utf8')).toBe('<h1>Another site</h1>');
+    // Asked there, it is replaced at the author's word.
+    expect(await publish(c, { replaceSite: true })).toMatchObject({ ok: true, backup: { files: 1 } });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('puts the password back for SFTP when keeping it for FTPS fails (#3294)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: true });
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    mkdirSync(join(ftps.root, 'public_html'));
+    const over = { protocol: 'ftps' as const, port: ftps.port, password: undefined };
+    expect(await c.hostingSetWebServer(at.request(over))).toMatchObject({ code: 'untrusted-server' });
+    // Kept for FTPS, and then said to have failed (the folder's sync, say).
+    const set = c.webServerCredentials.set.bind(c.webServerCredentials);
+    c.webServerCredentials.set = async (...args) => {
+      c.webServerCredentials.set = set;
+      await set(...args);
+      throw new Error('could not be confirmed');
+    };
+    expect(await c.hostingSetWebServer(at.request({ ...over, trustedFingerprint: ftps.fingerprint }))).toMatchObject({ ok: false, code: 'failed' });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { server: { protocol: 'sftp' } } });
+    expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
   });
 
   it('saves a folder holding a website, saying so, and the first publish still asks before replacing it', async () => {
