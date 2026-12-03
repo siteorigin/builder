@@ -1738,7 +1738,7 @@ export interface ProjectHandoverDoc {
  */
 export interface HandoverPublication {
   provider: 'vercel' | 'netlify' | 'cloudflare' | 'web-server';
-  kind: 'site' | 'pages' | 'worker' | 'folder';
+  kind: 'site' | 'pages' | 'worker' | 'folder' | 'app';
   siteName: string;
   accountName?: string;
   url?: string;

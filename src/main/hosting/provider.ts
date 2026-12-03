@@ -80,7 +80,8 @@ export interface DeployRequest {
  * A host adapter's build of a full site (#2522, built by #2523, found and checked by #2524: server-build.ts), in three parts, each in a folder
  * of its own below the build's root and with its paths relative to that folder: the files served as they are
  * (prerendered pages, client assets: each path is the address it is served at), the server code (its entry modules
- * among its files), and the host's configuration (routes, functions, the Worker's settings).
+ * among its files), and the host's configuration (routes, functions, the Worker's settings). A Node.js server's build
+ * for a web server serves its own files, and keeps every file's place in the app's folder: node-server-layout.ts.
  */
 export interface ServerBuildParts<F> {
   /** The provider whose SvelteKit adapter built it. */

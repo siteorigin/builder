@@ -28,7 +28,7 @@ import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publ
 import { archivePages } from '@shared/archives';
 import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
-import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
+import { NODE_SERVER_MIN_VERSION, NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { PASSWORD_CONFIG_FILE } from './password-gate';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover, type HandoverHost } from './handover';
@@ -3577,7 +3577,7 @@ function notFoundPlacementNote(base: string): string {
 }
 
 /** The Node.js version a website built as a Node.js server needs, as the project's own package.json names it. */
-const NODE_ENGINES = { node: '>=22.17.0' };
+const NODE_ENGINES = { node: `>=${NODE_SERVER_MIN_VERSION}` };
 
 /**
  * What a website built as a Node.js server says about itself, beside its server (writeNodeServerFiles): how to start

@@ -17,6 +17,7 @@ import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
 import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingSmoke, type WebServerFolder } from '@shared/hosting';
+import { webServerAppAddress, webServerNodeAppOk, type WebServerNodeApp } from '@shared/web-server-app';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -135,12 +136,18 @@ export function bindingOk(v: unknown): v is HostingBinding {
     (v.replaces === null || opaqueOk(v.replaces)) &&
     // A folder on the author's own web server (#2659) has where it is and how it is reached, which name its account,
     // site and name; no other target has one.
-    (v.provider === 'web-server' ? webServerFolderOk(v.server) && v.accountId === webServerAccountId(v.server) && v.siteId === v.server.folder && v.siteName === webServerSiteName(v.server) : v.server === undefined)
+    (v.provider === 'web-server' ? webServerFolderOk(v.server) && v.accountId === webServerAccountId(v.server) && v.siteName === webServerSiteName(v.server) : v.server === undefined) &&
+    // A full site's Node.js app (#3333) is named by its folder as cPanel has it, which stays the same however the
+    // connection sees it, and mounted at an address cPanel can mount one at. A static site's target has none.
+    (v.kind === 'app' ? webServerNodeAppOk(v.app) && v.siteId === v.app.root && webServerAppAddress((v.server as WebServerFolder).publicUrl) !== null : v.app === undefined && (!v.server || v.siteId === (v.server as WebServerFolder).folder))
   );
 }
 
 /** Only the fields a web server folder has. */
 const plainServer = (f: WebServerFolder): WebServerFolder => ({ protocol: f.protocol, host: f.host, port: f.port, username: f.username, folder: f.folder, publicUrl: f.publicUrl, auth: f.auth, trustedFingerprint: f.trustedFingerprint });
+
+/** Only the fields a web server's Node.js app has. */
+const plainApp = (a: WebServerNodeApp): WebServerNodeApp => ({ root: a.root, startupFile: a.startupFile, minNode: a.minNode });
 
 /** Only the fields a binding has, so nothing else read or given is ever written or sent. */
 const plain = (b: HostingBinding): HostingBinding => ({
@@ -155,6 +162,7 @@ const plain = (b: HostingBinding): HostingBinding => ({
   mode: b.mode,
   replaces: b.replaces,
   ...(b.server ? { server: plainServer(b.server) } : {}),
+  ...(b.app ? { app: plainApp(b.app) } : {}),
   receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, ...(b.receipt.envDeployId ? { envDeployId: b.receipt.envDeployId } : {}), ...(b.receipt.digest ? { digest: b.receipt.digest } : {}), kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}), ...(b.receipt.hostProtected ? { hostProtected: true as const } : {}), forms: { ...b.receipt.forms } }
 });
 

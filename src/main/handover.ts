@@ -28,7 +28,7 @@ export const HANDOVER_INTRO = 'To make routine edits without the terminal, open 
 export type HandoverHost = Pick<HostingBinding, 'provider' | 'kind'> & { siteName?: string };
 
 /** Each kind of target as a sentence names it. */
-const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker', folder: 'folder' };
+const TARGET_NAMES: Record<HostingTargetKind, string> = { site: 'site', pages: 'Pages project', worker: 'Worker', folder: 'folder', app: 'Node.js app' };
 
 /** Text as one line of inline code, with nothing in it that could end the span. */
 const code = (text: string): string => `\`${text.replace(/[`\r\n]+/g, ' ').trim()}\``;
