@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyOperations } from '@engine/apply';
 import { createStarterState } from '@catalogue/starters';
+import { sampleAssetId } from '@engine/theme-content';
 import { editedPoint } from '@shared/image-edit';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, GraphNode, InstanceNode, PageDoc, ProjectState } from '@shared/types';
@@ -288,10 +289,11 @@ describe('cropping and turning a picture moves its focus', () => {
     const s = createStarterState('business', 'Hero', true);
     const page = Object.values(s.pages).find((p) => Object.values(p.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'foundation.hero.split'))!;
     const hero = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.hero.split') as InstanceNode;
-    expect((hero.props.image as { assetId?: string }).assetId).toBe('a_hero');
+    const heroId = sampleAssetId('foundation', 'hero');
+    expect((hero.props.image as { assetId?: string }).assetId).toBe(heroId);
     hero.overrides = { ...hero.overrides, media: { base: { objectPosition: '25% 40%' } } };
-    s.assets.assets.a_hero = picture('a_hero', { width: 1024, height: 1280 });
-    const op: EditOperation = { type: 'asset.edit', assetId: 'a_hero', edit: { rotate: 90, crop: { x: 100, y: 50, width: 800, height: 450 } }, file: 'static/assets/a_hero-5e6f7a8b.jpg', mime: 'image/jpeg', bytes: 800, hash: '2'.repeat(64), width: 800, height: 450 };
+    s.assets.assets[heroId] = picture(heroId, { width: 1024, height: 1280 });
+    const op: EditOperation = { type: 'asset.edit', assetId: heroId, edit: { rotate: 90, crop: { x: 100, y: 50, width: 800, height: 450 } }, file: `static/assets/${heroId}-5e6f7a8b.jpg`, mime: 'image/jpeg', bytes: 800, hash: '2'.repeat(64), width: 800, height: 450 };
     const edited = applyOperations(s, [op]).state;
     // (256, 512) of the 1024 × 1280 picture is (768, 256) once turned, and (668, 206) of the 800 × 450 crop.
     expect((edited.pages[page.id].nodes[hero.id] as InstanceNode).overrides?.media).toEqual({ base: { objectPosition: '83.5% 45.8%' } });

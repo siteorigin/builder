@@ -25,7 +25,7 @@ import type { ProjectState } from '../../src/shared/types';
 import { FONTS_DIR, generateProject, STYLES_DIR } from '../../src/generator/index';
 import type { ChatMessage, Conversation } from '../../src/shared/api';
 import { DONE, envelopeReply, MockOpenAIServer, sseChunk, textReply, toolCallReply, type MockReply } from '../../tests/unit/mock-openai-server';
-import { createStarterState, STARTER_ASSETS } from '../../src/catalogue/starters';
+import { createStarterState, themeSamples } from '../../src/catalogue/starters';
 import { projectFolderName } from '../../src/shared/project-name';
 import { fixturePng, ROOT, type FixtureSpec } from './fixtures';
 import { isAssetSort, sortAssets } from '../../src/shared/asset-order';
@@ -176,6 +176,48 @@ function entryWalks(m: Collector, name: string, from: PerfRecord | undefined, to
   if (!from || !to) return;
   if (from.c?.['collections.siteEntries'] === undefined || to.c?.['collections.siteEntries'] === undefined) m.need(`${name} (the editor never counted its walks of every entry)`, undefined);
   else m.count(name, counter(to, 'collections.siteEntries') - counter(from, 'collections.siteEntries'));
+}
+
+/** The editor's work over the whole project that `rendererWork` reports, as `<prefix><Metric>`: counters of lib/perf.ts. */
+const RENDERER_WALKS = [
+  ['instancesOf', 'tree.instancesOf'],
+  ['instancesOfNodes', 'tree.instancesOfNodes'],
+  ['seoOverviews', 'seo.overviews'],
+  ['sampleContactWalks', 'walk.sampleContacts'],
+  ['sampleContactFields', 'walk.sampleContactFields'],
+  ['headerNoticeWalks', 'walk.headerNotices'],
+  ['assetLabelWalks', 'walk.assetLabels'],
+  ['tokenUseWalks', 'walk.tokenUses'],
+  ['seoDocumentWalks', 'walk.seoDocuments']
+] as const;
+const RENDERER_WALK_TIMES = [
+  ['sampleContactMs', 'walk.sampleContactsMs'],
+  ['headerNoticeMs', 'walk.headerNoticesMs'],
+  ['assetLabelMs', 'walk.assetLabelsMs'],
+  ['tokenUseMs', 'walk.tokenUsesMs'],
+  ['seoDocumentMs', 'walk.seoDocumentsMs']
+] as const;
+
+/**
+ * What the editor did between two of its marks for a change, beside its commits: the components React rendered, the
+ * store's updates and the selectors they ran, and its walks over the whole project (each search of every tree for a
+ * component's placements and the nodes it read, the sample contact scan and the content fields it read, the image library's labels, the site styles'
+ * uses, the SEO lists, the header notices past their end) with the time the timed ones took, and that time added up (`walkMs`). Missing when the editor
+ * never counted one, never a zero.
+ */
+function rendererWork(m: Collector, name: (metric: string) => string, from: PerfRecord | undefined, to: PerfRecord | undefined) {
+  if (!from || !to) return;
+  const gained = (metric: string, c: string, ms = false) => {
+    if (from.c?.[c] === undefined || to.c?.[c] === undefined) m.need(`${name(metric)} (the editor never counted ${c})`, undefined);
+    else if (ms) m.ms(name(metric), counter(to, c) - counter(from, c));
+    else m.count(name(metric), counter(to, c) - counter(from, c));
+  };
+  gained('rendererRenders', 'react.renders');
+  gained('storeUpdates', 'store.updates');
+  gained('selectorRuns', 'store.selectorRuns');
+  for (const [metric, c] of RENDERER_WALKS) gained(metric, c);
+  for (const [metric, c] of RENDERER_WALK_TIMES) gained(metric, c, true);
+  m.ms(name('walkMs'), RENDERER_WALK_TIMES.reduce((n, [, c]) => n + counter(to, c) - counter(from, c), 0));
 }
 
 /** The longest main-process stall in [from, to], 0 when there was none. */
@@ -647,6 +689,32 @@ function checkMetrics(m: Collector, trace: Trace, name: (metric: string) => stri
   m.count(name('snapshotBuilds'), snapshots.length);
 }
 
+/**
+ * What the preview's server did with the saves between two main-process marks (src/runtime/publication-gate.ts,
+ * worker.ts, dev-plugin.ts; counted there and added to the main process's counters): the watcher's file events and those
+ * of the editor's temporary files among them, a released batch waiting out a file the watcher never reported
+ * (`settleTimeouts`) or reloading the page because its updates were not all gathered in time (`collectTimeouts`), the
+ * updates and full reloads the page was sent, the project files hashed to see whether they were edited outside the app,
+ * and the holds' wait for the page to show the save before (`catchUp`, its time, and `catchUpCapped`, those that waited
+ * it out). A build that never counted the watcher's events is missing them, never reported as none.
+ */
+const PREVIEW_COUNTS = [
+  ['previewWatchEvents', 'preview.watchEvents'],
+  ['previewTmpEvents', 'preview.tmpEvents'],
+  ['previewSettleTimeouts', 'preview.settleTimeouts'],
+  ['previewCollectTimeouts', 'preview.collectTimeouts'],
+  ['previewUpdates', 'preview.updates'],
+  ['previewFullReloads', 'preview.fullReloads'],
+  ['previewOutsideHashes', 'preview.outsideHashes'],
+  ['previewCatchUpCapped', 'preview.catchUpCapped']
+] as const;
+function previewCounts(m: Collector, name: (metric: string) => string, from: PerfRecord | undefined, to: PerfRecord | undefined) {
+  if (!from || !to) return;
+  if (to.c?.['preview.watchEvents'] === undefined) return void m.need(`${name('previewWatchEvents')} (the preview never counted its watcher's events)`, undefined);
+  for (const [metric, c] of PREVIEW_COUNTS) m.count(name(metric), counter(to, c) - counter(from, c));
+  m.ms(name('previewCatchUp'), counter(to, 'preview.catchUpMs') - counter(from, 'preview.catchUpMs'));
+}
+
 /** The metrics of an edit bracketed as `scenario`, each named `<scenario>.<metric>`. */
 function measureEdit(trace: Trace, scenario: string): Collector {
   const m = new Collector();
@@ -671,7 +739,10 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.span(name('persist'), inApply('session.persist'));
   const publish = inApply('session.publish');
   m.span(name('publish'), publish);
-  m.since(name('hmrRelease'), req, inApply('runtime.release'));
+  // The save's wait for the preview to hold its updates (the page's catch-up with the save before included).
+  m.span(name('holdWait'), inApply('runtime.hold'));
+  const release = inApply('runtime.release');
+  m.since(name('hmrRelease'), req, release);
   const changed = m.need('session.changed', trace.first('session.changed', atRevision(target), at));
   m.since(name('changed'), req, changed);
   const snapshotSent = m.need('controller.snapshotSent', trace.first('controller.snapshotSent', atRevision(target), at));
@@ -688,6 +759,16 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.since(name('previewPublished'), req, m.need('runtime.published', trace.first('runtime.published', atRevision(target), at)));
   const shown = m.need('canvas.revisionApplied', trace.first('canvas.revisionApplied', atRevision(target), at));
   m.since(name('previewApplied'), req, shown);
+  // The save's files on their way to the page, stretch by stretch: the watcher reporting them to the publication gate,
+  // which hands them to Vite (releaseToHanded); Vite working out their update, sent to the page (handedToSent); the
+  // revision sent after it (sentToPublished); the page fetching and applying it (publishedToApplied).
+  const handed = m.need('runtime.gateHanded', trace.first('runtime.gateHanded', inProc('main'), release?.t ?? Infinity));
+  const gateSent = m.need('runtime.gateSent', trace.first('runtime.gateSent', inProc('main'), handed?.t ?? Infinity));
+  const published = trace.first('runtime.published', atRevision(target), at);
+  m.since(name('releaseToHanded'), release, handed);
+  m.since(name('handedToSent'), handed, gateSent);
+  m.since(name('sentToPublished'), gateSent, published);
+  m.since(name('publishedToApplied'), published, shown);
   m.count(name('durableWrites'), delta(applied, 'fs.durableWrites'));
   m.count(name('fsyncs'), delta(applied, 'fs.fsyncs'));
   m.count(name('fileWrites'), delta(applied, 'fs.writes'));
@@ -705,6 +786,7 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.count(name('publishStats'), delta(publish, 'files.stats'));
   const endMain = m.need('scenario.end (main)', trace.first('scenario.end', forScenario(scenario, 'main')));
   const endRenderer = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario(scenario, 'renderer')));
+  previewCounts(m, name, m.need('scenario.start (main)', trace.first('scenario.start', forScenario(scenario, 'main'))), endMain);
   checkMetrics(m, trace, name, at, until, endMain);
   // Garbage collection (history blobs, unused assets): the sweeps the edit waited on before it was acknowledged, and
   // every sweep until the scenario ends, so a sweep moved later is still seen, never taken for one that was dropped.
@@ -718,6 +800,7 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.count(name('reloadFromDisk'), trace.all('session.reloadFromDisk', inProc('main'), at, endMain?.t).length);
   commits(m, trace, name('rendererCommits'), req, endRenderer);
   entryWalks(m, name('siteEntryWalks'), req, endRenderer);
+  rendererWork(m, name, req, endRenderer);
   m.ms(name('mainStallMax'), stallMax(trace, req, shown));
   return m;
 }
@@ -858,8 +941,26 @@ export const edits: Scenario = {
     m.count('edits.snapshotsSent', sent.length);
     bytesSent(m, 'edits.snapshotBytes', sent);
     commits(m, trace, 'edits.rendererCommits', startRenderer, outRenderer);
+    rendererWork(m, (metric) => `edits.${metric}`, startRenderer, outRenderer);
     m.ms('edits.mainStallMax', stallMax(trace, startMain, outMain));
     m.count('edits.watchFired', trace.all('controller.watchFired', inProc('main'), from, to).length);
+    // Each save's wait for the preview to hold its updates, the page's catch-up with the save before included, and the
+    // holds the preview never answered in time; then the preview's own counts over the edits.
+    const holds = trace.all('runtime.hold', inProc('main'), from, to);
+    if (startMain && outMain && holds.length !== EDITS) m.need(`${EDITS} runtime.hold (there were ${holds.length})`, undefined);
+    else if (holds.length) {
+      m.ms('edits.holdWait', median(holds.map((h) => h.ms ?? NaN)));
+      m.ms('edits.holdWaitTotal', holds.reduce((n, h) => n + (h.ms ?? NaN), 0));
+      m.count('edits.holdTimeouts', holds.filter((h) => h.attrs?.acked === false).length);
+    }
+    previewCounts(m, (metric) => `edits.${metric}`, startMain, outMain);
+    // The last edit, from being sent to the canvas showing it, and how many of the edits' revisions the canvas showed.
+    if (typeof target === 'number') {
+      const lastSent = trace.all('edit.requested', inProc('renderer'), startRenderer?.t ?? Infinity, outRenderer?.t ?? -Infinity).at(-1);
+      m.since('edits.lastApplied', lastSent, m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(target), lastSent?.t ?? Infinity)));
+      const shown = new Set(trace.all('canvas.revisionApplied', (r) => typeof r.attrs?.revision === 'number' && r.attrs.revision > target - EDITS && r.attrs.revision <= target, from, to).map((r) => r.attrs!.revision));
+      m.count('edits.revisionsShown', shown.size);
+    }
     // The change made outside the app, from the watch going off for it (when the system tells of a change is its own
     // affair) to the editor and the canvas being sent and showing it.
     const outRev = typeof target === 'number' ? target + 1 : NaN;
@@ -868,6 +969,194 @@ export const edits: Scenario = {
     m.since('edits.outsideSent', fired, sentOut);
     m.since('edits.outsideApplied', fired, m.need('canvas.revisionApplied (the change made outside)', trace.first('canvas.revisionApplied', atRevision(outRev), to)));
     m.count('edits.outsideReloads', trace.all('session.reloadFromDisk', inProc('main'), to, endMain?.t ?? -Infinity).length);
+    return m;
+  }
+};
+
+// ---------------------------------------------------------------------------
+// keptEdits
+// ---------------------------------------------------------------------------
+
+/** How many edits `keptEdits` makes, each followed by a pause. */
+export const KEPT_EDITS = 8;
+/** How long `keptEdits` pauses after the canvas shows each edit: an author looking at what they changed. */
+export const KEPT_PAUSE_MS = 3000;
+/** How long after its last edit the picture of the page as it ends up may take to be kept. */
+const KEPT_LAST_MS = 30_000;
+/** The `k`th of an iteration's edits in `keptEdits`. */
+export const keptHeading = (iteration: number, k: number) => `Kept heading ${iteration}.${k}`;
+
+/** The picture kept of the project at `dir` (src/main/kept-page-store.ts), as its files are in the profile. */
+async function keptRecordOf(ctx: ScenarioContext, dir: string): Promise<{ record: { page?: { token?: string; route?: string }; inputs?: Record<string, { hash?: string }> } | null; picture: Buffer | null }> {
+  const userData = await ctx.app.evaluate(({ app }) => app.getPath('userData'));
+  const key = createHash('sha256').update(`kept-page\n${dir}`).digest('hex').slice(0, 40);
+  const at = (ext: string) => join(userData, 'kept-pages', `${key}.${ext}`);
+  return { record: existsSync(at('json')) ? (JSON.parse(readFileSync(at('json'), 'utf8')) as never) : null, picture: existsSync(at('pic')) ? readFileSync(at('pic')) : null };
+}
+
+/**
+ * The edits of `keptEdits` (and its memory twin): the home hero's Heading changed KEPT_EDITS times in the Inspector, each
+ * once the canvas shows the one before and the author has paused KEPT_PAUSE_MS on it; then the wait for the picture of
+ * the page as the edits left it. Checks that each edit landed, and that the picture kept is of the page's file as it is
+ * on disk now, with the bytes its record names: what the next opening would show.
+ */
+async function keptEditRun(ctx: ScenarioContext, field: Locator, before: number, mark: (name: string, attrs: PerfAttrs) => Promise<void>) {
+  const { win, fixture } = ctx;
+  for (let k = 1; k <= KEPT_EDITS; k++) {
+    const heading = keptHeading(ctx.iteration, k);
+    await field.fill(heading);
+    await win.keyboard.press('Tab');
+    await preview(win).getByRole('heading', { name: heading, exact: true, level: 1 }).first().waitFor({ timeout: 60_000 });
+    const shown = (t: Trace) => t.first('canvas.revisionApplied', atRevision(before + k)) ?? t.first('canvas.ready', (r) => homeReady(fixture)(r) && r.attrs?.revision === before + k);
+    expect(shown(await ctx.waitTrace((t) => !!shown(t), 30_000)), `the canvas never reported edit ${k} applied`);
+    await sleep(KEPT_PAUSE_MS);
+  }
+  const target = before + KEPT_EDITS;
+  await mark('keptEdits.edited', { scenario: 'keptEdits', revision: target });
+  const kept = (t: Trace) => t.first('kept.kept', atRevision(target)) ?? t.first('kept.current', atRevision(target));
+  expect(kept(await ctx.waitTrace((t) => !!kept(t), KEPT_LAST_MS)), `no picture of the page at revision ${target} was kept within ${KEPT_LAST_MS / 1000} s of the last edit`);
+  const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+  expect(after && after.revision === target, `the edits left the project at revision ${after?.revision}, not ${target}`);
+  const last = keptHeading(ctx.iteration, KEPT_EDITS);
+  expect(findHeading(after.state.pages[fixture.homePageId], fixture.heroId)?.heading === last, 'the project does not hold the last heading on the home hero');
+  const rel = `siteorigin/pages/${fixture.homePageId}.json`;
+  const doc = readFileSync(join(ctx.projectDir, ...rel.split('/')));
+  expect(findHeading(JSON.parse(doc.toString('utf8')) as unknown, fixture.heroId)?.heading === last, 'the home page’s document on disk does not hold the last heading on the home hero');
+  const { record, picture } = await keptRecordOf(ctx, ctx.projectDir);
+  expect(record && picture, 'no picture is kept for the project');
+  expect(record.page?.route === fixture.homeRoute, `the picture kept is of ${record.page?.route}, not the home page`);
+  expect(record.inputs?.[rel]?.hash === createHash('sha256').update(doc).digest('hex'), 'the picture kept is not of the home page’s document as it is on disk');
+  expect(record.page?.token === createHash('sha256').update(picture).digest('hex'), 'the picture kept is not the one its record names');
+}
+
+/** The hero chosen in Layers with its Heading in the Inspector, and the workspace save that sets off landed. */
+async function keptHeadingField(ctx: ScenarioContext): Promise<Locator> {
+  const { win } = ctx;
+  const hero = win.getByRole('treeitem', { name: HERO_NAME }).first();
+  if (!(await hero.isVisible())) await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  await hero.click();
+  await showRailView(win, 'inspect');
+  const field = win.getByRole('textbox', { name: 'Heading', exact: true }).first();
+  await field.waitFor({ timeout: 15_000 });
+  await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+  return field;
+}
+
+/** The picture the opening asked for (of the page as it opened) done, or 10 s gone, so none of its work is the edits'. */
+async function keptOpeningDone(ctx: ScenarioContext) {
+  await ctx.waitTrace((t) => {
+    const ready = t.all('canvas.ready', inProc('renderer')).at(-1);
+    return !!ready && !!t.first('kept.take', inProc('main'), ready.t);
+  }, 10_000);
+}
+
+export const keptEdits: Scenario = {
+  name: 'keptEdits',
+  after: 'open',
+  description: `Change the home hero’s Heading in the Inspector ${KEPT_EDITS} times, pausing ${KEPT_PAUSE_MS / 1000} s on each once the canvas shows it, then wait for the page as the edits left it to be pictured for the next opening: the pictures the app takes meanwhile, their hidden windows, the files they look at and read, and the main process's stalls.`,
+  async run(ctx) {
+    const field = await keptHeadingField(ctx);
+    await keptOpeningDone(ctx);
+    const before = await ctx.win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+    expect(before, 'no project is open');
+    await ctx.mark('scenario.start', { scenario: 'keptEdits' });
+    await keptEditRun(ctx, field, before.revision, (name, attrs) => ctx.mark(name, attrs));
+    await sleep(ctx.settleMs);
+    await ctx.mark('scenario.end', { scenario: 'keptEdits' });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('keptEdits', 'renderer')) && !!t.first('scenario.end', forScenario('keptEdits', 'main')));
+  },
+  measure(trace) {
+    const m = new Collector();
+    const name = (metric: string) => `keptEdits.${metric}`;
+    const start = m.need('scenario.start (main)', trace.first('scenario.start', forScenario('keptEdits', 'main')));
+    const edited = m.need('keptEdits.edited (main)', trace.first('keptEdits.edited', forScenario('keptEdits', 'main')));
+    const end = m.need('scenario.end (main)', trace.first('scenario.end', forScenario('keptEdits', 'main')));
+    const from = start?.t ?? Infinity;
+    const to = end?.t ?? -Infinity;
+    const target = edited?.attrs?.revision;
+    const gained = (counterName: string) => counter(end, counterName) - counter(start, counterName);
+    // What the editor asked for, what was begun, photographed and kept, and the hidden windows made for it.
+    m.count(name('wants'), gained('kept.wants'));
+    const takes = trace.all('kept.take', inProc('main'), from, to);
+    m.count(name('takes'), takes.length);
+    m.count(name('shots'), gained('kept.shots'));
+    const keptMarks = trace.all('kept.kept', inProc('main'), from, to);
+    m.count(name('kept'), keptMarks.length);
+    m.count(name('found'), trace.all('kept.current', inProc('main'), from, to).length);
+    m.count(name('windows'), gained('hiddenPage.windows'));
+    // The files every take looked at and read, by what it gained while it ran (its own work, and anything at once).
+    const inTakes = (c: string) => takes.reduce((n, t) => n + (t.dc?.[c] ?? 0), 0);
+    m.count(name('takeStats'), inTakes('files.stats'));
+    m.count(name('takeReads'), inTakes('files.read') + inTakes('export.filesRead'));
+    m.count(name('takeBytesRead'), inTakes('export.bytesRead'), 'bytes');
+    m.count(name('takeHashed'), inTakes('files.hashed'));
+    // The whole window's, edits included.
+    m.count(name('fileStats'), gained('files.stats'));
+    m.count(name('filesRead'), gained('files.read') + gained('export.filesRead'));
+    m.ms(name('take'), takes.length ? median(takes.map((t) => t.ms ?? NaN)) : 0);
+    const shoots = trace.all('kept.shoot', inProc('main'), from, to);
+    m.ms(name('shoot'), shoots.length ? median(shoots.map((t) => t.ms ?? NaN)) : 0);
+    const inputs = trace.all('kept.inputs', inProc('main'), from, to);
+    m.ms(name('inputs'), inputs.length ? median(inputs.map((t) => t.ms ?? NaN)) : 0);
+    m.ms(name('takeTotal'), takes.reduce((n, t) => n + (t.ms ?? NaN), 0));
+    // The picture of the page as the edits left it, from the last edit showing on the canvas.
+    if (edited && typeof target !== 'number') m.need('keptEdits.edited (with the revision the edits left)', undefined);
+    const rev = typeof target === 'number' ? target : NaN;
+    const lastShown = m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(rev)) ?? trace.first('canvas.ready', (r) => r.proc === 'renderer' && r.attrs?.revision === rev));
+    m.since(name('lastKept'), lastShown, m.need('kept.kept (the last edit)', trace.first('kept.kept', atRevision(rev), from, to) ?? trace.first('kept.current', atRevision(rev), from, to)));
+    // Each edit from being sent to the canvas showing it: the edits must not wait on the pictures.
+    const sent = trace.all('edit.requested', inProc('renderer'), from, edited?.t ?? -Infinity);
+    if (start && edited && sent.length !== KEPT_EDITS) m.need(`${KEPT_EDITS} edit.requested (there were ${sent.length})`, undefined);
+    const applied = sent.map((s) => {
+      const r = typeof s.attrs?.revision === 'number' ? s.attrs.revision + 1 : NaN;
+      return trace.first('canvas.revisionApplied', atRevision(r), s.t)?.t ?? NaN;
+    });
+    if (sent.length) m.ms(name('previewApplied'), median(applied.map((t, i) => t - sent[i].t)));
+    const stalls = trace.all('main.stall', inProc('main'), from, to);
+    m.count(name('mainStalls'), stalls.length);
+    m.ms(name('mainStallTotal'), stalls.reduce((n, s) => n + (s.ms ?? 0), 0));
+    m.ms(name('mainStallMax'), stallMax(trace, start, end));
+    return m;
+  }
+};
+
+/** The readings `keptEditsMemory` takes: at rest with the project open, the peak over the edits, and at rest after them. */
+export const KEPT_MEMORY_READINGS = [
+  ['canvas', 'rest'],
+  ['keptEdits', 'peak'],
+  ['keptEdited', 'rest']
+] as const;
+
+export const keptEditsMemory: Scenario = {
+  name: 'keptEditsMemory',
+  after: 'launch',
+  memory: true,
+  deadlineMs: 10 * 60_000,
+  description: `The memory of every process of the app with the fixture open, its peak over the ${KEPT_EDITS} paused edits of keptEdits and the pictures they set off, and at rest once the last is kept.`,
+  async run(ctx) {
+    const { fixture } = ctx;
+    const probe = ctx.memory;
+    if (!probe) throw new Error('keptEditsMemory was run without a memory probe');
+    const wait = ctx.restoredAt + FILES_SETTLE_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    await openFromWelcome(ctx);
+    const ready = (t: Trace) => {
+      const asked = t.first('open.requested', inProc('renderer'));
+      return asked ? t.first('canvas.ready', homeReady(fixture), asked.t) : undefined;
+    };
+    expect(ready(await ctx.waitTrace((t) => !!ready(t), 15_000)), 'the canvas never reported the home page ready to edit');
+    await checkOpened(ctx);
+    const field = await keptHeadingField(ctx);
+    await keptOpeningDone(ctx);
+    await probe.rest('canvas');
+    const before = await ctx.win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+    expect(before, 'no project is open');
+    await probe.peak('keptEdits', () => keptEditRun(ctx, field, before.revision, async () => undefined));
+    await probe.rest('keptEdited');
+  },
+  measure(_trace, _fixture, readings = []) {
+    const m = new Collector();
+    for (const [label, kind] of KEPT_MEMORY_READINGS) readingMetrics(m, label, readings.find((r) => r.label === label && r.kind === kind));
     return m;
   }
 };
@@ -2584,6 +2873,333 @@ const SCENARIO_EXPORT_MS = 280_000;
 
 export const exportSite = exportScenario('export', 'open');
 export const exportAgain = exportScenario('exportAgain', 'export');
+
+// ---------------------------------------------------------------------------
+// publish, publishAgain, publishStatus
+// ---------------------------------------------------------------------------
+
+/** The fake host's token: long enough to be one of the secrets every published file is searched for. */
+const PUBLISH_TOKEN = 'netlify-perf-token-0123456789abcdef';
+/** The fake host's site, and the address it serves it at. */
+const PUBLISH_SITE = { id: 'site-perf', name: 'perf-site', accountId: 'acc-perf', kind: 'site', url: 'https://perf-site.netlify.app/' } as const;
+/** How many times `publishStatus` brings the editor window to the front. */
+export const PUBLISH_STATUS_FOCUSES = 10;
+/** The gap between them: past the 500 ms the controller waits before it reads the publishing state again. */
+const PUBLISH_STATUS_GAP_MS = 1200;
+/** How long one publish may take before the scenario stops waiting for it. */
+const SCENARIO_PUBLISH_MS = 280_000;
+
+/** What the fake host has seen, as the main process keeps it. */
+interface FakeHostSeen {
+  deploys: number;
+  /** Files it asked for and read, by their content, as Netlify asks only for contents it does not have. */
+  uploads: number;
+  uploadBytes: number;
+  /** Files the last deployment listed, and their bytes. */
+  listed: number;
+  listedBytes: number;
+  /** Pages (index.html files) the last deployment listed. */
+  pages: number;
+  /** The home page the last upload carried, as text. */
+  home: string | null;
+  /** Times it was asked which deployment it serves. */
+  liveAsks: number;
+}
+
+const fakeHostSeen = (app: ElectronApplication): Promise<FakeHostSeen> =>
+  app.evaluate(() => {
+    const h = (globalThis as unknown as { __perfHost: FakeHostSeen }).__perfHost;
+    return { deploys: h.deploys, uploads: h.uploads, uploadBytes: h.uploadBytes, listed: h.listed, listedBytes: h.listedBytes, pages: h.pages, home: h.home, liveAsks: h.liveAsks };
+  });
+
+/**
+ * A fake Netlify in the main process, through the hosting test hook (src/main/hosting/test-hook.ts), never a live
+ * provider: it asks for and reads (DeployFile.read, as the app's adapter uploads) only the contents it does not have
+ * yet, by SHA-1 as Netlify does, and says which deployment it serves. A static site's page is asked for at its address
+ * as a visitor would (#2815): the fake answers it.
+ */
+async function installFakeHost(ctx: ScenarioContext): Promise<void> {
+  // The harness's transpiler names the adapter's methods with a helper of its own module, which a function evaluated
+  // in the main process does not carry: one that keeps the function as it is stands in for it there.
+  await ctx.app.evaluate(() => {
+    (globalThis as Record<string, unknown>).__name ??= (target: unknown) => target;
+  });
+  await ctx.app.evaluate((_electron, site) => {
+    type File = { path: string; sha1: string; size: number; read(): Promise<Buffer> };
+    const hook = (globalThis as Record<symbol, unknown>)[Symbol.for('siteorigin.hostingTestHook')] as {
+      use(provider: string, adapter: unknown): void;
+      smokeFetch(f: unknown): void;
+    };
+    if (!hook) throw new Error('the hosting test hook is not installed: the app was not launched for a test');
+    const have = new Set<string>();
+    const host = { deploys: 0, uploads: 0, uploadBytes: 0, listed: 0, listedBytes: 0, pages: 0, home: null as string | null, liveAsks: 0, live: null as null | { deployId: string; deployedAt: string; url: string } };
+    (globalThis as unknown as { __perfHost: typeof host }).__perfHost = host;
+    hook.smokeFetch(async (url: string) => (new URL(url).pathname === '/' ? new Response('<!doctype html><title>Perf</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } })));
+    const account = { id: site.accountId, name: 'Perf' };
+    hook.use('netlify', {
+      capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } },
+      verifyToken: async () => ({ accounts: [account], user: 'Perf Example' }),
+      listSites: async () => ({ accounts: [account], sites: [site], user: 'Perf Example' }),
+      createSite: async () => site,
+      liveDeployment: async () => {
+        host.liveAsks++;
+        return host.live;
+      },
+      deployFiles: async (_token: string, { files, onProgress }: { files: File[]; onProgress?: (done: number, total: number) => void }) => {
+        host.listed = files.length;
+        host.listedBytes = files.reduce((n, f) => n + f.size, 0);
+        host.pages = files.filter((f) => f.path === 'index.html' || f.path.endsWith('/index.html')).length;
+        host.home = null;
+        let done = 0;
+        for (const f of files) {
+          if (!have.has(f.sha1)) {
+            const bytes = await f.read();
+            have.add(f.sha1);
+            host.uploads++;
+            host.uploadBytes += bytes.length;
+            if (f.path === 'index.html') host.home = bytes.toString('utf8');
+          }
+          onProgress?.(++done, files.length);
+        }
+        host.deploys++;
+        host.live = { deployId: `dep-${host.deploys}`, deployedAt: new Date().toISOString(), url: site.url };
+        return { deployId: host.live.deployId, url: site.url };
+      }
+    });
+  }, PUBLISH_SITE);
+}
+
+/** The fake host connected and chosen as the site the project publishes its static site to, its address the Public URL. */
+async function bindFakeHost(ctx: ScenarioContext): Promise<void> {
+  const { win } = ctx;
+  const connected = await win.evaluate((token) => (globalThis as unknown as EditorPage).builder.project.hostingConnect('netlify', token), PUBLISH_TOKEN);
+  if (!connected.ok) throw new Error(`the fake host did not connect: ${connected.message}`);
+  const bound = await win.evaluate((site) => (globalThis as unknown as EditorPage).builder.project.hostingSetBinding({ provider: 'netlify', accountId: site.accountId, kind: 'site', siteId: site.id, siteName: site.name, mode: 'static' }), PUBLISH_SITE);
+  if (!bound.ok) throw new Error(`the fake host's site was not chosen: ${bound.message}`);
+  // The site's address as its Public URL, as the dialog sets it on a first publish (#2641).
+  const baseUrl = PUBLISH_SITE.url.replace(/\/$/, '');
+  const applied = await win.evaluate((url) => (globalThis as unknown as EditorPage).builder.project.apply({ operations: [{ type: 'site.update', baseUrl: url }] as never }, { label: 'Public URL' }), baseUrl);
+  if (!applied.ok) throw new Error(`the Public URL was not set: ${'message' in applied ? applied.message : ''}`);
+  const button = win.locator('.toolbar').getByTestId('publish-button');
+  for (let end = Date.now() + 30_000; (await button.getAttribute('data-one-click')) !== 'true'; ) {
+    if (Date.now() > end) throw new Error('the toolbar never offered to publish to the fake host in one click');
+    await sleep(100);
+  }
+}
+
+/** The toolbar's publishing state (#2649), once it reads `state`; false when it does not within `ms`. */
+async function publishStateIs(win: Page, state: string, ms: number): Promise<boolean> {
+  const chip = win.locator('.toolbar').getByTestId('publish-state');
+  for (let end = Date.now() + ms; ; ) {
+    if ((await chip.count()) && (await chip.getAttribute('data-state')) === state) return true;
+    if (Date.now() > end) return false;
+    await sleep(100);
+  }
+}
+
+/** The checks every publish's website passes at the host: a page for every page and entry, and the home hero's heading. */
+function checkPublished(fixture: FixtureFacts, seen: FakeHostSeen) {
+  expect(seen.pages >= fixture.pages + fixture.entries, `the host was given ${seen.pages} pages, fewer than the fixture's ${fixture.pages} pages and ${fixture.entries} entries`);
+}
+
+/**
+ * Publish the website to a fake Netlify (never a live provider) from the toolbar's one-click Publish (#2650), to the
+ * popover saying it is live: built and checked as an export is, every file listed, hashed and searched for the user's
+ * secrets, and the files the host asks for uploaded. `publishAgain` publishes again from the Publish dialog with
+ * nothing changed, which the host already serves, so nothing is sent (#2651).
+ */
+function publishScenario(name: 'publish' | 'publishAgain', after: 'open' | 'publish'): Scenario {
+  return {
+    name,
+    after,
+    deadlineMs: 10 * 60_000,
+    description:
+      name === 'publish'
+        ? 'Publish the website to a fake Netlify from the toolbar, to the popover saying it is live.'
+        : 'Publish again from the Publish dialog with nothing changed, to the dialog saying the live site is already up to date.',
+    async run(ctx) {
+      const { win, app, fixture } = ctx;
+      if (name === 'publish') {
+        await installFakeHost(ctx);
+        await bindFakeHost(ctx);
+      }
+      const before = await fakeHostSeen(app);
+      // The binding's and the Public URL's saves, and the workspace's, land before the publish starts.
+      await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+      let done: Locator;
+      if (name === 'publish') {
+        await ctx.mark('scenario.start', { scenario: name });
+        await win.locator('.toolbar').getByTestId('publish-button').click();
+        done = win.getByTestId('publish-popover');
+      } else {
+        // Up to date, the toolbar has only the Live state: Publish again is the dialog's.
+        await win.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+e`);
+        const dialog = win.getByRole('dialog', { name: 'Publish your website' });
+        await dialog.waitFor({ timeout: 15_000 });
+        const tab = dialog.getByRole('tab', { name: 'Publish to web' });
+        if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+        const go = dialog.getByTestId('publish-target').getByRole('button', { name: /^Publish(?: again)?$/ });
+        await go.waitFor({ timeout: 15_000 });
+        await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+        await ctx.mark('scenario.start', { scenario: name });
+        await go.click();
+        done = dialog.getByTestId('publish-outcome');
+      }
+      const want = name === 'publish' ? 'live' : 'up-to-date';
+      let outcome: string | null = null;
+      for (let end = Date.now() + SCENARIO_PUBLISH_MS; ; ) {
+        outcome = (await done.count()) ? await done.first().getAttribute('data-outcome') : null;
+        if (outcome && outcome !== 'busy' && outcome !== 'running') break;
+        if (Date.now() > end) break;
+        await sleep(100);
+      }
+      if (outcome !== want && name === 'publish' && (await done.getByRole('button', { name: 'View details' }).count())) {
+        // What went wrong, as the dialog says it in full.
+        await done.getByRole('button', { name: 'View details' }).click();
+        done = win.getByRole('dialog', { name: 'Publish your website' }).getByTestId('publish-outcome');
+        await done.waitFor({ timeout: 15_000 }).catch(() => undefined);
+        const more = done.getByRole('button', { name: /details/i });
+        if (await more.count()) await more.first().click().catch(() => undefined);
+      }
+      expect(outcome === want, `the publish ended ${outcome ?? 'without an outcome'}, not ${want}: ${outcome ? (await done.first().innerText()).replace(/\s+/g, ' ').slice(0, 1500) : ''}`);
+      const seen = await fakeHostSeen(app);
+      checkPublished(fixture, seen);
+      if (name === 'publish') {
+        expect(seen.deploys === before.deploys + 1, `the host made ${seen.deploys - before.deploys} deployments, not one`);
+        // A first publish to this host: every content is new to it, so it asked for every file it was listed.
+        expect(seen.uploads - before.uploads > 0 && seen.uploads - before.uploads <= seen.listed, `the host read ${seen.uploads - before.uploads} files of the ${seen.listed} it was given`);
+        expect(seen.home !== null && htmlText(seen.home).includes(fixture.heading), 'the home page the host was given does not show the home hero’s heading');
+        expect(await publishStateIs(win, 'live', 30_000), 'the toolbar does not say the site is live');
+      } else {
+        expect(seen.deploys === before.deploys && seen.uploads === before.uploads, 'the host was sent the website again, which it already serves');
+        expect(seen.liveAsks > before.liveAsks, 'the host was never asked what it serves');
+      }
+      await ctx.mark('publish.output', { scenario: name, files: seen.listed, bytes: seen.listedBytes, uploads: seen.uploads - before.uploads });
+      await sleep(ctx.settleMs);
+      await ctx.mark('scenario.end', { scenario: name });
+      await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
+      if (name === 'publish') {
+        await win.keyboard.press('Escape');
+        await done.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
+      } else {
+        await win.locator('.modal-foot').getByRole('button', { name: 'Close', exact: true }).last().click();
+        await win.getByRole('dialog', { name: 'Publish your website' }).waitFor({ state: 'detached', timeout: 15_000 });
+      }
+    },
+    measure(trace) {
+      const m = new Collector();
+      const begin = m.need('scenario.start (main)', trace.first('scenario.start', forScenario(name, 'main')));
+      const end = m.need('scenario.end (main)', trace.first('scenario.end', forScenario(name, 'main'), begin?.t));
+      // This scenario's own publish: never the one before or after it in the chain.
+      const total = m.need('controller.hostingPublish', trace.first('controller.hostingPublish', inProc('main'), begin?.t ?? Infinity, end?.t ?? -Infinity));
+      const from = startOf(total) ?? Infinity;
+      const to = total?.t ?? -Infinity;
+      const span = (n: string) => m.need(n, trace.first(n, inProc('main'), from, to));
+      const stage = span('export.stage');
+      const build = span('export.build');
+      const list = span('hosting.list');
+      const unchanged = span('hosting.unchanged');
+      m.span(`${name}.total`, total);
+      m.span(`${name}.stage`, stage);
+      m.span(`${name}.build`, build);
+      // From the build to the listing: the built website's checks.
+      const listStart = startOf(list);
+      if (build && listStart !== undefined) m.ms(`${name}.verify`, listStart - build.t);
+      // Every file of the website listed: read, hashed and searched for the user's secrets.
+      m.span(`${name}.list`, list);
+      m.span(`${name}.unchanged`, unchanged);
+      if (name === 'publish') m.span(`${name}.upload`, span('hosting.upload'));
+      m.count(`${name}.filesListed`, Number(list?.attrs?.files ?? 0));
+      m.count(`${name}.filesRead`, delta(total, 'deploy.filesRead'));
+      m.count(`${name}.bytesRead`, delta(total, 'deploy.bytesRead'), 'bytes');
+      m.count(`${name}.bytesHashed`, delta(total, 'deploy.bytesHashed'), 'bytes');
+      m.count(`${name}.bytesSearched`, delta(total, 'deploy.bytesSearched'), 'bytes');
+      m.count(`${name}.uploadReads`, delta(total, 'deploy.uploadReads'));
+      m.count(`${name}.uploadBytes`, delta(total, 'deploy.uploadBytes'), 'bytes');
+      // Pages of the built website opened in a browser before it goes out (#1534).
+      m.count(`${name}.pagesChecked`, delta(total, 'export.pagesChecked'));
+      m.span(`${name}.browserCheck`, trace.first('export.verify.browser', inProc('main'), from, to));
+      const output = m.need('publish.output', trace.first('publish.output', forScenario(name, 'main'), to, end?.t));
+      if (output) {
+        m.count(`${name}.outputFiles`, Number(output.attrs?.files));
+        m.count(`${name}.outputBytes`, Number(output.attrs?.bytes), 'bytes');
+      }
+      const stalls = (a: number, b: number) => Math.max(0, ...trace.all('main.stall', inProc('main'), a, b).map((r) => r.ms ?? 0));
+      m.ms(`${name}.mainStallMax`, total ? stalls(from, to) : undefined);
+      // The longest the main process stopped answering while the website was listed (its IPC and input wait).
+      m.ms(`${name}.listStallMax`, list && listStart !== undefined ? stalls(listStart, list.t + 100) : undefined);
+      return m;
+    }
+  };
+}
+
+export const publishSite = publishScenario('publish', 'open');
+export const publishAgain = publishScenario('publishAgain', 'publish');
+
+/**
+ * The check of whether the published project's live site is up to date (#2649), as it runs while the author works on
+ * a published project: each time the editor window comes to the front (and after each change the watch sees), the
+ * app reads where the project publishes, what it last published there, and its hand-written files again. The window
+ * is brought to the front PUBLISH_STATUS_FOCUSES times, as Electron says it (its focus event: a headless window never
+ * takes focus itself), each once the last read has ended. The check: each focus read the state once, the toolbar
+ * still says the site is live, and then a public file the author adds outside the app makes it say there are changes.
+ */
+export const publishStatus: Scenario = {
+  name: 'publishStatus',
+  after: 'publishAgain',
+  description: `Bring the editor window to the front ${PUBLISH_STATUS_FOCUSES} times with the project published, each reading whether the live site is up to date.`,
+  async run(ctx) {
+    const { win, app, projectDir } = ctx;
+    const name = 'publishStatus';
+    expect(await publishStateIs(win, 'live', 30_000), 'the toolbar does not say the site is live before the focuses');
+    await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+    await ctx.mark('scenario.start', { scenario: name });
+    const reads = (t: Trace) => t.all('publishing.read', inProc('main'), t.first('scenario.start', forScenario(name, 'main'))?.t ?? Infinity).length;
+    for (let i = 0; i < PUBLISH_STATUS_FOCUSES; i++) {
+      await app.evaluate(({ BrowserWindow }) => {
+        const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed());
+        w?.emit('focus');
+      });
+      const t = await ctx.waitTrace((tr) => reads(tr) >= i + 1, 15_000);
+      expect(reads(t) === i + 1, `focus ${i + 1} read the publishing state ${reads(t) - i} times, not once`);
+      await sleep(PUBLISH_STATUS_GAP_MS);
+    }
+    await ctx.mark('scenario.end', { scenario: name });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(name, 'renderer')) && !!t.first('scenario.end', forScenario(name, 'main')));
+    expect(await publishStateIs(win, 'live', 5_000), 'the toolbar no longer says the site is live, with nothing changed');
+    // A public file of the author's own, added outside the app: the website it would publish changed.
+    writeFileSync(join(projectDir, 'static', 'perf-note.txt'), `Added outside the app, iteration ${ctx.iteration}.\n`);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => !x.isDestroyed())?.emit('focus'));
+    expect(await publishStateIs(win, 'changes', 15_000), 'a public file added outside the app did not show as a change to publish');
+  },
+  measure(trace) {
+    const name = 'publishStatus';
+    const m = new Collector();
+    const begin = m.need('scenario.start (main)', trace.first('scenario.start', forScenario(name, 'main')));
+    const end = m.need('scenario.end (main)', trace.first('scenario.end', forScenario(name, 'main'), begin?.t));
+    const from = begin?.t ?? Infinity;
+    const to = end?.t ?? -Infinity;
+    const reads = trace.all('publishing.read', inProc('main'), from, to);
+    const authored = trace.all('publishing.authored', inProc('main'), from, to);
+    if (reads.length !== PUBLISH_STATUS_FOCUSES) m.need(`${PUBLISH_STATUS_FOCUSES} publishing.read spans`, undefined);
+    if (authored.length !== PUBLISH_STATUS_FOCUSES || authored.some((r) => r.attrs?.asked !== true)) m.need(`${PUBLISH_STATUS_FOCUSES} publishing.authored spans that looked at the files`, undefined);
+    const per = (rs: PerfRecord[], counter: string) => rs.reduce((n, r) => n + delta(r, counter), 0) / Math.max(1, rs.length);
+    m.ms(`${name}.read`, reads.length ? median(reads.map((r) => r.ms ?? 0)) : undefined);
+    m.ms(`${name}.authored`, authored.length ? median(authored.map((r) => r.ms ?? 0)) : undefined);
+    // Per focus: what each read of the publishing state looked at.
+    m.count(`${name}.filesListedPerRead`, per(reads, 'publishing.filesListed'));
+    m.count(`${name}.statsPerRead`, per(reads, 'files.stats'));
+    m.count(`${name}.filesHashedPerRead`, per(reads, 'publishing.filesHashed'));
+    m.count(`${name}.bytesHashedPerRead`, per(reads, 'publishing.bytesHashed'), 'bytes');
+    // Everything the main process did for the focuses, the generated files' own check (#2237) among it.
+    if (begin && end) {
+      m.count(`${name}.stats`, counter(end, 'files.stats') - counter(begin, 'files.stats'));
+      m.count(`${name}.filesRead`, counter(end, 'files.read') - counter(begin, 'files.read'));
+    }
+    m.ms(`${name}.mainStallMax`, begin && end ? Math.max(0, ...trace.all('main.stall', inProc('main'), from, to).map((r) => r.ms ?? 0)) : undefined);
+    return m;
+  }
+};
 
 // ---------------------------------------------------------------------------
 // memory
@@ -6026,7 +6642,7 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
     const state = createStarterState('business', projectName, true);
     const home = state.pages[state.site.homePageId];
     // The library gets one record per sample image the app ships, made as each is imported (controller.ts).
-    return { pages: Object.keys(state.pages).length, assets: STARTER_ASSETS.length, homeRoute: home.route, heading: findHeading(home)?.heading ?? '' };
+    return { pages: Object.keys(state.pages).length, assets: Object.keys(state.assets.assets).filter((id) => themeSamples(state.site.themeId).some((a) => a.id === id)).length, homeRoute: home.route, heading: findHeading(home)?.heading ?? '' };
   };
   const createdHomeReady = (route: string) => (r: PerfRecord) => r.proc === 'renderer' && r.attrs?.mode === 'edit' && r.attrs?.studio === false && r.attrs?.path === route;
   return {
@@ -8780,7 +9396,7 @@ export const sourceSync: Scenario = {
 /** The scenarios that show every panel, Insert among them, before `thumbs` could run in the same launch. */
 const PANEL_TOURS = ['firstShow', 'panels', 'panelsInUse'] as const;
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, keptEdits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, keptEditsMemory];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS

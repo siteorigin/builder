@@ -87,7 +87,7 @@ async function choose(name) {
 }
 
 step('a page whose own photo was set outside the panel: the panel shows it');
-const add = await apply([{ type: 'page.create', title: 'Kitchens', route: '/kitchens/', starter: 'intro' }], 'Add page');
+const add = await apply([{ type: 'page.create', title: 'Kitchens', route: '/kitchens/', layoutId: 'intro' }], 'Add page');
 assert.ok(add.ok, JSON.stringify(add));
 const kitchens = (await pageBy('Kitchens')).id;
 const home = (await snapshot()).state.site.homePageId;

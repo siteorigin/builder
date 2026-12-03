@@ -1,11 +1,12 @@
 /**
  * Pictures of a project's page for the next time it opens (#1766), taken in a window of its own that is never shown or
- * focused (main/hidden-page), destroyed after each picture. Its page reaches nothing but the preview it is a page of:
+ * focused (main/hidden-page), kept between the pictures a run of pauses in editing asks for while each goes as it
+ * should (HiddenPageHolder), and destroyed after any other. Its page reaches nothing but the preview it is a page of:
  * a request anywhere else is refused, and the picture with it, since the page would not be pictured as the canvas
  * shows it. The steps of the picture are main/kept-page-shot's.
  */
 import type { BrowserWindow } from 'electron';
-import { guardedSession, inHiddenPage } from './hidden-page';
+import { guardedSession, HiddenPageHolder, inHiddenPage } from './hidden-page';
 import { shootKeptPage, type KeptShot } from './kept-page-shot';
 import type { KeptFrame } from '@shared/kept-page';
 import { LIVE_GUEST_HEADER } from '../runtime/policy';
@@ -24,6 +25,8 @@ export interface KeptPageCamera {
 
 export function createKeptPageCamera(): KeptPageCamera {
   const open = new Set<BrowserWindow>();
+  /** The window of the last picture that went as it should, kept for the next one a pause in editing asks for. */
+  const held = new HiddenPageHolder();
   /** The preview the picture under way may reach: its address's host, over HTTP or its WebSocket. */
   let allowed: string | null = null;
   let blocked = false;
@@ -65,13 +68,28 @@ export function createKeptPageCamera(): KeptPageCamera {
         return { ok: false, why: 'The page is not on the preview.' };
       }
       blocked = false;
+      /** Whether the page asked for something elsewhere while it was pictured (`blocked` also hears its page go). */
+      let shotBlocked = false;
       const ses = session();
       try {
         // Each picture starts as a first visit, as the canvas's page did: nothing an earlier one stored.
         await ses.clearStorageData().catch(() => undefined);
-        const done = await inHiddenPage({ session: ses, width: frame.width, height: frame.height, signal, open }, (page, gone) => shootKeptPage(page, url, frame, { name: NAME, signal: gone }));
+        const done = await inHiddenPage({ session: ses, width: frame.width, height: frame.height, signal, open }, async (page, gone) => {
+            const shot = await shootKeptPage(page, url, frame, { name: NAME, signal: gone });
+            shotBlocked = blocked;
+            return shot;
+          },
+          {
+            holder: held,
+            // Its page reaches nothing more while it goes: a request then (one its unloading starts) is refused, and
+            // the window is not kept.
+            release: () => void (allowed = null),
+            // Only a window whose page was pictured whole and asked for nothing elsewhere, then or as it went.
+            reuse: (shot) => shot.ok && !blocked
+          }
+        );
         if (!done.ok) return { ok: false, why: done.why === 'not-opened' ? 'The picture’s window did not open.' : `The page could not be pictured: ${done.error instanceof Error ? done.error.message : String(done.error)}` };
-        if (done.value.ok && blocked) return { ok: false, why: 'The page asks for something from elsewhere than the preview.' };
+        if (done.value.ok && shotBlocked) return { ok: false, why: 'The page asks for something from elsewhere than the preview.' };
         if (done.value.ok && done.lost) return { ok: false, why: 'The page stopped responding.' };
         return done.value;
       } finally {
@@ -87,6 +105,7 @@ export function createKeptPageCamera(): KeptPageCamera {
     dispose() {
       for (const w of open) if (!w.isDestroyed()) w.destroy();
       open.clear();
+      held.dispose();
     }
   };
 }

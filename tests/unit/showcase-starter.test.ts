@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AssetRecord, InstanceNode, NodeTree, ProjectState } from '@shared/types';
 import { getTheme, listThemes } from '@catalogue/index';
-import { STARTERS, STARTER_ASSETS, createStarterState, starterProblem, starterTakesSamples } from '@catalogue/starters';
+import { createStarterState, starterProblem, startersFor, starterTakesSamples, themeSamples } from '@catalogue/starters';
+import { sampleAssetId } from '@engine/theme-content';
 import { showcaseKind, showcasePages } from '@catalogue/showcase';
 import { validateState } from '@engine/validate';
 import { generateProject } from '@generator/index';
@@ -30,17 +31,20 @@ function placed(tree: NodeTree): InstanceNode[] {
 
 const componentIds = (s: ProjectState, nodes: InstanceNode[]) => nodes.map((n) => s.components[n.definitionId].componentId);
 
+/** Foundation's sample photos, as the assets a project gets for them. */
+const SAMPLES = themeSamples('foundation');
+
 /** The sample photos as the app records them once imported, so a site with them validates as it opens. */
 function withSampleRecords(s: ProjectState): ProjectState {
-  for (const a of STARTER_ASSETS)
-    s.assets.assets[a.id] = { id: a.id, name: a.name, kind: 'image', file: `static/assets/${a.source}`, mime: 'image/jpeg', width: 1600, height: 1067, size: 1000, alt: a.alt } as unknown as AssetRecord;
+  for (const a of SAMPLES)
+    s.assets.assets[a.id] = { id: a.id, name: a.name, kind: 'image', file: `static/assets/${a.id}.webp`, mime: 'image/webp', width: 1600, height: 1067, size: 1000, alt: a.alt } as unknown as AssetRecord;
   return s;
 }
 
 describe('Component showcase starter', () => {
   it('is offered beside the other starters and takes the sample photos', () => {
-    expect(STARTERS.map((s) => s.id)).toContain('showcase');
-    expect(STARTERS.find((s) => s.id === 'showcase')?.name).toBe('Component showcase');
+    expect(startersFor().map((s) => s.id)).toContain('showcase');
+    expect(startersFor().find((s) => s.id === 'showcase')?.name).toBe('Component showcase');
     expect(starterTakesSamples('showcase')).toBe(true);
     expect(starterTakesSamples('blank')).toBe(false);
   });
@@ -121,7 +125,7 @@ describe('Component showcase starter', () => {
     const s = withSampleRecords(createStarterState('showcase', 'Showcase', true, 'foundation'));
     const all = Object.values(s.pages).flatMap((p) => placed(p));
     const of = (id: string) => all.find((n) => s.components[n.definitionId].componentId === id)!;
-    const ids = new Set(STARTER_ASSETS.map((a) => a.id));
+    const ids = new Set(SAMPLES.map((a) => a.id));
     expect(ids.has((of('hero.split').props.image as { assetId: string }).assetId)).toBe(true);
     for (const [id, list] of [
       ['media.gallery', 'images'],
@@ -133,7 +137,8 @@ describe('Component showcase starter', () => {
     }
     // Team portraits are the portrait photos.
     const people = of('team.grid').props.people as Array<{ portrait: { assetId: string } }>;
-    for (const p of people) expect(p.portrait.assetId).toMatch(/^a_person/);
+    const portraits = new Set(['person-1', 'person-2', 'person-3'].map((m) => sampleAssetId('foundation', m)));
+    for (const p of people) expect(portraits.has(p.portrait.assetId), p.portrait.assetId).toBe(true);
     // Tabs keep a picture inside each tab.
     const tabs = JSON.stringify(of('tabs.showcase').props);
     expect(tabs).toMatch(/"assetId":"a_/);

@@ -65,8 +65,10 @@ describe('new project requests (#1856)', () => {
     c.send = (channel: string) => void sent.push(channel);
     const parentDir = temp('parent');
     const good = { name: 'Harbour Lights', parentDir, starter: 'blank', sampleImages: false };
-    for (const opts of [null, undefined, 'Harbour', 7, {}, { ...good, name: null }, { ...good, parentDir: 123 }, { ...good, starter: 'nope' }, { ...good, starter: '__proto__' }, { ...good, sampleImages: 'yes' }, { ...good, sampleImages: null }, { ...good, themeId: 5 }, { ...good, attempt: {} }])
+    for (const opts of [null, undefined, 'Harbour', 7, {}, { ...good, name: null }, { ...good, parentDir: 123 }, { ...good, starter: 5 }, { ...good, starter: 'x'.repeat(81) }, { ...good, sampleImages: 'yes' }, { ...good, sampleImages: null }, { ...good, themeId: 5 }, { ...good, attempt: {} }])
       expect(await c.create(opts as never)).toEqual({ ok: false, message: 'The project could not be created: no name, folder or starter was given.' });
+    // The starting points are the theme's own (its site kits), so a starter it does not have is refused by name.
+    for (const starter of ['nope', '__proto__']) expect(await c.create({ ...good, starter } as never)).toEqual({ ok: false, message: `The Foundation theme has no starting point "${starter}". Choose another.` });
     expect(sent).toEqual([]);
     expect(readdirSync(parentDir)).toEqual([]);
     // Without sample images is without them: the request is made as the e2e scripts send it.

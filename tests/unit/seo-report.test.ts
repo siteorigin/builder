@@ -125,9 +125,9 @@ describe('audit_seo', () => {
     const { state, home } = auditSite();
     const s = run(
       state,
-      { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/', starter: 'intro' },
+      { type: 'page.create', pageId: 'pg_kilns', title: 'Kiln hire', route: '/kiln-hire/', layoutId: 'intro' },
       { type: 'page.update', pageId: 'pg_kilns', seoTitle: 'Kiln hire for potters · Riverside Studio', description: 'Hire the studio kilns by the shelf or the whole firing, for bisque and glaze firings alike, any week.' },
-      { type: 'page.create', pageId: 'pg_gallery', title: 'Gallery', route: '/gallery/', starter: 'intro' },
+      { type: 'page.create', pageId: 'pg_gallery', title: 'Gallery', route: '/gallery/', layoutId: 'intro' },
       { type: 'page.update', pageId: 'pg_gallery', seoTitle: 'Gallery of student work · Riverside Studio', description: 'Bowls, cups and plates made by students in the studio this year, from first pots to finished sets.' }
     );
     const { content } = await audit(s);

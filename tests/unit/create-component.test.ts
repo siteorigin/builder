@@ -387,8 +387,9 @@ describe('a theme section set up on a page (#2148)', () => {
     const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From **ten**.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: RichText }>;
+    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: unknown }>;
     expect(new Set(items.map((i) => i.id)).size).toBe(2);
+    // An answer is rich text: the words given are kept as its paragraph, with their formatting.
     expect(items.map((i) => [i.question, i.answer])).toEqual([
       ['Do you open on Sundays?', [{ type: 'p', spans: [{ text: 'From ' }, { text: 'ten', strong: true }, { text: '.' }] }]],
       ['Is there parking?', [{ type: 'p', spans: [{ text: 'Behind the hall.' }] }]]

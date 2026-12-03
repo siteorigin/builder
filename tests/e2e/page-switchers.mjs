@@ -18,7 +18,7 @@ const [, first, second] = s0.state.site.pageOrder;
 assert.ok((await apply([{ type: 'page.update', pageId: first, title: 'Portfolio', route: '/lookbook/' }], 'Rename')).ok);
 assert.ok((await apply([{ type: 'page.update', pageId: second, title: 'Portfolio', route: '/portfolio-archive/' }], 'Rename')).ok);
 // A page nested under one of them, so an exact address has a longer one containing it.
-assert.ok((await apply([{ type: 'page.create', title: 'Team', route: '/lookbook/team/', starter: 'intro' }], 'Add')).ok);
+assert.ok((await apply([{ type: 'page.create', title: 'Team', route: '/lookbook/team/', layoutId: 'intro' }], 'Add')).ok);
 
 const openToolbar = async () => {
   await win.locator('.toolbar-page').click();

@@ -30,7 +30,7 @@ const shortCommit = (oid: string) => oid.slice(0, 7);
 /** When the host last took a publication: the time today, or the date and time on an earlier day. */
 function takenAt(iso: string): string {
   const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? `today, ${time}` : `${d.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}, ${time}`;
 }
 

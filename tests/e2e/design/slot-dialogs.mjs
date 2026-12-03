@@ -120,8 +120,8 @@ async function inspectorAction(item) {
 let st = await snapshot();
 const homeId = st.site.homePageId;
 const home = { kind: 'page', id: homeId };
-await apply([{ type: 'page.create', title: 'Weekend markets and seasonal stalls', route: '/markets/', starter: 'empty' }], 'Add page');
-await apply([{ type: 'page.create', title: 'Catering', route: '/catering/', starter: 'empty' }], 'Add page');
+await apply([{ type: 'page.create', title: 'Weekend markets and seasonal stalls', route: '/markets/' }], 'Add page');
+await apply([{ type: 'page.create', title: 'Catering', route: '/catering/' }], 'Add page');
 st = await snapshot();
 const [marketsId, cateringId] = st.site.pageOrder.filter((p) => p !== homeId);
 const markets = { kind: 'page', id: marketsId };

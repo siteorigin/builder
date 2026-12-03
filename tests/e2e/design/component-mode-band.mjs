@@ -128,7 +128,7 @@ const [made] = await apply(
 const defId = made.definitionId;
 const homeId = await win.evaluate(async () => (await window.builder.project.snapshot()).state.site.homePageId);
 await apply([{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, index: 0, definitionId: defId }], 'Place it');
-await apply([{ type: 'page.create', title: 'About', starter: 'intro', addToNavigation: true }], 'Add About');
+await apply([{ type: 'page.create', title: 'About', layoutId: 'intro', addToNavigation: true }], 'Add About');
 const aboutId = await win.evaluate(async () => Object.values((await window.builder.project.snapshot()).state.pages).find((p) => p.title === 'About').id);
 await apply([{ type: 'node.insert', owner: { kind: 'page', id: aboutId }, parentId: null, index: 0, definitionId: defId }], 'Place it on About');
 await apply([{ type: 'node.insert', owner: { kind: 'page', id: homeId }, parentId: null, index: 1, definitionId: defId }], 'Place it again');

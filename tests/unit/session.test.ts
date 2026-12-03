@@ -1004,11 +1004,11 @@ describe('undoing one history entry', () => {
   it('never puts a section into a page made again with the same ID', async () => {
     const { s } = await make();
     const pageId = 'pg_demo1';
-    await s.apply({ operations: [{ type: 'page.create', pageId, title: 'Demo', starter: 'intro' }] }, { label: 'Add page' });
+    await s.apply({ operations: [{ type: 'page.create', pageId, title: 'Demo', layoutId: 'intro' }] }, { label: 'Add page' });
     const owner = { kind: 'page' as const, id: pageId };
     const r = await s.apply({ operations: [{ type: 'node.remove', owner, nodeId: s.state.pages[pageId].rootIds[0] }] }, { label: 'Delete Intro' });
     await s.apply({ operations: [{ type: 'page.remove', pageId }] }, { label: 'Delete page' });
-    await s.apply({ operations: [{ type: 'page.create', pageId, title: 'Demo', starter: 'empty' }] }, { label: 'Add page' });
+    await s.apply({ operations: [{ type: 'page.create', pageId, title: 'Demo' }] }, { label: 'Add page' });
     const before = unchanged(s);
     expect((await s.undoEntry(r.entryId!)).error?.message).toBe('Other changes came after “Delete Intro”, so it can’t be undone on its own. Its page has been deleted and made again since. Open History to undo it.');
     expect(unchanged(s)).toEqual(before);

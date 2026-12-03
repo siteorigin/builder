@@ -12,7 +12,7 @@ import { foundationDesign } from './packs';
 
 const released = (componentId: string) => getTheme('foundation').components.find((c) => c.componentId === componentId)!;
 
-/** An FAQ whose questions open from a summary: each item a `details` holding its question, then its answer. */
+/** An FAQ whose questions open from a summary: each item a `details` holding its question, then its answer (rich text, as the release's is). */
 export function editorFaq(): ComponentDefinition {
   const { properties, variantAxes } = structuredClone(released('faq.list'));
   return foundationDesign({

@@ -17,11 +17,13 @@
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildSync } from 'esbuild';
 import { chromium } from 'playwright';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
@@ -392,6 +394,82 @@ describe('a website built as a server, for each host', () => {
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(out, 'server'), HOOK).length).toBeGreaterThan(0);
     for (const host of ['.vercel', '.netlify', '.wrangler', '.svelte-kit/cloudflare']) expect(existsSync(join(site, host))).toBe(false);
+  }, CASE_MS);
+});
+
+describe('a Node.js server that holds its packages, for a web server (#3338)', () => {
+  const manifest = () => JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')) as Record<string, unknown>;
+  let before = '';
+  /** A package of the project's own `dependencies`, which adapter-node leaves out of its server code. */
+  const dependency = (name: string, files: Record<string, string>) => {
+    put(`node_modules/${name}/package.json`, JSON.stringify({ name, version: '1.0.0', main: 'index.js' }));
+    for (const [rel, text] of Object.entries(files)) put(`node_modules/${name}/${rel}`, text);
+    put('package.json', JSON.stringify({ ...manifest(), dependencies: { [name]: '1.0.0' } }));
+    put('src/routes/api/packaged/+server.js', `import { json } from '@sveltejs/kit';\nimport p from '${name}';\nexport const prerender = false;\nexport const trailingSlash = 'ignore';\nexport const GET = () => json({ packaged: p.said() });\n`);
+  };
+  /** The project's build with the app's own plugin, as the build worker adds it (runtime/worker.ts). */
+  const bundled = async () => {
+    await Promise.all(running);
+    clear();
+    const plugin = join(site, '.siteorigin-bundle-packages.mjs');
+    buildSync({ entryPoints: [join(__dirname, '../../src/runtime/bundle-packages.ts')], outfile: plugin, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
+    // A file of its own: SvelteKit's workers take on the flags a script given on the command line would need.
+    put('.siteorigin-bundled-build.mjs', `import { createBuilder } from 'vite';
+import { bundlePackages } from './.siteorigin-bundle-packages.mjs';
+const { plugin, refusal } = bundlePackages(process.cwd());
+try {
+	await (await createBuilder({ plugins: [plugin], logLevel: 'warn' })).buildApp();
+} catch (e) {
+	console.log(refusal()?.message ?? e);
+	process.exit(1);
+}
+process.exit(0);
+`);
+    return run([join(site, '.siteorigin-bundled-build.mjs')], site, buildEnv(), BUILD_MS);
+  };
+  beforeAll(() => {
+    before = readFileSync(join(site, 'package.json'), 'utf8');
+  });
+  afterAll(async () => {
+    await Promise.all(running);
+    put('package.json', before);
+    for (const dir of ['src/routes/api/packaged', 'node_modules/so-plain', 'node_modules/so-native', '.siteorigin-bundle-packages.mjs', '.siteorigin-bundled-build.mjs']) rmSync(join(site, dir), { recursive: true, force: true });
+  });
+
+  it('starts with nothing installed and answers an endpoint that imports one of them', async () => {
+    dependency('so-plain', { 'index.js': `const { said } = require('./words.js');\nexports.said = () => said + require('node:path').sep.length;\n`, 'words.js': `exports.said = 'plain';\n` });
+    const { code, out } = await bundled();
+    expect(code, out).toBe(0);
+    const apart = realpathSync(mkdtempSync(join(tmpdir(), 'so-web-server-')));
+    const port = await new Promise<number>((done) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = probe.address() as { port: number };
+        probe.close(() => done(port));
+      });
+    });
+    cpSync(join(site, 'build'), apart, { recursive: true });
+    writeFileSync(join(apart, 'package.json'), '{"type":"module"}');
+    for (let dir = apart; dir !== dirname(dir); dir = dirname(dir)) expect(existsSync(join(dir, 'node_modules')), dir).toBe(false);
+    const child = spawn(process.execPath, ['index.js'], { cwd: apart, env: buildEnv({ PORT: String(port), HOST: '127.0.0.1' }), stdio: ['ignore', 'pipe', 'pipe'] });
+    const closed = new Promise<void>((done) => child.once('close', () => done()));
+    let said = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => (said += d));
+    try {
+      await expect.poll(() => fetch(`http://127.0.0.1:${port}/venue/api/packaged`, { signal: AbortSignal.timeout(5_000) }).then((r) => r.json(), () => said), { timeout: PROBE_MS }).toEqual({ packaged: 'plain1' });
+      expect(await (await fetch(`http://127.0.0.1:${port}/venue/`)).text()).toMatch(PAGE_BUILT);
+    } finally {
+      child.kill();
+      await closed;
+      rmSync(apart, { recursive: true, force: true });
+    }
+  }, CASE_MS);
+
+  it('stops on a native addon, naming its package, with no server built', async () => {
+    dependency('so-native', { 'index.js': `module.exports = require('./addon.node');\n`, 'addon.node': 'no JavaScript' });
+    const { code, out } = await bundled();
+    expect(code).toBe(1);
+    expect(out).toContain('“so-native” is, or needs, a native addon');
+    expect(existsSync(join(site, 'build'))).toBe(false);
   }, CASE_MS);
 });
 

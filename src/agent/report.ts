@@ -10,7 +10,7 @@ import { entryFieldLabel } from '@shared/entry-fields';
 import { normalizeCollectionQuery } from '@shared/collection-query';
 import { listEmptyMessage, normalizeConnection } from '@shared/collection-rows';
 import { STYLE_PROPS } from '@shared/styles';
-import { catalogueComponent, getTheme } from '@catalogue/index';
+import { catalogueComponent, findTheme, getTheme } from '@catalogue/index';
 import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
 import { altStillToCheck } from '@engine/alt-review';
@@ -791,6 +791,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'component.containerToSlot': {
         const kept = op.keep === 'placements' ? ', moving what it held into each placement' : op.keep === 'fallback' ? ', keeping what it held as what the slot shows while it is empty' : '';
         return plain(op, `Turned ${name({ kind: 'component', id: op.definitionId }, op.nodeId)} into the content area ${quoted(op.label)} of the ${quoted(componentName(op.definitionId))} component${kept}`, linkTo({ kind: 'component', id: op.definitionId }, res.nodeId));
+      }
+      case 'theme.applyVariation': {
+        const v = findTheme(after.site.themeId)?.styleVariations?.find((x) => x.id === op.variationId);
+        return plain(op, `Applied the ${quoted(v?.name ?? op.variationId)} style variation`);
+      }
+      case 'pattern.insert': {
+        const p = findTheme(op.packId ?? after.site.themeId)?.patterns?.find((x) => x.id === op.patternId);
+        return plain(op, `Added the ${quoted(p?.name ?? op.patternId)} pattern`);
       }
       case 'theme.apply': {
         let theme = op.themeId;

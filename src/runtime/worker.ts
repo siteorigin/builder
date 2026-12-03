@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
+import { bundlePackages } from './bundle-packages';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
@@ -29,7 +30,8 @@ type Msg =
   /** Compile the modules of the page at `route` ahead of it being opened (warmRoute). */
   | { type: 'warmRoute'; route: string }
   | { type: 'release'; id: string; files: string[] }
-  | { type: 'build'; dir: string }
+  /** `bundlePackages`: a Node.js server's own packages go in its server code (bundle-packages.ts). */
+  | { type: 'build'; dir: string; bundlePackages?: boolean }
   /** Serve a website built as a Node.js server (its adapter-node folder) on loopback, for the export's checks. */
   | { type: 'serve-built'; dir: string }
   | { type: 'stop' };
@@ -81,6 +83,10 @@ export const BUILT_EXIT_MS = 30_000;
 let marks = false;
 const mark = (name: string) => {
   if (marks) post({ type: 'perf', name, at: performance.timeOrigin + performance.now() });
+};
+/** A counter of the preview's (`preview.<name>`), added to the main process's counters, only while marks are on. */
+const count = (name: string, by = 1) => {
+  if (marks) post({ type: 'perf-count', name: `preview.${name}`, by });
 };
 
 async function loadVite(dir: string) {
@@ -194,7 +200,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   step('creating');
   post({ type: 'trace', message: `Vite ${vite.version ?? ''} loaded; creating the server` });
   const ignored = unwatched(dir);
-  const held = createPublicationGate({ root: dir, ignored });
+  const held = createPublicationGate({ root: dir, ignored, ...(marks ? { count, mark } : {}) });
   // Never while a request is being answered or a save is on its way to the pages, and only once the heap has grown.
   const growth = heapGrowth(IDLE_COLLECT.growthBytes);
   const quiet = createIdleCollector({ quietMs: IDLE_COLLECT.quietMs, collect: () => collectGarbage().then(growth.reset), blocked: () => !held.idle(), worth: growth.grown });
@@ -208,7 +214,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       logLevel: 'warn',
       clearScreen: false,
       plugins: [
-        devPlugin(dir),
+        devPlugin(dir, marks ? count : undefined),
         clientManifestPlugin(dir),
         framePolicyPlugin(frameAncestorsCsp(packaged)),
         liveGuestPlugin(),
@@ -308,24 +314,27 @@ async function flushOutput() {
   await Promise.race([Promise.all([flush(process.stdout), flush(process.stderr)]), new Promise((done) => setTimeout(done, 2000))]);
 }
 
-async function build(dir: string) {
+async function build(dir: string, bundled = false) {
   const logs: string[] = [];
   // Errors keep their own room, so a flood of warnings cannot push one out.
   const errors: string[] = [];
   // Progress lines are only read when the build fails; a successful build reports warnings and errors alone.
   const info: string[] = [];
+  let packages: ReturnType<typeof bundlePackages> | null = null;
   try {
     // An adapter's links must not need Windows' symbolic-link privilege (windows-links).
     allowLinksWithoutPrivilege();
     // Finding the project and loading its Vite are part of the build: a failure there is a build failure.
     const real = useRealProjectDir(dir);
     const vite = await loadVite(real);
+    if (bundled) packages = bundlePackages(real);
     // Multi-environment build, equivalent to the `vite build` command.
     const builder = await vite.createBuilder({
       root: real,
       configFile: join(real, 'vite.config.js'),
       logLevel: 'warn',
       clearScreen: false,
+      ...(packages ? { plugins: [packages.plugin] } : {}),
       customLogger: {
         info: (m: string) => keep(info, m, INFO_KEPT),
         warn: (m: string) => keep(logs, m),
@@ -339,7 +348,8 @@ async function build(dir: string) {
     await builder.buildApp();
     post({ type: 'built', ok: true, logs: [...logs, ...errors] });
   } catch (e) {
-    const failure = serializeBuildError(e);
+    // A package that can't be bundled is the cause itself, not the bundler's account of the plugin that found it.
+    const failure = serializeBuildError(packages?.refusal() ?? e);
     await flushOutput();
     post({ type: 'built', ok: false, error: failure.message, failure, logs: [...info, ...logs, ...errors] });
   }
@@ -385,7 +395,13 @@ port.on('message', async (ev) => {
     // show the batch before, so it replaces nothing they are still fetching for that one.
     else if (m.type === 'hold') {
       const held = gate;
+      const asked = performance.now();
       if (held) await held.caughtUp(CATCH_UP_MS, () => server?.ws.clients.size ?? 0);
+      if (marks) {
+        const waited = performance.now() - asked;
+        count('catchUpMs', waited);
+        if (waited >= CATCH_UP_MS) count('catchUpCapped');
+      }
       held?.hold(m.id);
       post({ type: 'held', id: m.id });
     } else if (m.type === 'release') gate?.release(m.id, Array.isArray(m.files) ? m.files : []);
@@ -393,7 +409,7 @@ port.on('message', async (ev) => {
       if (server && serverDir && idle && typeof m.route === 'string') warmRoute(server, serverDir, m.route, idle);
     }
     else if (m.type === 'build') {
-      await build(m.dir);
+      await build(m.dir, m.bundlePackages);
       // The editor ends this worker once it has the result. Exiting here instead could lose it: on Windows the message
       // is still being written when the process goes, and the build read as one that exited without a word. Only a
       // worker nobody ended goes on its own, long after.

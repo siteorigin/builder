@@ -183,21 +183,22 @@ describe('a fresh starter', () => {
       expect(found).toEqual([]);
     });
 
-  it('keeps the showcase’s buttons, each going to another of its pages unless it already had a destination', async () => {
+  it('keeps the showcase’s buttons where they go, and gives one without words no destination', () => {
     const s = createStarterState('showcase', 'Test Studio', false);
-    const render = await renderSite(s);
-    const pricing = await render('src/routes/pricing/+page.svelte');
-    // The comparison table's three plans come with no destination, so each goes to Contact.
-    for (const label of ['Book a session', 'Start a project', 'Talk to us']) expect(pricing).toMatch(new RegExp(`<a\\b[^>]*href="/studio/contact/"[^>]*>\\s*${label}\\s*</a>`));
-    // The plans that come with a destination keep it.
     const placedProps = (id: string) => Object.values(s.pages).flatMap((p) => Object.values(p.nodes)).find((n): n is InstanceNode => n.kind === 'instance' && s.components[n.definitionId].componentId === id)!.props;
+    // Foundation ships no button with words and nowhere to go (a kit sets a button's words with its link), so the
+    // comparison table's plans show no button and the showcase gives none of them a page. A design's button with words
+    // and no destination going to another page is checked in showcase-starter.test.ts.
+    const compareDef = Object.values(s.components).find((d) => d.componentId === 'pricing.compare')!;
+    for (const plan of ['planOne', 'planTwo', 'planThree']) {
+      const shipped = (compareDef.properties[plan] as { default: Record<string, unknown> }).default;
+      expect(placedProps('pricing.compare')[plan], plan).toMatchObject({ actionLabel: '', actionLink: shipped.actionLink });
+    }
+    // The plans that come with a destination keep it.
     for (const id of ['pricing.plans', 'pricing.toggle']) {
       const plans = placedProps(id).plans as Array<{ actionLink: { type: string } }>;
       expect(plans.map((p) => p.actionLink.type), id).toEqual(plans.map(() => 'email'));
     }
-    // On Contact itself, a button goes on to Pricing.
-    const contact = await render('src/routes/contact/+page.svelte');
-    expect(elementWith(contact, 'See our packages')).toMatch(/^<a\b[^>]*href="\/studio\/pricing\/"/);
     // Rows without a button's words stay as they are: facts, contact details and the footer's address lead nowhere.
     for (const id of ['block.facts', 'contact.details']) {
       const rows = placedProps(id).items as Array<{ label: string; link: { type: string } }>;
@@ -616,12 +617,16 @@ describe('reporting buttons without a destination', () => {
     const def = s.components[installComponent(s, 'pricing.compare')];
     const compare = place(s, def);
     const owner = { kind: 'page' as const, id: s.site.homePageId };
-    // Its plans come with words and no destination.
+    const plan = (name: string) => (def.properties[name] as { default: Record<string, unknown> }).default;
+    // Its plans ship without words, so with their defaults they show no button to report.
+    expect(unlinkedAt(s, owner, compare.id)).toEqual([]);
+    // Given words and no destination, each is a button with nowhere to go.
+    const words: Record<string, string> = { planOne: 'Book a session', planTwo: 'Start a project', planThree: 'Talk to us' };
+    for (const name of Object.keys(words)) compare.props[name] = { ...plan(name), actionLabel: words[name] };
     expect(unlinkedAt(s, owner, compare.id).map((b) => [b.link, b.hide])).toEqual(['planOne', 'planTwo', 'planThree'].map((plan) => [{ prop: plan, field: 'actionLink' }, { prop: plan, field: 'actionLabel' }]));
     expect(unlinked(s)).toHaveLength(3);
-    const plan = (name: string) => (def.properties[name] as { default: Record<string, unknown> }).default;
-    compare.props.planOne = { ...plan('planOne'), actionLink: { type: 'email', target: 'hello@example.com' } };
-    compare.props.planThree = { ...plan('planThree'), name: '' };
+    compare.props.planOne = { ...plan('planOne'), actionLabel: words.planOne, actionLink: { type: 'email', target: 'hello@example.com' } };
+    compare.props.planThree = { ...plan('planThree'), actionLabel: words.planThree, name: '' };
     expect(unlinkedAt(s, owner, compare.id).map((b) => b.link?.prop)).toEqual(['planTwo']);
   });
 

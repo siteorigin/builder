@@ -13,6 +13,7 @@ import { DisclosureMark, DraftInput, Field } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
 import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
+import { perfTimed } from '../lib/perf';
 
 /**
  * The project's own site styles: create, rename, change and remove them, with how many places use
@@ -597,8 +598,8 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
 /** `whereUsed` names the pages, shared parts, components and styles that use a style, for the remove step. */
 export function CustomTokens({ state, whereUsed, say = () => {}, onEditText }: { state: ProjectState; whereUsed?: (id: string) => string[]; say?: (text: string) => void; onEditText: (id: string) => void }) {
   const tokens = useMemo(() => effectiveTokens(state), [state]);
-  const counts = useMemo(() => tokenUsageCounts(state), [state]);
-  const propUses = useMemo(() => tokenPropUsageCounts(state), [state]);
+  const counts = useMemo(() => perfTimed('tokenUses', () => tokenUsageCounts(state)), [state]);
+  const propUses = useMemo(() => perfTimed('tokenUses', () => tokenPropUsageCounts(state)), [state]);
   // Only the project's own styles can be removed, so only theirs are looked for.
   const written = useMemo(() => {
     const texts = cssVarTexts(state);

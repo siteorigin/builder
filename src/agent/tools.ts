@@ -796,15 +796,6 @@ const COMPONENT_BUILD_TOOLS = new Set<ToolName>(['read_project', 'read_page', 's
 const COMPONENT_CHECK: ToolName = 'inspect_component';
 
 /**
- * The starters the model may create a page with. The brochure starters (Services, About and the rest) fill the page
- * with the theme's sample text, which reads as a finished page: the model builds those pages from the request instead.
- */
-const MODEL_PAGE_STARTER = z
-  .enum(['empty', 'intro'])
-  .optional()
-  .describe('"intro" adds a page introduction section. News, announcements and blog posts are entries of the "posts" collection, never pages.');
-
-/**
  * The operation union the model is shown for a run; the app still checks every operation it receives. `only` narrows it.
  * `layout`: a run limited to a collection's layout binds its elements there: to the entry its page is for (`entry`, the
  * entry layout) or to a loop's row alone (`row`, the index layout).
@@ -814,7 +805,7 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
     .filter((t) => !NEVER_OFFERED.has(t) && (codeEnabled || !CODE_OPERATIONS.has(t)) && (definitionOps || !DEFINITION_OPERATIONS.has(t) || (layout && t === 'node.setBinding')) && (!only || only.has(t)))
     .map((t) =>
       t === 'page.create'
-        ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true }).extend({ starter: MODEL_PAGE_STARTER })
+        ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true })
         : t === 'node.insert'
           ? OPERATION_SCHEMAS[t].omit({ newNodeId: true })
           : t === 'node.duplicate'

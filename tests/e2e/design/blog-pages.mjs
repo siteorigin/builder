@@ -107,7 +107,7 @@ try {
     window.builder.project.apply(
       {
         operations: [
-          { type: 'page.create', pageId: 'pg_journal01', title: 'Journal', route: '/journal/', starter: 'intro' },
+          { type: 'page.create', pageId: 'pg_journal01', title: 'Journal', route: '/journal/', layoutId: 'intro' },
           { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.featured', props: { eyebrow: 'From the journal', heading: 'Latest story', titleLevel: 'h3' } },
           { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.grid', props: { heading: 'Latest articles', count: 3 } },
           { type: 'node.insert', owner: { kind: 'page', id: 'pg_journal01' }, componentId: 'blog.list', props: { heading: 'Recent posts', count: 4 } },

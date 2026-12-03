@@ -41,7 +41,7 @@ const h1 = (s: ProjectState, id: string) => pageHeadings(s, id, { shell: false }
 /** The issue's page: Lookbook, added with its introduction and Add to header menu checked, then renamed Portfolio. */
 function lookbook(edit: (s: ProjectState, id: string) => EditOperation[] = () => [], base = fresh) {
   let s = base();
-  const r = apply(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', starter: 'intro', addToNavigation: true }]);
+  const r = apply(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', layoutId: 'intro', addToNavigation: true }]);
   s = r.state;
   const id = r.results[0].pageId as string;
   const extra = edit(s, id);
@@ -156,7 +156,7 @@ describe('labels a page rename leaves behind', () => {
     const { s, id } = lookbook((s, id) => [{ type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro(s, id).id, prop: 'headingLevel', value: 'h2' }]);
     expect(renameLabels(s, id, 'Lookbook').map((l) => l.where)).toEqual(['Header menu link', 'Footer link']);
     // Another page's heading with the same words is that page's own.
-    const other = apply(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook-2/', starter: 'intro' }]).state;
+    const other = apply(s, [{ type: 'page.create', title: 'Lookbook', route: '/lookbook-2/', layoutId: 'intro' }]).state;
     expect(renameLabels(other, id, 'Lookbook').map((l) => l.where)).toEqual(['Header menu link', 'Footer link']);
   });
 
@@ -197,11 +197,11 @@ describe('labels a page rename leaves behind', () => {
   });
 
   it('finds a title written with doubled spaces, and a hero’s Heading 1 as well as an introduction’s', () => {
-    let s = apply(fresh(), [{ type: 'page.create', title: 'Case  Studies', route: '/case-studies/', starter: 'intro', pageId: 'pg_cases01' }]).state;
+    let s = apply(fresh(), [{ type: 'page.create', title: 'Case  Studies', route: '/case-studies/', layoutId: 'intro', pageId: 'pg_cases01' }]).state;
     s = apply(s, [{ type: 'page.update', pageId: 'pg_cases01', title: 'Projects' }]).state;
     expect(renameLabels(s, 'pg_cases01', 'Case  Studies').map((l) => l.where)).toEqual(['Page introduction heading']);
     // A page whose Heading 1 is a hero's, written the same as the title.
-    s = apply(fresh(), [{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', starter: 'empty', pageId: 'pg_looks01' }]).state;
+    s = apply(fresh(), [{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', pageId: 'pg_looks01' }]).state;
     const hero = makeInstance(s.components[installComponent(s, 'hero.centered')], { heading: 'Lookbook' });
     s.pages.pg_looks01.nodes[hero.id] = hero;
     s.pages.pg_looks01.rootIds.push(hero.id);
@@ -215,7 +215,7 @@ describe('labels a page rename leaves behind', () => {
 describe('the header menu’s order beside the Pages order', () => {
   /** The issue's setup: a fourth page added to the header menu, then moved above Contact in Pages. */
   function moved(edit: (s: ProjectState, ids: Record<string, string>) => EditOperation[] = () => []) {
-    let s = apply(fresh(), [{ type: 'page.create', title: 'Gallery', starter: 'intro', addToNavigation: true }]).state;
+    let s = apply(fresh(), [{ type: 'page.create', title: 'Gallery', layoutId: 'intro', addToNavigation: true }]).state;
     const ids = { home: pageId(s, 'Home'), about: pageId(s, 'About'), contact: pageId(s, 'Contact'), gallery: pageId(s, 'Gallery') };
     const extra = edit(s, ids);
     if (extra.length) s = apply(s, extra).state;
@@ -249,7 +249,7 @@ describe('the header menu’s order beside the Pages order', () => {
       // Notes is a page of its own outside the menu, between Home and About in Pages.
       const order = [...s.site.pageOrder];
       return [
-        { type: 'page.create', title: 'Notes', starter: 'empty', pageId: 'pg_notes01' },
+        { type: 'page.create', title: 'Notes', pageId: 'pg_notes01' },
         { type: 'page.reorder', pageIds: [order[0], 'pg_notes01', ...order.slice(1)] },
         { type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', index: 2, item: { label: 'Shop', link: { type: 'url', target: 'https://shop.example.com' } } },
         // A custom label goes with its link.
@@ -269,7 +269,7 @@ describe('the header menu’s order beside the Pages order', () => {
   });
 
   it('puts a menu in any order back into the order of Pages', () => {
-    let s = apply(fresh(), [{ type: 'page.create', title: 'Gallery', starter: 'intro', addToNavigation: true }]).state;
+    let s = apply(fresh(), [{ type: 'page.create', title: 'Gallery', layoutId: 'intro', addToNavigation: true }]).state;
     const header = menuOf(s, 'header');
     const [home, about, contact, gallery] = links(s, 'header');
     const move = (itemId: string, index: number): EditOperation => ({ type: 'instance.listMove', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', itemId, index });
@@ -307,7 +307,7 @@ describe('the header menu’s order beside the Pages order', () => {
   });
 
   it('counts only a link straight to the page as the page being in the menu', () => {
-    let s = apply(fresh(), [{ type: 'page.create', title: 'Notes', starter: 'empty', pageId: 'pg_notes01' }]).state;
+    let s = apply(fresh(), [{ type: 'page.create', title: 'Notes', pageId: 'pg_notes01' }]).state;
     const header = menuOf(s, 'header');
     s = apply(s, [{ type: 'instance.listInsert', owner: { kind: 'shell', id: 'header' }, nodeId: header.id, prop: 'links', item: { label: 'Notes', link: { type: 'page', target: 'pg_notes01', anchor: 'latest' } } }]).state;
     expect(inHeaderMenu(s, 'pg_notes01')).toBe(false);
@@ -326,7 +326,7 @@ describe('the header menu’s order beside the Pages order', () => {
   it('has nothing to do when the menu already follows the pages, or there is no menu', () => {
     expect(headerOrderPlan(fresh())).toBeNull();
     // A page outside the menu moving changes nothing the menu shows.
-    let s = apply(fresh(), [{ type: 'page.create', title: 'Notes', starter: 'empty' }]).state;
+    let s = apply(fresh(), [{ type: 'page.create', title: 'Notes' }]).state;
     const notes = pageId(s, 'Notes');
     s = apply(s, [{ type: 'page.reorder', pageIds: [notes, ...s.site.pageOrder.filter((x) => x !== notes)] }]).state;
     expect(inHeaderMenu(s, notes)).toBe(false);

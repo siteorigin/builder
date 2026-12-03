@@ -162,25 +162,25 @@ await apply(
       type: 'page.create',
       pageId: 'pg_pottery',
       title: 'Pottery classes',
-      starter: 'services'
+      layoutId: 'services'
     },
     {
       type: 'page.create',
       pageId: 'pg_glaze',
       title: 'Studio glaze kit',
-      starter: 'pricing'
+      layoutId: 'pricing'
     },
     {
       type: 'page.create',
       pageId: 'pg_open',
       title: 'Spring open studio',
-      starter: 'intro'
+      layoutId: 'intro'
     },
     {
       type: 'page.create',
       pageId: 'pg_mugs',
       title: 'Hand-thrown mugs',
-      starter: 'intro'
+      layoutId: 'intro'
     }
   ],
   'Add pages'

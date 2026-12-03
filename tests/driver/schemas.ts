@@ -128,7 +128,7 @@ export const INPUT_SCHEMAS: Record<OpName, JsonSchema> = {
   'desktop.setAnswers': object({ answers: { type: 'array', items: ANSWER, description: 'In order; [] clears them.' } }, ['answers']),
   'desktop.events': object({ after: { type: 'integer', minimum: 0, description: 'A cursor from an earlier reply (default 0).' }, limit: { type: 'integer', minimum: 1, maximum: 1000 } }),
   'files.stageImport': object(
-    { sample: { type: 'string', minLength: 1, description: 'One of the starter\'s photos, such as "hero.jpg".' }, name: { type: 'string', minLength: 1, description: 'The file\'s name in imports/ (default the sample\'s), with the same extension.' } },
+    { sample: { type: 'string', minLength: 1, description: 'One of the sample photos in tests/fixtures/sample-photos, such as "hero.jpg".' }, name: { type: 'string', minLength: 1, description: 'The file\'s name in imports/ (default the sample\'s), with the same extension.' } },
     ['sample']
   ),
   'files.list': object({ path: { type: 'string', minLength: 1, description: 'A session folder: exports (default), imports or workspace, or one inside them.' } }),

@@ -41,7 +41,7 @@ const footerSwitch = () => win.getByRole('switch', { name: 'Show shared footer',
 const checked = async (sw) => (await sw.getAttribute('aria-checked')) === 'true';
 
 step('a kitchen landing page, next to pages that keep both');
-const add = await apply([{ type: 'page.create', title: 'Kitchen', route: '/kitchen/', starter: 'intro' }], 'Add page');
+const add = await apply([{ type: 'page.create', title: 'Kitchen', route: '/kitchen/', layoutId: 'intro' }], 'Add page');
 assert.ok(add.ok, JSON.stringify(add));
 const s0 = await snapshot();
 const [home, about, contact] = s0.state.site.pageOrder;

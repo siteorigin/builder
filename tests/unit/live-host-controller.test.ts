@@ -478,11 +478,12 @@ describe('a live session hosted by the open project', () => {
       if (!r.ok) throw new Error(r.error?.message);
       return r.results!;
     };
-    // The release's own Split hero, placed by the host.
+    // The release's own Split hero, placed by the host with its first button set up, words and link together, as a kit
+    // sets it: the release ships the button without words.
     const read = c.session!.state.components['foundation.hero.split'];
     expect(read).toMatchObject({ kind: 'code', owner: 'theme' });
     expect(read).not.toBe(catalogueComponent('foundation', 'hero.split'));
-    const hero = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split' }]))[0].nodeId as string;
+    const hero = (await host([{ type: 'node.insert', owner, parentId: null, componentId: 'hero.split', props: { primaryLabel: 'Book a consultation', primaryLink: { type: 'url', target: 'https://example.com/book' } } }]))[0].nodeId as string;
     expect(c.session!.state.pages[owner.id].nodes[hero]).toMatchObject({ definitionId: 'foundation.hero.split' });
     expect(c.session!.state.components['foundation.hero.split']).toBe(read);
     const file = join(dir, `siteorigin/pages/${owner.id}.json`);

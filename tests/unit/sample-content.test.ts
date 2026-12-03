@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import type { AssetRecord, ComponentDefinition, InstanceNode, ListItem, OwnerRef, ProjectState, TableProp } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { P, item, prop } from '@catalogue/dsl';
-import { STARTER_ASSETS, createStarterState } from '@catalogue/starters';
+import { createStarterState, themeSamples } from '@catalogue/starters';
+import { sampleAssetId } from '@engine/theme-content';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { validateState, type Diagnostic } from '@engine/validate';
@@ -462,10 +463,14 @@ describe('basic elements’ first words', () => {
   });
 });
 
+/** Foundation's sample photos, as the assets a project gets for them, and the IDs of those the tests name. */
+const SAMPLES = themeSamples('foundation');
+const ID = { hero: sampleAssetId('foundation', 'hero'), studio: sampleAssetId('foundation', 'studio'), kitchen: sampleAssetId('foundation', 'kitchen'), person1: sampleAssetId('foundation', 'person-1') };
+
 /** The Business starter with its sample photos in the library, as a new project made with them has. */
 function business(name = 'Test Studio'): ProjectState {
   const s = createStarterState('business', name, true);
-  for (const a of STARTER_ASSETS) s.assets.assets[a.id] = { id: a.id, name: a.name, kind: 'image', file: `static/assets/${a.source}`, mime: 'image/jpeg', width: 1600, height: 1067, bytes: 1000 } as unknown as AssetRecord;
+  for (const a of SAMPLES) s.assets.assets[a.id] = { id: a.id, name: a.name, kind: 'image', file: `static/assets/${a.id}.webp`, mime: 'image/webp', width: 1600, height: 1067, bytes: 1000 } as unknown as AssetRecord;
   return s;
 }
 
@@ -488,7 +493,7 @@ describe('the Business starter’s copy and photos', () => {
     ]);
     expect(destinationForDiagnostic(s, copy.find((d) => placeOf(d)?.kind === 'site')!)).toEqual({ kind: 'site', field: 'description' });
     // Every photo it places: the hero's, the studio's, the gallery's three and the team's three portraits.
-    expect(photos.map((d) => d.message.match(/sample photo “([^”]+)”/)![1]).sort()).toEqual(STARTER_ASSETS.map((a) => a.name).sort());
+    expect(photos.map((d) => d.message.match(/sample photo “([^”]+)”/)![1]).sort()).toEqual(SAMPLES.map((a) => a.name).sort());
     const hero = photos.find((d) => d.message.includes('“Hero interior”'))!;
     expect(hero.message).toBe('Home: Split hero’s Image still shows the sample photo “Hero interior”. Replace it with a picture of your own, or keep it as it is.');
     const portrait = photos.find((d) => d.message.includes('“Portrait 1”'))!;
@@ -521,17 +526,17 @@ describe('the Business starter’s copy and photos', () => {
   it('stops naming a photo replaced on the page, though the photo stays in Assets, and one given a file of the author’s', () => {
     let s = business();
     const hero = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Hero interior”'))!;
-    s.assets.assets.a_own = { ...s.assets.assets.a_hero, id: 'a_own', name: 'Our shop', file: 'static/assets/own.jpg', originalName: 'own.jpg' } as AssetRecord;
+    s.assets.assets.a_own = { ...s.assets.assets[ID.hero], id: 'a_own', name: 'Our shop', file: 'static/assets/own.jpg', originalName: 'own.jpg' } as AssetRecord;
     s = setPropsAt(s, hero, { image: { assetId: 'a_own', alt: 'Our shop' } });
-    expect(Object.hasOwn(s.assets.assets, 'a_hero')).toBe(true);
+    expect(Object.hasOwn(s.assets.assets, ID.hero)).toBe(true);
     const left = samples(s, 'SAMPLE_STARTER_PHOTO');
     expect(left.some((d) => d.message.includes('“Hero interior”'))).toBe(false);
-    expect(left).toHaveLength(STARTER_ASSETS.length - 1);
+    expect(left).toHaveLength(SAMPLES.length - 1);
     // The studio photo given another file, from the author's disk, under the same ID.
-    s.assets.assets.a_studio = { ...s.assets.assets.a_studio, originalName: 'studio-own.jpg' } as AssetRecord;
+    s.assets.assets[ID.studio] = { ...s.assets.assets[ID.studio], originalName: 'studio-own.jpg' } as AssetRecord;
     expect(samples(s, 'SAMPLE_STARTER_PHOTO').some((d) => d.message.includes('“Studio table”'))).toBe(false);
     // Unused, the photos in the library say nothing; a sharing image that is one does.
-    s.site.socialImage = 'a_kitchen';
+    s.site.socialImage = ID.kitchen;
     expect(samples(s, 'SAMPLE_STARTER_PHOTO').filter((d) => placeOf(d)?.kind === 'site').map((d) => d.message)).toEqual(['The site’s sharing image is still the sample photo “Kitchen”. Choose a picture of your own in Site details, or keep it as it is.']);
   });
 
@@ -596,7 +601,7 @@ describe('the Component showcase', () => {
   it('names none of what it placed on purpose, and what the author adds to it', () => {
     const s = business();
     const showcase = createStarterState('showcase', 'Showcase', true);
-    for (const a of STARTER_ASSETS) showcase.assets.assets[a.id] = structuredClone(s.assets.assets[a.id]);
+    for (const a of SAMPLES) showcase.assets.assets[a.id] = structuredClone(s.assets.assets[a.id]);
     const fixtures = new Set(sampleFixtures(showcase));
     const def = sampleDesign(showcase);
     const shown = validateState(showcase);
@@ -659,12 +664,12 @@ describe('keeping sample content as it is', () => {
 });
 
 describe('a sample photo’s description left on a picture of the author’s (#2288)', () => {
-  const HERO = STARTER_ASSETS.find((a) => a.id === 'a_hero')!;
-  const PORTRAIT = STARTER_ASSETS.find((a) => a.id === 'a_person1')!;
+  const HERO = SAMPLES.find((a) => a.id === ID.hero)!;
+  const PORTRAIT = SAMPLES.find((a) => a.id === ID.person1)!;
   /** The Business starter with a photo of the author's in the library, and the hero's picture swapped for it, its description kept. */
   function swapped(alt = HERO.alt, extra: Record<string, unknown> = {}): { s: ProjectState; hero: Diagnostic } {
     const s = business();
-    s.assets.assets.a_own = { ...s.assets.assets.a_hero, id: 'a_own', name: 'Our clinic', file: 'static/assets/own.jpg', originalName: 'clinic.jpg' } as AssetRecord;
+    s.assets.assets.a_own = { ...s.assets.assets[ID.hero], id: 'a_own', name: 'Our clinic', file: 'static/assets/own.jpg', originalName: 'clinic.jpg' } as AssetRecord;
     const hero = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Hero interior”'))!;
     return { s: setPropsAt(s, hero, { image: { assetId: 'a_own', alt, ...extra } }), hero };
   }
@@ -688,18 +693,18 @@ describe('a sample photo’s description left on a picture of the author’s (#2
 
   it('still names it once every sample photo is gone from the library, and on a sample photo given a file of the author’s', () => {
     const { s } = swapped();
-    for (const a of STARTER_ASSETS) delete s.assets.assets[a.id];
+    for (const a of SAMPLES) delete s.assets.assets[a.id];
     expect(samples(s, 'SAMPLE_STARTER_PHOTO')).toEqual([]);
     expect(samples(s, 'SAMPLE_STARTER_ALT')).toHaveLength(1);
     // The hero photo relinked to a file of the author's, under the same ID: the photo is theirs, the words are not.
     const relinked = business();
-    relinked.assets.assets.a_hero = { ...relinked.assets.assets.a_hero, originalName: 'clinic.jpg' } as AssetRecord;
+    relinked.assets.assets[ID.hero] = { ...relinked.assets.assets[ID.hero], originalName: 'clinic.jpg' } as AssetRecord;
     expect(samples(relinked, 'SAMPLE_STARTER_ALT').map((d) => d.message)).toEqual([expect.stringContaining('Split hero’s Image still has the description of the sample photo “Hero interior”')]);
   });
 
   it('names a list item’s picture by its row', () => {
     const s = business();
-    s.assets.assets.a_own = { ...s.assets.assets.a_person1, id: 'a_own', name: 'Dr Patel', file: 'static/assets/own.jpg', originalName: 'patel.jpg' } as AssetRecord;
+    s.assets.assets.a_own = { ...s.assets.assets[ID.person1], id: 'a_own', name: 'Dr Patel', file: 'static/assets/own.jpg', originalName: 'patel.jpg' } as AssetRecord;
     const portrait = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Portrait 1”'))!;
     const node = s.pages[(portrait.owner as OwnerRef).id].nodes[portrait.nodeId!] as InstanceNode;
     const people = (node.props.people as ListItem[]).map((it) => (it.id === (placeOf(portrait) as { itemId: string }).itemId ? { ...it, portrait: { assetId: 'a_own', alt: PORTRAIT.alt } } : it));
@@ -729,11 +734,11 @@ describe('a sample photo’s description left on a picture of the author’s (#2
 
   it('names it on the Component showcase’s own placement once its photo is relinked to a file of the author’s', () => {
     const showcase = createStarterState('showcase', 'Showcase', true);
-    for (const a of STARTER_ASSETS) showcase.assets.assets[a.id] = structuredClone(business().assets.assets[a.id]);
+    for (const a of SAMPLES) showcase.assets.assets[a.id] = structuredClone(business().assets.assets[a.id]);
     const fixtures = new Set(sampleFixtures(showcase));
     const health = (st: ProjectState) => withoutKeptSamples(validateState(st), new Set(), fixtures).filter((d) => d.code.startsWith('SAMPLE_'));
     expect(health(showcase)).toEqual([]);
-    showcase.assets.assets.a_hero = { ...showcase.assets.assets.a_hero, originalName: 'clinic.jpg' } as AssetRecord;
+    showcase.assets.assets[ID.hero] = { ...showcase.assets.assets[ID.hero], originalName: 'clinic.jpg' } as AssetRecord;
     expect(validateState(showcase).some((d) => d.code === 'SAMPLE_STARTER_ALT')).toBe(true);
     expect(health(showcase).map((d) => d.code)).toContain('SAMPLE_STARTER_ALT');
     expect(health(showcase).every((d) => d.code === 'SAMPLE_STARTER_ALT')).toBe(true);
@@ -741,22 +746,22 @@ describe('a sample photo’s description left on a picture of the author’s (#2
 });
 
 describe('a description that came with a picture (#2288)', () => {
-  const HERO = STARTER_ASSETS.find((a) => a.id === 'a_hero')!;
+  const HERO = SAMPLES.find((a) => a.id === ID.hero)!;
   it('is its library suggestion, or the sample photo’s own words on that photo or on no picture', () => {
     const s = business();
-    s.assets.assets.a_hero = { ...s.assets.assets.a_hero, altSuggestion: HERO.alt } as AssetRecord;
-    s.assets.assets.own = { ...s.assets.assets.a_hero, id: 'own', altSuggestion: 'A sunny reception desk' } as AssetRecord;
-    expect(suppliedDescription(s, 'a_hero', HERO.alt)).toBe(true);
+    s.assets.assets[ID.hero] = { ...s.assets.assets[ID.hero], altSuggestion: HERO.alt } as AssetRecord;
+    s.assets.assets.own = { ...s.assets.assets[ID.hero], id: 'own', altSuggestion: 'A sunny reception desk' } as AssetRecord;
+    expect(suppliedDescription(s, ID.hero, HERO.alt)).toBe(true);
     expect(suppliedDescription(s, 'own', ' A sunny reception desk ')).toBe(true);
     // A starter made without its photos: no picture, and the sample's words.
     expect(suppliedDescription(s, null, HERO.alt)).toBe(true);
     // The sample photo with no suggestion left for it still came with its own words.
-    delete s.assets.assets.a_hero.altSuggestion;
-    expect(suppliedDescription(s, 'a_hero', HERO.alt)).toBe(true);
+    delete s.assets.assets[ID.hero].altSuggestion;
+    expect(suppliedDescription(s, ID.hero, HERO.alt)).toBe(true);
     // Words of the author's, none at all, or one sample's words on another photo, are the author's to check.
-    expect(suppliedDescription(s, 'a_hero', 'Our waiting room')).toBe(false);
-    expect(suppliedDescription(s, 'a_hero', '')).toBe(false);
-    expect(suppliedDescription(s, 'a_kitchen', HERO.alt)).toBe(false);
+    expect(suppliedDescription(s, ID.hero, 'Our waiting room')).toBe(false);
+    expect(suppliedDescription(s, ID.hero, '')).toBe(false);
+    expect(suppliedDescription(s, ID.kitchen, HERO.alt)).toBe(false);
     // In a project the Business starter did not make, those words kept with no picture (after Remove) are the author's.
     const blank = createStarterState('blank', 'Test Studio', false);
     expect(suppliedDescription(blank, null, HERO.alt)).toBe(false);

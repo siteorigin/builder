@@ -1,5 +1,6 @@
-import type { ComponentDefinition, NodeTree } from '@shared/types';
+import type { ComponentDefinition } from '@shared/types';
 import { comparePackVersions, PACK_VERSION_RE, type ThemePack } from './pack';
+import type { CollectionLayout } from './content';
 
 export type { ThemePack } from './pack';
 
@@ -50,12 +51,26 @@ export function listThemes(): ThemePack[] {
   return registry;
 }
 
+/** A pack's default layout for an article's page: the one its defaults name, else its first entry layout for articles. */
+function entryLayoutOf(pack: ThemePack | undefined): CollectionLayout | undefined {
+  const layouts = (pack?.collectionLayouts ?? []).filter((l) => l.target === 'entry');
+  const named = pack?.defaults?.entryLayout;
+  return (named ? layouts.find((l) => l.id === named) : undefined) ?? layouts.find((l) => !l.kind || l.kind === 'editorial');
+}
+
 /**
- * The layout a new collection's entries start with under this theme: the pack's own, or (for a pack without one)
- * the first loaded pack's that has one. Undefined only when no loaded pack has any.
+ * The layout a new collection's entries start with under this theme, and the pack it comes from: the pack's own, or
+ * (for a pack without one) the first loaded pack's that has one. Undefined only when no loaded pack has any.
  */
-export function articleTemplateFor(themeId: string): NodeTree | undefined {
-  return findTheme(themeId)?.articleTemplate ?? registry.find((p) => p.articleTemplate)?.articleTemplate;
+export function entryLayoutFor(themeId: string): { pack: ThemePack; layout: CollectionLayout } | undefined {
+  const pack = findTheme(themeId);
+  const mine = entryLayoutOf(pack);
+  if (pack && mine) return { pack, layout: mine };
+  for (const p of registry) {
+    const layout = entryLayoutOf(p);
+    if (layout) return { pack: p, layout };
+  }
+  return undefined;
 }
 
 /** What a project's theme lock records for this pack: an installed pack is pinned to its exact release. */

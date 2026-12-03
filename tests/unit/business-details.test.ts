@@ -260,7 +260,7 @@ describe('the site’s business details on its pages', () => {
     ];
     expect(rows(added, 'items').map((i) => [i.value, i.link])).toEqual(filled);
     expect(added.props.actionLink).toEqual({ type: 'email', target: 'orders@fernfield.co.za' });
-    s = apply(s, { type: 'page.create', title: 'Visit', route: '/visit/', starter: 'contact' } as EditOperation);
+    s = apply(s, { type: 'page.create', title: 'Visit', route: '/visit/', layoutId: 'contact' } as EditOperation);
     const visit = Object.values(s.pages).find((p) => p.route === '/visit/')!;
     const started = placed(s, visit.id, 'contact.details');
     expect(rows(started, 'items').map((i) => [i.value, i.link])).toEqual(filled);

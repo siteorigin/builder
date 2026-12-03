@@ -1047,12 +1047,17 @@ export class DevServer {
       };
       watch();
       this.settleStart = settle;
-      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; step?: unknown }) => {
+      proc.on('message', (m: { type: string; url?: string; message?: unknown; level?: string; id?: string; revision?: number; ticket?: unknown; name?: unknown; at?: unknown; by?: unknown; step?: unknown }) => {
         // What it says in words is text, whatever arrives.
         const said = typeof m.message === 'string' ? m.message : '';
         // The worker's own timing marks, taken at the time it gives (src/runtime/worker.ts; sent only while marks are on).
         if (m.type === 'perf') {
           if (typeof m.name === 'string' && m.name.startsWith('runtime.') && typeof m.at === 'number' && Number.isFinite(m.at)) perf.mark(m.name, { worker }, m.at);
+          return;
+        }
+        // Its counters (`preview.…`), added to this process's.
+        if (m.type === 'perf-count') {
+          if (typeof m.name === 'string' && m.name.startsWith('preview.') && typeof m.by === 'number' && Number.isFinite(m.by)) perf.count(m.name, m.by);
           return;
         }
         // A process that has been stopped or replaced no longer speaks for this server.
@@ -1150,19 +1155,22 @@ export class DevServer {
     if (!proc || this.status.state !== 'ready') return () => {};
     this.activeHolds++;
     const id = String(++this.holdCount);
+    // The wait for the preview to hold, the page's catch-up with the save before included (src/runtime/worker.ts).
+    const waiting = perf.span('runtime.hold');
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(done, HOLD_ACK_MS);
+      const timer = setTimeout(() => done(false), HOLD_ACK_MS);
       const acks = this.holdAcks;
-      function done() {
+      function done(acked = true) {
         clearTimeout(timer);
-        acks.delete(id);
+        if (!acks.delete(id)) return;
+        waiting({ acked });
         resolve();
       }
-      acks.set(id, done);
+      acks.set(id, () => done());
       try {
         proc.postMessage({ type: 'hold', id });
       } catch {
-        done();
+        done(false);
       }
     });
     let released = false;
@@ -1362,8 +1370,10 @@ export function publicBuildEnv(values: Readonly<Record<string, unknown>> | undef
  * worker never outlives it. A website built as a server is built for Node.js unless `host` names a host whose own
  * adapter builds it instead, for this build alone (shared/deploy-target.ts); a static website ignores it. `publicEnv`:
  * the public variables a static website has built in (publicBuildEnv), which its build reads from its environment.
+ * `bundlePackages`: a Node.js server holds the packages its server code imports, so nothing is installed where it runs,
+ * and one that can't be bundled fails the build (runtime/bundle-packages.ts).
  */
-export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>> } = {}): Promise<BuildOutcome> {
+export function buildProject(dir: string, signal?: AbortSignal, options: { host?: ServerHost; publicEnv?: Readonly<Record<string, string>>; bundlePackages?: boolean } = {}): Promise<BuildOutcome> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true });
     const env = projectEnv({ ...publicBuildEnv(options.publicEnv), ...BUILD_ENV, ...(options.host ? { [SERVER_HOST_VARIABLE]: options.host } : {}) });
@@ -1452,6 +1462,6 @@ export function buildProject(dir: string, signal?: AbortSignal, options: { host?
       finish({ ok: false, cancelled: true, error: 'The build was called off.', logs: [] });
     }
     signal?.addEventListener('abort', calledOff, { once: true });
-    proc.postMessage({ type: 'build', dir });
+    proc.postMessage({ type: 'build', dir, ...(options.bundlePackages ? { bundlePackages: true } : {}) });
   });
 }

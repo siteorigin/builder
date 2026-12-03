@@ -1,5 +1,5 @@
-// Page starters (#512): Add page starts a page Blank, with its introduction (the default), as a Services, About,
-// Contact, Pricing or FAQ page built from the theme's sections; never as a dated article (#2318). A multi-section starter is one
+// Page layouts (#512, theme content): Add page starts a page Blank, or from one of the site theme's page layouts (its
+// introduction is the default), built from the theme's sections; never as a dated article (#2318). A multi-section starter is one
 // undo step, header link and all. An empty page, and a page that has only its title, offer Write with AI: the AI panel
 // opens about that page with the message box focused, ready for pasted copy, before a provider is connected too.
 import assert from 'node:assert/strict';
@@ -50,29 +50,32 @@ try {
     await eventually(async () => assert.equal(await win.locator('#editor-ai').isVisible(), false));
   };
 
-  step('Add page offers every starter, with the page introduction first chosen');
+  step('Add page offers Blank and the theme’s page layouts, with the page introduction first chosen');
   await win.locator('.pages-head-add').click();
+  const layouts = await win.evaluate(() => window.builder.app.catalogue().then((c) => c.packs.find((p) => p.id === 'foundation').pageLayouts.map((l) => l.name)));
   // News is written as posts (#2318): no dated article to start, and no publication date to give.
-  assert.deepEqual(await startsWith.locator('option').allInnerTexts(), ['Blank', 'Page introduction', 'Services', 'About', 'Contact', 'Pricing', 'FAQ']);
-  assert.equal(await startsWith.inputValue(), 'intro');
-  assert.match(await form.locator('#pages-add-starter-note').innerText(), /^Page introduction$/);
-  await startsWith.selectOption('services');
-  assert.equal(await form.locator('#pages-add-starter-note').innerText(), 'Page introduction, Services grid, Text section', 'the note names the theme’s sections');
+  assert.deepEqual(await startsWith.locator('option').allInnerTexts(), ['Blank', ...layouts]);
+  assert.deepEqual(await startsWith.locator('optgroup').evaluateAll((g) => g.map((x) => x.label)), ['Foundation layouts']);
+  assert.equal(await startsWith.inputValue(), 'foundation/intro');
+  assert.match(await form.locator('#pages-add-starter-note').innerText(), /Page introduction\.$/);
+  await startsWith.selectOption('foundation/services');
+  assert.match(await form.locator('#pages-add-starter-note').innerText(), /Page introduction, Services grid, Text section\.$/, 'the note names the theme’s sections');
   assert.equal(await navBox.isChecked(), true, 'a top-level page joins the header menu');
-  await startsWith.selectOption('empty');
+  await startsWith.selectOption('');
   assert.equal(await form.getByLabel('Publication date').count(), 0);
   assert.equal(await navBox.isChecked(), true, 'a blank page joins the menu');
   await form.getByRole('button', { name: 'Cancel' }).click();
   await form.waitFor({ state: 'detached' });
 
   step('Blank makes a page with no sections, and the canvas offers Write with AI');
-  await addPage('Wholesale', 'empty');
+  await addPage('Wholesale', '');
   assert.deepEqual(await sectionsOf('Wholesale'), []);
   assert.deepEqual(await headerLinks(), ['Home', 'Wholesale']);
   // The same first actions sit in the page card when it fits, or in the canvas strip when the measured room is short.
   const startActions = win.locator('[data-testid="canvas-empty-page"], [data-testid="canvas-start-strip"]').first();
   await startActions.waitFor({ timeout: 30000 });
-  assert.deepEqual(await startActions.getByRole('button').allInnerTexts(), ['Add a section', 'Write with AI']);
+  // The card is in the page before its buttons are: wait for them, not only for it.
+  await eventually(async () => assert.deepEqual(await startActions.getByRole('button').allInnerTexts(), ['Add a section', 'Write with AI']));
 
   step('with no AI provider, Write with AI still opens a message box for the page’s copy');
   await startActions.getByRole('button', { name: 'Write with AI' }).click();
@@ -103,7 +106,7 @@ try {
 
   step('a page with only its introduction offers Write with AI in the strip');
   await leaveChat();
-  await addPage('Our ovens', 'intro');
+  await addPage('Our ovens', 'foundation/intro');
   assert.deepEqual(await sectionsOf('Our ovens'), ['intro.page']);
   await eventually(async () => assert.equal((await frame.locator('main h1').first().innerText()).trim(), 'Our ovens'), 30000);
   const strip = win.getByTestId('canvas-start-strip');
@@ -115,8 +118,8 @@ try {
   await scopeIs('Our ovens');
 
   for (const [title, starter, sections] of [
-    ['What we bake', 'services', ['intro.page', 'features.grid', 'content.text']],
-    ['Find us', 'contact', ['intro.page', 'contact.details', 'contact.form']]
+    ['What we bake', 'foundation/services', ['intro.page', 'features.grid', 'content.text']],
+    ['Find us', 'foundation/contact', ['intro.page', 'contact.details', 'contact.form']]
   ]) {
     step(`${starter}: the page and its sections come in one step, and one Undo takes them all away`);
     await leaveChat();

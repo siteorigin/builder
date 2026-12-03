@@ -120,8 +120,12 @@ editor sending the edit): `apply` (the whole edit in the main process, queue inc
 (the part of both generations the generation cache spent finding which files' inputs are unchanged,
 `session.generateCheck`, with two counts: `generateLooked`, the things files read that it looked up in the new state,
 each once a state, and `generateDerived`, the derived values among them it worked out), `changedDocs` (every document serialized and compared with its last text to find what the
-edit changed, `session.changedDocs`), `persist`, `publish` (spans); `hmrRelease`, `changed`, `snapshotSent`, `snapshotReceived`, `rendererCommit`, `previewPublished`
-and `previewApplied` (the headline); the change reaching the editor in its stretches, `changedToSent` (`session.changed` to
+edit changed, `session.changedDocs`), `persist`, `publish`, `holdWait` (the save's wait for the preview to hold its hot
+updates, `runtime.hold`, which includes the page catching up with the save before) (spans); `hmrRelease`, `changed`, `snapshotSent`, `snapshotReceived`, `rendererCommit`, `previewPublished`
+and `previewApplied` (the headline); the save's files on their way to the page in its stretches, `releaseToHanded`
+(the watcher reporting the batch's files to the publication gate, which hands them to Vite: `runtime.release` to
+`runtime.gateHanded`), `handedToSent` (Vite working out their update, to `runtime.gateSent`), `sentToPublished` (the
+revision sent after it) and `publishedToApplied` (the page fetching and applying it); the change reaching the editor in its stretches, `changedToSent` (`session.changed` to
 `controller.snapshotSent`: the main process putting the editor's copy together and sending it), `sentToReceived` (IPC
 carrying it to the editor's handler) and `receivedToCommit` (the editor taking it in, to React's commit showing it).
 Counts: `docsCopied` (the
@@ -131,9 +135,25 @@ stats and bytes hashed in the edit; the publication's files read, hashed and wri
 fsyncs, synchronous filesystem calls and path stats (`publish…`); `project:changed` sends and bytes, `reloadFromDisk`
 calls and React commits until the scenario ends, and the editor's walks of every collection entry for the site's addresses
 (`siteEntryWalks`, shared/collections.ts `siteEntries`: work that follows the project's size) from the edit being sent to the
-scenario's end; the sweeps of history blobs and unused assets (`session.sweep`) the
+scenario's end; over the same stretch, what the editor did besides committing (`rendererWork`): the components React
+rendered (`rendererRenders`), the store's updates and the selectors they ran (`storeUpdates`, `selectorRuns`), and its
+walks over the whole project, each a count: every search of all the project's trees for one component's placements and
+the nodes it read (`instancesOf`, `instancesOfNodes`, engine/tree.ts), the SEO overview (`seoOverviews`), and the walks
+`perfTimed` times (lib/perf.ts), each with its time: the starter's sample contact details the website shows
+(`sampleContactWalks`, `sampleContactMs`, and `sampleContactFields`, the content fields it read), the header notices shown past their end date (`headerNoticeWalks`,
+`headerNoticeMs`), the image library's labels (`assetLabelWalks`, `assetLabelMs`), the site
+styles' uses (`tokenUseWalks`, `tokenUseMs`) and the SEO view's list (`seoDocumentWalks`, `seoDocumentMs`), those
+times added up (`walkMs`); the sweeps of history blobs and unused assets (`session.sweep`) the
 edit waited on before `changed` (`sweepsAwaited`, their time `sweepAwaited`) and all of them until the scenario ends
-(`sweeps`), so a sweep moved later is still seen; the longest main-process stall. What the edit spends checking and
+(`sweeps`), so a sweep moved later is still seen; the longest main-process stall. What the preview's server did from the
+scenario's start to its end (counted in the worker, `src/runtime/publication-gate.ts`, `worker.ts` and `dev-plugin.ts`,
+and added to the main process's counters as `preview.…`): `previewWatchEvents` (the watcher's add, change and unlink
+events), `previewTmpEvents` (those of atomicWrite's `.<hex>.tmp` files), `previewSettleTimeouts` (a released batch
+waiting out a file the watcher never reported), `previewCollectTimeouts` (a batch whose updates were not gathered in
+time, shown by reloading the page), `previewUpdates` and `previewFullReloads` (what the page was sent),
+`previewOutsideHashes` (project files hashed to see whether they were edited outside the app), `previewCatchUp` and
+`previewCatchUpCapped` (the holds' wait for the page to show the save before, and the holds that waited it out). A build
+that never counted the watcher's events fails rather than reporting none. What the edit spends checking and
 deriving from the whole project: the batch's checks once it is applied (`batchChecks`, a span, and its parts
 `batchSyncedEntries`, `batchItemStates`, `batchCollectionSources`, `batchDependencies`), and, each as a time and how many
 times it was worked out (`…Runs`), the sweep of departed item styles after every operation (`itemStyles`), the save
@@ -173,6 +193,26 @@ the work it replaced as a version of its own. Per window, named
 (`snapshotsSent`, `snapshotBytes`, the version list's own updates included), React commits, `siteEntryWalks` and the
 longest main-process stall.
 
+**`keptEdits`** (after `open`): change the home hero's Heading in the Inspector 8 times, each once the canvas shows the
+one before and the author has paused 3 s on it, then wait (up to 30 s) for the page as the edits left it to be pictured
+for the project's next opening (#1766). The picture the opening itself asked for is done first (or 10 s pass), untimed.
+Checks: each edit reached the canvas, the project and the home page's document on disk hold the last heading, and the
+picture kept for the project (in the profile's `kept-pages`) is of the home page, of its document as it is on disk now,
+with the bytes its record names. Counts: the pictures the editor asked for (`wants`, `kept.wants`), begun (`takes`, the
+`kept.take` spans), photographed (`shots`, `kept.shots`), kept (`kept`, `kept.kept` marks) and found already current
+(`found`, `kept.current`), and the hidden windows made (`windows`, `hiddenPage.windows`, every hidden page's window);
+the files the takes looked at, read (the project's and the export inventory's reads), read in bytes and hashed
+(`takeStats`, `takeReads`, `takeBytesRead`, `takeHashed`, from the takes' own `dc`), and the whole window's stats and
+reads (`fileStats`, `filesRead`). Times: a take, its picture and one pass over the files (`take`, `shoot`, `inputs`,
+medians) and all takes together (`takeTotal`); `lastKept`, from the last edit showing on the canvas to its picture kept;
+`previewApplied`, the median edit from being sent to the canvas showing it; the main process's stalls (`mainStalls`,
+`mainStallTotal`, `mainStallMax`).
+
+**`keptEditsMemory`** (a memory scenario, after `launch`): opens the fixture as `memory` does, then makes `keptEdits`'s
+edits with their pauses and waits for the last picture, with the same checks. Readings: `canvas` at rest before the
+edits, the `keptEdits` peak over them (a picture's hidden window is a `thumbnails` process: it cannot take focus), and
+`keptEdited` at rest after them.
+
 **`batch`** (after `open`): in the AI panel, in Edit mode limited to the home page (This page), ask for a change that the
 scripted model (no live provider) makes as one `apply_operations` call of 30 operations, the most one call may carry:
 `instance.setProp` on the home page's text properties in turn (each placement's string properties; one set twice keeps
@@ -204,7 +244,11 @@ shown: `queueWait` (the median of the 19 edits sent after another, each its `con
 `sessionApply` (medians), `sendGap` (the median time between two edits being sent), `watchFired` (times the watch went
 off), `reloadFromDisk` (the calls) and `reloadUnchanged` (the reloads that read the project and found nothing changed,
 `session.reloadUnchanged`), files read, documents read, files hashed, durable writes and fsyncs, `project:changed`
-sends and bytes, React commits and the longest main-process stall. Then, from the watch going off for the outside
+sends and bytes, React commits, the editor's work as in `edit` (`rendererRenders` … `walkMs`) and the longest
+main-process stall; `holdWait` (the median of the 20 saves' `runtime.hold`), `holdWaitTotal` and `holdTimeouts` (holds
+the preview did not answer within `HOLD_ACK_MS`); the preview's counts as in `edit` (`previewWatchEvents` and the rest);
+`lastApplied` (the last edit, from being sent to the canvas showing it) and `revisionsShown` (how many of the 20
+revisions the canvas showed). Then, from the watch going off for the outside
 change (when the system tells of it is not the app's doing): `outsideSent` (its snapshot sent to the editor) and
 `outsideApplied` (the canvas showing it), and `outsideReloads` (reloads until the scenario ends).
 
@@ -360,6 +404,33 @@ and `cleanup` (the staging folder removed). Counts: files and bytes the export r
 files and links it copied (`filesCopied`) and of those the website tools' (`toolsCopied`, during `copyTools`), the
 library's files and bytes beside them, and the files and bytes of the exported folder; the longest main-process stall.
 The fixture has no drafts, and only the folder format is measured.
+
+**`publish`** (after `open`): publish the website to a fake Netlify from the toolbar's one-click Publish (#2650), to the
+popover saying it is live. Before the timed part the fake host is put in the provider's place through the hosting test
+hook (`src/main/hosting/test-hook.ts`; never a live provider), connected, chosen as the project's static site and its
+address set as the Public URL. The fake asks for, and reads through `DeployFile.read` as an upload does, only the
+contents it does not have yet, by SHA-1 as Netlify does; it answers which deployment it serves and the visitor check
+of a static Netlify site. **`publishAgain`** follows it and publishes again from the Publish dialog (Publish to web,
+Publish again) with nothing changed: the website builds the same as what the host serves, so nothing is sent (#2651).
+Checks: the publish ends live (`publish`) or up to date (`publishAgain`), the host was given a page for every page and
+entry, `publish` made one deployment, read files of the website and got the home hero's heading, and the toolbar says
+the site is live; `publishAgain` made no deployment, read nothing and asked the host what it serves. Times: `total`
+(`controller.hostingPublish`), `stage`, `build` (as `export`'s), `verify` (from the build to the listing), `list`
+(every file of the built website read, hashed and searched for the user's secrets, `hosting.list`), `unchanged` (the
+comparison with the last publish and the host, `hosting.unchanged`) and, for `publish`, `upload` (`hosting.upload`).
+Counts: files listed, what the listing read (`filesRead`, `bytesRead`), hashed (`bytesHashed`) and searched for
+secrets (`bytesSearched`, unpacked precompressed files included), what the upload read again (`uploadReads`,
+`uploadBytes`), the pages opened in a browser before it goes out (`pagesChecked`, with `browserCheck` its time, when it ran), the files and bytes the host was given; the longest main-process stall during the publish and during
+the listing (`listStallMax`).
+
+**`publishStatus`** (after `publishAgain`): whether the published project's live site is up to date (#2649), as it is
+read while the author works: the editor window brought to the front 10 times (Electron's focus event, emitted on the
+window: a headless window never takes focus), each once the last read has ended. Checks: each focus read the
+publishing state once, the toolbar says the site is live throughout, and a public file then added outside the app
+shows as a change to publish. Times: `read` and `authored` (medians of `publishing.read` and of its look at the
+hand-written files, `publishing.authored`). Counts per read: files listed (`filesListedPerRead`), stats
+(`statsPerRead`), files and bytes hashed; and the stats and files read of the whole scenario, the generated files'
+own check on focus (#2237) among them; the longest main-process stall.
 
 **`import`** (after `open`): in Assets, Add images, with the chooser answered (through the driver) by 20 photographs of
 12 megapixels drawn by `photos.ts` (4032 × 3024 JPEGs of about 3.2 MB with a Display P3 profile, every fourth turned by
@@ -1109,7 +1180,7 @@ project file looked at by its path without being read: a stat, an lstat, or a ha
 `src/main/project/stable-read.ts` and the session's publication), `fs.syncCalls` (synchronous filesystem calls on the
 main process's event loop by path containment, `safeJoin`, the server-hook check and the publication), `docs.read` (canonical document files read from the project folder, also
 counted in `files.read`; `src/main/project/documents.ts`), `export.filesRead`, `export.bytesRead` (what an export reads
-in the main process, `src/main/export.ts`), `export.filesCopied` (files and links its copies made, `copyTree`), `ipc.projectChanged.sends`, `ipc.projectChanged.bytes` (as
+in the main process, `src/main/export.ts`), `export.filesCopied` (files and links its copies made, `copyTree`), `deploy.filesRead`, `deploy.bytesRead`, `deploy.bytesHashed` and `deploy.bytesSearched` (what listing a built website for a host read, hashed and searched for the user's secrets, `src/main/hosting/publish.ts`), `deploy.uploadReads` and `deploy.uploadBytes` (the files an upload read again), `export.pagesChecked` (pages of a built website opened in a browser before it is delivered, #1534), `publishing.filesListed`, `publishing.filesHashed` and `publishing.bytesHashed` (the project files a read of the publishing state listed, and the hand-written ones it hashed, `ProjectSession.authoredDigest`), `ipc.projectChanged.sends`, `ipc.projectChanged.bytes` (as
 IPC serializes the snapshot), `ipc.aiEvent.sends`, `ipc.aiEvent.bytes` and `ipc.aiEvent.unsized` (the assistant's
 events, sized the same way), `compile.files` and `compile.svelte` (Svelte files a build check looked at, and the
 compiler runs it made for them: `src/main/compile.ts`), `apply.docsCopied` (per applied edit, the canonical documents
@@ -1119,7 +1190,7 @@ serialized, `src/main/project/documents.ts`), `run.docsHashed` (documents an AI 
 found nothing changed), `tools.npmRuns` (npm runs that set up a project's website tools), `tools.idealTrees` (the npm
 dependency trees worked out to check what they need, `src/main/runtime/manager.ts`), `thumbs.requests` and
 `thumbs.bytes` (Insert's thumbnail requests and their answers as IPC serializes them, `src/main/controller.ts`),
-`thumbs.captures` (thumbnails photographed), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
+`thumbs.captures` (thumbnails photographed), `kept.wants` and `kept.shots` (kept pages asked for and photographed, `src/main/kept-pages.ts`), `hiddenPage.windows` (hidden windows made for a job, `src/main/hidden-page.ts`), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
 fingerprints worked out, and the time the keys took: `src/main/runtime/component-thumbs.ts`), `componentPreview.files`
 and `componentPreview.bytes` (the files an isolated component preview was made of and their size, counted as it is
 made, for every caller, `src/main/controller.ts`), `main.stalls` (main), and
@@ -1130,7 +1201,9 @@ React renders before and after the panel), `chat.messageRenders` (a Chat message
 text read into blocks), `store.updates` (a change of the editor's state) and `store.selectorRuns` (a selector of a store
 hook run, as its component renders or as the store tells it of a change, the harness's panel probes left out;
 `src/renderer/src/store.ts`), `canvas.renders`,
-`canvas.rectReports`, `canvas.rectReportsSame` and `canvas.hoverReports` (the `canvas` scenario's), `canvas.dropShows`, `canvas.dropMeasures`, `canvas.dropMeasured` and `canvas.dropScrolls` (a drag
+`tree.instancesOf` and `tree.instancesOfNodes` (the editor's searches of every tree for a component's placements, and
+the nodes they read), `walk.sampleContactFields` (the content fields the sample contact scan read), `walk.<name>` and `walk.<name>Ms` (the editor's walks over the whole project that `perfTimed`
+times, `sampleContacts`, `headerNotices`, `assetLabels`, `tokenUses` and `seoDocuments`: how many, and their time), `canvas.rectReports`, `canvas.rectReportsSame` and `canvas.hoverReports` (the `canvas` scenario's), `canvas.dropShows`, `canvas.dropMeasures`, `canvas.dropMeasured` and `canvas.dropScrolls` (a drag
 onto the page, `drag`'s), `layers.rows` (a Layers row rendered), `tree.findParent` and `tree.subtreeIds` (the editor's
 calls of the two scans of a tree in `src/engine/tree.ts`, counted from zero), `seo.overviews` (the SEO overview worked
 out for a project state), `seo.routes` (the website read for an entry's address in its search previews) and

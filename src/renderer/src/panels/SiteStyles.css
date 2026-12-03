@@ -23,6 +23,19 @@
   .ss-intro { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px; border-bottom: 1px solid var(--border); }
   /* Who the panel's changes reach: its ordinary scope, so a quiet line with the site scope's hue on its icon only. */
   .ss-scope { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 0 2px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  /* The theme's style variations: a row of small tiles, each its thumbnail (or its colours) and name. */
+  .ss-variations { display: grid; gap: 6px; }
+  .ss-redesign { display: grid; gap: 4px; margin: 0; justify-items: start; }
+  .ss-redesign .note { font-size: 12px; color: var(--text-2); }
+  .ss-variation-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 6px; }
+  .ss-variation { display: grid; gap: 4px; padding: 4px; border: 0; border-radius: var(--r-md); background: var(--surface-2); box-shadow: var(--card-ring); color: var(--text); font-size: 12px; text-align: start; cursor: pointer; }
+  .ss-variation:hover:not(:disabled) { box-shadow: var(--card-ring-hover); }
+  .ss-variation:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ss-variation:disabled { cursor: default; opacity: 0.6; }
+  .ss-variation img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: calc(var(--r-md) - 2px); }
+  .ss-variation-dots { display: flex; height: 28px; border-radius: calc(var(--r-md) - 2px); overflow: hidden; }
+  .ss-variation-dots > span { flex: 1; }
+  .ss-variation-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
   .ss-scope svg { width: 13px; height: 13px; flex: none; margin-top: 2px; color: var(--amber); }
   /* The theme card: what the site is built on, a deliberate way to move to another theme, and how far it has moved. */
   .ss-theme { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--border), var(--shadow-sm); }

@@ -1844,9 +1844,12 @@ describe('selection tools', () => {
     expect(session.state.components[nodeAt(session.state, 2).definitionId as string].componentId).toBe('features.grid');
     const cards = nodeAt(session.state, 2).props.items as ListItem[];
     const before = cards[0];
+    // A placed card holds every field, an empty picture among them.
+    expect((before as ListItem & { image?: unknown }).image).toEqual({ assetId: null, alt: '' });
     target = before.id;
     const { result } = await run('Use the Acme Forms logo on the first card, then take it off', { ...heroRef(session.state), nodeId: pageAt(session.state, '/')!.rootIds[2] });
-    expect(result?.status).toBe('completed');
+    // Taken off again, the card is as it was: the run changed nothing in the end.
+    expect(result?.status).toBe('no-changes');
     expect(set).toEqual({ assetId: 'a_appmark1', alt: 'Acme Forms' });
     const after = nodeAt(session.state, 2).props.items as ListItem[];
     expect(after[0]).toEqual({ ...before, image: { assetId: null, alt: '' } });
@@ -2981,7 +2984,7 @@ describe('review regressions', () => {
   it('connects a waiting link at finish when the page was made with a general operation', async () => {
     const { session, run } = await setup([
       () => [call('a', 'upsert_page_with_sections', pending)],
-      () => [call('b', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Booking', route: '/booking/', starter: 'intro' }, ] })],
+      () => [call('b', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Booking', route: '/booking/', layoutId: 'intro' }, ] })],
       () => finish('Done.'),
       () => finish('Done.')
     ]);
@@ -3013,7 +3016,7 @@ describe('review regressions', () => {
     const bad = { slug: 'late', title: 'Late', removeOtherSections: true, sections: [{ componentId: 'intro.page' }, { componentId: 'faq.list', props: { nope: 1 } }] };
     const { session, adapter, run } = await setup([
       () => [call('a', 'upsert_page_with_sections', bad)],
-      () => [call('b', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Late', route: '/late/', starter: 'intro' }] })],
+      () => [call('b', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.create', title: 'Late', route: '/late/', layoutId: 'intro' }] })],
       () => [call('c', 'upsert_page_with_sections', { slug: 'late', repair: true, sections: [{ index: 1, componentId: 'faq.list' }] })],
       () => finish(),
       () => finish()

@@ -15,6 +15,8 @@ import { pageSwitch } from '../../scripts/perf/scenarios';
 import { welcomeReopens, WELCOME_REOPENS, WELCOME_REOPEN_CLOSES, WELCOME_REOPEN_READINGS, WELCOME_RSS_AFTER_MS } from '../../scripts/perf/scenarios';
 import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
 import { pictureName } from '../../src/main/sources/sync';
+import { keptEdits, KEPT_EDITS } from '../../scripts/perf/scenarios';
+import { publishSite, publishAgain, publishStatus, PUBLISH_STATUS_FOCUSES } from '../../scripts/perf/scenarios';
 
 let seq = 0;
 const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({ kind: 'mark', name, t, proc: 'main', pid: 1, seq: ++seq, ...extra });
@@ -418,6 +420,27 @@ describe('switch metrics', () => {
   });
 });
 
+/** The editor's work counters (lib/perf.ts) as a mark carries them: `n` of each, `ms` for each timed walk. */
+const walkCounters = (renders: number, n: number, ms: number) => ({
+  'react.renders': renders,
+  'store.updates': n,
+  'store.selectorRuns': n * 10,
+  'tree.instancesOf': n,
+  'tree.instancesOfNodes': n * 100,
+  'seo.overviews': 0,
+  'walk.sampleContacts': n,
+  'walk.sampleContactsMs': ms,
+  'walk.sampleContactFields': n * 50,
+  'walk.headerNotices': n,
+  'walk.headerNoticesMs': ms,
+  'walk.assetLabels': n,
+  'walk.assetLabelsMs': ms,
+  'walk.tokenUses': 0,
+  'walk.tokenUsesMs': 0,
+  'walk.seoDocuments': 0,
+  'walk.seoDocumentsMs': 0
+});
+
 describe('edit metrics', () => {
   const base = 7;
   const target = 8;
@@ -425,10 +448,10 @@ describe('edit metrics', () => {
     return new Trace(
       [
         r('scenario.start', 9000, { attrs: { scenario: 'edit' }, c: { 'react.commits': 100 } }),
-        m('scenario.start', 9000, { attrs: { scenario: 'edit' } }),
+        m('scenario.start', 9000, { attrs: { scenario: 'edit' }, c: { 'preview.watchEvents': 40, 'preview.tmpEvents': 20, 'preview.updates': 3, 'preview.outsideHashes': 100, 'preview.catchUpMs': 12 } }),
         // Before the edit: none of its checks.
         span('session.check', 9500, 99, { attrs: { check: 'updates' } }),
-        r('edit.requested', 10_000, { attrs: { revision: base, operations: 1 }, c: { 'react.commits': 110, 'collections.siteEntries': 4 } }),
+        r('edit.requested', 10_000, { attrs: { revision: base, operations: 1 }, c: { 'react.commits': 110, 'collections.siteEntries': 4, ...walkCounters(500, 2, 3) } }),
         // Another revision's records inside the window: never taken for this edit.
         r('canvas.revisionApplied', 10_002, { attrs: { revision: base } }),
         m('session.changed', 10_003, { attrs: { revision: base } }),
@@ -450,8 +473,11 @@ describe('edit metrics', () => {
         span('session.generate', 10_034, 3, { attrs: { variant: 'dev' } }),
         m('session.generateCheck', 10_034, { attrs: { variant: 'dev', ms: 1, files: 40, looked: 12, derived: 0 } }),
         span('session.changedDocs', 10_036, 2, { attrs: { docs: 20, changed: 1 } }),
+        span('runtime.hold', 10_052, 2, { attrs: { acked: true } }),
         span('session.publish', 10_080, 30, { dc: { 'files.read': 1, 'files.hashed': 13, 'files.hashedBytes': 52_000, 'fs.writes': 5, 'fs.durableWrites': 3, 'fs.fsyncs': 6, 'fs.syncCalls': 410, 'files.stats': 120 } }),
         m('runtime.release', 10_082),
+        m('runtime.gateHanded', 10_090),
+        m('runtime.gateSent', 10_104),
         // A sweep the save waited on, before the edit was acknowledged.
         span('session.sweep', 10_099, 12),
         span('session.persist', 10_100, 70),
@@ -477,8 +503,13 @@ describe('edit metrics', () => {
         m('controller.snapshotSent', 10_600, { attrs: { revision: target, bytes: 1000 } }),
         // One run after the acknowledgement: counted as a sweep, not as one the edit waited on.
         span('session.sweep', 10_700, 5),
-        m('scenario.end', 11_640, { attrs: { scenario: 'edit' } }),
-        r('scenario.end', 11_641, { attrs: { scenario: 'edit' }, c: { 'react.commits': 160, 'collections.siteEntries': 7 } }),
+        // The preview's counts over the scenario: its watcher saw a write and a temporary file's add and unlink, and a
+        // file it never reported was waited out; the page was sent one update and its modules were checked once.
+        m('scenario.end', 11_640, {
+          attrs: { scenario: 'edit' },
+          c: { 'preview.watchEvents': 43, 'preview.tmpEvents': 22, 'preview.settleTimeouts': 1, 'preview.updates': 4, 'preview.outsideHashes': 101, 'preview.catchUpMs': 13.5 }
+        }),
+        r('scenario.end', 11_641, { attrs: { scenario: 'edit' }, c: { 'react.commits': 160, 'collections.siteEntries': 7, ...walkCounters(900, 5, 7.5) } }),
         // After the scenario: none of its counts.
         m('session.reloadFromDisk', 12_000),
         span('session.check', 12_000.5, 50, { attrs: { check: 'diagnostics' } }),
@@ -507,6 +538,7 @@ describe('edit metrics', () => {
       'edit.docsSerialized': '20 count',
       'edit.persist': '70 ms',
       'edit.publish': '30 ms',
+      'edit.holdWait': '2 ms',
       'edit.hmrRelease': '82 ms',
       'edit.changed': '101 ms',
       'edit.snapshotSent': '105 ms',
@@ -517,6 +549,10 @@ describe('edit metrics', () => {
       'edit.receivedToCommit': '7 ms',
       'edit.previewPublished': '110 ms',
       'edit.previewApplied': '140 ms',
+      'edit.releaseToHanded': '8 ms',
+      'edit.handedToSent': '14 ms',
+      'edit.sentToPublished': '6 ms',
+      'edit.publishedToApplied': '30 ms',
       'edit.durableWrites': '9 count',
       'edit.fsyncs': '19 count',
       'edit.fileWrites': '11 count',
@@ -539,6 +575,33 @@ describe('edit metrics', () => {
       'edit.reloadFromDisk': '1 count',
       'edit.rendererCommits': '50 count',
       'edit.siteEntryWalks': '3 count',
+      'edit.previewWatchEvents': '3 count',
+      'edit.previewTmpEvents': '2 count',
+      'edit.previewSettleTimeouts': '1 count',
+      'edit.previewCollectTimeouts': '0 count',
+      'edit.previewUpdates': '1 count',
+      'edit.previewFullReloads': '0 count',
+      'edit.previewOutsideHashes': '1 count',
+      'edit.previewCatchUpCapped': '0 count',
+      'edit.previewCatchUp': '1.5 ms',
+      'edit.rendererRenders': '400 count',
+      'edit.storeUpdates': '3 count',
+      'edit.selectorRuns': '30 count',
+      'edit.instancesOf': '3 count',
+      'edit.instancesOfNodes': '300 count',
+      'edit.seoOverviews': '0 count',
+      'edit.sampleContactWalks': '3 count',
+      'edit.sampleContactFields': '150 count',
+      'edit.headerNoticeWalks': '3 count',
+      'edit.assetLabelWalks': '3 count',
+      'edit.tokenUseWalks': '0 count',
+      'edit.seoDocumentWalks': '0 count',
+      'edit.sampleContactMs': '4.5 ms',
+      'edit.headerNoticeMs': '4.5 ms',
+      'edit.assetLabelMs': '4.5 ms',
+      'edit.tokenUseMs': '0 ms',
+      'edit.seoDocumentMs': '0 ms',
+      'edit.walkMs': '13.5 ms',
       'edit.mainStallMax': '70 ms',
       'edit.batchChecks': '1 ms',
       'edit.batchSyncedEntries': '0.25 ms',
@@ -561,6 +624,14 @@ describe('edit metrics', () => {
       'edit.snapshotBuild': '14 ms',
       'edit.snapshotBuilds': '2 count'
     });
+  });
+
+  it('name the editor’s work counters that are missing instead of reporting none', () => {
+    const uncounted = new Trace(trace().records.map((x) => (x.name === 'edit.requested' ? { ...x, c: { 'react.commits': 110, 'collections.siteEntries': 4 } } : x)));
+    const got = edit.measure(uncounted, facts);
+    expect(got.missing).toContain('edit.instancesOf (the editor never counted tree.instancesOf)');
+    expect(got.missing).toContain('edit.sampleContactMs (the editor never counted walk.sampleContactsMs)');
+    expect(got.metrics['edit.instancesOf']).toBeUndefined();
   });
 
   it('count a check the edit no longer works out as none, never missing, and need the batch’s checks', () => {
@@ -592,6 +663,11 @@ describe('edit metrics', () => {
     expect(edit.measure(uncounted, facts).missing).toEqual(['session.generateCheck (looked)', 'session.generateCheck (derived)']);
     expect(edit.measure(uncounted, facts).metrics['edit.generateDerived']).toBeUndefined();
     expect(without('session.changedDocs').missing).toEqual(['session.changedDocs']);
+    // A save that never asked the preview to hold, or a build whose preview never counted its watcher's events.
+    expect(without('runtime.hold').missing).toEqual(['runtime.hold']);
+    const uncountedPreview = edit.measure(new Trace(trace().records.map((x) => (x.name === 'scenario.end' && x.proc === 'main' ? { ...x, c: undefined } : x))), facts);
+    expect(uncountedPreview.missing).toEqual(["edit.previewWatchEvents (the preview never counted its watcher's events)"]);
+    expect(uncountedPreview.metrics['edit.previewTmpEvents']).toBeUndefined();
   });
 
   it('count every generation of each variant, and refuse one without a length', () => {
@@ -609,7 +685,7 @@ describe('edit metrics', () => {
   });
 
   it('leave the editor’s walks of every entry missing when it never counted them, never a false zero', () => {
-    const uncounted = new Trace(trace().records.map((x) => (x.c ? { ...x, c: { 'react.commits': x.c['react.commits'] } } : x)));
+    const uncounted = new Trace(trace().records.map((x) => (x.c ? { ...x, c: Object.fromEntries(Object.entries(x.c).filter(([k]) => k !== 'collections.siteEntries')) } : x)));
     const got = edit.measure(uncounted, facts);
     expect(got.missing).toEqual(['edit.siteEntryWalks (the editor never counted its walks of every entry)']);
     expect(got.metrics['edit.siteEntryWalks']).toBeUndefined();
@@ -769,8 +845,8 @@ describe('edits metrics', () => {
   const target = base + EDITS;
   function trace(drop: (x: PerfRecord) => boolean = () => false) {
     const records: PerfRecord[] = [
-      r('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'react.commits': 10 } }),
-      m('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'files.read': 100, 'docs.read': 50, 'files.hashed': 5, 'fs.durableWrites': 3, 'fs.fsyncs': 4 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'react.commits': 10, ...walkCounters(100, 1, 1) } }),
+      m('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'files.read': 100, 'docs.read': 50, 'files.hashed': 5, 'fs.durableWrites': 3, 'fs.fsyncs': 4, 'preview.watchEvents': 10, 'preview.catchUpMs': 0 } }),
       // An edit that failed: never taken for the revision the project was at.
       span('controller.apply', 1050, 9999, { attrs: { revision: base + 5, ok: false } }),
       span('session.apply', 1049, 9999, { attrs: { revision: base + 5, ok: false } })
@@ -783,8 +859,12 @@ describe('edits metrics', () => {
         // The kth edit waited k × 10 ms for its turn, after 200 to 219 ms of its own work.
         span('session.apply', sent + 299, 200 + (k % 20), { attrs: { revision: rev, ok: true } }),
         span('controller.apply', sent + 300, 200 + (k % 20) + 10 * k, { attrs: { revision: rev, ok: true } }),
-        m('controller.snapshotSent', sent + 301, { attrs: { revision: rev, bytes: 100 } })
+        m('controller.snapshotSent', sent + 301, { attrs: { revision: rev, bytes: 100 } }),
+        // The kth save waited 5 + k ms for the preview to hold; the third's hold was never answered in time.
+        span('runtime.hold', sent + 150, 5 + k, { attrs: { acked: k !== 2 } })
       );
+      // The canvas showed every other edit, and the last.
+      if (k % 2 === 1 || k === EDITS - 1) records.push(r('canvas.revisionApplied', sent + 450, { attrs: { revision: rev } }));
       // The watch went off for every save but the last before the outside change; each look but two read the project,
       // and two of those found something changed.
       if (k < EDITS - 1) records.push(m('controller.watchFired', sent + 690));
@@ -793,8 +873,11 @@ describe('edits metrics', () => {
     }
     records.push(
       span('main.stall', 5000, 80),
-      m('edits.outside', 12_000, { attrs: { scenario: 'edits', revision: target }, c: { 'files.read': 300, 'docs.read': 150, 'files.hashed': 25, 'fs.durableWrites': 63, 'fs.fsyncs': 124 } }),
-      r('edits.outside', 12_001, { attrs: { scenario: 'edits', revision: target }, c: { 'react.commits': 210 } }),
+      m('edits.outside', 12_000, {
+        attrs: { scenario: 'edits', revision: target },
+        c: { 'files.read': 300, 'docs.read': 150, 'files.hashed': 25, 'fs.durableWrites': 63, 'fs.fsyncs': 124, 'preview.watchEvents': 70, 'preview.tmpEvents': 40, 'preview.updates': 20, 'preview.catchUpMs': 900, 'preview.catchUpCapped': 1 }
+      }),
+      r('edits.outside', 12_001, { attrs: { scenario: 'edits', revision: target }, c: { 'react.commits': 210, ...walkCounters(4100, 41, 21) } }),
       // The watch went off twice for the change made outside: the second look took it.
       m('controller.watchFired', 12_100),
       m('controller.watchFired', 12_440),
@@ -830,8 +913,42 @@ describe('edits metrics', () => {
       'edits.snapshotsSent': `${EDITS} count`,
       'edits.snapshotBytes': `${EDITS * 100} bytes`,
       'edits.rendererCommits': '200 count',
+      'edits.rendererRenders': '4000 count',
+      'edits.storeUpdates': '40 count',
+      'edits.selectorRuns': '400 count',
+      'edits.instancesOf': '40 count',
+      'edits.instancesOfNodes': '4000 count',
+      'edits.seoOverviews': '0 count',
+      'edits.sampleContactWalks': '40 count',
+      'edits.sampleContactFields': '2000 count',
+      'edits.headerNoticeWalks': '40 count',
+      'edits.assetLabelWalks': '40 count',
+      'edits.tokenUseWalks': '0 count',
+      'edits.seoDocumentWalks': '0 count',
+      'edits.sampleContactMs': '20 ms',
+      'edits.headerNoticeMs': '20 ms',
+      'edits.assetLabelMs': '20 ms',
+      'edits.tokenUseMs': '0 ms',
+      'edits.seoDocumentMs': '0 ms',
+      'edits.walkMs': '60 ms',
       'edits.mainStallMax': '80 ms',
       'edits.watchFired': `${EDITS - 1} count`,
+      // 5 to 24 ms; one not answered.
+      'edits.holdWait': '14.5 ms',
+      'edits.holdWaitTotal': '290 ms',
+      'edits.holdTimeouts': '1 count',
+      'edits.previewWatchEvents': '60 count',
+      'edits.previewTmpEvents': '40 count',
+      'edits.previewSettleTimeouts': '0 count',
+      'edits.previewCollectTimeouts': '0 count',
+      'edits.previewUpdates': '20 count',
+      'edits.previewFullReloads': '0 count',
+      'edits.previewOutsideHashes': '0 count',
+      'edits.previewCatchUpCapped': '1 count',
+      'edits.previewCatchUp': '900 ms',
+      // The last edit was sent at 1100 + 19 × GAP and shown 450 ms later; 10 of the 20 revisions were shown.
+      'edits.lastApplied': '450 ms',
+      'edits.revisionsShown': '10 count',
       // From the look that took it.
       'edits.outsideSent': '160 ms',
       'edits.outsideApplied': '460 ms',
@@ -847,10 +964,94 @@ describe('edits metrics', () => {
     expect(without((x) => x.name === 'edit.requested' && x.t === 1100).missing).toEqual([`${EDITS} edit.requested (there were ${EDITS - 1})`]);
     expect(without((x) => x.name === 'edits.outside' && x.proc === 'main').missing).toContain('edits.outside (main)');
     const untaken = without((x) => x.name === 'canvas.revisionApplied');
-    expect(untaken.missing).toEqual(['canvas.revisionApplied (the change made outside)']);
+    expect(untaken.missing).toEqual(['canvas.revisionApplied (the last edit)', 'canvas.revisionApplied (the change made outside)']);
     expect(untaken.metrics['edits.outsideApplied']).toBeUndefined();
+    const holdless = without((x) => x.name === 'runtime.hold' && x.t > 2000 && x.t < 2600);
+    expect(holdless.missing).toEqual([`${EDITS} runtime.hold (there were ${EDITS - 1})`]);
+    expect(holdless.metrics['edits.holdWait']).toBeUndefined();
+    expect(without((x) => x.name === 'canvas.revisionApplied' && x.attrs?.revision === target).missing).toEqual(['canvas.revisionApplied (the last edit)']);
     // A change the app took without its watch going off for it is not timed from an earlier look.
     expect(without((x) => x.name === 'controller.watchFired' && x.t > 12_000).missing).toEqual(['controller.watchFired (for the change made outside)']);
+  });
+});
+
+describe('keptEdits metrics', () => {
+  const base = 20;
+  const target = base + KEPT_EDITS;
+  function trace(drop: (x: PerfRecord) => boolean = () => false) {
+    const records: PerfRecord[] = [
+      // The opening's own picture, before the scenario: none of its work is the edits'.
+      span('kept.take', 900, 400, { attrs: { outcome: 'current' }, dc: { 'files.stats': 999 } }),
+      m('scenario.start', 1000, { attrs: { scenario: 'keptEdits' }, c: { 'kept.wants': 1, 'kept.shots': 0, 'hiddenPage.windows': 0, 'files.stats': 1000, 'files.read': 10, 'export.filesRead': 5 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'keptEdits' } })
+    ];
+    for (let k = 0; k < KEPT_EDITS; k++) {
+      const sent = 1100 + 4000 * k;
+      const rev = base + 1 + k;
+      records.push(
+        r('edit.requested', sent, { attrs: { revision: rev - 1, operations: 1 } }),
+        r('canvas.revisionApplied', sent + 200 + k, { attrs: { revision: rev } }),
+        span('kept.inputs', sent + 1800, 100),
+        span('kept.shoot', sent + 2800, 900, { attrs: { revision: rev, ok: true } }),
+        span('kept.inputs', sent + 2900, 100),
+        // Every picture but the third is kept; the third's edit came while it was taken.
+        span('kept.take', sent + 3000, 1300 + k, { attrs: { outcome: k === 2 ? 'none' : 'kept' }, dc: { 'files.stats': 200, 'export.filesRead': 3, 'files.read': 1, 'export.bytesRead': 1000, 'files.hashed': 2 } })
+      );
+      if (k !== 2) records.push(m('kept.kept', sent + 3000, { attrs: { revision: rev } }));
+    }
+    records.push(
+      span('main.stall', 5000, 80),
+      span('main.stall', 9000, 120),
+      m('keptEdits.edited', 33_000, { attrs: { scenario: 'keptEdits', revision: target } }),
+      r('keptEdits.edited', 33_000, { attrs: { scenario: 'keptEdits', revision: target } }),
+      m('scenario.end', 34_000, { attrs: { scenario: 'keptEdits' }, c: { 'kept.wants': 1 + KEPT_EDITS, 'kept.shots': KEPT_EDITS, 'hiddenPage.windows': KEPT_EDITS, 'files.stats': 3000, 'files.read': 30, 'export.filesRead': 45 } }),
+      r('scenario.end', 34_001, { attrs: { scenario: 'keptEdits' } }),
+      // After the scenario: none of its work.
+      span('kept.take', 40_000, 999),
+      span('main.stall', 40_000, 999)
+    );
+    return new Trace(records.filter((x) => !drop(x)).sort((a, b) => a.t - b.t));
+  }
+
+  it('count the pictures asked for, taken, kept and their windows and files, and time the last one from the last edit', () => {
+    const got = keptEdits.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(Object.fromEntries(Object.entries(got.metrics).map(([k, v]) => [k, `${v.value} ${v.unit}`]))).toEqual({
+      'keptEdits.wants': `${KEPT_EDITS} count`,
+      'keptEdits.takes': `${KEPT_EDITS} count`,
+      'keptEdits.shots': `${KEPT_EDITS} count`,
+      'keptEdits.kept': `${KEPT_EDITS - 1} count`,
+      'keptEdits.found': '0 count',
+      'keptEdits.windows': `${KEPT_EDITS} count`,
+      'keptEdits.takeStats': `${200 * KEPT_EDITS} count`,
+      'keptEdits.takeReads': `${4 * KEPT_EDITS} count`,
+      'keptEdits.takeBytesRead': `${1000 * KEPT_EDITS} bytes`,
+      'keptEdits.takeHashed': `${2 * KEPT_EDITS} count`,
+      'keptEdits.fileStats': '2000 count',
+      'keptEdits.filesRead': '60 count',
+      'keptEdits.take': '1303.5 ms',
+      'keptEdits.shoot': '900 ms',
+      'keptEdits.inputs': '100 ms',
+      'keptEdits.takeTotal': `${1300 * KEPT_EDITS + (KEPT_EDITS * (KEPT_EDITS - 1)) / 2} ms`,
+      // The last edit showed at 1100 + 4000 × 7 + 207, and its picture was kept at 1100 + 4000 × 7 + 3000.
+      'keptEdits.lastKept': '2793 ms',
+      'keptEdits.previewApplied': '203.5 ms',
+      'keptEdits.mainStalls': '2 count',
+      'keptEdits.mainStallTotal': '200 ms',
+      'keptEdits.mainStallMax': '120 ms'
+    });
+  });
+
+  it('name the picture of the last edit, or an edit, that is missing instead of reporting less work', () => {
+    const without = (drop: (x: PerfRecord) => boolean) => keptEdits.measure(trace(drop), facts);
+    expect(without((x) => x.name === 'kept.kept' && x.attrs?.revision === target).missing).toEqual(['kept.kept (the last edit)']);
+    expect(without((x) => x.name === 'edit.requested' && x.t === 1100).missing).toEqual([`${KEPT_EDITS} edit.requested (there were ${KEPT_EDITS - 1})`]);
+    expect(without((x) => x.name === 'keptEdits.edited' && x.proc === 'main').missing).toContain('keptEdits.edited (main)');
+    // The last picture found current (nothing changed since the one kept) is the page as the edits left it too.
+    const found = trace().records.map((x) => (x.name === 'kept.kept' && x.attrs?.revision === target ? { ...x, name: 'kept.current' } : x));
+    const got = keptEdits.measure(new Trace(found), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['keptEdits.found'].value).toBe(1);
   });
 });
 
@@ -2550,7 +2751,7 @@ describe('previewImages', () => {
   it('make each photo’s component and the page that places them as the fixture places its cards', () => {
     const ops = galleryPlacements(['pc_a', 'pc_b']);
     expect(ops.map((o) => o.type)).toEqual(['page.create', 'node.insert', 'node.insert', 'node.insert', 'node.insert']);
-    expect(ops[0]).toMatchObject({ pageId: GALLERY_PAGE.pageId, route: '/gallery/', starter: 'empty' });
+    expect(ops[0]).toMatchObject({ pageId: GALLERY_PAGE.pageId, route: '/gallery/' });
     expect(ops[2]).toMatchObject({ parentId: 'n_gals01', slot: 'content', definitionId: 'pc_a', newNodeId: 'n_galc01' });
     expect(ops[3]).toMatchObject({ parentId: null, componentId: 'layout.section', newNodeId: 'n_gals02' });
     expect(galleryComponent(7)).toMatchObject({ type: 'component.upsert', name: 'Gallery photo 07', newDefinitionId: 'proj.gallery-photo-07-bench' });
@@ -3032,5 +3233,106 @@ describe('posts metrics', () => {
   });
   it('find the posts whose words hold the find, newest first', () => {
     expect(postsFound(POSTS_COUNT, POSTS_FIND)).toEqual(['en_fx0129', 'en_fx0128', 'en_fx0127', 'en_fx0126', 'en_fx0125', 'en_fx0124', 'en_fx0123', 'en_fx0122', 'en_fx0121', 'en_fx0120', 'en_fx0012']);
+  });
+});
+
+describe('publish metrics', () => {
+  /** One publish's records from `at`, for the scenario `name`; the publish runs 1000 ms from its span's start. */
+  const one = (name: string, at: number, upload: boolean) => [
+    r('scenario.start', at, { attrs: { scenario: name } }),
+    m('scenario.start', at, { attrs: { scenario: name } }),
+    span('export.stage', at + 100, 90),
+    span('export.build', at + 700, 450),
+    span('hosting.list', at + 900, 150, { attrs: { files: 800 } }),
+    span('main.stall', at + 880, 70),
+    span('hosting.unchanged', at + 905, 3, { attrs: { upToDate: !upload } }),
+    ...(upload ? [span('hosting.upload', at + 950, 40)] : []),
+    span('controller.hostingPublish', at + 1010, 1000, {
+      dc: { 'deploy.filesRead': 800, 'deploy.bytesRead': 9_000_000, 'deploy.bytesHashed': 18_000_000, 'deploy.bytesSearched': 12_000_000, ...(upload ? { 'deploy.uploadReads': 800, 'deploy.uploadBytes': 9_000_000 } : {}) }
+    }),
+    m('publish.output', at + 1500, { attrs: { scenario: name, files: 800, bytes: 9_000_000, uploads: upload ? 800 : 0 } }),
+    m('scenario.end', at + 3000, { attrs: { scenario: name } })
+  ];
+  const trace = (drop: (x: PerfRecord) => boolean = () => false) => new Trace([...one('publish', 10_000, true), ...one('publishAgain', 20_000, false)].filter((x) => !drop(x)));
+  const show = (got: ReturnType<Scenario['measure']>) => Object.fromEntries(Object.entries(got.metrics).map(([k, v]) => [k, `${v.value} ${v.unit}`]));
+
+  it('follow the publish scenarios after open, in order', () => {
+    expect(chainFor(['publishStatus']).map((s) => s.name)).toEqual(['launch', 'open', 'publish', 'publishAgain', 'publishStatus']);
+    expect(chainFor(['publishAgain']).map((s) => s.name)).toEqual(['launch', 'open', 'publish', 'publishAgain']);
+  });
+
+  it('time each phase of a publish, from the span of the whole publish, and count what its listing read', () => {
+    const got = publishSite.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(show(got)).toEqual({
+      'publish.total': '1000 ms',
+      'publish.stage': '90 ms',
+      'publish.build': '450 ms',
+      // From the build's end (700) to the listing starting (750).
+      'publish.verify': '50 ms',
+      'publish.list': '150 ms',
+      'publish.unchanged': '3 ms',
+      'publish.upload': '40 ms',
+      'publish.filesListed': '800 count',
+      'publish.filesRead': '800 count',
+      'publish.bytesRead': '9000000 bytes',
+      'publish.bytesHashed': '18000000 bytes',
+      'publish.bytesSearched': '12000000 bytes',
+      'publish.uploadReads': '800 count',
+      'publish.uploadBytes': '9000000 bytes',
+      'publish.pagesChecked': '0 count',
+      'publish.outputFiles': '800 count',
+      'publish.outputBytes': '9000000 bytes',
+      'publish.mainStallMax': '70 ms',
+      'publish.listStallMax': '70 ms'
+    });
+  });
+
+  it('take the second publish’s records for publishAgain, which uploads nothing', () => {
+    const got = publishAgain.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['publishAgain.upload']).toBeUndefined();
+    expect(got.metrics['publishAgain.uploadReads'].value).toBe(0);
+    expect(got.metrics['publishAgain.bytesSearched'].value).toBe(12_000_000);
+  });
+
+  it('name a phase that is missing instead of reporting the publish without it', () => {
+    for (const name of ['hosting.list', 'hosting.unchanged', 'export.build', 'hosting.upload']) expect(publishSite.measure(trace((x) => x.name === name && x.t < 20_000), facts).missing).toEqual([name]);
+    expect(publishAgain.measure(trace((x) => x.name === 'hosting.list' && x.t > 20_000), facts).missing).toEqual(['hosting.list']);
+    const without = publishSite.measure(trace((x) => x.name === 'controller.hostingPublish' && x.t < 20_000), facts);
+    expect(without.missing).toEqual(expect.arrayContaining(['controller.hostingPublish', 'hosting.list']));
+    expect(without.metrics['publish.total']).toBeUndefined();
+  });
+});
+
+describe('publishStatus metrics', () => {
+  const reads = (n: number, at: number) =>
+    Array.from({ length: n }, (_, i) => [
+      span('publishing.authored', at + i * 1000 + 30, 20 + i, { attrs: { asked: true }, dc: { 'publishing.filesListed': 2000, 'files.stats': 6, 'publishing.filesHashed': i === 0 ? 2 : 0, 'publishing.bytesHashed': i === 0 ? 4000 : 0 } }),
+      span('publishing.read', at + i * 1000 + 40, 30 + i, { dc: { 'publishing.filesListed': 2000, 'files.stats': 6, 'publishing.filesHashed': i === 0 ? 2 : 0, 'publishing.bytesHashed': i === 0 ? 4000 : 0 } })
+    ]).flat();
+  const trace = (n = PUBLISH_STATUS_FOCUSES, asked = true) =>
+    new Trace([
+      span('publishing.read', 500, 30),
+      m('scenario.start', 1000, { attrs: { scenario: 'publishStatus' }, c: { 'files.stats': 100, 'files.read': 3 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'publishStatus' } }),
+      ...reads(n, 1100).map((x) => (x.name === 'publishing.authored' ? { ...x, attrs: { asked } } : x)),
+      m('scenario.end', 20_000, { attrs: { scenario: 'publishStatus' }, c: { 'files.stats': 400, 'files.read': 3 } })
+    ]);
+
+  it('report what each read of the publishing state looked at, per focus', () => {
+    const got = publishStatus.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['publishStatus.read'].value).toBe(34.5);
+    expect(got.metrics['publishStatus.authored'].value).toBe(24.5);
+    expect(got.metrics['publishStatus.filesListedPerRead'].value).toBe(2000);
+    expect(got.metrics['publishStatus.statsPerRead'].value).toBe(6);
+    expect(got.metrics['publishStatus.filesHashedPerRead'].value).toBe(0.2);
+    expect(got.metrics['publishStatus.stats'].value).toBe(300);
+  });
+
+  it('fail when a focus did not read the state once, or a read did not look at the files', () => {
+    expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES - 1), facts).missing.length).toBeGreaterThan(0);
+    expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES, false), facts).missing.length).toBeGreaterThan(0);
   });
 });

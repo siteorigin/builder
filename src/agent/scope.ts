@@ -473,6 +473,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'shell.localize': 'wider',
   'shell.unlocalize': 'wider',
   'node.insert': 'insert',
+  'pattern.insert': 'insert',
   'node.remove': 'node',
   // One node, whose content takes its place in the same list: checkOne keeps the selection itself from it.
   'node.removeKeepContent': 'node',
@@ -555,6 +556,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'component.setState': 'definition',
   'component.removeState': 'wider',
   'theme.apply': 'wider',
+  'theme.applyVariation': 'wider',
   'theme.refresh': 'wider',
   'asset.add': 'wider',
   'asset.update': 'wider',

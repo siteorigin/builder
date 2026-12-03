@@ -19,13 +19,17 @@ import { BASELINE_SECURITY_HEADERS, generateHostRedirects } from '@generator/hos
 import { websiteForms } from '@engine/website-forms';
 import { publishedState } from '@generator/index';
 import { installComponent, makeInstance } from '@engine/install';
+import { UNBUNDLED_PACKAGE } from '../../src/runtime/build-diagnostics';
+import { unbundledMessage } from '../../src/runtime/bundle-packages';
 import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
   userData: '',
   /** Holds a build until the test lets it go; a build called off meanwhile ends as the real one does. */
   duringBuild: null as null | ((signal?: AbortSignal) => Promise<void>),
-  builds: 0
+  builds: 0,
+  /** What each build was asked for, in order. */
+  asked: [] as unknown[]
 }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -44,8 +48,9 @@ const filesIn = (dir: string): string[] =>
 vi.mock('../../src/main/runtime/manager', async (original) => ({
   ...(await original<typeof import('../../src/main/runtime/manager')>()),
   dependenciesReady: async () => true,
-  buildProject: async (dir: string, signal?: AbortSignal) => {
+  buildProject: async (dir: string, signal?: AbortSignal, options?: unknown) => {
     env.builds++;
+    env.asked.push(options);
     await env.duringBuild?.(signal);
     if (signal?.aborted) return { ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true };
     const out = join(dir, 'build');
@@ -66,7 +71,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
 vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
 
 const { Controller } = await import('../../src/main/controller');
-const { updateSettings } = await import('../../src/main/settings');
+const { setKey, updateSettings } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
@@ -1222,11 +1227,17 @@ describe('publishing a website the host already serves (#2651)', () => {
 
   it('sends nothing when the website builds the same as what the host serves, and says the live site is up to date', async () => {
     const { c, host, progress } = await bound();
+    const opened: string[] = [];
+    c.pageCheck = async (url) => (opened.push(url), { status: 'working' });
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
     expect(first.receipt.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(opened.length).toBeGreaterThan(0);
     const reads = host.liveReads.length;
+    opened.length = 0;
     const again = await publish(c, 'p2');
+    // Sent to no visitor, so no page of it is opened in a browser (#1534).
+    expect(opened).toEqual([]);
     // The last publish's receipt, as it was recorded: nothing new went live.
     expect(again).toEqual({ ok: true, upToDate: true, receipt: first.receipt, receiptSaved: true, firstPublish: false, form: first.form, formTests: [], warnings: first.warnings, notes: first.notes });
     expect(host.deploys).toHaveLength(1);
@@ -1235,6 +1246,70 @@ describe('publishing a website the host already serves (#2651)', () => {
     // Built and checked as ever, then nothing uploaded, and nothing recorded; what visitors get is asked again (#2815).
     expect(stagesOf(progress, 'p2')).toEqual(['prepare', 'build', 'verify', 'smoke', 'finalize']);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: first.receipt } });
+  });
+
+  it('opens the pages of a website it sends, changed or forced, and sends nothing once one shows the error page', async () => {
+    const { c, dir, host, progress } = await bound();
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    let broken = true;
+    const opened: string[] = [];
+    c.pageCheck = async (url) => (opened.push(url), broken && url.includes('/about/') ? { status: 'error-page', heading: 'Error 500', cause: 'TypeError: x is undefined', logged: [] } : { status: 'working' });
+    // Built the same, but forced: its pages are opened, and the error page stops it before anything is sent.
+    const forced = await publish(c, 'p2', undefined, true);
+    expect(forced).toMatchObject({ ok: false, code: 'build-failed', message: expect.stringContaining('shows “Error 500” in place of its content') });
+    expect(opened.some((u) => u.includes('/about/'))).toBe(true);
+    expect(host.deploys).toHaveLength(1);
+    // The pages were opened once the website was listed, during the checks, before any upload.
+    expect(progress.filter((p) => p.id === 'p2').map((p) => p.stage)).not.toContain('upload');
+    // Changed: the same.
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'build-failed' });
+    expect(host.deploys).toHaveLength(1);
+    // Fixed, it goes out, and nothing of the failed ones is left waiting to be heard of.
+    broken = false;
+    expect(await publish(c, 'p4')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+    expect(host.deploys).toHaveLength(2);
+  });
+
+  it('ends when the project closes while the pages of the website it would send are opened, saying so', async () => {
+    const { c, dir, host } = await bound();
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    let closing: Promise<unknown> | null = null;
+    // The project closes as a page is opened, which ends the page's check: what it shows no longer matters.
+    c.pageCheck = async (_url, signal) => {
+      closing ??= c.closeProject();
+      await new Promise((resolve) => (signal?.aborted ? resolve(null) : signal?.addEventListener('abort', resolve, { once: true })));
+      return { status: 'error-page', heading: 'Error 500', cause: null, logged: [] };
+    };
+    const r = await publish(c, 'p2');
+    await closing;
+    expect(r).toMatchObject({ ok: false, code: 'closed', message: 'The project was closed before it was published.' });
+    expect(host.deploys).toHaveLength(1);
+  });
+
+  it('searches the website it sends for a secret saved while its pages were opened', async () => {
+    const { c, dir, host } = await bound();
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    const saved = 'sk-saved-while-opened-0123456789abcdef';
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/notes.txt'), `the key is ${saved}\n`);
+    let once = false;
+    c.pageCheck = async () => {
+      if (!once) await setKey('openai', saved);
+      once = true;
+      return { status: 'working' };
+    };
+    try {
+      const r = await publish(c, 'p2');
+      expect(r).toMatchObject({ ok: false, code: 'secret', message: 'notes.txt holds one of your secrets. Take it out, then publish again.' });
+      expect(JSON.stringify(r)).not.toContain(saved);
+      expect(host.deploys).toHaveLength(1);
+    } finally {
+      await setKey('openai', null);
+    }
   });
 
   it('sends a website with one file changed, and records the new deployment', async () => {
@@ -2301,6 +2376,24 @@ describe('publishing a full site (#2522, #2524)', () => {
     if (!worker.ok) throw new Error(worker.message);
     expect(await node.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'acc', kind: 'worker', siteId: worker.site.id, siteName: 'bookshop', mode: 'full' })).toMatchObject({ ok: true, binding: { kind: 'worker', mode: 'full' } });
     expect(env.builds).toBe(0);
+  });
+
+  it('builds a web server’s full site to hold its own packages, and stops on one that can’t be bundled, named, uploading nothing (#3338)', async () => {
+    const c = new Controller(() => null);
+    env.asked = [];
+    const signal = new AbortController().signal;
+    for (const provider of ['web-server', 'vercel'] as const) await c.hostingServerBuilder!({ projectDir: temp('asked'), provider, signal });
+    expect(env.asked).toEqual([{ bundlePackages: true }, { host: 'vercel' }]);
+
+    const message = unbundledMessage(new Map([['better-sqlite3', 'native']]));
+    const failing = await bound({ node: true });
+    // As the build worker reports it.
+    failing.c.hostingServerBuilder = async () => ({ ok: false, error: 'Build failed with 1 error', failure: { message: 'Build failed with 1 error', cause: { message, code: UNBUNDLED_PACKAGE } }, logs: [], exited: true });
+    const r = await publish(failing.c, 'p');
+    expect(r).toMatchObject({ ok: false, code: 'build-failed', message });
+    expect(message).toContain('“better-sqlite3” is, or needs, a native addon');
+    expect(failing.host.servers).toEqual([]);
+    expect(stagingLeft()).toEqual([]);
   });
 
   it('stops on a host’s build that failed, or holds a secret in its server code, uploading nothing', async () => {
