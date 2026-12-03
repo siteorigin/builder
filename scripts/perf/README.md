@@ -173,6 +173,26 @@ the work it replaced as a version of its own. Per window, named
 (`snapshotsSent`, `snapshotBytes`, the version list's own updates included), React commits, `siteEntryWalks` and the
 longest main-process stall.
 
+**`keptEdits`** (after `open`): change the home hero's Heading in the Inspector 8 times, each once the canvas shows the
+one before and the author has paused 3 s on it, then wait (up to 30 s) for the page as the edits left it to be pictured
+for the project's next opening (#1766). The picture the opening itself asked for is done first (or 10 s pass), untimed.
+Checks: each edit reached the canvas, the project and the home page's document on disk hold the last heading, and the
+picture kept for the project (in the profile's `kept-pages`) is of the home page, of its document as it is on disk now,
+with the bytes its record names. Counts: the pictures the editor asked for (`wants`, `kept.wants`), begun (`takes`, the
+`kept.take` spans), photographed (`shots`, `kept.shots`), kept (`kept`, `kept.kept` marks) and found already current
+(`found`, `kept.current`), and the hidden windows made (`windows`, `hiddenPage.windows`, every hidden page's window);
+the files the takes looked at, read (the project's and the export inventory's reads), read in bytes and hashed
+(`takeStats`, `takeReads`, `takeBytesRead`, `takeHashed`, from the takes' own `dc`), and the whole window's stats and
+reads (`fileStats`, `filesRead`). Times: a take, its picture and one pass over the files (`take`, `shoot`, `inputs`,
+medians) and all takes together (`takeTotal`); `lastKept`, from the last edit showing on the canvas to its picture kept;
+`previewApplied`, the median edit from being sent to the canvas showing it; the main process's stalls (`mainStalls`,
+`mainStallTotal`, `mainStallMax`).
+
+**`keptEditsMemory`** (a memory scenario, after `launch`): opens the fixture as `memory` does, then makes `keptEdits`'s
+edits with their pauses and waits for the last picture, with the same checks. Readings: `canvas` at rest before the
+edits, the `keptEdits` peak over them (a picture's hidden window is a `thumbnails` process: it cannot take focus), and
+`keptEdited` at rest after them.
+
 **`batch`** (after `open`): in the AI panel, in Edit mode limited to the home page (This page), ask for a change that the
 scripted model (no live provider) makes as one `apply_operations` call of 30 operations, the most one call may carry:
 `instance.setProp` on the home page's text properties in turn (each placement's string properties; one set twice keeps
@@ -1103,7 +1123,7 @@ serialized, `src/main/project/documents.ts`), `run.docsHashed` (documents an AI 
 found nothing changed), `tools.npmRuns` (npm runs that set up a project's website tools), `tools.idealTrees` (the npm
 dependency trees worked out to check what they need, `src/main/runtime/manager.ts`), `thumbs.requests` and
 `thumbs.bytes` (Insert's thumbnail requests and their answers as IPC serializes them, `src/main/controller.ts`),
-`thumbs.captures` (thumbnails photographed), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
+`thumbs.captures` (thumbnails photographed), `kept.wants` and `kept.shots` (kept pages asked for and photographed, `src/main/kept-pages.ts`), `hiddenPage.windows` (hidden windows made for a job, `src/main/hidden-page.ts`), `thumbs.keys`, `thumbs.brands` and `thumbs.keyMs` (thumbnail keys and brand
 fingerprints worked out, and the time the keys took: `src/main/runtime/component-thumbs.ts`), `componentPreview.files`
 and `componentPreview.bytes` (the files an isolated component preview was made of and their size, counted as it is
 made, for every caller, `src/main/controller.ts`), `main.stalls` (main), and

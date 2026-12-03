@@ -20,6 +20,7 @@ import { heldAsFiles, inputsSame, inputsUnchanged, type KeptInputs } from './kep
 import type { ExportHashes } from './export';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { perf } from './perf';
 
 /** What the open project offers a picture: its folder, this opening of it, its revision and its documents. */
 export interface KeptProject {
@@ -87,6 +88,7 @@ export class KeptPages {
   want(opening: string, frame: KeptFrame) {
     const cur = this.host.current();
     if (!cur || cur.opening !== opening || !this.route(cur.state, frame)) return;
+    perf.count('kept.wants');
     this.wanted = { opening, frame };
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
@@ -106,8 +108,10 @@ export class KeptPages {
     const wanted = this.wanted;
     this.wanted = null;
     const abort = new AbortController();
+    const ended = perf.span('kept.take');
     const run = this.take(wanted.opening, wanted.frame, abort.signal)
-      .catch((e: unknown) => this.host.trace?.(`not kept: ${e instanceof Error ? e.message : String(e)}`))
+      .then((outcome) => ended({ outcome: outcome ?? 'none' }))
+      .catch((e: unknown) => (ended({ outcome: 'threw' }), this.host.trace?.(`not kept: ${e instanceof Error ? e.message : String(e)}`)))
       .finally(() => {
         if (this.job?.run === run) this.job = null;
         if (!abort.signal.aborted) this.next();
@@ -115,7 +119,8 @@ export class KeptPages {
     this.job = { run, abort };
   }
 
-  private async take(opening: string, frame: KeptFrame, signal: AbortSignal): Promise<void> {
+  /** Whether a picture was kept, or the one kept found current; nothing when neither. */
+  private async take(opening: string, frame: KeptFrame, signal: AbortSignal): Promise<'kept' | 'current' | void> {
     const still = (cur: KeptProject | null): cur is KeptProject => !signal.aborted && !!cur && cur.opening === opening && this.route(cur.state, frame);
     let cur = this.host.current();
     if (!still(cur)) return;
@@ -125,7 +130,9 @@ export class KeptPages {
     if (!still(cur) || !server) return;
     const { dir, revision } = cur;
     const build = this.host.build();
+    const looked = perf.span('kept.inputs');
     const before = await this.host.inputs(dir, cur.hashes, cur.settleMs);
+    looked();
     if (signal.aborted) return;
     if (!before) return this.host.trace?.('not kept: the project has files at its top its pages could be made from that are not looked at');
     // Its files on disk are not what the app holds (a change made outside the app, not read in yet): the page shows
@@ -139,18 +146,27 @@ export class KeptPages {
       const picture = restamped ? await this.store.picture(kept) : null;
       if (picture && !signal.aborted) await this.store.write({ ...kept, inputs: before.inputs }, picture, kept.page.place);
       else await this.store.touch(dir);
-      return this.noteKept(dir, frame, revision, kept.page.token);
+      await this.noteKept(dir, frame, revision, kept.page.token);
+      perf.mark('kept.current', { revision });
+      return 'current';
     }
+    perf.count('kept.shots');
+    const shooting = perf.span('kept.shoot', { revision });
     const shot = await this.host.shoot(server, frame.route, frame, signal);
+    shooting({ ok: shot.ok });
     if (!shot.ok) return this.host.trace?.(`not kept: ${shot.why}`);
     const now = this.host.current();
     if (!still(now) || now.revision !== revision || this.host.previewServer() !== server) return this.host.trace?.('not kept: the project changed while it was pictured');
+    const lookedAgain = perf.span('kept.inputs');
     const after = await this.host.inputs(dir, now.hashes, now.settleMs);
+    lookedAgain();
     if (signal.aborted || !after || !inputsSame(before, after) || !(await heldAsFiles(dir, after.inputs, now.docs))) return this.host.trace?.('not kept: the project’s files changed while it was pictured');
     const page: KeptPageInfo = { ...frame, token: sha256(shot.picture), pixelWidth: shot.pixelWidth, pixelHeight: shot.pixelHeight };
     await this.store.write({ dir, page, format: shot.format, build, fingerprint: after.fingerprint, inputs: after.inputs }, shot.picture);
     await this.noteKept(dir, frame, revision, page.token);
+    perf.mark('kept.kept', { revision });
     this.host.trace?.(`kept ${frame.route} at ${frame.width}×${frame.height} ×${frame.scale.toFixed(3)} ${frame.scheme}: ${shot.picture.length} bytes`);
+    return 'kept';
   }
 
   /**

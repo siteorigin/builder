@@ -8,6 +8,7 @@
 import { BrowserWindow, session as electronSession, type Session, type WebContents } from 'electron';
 import type { CdpPage } from './review-shot';
 import { quietRequest } from '@shared/integrations';
+import { perf } from './perf';
 
 /** How long a new window gets to open its blank page. */
 export const OPEN_MS = 10000;
@@ -62,6 +63,7 @@ export type HiddenPageOutcome<T> = { ok: true; value: T; lost: boolean } | { ok:
  */
 export async function inHiddenPage<T>(opts: HiddenPageOptions, job: (page: CdpPage, gone: AbortSignal) => Promise<T>): Promise<HiddenPageOutcome<T>> {
   const { signal } = opts;
+  perf.count('hiddenPage.windows');
   const w = new BrowserWindow({
     show: false,
     focusable: false,
