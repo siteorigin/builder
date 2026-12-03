@@ -502,9 +502,6 @@ export interface HostingSmokeCheck {
   answer?: string;
 }
 
-/** What a check answered that asked a visitor to sign in to the host instead (#2815). */
-export const HOSTING_SMOKE_SIGN_IN = 'a sign-in to the host';
-
 /**
  * A full site's check at the host (#2524): whether the deployment answers as the site should, `interrupted` when the
  * project closed before it finished. It never takes the deployment back: a failure is said on its receipt.

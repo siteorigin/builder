@@ -1203,7 +1203,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                     Try it in a subfolder
                   </button>
                   )}
-                  <button type="button" className={binding?.kind === 'app' ? 'btn btn-primary' : 'btn'} aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && onPublish({ replaceSite: true })}>
+                  <button type="button" className={binding?.kind === 'app' ? 'btn btn-primary' : 'btn'} aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || appWaits || undefined} onClick={() => !(locked || unavailable || !hosting.publishable || appWaits) && onPublish({ replaceSite: true })}>
                     Back up and replace the site
                   </button>
                 </span>
@@ -1335,7 +1335,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               web server's own controls are open below, which offer it then. */}
           {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && <WebServerHostReport binding={binding} />}
           {/* Its Node.js app (#3343): the Setup Node.js App step until the author says it is done, then its values to hand. */}
-          {!(changing && boundReady) && binding.provider === 'web-server' && <WebServerAppCard binding={binding} disabled={locked || hosting.busy || hosting.held} refresh={hosting.refresh} describedId={`${targetId}-app`} smoke={live?.bindingId === binding.id ? (live.receipt.smoke ?? null) : undefined} />}
+          {!(changing && boundReady) && binding.provider === 'web-server' && <WebServerAppCard binding={binding} disabled={locked || unavailable || choice.disabled || hosting.busy || hosting.held} refresh={hosting.refresh} describedId={`${targetId}-app`} smoke={live?.bindingId === binding.id ? (live.receipt.smoke ?? null) : undefined} />}
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />

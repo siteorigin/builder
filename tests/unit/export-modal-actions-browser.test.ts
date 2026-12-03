@@ -455,9 +455,9 @@ const HOSTING_BRIDGE = `
         const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
         // A full site's target is a Node.js app (#3339), named by its folder.
         const app = request.mode === 'full';
-        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: false }, nodeUnavailable: null } } : {}) });
+        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: app && request.folder.endsWith('/') ? request.folder.slice(0, -1) : request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: false }, nodeUnavailable: null } } : {}) });
         // What the server can run (#3336), with the host report to copy.
-        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
+        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: window.__hostReport ?? { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
       }
     // Its folders (#2660): each browse is answered by window.__browseAnswer(request), held while window.__browseHold is set.
     : key === 'hostingBrowseWebServer' ? async (request) => {
@@ -466,9 +466,13 @@ const HOSTING_BRIDGE = `
         window.__browsesAnswered = (window.__browsesAnswered ?? 0) + 1;
         return window.__browseAnswer(request);
       }
-    // The author's word that the app is set up in cPanel (#3343): kept for the target it was shown for.
+    // The author's word that the app is set up in cPanel (#3343): kept for the target it was shown for. Held while
+    // window.__confirmHold is set, until window.__settleConfirm(answer?); refused with window.__confirmAnswer.
     : key === 'hostingConfirmWebServerApp' ? async (id, setup) => {
         window.__calls.push(['confirmApp', id, setup]);
+        const held = window.__confirmHold ? await new Promise((r) => (window.__settleConfirm = r)) : undefined;
+        const answer = held ?? window.__confirmAnswer;
+        if (answer) return answer;
         window.__binding = { ...window.__binding, app: { ...window.__binding.app, manualSetup: { confirmed: true } } };
         return { ok: true, binding: window.__binding };
       }
@@ -2381,7 +2385,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   /** Publish, Publish again or Publishing…: not Change where it publishes, the card's last line (#2866). */
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: /^Publish/ });
   /** The fields of cPanel's Setup Node.js App a guide gives values for (#3343), each as [its name, the value shown]. */
-  const fields = (at: Locator) => at.getByTestId('web-server-app-field').evaluateAll((rows) => rows.map((r) => [r.querySelector('dt')?.textContent, r.querySelector('.web-server-app-value > code, .web-server-app-value > .faint')?.textContent]));
+  const fields = async (at: Locator) => {
+    const rows = at.getByTestId('web-server-app-field');
+    const values = await rows.locator('.web-server-app-value > code, .web-server-app-value > .faint').allInnerTexts();
+    return (await rows.locator('dt').allInnerTexts()).map((name, i) => [name, values[i]]);
+  };
   /** Those of an app at the root of books.example, in apps/books. */
   const ROOT_APP_FIELDS = [
     ['Node.js version', '22.17.0 or newer'],
@@ -2903,10 +2911,30 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => fields(setup)).toEqual(ROOT_APP_FIELDS);
     expect(await card.innerText()).toContain('Set up its Node.js app in cPanel first, with the values below.');
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
-    await setup.getByRole('button', { name: 'I’ve set up the app' }).click();
+    // Described by the step it waits for, and pressed anyway: nothing is published.
+    const describedBy = (await publishButton().getAttribute('aria-describedby'))!.split(' ');
+    expect(await page.evaluate<string>(`${JSON.stringify(describedBy)}.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')`)).toContain('Set up the Node.js app in cPanel first.');
+    await publishButton().dispatchEvent('click');
+    // A word the main process refuses (the app changed since it was shown): said, and the step stays.
+    await page.evaluate("window.__confirmAnswer = { ok: false, code: 'not-bound', message: 'The web server’s Node.js app has changed since its values were shown. Check them, then confirm again.' }");
+    const confirm = setup.getByRole('button', { name: /^(?:I’ve set up the app|Saving…)$/ });
+    await confirm.click();
+    await expect.poll(() => setup.getByRole('alert').innerText()).toContain('has changed since its values were shown');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Kept, once it is saved: held meanwhile, as the target is while it changes.
+    await page.evaluate('window.__confirmAnswer = undefined; window.__confirmHold = true');
+    await confirm.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => confirm.innerText()).toContain('Saving…');
+    await confirm.dispatchEvent('click');
+    await page.evaluate('window.__confirmHold = false; window.__settleConfirm()');
     await expect.poll(() => card.getByTestId('web-server-app-setup').count()).toBe(0);
-    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "confirmApp").map((c) => [c[1], JSON.parse(c[2])])')).toEqual([['hb_5a5a5a5a5a5a5a5a5a5a5a5a', ['ftps', 'ftp.example.com', 21, 'books', null, 'apps/books/', 'https://books.example', 'apps/books', 'app.cjs', '22.17.0']]]);
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // Two words asked for, one at a time: the refused one, then the one kept.
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "confirmApp").map((c) => [c[1], JSON.parse(c[2])])')).toEqual(Array(2).fill(['hb_5a5a5a5a5a5a5a5a5a5a5a5a', ['ftps', 'ftp.example.com', 21, 'books', null, 'apps/books', 'https://books.example', 'apps/books', 'app.cjs', '22.17.0']]));
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe(null);
+    // The button that said it is gone: focus goes on to Publish.
+    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("publish-go")')).toBe(true);
     // The values stay at hand, folded.
     expect(await card.getByTestId('web-server-app-values').getAttribute('open')).toBe(null);
     const sent = { mode: 'full', protocol: 'ftps', host: 'ftp.example.com', username: 'books', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' };
@@ -3019,19 +3047,43 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await draft.getByRole('status').allInnerTexts()).not.toContain('Application URL path copied.');
     await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
     await panel.getByLabel('Website address').fill('https://books.example/shop/');
-    // A server found to run no Node.js apps: said in plain words in place of the step, while the form names that account.
+    // A server found over SFTP to run no Node.js apps: said in plain words in place of the step, while the form names
+    // that account, and nowhere else.
+    await panel.getByRole('radio', { name: 'SFTP', exact: true }).click();
     await panel.getByLabel('User name').fill('nonode');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
-    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').innerText()).toContain('it has no Setup Node.js App');
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').innerText()).toMatch(/it has no Setup Node\.js App.*Test and connect checks it again\.$/);
+    expect(await panel.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining('it has no Setup Node.js App')]);
     expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(0);
     await panel.getByLabel('User name').fill('shop@books.example');
     await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
-    expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    expect(await panel.innerText()).not.toContain('it has no Setup Node.js App');
+    // Saved for that account where a test can't tell what it runs: still said, once the form is opened again.
+    await panel.getByLabel('User name').fill('nonode');
+    await page.evaluate('window.__setAnswer = null');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example/shop on Web server');
-    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].username, c[1].folder, c[1].appRoot])')).toEqual([
-      ['nonode', '.', 'apps/shop'],
-      ['shop@books.example', '.', 'apps/shop']
+    // The web server's form again: from the card, unless the destinations are still open.
+    const reopen = async () => {
+      const where = page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes', exact: true });
+      if (await where.count()) await where.click();
+      await panel.getByRole('button', { name: 'Change', exact: true }).click();
+    };
+    await reopen();
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').innerText()).toMatch(/it has no Setup Node\.js App.*Save changes checks it again\.$/);
+    // A test that finds Node.js apps running there: said no more.
+    await page.evaluate("window.__hostReport = { status: 'available', reason: null, text: 'SiteOrigin Builder host report' }");
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(3);
+    await expect.poll(() => panel.getByRole('button', { name: 'Change', exact: true }).count()).toBe(1);
+    await reopen();
+    await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
+    expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].protocol, c[1].username, c[1].folder, c[1].appRoot])')).toEqual([
+      ['sftp', 'nonode', '.', 'apps/shop'],
+      ['sftp', 'nonode', '.', 'apps/shop'],
+      // The saved home folder, as the form shows it again: empty.
+      ['sftp', 'nonode', '', 'apps/shop']
     ]);
   });
 

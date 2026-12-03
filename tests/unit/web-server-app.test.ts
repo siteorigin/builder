@@ -31,7 +31,11 @@ describe('a full site’s target on a web server', () => {
     mkdirSync(join(dir, '.siteorigin'));
     const folder = webServerStaticBinding();
     await writeDeployBinding(dir, owner, folder);
-    for (const app of [webServerAppBinding(), SUBPATH_APP_BINDING, JAILED_APP_BINDING]) {
+    // The author's word for an app they set up (#3343), why its server can't run one, and a receipt whose check
+    // expected the site's holding page, kept with what it expected.
+    const receipt = { url: 'https://books.example/', revision: 1, publishedAt: '2026-12-03T00:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app' as const, mode: 'full' as const, forms: {}, smoke: { status: 'failed' as const, checks: [{ kind: 'page' as const, result: 'failed' as const, path: '/', answer: 'HTTP 503' }], expect: 'unavailable' as const } };
+    const kept = [webServerAppBinding({}, { manualSetup: { confirmed: false } }), webServerAppBinding({}, { manualSetup: null, nodeUnavailable: 'selector-off' }), { ...webServerAppBinding(), receipt }];
+    for (const app of [webServerAppBinding(), SUBPATH_APP_BINDING, JAILED_APP_BINDING, ...kept]) {
       // Nothing but the target's own fields is written.
       await writeDeployBinding(dir, owner, { ...app, app: { ...app.app!, password: 'hunter2' } as never });
       expect(await readDeployBindings(dir, owner)).toEqual({ static: folder, full: app });
@@ -112,9 +116,11 @@ describe('the Setup Node.js App step (#3343)', () => {
 
   it('gives cPanel’s form this site’s values: an app under a path, reached by an account limited to its folder', () => {
     expect(webServerAppSetupValues(SUBPATH_APP_BINDING.app!, SUBPATH_APP_BINDING.server!.publicUrl)).toEqual({ minNode: NODE_SERVER_MIN_VERSION, mode: 'Production', root: 'apps/shop', domain: 'books.example', path: 'shop', startupFile: 'app.cjs' });
-    // cPanel names the folder the jailed FTP account sees as /.
+    // cPanel names the folder the jailed FTP account sees as /: the app's root, never the connection's folder.
+    expect(JAILED_APP_BINDING.server!.folder).toBe('/');
     expect(webServerAppSetupValues(JAILED_APP_BINDING.app!, JAILED_APP_BINDING.server!.publicUrl)).toMatchObject({ root: 'apps/shop', path: 'shop' });
-    expect(webServerAppSetupValues({ root: 'apps/shop', startupFile: 'app.cjs', minNode: '24.1.0' }, 'https://www.books.example/shop/uk')).toEqual({ minNode: '24.1.0', mode: 'Production', root: 'apps/shop', domain: 'www.books.example', path: 'shop/uk', startupFile: 'app.cjs' });
+    // Each value is this app's own: another startup file and Node.js version are given as they are.
+    expect(webServerAppSetupValues({ root: 'apps/shop', startupFile: 'server.cjs', minNode: '24.1.0' }, 'https://www.books.example/shop/uk')).toEqual({ minNode: '24.1.0', mode: 'Production', root: 'apps/shop', domain: 'www.books.example', path: 'shop/uk', startupFile: 'server.cjs' });
     // As the form holds them, typed: a folder with a slash after it is the same folder.
     expect(webServerAppSetupValues({ root: 'apps/shop/', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION }, 'https://books.example/shop')).toMatchObject({ root: 'apps/shop' });
     // Nothing cPanel takes: no values.
@@ -126,16 +132,22 @@ describe('the Setup Node.js App step (#3343)', () => {
     expect([app, webServerAppBinding(), webServerAppBinding({}, { manualSetup: null }), webServerStaticBinding(), null].map(webServerAppAwaitsSetup)).toEqual([true, false, false, false, false]);
     const key = webServerAppSetupKey(app);
     // The same app, reached the same way: the same word. A password, a receipt or the binding's ID is not the app.
-    expect(webServerAppSetupKey({ ...app, id: 'hb_other', receipt: null, app: { ...app.app!, manualSetup: { confirmed: true } } })).toBe(key);
+    const same = { ...app, id: 'hb_other', receipt: null, app: { ...app.app!, manualSetup: { confirmed: true }, nodeUnavailable: 'old-node' as const } };
+    expect(webServerAppSetupKey(same)).toBe(key);
     for (const changed of [{ port: 2222 }, { protocol: 'ftps' as const }, { username: 'other' }, { host: 'other.example' }, { folder: 'apps/other' }, { publicUrl: 'https://books.example/shop' }, { trustedFingerprint: `SHA256:${'B'.repeat(43)}` }])
       expect(webServerAppSetupKey(webServerAppBinding(changed, { manualSetup: { confirmed: false } })), JSON.stringify(changed)).not.toBe(key);
-    expect(webServerAppSetupKey(webServerAppBinding({}, { root: 'apps/other', manualSetup: { confirmed: false } }))).not.toBe(key);
+    for (const changed of [{ root: 'apps/other' }, { startupFile: 'server.cjs' }, { minNode: '24.1.0' }]) expect(webServerAppSetupKey(webServerAppBinding({}, { ...changed, manualSetup: { confirmed: false } })), JSON.stringify(changed)).not.toBe(key);
   });
 
-  it('finds no app answering when the page didn’t load, and not when the host asked for a sign-in or the check was cut short', () => {
+  it('finds no app answering when the page didn’t load, and not when something answered as an app does, the host asked for a sign-in or the check was cut short', () => {
     const page = (answer: string) => ({ status: 'failed' as const, checks: [{ kind: 'page' as const, result: 'failed' as const, path: '/shop/', answer }, { kind: 'not-found' as const, result: 'passed' as const }] });
-    expect(['no answer', 'HTTP 503', 'HTTP 404', 'HTTP 200 without a page'].map((a) => webServerAppNotAnswering(page(a)))).toEqual([true, true, true, true]);
-    expect(webServerAppNotAnswering(page('a sign-in to the host'))).toBe(false);
+    // Nothing, the server's own refusal or not-found page for the folder there, or Passenger's error for an app it can't start.
+    expect(['no answer', 'HTTP 403', 'HTTP 404', 'HTTP 500', 'HTTP 502', 'HTTP 503'].map((a) => webServerAppNotAnswering(page(a)))).toEqual(Array(6).fill(true));
+    // Something answering as an app may: a redirect, a page that isn't HTML, another page, a sign-in to the host.
+    expect(['HTTP 302', 'HTTP 401', 'HTTP 200 without a page', 'another page', 'a sign-in to the host'].map((a) => webServerAppNotAnswering(page(a)))).toEqual(Array(5).fill(false));
+    // The site's own server code answered: the app is there, whatever its home page did.
+    for (const kind of ['endpoint', 'redirect'] as const) expect(webServerAppNotAnswering({ ...page('HTTP 404'), checks: [...page('HTTP 404').checks, { kind, result: 'passed' }] }), kind).toBe(false);
+    expect(webServerAppNotAnswering({ ...page('HTTP 404'), checks: [...page('HTTP 404').checks, { kind: 'endpoint', result: 'failed', answer: 'HTTP 404' }] })).toBe(true);
     expect(webServerAppNotAnswering({ status: 'failed', checks: [{ kind: 'page', result: 'passed' }, { kind: 'endpoint', result: 'failed', answer: 'HTTP 500' }] })).toBe(false);
     expect(webServerAppNotAnswering({ status: 'interrupted', checks: [] })).toBe(false);
     expect(webServerAppNotAnswering({ ...page('HTTP 503'), expect: 'unavailable' })).toBe(false);
@@ -149,6 +161,7 @@ describe('the Setup Node.js App step (#3343)', () => {
     expect(webServerNodeUnavailableMessage('selector-off')).toContain('turned Node.js apps off');
     expect(webServerNodeUnavailableMessage('no-versions')).toContain('offers no Node.js version');
     expect(webServerNodeUnavailableMessage('old-node', '22.17.0')).toContain('older than 22.17.0');
+    expect(webServerNodeUnavailableMessage('old-node', '24.1.0')).toContain('older than 24.1.0');
   });
 });
 

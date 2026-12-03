@@ -16,7 +16,7 @@ import { validateOperation, type ApplyResult, type EditBatch, type EditOperation
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { WebServerHostReport, WebServerNodeUnavailable } from '@shared/web-server-app';
+import type { WebServerHostReport } from '@shared/web-server-app';
 import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -10503,7 +10503,7 @@ export class Controller {
     } catch (e) {
       if (signal.aborted || this.closing || this.session !== s) return closed;
       // No app's folder, on a server found to run no Node.js apps: said as that, which is why there is none (#3343).
-      if (e instanceof NodeAppsUnavailableError) return this.webServerNodeRefused(s, owner, server, e.host);
+      if (e instanceof NodeAppsUnavailableError) return this.webServerNodeRefused(s, owner, server, e.host, signal);
       if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
         const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
         // What the server shows now is what may be accepted; an identity accepted before for it no longer holds.
@@ -10519,7 +10519,7 @@ export class Controller {
     }
     if (signal.aborted || this.closing || this.session !== s) return closed;
     // A site with a server never goes to a server found to run no Node.js apps (#3343): said with why.
-    if (full && hostReport.status === 'unavailable') return this.webServerNodeRefused(s, owner, server, hostReport);
+    if (full && hostReport.status === 'unavailable') return this.webServerNodeRefused(s, owner, server, hostReport, signal);
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     // No publish starts while the credential and the target change together (#3294): the credential is kept for how the
     // target signs in, so a publish started in between could find none for the target it read.
@@ -10589,7 +10589,8 @@ export class Controller {
         // The author's word that the app is set up holds for the very same app, reached the same way (#3343).
         const prior = same ? all[mode] : null;
         if (written.app?.manualSetup && prior?.app?.manualSetup?.confirmed && webServerAppSetupKey(prior) === webServerAppSetupKey(written)) written = { ...written, app: { ...written.app, manualSetup: { confirmed: true } } };
-        await writeDeployBindings(s.dir, owner, { ...all, [mode]: written });
+        // What a static site's test found its server runs is the full site's target's too, on the same account.
+        await writeDeployBindings(s.dir, owner, { ...all, [mode]: written, ...(mode === 'static' ? { full: Controller.nodeAppsFound(all.full, server, hostReport) } : {}) });
       }).catch(() => ((failed = true), false));
       if (!wrote || busy || calledOff) {
         if (!same) {
@@ -10617,17 +10618,31 @@ export class Controller {
    * with the host report. The full site's target already on the same account (the same user on the same server, over
    * SFTP or FTPS) keeps why, so nothing more is published to it until it is saved again where it can run.
    */
-  private async webServerNodeRefused(s: ProjectSession, owner: DeployOwner, server: WebServerFolder, hostReport: WebServerHostReport): Promise<WebServerBindingResult> {
-    const reason = hostReport.reason as WebServerNodeUnavailable;
-    const written = await this.writeFence(s)(async () => {
-      if (this.hostingRun || this.settingEnv(s)) return;
+  private async webServerNodeRefused(s: ProjectSession, owner: DeployOwner, server: WebServerFolder, hostReport: WebServerHostReport & { status: 'unavailable' }, signal: AbortSignal): Promise<WebServerBindingResult> {
+    let changed = false;
+    // Kept while a publish runs too: its receipt is written back onto the target as it is then, keeping this.
+    await this.writeFence(s)(async () => {
       const all = await readDeployBindingsToReplace(s.dir, owner);
-      const now = all.full;
-      if (now?.provider !== 'web-server' || !now.server || !now.app || now.app.nodeUnavailable === reason || !Controller.webServerSameLogin(now.server, server)) return;
-      await writeDeployBindings(s.dir, owner, { ...all, full: { ...now, app: { ...now.app, nodeUnavailable: reason } } });
+      // Called off (the project closing, its editor gone) meanwhile: nothing is kept.
+      if (signal.aborted || this.closing || this.session !== s) return;
+      const full = Controller.nodeAppsFound(all.full, server, hostReport);
+      if (full === all.full) return;
+      await writeDeployBindings(s.dir, owner, { ...all, full });
+      changed = true;
     }).catch(() => false);
-    if (written) await this.refreshPublishing(s);
-    return { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage(reason), hostReport };
+    if (changed) await this.refreshPublishing(s);
+    return { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage(hostReport.reason), hostReport };
+  }
+
+  /**
+   * The full site's target `full` with what a test of `server` found of the account's Node.js apps (#3343): that they
+   * are unavailable, and why, or that they run after all. The very same `full` when it is no Node.js app on the same
+   * account (the same user on the same server, over SFTP or FTPS), when the test couldn't tell, or nothing changes.
+   */
+  private static nodeAppsFound(full: HostingBinding | null, server: WebServerFolder, report: WebServerHostReport): HostingBinding | null {
+    if (report.status === 'unknown' || full?.provider !== 'web-server' || !full.server || !full.app || !Controller.webServerSameLogin(full.server, server)) return full;
+    const nodeUnavailable = report.status === 'unavailable' ? report.reason : null;
+    return full.app.nodeUnavailable === nodeUnavailable ? full : { ...full, app: { ...full.app, nodeUnavailable } };
   }
 
   /**
@@ -10758,6 +10773,9 @@ export class Controller {
       // Still the very server it was shown for: a target whose server changed meanwhile (on disk, under the same ID) asks again.
       if (!mode || !now?.server || Controller.webServerEndpoint(now.server) !== seen.endpoint) return;
       next = { ...now, server: { ...now.server, trustedFingerprint: fingerprint } };
+      // An identity accepted before that changed may be another server behind the same name (#3343): the Node.js app
+      // the author set up in cPanel is asked about again for it.
+      if (next.app?.manualSetup?.confirmed && now.server.trustedFingerprint !== null && now.server.trustedFingerprint !== fingerprint) next = { ...next, app: { ...next.app, manualSetup: { confirmed: false } } };
       await writeDeployBindings(s.dir, owner, { ...all, [mode]: next });
     }).catch(() => ((failed = true), false));
     if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
@@ -11527,7 +11545,8 @@ export class Controller {
    * didn't answer there, the step to check (#3343).
    */
   private static smokeSaid(b: Pick<HostingBinding, 'provider' | 'app'>, smoke: HostingSmoke, unavailable: boolean, locked: boolean, hostProtected: PasswordHost | undefined): string {
-    if (b.app?.manualSetup && webServerAppNotAnswering(smoke)) return webServerAppNotAnsweringMessage(smoke);
+    // A site in Maintenance or behind its password is checked for that instead, and said as that.
+    if (!unavailable && !locked && !hostProtected && b.app?.manualSetup && webServerAppNotAnswering(smoke)) return webServerAppNotAnsweringMessage(smoke);
     return smokeMessage(smoke, unavailable, locked, hostProtected, HOSTING_PROVIDER_LABELS[b.provider]);
   }
 

@@ -12,6 +12,8 @@ type Listener = (payload: unknown) => void;
 const listeners = new Map<string, Set<Listener>>();
 const emit = (channel: string, payload: unknown) => listeners.get(channel)?.forEach((cb) => cb(payload));
 const BINDING: HostingBinding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'bookshop', mode: 'static', receipt: null } as unknown as HostingBinding;
+/** The author's own web server (#2659): no account at the host, a Node.js app for a site with a server (#3339). */
+const WEB_SERVER_CONNECTION = { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } } } };
 const CONNECTION = { provider: 'netlify', available: true, connected: true, accounts: [{ id: 'hc_0123456789abcdef01234567', name: 'Client Co', method: 'token' }], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } };
 
 /** What the main process answers, set by each test; publishes are held until the test settles them. */
@@ -51,7 +53,7 @@ vi.stubGlobal('window', {
     },
     project: {
       saveLocalState: async () => undefined,
-      hostingStatus: async () => ({ ok: true, connections: [{ ...CONNECTION, ...(host.accounts ? { accounts: host.accounts, connected: host.accounts.length > 0 } : {}) }] }),
+      hostingStatus: async () => ({ ok: true, connections: [{ ...CONNECTION, ...(host.accounts ? { accounts: host.accounts, connected: host.accounts.length > 0 } : {}) }, WEB_SERVER_CONNECTION] }),
       hostingBinding: () =>
         new Promise((resolve) => {
           const answer = () => resolve({ ok: true, binding: host.binding });
@@ -462,16 +464,34 @@ describe('Publish changes', () => {
   });
 
   it('checks the site in the dialog, publishing nothing, while its Node.js app waits for the Setup Node.js App step or its server runs none (#3343)', async () => {
+    const settings = store.getState().settings;
     const server = { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null };
-    const app = (a: object) => ({ ...BINDING, provider: 'web-server', kind: 'app', mode: 'full', server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: null, nodeUnavailable: null, ...a } }) as unknown as HostingBinding;
-    for (const waits of [{ manualSetup: { confirmed: false } }, { manualSetup: { confirmed: true }, nodeUnavailable: 'no-selector' }, { nodeUnavailable: 'old-node' }]) {
-      open();
-      host.binding = app(waits);
-      changes.publishChanges();
-      await until(() => store.getState().modal !== null);
-      expect(store.getState().modal, JSON.stringify(waits)).toEqual({ kind: 'export', focus: 'target' });
+    const app = (a: object) => ({ ...BINDING, provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: null, nodeUnavailable: null, ...a } }) as unknown as HostingBinding;
+    const node = { ...clean, site: { ...clean.site, deployTarget: 'node' as const } };
+    try {
+      // A site with a server, as the developer chose it.
+      store.setState({ settings: { ...(settings ?? {}), developerMode: true } as never });
+      for (const waits of [{ manualSetup: { confirmed: false } }, { manualSetup: { confirmed: true }, nodeUnavailable: 'no-selector' }, { nodeUnavailable: 'old-node' }]) {
+        open(node);
+        host.binding = app(waits);
+        changes.publishChanges();
+        await until(() => store.getState().modal !== null);
+        expect(store.getState().modal, JSON.stringify(waits)).toEqual({ kind: 'export', focus: 'target' });
+      }
+      expect(host.publishes).toHaveLength(0);
+      // Set up, as the author said, or found to run where Builder can tell: published in one click.
+      for (const [i, ready] of [{ manualSetup: { confirmed: true } }, { manualSetup: null }].entries()) {
+        open(node);
+        host.binding = app(ready);
+        changes.publishChanges();
+        await until(() => host.publishes.length === i + 1);
+        expect(host.publishes[i], JSON.stringify(ready)).toMatchObject({ mode: 'full', bindingId: BINDING.id });
+        host.settle!({ ok: false, code: 'cancelled', message: 'Publishing was canceled.', warnings: [] });
+        await until(() => !run.hostingRunBusy());
+      }
+    } finally {
+      store.setState({ settings });
     }
-    expect(host.publishes).toHaveLength(0);
   });
 
   it('opens the dialog, publishing nothing, at a target a publish found its host no longer has, until a list finds it (#3073)', async () => {

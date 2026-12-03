@@ -34,7 +34,7 @@
 import { HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
 import { randomBytes } from 'node:crypto';
 import type { EndpointFile } from '@shared/endpoints';
-import { HOSTING_SMOKE_SIGN_IN, type HostingSmoke, type HostingSmokeAsks, type HostingSmokeCheck } from '@shared/hosting';
+import type { HostingSmoke, HostingSmokeAsks, HostingSmokeCheck } from '@shared/hosting';
 import { NODE_APP_RELEASE_HEADER } from '@shared/web-server-app';
 import { routeUrl } from '@shared/routes';
 import type { ProjectState } from '@shared/types';
@@ -375,7 +375,8 @@ function sameOrigin(location: string, asked: string, origin: string): string | n
 }
 
 /** What a check answered that asked for a sign-in to the host (#2815). */
-const SIGN_IN = HOSTING_SMOKE_SIGN_IN;
+const SIGN_IN = 'a sign-in to the host';
+
 /** What a held site's Home answered when it was a page, but not the holding page (#2616). */
 const NOT_HOLDING = 'another page';
 

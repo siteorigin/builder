@@ -15,6 +15,7 @@ import { Check, TriangleAlert } from 'lucide-react';
 import type { HostingBinding, HostingSmoke } from '@shared/hosting';
 import { webServerAppAwaitsSetup, webServerAppNotAnswering, webServerAppSetupKey, webServerAppSetupValues, webServerNodeUnavailableMessage, type WebServerAppSetupValues } from '@shared/web-server-app';
 import { CopyText } from '../components/CopyText';
+import { targetChanges } from '../lib/hosting-run';
 import { Disclosure } from '../components/Disclosure';
 import { api, getState } from '../store';
 import './WebServerPanel.css';
@@ -70,10 +71,25 @@ export function WebServerAppSetupSteps({ values, id }: { values: WebServerAppSet
  * word that they are done (until they give it), or the same steps folded away, open again once a publish found no app
  * answering. Nothing for a target that is none of these.
  */
-export function WebServerAppCard({ binding, disabled, refresh, describedId, smoke }: { binding: HostingBinding; disabled: boolean; refresh: () => Promise<unknown>; /** The ID the Publish button is described by while it waits for this. */ describedId: string; /** The check of a publish just made, before the target's receipt has it. */ smoke?: HostingSmoke | null }) {
+export function WebServerAppCard({
+  binding,
+  disabled,
+  refresh,
+  describedId,
+  smoke
+}: {
+  binding: HostingBinding;
+  disabled: boolean;
+  refresh: () => Promise<unknown>;
+  /** The ID the Publish button is described by while it waits for this. */
+  describedId: string;
+  /** The check of a publish just made, before the target's receipt has it. */
+  smoke?: HostingSmoke | null;
+}) {
   const ids = useId();
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState('');
+  const confirmButton = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -97,6 +113,13 @@ export function WebServerAppCard({ binding, disabled, refresh, describedId, smok
     const confirm = async () => {
       if (disabled || confirming) return;
       const opening = getState().snapshot?.workspaceKey;
+      // The target's card, which stays: its Publish button is where focus goes once the word is kept.
+      const card = document.activeElement === confirmButton.current ? confirmButton.current?.closest<HTMLElement>('[data-testid="publish-target"]') : null;
+      // A change of the target under way, as a choice of it is: a dialog opened again meanwhile, or the toolbar's Publish
+      // changes, reads the target once it lands.
+      let done!: () => void;
+      const change = new Promise<void>((resolve) => (done = resolve));
+      targetChanges.add(change);
       setConfirming(true);
       setProblem('');
       try {
@@ -104,9 +127,13 @@ export function WebServerAppCard({ binding, disabled, refresh, describedId, smok
         if (getState().snapshot?.workspaceKey !== opening) return;
         if (!r.ok && mounted.current) setProblem(r.message);
         await refresh();
+        // The button is gone with the step: focus goes on to Publish, which the word was for.
+        if (r.ok && card) card.querySelector<HTMLButtonElement>('.publish-go')?.focus();
       } catch (x) {
         if (mounted.current) setProblem((x as Error).message || 'That could not be saved.');
       } finally {
+        targetChanges.delete(change);
+        done();
         if (mounted.current) setConfirming(false);
       }
     };
@@ -117,7 +144,7 @@ export function WebServerAppCard({ binding, disabled, refresh, describedId, smok
         </p>
         <WebServerAppSetupSteps values={values} />
         <div className="web-server-actions">
-          <button type="button" className="btn btn-primary" aria-disabled={disabled || confirming || undefined} onClick={() => void confirm()}>
+          <button ref={confirmButton} type="button" className="btn btn-primary" aria-disabled={disabled || confirming || undefined} onClick={() => void confirm()}>
             <Check size={13} aria-hidden /> {confirming ? 'Saving…' : 'I’ve set up the app'}
           </button>
         </div>

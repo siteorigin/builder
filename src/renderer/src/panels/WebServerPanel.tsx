@@ -305,9 +305,10 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
       if (!r.ok) {
         // A server found to run no Node.js apps (#3343): said here while the form names its account, and on the card of a
         // full site's target already there.
+        // Said by the form's own note for that account alone, so it goes once another account is typed.
         if ('hostReport' in r) {
           rememberNodeApps(hostReportAccount({ host: webServerHost(request.host) ?? request.host, username: request.username }), opening, r.hostReport);
-          void refresh();
+          return void refresh();
         }
         if (!mounted.current) return;
         // A server whose identity the author hasn't accepted: nothing was sent to it, and nothing saved.
@@ -497,8 +498,8 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
           </div>
           {/* The app is set up in cPanel before Test and connect finds its folder (#3343): the values it takes, as typed above. */}
           {app && noNode && (
-            <p className="web-server-problem" role="note" data-testid="web-server-app-unavailable">
-              <CircleAlert size={13} aria-hidden /> <span>{webServerNodeUnavailableMessage(noNode)} Test and connect checks it again.</span>
+            <p className="web-server-problem" role="alert" data-testid="web-server-app-unavailable">
+              <CircleAlert size={13} aria-hidden /> <span>{`${webServerNodeUnavailableMessage(noNode)} ${server ? 'Save changes' : 'Test and connect'} checks it again.`}</span>
             </p>
           )}
           {app && !noNode && setupValues && (

@@ -6,7 +6,7 @@
  * main/hosting/node-server-layout.ts.
  */
 import { NODE_SERVER_MIN_VERSION } from './deploy-target';
-import { HOSTING_SMOKE_SIGN_IN, hostingDomainName, WEB_SERVER_PROTOCOLS, webServerFolder, webServerPublicUrl, type HostingSmoke, type WebServerFolder, type WebServerProtocol } from './hosting';
+import { hostingDomainName, WEB_SERVER_PROTOCOLS, webServerFolder, webServerPublicUrl, type HostingSmoke, type WebServerFolder, type WebServerProtocol } from './hosting';
 
 /** The startup file a Node.js server's build has for Passenger, which loads it with `require()`: CommonJS, whatever its package.json says. */
 export const WEB_SERVER_STARTUP_FILE = 'app.cjs';
@@ -167,11 +167,22 @@ export const webServerAppSetupKey = (b: AppTarget): string => {
 };
 
 /**
+ * What a page answers where no Node.js app does (#3343): nothing, the server's own refusal or not-found page for the
+ * folder at that address (403, 404), or Passenger's error for an app it can't start (5xx).
+ */
+const NO_APP_ANSWER = /^(?:no answer|HTTP (?:403|404|5\d\d))$/;
+
+/**
  * Whether a full site's check at its address (#3339) found no Node.js app answering there (#3343): its home page didn't
- * load, as when the app isn't set up for that address, or won't start. A host asking visitors to sign in is not that.
+ * load, as when the app isn't set up for that address, or won't start, and nothing only the site's own server code
+ * answers (an old address it redirects, one of its endpoints) did. A host asking visitors to sign in, a page that came
+ * back as something else (a redirect, a page that isn't HTML), and a check of a held or locked site are not that.
  */
 export const webServerAppNotAnswering = (smoke: HostingSmoke | null | undefined): boolean =>
-  smoke?.status === 'failed' && !smoke.expect && smoke.checks.some((c) => c.kind === 'page' && c.result === 'failed' && c.answer !== HOSTING_SMOKE_SIGN_IN);
+  smoke?.status === 'failed' &&
+  !smoke.expect &&
+  smoke.checks.some((c) => c.kind === 'page' && c.result === 'failed' && NO_APP_ANSWER.test(c.answer ?? '')) &&
+  !smoke.checks.some((c) => (c.kind === 'endpoint' || c.kind === 'redirect') && c.result === 'passed');
 
 /** What a publish says when its app is set up by the author and their word for it isn't given yet (#3343). */
 export const WEB_SERVER_APP_SETUP_NEEDED = 'Set up the Node.js app in cPanel’s Setup Node.js App with the values shown under the web server, then confirm it there. Nothing was published.';

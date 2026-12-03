@@ -48,6 +48,8 @@ describe('the hosting IPC', () => {
     expect(body('hostingConnect')).toContain('controller.hostingConnect(provider, token, replace)');
     expect(body('hostingEnv')).toContain('(bindingId: unknown) => controller.hostingEnv(bindingId)');
     expect(body('hostingBrowseWebServer')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingBrowseWebServer\(request\)/);
+    // The app the author's word is for, and the values it was shown with (#3343), in that order.
+    expect(body('hostingConfirmWebServerApp')).toMatch(/\(bindingId: unknown, setup: unknown\) =>[^\n]*controller\.hostingConfirmWebServerApp\(bindingId, setup\)/);
     expect(body('hostingSetEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetEnv\(request\)/);
     expect(body('hostingRemoveEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingRemoveEnv\(request\)/);
     expect(body('hostingDomains')).toContain('(bindingId: unknown) => controller.hostingDomains(bindingId)');
