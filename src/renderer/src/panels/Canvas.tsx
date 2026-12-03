@@ -71,7 +71,7 @@ import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '
 import { formSendOf, formsOf, practiceSentNote, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
 import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
-import { canvasPickPanel, rightSideKey } from '../lib/right-rail';
+import { aiAimedAtSelection, canvasPickPanel, doubleClickPanel, rightSideKey } from '../lib/right-rail';
 import { elementMenu } from '../lib/element-menu';
 import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
 import { codeTextEntry, entryAt, sectionSources } from '../lib/entry-source';
@@ -1520,7 +1520,8 @@ export function Canvas() {
             const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
             beginTextEdit(ref, desc, hit);
           } else if (ref) {
-            selectOnPage(ref, { rightTab: 'inspect' });
+            // Nothing here to type into: the double-click asks for the element's Inspector (lib/right-rail).
+            selectOnPage(ref, doubleClickPanel(s));
             const r = resolveRef(st, ref);
             const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
             // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
@@ -1662,7 +1663,7 @@ export function Canvas() {
             setState({ selection: null });
             break;
           }
-          if (ref) selectOnPage(ref, s.rightTab === 'styles' ? { rightTab: 'inspect' } : {});
+          if (ref) selectOnPage(ref, canvasPickPanel(s) ?? {});
           const fr = frameRef.current!.getBoundingClientRect();
           const z = currentZoom();
           const at = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -4638,7 +4639,8 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   const inspectorHidden = useStore((s) => !s.dockOpen || s.rightTab !== 'inspect');
   // A live session's viewer or copy editor moves, drags and duplicates nothing, and has no Edit with AI (#2778).
   const structure = useStore(structureOffered);
-  const askOffered = useStore(editWithAiOffered);
+  // Edit with AI aims the AI at the selection: with the AI column showing aimed at it already, it has nothing to add (#3357).
+  const askOffered = useStore((s) => editWithAiOffered(s) && !aiAimedAtSelection(s));
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef(0);
   /** Whether focus is in the chip, so a control that disappears under it (the parent link, after its

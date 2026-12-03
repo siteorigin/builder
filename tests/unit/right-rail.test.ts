@@ -13,6 +13,9 @@ type Rail = {
   shownDockView: (s: unknown) => string | null;
   aiShown: (s: unknown) => boolean;
   canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
+  inspectUnlessAi: (s: unknown) => unknown;
+  doubleClickPanel: (s: unknown) => unknown;
+  aiAimedAtSelection: (s: unknown) => boolean;
 };
 const load = (path: string) => import(/* @vite-ignore */ path);
 let rail: Rail;
@@ -100,11 +103,56 @@ describe('pressing a right rail button', () => {
     expect(rail.rightRailPress(at({ aiOpen: true, rightTab: 'styles' }), 'styles')).toBe('styles');
   });
 
-  it('brings the Inspector forward for a canvas pick in the AI column’s place, and leaves a hidden right side hidden (#3008)', () => {
-    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect', dockOpen: true });
-    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'inspect' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+  it('leaves the AI column showing for a canvas pick, and a hidden right side hidden, Site styles giving way to the Inspector (#3357)', () => {
+    // The AI stays, retargeted; the right panel comes back on the Inspector, as it does for a hidden right side.
+    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
+    expect(rail.canvasPickPanel({ aiOpen: true, rightTab: 'inspect' })).toBeNull();
     expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
     expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'inspect' })).toBeNull();
+  });
+
+  it('brings the Inspector forward for an Outline row or a placed image, except over a showing AI (#3357)', () => {
+    expect(rail.inspectUnlessAi(at({ aiOpen: true, dockOpen: false }))).toEqual({});
+    expect(rail.inspectUnlessAi(at({ aiOpen: true, dockOpen: false, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect' });
+    expect(rail.inspectUnlessAi(at({ dockOpen: true, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.inspectUnlessAi(at({ dockOpen: false }))).toEqual({ rightTab: 'inspect', dockOpen: true });
+    // A guest with no AI view has nothing showing there: the Inspector comes forward.
+    expect(rail.inspectUnlessAi(at({ role: 'viewer', aiOpen: true, dockOpen: false }))).toEqual({ rightTab: 'inspect', dockOpen: true });
+  });
+
+  it('brings the Inspector forward for a double-click over a showing AI, and leaves a hidden right side hidden (#3357)', () => {
+    expect(rail.doubleClickPanel(at({ aiOpen: true, dockOpen: false, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.doubleClickPanel(at({ dockOpen: true, rightTab: 'styles' }))).toEqual({ rightTab: 'inspect' });
+    expect(rail.doubleClickPanel(at({ dockOpen: false }))).toEqual({ rightTab: 'inspect' });
+    // A guest with no AI view has no AI showing to give way.
+    expect(rail.doubleClickPanel(at({ role: 'viewer', aiOpen: true, dockOpen: false }))).toEqual({ rightTab: 'inspect' });
+  });
+
+  it('counts the AI as aimed at the selection only while it shows, editing what is selected, on this computer (#3357)', () => {
+    const ref = { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' };
+    const aimed = (o: Parameters<typeof at>[0] & { selection?: unknown; chatMode?: string; scope?: string; setAside?: string; targetSite?: string } = {}) =>
+      rail.aiAimedAtSelection({
+        ...at({ aiOpen: true, dockOpen: false, ...o }),
+        selection: 'selection' in o ? o.selection : ref,
+        chatMode: o.chatMode ?? 'edit',
+        chatContextEnabled: { page: true, scope: o.scope ?? 'selection' },
+        conversation: { id: 'c1', messages: [] },
+        chatSetAside: o.setAside ? { [o.setAside]: 'page:p1|n1' } : {},
+        chatTargetSite: o.targetSite ?? null
+      });
+    expect(aimed()).toBe(true);
+    expect(aimed({ aiOpen: false, dockOpen: true })).toBe(false);
+    expect(aimed({ scope: 'page' })).toBe(false);
+    expect(aimed({ chatMode: 'ask' })).toBe(false);
+    expect(aimed({ scope: 'site' })).toBe(false);
+    expect(aimed({ selection: null })).toBe(false);
+    // Widened to the whole site: the selection set aside by this conversation's allowing it (#2787), or a design open
+    // (#1961). Another conversation's setting aside is not this one's.
+    expect(aimed({ setAside: 'c1' })).toBe(false);
+    expect(aimed({ setAside: 'c2' })).toBe(true);
+    expect(aimed({ targetSite: 'component:d1' })).toBe(false);
+    // A guest's AI keeps its own target: Edit with AI stays on offer.
+    expect(aimed({ role: 'collaborator' })).toBe(false);
   });
 
   it('hides the right panel from the Inspector’s button where Site styles is remembered but not offered, as the Inspector is what shows', () => {

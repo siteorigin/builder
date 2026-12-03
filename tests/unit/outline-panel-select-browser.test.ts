@@ -117,4 +117,22 @@ describe.skipIf(!browserInstalled)('Layers → Headings on Foundation’s sectio
     // The row marked current is the one picked.
     await expect.poll(() => row(cards[2].title).getAttribute('aria-current')).toBeTruthy();
   });
+
+  it('keeps the AI column showing, aimed at the heading picked, and brings the Inspector forward while the AI is away (#3357)', async () => {
+    const cards = (state.pages[home].nodes[grid] as InstanceNode).props.items as Array<{ id: string; title: string }>;
+    const right = () =>
+      page.evaluate<{ aiOpen: boolean; dockOpen: boolean; rightTab: string; scope: string; nodeId: string | null }>(
+        `(() => { const s = window.store.getState(); return { aiOpen: s.aiOpen, dockOpen: s.dockOpen, rightTab: s.rightTab, scope: s.chatContextEnabled.scope, nodeId: s.selection?.nodeId ?? null }; })()`
+      );
+    // The AI showing over a remembered Site styles, set to the whole page.
+    await page.evaluate(`window.store.setState({ aiOpen: true, dockOpen: false, rightTab: 'styles', chatContextEnabled: { page: true, scope: 'page' } })`);
+    await row('Everything your project').click();
+    // A new target, not a call for the Inspector: the AI stays, its next message about the heading; the right panel
+    // comes back on the Inspector.
+    expect(await right()).toEqual({ aiOpen: true, dockOpen: false, rightTab: 'inspect', scope: 'selection', nodeId: 'heading' });
+    // With the AI away, the row brings the heading's Inspector forward, as before: a hidden right panel too.
+    await page.evaluate(`window.store.setState({ aiOpen: false, dockOpen: false })`);
+    await row(cards[2].title).click();
+    expect(await right()).toMatchObject({ aiOpen: false, dockOpen: true, rightTab: 'inspect', nodeId: 'cardTitle' });
+  });
 });

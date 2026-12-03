@@ -58,6 +58,7 @@ import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
+import { inspectUnlessAi, rightSideKey } from './right-rail';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { saidLocked, selectionLock, structuralLockWhy } from './locks';
 
@@ -909,8 +910,9 @@ export async function dropAssetAt(assetId: string, at: InsertAt, revision: numbe
   if (r.results?.some((x) => x?.nodeId === nodeId) && now.snapshot?.workspaceKey === r.workspaceKey && now.pageId === owner.id && now.mode === 'edit' && !now.definitionMode && !now.templateMode && now.selection === start.selection) {
     const ref: ElementRef = { owner, instancePath: [], nodeId };
     markArrival(ref);
-    // Its inspector opens only if the author has not moved the dock meanwhile (to the AI, say).
-    setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
+    // Its inspector opens only if the author has not moved the dock meanwhile (to the AI, say), and not over the AI
+    // column showing: the new image is then what the AI's next message is about (#3357).
+    setState({ selection: ref, ...(rightSideKey(now) === rightSideKey(start) ? inspectUnlessAi(now) : {}) });
   }
   const page = snap.state.pages[owner.id]?.title ?? '';
   toast(`Placed “${name}”${w ? ` ${whereText(w)}${w.node && page ? ` on ${page}` : ''}` : ''}.`, 'info', undoAction(r));
@@ -988,11 +990,12 @@ export async function placeAsset(assetId: string, shown: string): Promise<boolea
       }
       const now = getState();
       // Selected only while the author is still where it was placed and has not selected something else; its
-      // inspector opens only if the author has not moved the dock meanwhile (to the AI, say).
+      // inspector opens only if the author has not moved the dock meanwhile (to the AI, say), and not over the AI column
+      // showing: the new image is then what the AI's next message is about (#3357).
       if (now.snapshot?.workspaceKey === r.workspaceKey && now.pageId === owner.id && now.mode === 'edit' && !now.definitionMode && now.selection === start.selection) {
         const ref: ElementRef = { owner, instancePath: [], nodeId };
         markArrival(ref);
-        setState({ selection: ref, ...(now.rightTab === start.rightTab && now.dockOpen === start.dockOpen && now.aiOpen === start.aiOpen ? { rightTab: 'inspect' as const, dockOpen: true } : {}) });
+        setState({ selection: ref, ...(rightSideKey(now) === rightSideKey(start) ? inspectUnlessAi(now) : {}) });
       }
       toast(`Placed “${name}” ${whereText(p.where)}${p.where.node ? ` on ${p.page}` : ''}.`, 'info', undoAction(r));
       return true;

@@ -148,6 +148,28 @@ describe.skipIf(!browserInstalled)('the selection’s controls for a live sessio
     await page.locator('.layers-tree input').waitFor();
   });
 
+  it('steps Edit with AI aside while the AI column shows aimed at the selection, and offers it again once the AI is aimed elsewhere (#3357)', async () => {
+    await open(null);
+    expect((await chip()).controls).toContain('Edit with AI…');
+    const ai = (patch: string) => page.evaluate(`window.store.setState(${patch})`);
+    // The AI column showing, its next edit about the selection, as a pick leaves it: nothing for the button to add.
+    await ai(`{ aiOpen: true, dockOpen: false, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } }`);
+    await expect.poll(async () => (await chip()).controls).not.toContain('Edit with AI…');
+    // Inspect stays, the way to the Inspector in the AI's place, with no separator left doubled.
+    expect(await chip()).toMatchObject({ controls: expect.arrayContaining(['Edit text', 'Inspect']), doubled: false });
+    // Asking a question, or set to the page, the AI is not aimed at it: the button aims it there again.
+    await ai(`{ chatMode: 'ask' }`);
+    await expect.poll(async () => (await chip()).controls).toContain('Edit with AI…');
+    await ai(`{ chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' } }`);
+    await expect.poll(async () => (await chip()).controls).toContain('Edit with AI…');
+    await page.locator('#chip button[aria-label="Edit with AI…"]').click();
+    await expect.poll(async () => (await chip()).controls).not.toContain('Edit with AI…');
+    expect(await page.evaluate(`(() => { const s = window.store.getState(); return { aiOpen: s.aiOpen, mode: s.chatMode, scope: s.chatContextEnabled.scope }; })()`)).toEqual({ aiOpen: true, mode: 'edit', scope: 'selection' });
+    // With the AI hidden, the button is back.
+    await ai(`{ aiOpen: false, dockOpen: true }`);
+    await expect.poll(async () => (await chip()).controls).toContain('Edit with AI…');
+  });
+
   it.each<Role>(['copy-editor', 'viewer'])('offers a %s Edit text and Inspect alone, with no AI, drag, move, copy, style or delete', async (role) => {
     await open(role);
     const c = await chip();

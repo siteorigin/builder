@@ -5,6 +5,7 @@ import type { OutlineHeading } from '@generator/checks';
 import { applyOps, getState, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
 import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineOwner, type OutlineRow } from '../lib/outline';
+import { inspectUnlessAi } from '../lib/right-rail';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 import { Tooltip } from '../components/Tooltip';
 
@@ -125,8 +126,10 @@ export function OutlinePanel({
   const select = (r: OutlineRow) => {
     const target = headingTarget(state, r.heading);
     setPicked({ key: r.key, selection: target });
-    // Scrolled to on the page as Layers shows a layer, also when it is selected already and has scrolled away.
-    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1 });
+    // Scrolled to on the page as Layers shows a layer, also when it is selected already and has scrolled away. Its
+    // Inspector comes forward, unless the AI column shows: the heading is then what the AI's next message is about.
+    const now = getState();
+    setState({ mode: 'edit', selection: target, ...inspectUnlessAi(now), showSelection: now.showSelection + 1 });
   };
   /**
    * Edit a flagged heading's level where it is set: select it, and open the placement's field that sets it in the
