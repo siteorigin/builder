@@ -11,13 +11,20 @@
  * - Cloudflare (adapter-cloudflare): a Worker with static assets, `.svelte-kit/cloudflare/client/` (the assets) and
  *   `.svelte-kit/cloudflare/worker/` (`index.js`, its server, and `wrangler.json`), with `.wrangler/deploy/config.json`
  *   at the project's top pointing Wrangler at that configuration.
+ * - A web server (adapter-node, #3337): `build/`, made a Node.js app's own folder (node-server-layout.ts): `client/` and
+ *   `prerendered/` (the files visitors are served, each under the site's base path), the server code around them, and
+ *   the startup file and package.json written here (webServerBuild).
  *
  * Nothing in a build may be a link (serverArtifact refuses them), so what an adapter writes as one is settled here
  * first: Vercel's alias of a function for each route (vercelAliases). Nothing here depends on Electron.
  */
 import { promises as fs } from 'node:fs';
 import { join, posix, resolve, sep } from 'node:path';
+import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
 import type { HostingProviderId } from '@shared/hosting';
+import { NODE_SERVER_SERVED_DIRS, WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
+import { isPrivateFileName } from '../project/private-files';
+import { nodeServerLayoutProblem } from './node-server-layout';
 import { MAX_DEPLOY_FILES } from './publish';
 import type { StagedServerBuild } from './provider';
 
@@ -27,8 +34,10 @@ export const SERVER_HOST_NAMES: Record<HostingProviderId, string> = { vercel: 'V
 /** A full site's build, found where its adapter left it in the staged project. */
 export interface LocatedServerBuild {
   build: StagedServerBuild;
-  /** The folder its served files are in, at the site's root (the site's base path is a folder inside it). */
+  /** The folder its served files are in, at the site's root (the site's base path is a folder inside it): on a web server, the build's own folder, which keeps them apart (`served`). */
   assetsRoot: string;
+  /** Where SvelteKit's client files and its prerendered pages are served from, at the site's root: `assetsRoot` for both, but on a web server. */
+  served: { client: string; prerendered: string };
   /** Every module of its server code and configuration (absolute paths): searched for editor-only code as its pages are. */
   code: string[];
 }
@@ -200,6 +209,7 @@ async function vercelBuild(project: string): Promise<LocatedServerBuild> {
   return {
     build: { provider: 'vercel', root, assets: { dir: 'static', files: assets }, server: { dir: 'functions', entries, files: server }, config: { dir: '', files: ['config.json', ...settings.map((s) => `functions/${s}`)] } },
     assetsRoot: join(root, 'static'),
+    served: { client: join(root, 'static'), prerendered: join(root, 'static') },
     code: [...server, ...settings].map((f) => join(root, 'functions', ...f.split('/')))
   };
 }
@@ -216,6 +226,7 @@ async function netlifyBuild(project: string): Promise<LocatedServerBuild> {
   return {
     build: { provider: 'netlify', root: project, assets: { dir: 'build', files: assets }, server: { dir: '.netlify/v1', entries, files: server }, config: { dir: '.netlify/v1', files: ['config.json'] } },
     assetsRoot: join(project, 'build'),
+    served: { client: join(project, 'build'), prerendered: join(project, 'build') },
     code: files.map((f) => join(v1, ...f.split('/')))
   };
 }
@@ -243,23 +254,96 @@ async function cloudflareBuild(project: string): Promise<LocatedServerBuild> {
   return {
     build: { provider: 'cloudflare', root: project, assets: { dir: '.svelte-kit/cloudflare/client', files: assets }, server: { dir: '.svelte-kit/cloudflare/worker', entries: ['index.js'], files: server }, config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] } },
     assetsRoot: join(out, 'client'),
+    served: { client: join(out, 'client'), prerendered: join(out, 'client') },
     code: files.map((f) => join(worker, ...f.split('/')))
+  };
+}
+
+/**
+ * The startup file of a Node.js server's build for a web server (WEB_SERVER_STARTUP_FILE). cPanel's Node.js apps are
+ * started by Phusion Passenger, or on LiteSpeed hosts by its lsnode.js, which both load the file with require() and
+ * take over the server's first listen() for a socket of their own, whatever port it asks for. So it starts the server
+ * as `node index.js` does, by importing it: require() can't load adapter-node's index, which awaits at its top. It
+ * exports nothing, since LiteSpeed calls an exported listen() on port 3000 in place of its socket. Started by hand
+ * (`node app.cjs`), the server listens on PORT, or 3000, as adapter-node's does.
+ */
+export const WEB_SERVER_STARTUP = `// Starts this website's Node.js server (index.js) for a host that loads its startup file with require(), as Phusion
+// Passenger and LiteSpeed do for cPanel's Node.js apps, giving it a socket of their own. Started by hand
+// (node ${WEB_SERVER_STARTUP_FILE}), it listens on PORT, or 3000.
+import('./index.js').catch((error) => {
+	process.stderr.write(String(error instanceof Error ? (error.stack ?? error.message) : error) + '\\n', () => process.exit(1));
+});
+`;
+
+/**
+ * The package.json of a Node.js server's build for a web server: its modules are ES modules, whatever loads them; what
+ * starts it; and the Node.js it needs. Its server code holds the packages it imports (runtime/bundle-packages.ts), so
+ * it names none to install.
+ */
+export const WEB_SERVER_MANIFEST = `${JSON.stringify({ private: true, type: 'module', scripts: { start: `node ${WEB_SERVER_STARTUP_FILE}` }, engines: { node: `>=${NODE_SERVER_MIN_VERSION}` } }, null, '\t')}\n`;
+
+/**
+ * adapter-node's build (`build/`) as a Node.js app's own folder on a web server (#3337, node-server-layout.ts): the
+ * files visitors are served stay in client/ and prerendered/, where the server reads them, beside its code, with the
+ * startup file Passenger loads and the package.json that says how its modules load, both written here. adapter-node
+ * empties its folder before it builds, so either name already there is the project's own build setup at work (a
+ * package.json whose imports its server code reads, say), which a build of ours would break: it stops the publish,
+ * unless it is what this wrote on an earlier look at the same build.
+ */
+async function webServerBuild(project: string): Promise<LocatedServerBuild> {
+  const root = join(project, 'build');
+  const written: Array<[string, string]> = [
+    [WEB_SERVER_STARTUP_FILE, WEB_SERVER_STARTUP],
+    ['package.json', WEB_SERVER_MANIFEST]
+  ];
+  const listed = await plainFiles(root, 'build');
+  // A credential or key the project's own build setup left there would go to the host with the server's code.
+  const secret = listed.find((f) => f.split('/').some(isPrivateFileName));
+  if (secret !== undefined) throw new ServerBuildError(`The website’s server build has build/${secret}, a private file (a credential or key) that never leaves this computer, so it was not published. Remove what puts it there, then publish again.`);
+  const top = await fs.readdir(root, { withFileTypes: true });
+  const fresh: Array<[string, string]> = [];
+  for (const [name, text] of written) {
+    // As a disk that ignores case would find it: a file or a folder, empty or not.
+    const there = top.find((e) => e.name.toLowerCase() === name);
+    if (there === undefined) fresh.push([name, text]);
+    else if (there.name !== name || !there.isFile() || (await fs.readFile(join(root, name), 'utf8')) !== text)
+      throw new ServerBuildError(`The website’s server build already has build/${there.name}, which a build for a web server writes itself, so it was not published. Remove what puts it there, then publish again.`);
+  }
+  const built = listed.filter((f) => !written.some(([name]) => name === f));
+  if (!built.includes('index.js')) throw new ServerBuildError('The website’s server build has no build/index.js, the server adapter-node starts, so it was not published. Publish again.');
+  const served = (f: string) => NODE_SERVER_SERVED_DIRS.includes(f.split('/')[0]);
+  const build: StagedServerBuild = {
+    provider: 'web-server',
+    root,
+    assets: { dir: '', files: built.filter(served) },
+    server: { dir: '', entries: [WEB_SERVER_STARTUP_FILE], files: [...built.filter((f) => !served(f)), WEB_SERVER_STARTUP_FILE] },
+    config: { dir: '', files: ['package.json'] }
+  };
+  const problem = nodeServerLayoutProblem(build);
+  if (problem) throw new ServerBuildError(`The website’s server build can’t run on a web server, so it was not published: ${problem}.`);
+  for (const [name, text] of fresh) await fs.writeFile(join(root, name), text, { flag: 'wx' });
+  return {
+    build,
+    assetsRoot: root,
+    served: { client: join(root, 'client'), prerendered: join(root, 'prerendered') },
+    code: [...build.server.files, ...build.config.files].map((f) => join(root, ...f.split('/')))
   };
 }
 
 /** The full site `provider`'s adapter built in the staged project at `project`, in its parts; throws ServerBuildError. */
 export function locateServerBuild(project: string, provider: HostingProviderId): Promise<LocatedServerBuild> {
+  if (provider === 'web-server') return webServerBuild(project);
   return provider === 'vercel' ? vercelBuild(project) : provider === 'netlify' ? netlifyBuild(project) : cloudflareBuild(project);
 }
 
 /**
  * The first file SvelteKit built for visitors that the host's build does not serve, relative to the site's root, or
- * null: every client file (scripts, styles, the site's static/ files; not Vite's own manifest) and every prerendered
- * page, the files it depends on and its data, in `pagesRoot` (the served folder at the site's base path), as each adapter copies
- * them. A Cloudflare Worker's build swaps the stand-in modules it compiled WebAssembly through for the files
- * themselves, so those are not looked for.
+ * null: every client file (scripts, styles, the site's static/ files; not Vite's own manifest) in `served.client`, and
+ * every prerendered page, the files it depends on and its data, in `served.prerendered` (the build's served folders,
+ * LocatedServerBuild.served, at the site's base path), as each adapter copies them. A Cloudflare Worker's build swaps
+ * the stand-in modules it compiled WebAssembly through for the files themselves, so those are not looked for.
  */
-export async function unservedBuiltFile(project: string, pagesRoot: string, provider: HostingProviderId): Promise<string | null> {
+export async function unservedBuiltFile(project: string, served: { client: string; prerendered: string }, provider: HostingProviderId): Promise<string | null> {
   const output = join(project, '.svelte-kit', 'output');
   const client = await plainFiles(join(output, 'client'), '.svelte-kit/output/client', (rel, folder) => folder && posix.basename(rel) === '.vite');
   const prerendered = async (part: string) => {
@@ -267,9 +351,10 @@ export async function unservedBuiltFile(project: string, pagesRoot: string, prov
     return (await fs.lstat(dir).catch(() => null))?.isDirectory() ? plainFiles(dir, `.svelte-kit/output/prerendered/${part}`) : [];
   };
   const standIn = (f: string) => provider === 'cloudflare' && f.endsWith('.wasm.js') && client.includes(f.slice(0, -3));
-  const wanted = [...client.filter((f) => !standIn(f)), ...(await prerendered('pages')), ...(await prerendered('dependencies')), ...(await prerendered('data'))];
-  for (const rel of wanted) {
-    const st = await fs.lstat(join(pagesRoot, ...rel.split('/'))).catch(() => null);
+  const pages = [...(await prerendered('pages')), ...(await prerendered('dependencies')), ...(await prerendered('data'))];
+  const wanted = [...client.filter((f) => !standIn(f)).map((rel) => [served.client, rel]), ...pages.map((rel) => [served.prerendered, rel])];
+  for (const [root, rel] of wanted) {
+    const st = await fs.lstat(join(root, ...rel.split('/'))).catch(() => null);
     if (!st?.isFile()) return rel;
   }
   return null;

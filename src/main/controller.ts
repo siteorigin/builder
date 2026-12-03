@@ -12404,14 +12404,15 @@ export class Controller {
     }
     job?.stage({ phase: 'verify' });
     // A host's build (#2524) is found where its adapter wrote it (hosting/server-build.ts): its served files together
-    // in one folder, the site's sub-path inside it, beside its server code and the host's configuration. Every file
-    // SvelteKit built for visitors must be among them.
+    // in one folder (a web server's Node.js app keeps its client files and pages in one each), the site's sub-path
+    // inside it, beside its server code and the host's configuration. Every file SvelteKit built for visitors must be
+    // among them.
     let hostBuild: LocatedServerBuild | null = null;
     const mount = basePath(state).split('/').filter(Boolean);
     if (host) {
       try {
         hostBuild = await locateServerBuild(project, host);
-        const unserved = await unservedBuiltFile(project, join(hostBuild.assetsRoot, ...mount), host);
+        const unserved = await unservedBuiltFile(project, { client: join(hostBuild.served.client, ...mount), prerendered: join(hostBuild.served.prerendered, ...mount) }, host);
         if (unserved) return { ok: false, message: `The website’s build for ${SERVER_HOST_NAMES[host]} is missing ${unserved}, which SvelteKit built for visitors, so it was not published. Publish again.`, warnings: [] };
       } catch (e) {
         if (e instanceof ServerBuildError) return { ok: false, message: e.message, warnings: [] };

@@ -30,12 +30,14 @@ import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
 import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
 import type { ProjectState } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
 import { readZipEntries } from '../../src/main/unzip';
+import { askSocket, freePort, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady } from './fixtures/passenger-loader';
 
 /** The release's unit run has no browser: the checks that open a page in one skip themselves there. */
 const browserInstalled = existsSync(chromium.executablePath());
@@ -146,7 +148,7 @@ process.exit(0);
  */
 async function expectHandedOver(host: ServerHost) {
   const located = await locateServerBuild(site, host);
-  expect(await unservedBuiltFile(site, join(located.assetsRoot, 'venue'), host)).toBeNull();
+  expect(await unservedBuiltFile(site, { client: join(located.served.client, 'venue'), prerendered: join(located.served.prerendered, 'venue') }, host)).toBeNull();
   const artifact = await serverArtifact(located.build, { within: site });
   expect(artifact.assets.files.map((f) => f.path)).toContain('venue/index.html');
   expect(artifact.server.entries.length).toBeGreaterThan(0);
@@ -397,24 +399,14 @@ describe('a website built as a server, for each host', () => {
   }, CASE_MS);
 });
 
-describe('a Node.js server that holds its packages, for a web server (#3338)', () => {
-  const manifest = () => JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')) as Record<string, unknown>;
-  let before = '';
-  /** A package of the project's own `dependencies`, which adapter-node leaves out of its server code. */
-  const dependency = (name: string, files: Record<string, string>) => {
-    put(`node_modules/${name}/package.json`, JSON.stringify({ name, version: '1.0.0', main: 'index.js' }));
-    for (const [rel, text] of Object.entries(files)) put(`node_modules/${name}/${rel}`, text);
-    put('package.json', JSON.stringify({ ...manifest(), dependencies: { [name]: '1.0.0' } }));
-    put('src/routes/api/packaged/+server.js', `import { json } from '@sveltejs/kit';\nimport p from '${name}';\nexport const prerender = false;\nexport const trailingSlash = 'ignore';\nexport const GET = () => json({ packaged: p.said() });\n`);
-  };
-  /** The project's build with the app's own plugin, as the build worker adds it (runtime/worker.ts). */
-  const bundled = async () => {
-    await Promise.all(running);
-    clear();
-    const plugin = join(site, '.siteorigin-bundle-packages.mjs');
-    buildSync({ entryPoints: [join(__dirname, '../../src/runtime/bundle-packages.ts')], outfile: plugin, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
-    // A file of its own: SvelteKit's workers take on the flags a script given on the command line would need.
-    put('.siteorigin-bundled-build.mjs', `import { createBuilder } from 'vite';
+/** The project's build with the app's own plugin, as the build worker adds it (runtime/worker.ts). */
+async function bundled() {
+  await Promise.all(running);
+  clear();
+  const plugin = join(site, '.siteorigin-bundle-packages.mjs');
+  buildSync({ entryPoints: [join(__dirname, '../../src/runtime/bundle-packages.ts')], outfile: plugin, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
+  // A file of its own: SvelteKit's workers take on the flags a script given on the command line would need.
+  put('.siteorigin-bundled-build.mjs', `import { createBuilder } from 'vite';
 import { bundlePackages } from './.siteorigin-bundle-packages.mjs';
 const { plugin, refusal } = bundlePackages(process.cwd());
 try {
@@ -425,7 +417,18 @@ try {
 }
 process.exit(0);
 `);
-    return run([join(site, '.siteorigin-bundled-build.mjs')], site, buildEnv(), BUILD_MS);
+  return run([join(site, '.siteorigin-bundled-build.mjs')], site, buildEnv(), BUILD_MS);
+}
+
+describe('a Node.js server that holds its packages, for a web server (#3338)', () => {
+  const manifest = () => JSON.parse(readFileSync(join(site, 'package.json'), 'utf8')) as Record<string, unknown>;
+  let before = '';
+  /** A package of the project's own `dependencies`, which adapter-node leaves out of its server code. */
+  const dependency = (name: string, files: Record<string, string>) => {
+    put(`node_modules/${name}/package.json`, JSON.stringify({ name, version: '1.0.0', main: 'index.js' }));
+    for (const [rel, text] of Object.entries(files)) put(`node_modules/${name}/${rel}`, text);
+    put('package.json', JSON.stringify({ ...manifest(), dependencies: { [name]: '1.0.0' } }));
+    put('src/routes/api/packaged/+server.js', `import { json } from '@sveltejs/kit';\nimport p from '${name}';\nexport const prerender = false;\nexport const trailingSlash = 'ignore';\nexport const GET = () => json({ packaged: p.said() });\n`);
   };
   beforeAll(() => {
     before = readFileSync(join(site, 'package.json'), 'utf8');
@@ -470,6 +473,74 @@ process.exit(0);
     expect(code).toBe(1);
     expect(out).toContain('“so-native” is, or needs, a native addon');
     expect(existsSync(join(site, 'build'))).toBe(false);
+  }, CASE_MS);
+});
+
+describe('a Node.js server for a web server, started as Passenger starts it (#3337)', () => {
+  afterAll(async () => {
+    await Promise.all(running);
+    for (const f of ['.siteorigin-bundle-packages.mjs', '.siteorigin-bundled-build.mjs']) rmSync(join(site, f), { force: true });
+  });
+
+  it('serves its page, its client files and its endpoint from the startup file alone, with nothing installed, on the loader’s socket or on PORT by hand', async () => {
+    const { code, out } = await bundled();
+    expect(code, out).toBe(0);
+    // As the app hands it to the publish runner: every file SvelteKit built for visitors where the server serves it.
+    const located = await locateServerBuild(site, 'web-server');
+    expect(await unservedBuiltFile(site, { client: join(located.served.client, 'venue'), prerendered: join(located.served.prerendered, 'venue') }, 'web-server')).toBeNull();
+    const artifact = await serverArtifact(located.build, { within: site });
+    expect(artifact.server.entries).toEqual([WEB_SERVER_STARTUP_FILE]);
+    expect(artifact.assets.files.map((f) => f.path)).toContain('prerendered/venue/index.html');
+    const script = located.build.assets.files.find((f) => /^client\/venue\/_app\/immutable\/.+\.js$/.test(f));
+    expect(script).toBeDefined();
+    // Only what is published, in the app's folder as the host has it, with nothing installed anywhere above it; started
+    // from somewhere else, by the startup file's own path.
+    const app = realpathSync(mkdtempSync(join(tmpdir(), 'so-passenger-app-')));
+    const host = realpathSync(mkdtempSync(join(tmpdir(), 'so-passenger-host-')));
+    try {
+      for (const part of [located.build.assets, located.build.server, located.build.config])
+        for (const f of part.files) {
+          mkdirSync(dirname(join(app, f)), { recursive: true });
+          cpSync(join(located.build.root, part.dir, f), join(app, f));
+        }
+      for (let dir = app; dir !== dirname(dir); dir = dirname(dir)) expect(existsSync(join(dir, 'node_modules')), dir).toBe(false);
+      const paths = { page: '/venue/', script: `/${script!.slice('client/'.length)}`, endpoint: '/venue/api/hello?name=passenger' };
+      const expectServed = (got: Record<keyof typeof paths, { status: number; body: string }>) => {
+        expect(got.page.status).toBe(200);
+        expect(got.page.body).toMatch(PAGE_BUILT);
+        expect(got.script).toMatchObject({ status: 200, body: readFileSync(join(app, script!), 'utf8') });
+        expect(got.endpoint.status).toBe(200);
+        expect(JSON.parse(got.endpoint.body)).toEqual({ [ENDPOINT]: 'passenger' });
+      };
+      writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
+      const socket = loaderSocket(host, 'passenger');
+      // As Passenger gives it: no PORT, only the socket it binds in place of the one the server asks for.
+      const passenger = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
+      try {
+        const page = await whenReady(passenger, () => askSocket(socket, paths.page), PROBE_MS);
+        expectServed({ page, script: await askSocket(socket, paths.script), endpoint: await askSocket(socket, paths.endpoint) });
+        // adapter-node's word that it listens, from the callback it gave listen(), which the loader keeps.
+        expect(passenger.said()).toContain('Listening on');
+      } finally {
+        await passenger.stop();
+      }
+      const port = await freePort();
+      const byHand = startNode([join(app, WEB_SERVER_STARTUP_FILE)], host, hostEnv({ HOST: '127.0.0.1', PORT: String(port) }));
+      try {
+        // On the PORT it was given.
+        expect(await whenReady(byHand, () => listeningPort(byHand.said()), PROBE_MS)).toBe(port);
+        const ask = async (path: string) => {
+          const res = await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(5_000) });
+          return { status: res.status, body: await res.text() };
+        };
+        expectServed({ page: await ask(paths.page), script: await ask(paths.script), endpoint: await ask(paths.endpoint) });
+      } finally {
+        await byHand.stop();
+      }
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+      rmSync(host, { recursive: true, force: true });
+    }
   }, CASE_MS);
 });
 
