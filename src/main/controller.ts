@@ -94,11 +94,11 @@ import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOW
 import {
   ownDeployIds,
   receiptDeployIds,
-  HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
   HOSTING_PROVIDER_KINDS,
   HOSTING_PUBLISH_MODES,
   hostingCan,
+  hostingKindNoun,
   isHostingPublishMode,
   isHostingTargetKind,
   type HostingCapabilities,
@@ -9947,7 +9947,7 @@ export class Controller {
   /** Everything a binding names that is kept or shown, for a search for the user's tokens in it. */
   private static bindingText(b: HostingBinding): string {
     const smoke = b.receipt?.smoke?.checks.flatMap((c) => [c.path ?? '', c.answer ?? '']) ?? [];
-    return [b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.replaces ?? '', b.receipt?.url ?? '', b.receipt?.deployId ?? '', b.receipt?.envDeployId ?? '', ...smoke, ...(b.server ? [b.server.host, b.server.username, b.server.folder, b.server.publicUrl] : [])].join('\n');
+    return [b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.replaces ?? '', b.receipt?.url ?? '', b.receipt?.deployId ?? '', b.receipt?.envDeployId ?? '', ...smoke, ...(b.server ? [b.server.host, b.server.username, b.server.folder, b.server.publicUrl] : []), ...(b.app ? [b.app.root, b.app.startupFile] : [])].join('\n');
   }
 
   /** A target's key among those made from this app. */
@@ -10058,7 +10058,7 @@ export class Controller {
     // Named, unless the provider has one kind of target alone: a Cloudflare Pages project and a Worker are not interchangeable.
     const k = kind === undefined && HOSTING_PROVIDER_KINDS[p].length === 1 ? HOSTING_PROVIDER_KINDS[p][0] : kind;
     if (!isHostingTargetKind(k) || !HOSTING_PROVIDER_KINDS[p].includes(k)) return { ok: false, code: 'invalid', message: 'That is not a kind of site this host has.' };
-    if (!this.hostingCapabilities(p).targets[k]) return { ok: false, code: 'unsupported-target', message: `The app cannot publish to a ${HOSTING_KIND_LABELS[k].toLowerCase()} at this host yet.` };
+    if (!this.hostingCapabilities(p).targets[k]) return { ok: false, code: 'unsupported-target', message: `The app cannot publish to a ${hostingKindNoun(k)} at this host yet.` };
     // The project it is made from, as it was asked: one opened meanwhile is not given it.
     const asking = this.session;
     try {
@@ -10202,7 +10202,7 @@ export class Controller {
     // A web server folder is chosen with its server, folder and password (hostingSetWebServer, #2659).
     if (t?.provider === 'web-server') return { ok: false, code: 'invalid', message: 'Enter the web server’s address, folder and password to publish there.' };
     if (t && !HOSTING_KIND_MODES[t.kind!].includes(t.mode!))
-      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the site with a server.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a site with a server only. Choose a target for the static site.` };
+      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${hostingKindNoun(t.kind!)} takes a static site only. Choose a target for the site with a server.` : `A ${hostingKindNoun(t.kind!)} takes a site with a server only. Choose a target for the static site.` };
     // The project keeps the target: none of it may be a token, as it is or as an address spells it.
     let tokens: string[];
     let connectionId: string | undefined;
@@ -10913,7 +10913,7 @@ export class Controller {
       if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a site with a server is not available yet. Publish it as a static site, or export it to deploy by hand.');
       // The host, and the app, can take this way of publishing to this kind of target: else nothing is built.
       if (!hostingCan(this.hostingCapabilities(binding.provider), binding.kind, mode))
-        return fail('unsupported-target', mode === 'full' ? `This host cannot publish a site with a server to a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
+        return fail('unsupported-target', mode === 'full' ? `This host cannot publish a site with a server to a ${hostingKindNoun(binding.kind)} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${hostingKindNoun(binding.kind)} from the app yet, so nothing was published.`);
       const server = mode === 'full' ? this.hostingServerBuilder : null;
       if (access.token) secretValues.push(access.token);
       if (web) secretValues.push(...web.secrets);
