@@ -1306,7 +1306,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const refused = { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('no-selector'), hostReport: { status: 'unavailable', reason: 'no-selector', text: expect.stringContaining('cloudlinux-selector') } };
     // No app's folder, as there is no Setup Node.js App to make one: said as that, not as a folder to check. The report
     // says where Test and connect stopped.
-    expect(await c.hostingSetWebServer(app())).toEqual({ ...refused, hostReport: { ...refused.hostReport, text: expect.stringMatching(/- The app’s folder: not found, so Test and connect stopped there\n[^]*cloudlinux-selector/) } });
+    expect(await c.hostingSetWebServer(app())).toEqual({ ...refused, hostReport: { ...refused.hostReport, text: expect.stringMatching(/\nChecks\n- Sign in: done\n- The app’s folder: not found, so Test and connect stopped there\n[^]*cloudlinux-selector/) } });
     mkdirSync(join(host.root, APP), { recursive: true });
     expect(await c.hostingSetWebServer(app())).toEqual(refused);
     expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: null });

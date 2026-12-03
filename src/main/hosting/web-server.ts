@@ -676,7 +676,7 @@ export async function testWebServer(
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     // The check of the folder Test and connect stopped at (#3343) is said first among the report's checks.
     if (stopped) runs.checks.unshift(stopped);
-    const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), credential: target, appToMake });
+    const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), credential: target, appToMake, wrote: !stopped });
     if (log) logHostReport(log, text);
     return { status: runs.report.status, reason: runs.report.reason, text } as WebServerHostReport;
   };

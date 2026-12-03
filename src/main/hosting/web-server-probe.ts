@@ -509,6 +509,8 @@ export function hostReportText(
     credential?: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>;
     /** The app's folder isn't there yet, and the first publish sets the app up with it (#3341): no file was put there. */
     appToMake?: boolean;
+    /** False when Test and connect stopped before writing to the folder (#3343). */
+    wrote?: boolean;
   }
 ): string {
   const { facts, minNode } = probe.report;
@@ -526,7 +528,7 @@ export function hostReportText(
     `The build needs Node.js ${minNode} or newer.`,
     '',
     'Checks',
-    made.appToMake ? '- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder' : '- Sign in, and put a file in the folder and delete it: done'
+    made.appToMake ? '- Sign in: done. The app’s folder isn’t there yet: the first publish sets up the app, and makes its folder' : made.wrote === false ? '- Sign in: done' : '- Sign in, and put a file in the folder and delete it: done'
   ];
   // An outcome may carry what the server said (an exit status), so it goes as the server's.
   for (const check of probe.checks) out.push(`- ${check.name}: ${said(check.outcome)}`);
