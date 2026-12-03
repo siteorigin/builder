@@ -389,11 +389,10 @@ describe('a theme section set up on a page (#2148)', () => {
     const def = made.state.components[made.results[0].definitionId as string];
     const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: unknown }>;
     expect(new Set(items.map((i) => i.id)).size).toBe(2);
-    // An answer is rich text: the words given are kept as its paragraph.
-    const para = (text: string) => [{ type: 'p', spans: [{ text }] }];
+    // An answer is rich text: the words given are kept as its paragraph, with their formatting.
     expect(items.map((i) => [i.question, i.answer])).toEqual([
-      ['Do you open on Sundays?', para('From ten.')],
-      ['Is there parking?', para('Behind the hall.')]
+      ['Do you open on Sundays?', [{ type: 'p', spans: [{ text: 'From ' }, { text: 'ten', strong: true }, { text: '.' }] }]],
+      ['Is there parking?', [{ type: 'p', spans: [{ text: 'Behind the hall.' }] }]]
     ]);
     const part = Object.keys(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId].parts).find((p) => p !== 'root' && repeatedPartList(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId], p) === 'items');
     expect(part).toBeDefined();

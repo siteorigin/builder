@@ -24,7 +24,6 @@ import { GenerationCache } from '@generator/cache';
 import { codeImportantProps } from '@engine/tree';
 import { definitionPick, descOf, selectionFromChain, shownValue, type BridgeDesc } from '../../src/renderer/src/lib/model';
 import { P, item, prop, type ComponentSpec } from '@catalogue/dsl';
-import { richTextToPlain, toRichText } from '@shared/richtext';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { withEditorStructure } from './fixtures/nested-output-designs';
 
