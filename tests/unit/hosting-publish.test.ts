@@ -3691,18 +3691,18 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     const { c, host, binding } = await bound();
     const asking = { bindingId: binding.id, name: 'www.books.example' };
     // A host where the app makes no records of its own leaves DNS as it is.
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'kept' });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'kept', confirm: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
     expect(await c.hostingDomainDns({ bindingId: binding.id, name: 'https://books.example/' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingDomainDns({ ...asking, bindingId: `hb_${'0'.repeat(24)}` })).toMatchObject({ ok: false, code: 'not-bound' });
 
     const asked: unknown[] = [];
     host.adapter.domainDns = async (_token, target, name) => (asked.push([target.siteId, name]), 'made');
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'made' });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'made', confirm: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
     expect(asked).toEqual([[binding.siteId, 'www.books.example']]);
     host.adapter.domainDns = async () => {
       throw new Error('The host broke.');
     };
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'unknown' });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'unknown', confirm: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
 
     // The domain came off, so it is a removal, with what it left.
     host.adapter.removeDomain = async (token) => ({ left: `The record is still there, says ${token}.` });
