@@ -3093,14 +3093,24 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     };
     await reopen();
     await expect.poll(() => panel.getByTestId('web-server-app-unavailable').innerText()).toMatch(/it has no Setup Node\.js App.*Save changes checks it again\.$/);
-    // A test that finds Node.js apps running there: said no more.
+    // A test that finds Node.js apps running there, through SFTP at another port: said no more there, nor over FTPS,
+    // which the latest test of that account answers for; at the first port, which may be another machine, still said.
     await page.evaluate("window.__hostReport = { status: 'available', reason: null, text: 'SiteOrigin Builder host report' }");
+    await panel.getByLabel('Port', { exact: true }).fill('2222');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(3);
-    await expect.poll(() => panel.getByRole('button', { name: 'Change', exact: true }).count()).toBe(1);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer")[2][1].port')).toBe(2222);
+    await expect.poll(() => panel.innerText()).toContain('SFTP to nonode@ftp.example.com:2222, Node.js app in apps/shop');
     await reopen();
     await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
     expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    await panel.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    await expect.poll(() => panel.getByLabel('Port', { exact: true }).inputValue()).not.toBe('22');
+    expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
+    await panel.getByRole('radio', { name: 'SFTP', exact: true }).click();
+    await panel.getByLabel('Port', { exact: true }).fill('22');
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').count()).toBe(1);
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].protocol, c[1].username, c[1].folder, c[1].appRoot])')).toEqual([
       ['sftp', 'nonode', '.', 'apps/shop'],
       ['sftp', 'nonode', '.', 'apps/shop'],
