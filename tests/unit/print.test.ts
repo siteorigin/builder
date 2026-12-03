@@ -107,7 +107,7 @@ function exportedSite() {
     return node;
   };
   const faq = placed('faq.list');
-  faq.props.items = QUESTIONS.map(([question, answer], i) => ({ id: `q${i}`, question, answer }));
+  faq.props.items = QUESTIONS.map(([question, answer], i) => ({ id: `q${i}`, question, answer: [{ type: 'p', spans: [{ text: answer }] }] }));
   const details = placed('contact.details');
   const methods = details.props.items as ListItem[];
   if (methods.length !== CONTACT_VALUES.length) throw new Error('The default contact methods have changed');
@@ -413,7 +413,7 @@ describe.runIf(CAN_PRINT)('printing a Foundation page as a handout in chromium',
     try {
       const last = 'This is the last sentence of a very long answer.';
       await page.evaluate(`(() => {
-        const answer = document.querySelectorAll('details > p')[3];
+        const answer = document.querySelectorAll('section.faq details > .faq__answer p')[3];
         answer.textContent = Array.from({ length: 90 }, (_, i) => 'Sentence ' + (i + 1) + ' of a long answer about builders.').join(' ') + ' ${last}';
       })()`);
       const sheets = await print(page);
@@ -539,7 +539,7 @@ describe.each(ENGINES.filter(([name]) => name === 'webkit'))('printing a Foundat
   it('shows every FAQ answer under print media with only the first question open, and keeps that state', async () => {
     const page = await openSite(browser, [0]);
     try {
-      const visible = () => page.evaluate<boolean[]>("[...document.querySelectorAll('details > p')].map((p) => p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && p.getBoundingClientRect().height > 0)");
+      const visible = () => page.evaluate<boolean[]>("[...document.querySelectorAll('section.faq details > .faq__answer p')].map((p) => p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && p.getBoundingClientRect().height > 0)");
       expect(await visible()).toEqual(expected([0]));
       await page.emulateMedia({ media: 'print' });
       expect(await visible()).toEqual(QUESTIONS.map(() => true));
