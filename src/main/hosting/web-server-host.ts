@@ -93,7 +93,7 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
   const target = webServerTarget(opts.server, opts.credential);
   /** What the build needs of a full site's app, where the server can set it up; and whether the check before the build found it can (#3341). */
   const wanted = opts.app && opts.appRoot ? nodeAppWanted(opts.appRoot, opts.server.publicUrl) : null;
-  let managed = false;
+  let managed: boolean | 'unsure' = false;
   /** The app the author agreed to change, as they were shown it. */
   const approved = opts.replaceSite ? (opts.replaceApp ?? null) : null;
   const unavailable = () => Promise.reject(new HostingError('unavailable', 'A web server is reached with its own password or key, not a token.'));
@@ -122,7 +122,7 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
       try {
         const looked = await inspectWebServer(target, opts.connect, signal, opts.owner, opts.log, opts.app === true, wanted ?? undefined);
         const { found, change } = looked;
-        managed = looked.managed === true;
+        managed = looked.managed ?? false;
         // An app to change is asked about as it was found, with what else is there: the author's word is for that app alone.
         if (change && approved !== change.app) {
           asked(new ExistingSiteError(change.message, found.length ? found : [normalizeFolder(target.folder)], change.app));
@@ -176,7 +176,8 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
           },
           ...(app ? { app: true as const } : {}),
           // Set up through the server's Node.js selector, as the check before the build found it can be (#3341).
-          ...(app && managed && wanted ? { nodeApp: { wanted, owner: opts.owner, approved } } : {})
+          // Where it couldn't be found out, the upload looks again (#3341).
+          ...(app && managed && wanted ? { nodeApp: { wanted, owner: opts.owner, approved, sure: managed === true } } : {})
         },
         opts.connect
       );

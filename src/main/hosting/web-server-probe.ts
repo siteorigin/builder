@@ -448,7 +448,7 @@ export async function probeWebServer(
       return;
     }
     checks.push({ name: SELECTOR, outcome: 'found' });
-    const asked = log?.stage('ask the Node.js selector');
+    const asked = log?.stage('ask the Node.js selector', SELECTOR_CHECK);
     try {
       const ran = await run(SELECTOR_CHECK, { timeoutMs: timeouts.selector, maxBytes: SELECTOR_MAX_BYTES });
       const answer = readSelectorAnswer(ran, { username: target.username, homes: [facts.home, homeReal] });

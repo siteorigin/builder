@@ -348,7 +348,7 @@ describe('the host report (#3336)', () => {
   });
 
   /** The report of `facts`' verdict, without checks. */
-  const verdictOf = (report: (typeof NODE_REPORTS)[keyof typeof NODE_REPORTS]) => hostReportText({ report, software: null, checks: [], appsLeftOut: 0 }, at).split('\n')[6];
+  const verdictOf = (report: (typeof NODE_REPORTS)[keyof typeof NODE_REPORTS]) => hostReportText({ report, software: null, checks: [], appsLeftOut: 0, homeReal: null, startReal: null }, at).split('\n')[6];
 
   it('says why a host can’t run the build, or why that isn’t known, in plain words', () => {
     expect(verdictOf(NODE_REPORTS.onlyOldVersions)).toBe('Node.js apps: unavailable. The newest Node.js the host offers is 22.16.0, older than the build needs.');
@@ -367,7 +367,7 @@ describe('the host report (#3336)', () => {
     const base64 = Buffer.from(credential.passphrase).toString('base64').replace(/=+$/, '');
     const shop = { root: 'apps/shop', domain: 'books.example', path: encodeURIComponent(credential.password), version: '22.18.0', startupFile: `start-${base64}.cjs`, mode: 'production' as const, running: true };
     const apps = [shop, { ...shop, root: `apps/${body}`, path: 'horse%2bpond%2f42', startupFile: 'app.cjs' }, { ...shop, root: 'apps/mixed', path: 'horse%2Bpond%2f42', startupFile: 'app.cjs' }];
-    const probe: HostProbe = { report: webServerNodeReport(serverFacts({ apps })), software: `OpenSSH_${credential.password}`, checks: [], appsLeftOut: 0 };
+    const probe: HostProbe = { report: webServerNodeReport(serverFacts({ apps })), software: `OpenSSH_${credential.password}`, checks: [], appsLeftOut: 0, homeReal: null, startReal: null };
     const text = hostReportText(probe, { ...at, credential });
     expect(text).toContain('  - apps/shop: books.example/[secret], Node.js 22.18.0, startup file start-[secret].cjs, production, running\n');
     expect(text).toContain('  - apps/[secret]: books.example/[secret], Node.js 22.18.0, startup file app.cjs, production, running\n');

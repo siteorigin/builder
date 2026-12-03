@@ -21,7 +21,7 @@ import { HOSTING_CANCELLED, type HostingErrorCode } from '@shared/hosting';
 import { NODE_APP_RESTART_FILE, NODE_SERVER_RESERVED, WEB_SERVER_STARTUP_FILE, type WebServerHostReport } from '@shared/web-server-app';
 import { HostingError, type DeployFile } from './provider';
 import type { WebServerLog } from './web-server-log';
-import { finishNodeApp, nodeAppHost, planNodeApp, prepareNodeApp, appChangeMessage, ownApp, type NodeAppSetup, type NodeAppWanted } from './web-server-node-app';
+import { finishNodeApp, nodeAppHost, nodeAppProgress, planNodeApp, prepareNodeApp, appChangeMessage, ownApp, type NodeAppSetup, type NodeAppWanted } from './web-server-node-app';
 import { hostReportText, logHostReport, probeWebServer, type HostProbe, type PROBE_TIMEOUTS } from './web-server-probe';
 
 /**
@@ -309,6 +309,12 @@ interface PublishRecord {
    * to go on, so its files are another website's, asked about and backed up as one.
    */
   owner?: string;
+  /**
+   * Written by a publish to a Node.js app (#3341): with `owner`, it shows the app in the folder is that project's, its
+   * Node.js selector settings Builder's to keep as the build needs, where it starts from a file the record lists (or,
+   * listing none, as Builder created it).
+   */
+  app?: true;
   files: Record<string, RecordedFile>;
   pending?: { phase: 'staging' | 'applying'; puts: Record<string, PendingPut> };
   leftovers?: string[];
@@ -361,12 +367,14 @@ export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
     }
   }
   if (r.owner !== undefined && !(typeof r.owner === 'string' && r.owner.length > 0 && r.owner.length <= 200)) return 'it names a project that is not one Builder writes';
+  if (r.app !== undefined && r.app !== true) return 'it is not a record this version of Builder writes';
   if (r.leftovers !== undefined) {
     if (!Array.isArray(r.leftovers) || !r.leftovers.every((t) => pathOk(t) && TEMP_NAME.test(posix.basename(t)))) return 'its left-over files are not ones Builder writes';
   }
   return {
     version: 1,
     ...(r.owner !== undefined ? { owner: r.owner } : {}),
+    ...(r.app ? { app: true as const } : {}),
     files: byPath(r.files),
     ...(r.pending ? { pending: { phase: r.pending.phase, puts: byPath(r.pending.puts) } } : {}),
     ...(r.leftovers?.length ? { leftovers: r.leftovers } : {})
@@ -407,9 +415,6 @@ async function appFound(root: ReadonlyMap<string, RemoteEntry> | null, owned: Re
 
 /** Read `path`, or null when the server won't hand it over; a lost connection still throws. */
 const readOrNull = (remote: RemoteFolder, path: string): Promise<Buffer | null> => remote.read(path).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
-
-/** List a Node.js app's folder: null when the server refuses it, as when it isn't there (FolderRefused). */
-const listApp = (remote: RemoteFolder, folder: string) => remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? null : Promise.reject(e)));
 
 /**
  * What a Node.js app's folder the connection can't open is said as (#3339): never the server's raw reply, and never
@@ -460,9 +465,10 @@ const foundSaid = (found: readonly string[]) => (found.length ? `a website there
  * put there (existingSiteFound). A folder that isn't there yet holds nothing. Changes nothing on the server.
  *
  * A Node.js app's folder (`app`) with what the build needs of the app (`nodeApp`, #3341) is looked at for whether
- * Builder sets the app up itself through the server's Node.js selector (`managed`): then a folder that isn't there yet
- * is one the publish makes, another app at the address stops the publish (WebServerError), and an app in the folder
- * that the build needs changed and isn't this project's is said as `change`, for the author's word.
+ * Builder sets the app up itself through the server's Node.js selector (`managed`: true, or 'unsure' where what the
+ * server can run couldn't be found out this time, for the upload to look again): then a folder that isn't there yet is
+ * one the publish makes, another app at the address stops the publish (WebServerError), and an app in the folder that
+ * isn't this project's is said as `change`, for the author's word.
  */
 export async function inspectWebServer(
   target: WebServerTarget,
@@ -472,7 +478,7 @@ export async function inspectWebServer(
   log?: WebServerLog,
   app = false,
   nodeApp?: NodeAppWanted
-): Promise<{ found: string[]; managed?: boolean; change?: { message: string; app: string } }> {
+): Promise<{ found: string[]; managed?: true | 'unsure'; change?: { message: string; app: string } }> {
   const folder = normalizeFolder(target.folder);
   const remote = await openRemote(connect, target, signal, log);
   const onAbort = () => remote.close();
@@ -482,19 +488,20 @@ export async function inspectWebServer(
     const plan = host?.managed && nodeApp ? planNodeApp(host, nodeApp) : null;
     if (plan?.do === 'refuse') throw new WebServerError('invalid', plan.message, 'app');
     const looked = log?.stage('look at folder');
-    const root = app ? await listApp(remote, folder) : await remote.list(folder);
-    // A Node.js app's folder is cPanel's to make (#3339), or the publish's where Builder sets the app up (#3341): one this
-    // connection can't open is otherwise said before anything is built.
-    if (!root && app && !plan) {
+    const listed = app ? await remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? ('refused' as const) : Promise.reject(e))) : await remote.list(folder);
+    const root = listed === 'refused' ? null : listed;
+    // A Node.js app's folder is cPanel's to make (#3339), or the publish's where Builder sets the app up and it isn't
+    // there yet (#3341): one this connection can't open is otherwise said before anything is built.
+    if (!root && app && (!plan || listed === 'refused')) {
       looked?.(entriesSaid(root));
-      throw new WebServerError('not-found', (host && !host.managed && host.why) || appFolderMissingMessage(folder), 'folder');
+      throw new WebServerError('not-found', (listed !== 'refused' && host && !host.managed && host.why) || appFolderMissingMessage(folder), 'folder');
     }
     const found = await siteFoundIn(remote, folder, root, owner, app);
     looked?.(`${entriesSaid(root)}, ${foundSaid(found)}`);
-    if (!plan) return { found };
-    // The app in the folder changed only as this project's, or at the author's word.
-    const asked = plan.do === 'keep' && plan.changes && !(owner !== undefined && (await ownApp(remote, folder, owner, plan.app)));
-    return { found, managed: true, ...(asked && plan.do === 'keep' && plan.changes ? { change: { message: appChangeMessage(plan.app, plan.changes), app: plan.seen } } : {}) };
+    if (!plan) return { found, ...(host && !host.managed && host.unsure ? { managed: 'unsure' as const } : {}) };
+    // An app in the folder is published to only as this project's, or at the author's word.
+    const asked = plan.do === 'keep' && !(owner !== undefined && nodeApp && (await ownApp(remote, folder, owner, plan.app, nodeApp)));
+    return { found, managed: true, ...(asked && plan.do === 'keep' ? { change: { message: appChangeMessage(plan.app, plan.changes), app: plan.seen } } : {}) };
   } catch (e) {
     log?.stopped(signal.aborted ? 'canceled' : e);
     if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'folder');
@@ -639,9 +646,10 @@ export async function testWebServer(
   try {
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     const looked = log?.stage('look at folder');
-    let root = opts.app ? await listApp(remote, folder) : await remote.list(folder);
+    let refused = false;
+    let root = opts.app ? await remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? ((refused = true), null) : Promise.reject(e))) : await remote.list(folder);
     looked?.(entriesSaid(root));
-    if (!root && opts.app && opts.nodeApp) {
+    if (!root && !refused && opts.app && opts.nodeApp) {
       // Where Builder sets the app up itself (#3341), the first publish makes its folder: what the server can run says so.
       clearTimeout(timer);
       const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
@@ -692,9 +700,14 @@ export async function testWebServer(
     const found = await siteFoundIn(remote, folder, root, opts.owner, opts.app);
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     log?.note(`done: the folder takes files, ${foundSaid(found)}`);
-    // The folder is settled: what the server can run has a deadline of its own, and is never why the test fails.
+    // The folder is settled: what the server can run has a deadline of its own, and is never why the test fails, but
+    // for another app at the address where Builder sets the app up (#3341), said now rather than at the first publish.
     clearTimeout(timer);
-    return { found, host: await reported(await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts })) };
+    const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
+    const host = opts.app && opts.nodeApp ? nodeAppHost(runs, folder, opts.nodeApp) : null;
+    const plan = host?.managed && opts.nodeApp ? planNodeApp(host, opts.nodeApp) : null;
+    if (plan?.do === 'refuse') throw new WebServerError('invalid', plan.message, 'app');
+    return { found, host: await reported(runs) };
   } catch (e) {
     log?.stopped(timedOut ? `timeout: no answer within ${timeoutMs}ms` : signal.aborted ? 'canceled' : e);
     if (e instanceof WebServerError) throw e;
@@ -816,6 +829,8 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
   // Whether a file may already have been put in place or deleted, in this attempt or an earlier one; and the files an
   // earlier attempt of this upload put in place, which count as uploaded when a later attempt finds them there.
   const state = { live: false, placed: new Set<string>(), deleted: 0, kept: new Set<string>(), backedUp: new Set<string>() };
+  // What this publish has done about the app through the Node.js selector, whichever connection did it (#3341).
+  const appProgress = nodeAppProgress();
   /**
    * A Node.js app's files were all in place once, on this connection or one before (#3339), and only its restart is left
    * to ask for: whatever stops the upload now, the new version is on the server, and the app may run the old one.
@@ -851,8 +866,8 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
       // Looked at again on a connection made again: an app's restart that dropped is asked for once its files are seen in place.
       // The app as the build needs it, looked at afresh on each connection: what an attempt before did is found, never done again.
       if (request.app && request.nodeApp) say('app');
-      const ready = request.app && request.nodeApp ? await prepareNodeApp(remote, target, request.nodeApp, log, request.selectorTimeouts) : null;
-      const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true);
+      const ready = request.app && request.nodeApp ? await prepareNodeApp(remote, target, request.nodeApp, appProgress, log, request.selectorTimeouts) : null;
+      const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true, ready?.hold ?? null);
       if (request.app) {
         inPlace = true;
         if (ready) await finishNodeApp(remote, target, ready, log, request.selectorTimeouts);
@@ -901,7 +916,8 @@ async function uploadOnce(
   target: WebServerTarget,
   existingSite?: WebServerUploadRequest['existingSite'],
   log?: WebServerLog,
-  app = false
+  app = false,
+  hold: string | null = null
 ): Promise<WebServerUploadResult> {
   const at = (path: string) => remoteOf(folder, path);
   const fail = (step: WebServerStep, message: string, e?: unknown): never => {
@@ -1309,7 +1325,8 @@ async function uploadOnce(
   for (const put of staged.values()) leftovers.add(put.temp);
   for (const { put } of partial.values()) leftovers.add(put.temp);
   const deletes: string[] = [];
-  for (const path of Object.keys(owned)) if (!wanted.has(path)) deletes.push(path);
+  // The file the app starts from until the selector starts it from the build's own (#3341): left in place, and listed.
+  for (const path of Object.keys(owned)) if (!wanted.has(path) && path !== hold) deletes.push(path);
   for (const temp of [...leftovers]) if (!(await entryOf(temp)) || !(await plainWay(temp))) leftovers.delete(temp);
   const putCount = Object.keys(puts).length;
   const toPlace = total(Object.values(puts), (p) => p.size);
@@ -1372,7 +1389,7 @@ async function uploadOnce(
   };
   let recordThere = !!(await listing('.'))?.get(PUBLISH_RECORD);
   const writeRecord = async (next: PublishRecord) => {
-    const bytes = Buffer.from(JSON.stringify(recordOwner !== undefined ? { ...next, owner: recordOwner } : next));
+    const bytes = Buffer.from(JSON.stringify({ ...next, ...(recordOwner !== undefined ? { owner: recordOwner } : {}), ...(app ? { app: true } : {}) }));
     await remote.write(at(PUBLISH_RECORD_TEMP), bytes);
     await replace(PUBLISH_RECORD_TEMP, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, recordThere);
     recordThere = true;
@@ -1495,6 +1512,7 @@ async function uploadOnce(
   const finished = log?.stage('write record');
   const next = byPath<RecordedFile>();
   for (const f of files) next[f.path] = { sha256: f.sha256, size: f.size };
+  if (hold !== null && owned[hold] && !next[hold]) next[hold] = owned[hold];
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: next }));
   finished?.();
   return { uploaded: putCount + placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
