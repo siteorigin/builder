@@ -1215,6 +1215,7 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
   if (s.chatTargetSite === null) return p;
   const post = (r: PostRef | null | undefined) => (r ? `${r.collectionId}/${r.entryId}` : null);
   const layout = (t: TemplateMode | null | undefined) => (t ? `${t.archive ? 'archive' : 'template'}:${t.collectionId}` : null);
+  const sel = (r: ElementRef | null | undefined) => (r ? refKey(r) : null);
   const moved =
     // An update that sets the composer's own choice (Edit with AI about an element, say) names its own reach.
     'chatContextEnabled' in p ||
@@ -1228,7 +1229,7 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
     ('mode' in p && p.mode !== s.mode) ||
     ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
-    selectsAnother(p, s);
+    ('selection' in p && sel(p.selection) !== sel(s.selection));
   return moved ? { ...p, chatTargetSite: null } : p;
 }
 

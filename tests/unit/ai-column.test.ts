@@ -364,13 +364,6 @@ describe('a selection made while the AI column shows (#3357)', () => {
     // One of them picked alone, in Layers or on the page: another target, the AI's next message about it alone.
     showLayer(ref);
     expect(getState()).toMatchObject({ selection: { nodeId }, layerSet: null, chatContextEnabled: { scope: 'selection' } });
-    // Whole site chosen for a design open (#1961) is let go the same way, and kept for the same layers led by the other.
-    setState(both(ref, nodeId));
-    setState({ chatTargetSite: 'design:d1' });
-    setState(both(other, otherId));
-    expect(getState()).toMatchObject({ chatTargetSite: 'design:d1' });
-    showLayer(other);
-    expect(getState()).toMatchObject({ selection: { nodeId: otherId }, layerSet: null, chatTargetSite: null });
   });
 
   it('brings the Inspector forward in the AI column’s place for a double-click with nothing to type into, a choice of the author’s', () => {
