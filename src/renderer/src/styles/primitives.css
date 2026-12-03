@@ -503,6 +503,10 @@
      control (WCAG 2.4.11), while always keeping room for its title, some body and its footer. */
   .modal { width: min(560px, calc(100vw - 48px)); max-height: max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px)))); display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); animation: pop-in 160ms ease-out; overflow: hidden; outline: none; }
   .modal.wide { width: min(860px, calc(100vw - 48px)); }
+  /* A dialog whose code loaded behind its skeleton (lib/deferred.tsx) takes the skeleton's place as it stands: the
+     skeleton already made the entrance. */
+  .overlay-backdrop.settled, .overlay-backdrop.settled > .modal { animation: none; }
+  .dialog-loading { min-height: 240px; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--text-2); }
   .modal-head { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; }
   .modal-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); }
   /* The title icon names the dialog quietly in --text-2; only a meaning hue, set by the dialog (red danger,

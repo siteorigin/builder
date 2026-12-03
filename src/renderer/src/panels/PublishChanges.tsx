@@ -11,11 +11,14 @@ import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleDot, Copy, ExternalLink, Info, LoaderCircle, TriangleAlert, Upload, X } from 'lucide-react';
 import { api, getState, setState, useStore, type State } from '../store';
 import { quietFocus, Tooltip } from '../components/Tooltip';
-import { cancelHostingRun, forgetHostingOutcome, keepOutcome, type HostingRunView } from '../lib/hosting-run';
+import { cancelHostingRun, forgetHostingOutcome, hostingStageText, keepOutcome, type HostingRunView } from '../lib/hosting-run';
 import { openPublishDialog, publishChanges, publishesInOneClick } from '../lib/publish-changes';
 import { publishStopsNow, worthChecking } from '../lib/publish-readiness';
 import { publishButtonLabel, publishedAgo, publishedDay, publishedWhen, publishStateDetail, publishStateWords, worthCheckingText } from '../lib/publish-state';
-import { hostingStageText } from './PublishPanel';
+// The publish dialog's code loads the first time it shows (Deferred.tsx); the stylesheets this reached through it keep
+// their place in the editor's, so the cascade is the same before and after it loads.
+import './WebServerPanel.css';
+import '../components/PasswordHostGuides.css';
 
 import { listedPages } from '../lib/form-tests';
 

@@ -83,9 +83,10 @@ export default defineConfig({
     plugins: [react(), notices('renderer'), oneByteScriptsPlugin('renderer')],
     build: {
       // The editor's scripts are minified (#958), keeping every function's and class's name, so a stack trace from a
-      // packaged build still names what failed. The stylesheet is left as written.
+      // packaged build still names what failed. Its stylesheets are minified by Lightning CSS for the Chromium this
+      // Electron runs (electron-vite's renderer target), so nothing is rewritten for an older browser.
       minify: 'oxc',
-      cssMinify: false,
+      cssMinify: 'lightningcss',
       rollupOptions: { input: { index: resolve('src/renderer/index.html') }, output: { keepNames: true, ...oneByte } }
     }
   }

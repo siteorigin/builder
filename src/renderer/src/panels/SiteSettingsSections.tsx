@@ -17,7 +17,10 @@ import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { CrawlerPolicyFields, crawlersScope } from './CrawlerPolicy';
 import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
-import { EndpointsPanel } from './EndpointsPanel';
+// Loaded the first time it shows (Deferred.tsx), its stylesheets kept here, where it was, in the editor's.
+import { EndpointsPanel } from './Deferred';
+import './EndpointsPanel.css';
+import './SourceModal.css';
 import { ShopifySettings, shopifyScope } from './ShopifySettings';
 import { RedirectsFields } from './RedirectsManager';
 import { VisitorTextFields, visitorTextScope } from './VisitorText';

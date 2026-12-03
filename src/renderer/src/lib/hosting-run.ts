@@ -367,3 +367,22 @@ export const keptOutcome = (opening: string | undefined): ShownOutcome | null =>
 export const keptRefusal = (opening: string | undefined): { provider: HostingProviderId; report: string; mode?: HostingPublishMode } | null =>
   // A web server has no saved token to refuse: a refused password is corrected in its own controls (#2659).
   kept && kept.opening === opening && kept.provider && kept.provider !== 'web-server' && kept.outcome.kind === 'failed' && kept.outcome.code === 'auth-rejected' ? { provider: kept.provider, report: kept.outcome.report, ...(kept.outcome.mode ? { mode: kept.outcome.mode } : {}) } : null;
+
+/** What the banner says a publish is doing: the stage the main process last said, or that it is being called off. */
+export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null, host: string, stopping: boolean): { title: string; hint: string; count?: string } {
+  if (progress?.stage === 'finalize') return { title: 'Recording the new version…', hint: `${host} has it. It can no longer be canceled.` };
+  // A full site, live at the host, asked for as a visitor would (#2524): it can no longer be called off either.
+  if (progress?.stage === 'smoke') return { title: 'Checking the live website…', hint: `${host} has it, so it can no longer be canceled. A few of its pages and endpoints are opened as a visitor would.` };
+  if (stopping) return { title: 'Canceling the publish…', hint: 'The site at the host stays as it is, unless the upload has already finished.' };
+  switch (progress?.stage) {
+    case 'build':
+      return { title: 'Building your website…', hint: 'Every page is made from the project. This can take a few minutes for a large site.' };
+    case 'verify':
+      if (progress.total === undefined) return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
+      return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'page' : 'pages'} done` };
+    case 'upload':
+      return { title: 'Uploading files…', hint: 'It goes live once the host has every file and confirms it.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
+    default:
+      return { title: 'Preparing your website…', hint: 'Copying the project and its images to build from. This can take a few minutes for a large site.' };
+  }
+}
