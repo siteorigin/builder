@@ -71,7 +71,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
 vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
 
 const { Controller } = await import('../../src/main/controller');
-const { updateSettings } = await import('../../src/main/settings');
+const { setKey, updateSettings } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
@@ -1227,11 +1227,17 @@ describe('publishing a website the host already serves (#2651)', () => {
 
   it('sends nothing when the website builds the same as what the host serves, and says the live site is up to date', async () => {
     const { c, host, progress } = await bound();
+    const opened: string[] = [];
+    c.pageCheck = async (url) => (opened.push(url), { status: 'working' });
     const first = await publish(c, 'p1');
     if (!first.ok) throw new Error(first.message);
     expect(first.receipt.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(opened.length).toBeGreaterThan(0);
     const reads = host.liveReads.length;
+    opened.length = 0;
     const again = await publish(c, 'p2');
+    // Sent to no visitor, so no page of it is opened in a browser (#1534).
+    expect(opened).toEqual([]);
     // The last publish's receipt, as it was recorded: nothing new went live.
     expect(again).toEqual({ ok: true, upToDate: true, receipt: first.receipt, receiptSaved: true, firstPublish: false, form: first.form, formTests: [], warnings: first.warnings, notes: first.notes });
     expect(host.deploys).toHaveLength(1);
@@ -1240,6 +1246,70 @@ describe('publishing a website the host already serves (#2651)', () => {
     // Built and checked as ever, then nothing uploaded, and nothing recorded; what visitors get is asked again (#2815).
     expect(stagesOf(progress, 'p2')).toEqual(['prepare', 'build', 'verify', 'smoke', 'finalize']);
     expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: first.receipt } });
+  });
+
+  it('opens the pages of a website it sends, changed or forced, and sends nothing once one shows the error page', async () => {
+    const { c, dir, host, progress } = await bound();
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    let broken = true;
+    const opened: string[] = [];
+    c.pageCheck = async (url) => (opened.push(url), broken && url.includes('/about/') ? { status: 'error-page', heading: 'Error 500', cause: 'TypeError: x is undefined', logged: [] } : { status: 'working' });
+    // Built the same, but forced: its pages are opened, and the error page stops it before anything is sent.
+    const forced = await publish(c, 'p2', undefined, true);
+    expect(forced).toMatchObject({ ok: false, code: 'build-failed', message: expect.stringContaining('shows “Error 500” in place of its content') });
+    expect(opened.some((u) => u.includes('/about/'))).toBe(true);
+    expect(host.deploys).toHaveLength(1);
+    // The pages were opened once the website was listed, during the checks, before any upload.
+    expect(progress.filter((p) => p.id === 'p2').map((p) => p.stage)).not.toContain('upload');
+    // Changed: the same.
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    expect(await publish(c, 'p3')).toMatchObject({ ok: false, code: 'build-failed' });
+    expect(host.deploys).toHaveLength(1);
+    // Fixed, it goes out, and nothing of the failed ones is left waiting to be heard of.
+    broken = false;
+    expect(await publish(c, 'p4')).toMatchObject({ ok: true, receipt: { deployId: 'dpl_2' } });
+    expect(host.deploys).toHaveLength(2);
+  });
+
+  it('ends when the project closes while the pages of the website it would send are opened, saying so', async () => {
+    const { c, dir, host } = await bound();
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/opening-hours.txt'), 'Monday to Saturday, 9 to 5.\n');
+    let closing: Promise<unknown> | null = null;
+    // The project closes as a page is opened, which ends the page's check: what it shows no longer matters.
+    c.pageCheck = async (_url, signal) => {
+      closing ??= c.closeProject();
+      await new Promise((resolve) => (signal?.aborted ? resolve(null) : signal?.addEventListener('abort', resolve, { once: true })));
+      return { status: 'error-page', heading: 'Error 500', cause: null, logged: [] };
+    };
+    const r = await publish(c, 'p2');
+    await closing;
+    expect(r).toMatchObject({ ok: false, code: 'closed', message: 'The project was closed before it was published.' });
+    expect(host.deploys).toHaveLength(1);
+  });
+
+  it('searches the website it sends for a secret saved while its pages were opened', async () => {
+    const { c, dir, host } = await bound();
+    expect(await publish(c, 'p1')).toMatchObject({ ok: true });
+    const saved = 'sk-saved-while-opened-0123456789abcdef';
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/notes.txt'), `the key is ${saved}\n`);
+    let once = false;
+    c.pageCheck = async () => {
+      if (!once) await setKey('openai', saved);
+      once = true;
+      return { status: 'working' };
+    };
+    try {
+      const r = await publish(c, 'p2');
+      expect(r).toMatchObject({ ok: false, code: 'secret', message: 'notes.txt holds one of your secrets. Take it out, then publish again.' });
+      expect(JSON.stringify(r)).not.toContain(saved);
+      expect(host.deploys).toHaveLength(1);
+    } finally {
+      await setKey('openai', null);
+    }
   });
 
   it('sends a website with one file changed, and records the new deployment', async () => {

@@ -607,7 +607,25 @@ interface PendingPostImport {
  * built website in the staging copy, removed once the handoff settles; `live` is the published state it was built from.
  * A full site (#2522) comes with its server build in its parts, inside `within`, the staged project.
  */
-type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; sent: PublishCapture; browserCheck?: ExportBrowserCheck; netlifyForms?: true }) => Promise<ExportResult>;
+/** Why a website whose pages were opened must not go out (#1534). */
+type BrokenPagesStop = ReturnType<typeof brokenPagesStop>;
+type DeployHandoff = (built: {
+  out: string;
+  server?: { build: StagedServerBuild; within: string };
+  live: ProjectState;
+  state: ProjectState;
+  revision: number;
+  notes: ExportNote[];
+  warn: (...messages: string[]) => void;
+  sent: PublishCapture;
+  browserCheck?: ExportBrowserCheck;
+  /**
+   * A static website's pages, opened in a browser (#1534) only once it is known to be sent (deployBuilt's checkPages):
+   * why it must not go out, or the pages that could not be opened. Absent when they were opened as it was built.
+   */
+  checkPages?: () => Promise<{ stop: BrokenPagesStop } | { browserCheck?: ExportBrowserCheck }>;
+  netlifyForms?: true;
+}) => Promise<ExportResult>;
 
 /** A website published straight to a host (#2492, #2522): the way it is published, and where the built website goes. */
 interface DeployRun {
@@ -10870,7 +10888,10 @@ export class Controller {
       };
       const outcome: { result?: HostingPublishResult } = {};
       let notSent: (() => Promise<void>) | null = null;
-      const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck, sent, netlifyForms }) => {
+      const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck: checkedBuilt, checkPages, sent, netlifyForms }) => {
+        let browserCheck = checkedBuilt;
+        // A page that showed the site's error page once opened (#1534): said as a build that failed is.
+        let brokenPages: BrokenPagesStop | null = null;
         // A full site in Maintenance whose host answers it with HTTP 503 (#2617), as its build was set up to.
         const unavailable = !!built && isHoldingWebsite(live) && answersUnavailable(live.site, holdingServerOf(bound.provider));
         // Password protected, left to the host's own protection (#2620): checked there once it is live, static or full.
@@ -10940,6 +10961,27 @@ export class Controller {
               return { digest: last.digest, deployId: last.receipt.deployId };
             }
           },
+          // Its pages opened once it is to be sent, then the secrets read again: one saved meanwhile is searched for too.
+          ...(checkPages
+            ? {
+                checkPages: async () => {
+                  const opened = await checkPages();
+                  // Called off, or the project closed, while they were opened: said as either is before anything is built.
+                  if (signal.aborted || this.session !== s) {
+                    return signal.reason === STOPPED ? { ok: false as const, code: 'cancelled' as const, message: HOSTING_CANCELLED } : { ok: false as const, code: 'closed' as const, message: 'The project was closed before it was published.' };
+                  }
+                  if ('stop' in opened) {
+                    brokenPages = opened.stop;
+                    return { ok: false as const, code: 'build-failed' as const, message: opened.stop.message };
+                  }
+                  browserCheck = opened.browserCheck;
+                  const again = await this.publicationSecrets(s);
+                  if ('failed' in again) return { ok: false as const, code: 'failed' as const, message: again.failed.replace('so it was not prepared', 'so it was not published') };
+                  secretValues.push(...again.values.filter((v) => !secretValues.includes(v)));
+                  return { ok: true as const, secrets: again.values };
+                }
+              }
+            : {}),
           // Still this app's open project, still bound to the same site, just before anything is sent.
           beforeUpload: async () => {
             const gone = () => this.session !== s || this.closing;
@@ -11000,7 +11042,9 @@ export class Controller {
           const warnings = clean(notes).map((n) => n.message);
           if (d.code !== 'outcome-unknown' && !d.mayBeLive) await (notSent as (() => Promise<void>) | null)?.();
           await this.refreshPublishing(s);
-          if (seen.stop) outcome.result = { ...seen.stop, siteName: redact(seen.stop.siteName), message: redact(seen.stop.message), warnings };
+          const broken = d.code === 'build-failed' ? (brokenPages as BrokenPagesStop | null) : null;
+          if (broken) outcome.result = fail('build-failed', redact(broken.message), { warnings: broken.warnings.map(redact), ...(broken.details ? { details: redact(broken.details) } : {}) });
+          else if (seen.stop) outcome.result = { ...seen.stop, siteName: redact(seen.stop.siteName), message: redact(seen.stop.message), warnings };
           else if (web?.question) outcome.result = this.webServerAsked(s, bound, web, redact, warnings);
           else {
             // Kept until Check what's live finds it, or a publish goes over it: the host may have it (#2656). A web
@@ -12455,14 +12499,23 @@ export class Controller {
     // was delivered, and lists every one of them, to check again or by hand (#1890).
     let measured: PerformanceReport | null = null;
     let browserCheck: ExportBrowserCheck | undefined;
+    const openPages = async () => {
+      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey))();
+      const unchecked: ExportBrowserCheck | undefined = opened.unchecked?.length ? { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] } : undefined;
+      return { opened, unchecked };
+    };
+    // Published straight to a host as a static website, its pages are opened once it is known to be sent: one the host
+    // already serves is sent to no visitor, nor opened. Password protected on Cloudflare Pages has its gate written once
+    // its pages were opened, below, so they are opened here.
+    const pagesLater = !!opts.deploy && !opts.review && !hostBuild && !locked;
     // A host's build runs only at the host (a Cloudflare Worker, Vercel's and Netlify's functions): its pages are
     // checked there once it went live (hosting/smoke.ts).
-    if (!opts.review && !hostBuild) {
-      const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job, unavailable, sessionKey))();
+    if (!opts.review && !hostBuild && !pagesLater) {
+      const { opened, unchecked } = await openPages();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
       if (opened.stop) return { ok: false, ...opened.stop };
-      if (opened.unchecked?.length) browserCheck = { id: randomUUID(), total: reviewPages(live).length, basePath: basePath(state), ...(node ? { nodeServer: true } : {}), unchecked: opened.unchecked, failed: [] };
+      browserCheck = unchecked;
       if (opened.checks) measured = await this.measuredPerformance(out, live, revision, opened.checks, opts.deploy?.provider);
     }
     // Password protected on Cloudflare Pages (#2619): the check Pages runs in front of the static website, written once
@@ -12484,7 +12537,23 @@ export class Controller {
     if (opts.deploy) {
       try {
         const sent: PublishCapture = { print: websitePrint(snap.state), authored: snap.authored ?? null, ...(snap.milestone ? { milestone: snap.milestone } : {}) };
-        return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, sent, ...(browserCheck ? { browserCheck } : {}), ...(netlifyForms && opts.deploy.provider === 'netlify' ? { netlifyForms: true as const } : {}) });
+        const checkPages = async () => {
+          const { opened, unchecked } = await openPages();
+          return opened.stop ? { stop: opened.stop } : unchecked ? { browserCheck: unchecked } : {};
+        };
+        return await opts.deploy.handoff({
+          out,
+          ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}),
+          live,
+          state,
+          revision,
+          notes,
+          warn,
+          sent,
+          ...(browserCheck ? { browserCheck } : {}),
+          ...(pagesLater ? { checkPages } : {}),
+          ...(netlifyForms && opts.deploy.provider === 'netlify' ? { netlifyForms: true as const } : {})
+        });
       } finally {
         if (node) await keepTools();
       }

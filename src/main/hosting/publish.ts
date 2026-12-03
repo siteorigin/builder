@@ -50,12 +50,72 @@ export class DeployListError extends Error {
   }
 }
 
+const sha256Of = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
+const sha1Of = (bytes: Buffer): string => createHash('sha1').update(bytes).digest('hex');
+
+/** The most contents (and, apart, searches found clean) a memo keeps before it starts over: a few websites' files. */
+const MEMO_LIMIT = 4 * MAX_DEPLOY_FILES;
+
+/**
+ * What listing a website learnt of the contents it read, so a publish of files listed before, unchanged, neither
+ * hashes them twice over nor searches them again. A content's SHA-1 is a function of its bytes, kept by their SHA-256.
+ * Whether a file holds one of a set of secrets is a function of its path, its bytes and that set alone (secretInFile),
+ * so a file listed with the same path, SHA-256 and set of secrets as one found to hold none holds none: only that is
+ * kept, for one set of secrets at a time, and any other set searches every file again. A file that holds a secret is
+ * searched again each time, and refused each time.
+ */
+export class DeployMemo {
+  private readonly sha1s = new Map<string, string>();
+  /** Files found to hold none of the secrets `secrets` names, by path and SHA-256. */
+  private clean = new Set<string>();
+  private secrets = '';
+  /** Files searched, rather than known clean already: what a test watches. */
+  searched = 0;
+
+  sha1(sha256: string, bytes: Buffer): string {
+    let sha1 = this.sha1s.get(sha256);
+    if (sha1 === undefined) {
+      sha1 = sha1Of(bytes);
+      perf.count('deploy.bytesHashed', bytes.length);
+      if (this.sha1s.size >= MEMO_LIMIT) this.sha1s.clear();
+      this.sha1s.set(sha256, sha1);
+    }
+    return sha1;
+  }
+
+  /** How each file is searched for `values`: as secretInFile, unless the same file was found clean of the same set. */
+  inspector(values: readonly string[]): Inspect {
+    // The set, whatever its order or repeats: secretInFile asks whether the file holds any of them. Taken now, so a set
+    // the caller adds to later is never searched under this one's name.
+    const set = [...new Set(values)];
+    const secrets = createHash('sha256').update(JSON.stringify([...set].sort())).digest('hex');
+    return (path, bytes, sha256) => {
+      if (this.secrets !== secrets) {
+        this.secrets = secrets;
+        this.clean = new Set();
+      }
+      const key = `${sha256}\0${path}`;
+      if (this.clean.has(key)) return null;
+      this.searched++;
+      const why = secretInFile(path, bytes, set);
+      if (why === null) {
+        if (this.clean.size >= MEMO_LIMIT) this.clean.clear();
+        this.clean.add(key);
+      }
+      return why;
+    };
+  }
+}
+
+/** The app's memo, kept while it runs: what one publish listed, the next need not search and hash again. */
+const appMemo = new DeployMemo();
+
 /**
  * Every file of the website built in `root`, sorted by path, each read once to be searched and hashed: a link, or
  * anything else that is not a plain file or folder, stops the list, since what it leads to is no file of the website.
  * `inspect` sees each file's bytes as they are listed, and may refuse the file by returning why.
  */
-export async function deployManifest(root: string, opts: { signal?: AbortSignal; inspect?: (path: string, bytes: Buffer) => string | null } = {}): Promise<DeployFile[]> {
+export async function deployManifest(root: string, opts: ListOptions = {}): Promise<DeployFile[]> {
   const paths: string[] = [];
   const walk = async (rel: string) => {
     for (const e of await fs.readdir(rel ? join(root, rel) : root, { withFileTypes: true })) {
@@ -71,8 +131,18 @@ export async function deployManifest(root: string, opts: { signal?: AbortSignal;
   return listedFiles(root, paths, '', opts);
 }
 
+/** Why a file of the website cannot be published (secretInFile), seen with its SHA-256; null when it can. */
+type Inspect = (path: string, bytes: Buffer, sha256: string) => string | null;
+
+/** What the listing has to hand: whether to go on, how each file is searched, and what was learnt of contents before. */
+interface ListOptions {
+  signal?: AbortSignal;
+  inspect?: Inspect;
+  memo?: DeployMemo;
+}
+
 /** `paths` below `root`, each read once to be searched (by `prefix` + its path) and hashed. */
-async function listedFiles(root: string, paths: readonly string[], prefix: string, opts: { signal?: AbortSignal; inspect?: (path: string, bytes: Buffer) => string | null }): Promise<DeployFile[]> {
+async function listedFiles(root: string, paths: readonly string[], prefix: string, opts: ListOptions): Promise<DeployFile[]> {
   const files: DeployFile[] = [];
   for (const path of paths) {
     if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
@@ -80,16 +150,15 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
     const bytes = await fs.readFile(abs);
     perf.count('deploy.filesRead');
     perf.count('deploy.bytesRead', bytes.length);
-    const refused = opts.inspect?.(prefix + path, bytes);
+    const sha256 = sha256Of(bytes);
+    perf.count('deploy.bytesHashed', bytes.length);
+    const refused = opts.inspect?.(prefix + path, bytes, sha256);
     if (refused) throw new DeployListError(refused, 'secret');
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
-    // SHA-256 and SHA-1, each over every byte.
-    perf.count('deploy.bytesHashed', bytes.length * 2);
     const mode = (await fs.lstat(abs)).mode;
     files.push({
       path,
       size: bytes.length,
-      sha1: createHash('sha1').update(bytes).digest('hex'),
+      sha1: opts.memo ? opts.memo.sha1(sha256, bytes) : (perf.count('deploy.bytesHashed', bytes.length), sha1Of(bytes)),
       sha256,
       ...(mode & 0o111 ? { executable: true as const } : {}),
       read: async () => {
@@ -99,7 +168,7 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
         const now = await fs.readFile(abs);
         perf.count('deploy.uploadReads');
         perf.count('deploy.uploadBytes', now.length);
-        if (createHash('sha256').update(now).digest('hex') !== sha256) throw new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
+        if (sha256Of(now) !== sha256) throw new DeployListError(`${path} changed after the website was checked, so it was not uploaded.`);
         return now;
       }
     });
@@ -146,7 +215,7 @@ const relOk = (v: unknown, allowEmpty = false): v is string =>
  * files be a plain file reached through plain folders only: a link anywhere on the way leads somewhere that is no part
  * of the build. Its server code names its entry modules among its own files.
  */
-export async function serverArtifact(build: StagedServerBuild, opts: { within: string; signal?: AbortSignal; inspect?: (path: string, bytes: Buffer) => string | null }): Promise<ServerBuildArtifact> {
+export async function serverArtifact(build: StagedServerBuild, opts: ListOptions & { within: string }): Promise<ServerBuildArtifact> {
   const unreadable = () => new DeployListError('The website’s server build could not be read, so it was not published.');
   if (!build || typeof build.root !== 'string' || !isAbsolute(build.root)) throw unreadable();
   // The staged project itself is a root too: Netlify's adapter, for one, writes the pages and the functions apart.
@@ -240,7 +309,7 @@ async function linkedFolders(
   dir: string,
   links: readonly string[],
   serverFiles: readonly string[],
-  opts: { signal?: AbortSignal; inspect?: (path: string, bytes: Buffer) => string | null; plainFolders(rel: string): Promise<void> }
+  opts: ListOptions & { plainFolders(rel: string): Promise<void> }
 ): Promise<DeployFile[]> {
   const prefix = dir ? `${dir}/` : '';
   const linked = new Set(links);
@@ -259,7 +328,8 @@ async function linkedFolders(
     const target = typeof raw === 'string' && sep === '\\' ? raw.replace(/\\/g, '/') : raw;
     if (typeof target !== 'string' || !target || target.length > 1024 || isAbsolute(target) || /^[a-z]:/i.test(target) || target.includes('\\') || target.includes('\0')) throw refused();
     const bytes = Buffer.from(target, 'utf8');
-    const why = opts.inspect?.(shown, bytes);
+    const sha256 = sha256Of(bytes);
+    const why = opts.inspect?.(shown, bytes, sha256);
     if (why) throw new DeployListError(why, 'secret');
     // Where it leads, as a path in the server's folder: steps up, then names down (so it leads where it says on any
     // disk, whatever is on the way), inside the folder, to a folder some of its own listed files are in.
@@ -280,8 +350,8 @@ async function linkedFolders(
     out.push({
       path,
       size: bytes.length,
-      sha1: createHash('sha1').update(bytes).digest('hex'),
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sha1: sha1Of(bytes),
+      sha256,
       link: true,
       read: async () => {
         // Still the link that was checked, leading where it did.
@@ -389,6 +459,13 @@ export interface DeployBuiltOptions {
    * failure stops it before anything is sent.
    */
   uploadToken?(): Promise<{ ok: true; token: string; secrets: readonly string[] } | HostingFailure>;
+  /**
+   * Asked once the website is to be sent (it is not what the host serves, or `force`), before the token is asked for
+   * again and beforeUpload: whether its pages open as they should in a browser (#1534), which a website the host
+   * already serves is not sent to find out. A failure stops it before anything is sent. `secrets`: every secret saved
+   * now; a file is searched again for any it was not searched for, as the file the upload would send.
+   */
+  checkPages?(): Promise<HostingFailure | { ok: true; secrets: readonly string[] }>;
   /** Handed to the adapter (DeployRequest.beforeLive): asked just before the request that can put the deployment live. */
   beforeLive?(): Promise<void>;
   /** Handed to the adapter (DeployRequest.passwordGate): the website carries the password check, which must go live with it. */
@@ -399,6 +476,8 @@ export interface DeployBuiltOptions {
   netlifyForms?: boolean;
   /** What the adapter says the author has to do at the host (DeployRequest.warn), with no secret in it. */
   warn?(message: string): void;
+  /** What earlier listings learnt of the contents they read (DeployMemo): the app's own unless a test gives one. */
+  memo?: DeployMemo;
 }
 
 /** What a publish handed over, or found it need not (`upToDate`), and the digest of the website it built (deployDigest). */
@@ -413,15 +492,19 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   const values = [...new Set([opts.token, ...opts.secrets].filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH))];
   const redact = (text: string) => redactSecrets(text, values);
   const cancelled: HostingFailure = { ok: false, code: 'cancelled', message: HOSTING_CANCELLED };
-  const inspect = (path: string, bytes: Buffer) => secretInFile(path, bytes, values);
+  // Every value as it is before the listing: those a renewal adds below are issued after it, so cannot be in a file.
+  const memo = opts.memo ?? appMemo;
+  const inspect = memo.inspector(values);
+  // What every file was searched for as it was listed: a secret known since (to keep out of what is said) was not.
+  const searched = new Set(values);
   let files: DeployFile[];
   let artifact: ServerBuildArtifact | null = null;
   const listing = perf.span('hosting.list');
   try {
     if (opts.server) {
-      artifact = await serverArtifact(opts.server.build, { within: opts.server.within, signal: opts.signal, inspect });
+      artifact = await serverArtifact(opts.server.build, { within: opts.server.within, signal: opts.signal, inspect, memo });
       files = [...artifact.assets.files, ...artifact.server.files, ...(artifact.server.links ?? []), ...artifact.config.files];
-    } else files = await deployManifest(opts.root, { signal: opts.signal, inspect });
+    } else files = await deployManifest(opts.root, { signal: opts.signal, inspect, memo });
     listing({ files: files.length });
   } catch (e) {
     listing({ failed: true });
@@ -439,8 +522,8 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   if (artifact && opts.server && !hostingKindTakes(opts.adapter.id, opts.server.kind, 'full')) return { ok: false, code: 'unsupported-target', message: 'That kind of site cannot take a site with a server, so nothing was published.' };
   if (artifact && !deployServer) return { ok: false, code: 'unsupported-target', message: 'This host cannot publish a site with a server from the app yet, so nothing was published.' };
   let token = opts.token;
-  if (opts.uploadToken) {
-    const fresh = await opts.uploadToken();
+  const renew = async (uploadToken: NonNullable<DeployBuiltOptions['uploadToken']>): Promise<HostingFailure | null> => {
+    const fresh = await uploadToken();
     // Called off while it waited: that is what is said, whatever the renewal answered.
     if (opts.signal.aborted) return cancelled;
     if (!fresh.ok) return { ...fresh, message: redact(fresh.message) };
@@ -448,6 +531,11 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
     token = fresh.token;
     // With every secret saved now, a refresh token the renewal rotated among them: none may be in what is said or kept.
     for (const v of [token, ...fresh.secrets]) if (typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !values.includes(v)) values.push(v);
+    return null;
+  };
+  if (opts.uploadToken) {
+    const failed = await renew(opts.uploadToken);
+    if (failed) return failed;
   }
   const digest = deployDigest(artifact ? { artifact } : { files }, opts.packaging ?? '');
   // Asked before anything is sent, with the token the upload would go with: on Netlify, before the deployment is made,
@@ -456,6 +544,33 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
   const upToDate = opts.unchanged && !opts.force ? await stillLive(opts, opts.unchanged, digest, token) : false;
   comparing({ upToDate });
   if (opts.signal.aborted) return cancelled;
+  // To be sent: its pages are opened first, which can take as long as the upload's token was asked to last for.
+  if (!upToDate && opts.checkPages) {
+    const checked = await opts.checkPages();
+    if (!checked.ok) return { ...checked, message: redact(checked.message) };
+    if (opts.signal.aborted) return cancelled;
+    // A secret saved since the files were listed (while the pages were opened, or found by a renewal): every file is
+    // searched for it too, read as the upload would send it.
+    const added = checked.secrets.filter((v) => typeof v === 'string' && v.length >= MIN_SECRET_LENGTH && !searched.has(v));
+    if (added.length) {
+      for (const v of added) if (!values.includes(v)) values.push(v);
+      const inspectAgain = memo.inspector([...searched, ...added]);
+      try {
+        for (const f of files) {
+          if (opts.signal.aborted) return cancelled;
+          const refused = inspectAgain(f.path, await f.read(), f.sha256);
+          if (refused) return { ok: false, code: 'secret', message: redact(refused) };
+        }
+      } catch (e) {
+        if (opts.signal.aborted) return cancelled;
+        return { ok: false, code: 'failed', message: redact(e instanceof DeployListError ? e.message : `The built website could not be read (${(e as Error).message}).`) };
+      }
+    }
+    if (opts.uploadToken) {
+      const failed = await renew(opts.uploadToken);
+      if (failed) return failed;
+    }
+  }
   // Asked after any renewal, and after every wait whether it is sent or not, so the project, its target and its owner
   // are checked last, just before anything is sent: what is said of a target changed meanwhile is never said of it.
   const stop = await opts.beforeUpload?.();
