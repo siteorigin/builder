@@ -942,10 +942,14 @@ function netlifyForms(state: ProjectState, owner: OwnerRef, tree: NodeTree): Arr
  * entry, or in an archive layout an archive page shows (shownArchiveLayouts), entries or none. A component only
  * installed, or placed only on drafts, is not shown. With
  * `throughCode`, code that places the component itself (a design converted to code) shows it too.
+ *
+ * `test` is also given the values each placement has: those the website renders, or a placement's own (bindings and
+ * all) where a layout is read without its entries; none of them where code places it, which decides its values
+ * itself. Asked without any, it says whether some placement of the component could be one.
  */
-export function siteShowsCode(state: ProjectState, test: (def: ComponentDefinition) => boolean, opts: { throughCode?: boolean } = {}): boolean {
+export function siteShowsCode(state: ProjectState, test: CodeTest, opts: { throughCode?: boolean } = {}): boolean {
   const reached = new Map<string, boolean>();
-  const picks = (def: ComponentDefinition) => test(def) || (!!opts.throughCode && def.kind === 'code' && codeReaches(state, def, test, reached));
+  const picks: CodeTest = (def, props) => test(def, props) || (!!opts.throughCode && def.kind === 'code' && codeReaches(state, def, test, reached));
   // Nothing installed is one, or leads to one: nothing to look for.
   if (!Object.values(state.components).some((d) => !!d && picks(d))) return false;
   const pages = state.site.pageOrder.flatMap((id) => (Object.hasOwn(state.pages, id) && !isDraftPage(state, state.pages[id]) ? [state.pages[id]] : []));
@@ -966,8 +970,8 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
     walkRendered(s, tree, {
       kept: true,
       prune: () => found,
-      code: (def) => {
-        if (!found && picks(def)) found = true;
+      code: (def, props) => {
+        if (!found && picks(def, props)) found = true;
       }
     });
     return found;
@@ -1005,8 +1009,11 @@ export function archiveLayout(state: ProjectState, collectionId: string): NodeTr
 /** The collection whose archive pages each archive layout read by these checks is, so its lists read it as theirs. */
 const archiveTrees = new WeakMap<NodeTree, { collectionId: string }>();
 
+/** What siteShowsCode looks for: a code component, by its definition and the values a placement of it has. */
+export type CodeTest = (def: ComponentDefinition, props?: Record<string, unknown>) => boolean;
+
 /** Whether a tree places, anywhere and whatever its conditions, a component `picks` says yes to, or a design that does. */
-function treePlaces(state: ProjectState, tree: NodeTree | undefined, picks: (def: ComponentDefinition) => boolean): boolean {
+function treePlaces(state: ProjectState, tree: NodeTree | undefined, picks: CodeTest): boolean {
   const seen = new Set<string>();
   const inside = (nodes: unknown): boolean =>
     !!nodes &&
@@ -1014,9 +1021,12 @@ function treePlaces(state: ProjectState, tree: NodeTree | undefined, picks: (def
     Object.values(nodes as Record<string, GraphNode>).some((n) => {
       if (n?.kind !== 'instance' || typeof n.definitionId !== 'string') return false;
       const d = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-      if (!d || seen.has(d.id)) return false;
+      if (!d) return false;
+      // Each placement by its own values; what a design holds, once.
+      if (picks(d, n.props ?? {})) return true;
+      if (seen.has(d.id)) return false;
       seen.add(d.id);
-      return picks(d) || (d.kind === 'managed' && inside(d.tree?.nodes));
+      return d.kind === 'managed' && inside(d.tree?.nodes);
     });
   return inside(tree?.nodes);
 }
@@ -1026,17 +1036,18 @@ function treePlaces(state: ProjectState, tree: NodeTree | undefined, picks: (def
  * component `test` picks. Each definition is judged once (`memo`), and a definition that leads back to itself leads
  * nowhere new.
  */
-export function codeReaches(state: ProjectState, def: ComponentDefinition, test: (def: ComponentDefinition) => boolean, memo: Map<string, boolean>): boolean {
+export function codeReaches(state: ProjectState, def: ComponentDefinition, test: CodeTest, memo: Map<string, boolean>): boolean {
   const known = memo.get(def.id);
   if (known !== undefined) return known;
   memo.set(def.id, false);
   const seen = new Set<string>([def.id]);
-  const inside = (d: ComponentDefinition | undefined): boolean => {
-    if (!d || seen.has(d.id)) return false;
+  const inside = (d: ComponentDefinition | undefined, props: Record<string, unknown> = {}): boolean => {
+    if (!d) return false;
+    if (test(d, props)) return true;
+    if (seen.has(d.id)) return false;
     seen.add(d.id);
-    if (test(d)) return true;
     if (d.kind === 'code') return codeReaches(state, d, test, memo);
-    return Object.values(d.tree?.nodes ?? {}).some((n) => n?.kind === 'instance' && inside(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined));
+    return Object.values(d.tree?.nodes ?? {}).some((n) => n?.kind === 'instance' && inside(Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined, n.props ?? {}));
   };
   const source = typeof def.source === 'string' ? def.source : '';
   const found = Object.values(state.components).some((d) => !!d && d.id !== def.id && source.includes(`/${defFile(d).split('/').pop()}`) && inside(d));

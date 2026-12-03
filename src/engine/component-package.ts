@@ -26,7 +26,7 @@ import { getTheme } from '@catalogue/index';
 import { directDependencies } from './definitions';
 import { codeImports } from './code-imports';
 import { childLists, fail, getTree, instancesOf } from './tree';
-import { FORM_DESTINATIONS, sendsFormMessages } from '@shared/form-contract';
+import { FORM_DESTINATIONS, TURNSTILE_PROP, sendsFormMessages } from '@shared/form-contract';
 import { clone, installComponent } from './install';
 import { replaceDefinition } from './upsert';
 import { definitionRequiredProblems } from './required';
@@ -1040,10 +1040,10 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   landDark();
   // A form a package brings never sends visitors' messages to the package author's account. Every setting that decides
   // where (the form's own, and any property of a component around it that passes one on, however deep) is emptied, so
-  // whoever imports it sets the service up here.
+  // whoever imports it sets the service up here. Its Turnstile site key is that author's too, and goes the same way.
   const all = [...landed, ...defs.filter((d) => reused.has(d.id))];
   const destinations = new Map<string, Set<string>>();
-  for (const d of all) if (sendsFormMessages(d)) destinations.set(d.id, new Set(FORM_DESTINATIONS));
+  for (const d of all) if (sendsFormMessages(d)) destinations.set(d.id, new Set([...FORM_DESTINATIONS, TURNSTILE_PROP]));
   for (let changed = true; changed; ) {
     changed = false;
     for (const d of all)

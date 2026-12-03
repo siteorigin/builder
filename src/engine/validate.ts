@@ -62,7 +62,7 @@ import { STOREFRONT_PAGES } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, shopifyConnectionProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from './shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
-import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
+import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, turnstileProblem, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 export interface Diagnostic {
@@ -738,6 +738,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     const props = Object.fromEntries(Object.entries(def.properties).map(([k, sch]) => [k, k in n.props ? n.props[k] : sch.default]));
     const unconnected = formConnectionDiagnostic(state, owner, label, n);
     if (unconnected) out.push(unconnected);
+    const siteKey = turnstileProblem(def, n.props);
+    if (siteKey) out.push({ severity: 'warning', code: 'FORM_TURNSTILE_KEY', message: `${label}: the ${formNoun(def)}'s Cloudflare Turnstile site key is not one, so visitors cannot send the form. ${siteKey}`, owner, nodeId: n.id });
     // A list bound from outside is only known where it is placed.
     if (namesFormFields(def) && !isBinding(props.fields)) {
       // A question connected to a collection offers what its query finds now.

@@ -198,7 +198,7 @@ Turn on **Developer mode** in Settings and the **Code workspace** opens the proj
 
 | Area | What you get |
 | --- | --- |
-| **Forms** | Contact and signup forms with text, choice, date, time and hidden fields, sent to Formspree, Basin, Getform, Web3Forms or Netlify Forms, so you don't need a server. |
+| **Forms** | Contact and signup forms with text, choice, date, time and hidden fields, sent to Formspree, Basin, Getform, Web3Forms or Netlify Forms, so you don't need a server, with Cloudflare Turnstile against spam where the service verifies it. |
 | **Images and fonts** | AVIF and WebP copies made on import, a list of where each image is used, replace everywhere, and your own fonts, with TTF and OTF converted to WOFF2. |
 | **Languages** | Pages linked to their translations, right-to-left text, and `hreflang` in the export. |
 | **Imports** | Posts and pages from a WordPress export, with Yoast, Rank Math and SEOPress search settings and the old addresses kept working, or posts from a folder of Markdown (Jekyll, Hugo, Eleventy and Astro front matter). |

@@ -159,7 +159,7 @@ describe('the website', () => {
     expect(template).not.toContain('msvalidate');
     expect(head.startsWith(`<meta name="google-site-verification" content="${GOOGLE}">\n<meta name="msvalidate.01" content="${BING}">\n<template`)).toBe(true);
     // A code alone asks nothing of the visitor: no banner while nothing waits.
-    expect(showsConsent(run(fresh(), { type: 'site.update', verification: { google: GOOGLE }, privacyConsent: true }).site)).toBe(false);
+    expect(showsConsent(run(fresh(), { type: 'site.update', verification: { google: GOOGLE }, privacyConsent: true }))).toBe(false);
   });
 
   it('makes again only the published layout when a code changes', () => {

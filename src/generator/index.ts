@@ -140,6 +140,7 @@ import { generateHoldingPage, isHoldingWebsite } from './holding';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
+import { TURNSTILE_HELPER_FILE, TURNSTILE_KEYS, TURNSTILE_WIDGET_FILE, showsTurnstile, turnstileJs, turnstileSvelte, usesTurnstile } from './turnstile';
 import { SHOPIFY_LIBRARY } from './shopify-files.generated';
 import { SHOP_ADDRESS_FILE, SHOP_CONNECTION_FILE, shopAddressJs, shopConnectionJs, shopRuntime, usesShop } from './commerce';
 import { storefrontPath } from '@shared/storefront/routes';
@@ -1988,7 +1989,7 @@ export function generateSiteCss(state: ProjectState): string {
   // The visitor's Light/Dark switch, while the site has one.
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
   // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
-  const consent = showsConsent(state.site) ? `\n${CONSENT_CSS}` : '';
+  const consent = showsConsent(state) ? `\n${CONSENT_CSS}` : '';
   // The visitor's language selector, while some page shows it.
   const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
@@ -5353,7 +5354,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // A site that asks visitors before analytics and marketing load shows them its banner, and a button to change their
   // choice, on the published website alone too (./privacy-consent).
   const published = opts.instrument ? '' : publishedHead(state);
-  const consent = !opts.instrument && showsConsent(state.site);
+  const consent = !opts.instrument && showsConsent(state);
   const publishedImport = published ? `\n\timport { dev } from '$app/env';` : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
   const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
@@ -5450,7 +5451,7 @@ export function globalCssFile(css: string): string {
  */
 export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
-  const held = waits ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits))}` : '';
+  const held = showsConsent(state) ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state)))}` : '';
   return [verificationHead(state.site), now, held].filter(Boolean).join('\n');
 }
 
@@ -5621,9 +5622,10 @@ export function generateVisitorTextJs(state: ProjectState): string {
   // The Light/Dark switch's name goes only to a site that has the switch, and the consent banner's words only to a site
   // that shows it.
   const toggle = usesThemeToggle(state);
+  // So do the words of a form's Turnstile check, to a site with a form that shows one.
   // So does the language selector's, to a site that shows one.
   // And the cart's and the storefront's, to a site that sells.
-  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS), ...(usesLanguageSelector(state) ? [] : ['languages']), ...(sellsOnline(state) ? [] : [...CART_TEXT_KEYS, ...VISITOR_TEXT_KEYS.filter((k) => k.startsWith(STOREFRONT_TEXT_PREFIX))])];
+  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state) ? [] : CONSENT_KEYS), ...(showsTurnstile(state) ? [] : TURNSTILE_KEYS), ...(usesLanguageSelector(state) ? [] : ['languages']), ...(sellsOnline(state) ? [] : [...CART_TEXT_KEYS, ...VISITOR_TEXT_KEYS.filter((k) => k.startsWith(STOREFRONT_TEXT_PREFIX))])];
   const resolved = codes.map((code) => [code, resolveVisitorText(state.site, code)] as const);
   const text = Object.fromEntries(resolved.map(([code, { words }]) => [code, withoutKeys(words, dropped)]));
   const english = Object.fromEntries(resolved.map(([code, r]) => [code, r.english.filter((key) => !dropped.includes(key))] as const).filter(([, keys]) => keys.length));
@@ -7286,6 +7288,11 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   if (usesEmbed(state)) {
     put(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`, () => EMBED_JS);
     put(`${RUNTIME_DIR}/${EMBED_FRAME_FILE}`, () => embedFrameSvelte(!!opts.instrument));
+  }
+  // The Turnstile check of a form, while one of the site's can ask for it. The editor's has no loader.
+  if (usesTurnstile(state)) {
+    if (!opts.instrument) put(`${RUNTIME_DIR}/${TURNSTILE_HELPER_FILE}`, () => file('turnstile.js', turnstileJs));
+    put(`${RUNTIME_DIR}/${TURNSTILE_WIDGET_FILE}`, () => turnstileSvelte(!!opts.instrument));
   }
   // The Shopify Storefront library, as the editor itself runs it, while the site's Shopify connection can be used: a
   // connection a hand edit broke writes none (its diagnostic says so), so nothing can call a store it does not name.
