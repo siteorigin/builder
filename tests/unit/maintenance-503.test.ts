@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, holdingPageFiles, MaintenanceBuildError, NODE_SITE_MODULE } from '../../src/main/maintenance';
 import { serveBuilt } from '../../src/runtime/serve-built';
-import { answersUnavailable } from '@shared/site-visibility';
+import { answersUnavailable, holdingServerOf } from '@shared/site-visibility';
 import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
 
@@ -226,5 +226,11 @@ describe('which deliveries answer Maintenance with HTTP 503', () => {
       expect(answersUnavailable({ visibility: 'coming-soon' }, server)).toBe(false);
       expect(answersUnavailable({}, server)).toBe(false);
     }
+  });
+
+  it('is the Node.js server of a full site on a web server (#3339), and a cloud host’s own whichever way it publishes', () => {
+    expect([holdingServerOf('web-server', 'full'), holdingServerOf('web-server', 'static')]).toEqual(['node', 'static']);
+    for (const host of ['vercel', 'netlify', 'cloudflare'] as const) expect([holdingServerOf(host, 'full'), holdingServerOf(host, 'static')]).toEqual([host, host]);
+    expect(answersUnavailable({ visibility: 'maintenance' }, holdingServerOf('web-server', 'full'))).toBe(true);
   });
 });

@@ -2758,8 +2758,9 @@ export interface BuilderApi {
     /** The author's own domains on the target (`bindingId`) for the way the website goes out now, as its host has them (#2645). */
     hostingDomains(bindingId: string): Promise<HostingDomainsResult>;
     /**
-     * Attach a domain to the target, or report it again when it has it: the records the author adds come back. Records
-     * in its way at the host (#3327) are offered (`dns-conflict`), and replaced once the request carries its `confirm`.
+     * Attach a domain to the target, or report it again when it has it: the records the author adds come back, and with
+     * `www`, what became of sending its www there (#3328). Records in its way at the host (#3327) are offered
+     * (`dns-conflict`), and replaced once the request carries its `confirm`.
      */
     hostingAddDomain(request: HostingAddDomainRequest): Promise<HostingDomainResult>;
     /** One domain on the target, as the host has it now. */

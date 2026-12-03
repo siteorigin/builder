@@ -4,7 +4,8 @@
  * can be told to drop the connection once a number of files have been renamed into place (a connection lost
  * mid-upload), to refuse a rename over an existing file (as plain SFTP version 3 servers do), or to change its host key.
  * Like OpenSSH's sftp-server, it answers each connection's requests one at a time, in the order they came, however
- * many the client sends without waiting (#3290): `waiting` records the most that were waiting at once.
+ * many the client sends without waiting (#3290): `waiting` records the most that were waiting at once. Commands run
+ * over SSH (#3336) are refused unless `exec` says how to answer them, as a server whose accounts have no shell does.
  */
 import { createHash } from 'node:crypto';
 import { promises as fs, mkdtempSync, rmSync, type Stats } from 'node:fs';
@@ -15,6 +16,12 @@ import ssh2, { type Connection } from 'ssh2';
 
 const { Server, utils } = ssh2;
 const { STATUS_CODE } = utils.sftp;
+
+/**
+ * How the server answers a command run over SSH: what it prints and its exit status (none with `code: null`); taking it
+ * and never answering (`hang`); never saying whether it takes it (`withhold`); or dropping the connection.
+ */
+export type ExecAnswer = { stdout?: string; stderr?: string; code?: number | null } | 'hang' | 'withhold' | 'drop';
 
 export interface SftpHost {
   port: number;
@@ -53,6 +60,16 @@ export interface SftpHost {
   renameOverwrites: boolean;
   /** Refuse the next rename to this path (`/folder/file`), once. */
   failRenameTo: string | null;
+  /** How each command run over SSH is answered, by the command: null (or an answer of null) refuses it. */
+  exec: ((command: string) => ExecAnswer | null) | null;
+  /** Each command a client asked to run, refused or not. */
+  commands: string[];
+  /** The folder relative paths are taken from, as a server starts a session in the account's home folder: `/` unless set. */
+  home: string;
+  /** Folders REALPATH names by another path, as a link makes them (`/home/books` → `/home2/books`), and what is below them. */
+  links: Record<string, string>;
+  /** How many clients are connected now. */
+  connections(): number;
   /** Serve a new host key from the next connection on, at the same port; resolves to its fingerprint. */
   changeHostKey(): Promise<string>;
   close(): Promise<void>;
@@ -69,7 +86,7 @@ const newHostKey = () => utils.generateKeyPairSync('ecdsa', { bits: 256 }).priva
 
 type Handle = { kind: 'file'; fd: fs.FileHandle; path: string } | { kind: 'dir'; path: string; sent: boolean };
 
-export async function startSftpHost(opts: { username?: string; password?: string } = {}): Promise<SftpHost> {
+export async function startSftpHost(opts: { username?: string; password?: string; ident?: string } = {}): Promise<SftpHost> {
   const dir = mkdtempSync(join(tmpdir(), 'so-sftp-host-'));
   const root = join(dir, 'root');
   await fs.mkdir(root);
@@ -77,14 +94,15 @@ export async function startSftpHost(opts: { username?: string; password?: string
   const clients = new Set<Connection>();
 
   /** The file on disk a path the client names leads to, kept inside the served folder. */
-  const onDisk = (path: string) => join(root, ...posix.normalize(posix.join('/', path)).split('/').filter(Boolean));
-  const virtual = (path: string) => posix.normalize(posix.join('/', path));
+  /** A path as the server takes it: a relative one is below the account's home folder (`home`, `/` unless a test sets it). */
+  const virtual = (path: string) => posix.normalize(posix.join('/', path.startsWith('/') ? '' : host.home, path));
+  const onDisk = (path: string) => join(root, ...virtual(path).split('/').filter(Boolean));
   const attrsOf = (st: Stats) => ({ mode: st.mode, uid: 0, gid: 0, size: st.size, atime: Math.floor(st.atimeMs / 1000), mtime: Math.floor(st.mtimeMs / 1000) });
   /** Cut a client off at once, as a dropped connection does. */
   const drop = (client: Connection) => (client as unknown as { _sock?: { end(): void } })._sock?.end();
 
   const serve = () => {
-    const server = new Server({ hostKeys: [hostKey] }, (client) => {
+    const server = new Server({ hostKeys: [hostKey], ...(opts.ident ? { ident: opts.ident } : {}) }, (client) => {
       clients.add(client);
       client.on('close', () => clients.delete(client));
       client.on('error', () => {});
@@ -96,6 +114,19 @@ export async function startSftpHost(opts: { username?: string; password?: string
       client.on('ready', () => {
         client.on('session', (accept) => {
           const session = accept();
+          session.on('exec', (acceptExec, rejectExec, info) => {
+            host.commands.push(info.command);
+            const answer = host.exec?.(info.command) ?? null;
+            if (!answer) return rejectExec?.();
+            if (answer === 'drop') return drop(client);
+            if (answer === 'withhold') return;
+            const stream = acceptExec();
+            if (answer === 'hang') return;
+            if (answer.stdout) stream.write(answer.stdout);
+            if (answer.stderr) stream.stderr.write(answer.stderr);
+            if (answer.code !== null) stream.exit(answer.code ?? 0);
+            stream.end();
+          });
           session.on('sftp', (acceptSftp) => {
             const sftp = acceptSftp();
             const handles = new Map<string, Handle>();
@@ -147,7 +178,13 @@ export async function startSftpHost(opts: { username?: string; password?: string
               return h;
             };
 
-            sftp.on('REALPATH', (reqid, path) => run(reqid, async () => void sftp.name(reqid, [{ filename: virtual(path), longname: virtual(path), attrs: {} as never }])));
+            /** A path as REALPATH names it: through the first of `links` it is in. */
+            const real = (path: string) => {
+              const at = virtual(path);
+              for (const [from, to] of Object.entries(host.links)) if (at === from || at.startsWith(`${from}/`)) return `${to}${at.slice(from.length)}`;
+              return at;
+            };
+            sftp.on('REALPATH', (reqid, path) => run(reqid, async () => void sftp.name(reqid, [{ filename: real(path), longname: real(path), attrs: {} as never }])));
             sftp.on('STAT', (reqid, path) =>
               run(reqid, async () => {
                 host.requests.push(`STAT ${virtual(path)}`);
@@ -333,6 +370,11 @@ export async function startSftpHost(opts: { username?: string; password?: string
     dropOnTruncate: false,
     renameOverwrites: true,
     failRenameTo: null,
+    exec: null,
+    commands: [],
+    home: '/',
+    links: {},
+    connections: () => clients.size,
     async changeHostKey() {
       await stop();
       hostKey = newHostKey();

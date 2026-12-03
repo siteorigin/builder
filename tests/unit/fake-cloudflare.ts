@@ -75,6 +75,18 @@ export interface FakeZone {
   /** `partial` when its DNS is kept elsewhere and only some names are sent to Cloudflare (a CNAME setup): full when not said. */
   type?: 'full' | 'partial';
   records: { id: string; type: string; name: string; content: string; proxied: boolean; ttl?: number; comment?: string }[];
+  /** Its Single Redirect rules (the entrypoint of the `http_request_dynamic_redirect` phase), in order: none until one is made. */
+  redirects?: { id: string; rules: FakeRedirectRule[] };
+}
+
+/** A Single Redirect rule as Cloudflare keeps one. */
+export interface FakeRedirectRule {
+  id: string;
+  expression: string;
+  description?: string;
+  action: string;
+  action_parameters?: Record<string, unknown>;
+  enabled?: boolean;
 }
 
 /** How a new domain goes from pending to active: Cloudflare checks its CNAME, then issues its certificate. */
@@ -150,6 +162,10 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     /** Zones whose DNS records the token may neither read nor change; and those it may read but not change (DNS › Read). */
     dnsDenied: new Set<string>(),
     dnsReadOnly: new Set<string>(),
+    /** Zones whose redirect rules the token may neither read nor change (no Single Redirect permission): Cloudflare answers 403. */
+    redirectsDenied: new Set<string>(),
+    /** The most redirect rules a zone holds, as its plan allows: 10 on the Free plan. */
+    redirectLimit: 10,
     /** The host names that answer over HTTPS, and those that give no answer in time: the probe the adapter is given asks these. */
     serving: new Set<string>(),
     unanswered: new Set<string>(),
@@ -420,6 +436,9 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       const visible = cf.zoneRead ? cf.zones.filter((z) => (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
       return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', type: z.type ?? 'full', account: { id: z.account, name: z.account } })), query, true);
     }
+    const rs = path.match(/^\/zones\/([^/]+)\/rulesets(.*)$/);
+    const rsZone = rs ? cf.zones.find((z) => z.id === rs[1]) : undefined;
+    if (rs && rsZone) return rulesetsAnswer(req, rsZone, rs[2]);
     const m = path.match(/^\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
     const zone = m ? cf.zones.find((z) => z.id === m[1]) : undefined;
     if (!m || !zone) return refusal(404, 7003, `No route for ${req.method} ${path}`);
@@ -465,6 +484,49 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       return envelope({ id: m[2] });
     }
     return refusal(404, 7003, `No route for ${req.method} ${path}`);
+  }
+
+  let ruleIds = 0;
+  /** A zone's Single Redirect rules, as Cloudflare's Rulesets API keeps and changes them. */
+  function rulesetsAnswer(req: FakeRequest, zone: FakeZone, rest: string): Response {
+    if (cf.redirectsDenied.has(zone.id)) return refusal(403, 10000, 'Authentication error');
+    const ruleset = (z: FakeZone) => ({ id: z.redirects!.id, name: 'default', kind: 'zone', phase: 'http_request_dynamic_redirect', rules: z.redirects!.rules.map((r) => ({ ...r, ref: r.id, version: '1', enabled: r.enabled ?? true })) });
+    const take = (rules: unknown): FakeRedirectRule[] | Response => {
+      const list = (Array.isArray(rules) ? rules : []) as Omit<FakeRedirectRule, 'id'>[];
+      if (list.some((r) => typeof r?.expression !== 'string' || r.action !== 'redirect')) return refusal(400, 20021, 'invalid rule');
+      return list.map((r) => ({ ...r, id: `rule${++ruleIds}`.padEnd(32, '0') }));
+    };
+    const full = (count: number) => (count > cf.redirectLimit ? refusal(400, 20217, `exceeded maximum number of rules in the phase http_request_dynamic_redirect: ${cf.redirectLimit} out of ${cf.redirectLimit}`) : null);
+    if (rest === '/phases/http_request_dynamic_redirect/entrypoint' && req.method === 'GET') {
+      return zone.redirects ? envelope(ruleset(zone)) : refusal(404, 10003, 'could not find entrypoint ruleset in the http_request_dynamic_redirect phase');
+    }
+    if (rest === '' && req.method === 'POST') {
+      const b = req.json as { kind?: string; phase?: string; rules?: unknown };
+      if (b.kind !== 'zone' || b.phase !== 'http_request_dynamic_redirect') return refusal(400, 20021, 'unsupported ruleset');
+      if (zone.redirects) return refusal(400, 20021, 'A similar configuration with rules already exists and overwriting will have unintended consequences.');
+      const rules = take(b.rules);
+      if (rules instanceof Response) return rules;
+      const over = full(rules.length);
+      if (over) return over;
+      zone.redirects = { id: `rs${zone.id}`.slice(0, 32), rules };
+      return envelope(ruleset(zone));
+    }
+    const m = rest.match(/^\/([^/]+)\/rules(?:\/([^/]+))?$/);
+    if (!m || !zone.redirects || m[1] !== zone.redirects.id) return refusal(404, 10003, 'could not find ruleset');
+    if (!m[2] && req.method === 'POST') {
+      const rules = take([req.json]);
+      if (rules instanceof Response) return rules;
+      const over = full(zone.redirects.rules.length + 1);
+      if (over) return over;
+      zone.redirects.rules.push(...rules);
+      return envelope(ruleset(zone));
+    }
+    if (m[2] && req.method === 'DELETE') {
+      if (!zone.redirects.rules.some((r) => r.id === m[2])) return refusal(404, 10003, 'could not find rule');
+      zone.redirects.rules = zone.redirects.rules.filter((r) => r.id !== m[2]);
+      return envelope(ruleset(zone));
+    }
+    return refusal(404, 7003, `No route for ${req.method} ${rest}`);
   }
 
   async function answer(req: FakeRequest): Promise<Response> {

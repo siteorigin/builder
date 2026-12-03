@@ -44,7 +44,7 @@ async function stage(authored: AuthoredPack, fontRoot: string): Promise<{ pack: 
   const unknown = packTokenProblems(pack);
   if (unknown.length) throw new Error(`The ${pack.id} pack's code names CSS variables its theme does not define:\n${unknown.join('\n')}`);
   // A committed release ships in every package, so it always carries its thumbnails.
-  const { previews, bytes, drawn } = await renderPreviews(pack, files, join(root, '.tmp', 'pack-previews'), { require: true });
+  const { previews, bytes, drawn } = await renderPreviews(pack, files, join(root, '.tmp', 'pack-previews'), { require: true, media: mediaBytes });
   const dir = join(root, 'resources', authored.devOnly ? 'packs-dev' : 'packs');
   // Named after the pack, as the loader requires, inside a folder the app skips.
   const staged = join(dir, STAGING, pack.id);

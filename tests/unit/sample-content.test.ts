@@ -364,8 +364,8 @@ describe('Foundation’s sample defaults, as its release marks them (#1641)', ()
   });
 
   it('names none of the reusable words of search, a contact form’s fields and button, or a feed', () => {
-    const { s, placed } = withFoundation('site.search', 'contact.form', 'blog.grid', 'blog.list', 'content.pages');
-    for (const id of ['site.search', 'blog.grid', 'blog.list', 'content.pages']) expect(namedFields(s, placed[id]), id).toEqual([]);
+    const { s, placed } = withFoundation('site.search', 'contact.form', 'blog.posts', 'content.pages');
+    for (const id of ['site.search', 'blog.posts', 'content.pages']) expect(namedFields(s, placed[id]), id).toEqual([]);
     // The form's lead is the house business's; its standard fields and its submit label are the visitor's to read as they are.
     expect(namedFields(s, placed['contact.form'])).toEqual(['lead']);
     // A field the author adds starts with the release's stub label, which is named until it is written.

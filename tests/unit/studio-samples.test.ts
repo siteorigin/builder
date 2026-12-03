@@ -133,7 +133,7 @@ describe('Component Studio sample content', () => {
     });
 
     it('the collection, category and tag an entry feed lists', () => {
-      const def = catalogueComponent(starter().site.themeId, 'blog.grid')!;
+      const def = catalogueComponent(starter().site.themeId, 'blog.posts')!;
       for (const name of ['collection', 'category', 'tag']) expect(def.properties[name], name).toMatchObject({ type: 'string' });
       const long = studioSampleProps(def, 'long') ?? {};
       for (const name of ['collection', 'category', 'tag']) expect(long, name).not.toHaveProperty(name);

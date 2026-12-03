@@ -351,6 +351,24 @@ describe('Markdown copies', () => {
     );
   });
 
+  it('writes the Posts section’s entries with only what its placement shows of each (#2626)', () => {
+    const site = designedSite();
+    const bylined = run(discovery(site.state), { type: 'entry.update', collectionId: 'posts', entryId: site.entry, author: 'Ana Ruiz' } as EditOperation);
+    /** The Markdown of the Posts section alone, from its heading on. */
+    const md = (props: Record<string, unknown>) => {
+      const all = files(insert(bylined, site.home, 'blog.posts', { eyebrow: '', heading: 'From the studio', lead: '', ...props }).state).get('static/index.html.md')!;
+      expect(all).toContain('### From the studio');
+      return all.slice(all.indexOf('### From the studio'));
+    };
+    const EXCERPT = 'Spring wheel classes open for bookings';
+    const shows = (out: string) => ({ title: out.includes('Spring pottery classes'), excerpt: out.includes(EXCERPT), date: /2027/.test(out), author: out.includes('Ana Ruiz') });
+    expect(shows(md({}))).toEqual({ title: true, excerpt: true, date: true, author: true });
+    // Each setting takes its own field out, and only that one.
+    expect(shows(md({ showExcerpt: false }))).toEqual({ title: true, excerpt: false, date: true, author: true });
+    expect(shows(md({ showDate: false }))).toEqual({ title: true, excerpt: true, date: false, author: true });
+    expect(shows(md({ showAuthor: false }))).toEqual({ title: true, excerpt: true, date: true, author: false });
+  });
+
   it('leaves out a part of a Foundation section hidden at every size, for every item or for one', () => {
     const site = designedSite();
     const owner = { kind: 'page' as const, id: site.home };

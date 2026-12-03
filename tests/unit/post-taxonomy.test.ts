@@ -50,7 +50,7 @@ function blog(): ProjectState {
 
 /** A grid of posts placed on Home, choosing its posts with these properties. */
 function onHome(s: ProjectState, props: Record<string, unknown>) {
-  const r = applyOperations(s, [{ type: 'node.insert', owner: page(s.site.homePageId), componentId: 'blog.grid', props }]);
+  const r = applyOperations(s, [{ type: 'node.insert', owner: page(s.site.homePageId), componentId: 'blog.posts', props }]);
   return { s: r.state, nodeId: r.results[0].nodeId as string };
 }
 const placed = (s: ProjectState, nodeId: string) => s.pages[s.site.homePageId].nodes[nodeId] as InstanceNode;
@@ -61,7 +61,7 @@ function listed(s: ProjectState, nodeId: string): string[] {
 }
 const codeDesign = (id: string, name: string, source: string) =>
   ({ schemaVersion: 1, id, componentId: id, contractVersion: 1, kind: 'code', owner: 'project', name, description: '', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: `src/lib/siteorigin/custom/${id}.svelte` }) as unknown as ComponentDefinition;
-const gridDef = (s: ProjectState) => Object.values(s.components).find((d) => d.componentId === 'blog.grid')!;
+const gridDef = (s: ProjectState) => Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
 
 describe('adding a term', () => {
   it('takes an ID from its name, numbered while another term has it, and keeps the name as written', () => {
@@ -180,7 +180,7 @@ describe('renaming a term', () => {
 
   it('refuses a new name that a list choosing no term would then pick up', () => {
     const { s } = onHome(blog(), { category: 'Updates' });
-    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Updates' })).toMatch(/“Post grid” in Home lists entries by “Updates”, which renaming “News” would change/);
+    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Updates' })).toMatch(/“Posts” in Home lists entries by “Updates”, which renaming “News” would change/);
   });
 
   it('follows a design’s default choice, and keeps the choice of a placement that reads another collection', () => {
@@ -342,7 +342,7 @@ describe('lists of posts wherever they render', () => {
   const POSTS: OwnerRef = { kind: 'template', id: 'posts' };
   /** A grid in the Posts layout, its category read from each post's `field`. */
   function boundGrid(s: ProjectState, prop: 'category' | 'collection', field: string, props: Record<string, unknown> = {}) {
-    const r = applyOperations(s, [{ type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.grid', props }]);
+    const r = applyOperations(s, [{ type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.posts', props }]);
     const nodeId = r.results[0].nodeId as string;
     return { s: run(r.state, { type: 'node.setBinding', owner: POSTS, nodeId, field: 'prop', prop, binding: { $entry: field } } as EditOperation), nodeId };
   }
@@ -351,8 +351,8 @@ describe('lists of posts wherever they render', () => {
     // A layout grid whose category is the post's excerpt: the kiln post's lists News.
     let s = run(blog(), { type: 'entry.update', collectionId: 'posts', entryId: 'en_wheel', excerpt: 'News' });
     s = boundGrid(s, 'category', 'excerpt').s;
-    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Updates' })).toMatch(/“Post grid” in Posts layout reads its choice of entries where it is shown, which renaming “News” would change/);
-    expect(refused(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' })).toMatch(/“Post grid” in Posts layout lists entries by “News”\. Choose something else there/);
+    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Updates' })).toMatch(/“Posts” in Posts layout reads its choice of entries where it is shown, which renaming “News” would change/);
+    expect(refused(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' })).toMatch(/“Posts” in Posts layout lists entries by “News”\. Choose something else there/);
     // A grid of each post's own categories (related posts) follows a rename, and a delete.
     const related = boundGrid(blog(), 'category', 'categories').s;
     const renamed = run(related, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Updates' });
@@ -387,10 +387,10 @@ describe('lists of posts wherever they render', () => {
     expect(strip(run(journalOnly, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio updates' }))).toBe('news');
     expect(strip(run(journalOnly, { type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'news', label: 'Notes' }))).toBe('notes');
     expect(termFeedUses(journalOnly, 'posts', 'categories', 'news')).toEqual([]);
-    expect(termFeedUses(journalOnly, 'journal', 'categories', 'news')).toEqual([{ where: '“Post grid” in News strip' }]);
+    expect(termFeedUses(journalOnly, 'journal', 'categories', 'news')).toEqual([{ where: '“Posts” in News strip' }]);
     // In both layouts, one stored word cannot keep both lists: the rename is refused.
     const both = run(journalOnly, { type: 'node.insert', owner: POSTS, parentId: null, definitionId: 'project.strip' } as EditOperation);
-    expect(refused(both, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio updates' })).toMatch(/“Post grid” in News strip lists entries by “news”/);
+    expect(refused(both, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio updates' })).toMatch(/“Posts” in News strip lists entries by “news”/);
   });
 
   it('reads a list whose collection comes from each post in the collection each post names', () => {
@@ -401,7 +401,7 @@ describe('lists of posts wherever they render', () => {
     );
     s = boundGrid(s, 'collection', 'excerpt', { category: 'news' }).s;
     // On "Wheel basics" the grid lists the journal's news: a stored "news" cannot follow the blog's rename there.
-    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio updates' })).toMatch(/“Post grid” in Posts layout lists entries by “news”, which renaming “News” would change/);
+    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio updates' })).toMatch(/“Posts” in Posts layout lists entries by “news”, which renaming “News” would change/);
   });
 
   it('renames a category on a site with lists of posts on its pages and related posts under each post', () => {
@@ -412,15 +412,15 @@ describe('lists of posts wherever they render', () => {
     expect(r.results[0]).toMatchObject({ termId: 'studio-updates', feeds: 1 });
     expect(listed(r.state, nodeId)).toEqual(before);
     // Only the list on Home holds a delete back; the related posts follow.
-    expect(termFeedUses(r.state, 'posts', 'categories', 'studio-updates')).toEqual([{ where: '“Post grid” in Home' }]);
+    expect(termFeedUses(r.state, 'posts', 'categories', 'studio-updates')).toEqual([{ where: '“Posts” in Home' }]);
     expect(termFeedUses(r.state, 'posts', 'categories', 'craft')).toEqual([]);
     expect(run(r.state, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'craft' }).collections.posts.settings.taxonomies.categories.terms).not.toHaveProperty('craft');
   });
 
   it('refuses where a list reads its choice from each post, as a neighbour’s title, and reads one bound to a design’s property as the site does', () => {
     const neighbour = boundGrid(blog(), 'category', 'prevEntry.title').s;
-    expect(refused(neighbour, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Updates' })).toMatch(/“Post grid” in Posts layout reads its choice of entries where it is shown/);
-    expect(termFeedUses(neighbour, 'posts', 'categories', 'news')).toEqual([{ where: '“Post grid” in Posts layout' }]);
+    expect(refused(neighbour, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Updates' })).toMatch(/“Posts” in Posts layout reads its choice of entries where it is shown/);
+    expect(termFeedUses(neighbour, 'posts', 'categories', 'news')).toEqual([{ where: '“Posts” in Posts layout' }]);
     // A tag rename never reaches a choice of category.
     expect(run(neighbour, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'glaze', label: 'Glazes' }).collections.posts.settings.taxonomies.tags.terms).toHaveProperty('glazes');
     // Bound to a design's own property, a grid's choice is its default where the site lists its rows: here the grid of
@@ -471,7 +471,7 @@ describe('lists of posts wherever they render', () => {
     s = run(s, { type: 'node.insert', owner: page(s.site.homePageId), parentId: null, definitionId: 'project.inner' } as EditOperation);
     s = run(s, { type: 'node.insert', owner: { kind: 'template', id: 'journal' }, parentId: null, definitionId: 'project.outer' } as EditOperation);
     // On Home "news" is the blog's News, in the journal's layout (through Outer) the journal's: one word for both.
-    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'news', label: 'Notes' })).toMatch(/“Post grid” in Inner lists entries by “news”/);
+    expect(refused(s, { type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'news', label: 'Notes' })).toMatch(/“Posts” in Inner lists entries by “news”/);
   });
 
   it('refuses a name with a comma, which a list of posts would read as two', () => {
@@ -525,14 +525,14 @@ describe('lists of posts wherever they render', () => {
       parts: { root: { nodeId: 'root', label: 'Root' } },
       tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'element', tag: 'div', children: ['inner'] }, inner: { id: 'inner', kind: 'instance', definitionId: grid.id, props: { category: 'news' } } } }
     } as ComponentDefinition;
-    expect(refused(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News!' })).toMatch(/“Post grid” in News strip lists entries by “news”, which a term called “News!” would change/);
+    expect(refused(s, { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News!' })).toMatch(/“Posts” in News strip lists entries by “news”, which a term called “News!” would change/);
   });
 
   it('reads a literal choice beside a bound one, even in a layout with no entries yet', () => {
     let s = run(blog(), { type: 'collection.create', collectionId: 'journal', route: '/journal/' });
-    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'template', id: 'journal' }, parentId: null, componentId: 'blog.grid', props: { collection: 'posts', category: 'news' } }]);
+    const r = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'template', id: 'journal' }, parentId: null, componentId: 'blog.posts', props: { collection: 'posts', category: 'news' } }]);
     s = run(r.state, { type: 'node.setBinding', owner: { kind: 'template', id: 'journal' }, nodeId: r.results[0].nodeId as string, field: 'prop', prop: 'tag', binding: { $entry: 'excerpt' } } as EditOperation);
-    expect(refused(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' })).toMatch(/“Post grid” in Journal layout lists entries by “News”/);
+    expect(refused(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' })).toMatch(/“Posts” in Journal layout lists entries by “News”/);
   });
 
   it('never gathers up posts still filed under an ID no term has', () => {
@@ -605,10 +605,10 @@ describe('deleting a term', () => {
 
   it('is refused while a list of posts chooses it, alone or among others, and allowed once none does', () => {
     let { s, nodeId } = onHome(blog(), { category: 'Craft, News' });
-    expect(termFeedUses(s, 'posts', 'categories', 'news')).toEqual([{ where: '“Post grid” in Home' }]);
+    expect(termFeedUses(s, 'posts', 'categories', 'news')).toEqual([{ where: '“Posts” in Home' }]);
     expect(termFeedUses(s, 'posts', 'categories', 'craft')).toHaveLength(1);
     expect(termFeedUses(s, 'posts', 'tags', 'glaze')).toEqual([]);
-    expect(refused(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' })).toMatch(/“Post grid” in Home lists entries by “News”\. Choose something else there before deleting it\./);
+    expect(refused(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' })).toMatch(/“Posts” in Home lists entries by “News”\. Choose something else there before deleting it\./);
     s = run(s, { type: 'instance.setProp', owner: page(s.site.homePageId), nodeId, prop: 'category', value: 'craft' } as EditOperation);
     expect(run(s, { type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' }).collections.posts.settings.taxonomies.categories.terms).not.toHaveProperty('news');
     // Nor while a design's default chooses it, placed or not.

@@ -106,7 +106,7 @@ const route = (f: string) => `src/routes/${f.replace(/^\/|\/$/g, '')}/+page.svel
 
 describe('a blog feed on a page', () => {
   it('lists the newest published posts when no entry order is set, and never a draft', () => {
-    const { s, home, nodeId } = onHome(blog(), 'blog.grid');
+    const { s, home, nodeId } = onHome(blog(), 'blog.posts');
     expect(titles(items(s, home, nodeId))).toEqual(['New kiln', 'Glaze night', 'Open studio']);
     expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const source = generateProject(publishedState(s)).get(pageFile(s.pages[home]))!;
@@ -121,7 +121,7 @@ describe('a blog feed on a page', () => {
   });
 
   it('moves a backdated post down the list', () => {
-    let { s, home, nodeId } = onHome(blog(), 'blog.list', { count: 3 });
+    let { s, home, nodeId } = onHome(blog(), 'blog.posts', { count: 3 });
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', publishedAt: '2025-12-31' } as EditOperation);
     expect(titles(items(s, home, nodeId))).toEqual(['Glaze night', 'Open studio', 'Wheel basics']);
     // And a draft published moves in at its date.
@@ -145,17 +145,17 @@ describe('a blog feed on a page', () => {
   });
 
   it('reads what a placement chose from its own properties, or their defaults', () => {
-    const s = onHome(blog(), 'blog.grid', { category: 'news' }).s;
-    const def = Object.values(s.components).find((d) => d.componentId === 'blog.grid')!;
+    const s = onHome(blog(), 'blog.posts', { category: 'news' }).s;
+    const def = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     expect(entryQuery(def.properties, { category: 'news' })).toEqual({ collection: '', category: 'news', tag: '', count: 3 });
     // A value bound from further out counts as unset.
     expect(entryQuery(def.properties, { count: { $prop: 'n' } })).toEqual({ collection: '', category: '', tag: '', count: 3 });
   });
 
   it('works inside a design that places it, as on the page', () => {
-    const { s: placed } = onHome(blog(), 'blog.grid');
+    const { s: placed } = onHome(blog(), 'blog.posts');
     const s = structuredClone(placed);
-    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.grid')!;
+    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     const wrapper: ComponentDefinition = {
       schemaVersion: 1,
       id: 'project.wrapper',
@@ -187,7 +187,7 @@ describe('a blog feed on a page', () => {
 
 describe('related posts in a collection’s layout', () => {
   it('lists the collection’s other posts on each post’s page, never the post itself', () => {
-    const s = run(blog(), { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.grid', props: { heading: 'More from the studio' } } as EditOperation);
+    const s = run(blog(), { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.posts', props: { heading: 'More from the studio' } } as EditOperation);
     const files = generateProject(publishedState(s));
     const kiln = files.get(route('/blog/new-kiln/'))!;
     const glaze = files.get(route('/blog/glaze-night/'))!;
@@ -433,27 +433,27 @@ describe('the entry feed in a definition', () => {
 describe('the AI and the editor', () => {
   it('offers the post sections to the page tool once the project has a collection', () => {
     const sections = (s: ProjectState) => JSON.stringify(upsertToolSchema(s));
-    expect(sections(createStarterState('business', 'Riverside Studio', false))).not.toContain('"blog.grid"');
-    expect(sections(blog())).toContain('"blog.grid"');
+    expect(sections(createStarterState('business', 'Riverside Studio', false))).not.toContain('"blog.posts"');
+    expect(sections(blog())).toContain('"blog.posts"');
     expect(sections(blog())).toContain('"blog.featured"');
   });
 
   it('describes an entry feed as filled from a collection, chosen by the placement', () => {
-    const def = Object.values(onHome(blog(), 'blog.grid').s.components).find((d) => d.componentId === 'blog.grid')!;
+    const def = Object.values(onHome(blog(), 'blog.posts').s.components).find((d) => d.componentId === 'blog.posts')!;
     const summary = JSON.stringify(propSchemaSummary(def.properties).items);
     expect(summary).toContain("a collection's published entries");
     expect(summary).toContain("collection's order when set");
   });
 
   it('gives a feed in a collection’s layout every row any entry’s page can show it with', () => {
-    const s = run(blog(), { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.grid', props: { count: 2 } } as EditOperation);
-    const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.grid') as InstanceNode;
+    const s = run(blog(), { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.posts', props: { count: 2 } } as EditOperation);
+    const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.posts') as InstanceNode;
     const def = s.components[n.definitionId];
     const rows = placedFeedRows(s, def.properties.items as ListProp, POSTS, def.properties, n.props);
     // Two on each entry's page, never that entry: the newest three between them.
     expect(rows.map((r) => r.id)).toEqual(['en_kiln', 'en_glaze', 'en_open']);
     // On a page, what the page shows.
-    const placed = onHome(s, 'blog.grid', { count: 2 });
+    const placed = onHome(s, 'blog.posts', { count: 2 });
     const home = placed.s.pages[placed.home].nodes[placed.nodeId] as InstanceNode;
     expect(placedFeedRows(placed.s, def.properties.items as ListProp, page(placed.home), def.properties, home.props).map((r) => r.id)).toEqual(['en_kiln', 'en_glaze']);
   });
@@ -472,19 +472,19 @@ describe('after the review', () => {
   };
 
   it('shows the author, and matches every filter at once', () => {
-    const { s, home } = onHome(blog(), 'blog.grid');
+    const { s, home } = onHome(blog(), 'blog.posts');
     expect(generateProject(publishedState(s)).get(pageFile(s.pages[home]))).toContain('"byline":"Ana Ruiz"');
     const q = (props: Record<string, unknown>) => titles(entryRows(blog(), { collection: '', category: '', tag: '', ...props }) as never);
     expect(q({ category: 'News', tag: 'Glaze' })).toEqual([]);
     // Several categories, as a layout reads an entry's: any of them.
     expect(q({ category: 'News, Craft' })).toEqual(['New kiln', 'Glaze night', 'Open studio', 'Wheel basics', 'Hello']);
-    const def = Object.values(s.components).find((d) => d.componentId === 'blog.grid')!;
+    const def = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     expect(entryQuery(def.properties, { tag: ' glaze ', count: 7 })).toEqual({ collection: '', category: '', tag: 'glaze', count: 7 });
   });
 
   it('lists the posts in the same categories under each post, through the layout’s binding', () => {
-    let s = run(blog(), { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.list', props: { heading: 'More like this' } } as EditOperation);
-    const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.list')!;
+    let s = run(blog(), { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.posts', props: { heading: 'More like this' } } as EditOperation);
+    const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.posts')!;
     s = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: n.id, field: 'prop', prop: 'category', binding: { $entry: 'categories' } } as EditOperation);
     const kiln = generateProject(publishedState(s)).get(route('/blog/new-kiln/'))!;
     expect(kiln).toContain('"title":"Open studio"');
@@ -560,9 +560,9 @@ describe('after the review', () => {
   });
 
   it('hands the rows on to code converted from a design', () => {
-    const { s: placed } = onHome(blog(), 'blog.grid');
+    const { s: placed } = onHome(blog(), 'blog.posts');
     const s = structuredClone(placed);
-    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.grid')!;
+    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     s.components['project.wrapper'] = {
       schemaVersion: 1,
       id: 'project.wrapper',
@@ -588,7 +588,7 @@ describe('after the review', () => {
   });
 
   it('cannot detach a post list into fixed links', () => {
-    const { s, home, nodeId } = onHome(blog(), 'blog.grid');
+    const { s, home, nodeId } = onHome(blog(), 'blog.posts');
     expect(() => run(s, { type: 'component.detachInstance', owner: page(home), nodeId } as EditOperation)).toThrow(/cannot be detached/);
   });
 
@@ -647,7 +647,7 @@ describe('after the review', () => {
     expect(retrieveExamples(fresh, 'latest blog posts').some((e) => e.componentId.startsWith('blog.'))).toBe(false);
     expect(retrieveExamples(blog(), 'latest blog posts').some((e) => e.componentId.startsWith('blog.'))).toBe(true);
     const projects = run(fresh, { type: 'collection.create', collectionId: 'projects' } as EditOperation);
-    for (const id of ['blog.featured', 'blog.grid', 'blog.list']) expect(JSON.stringify(upsertToolSchema(projects))).toContain(`"${id}"`);
+    for (const id of ['blog.featured', 'blog.posts']) expect(JSON.stringify(upsertToolSchema(projects))).toContain(`"${id}"`);
     // What it holds, its pages and address, and every grouping with its terms (#679).
     const orderedBlog = run(blog(), {
       type: 'entry.reorder',
@@ -675,9 +675,9 @@ describe('after the review', () => {
   });
 
   it('pictures a saved component with a post list again when a post’s tags change', () => {
-    const { s: placed } = onHome(blog(), 'blog.grid');
+    const { s: placed } = onHome(blog(), 'blog.posts');
     const s = structuredClone(placed);
-    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.grid')!;
+    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     s.components['project.wrapper'] = {
       schemaVersion: 1,
       id: 'project.wrapper',
@@ -745,9 +745,9 @@ describe('after the focused review', () => {
   });
 
   it('hands the rows on to code converted from a design that places another design with the feed', () => {
-    const { s: placed } = onHome(blog(), 'blog.grid');
+    const { s: placed } = onHome(blog(), 'blog.posts');
     const s = structuredClone(placed);
-    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.grid')!;
+    const grid = Object.values(s.components).find((d) => d.componentId === 'blog.posts')!;
     const design = (id: string, inner: Record<string, unknown>): ComponentDefinition =>
       ({
         schemaVersion: 1,
@@ -788,8 +788,8 @@ describe('after the focused review', () => {
 
   it('keeps every collection’s rows selectable in a layout whose feed reads its collection from the entry', () => {
     let s = run(blog(), { type: 'collection.create', collectionId: 'projects' } as EditOperation, { type: 'entry.create', collectionId: 'projects', entryId: 'en_barn', title: 'Barn', publishedAt: '2026-01-01', draft: false, body: ['Barn.'] } as EditOperation);
-    s = run(s, { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.grid' } as EditOperation);
-    const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.grid')!;
+    s = run(s, { type: 'node.insert', owner: POSTS, parentId: null, componentId: 'blog.posts' } as EditOperation);
+    const n = Object.values(s.collections.posts.settings.template.nodes).find((x) => x.kind === 'instance' && s.components[x.definitionId]?.componentId === 'blog.posts')!;
     s = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: n.id, field: 'prop', prop: 'collection', binding: { $entry: 'excerpt' } } as EditOperation);
     const def = s.components[(n as InstanceNode).definitionId];
     const rows = placedFeedRows(s, def.properties.items as ListProp, POSTS, def.properties, (s.collections.posts.settings.template.nodes[n.id] as InstanceNode).props);
@@ -850,7 +850,7 @@ describe('after the last review', () => {
   });
 
   it('hands rows on through code that places code made from a design', () => {
-    const { s: placed } = onHome(blog(), 'blog.grid');
+    const { s: placed } = onHome(blog(), 'blog.posts');
     const s = structuredClone(placed);
     const key = JSON.stringify(JSON.stringify(['', 'craft', '', '', 3, 24]));
     const code = (id: string, path: string, source: string) =>
@@ -956,7 +956,7 @@ describe('manual entry order (#2835)', () => {
     expect(cardTitles(files.get(route('/objects/category/ceramic/page/2/'))!)).toEqual(['Quiet frame']);
 
     // Editor placedFeedRows (on page and in collection layout) and component thumbKey respond to entry.reorder alone.
-    const placed = onHome(s, 'blog.grid', { collection: 'objects', count: 3 });
+    const placed = onHome(s, 'blog.posts', { collection: 'objects', count: 3 });
     const gridNode = placed.s.pages[placed.home].nodes[placed.nodeId] as InstanceNode;
     const gridDef = placed.s.components[gridNode.definitionId];
     expect(placedFeedRows(placed.s, gridDef.properties.items as ListProp, page(placed.home), gridDef.properties, gridNode.props).map((r) => r.id)).toEqual(['en_30blue', 'en_60paper', 'en_40tall']);
@@ -984,7 +984,7 @@ describe('manual entry order (#2835)', () => {
     const previewCache = new GenerationCache();
     const browsePath = `${RUNTIME_DIR}/${browseIndexFile('objects')}`;
     const feedIds = (source: string) => [...source.matchAll(/"id":"(en_[^"]+)","pageLink":/g)].map((m) => m[1]);
-    let { s, home } = onHome(objects(), 'blog.grid', { collection: 'objects', count: 3 });
+    let { s, home } = onHome(objects(), 'blog.posts', { collection: 'objects', count: 3 });
 
     const initialClean = generateProject(publishedState(s), {}, cleanCache);
     const initialPreview = generateProject(s, { instrument: true }, previewCache);
@@ -1192,8 +1192,8 @@ describe('a Featured post pinned to one entry (#3142)', () => {
     const s = blog();
     expect(entryRows(s, { collection: '', category: '', tag: '', entry: 'en_open', count: 0 })).toEqual([]);
     expect(titles(entryRows(s, { collection: '', category: '', tag: '', entry: 'en_open' }) as never)).toEqual(['Open studio']);
-    const grid = onHome(s, 'blog.grid', { count: 3 });
-    const def = Object.values(grid.s.components).find((d) => d.componentId === 'blog.grid')!;
+    const grid = onHome(s, 'blog.posts', { count: 3 });
+    const def = Object.values(grid.s.components).find((d) => d.componentId === 'blog.posts')!;
     // A feed whose definition declares no pin reads none.
     expect(entryQuery(def.properties, { entry: 'en_open' })).toEqual({ collection: '', category: '', tag: '', count: 3 });
   });

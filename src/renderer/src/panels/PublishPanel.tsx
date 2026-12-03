@@ -29,6 +29,7 @@ import { HostPlan } from '../components/HostPlan';
 import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { WebServerPanel } from './WebServerPanel';
+import { WebServerHostReport } from './WebServerHostReport';
 import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
@@ -96,9 +97,10 @@ export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPa
 
 /**
  * The ways of publishing each host's own controls choose a target for: Cloudflare's a Pages project for a static site
- * and a Worker for a full site (#2530); Netlify's and Vercel's a site that takes either way (#2526).
+ * and a Worker for a full site (#2530); Netlify's and Vercel's a site that takes either way (#2526); a web server's a
+ * folder for a static site and a Node.js app for a full site (#3339).
  */
-export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = { cloudflare: ['static', 'full'], netlify: ['static', 'full'], vercel: ['static', 'full'], 'web-server': ['static'] };
+export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = { cloudflare: ['static', 'full'], netlify: ['static', 'full'], vercel: ['static', 'full'], 'web-server': ['static', 'full'] };
 
 /** No target for either way of publishing. */
 const NO_BINDINGS: HostingBindings = { static: null, full: null };
@@ -954,6 +956,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // A target that can be published to: the target card offers Change (or Cancel), whatever is being asked below it.
   const boundReady = !!binding && hosting.publishable;
   const destinationsOpen = !settled || changing || (gitChosen && !!gitBusy);
+  /** The web server's own controls are on show, with what Test and connect found the server can run (#3336). */
+  const webServerShown = destinationsOpen && !gitChosen && shown === 'web-server' && !!Panel && !!shownConnection;
   const notesFirst = !!binding && settled && !changing;
   const shownDest: Destination = gitChosen ? 'git' : shown;
   // What each destination's row says at its end: only what changes the choice (it is the target, it is connected, it
@@ -1133,6 +1137,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <>
                 <strong id={`${targetId}-existing`}>{outcome.message}</strong>
                 <span className="publish-receipt-actions">
+                  {/* A Node.js app's folder is the app's own (#3339): there is no subfolder to try it in. */}
+                  {binding?.kind !== 'app' && (
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -1150,7 +1156,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   >
                     Try it in a subfolder
                   </button>
-                  <button type="button" className="btn" aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && onPublish({ replaceSite: true })}>
+                  )}
+                  <button type="button" className={binding?.kind === 'app' ? 'btn btn-primary' : 'btn'} aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && onPublish({ replaceSite: true })}>
                     Back up and replace the site
                   </button>
                 </span>
@@ -1272,6 +1279,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <span>When it was last published, {label} wasn’t seen to ask for a password. Open the site in a private window to check that it does.</span>
             </p>
           )}
+          {/* What Test and connect found the author's own web server can run (#3336), to copy and send: here, unless the
+              web server's own controls are open below, which offer it then. */}
+          {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && <WebServerHostReport binding={binding} />}
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />

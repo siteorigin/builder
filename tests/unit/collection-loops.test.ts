@@ -492,7 +492,7 @@ describe('review regressions', () => {
 
   it('connects a list that fills itself from posts, which then shows the collection instead', async () => {
     let s = studio();
-    const r = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: null, index: 0, componentId: 'blog.grid' }]);
+    const r = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: null, index: 0, componentId: 'blog.posts' }]);
     s = r.state;
     const id = r.results[0].nodeId as string;
     // Only the projects for one client: the feed it fills itself with would list them all.

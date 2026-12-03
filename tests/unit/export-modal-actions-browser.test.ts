@@ -416,7 +416,7 @@ const HOSTING_BRIDGE = `
   };
   const base = new Proxy({}, { get: (_, key) =>
     // Browser sign-in (#2636) switched on for the hosts in window.__signIn; an account connected as window.__methods says.
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false } } } }] })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: window.__webServerTargets ?? { folder: { modes: ['static'], env: false, domains: false } } } }] })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
     : key === 'hostingConnect' ? async (provider, token, replace) => (window.__calls.push(['connect', token, ...(replace ? [replace] : [])]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, connection: { provider, available: true, connected: true, accounts: [], capabilities: { targets: {} } }, accounts: window.__teams, user: 'Sam Example' }))
@@ -451,8 +451,11 @@ const HOSTING_BRIDGE = `
         const answer = window.__setAnswer?.(request);
         if (answer) return answer;
         const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
-        window.__bind({ id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: 'folder', siteId: request.folder, siteName: request.publicUrl.replace('https://', ''), mode: 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null } });
-        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite };
+        // A full site's target is a Node.js app (#3339), named by its folder.
+        const app = request.mode === 'full';
+        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0' } } : {}) });
+        // What the server can run (#3336), with the host report to copy.
+        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
       }
     // Its folders (#2660): each browse is answered by window.__browseAnswer(request), held while window.__browseHold is set.
     : key === 'hostingBrowseWebServer' ? async (request) => {
@@ -549,10 +552,12 @@ const HOSTING_BRIDGE = `
     : key === 'hostingDomainDns' ? async (request) => {
         window.__calls.push(['domainDns', { ...request }]);
         if (window.__holdDns) await new Promise((r) => (window.__dnsHeld ??= []).push(r));
+        // A plain value is the domain's own record (#3326); the redirect from its www (#3328) is given whole when it matters.
         // The records adding it replaced (#3327), from window.__restoreOf, and a confirmation the editor sends back only
         // with records it offered to put back.
+        const dns = (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept';
         const restore = (window.__restoreOf ?? {})[request.name];
-        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept', ...(restore ? { restore } : {}), confirm: request.name[0].toUpperCase().repeat(43) };
+        return { ok: true, dns: typeof dns === 'string' ? { record: dns, www: 'kept' } : dns, ...(restore ? { restore } : {}), confirm: request.name[0].toUpperCase().repeat(43) };
       }
     : key === 'hostingRemoveDomain' ? async (request) => {
         window.__calls.push(['removeDomain', { ...request }]);
@@ -2548,9 +2553,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
-      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' },
-      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 'wrong', trustedFingerprint: key },
-      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: key }
+      { mode: 'static', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' },
+      { mode: 'static', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 'wrong', trustedFingerprint: key },
+      { mode: 'static', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: key }
     ]);
     // The website is built for where it is served: Site details › Public URL is set to the address, as an edit.
     expect(await page.evaluate('window.__applied.map((a) => a.operations)')).toEqual([[{ type: 'site.update', baseUrl: 'https://books.example' }]]);
@@ -2558,6 +2563,36 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await panel.locator('input[type="password"]').count()).toBe(0);
     expect(await page.locator('body').innerHTML()).not.toContain('s3cret-password');
     expect(await panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
+    // What Test and connect found the server can run (#3336): its host report, on the saved target's card, copied in
+    // one click.
+    const card = page.getByTestId('publish-target');
+    const report = card.getByTestId('web-server-host-report');
+    await report.getByRole('button', { name: 'Copy host report' }).click();
+    await expect.poll(() => page.evaluate('window.__copied')).toBe('SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n');
+    await expect.poll(() => report.getByRole('status').innerText()).toBe('Copied.');
+    expect(await report.getByRole('status').isVisible()).toBe(true);
+    expect(await report.getByRole('button').innerText()).toBe('Copy host report');
+    // Two copies at once: what the later one came to is said, whatever the earlier one comes to after it.
+    await page.evaluate('window.__writes = []; navigator.clipboard.writeText = () => new Promise((resolve, reject) => window.__writes.push({ resolve, reject }))');
+    await report.getByRole('button', { name: 'Copy host report' }).click();
+    await report.getByRole('button', { name: 'Copy host report' }).click();
+    await page.evaluate('window.__writes[1].resolve(); window.__writes[0].reject(new Error("denied"))');
+    await expect.poll(() => report.getByRole('status').innerText()).toBe('Copied.');
+    expect(await report.getByRole('textbox').count()).toBe(0);
+    await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
+    // While another destination is being chosen, it is offered with the web server's own controls instead, once.
+    await card.getByRole('button', { name: 'Change where it publishes' }).click();
+    await expect.poll(() => report.count()).toBe(0);
+    expect(await panel.getByTestId('web-server-host-report').count()).toBe(1);
+    expect(await page.getByTestId('web-server-host-report').count()).toBe(1);
+    await card.getByRole('button', { name: 'Cancel' }).click();
+    await expect.poll(() => report.count()).toBe(1);
+    // A clipboard that refuses: the report is shown to select and copy by hand, and said so.
+    await page.evaluate("navigator.clipboard.writeText = async () => { throw new Error('denied') }");
+    await report.getByRole('button', { name: 'Copy host report' }).click();
+    await expect.poll(() => report.getByRole('status').innerText()).toBe('Couldn’t copy it. Select the report below and copy it instead.');
+    expect(await report.getByRole('textbox', { name: 'Host report' }).inputValue()).toBe('SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n');
+    await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
 
     // The server's host key changed since: the publish asks to accept it, by its fingerprint, before publishing again.
     await publishButton().click();
@@ -2663,18 +2698,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await folder.and(page.locator(':focus')).waitFor();
     const browses = await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1])');
     expect(browses).toEqual([
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.' },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.', trustedFingerprint: fingerprint },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html/blog', trustedFingerprint: fingerprint },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint }
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.' },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.', trustedFingerprint: fingerprint },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html/blog', trustedFingerprint: fingerprint },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint }
     ]);
     await panel.getByLabel('Website address').fill('https://books.example/');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
     // Saved with the identity accepted while browsing, so the first publish doesn't ask again.
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: fingerprint }
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: fingerprint }
     ]);
   });
 
@@ -2726,6 +2761,102 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       ['public_html/ftps-test', true],
       ['public_html/ftps-test', true]
     ]);
+  });
+
+  it('sets up a Node.js app for a site with a server: its folder and address, never made, and no subfolder to try it in (#3339)', async () => {
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({
+      state,
+      setup: `window.__binding = null; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.' } : null;`
+    });
+    await chooseDestination(page, 'Web server');
+    const panel = page.getByTestId('web-server-host');
+    // What cPanel's Setup Node.js App must have first: the app, its Node.js and its startup file.
+    expect(await panel.getByTestId('web-server-app-note').innerText()).toMatch(/Setup Node\.js App, with Node\.js \d+\.\d+\.\d+ or newer and its Application startup file set to app\.cjs\./);
+    await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
+    await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    await panel.getByLabel('Website address').fill('https://books.example/');
+    expect(await panel.getByLabel('Folder', { exact: true }).count()).toBe(0);
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('Enter the app’s folder, as cPanel’s Setup Node.js App shows its Application root.');
+    // An app folder the connection can't open is said, and never offered to be made.
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/gone');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('can’t open the app’s folder apps/gone');
+    expect(await panel.getByTestId('web-server-make-folder').count()).toBe(0);
+    // Its browse lists the home's folders with none suggested: public_html is a static site's.
+    await page.evaluate("window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['apps', 'public_html'], truncated: false })");
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await expect.poll(() => panel.getByTestId('web-server-folders').innerText()).toContain('apps');
+    expect(await panel.getByTestId('web-server-browser').innerText()).not.toContain('Suggested');
+    await panel.getByRole('button', { name: 'Close folders' }).click();
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/books/');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    const sent = { mode: 'full', protocol: 'ftps', host: 'ftp.example.com', username: 'books', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' };
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
+      { ...sent, folder: 'apps/gone', appRoot: 'apps/gone' },
+      { ...sent, folder: 'apps/books/', appRoot: 'apps/books' }
+    ]);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1].mode)')).toEqual(['full']);
+    expect(await panel.innerText()).toContain('FTPS to books@ftp.example.com, Node.js app in apps/books');
+  });
+
+  it('opens the Node.js app’s own form when the site gets a server, from the static site’s server and sign-in, and offers no subfolder for an app (#3339)', async () => {
+    const folder = { id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'folder', siteId: 'public_html', siteName: 'books.example', mode: 'static', receipt: null, replaces: null, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'k'.repeat(43) } };
+    await open({
+      setup: `window.__binding = null; window.__bind(${JSON.stringify(folder)}); window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.', canMakeFolder: true } : null;`
+    });
+    const panel = page.getByTestId('web-server-host');
+    await expect.poll(() => panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    // The app's own form: the static site's server and sign-in, and none of its folder or address.
+    await expect.poll(() => panel.getByTestId('web-server-app-note').count()).toBe(1);
+    expect(await panel.getByRole('radio', { name: 'SFTP' }).getAttribute('aria-checked')).toBe('true');
+    expect(await panel.getByLabel('Server', { exact: true }).inputValue()).toBe('ftp.example.com');
+    expect(await panel.getByLabel('User name').inputValue()).toBe('books');
+    expect(await panel.getByLabel('App folder', { exact: true }).inputValue()).toBe('');
+    // Its password is offered for the very same sign-in alone: not on another port.
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
+    await panel.getByLabel('Port').fill('2222');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
+    await panel.getByLabel('Port').fill('');
+    // Nor over FTPS at the same port.
+    await panel.getByRole('radio', { name: 'FTPS' }).click();
+    await panel.getByLabel('Port').fill('22');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
+    await panel.getByRole('radio', { name: 'SFTP' }).click();
+    await panel.getByLabel('Port').fill('');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
+    await panel.getByLabel('Website address').fill('https://app.books.example/');
+    // An app folder the connection can't open is never offered to be made, whatever the answer says.
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/gone');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('can’t open the app’s folder apps/gone');
+    expect(await panel.getByTestId('web-server-make-folder').count()).toBe(0);
+    // At the home folder, Browse never offers the home folder itself as the app's.
+    await page.evaluate("window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['apps', 'public_html'], truncated: false })");
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await expect.poll(() => panel.getByTestId('web-server-folders').innerText()).toContain('apps');
+    expect(await panel.getByRole('button', { name: 'Use the home folder' }).count()).toBe(0);
+    await panel.getByRole('button', { name: 'Close folders' }).click();
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/books');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to app.books.example on Web server');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
+      { mode: 'full', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'apps/gone', appRoot: 'apps/gone', publicUrl: 'https://app.books.example', auth: 'password' },
+      { mode: 'full', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'apps/books', appRoot: 'apps/books', publicUrl: 'https://app.books.example', auth: 'password' }
+    ]);
+    // An app of the author's own there: replaced at the author's word, with no subfolder to try it in.
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate("window.__settlePublish({ ok: false, code: 'existing-site', message: 'The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded.', found: ['package.json'], warnings: [] })");
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
+    expect(await outcome.getByRole('button', { name: 'Try it in a subfolder' }).count()).toBe(0);
+    expect(await outcome.getByRole('button', { name: 'Back up and replace the site' }).getAttribute('class')).toContain('btn-primary');
   });
 
   it('drops a browse’s answer once the server it was asked of changed, and sends no identity accepted for another server (#2660)', async () => {
@@ -6938,7 +7069,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(asked).toContain('Removing shop.test-studio.org from the project later offers to put them back.');
       await question.getByRole('button', { name: 'Cancel' }).click();
       await expect.poll(() => question.count()).toBe(0);
-      expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
+      expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org', www: true }]]);
       expect(await offer.getByRole('button', { name: 'Replace them' }).isVisible()).toBe(true);
 
       // Typed over while the question is open: the offer it asks about is gone, so agreeing replaces nothing.
@@ -6957,10 +7088,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // Agreed: added again with the confirmation the offer gave, and the offer goes with the domain added.
       await offer.getByRole('button', { name: 'Replace them' }).click();
       await question.getByRole('button', { name: 'Replace records' }).click();
+      // The www the author asked for (#3328) goes with the add that replaces them too.
       await expect.poll(() => domainCalls('addDomain')).toEqual([
-        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }],
-        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }],
-        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org', replace: 'S'.repeat(43) }]
+        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org', www: true }],
+        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org', www: true }],
+        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org', www: true, replace: 'S'.repeat(43) }]
       ]);
       await domain('shop.test-studio.org').waitFor();
       expect(await offer.count()).toBe(0);
@@ -7048,6 +7180,95 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await question('blog.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domainCalls('removeDomain')).toHaveLength(3);
       expect((await domainCalls('removeDomain'))[2]).toEqual(['removeDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'blog.test-studio.org' }]);
+    });
+
+    it('offers to send www to a domain added to a Cloudflare Pages project, says what came of it, and what removing it takes (#3328)', async () => {
+      const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' };`;
+      // The host's answer about www for each domain added, as window.__www says.
+      const ANSWER = `window.__www = {}; window.__addAnswer = (request) => { const d = window.__makeDomain(request.name); window.__domains = [...window.__domains.filter((x) => x.name !== d.name), d]; const www = window.__www[request.name]; return { ok: true, domain: structuredClone(d), ...(www ? { www } : {}) }; };`;
+      await open({ setup: `${PAGES} ${ANSWER}` });
+      await openDomains();
+      const field = () => section().getByRole('textbox', { name: 'Your domain' });
+      const offer = () => section().getByTestId('publish-domain-www');
+      const note = (name: string) => page.locator(`[data-testid="publish-domain-left"][data-domain="${name}"]`);
+      const add = async (typed: string) => {
+        if (!(await field().count())) await section().getByTestId('publish-domain-add-another').click();
+        await field().fill(typed);
+      };
+
+      // Nothing typed, or a name at www already: nothing to offer.
+      expect(await offer().count()).toBe(0);
+      await add('www.test-studio.org');
+      expect(await offer().count()).toBe(0);
+      // A name as typed is offered as it will be added; on until unticked.
+      await add('  Test-Studio.ORG ');
+      const box = offer().getByRole('checkbox', { name: 'Also send www.test-studio.org here' });
+      expect(await box.isChecked()).toBe(true);
+      await page.evaluate("window.__www['test-studio.org'] = { status: 'made' }");
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => domain('test-studio.org').count()).toBe(1);
+      expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'test-studio.org', www: true }]]);
+      await expect.poll(() => note('test-studio.org').getAttribute('data-tone')).toBe('done');
+      // Said with the row it added, through the section's live region: a status inserted already full may go unheard.
+      expect(await note('test-studio.org').getAttribute('role')).toBeNull();
+      expect(await note('test-studio.org').innerText()).toContain('Visitors at www.test-studio.org are sent to test-studio.org.');
+      await expect.poll(() => section().getByTestId('publish-domains-announce').innerText()).toMatch(/^test-studio\.org: .*Visitors at www\.test-studio\.org are sent to test-studio\.org\.$/);
+
+      // Skipped: the host's reason is said as a warning, beside the domain, until dismissed.
+      const reason = 'www.studio-two.org is not sent to studio-two.org: the Cloudflare API token does not have the Zone › Single Redirect › Edit permission for studio-two.org.';
+      await page.evaluate(`window.__www['studio-two.org'] = { status: 'skipped', reason: ${JSON.stringify(reason)} }`);
+      await add('studio-two.org');
+      expect(await offer().getByRole('checkbox').isChecked()).toBe(true);
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => note('studio-two.org').count()).toBe(1);
+      expect(await note('studio-two.org').getAttribute('role')).toBe('alert');
+      expect(await note('studio-two.org').getAttribute('data-tone')).toBe('warn');
+      expect(await note('studio-two.org').innerText()).toContain(reason);
+      await note('studio-two.org').getByRole('button', { name: 'Dismiss the note about studio-two.org' }).click();
+      await expect.poll(() => note('studio-two.org').count()).toBe(0);
+
+      // Unticked: not asked for, and the next add offers it again, on.
+      await add('studio-three.org');
+      await offer().getByRole('checkbox').uncheck();
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => domain('studio-three.org').count()).toBe(1);
+      expect((await domainCalls('addDomain')).at(-1)).toEqual(['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'studio-three.org' }]);
+      await add('studio-four.org');
+      expect(await offer().getByRole('checkbox').isChecked()).toBe(true);
+      // A draft unticked and cancelled: the next one offers it on again.
+      await offer().getByRole('checkbox').uncheck();
+      await section().getByRole('button', { name: 'Cancel' }).click();
+      await add('studio-four.org');
+      expect(await offer().getByRole('checkbox').isChecked()).toBe(true);
+
+      // Removing the bare domain says its redirect goes too; the note about it goes with the domain.
+      await page.evaluate("window.__dnsOf = { 'test-studio.org': { record: 'made', www: 'made' }, 'studio-three.org': { record: 'made', www: 'unknown' } }");
+      await choose('test-studio.org', 'Remove…');
+      const question = page.getByRole('dialog', { name: 'Remove test-studio.org?' });
+      await question.waitFor();
+      expect(await question.innerText()).toContain('The redirect from www.test-studio.org that SiteOrigin Builder added with it is removed as well, with any DNS record it added for that.');
+      await question.getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('test-studio.org').count()).toBe(0);
+      await expect.poll(() => note('test-studio.org').count()).toBe(0);
+      await choose('studio-three.org', 'Remove…');
+      const unsure = page.getByRole('dialog', { name: 'Remove studio-three.org?' });
+      await unsure.waitFor();
+      expect(await unsure.innerText()).toContain('Whether SiteOrigin Builder sent www.studio-three.org here could not be checked.');
+      await unsure.getByRole('button', { name: 'Cancel' }).click();
+      // Nothing checked at all: the one note says the redirect may go too.
+      await page.evaluate("window.__dnsOf = { 'studio-three.org': { record: 'unknown', www: 'unknown' } }");
+      await choose('studio-three.org', 'Remove…');
+      await unsure.waitFor();
+      expect(await unsure.innerText()).toContain('If SiteOrigin Builder added one in Cloudflare, or a redirect from www.studio-three.org, it tries to remove that too');
+      expect(await unsure.innerText()).not.toContain('Whether SiteOrigin Builder sent');
+      await unsure.getByRole('button', { name: 'Cancel' }).click();
+
+      // A Netlify site is never offered it.
+      await page.context().close();
+      await open({ setup: `${DOMAINS} window.__domains = [];` });
+      await openDomains();
+      await add('test-studio.org');
+      expect(await offer().count()).toBe(0);
     });
 
     it('matches inline button heights to their adjacent fields across the Publish dialog (#2867)', async () => {

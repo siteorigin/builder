@@ -18,9 +18,16 @@
  * detaches it, then deletes the CNAME the app made for it (#3326): only one at the name, to the project's own address,
  * with the app's comment. Any other record stays: it may be older than the app, or kept by someone else. The records
  * adding it replaced go back in its place when the author asks, in the same one change, while the name has no other.
+ *
+ * The bare domain of a zone on the account can also have its www sent to it (#3328), when the author asks: a Single
+ * Redirect rule added to the zone's redirect rules (Zone › Single Redirect › Edit), from any path at www, over HTTP or
+ * HTTPS, to the same path and query at the bare domain, and a proxied placeholder record at www when there is none, as a
+ * rule runs only for a name Cloudflare answers for. A record already at www, or a rule of the author's for it, is left
+ * as it is, and the redirect is skipped with the reason. Removing the bare domain deletes the rule and the placeholder
+ * the app made, matched as its CNAME is, and leaves every other rule in the zone.
  */
 import { Resolver } from 'node:dns/promises';
-import { dnsRecordsInWords, HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingReplacedDns, type HostingReplacedDnsRecord } from '@shared/hosting';
+import { dnsRecordsInWords, HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, type HostingDnsMade, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingWwwRedirect } from '@shared/hosting';
 import { withArticle } from '@shared/collections';
 import { redactSecrets } from '../sources/redact';
 import { replacedRecordOk } from './binding';
@@ -34,6 +41,7 @@ import {
   hostingErrorOf,
   isObject,
   MAX_RETRY_AFTER_MS,
+  REDIRECT_EDIT_PERMISSION,
   Stopped,
   tokenRefused,
   ZONE_READ_PERMISSION,
@@ -60,6 +68,37 @@ const GONE_PAUSE_MS = 1_000;
 const LAST_LOOK_MS = 3_500;
 /** How often a record is tried for, each time only once the project and the record have been read again. */
 const DELETE_TRIES = 3;
+/** The phase of a zone's Single Redirect rules: its entrypoint ruleset holds them, in order. */
+const REDIRECT_PHASE = 'http_request_dynamic_redirect';
+const RULESET_ID_RE = /^[A-Za-z0-9]{1,64}$/;
+/** Cloudflare's code for a request it could not route (an ID that is no object's), as against a ruleset that is not there. */
+const NO_ROUTE_CODE = 7003;
+/** The description of the redirect rule the app adds: with its expression and target, what tells its own rule from any other. */
+const WWW_RULE = 'Sends www to the custom domain of the Cloudflare Pages project.';
+/**
+ * The record the app puts at www when there is none, and its comment: a proxied address from the range kept for
+ * discarding traffic, so Cloudflare answers for www and its redirect runs, and nothing ever reaches the address itself.
+ */
+const WWW_ADDRESS = '100::';
+const WWW_COMMENT = 'Placeholder for the redirect from www to the custom domain of the Cloudflare Pages project.';
+
+/** The rule that sends `www.<name>` to `name`, as the app adds it: any path, over HTTP or HTTPS, kept with its query, in one 301. */
+const wwwRule = (name: string) => ({
+  expression: `http.host eq "www.${name}"`,
+  description: WWW_RULE,
+  action: 'redirect',
+  action_parameters: { from_value: { status_code: 301, target_url: { expression: `concat("https://${name}", http.request.uri.path)` }, preserve_query_string: true } },
+  enabled: true
+});
+
+/** A Single Redirect rule as Cloudflare lists it in a zone's entrypoint. */
+interface RedirectRule {
+  id: string;
+  expression: string;
+  enabled: boolean;
+  /** Whether it is the rule the app adds for `name`: its description, expression and target exactly. */
+  own: (name: string) => boolean;
+}
 
 /** A Pages custom domain, as Cloudflare reports it. */
 interface PagesDomain {
@@ -108,7 +147,39 @@ const sameRecords = (a: readonly DnsRecordInWay[], b: readonly DnsRecordInWay[])
 };
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
+/** `s` with its first letter in capitals, to begin a sentence. */
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const hostOf = (v: unknown) => text(v).trim().toLowerCase().replace(/\.$/, '');
+
+const ruleOf = (v: unknown): RedirectRule | null => {
+  if (!isObject(v) || typeof v.id !== 'string' || !v.id) return null;
+  const params = isObject(v.action_parameters) ? v.action_parameters : {};
+  const from = isObject(params.from_value) ? params.from_value : {};
+  const target = isObject(from.target_url) ? from.target_url : {};
+  return {
+    id: v.id,
+    expression: text(v.expression),
+    enabled: v.enabled !== false,
+    own: (name) => {
+      const made = wwwRule(name);
+      return (
+        v.description === made.description &&
+        v.expression === made.expression &&
+        v.action === made.action &&
+        target.expression === made.action_parameters.from_value.target_url.expression &&
+        target.value === undefined &&
+        from.status_code === 301 &&
+        from.preserve_query_string === true
+      );
+    }
+  };
+};
+
+/** Whether a rule's expression names `host` itself (not a longer name it begins, such as `www.example.com.au`). */
+const names = (expression: string, host: string) => new RegExp(`(?<![a-z0-9-])${host.replace(/\./g, '\\.')}(?![a-z0-9.-])`, 'i').test(expression);
+
+/** The placeholder the app put at `www` for its redirect: an AAAA record to WWW_ADDRESS with its comment, whatever its proxy. */
+const placeholder = (r: { type: string; name: string; content: string; comment: string }, www: string) => r.type === 'AAAA' && r.name === www && r.content === WWW_ADDRESS && r.comment === WWW_COMMENT;
 
 const domainOf = (v: unknown): PagesDomain | null => {
   if (!isObject(v) || typeof v.name !== 'string' || typeof v.status !== 'string') return null;
@@ -338,7 +409,16 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     const zone = where.zone;
     const at = zone ? await recordsAt(token, zone, name, signal) : [];
     let routed = at.some((r) => routes(r, pagesHost));
-    const conflict = zone ? inWay(token, name, zone, at.filter((r) => !routes(r, pagesHost))) : null;
+    const others = at.filter((r) => !routes(r, pagesHost));
+    // The app's own placeholder for a redirect from www (#3328): the bare domain it sends visitors to is said, and it is
+    // never offered to be replaced, as that redirect stands on it.
+    const bare = name.slice('www.'.length);
+    if (zone && name.startsWith('www.') && others.some((r) => placeholder(r, name)))
+      throw new HostingError(
+        'failed',
+        `${name} is sent to ${bare} by the redirect SiteOrigin Builder added with ${bare}. To add ${name} as a domain of its own, remove ${bare} from the project first, or delete that redirect rule in Cloudflare’s Rules settings and the AAAA record at ${name}, then add ${name} again.`
+      );
+    const conflict = zone ? inWay(token, name, zone, others) : null;
     if (conflict && !(await replace?.(conflict))) throw conflict;
     let replacing = conflict?.records ?? [];
 
@@ -558,15 +638,199 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
   }
 
-  async function domainDns(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomainDns> {
-    const path = pathOf(target, name);
+  /** The zone's Single Redirect rules (its entrypoint for them), or null when it has none yet. */
+  async function redirectRules(token: string, zone: { id: string; name: string }, signal?: AbortSignal): Promise<{ id: string; rules: RedirectRule[] } | null> {
+    let result: unknown;
     try {
-      const at = await ownDns(token, target.accountId, path, name, signal);
-      return at && (await madeIn(token, at.zone, at.pagesHost, name, signal)).length ? 'made' : 'kept';
+      result = (await retried<unknown>(`/zones/${zone.id}/rulesets/phases/${REDIRECT_PHASE}/entrypoint`, { auth: token, signal })).result;
+    } catch (e) {
+      // A zone that never had a redirect rule has no entrypoint for them; a request Cloudflare could not route says nothing of that.
+      if (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e) && !e.codes.includes(NO_ROUTE_CODE)) return null;
+      throw e;
+    }
+    return rulesetOf(result);
+  }
+
+  /** A ruleset as Cloudflare sent it, or a failure when its reply cannot be read. */
+  function rulesetOf(result: unknown): { id: string; rules: RedirectRule[] } {
+    if (!isObject(result) || typeof result.id !== 'string' || !RULESET_ID_RE.test(result.id) || (result.rules !== undefined && !Array.isArray(result.rules)))
+      throw new HostingError('failed', 'Cloudflare’s reply about the zone’s redirect rules could not be read. Try again.');
+    return { id: result.id, rules: ((result.rules ?? []) as unknown[]).map(ruleOf).filter((r): r is RedirectRule => !!r) };
+  }
+
+  /** The app's placeholders at `www` in `zone`, as its records say now. */
+  const placeholdersAt = async (token: string, zone: { id: string; name: string }, www: string, signal?: AbortSignal) => (await recordsAt(token, zone, www, signal)).filter((r) => placeholder(r, www));
+
+  /**
+   * What is at `www.<name>` that a redirect of the app's may stand on: its placeholders, and whether a proxied CNAME to
+   * `name` itself is there (which the app's rule uses as it stands, with no placeholder).
+   */
+  async function wwwFooting(token: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal) {
+    const www = `www.${name}`;
+    const at = await recordsAt(token, zone, www, signal);
+    return { placeholders: at.filter((r) => placeholder(r, www)), fronted: at.some((r) => r.type === 'CNAME' && r.content === name && r.proxied) };
+  }
+
+  /**
+   * Whether removing `name` would take a redirect from its www that the app made (#3328): only for the bare domain of
+   * `zone`. Its rule or its placeholder is enough. Rules the token may not read leave it unknown wherever the app's rule
+   * could stand (its placeholder, or a CNAME it uses), and kept elsewhere: the app made none there.
+   */
+  async function wwwMade(token: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal): Promise<HostingDnsMade> {
+    let footing: Awaited<ReturnType<typeof wwwFooting>> | null;
+    try {
+      footing = await wwwFooting(token, zone, name, signal);
     } catch (e) {
       if (e instanceof HostingError && e.code === 'cancelled') throw e;
-      return 'unknown';
+      footing = null;
     }
+    if (footing?.placeholders.length) return 'made';
+    try {
+      const set = await redirectRules(token, zone, signal);
+      return set?.rules.some((r) => r.own(name)) ? 'made' : footing ? 'kept' : 'unknown';
+    } catch (e) {
+      if (e instanceof Stopped || signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+      return deniedHere(e) && footing && !footing.fronted ? 'kept' : 'unknown';
+    }
+  }
+
+  async function domainDns(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomainDns> {
+    const path = pathOf(target, name);
+    let at: Awaited<ReturnType<typeof ownDns>>;
+    try {
+      at = await ownDns(token, target.accountId, path, name, signal);
+    } catch (e) {
+      if (e instanceof HostingError && e.code === 'cancelled') throw e;
+      return { record: 'unknown', www: 'unknown' };
+    }
+    if (!at) return { record: 'kept', www: 'kept' };
+    let record: HostingDnsMade;
+    try {
+      record = (await madeIn(token, at.zone, at.pagesHost, name, signal)).length ? 'made' : 'kept';
+    } catch (e) {
+      if (e instanceof HostingError && e.code === 'cancelled') throw e;
+      record = 'unknown';
+    }
+    return { record, www: at.zone.name === name ? await wwwMade(token, at.zone, name, signal) : 'kept' };
+  }
+
+  /**
+   * Delete one thing the app made for `name` by its ID, as removing the domain does (#3326). Each try looks at it again
+   * first (`mine`: whether it is still there as the app made it; changed since, it is the author's own, and stays), then
+   * asks the project last, and once, whether it has `name` again: added again meanwhile (from another computer, or the
+   * project opened again), it is in use. The last look deletes nothing, and says what became of the try before it.
+   * `gone`: deleted, or not there; `denied`: the token may not delete it; `again`: the project has `name` again;
+   * `unsure`: Cloudflare did not say.
+   */
+  async function deleteOwn(token: string, path: string, name: string, id: string, mine: () => Promise<boolean>, remove: () => Promise<unknown>, signal?: AbortSignal): Promise<'gone' | 'denied' | 'again' | 'unsure'> {
+    let again = false;
+    for (let attempt = 1; ; attempt++) {
+      let pause = GONE_PAUSE_MS * attempt;
+      try {
+        if (!(await mine())) return 'gone';
+        if (attempt > DELETE_TRIES || !RECORD_ID_RE.test(id)) break;
+        again = await listed(call, token, path, name, signal);
+        if (!again) {
+          try {
+            await remove();
+            return 'gone';
+          } catch (e) {
+            if (deniedHere(e)) return 'denied';
+            throw e;
+          }
+        }
+      } catch (e) {
+        // No answer, busy, or gone already (404): looked at again, as a reply that was lost may have been a yes.
+        if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)))) break;
+        if (e instanceof CloudflareRefused && e.retryAfterMs !== null) pause = e.retryAfterMs;
+        if (pause > MAX_RETRY_AFTER_MS) break;
+      }
+      if (!(await sleep(pause, signal).then(() => true, () => false))) break;
+    }
+    return again ? 'again' : 'unsure';
+  }
+
+  /**
+   * Delete the redirect from `www.<name>` and its placeholder that the app made (#3328), once `name` is off the project:
+   * the rule first, each matched exactly and deleted by its ID, and every other rule and record left. The placeholder
+   * goes only once the rule is surely gone: a rule left without it could still run for www through a wildcard record, or
+   * a record added there later, where nothing would show it is the app's. What could not be deleted, or looked for, is
+   * said; nothing said when all is done.
+   */
+  async function removeWww(token: string, path: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal): Promise<string> {
+    const www = `www.${name}`;
+    const rule = `the redirect rule from ${www} that SiteOrigin Builder added with ${name}, described “${WWW_RULE}”,`;
+    const record = `the AAAA record SiteOrigin Builder added at ${www} for that redirect, with the comment “${WWW_COMMENT}”,`;
+    const said: string[] = [];
+    let footing: Awaited<ReturnType<typeof wwwFooting>> | null = null;
+    try {
+      footing = await wwwFooting(token, zone, name, signal);
+    } catch {
+      footing = null;
+    }
+    let set: Awaited<ReturnType<typeof redirectRules>> = null;
+    let unread: unknown = null;
+    try {
+      set = await redirectRules(token, zone, signal);
+    } catch (e) {
+      unread = e;
+    }
+    const own = set?.rules.filter((r) => r.own(name)) ?? [];
+    let deleted = 0;
+    const again = () =>
+      deleted
+        ? `The project lists ${name} again, so ${record} was kept in ${zone.name}, but the redirect from ${www} was deleted already. Add ${name} again to send ${www} to it once more.`
+        : `The project lists ${name} again, so the redirect from ${www} that SiteOrigin Builder added with it was kept in ${zone.name}.`;
+    for (const r of own) {
+      const done = await deleteOwn(
+        token,
+        path,
+        name,
+        r.id,
+        async () => !!(await redirectRules(token, zone, signal))?.rules.some((x) => x.id === r.id && x.own(name)),
+        () => call<unknown>(`/zones/${zone.id}/rulesets/${set!.id}/rules/${r.id}`, { auth: token, method: 'DELETE', signal }),
+        signal
+      );
+      if (done === 'again') return again();
+      if (done === 'gone') deleted++;
+      if (done === 'denied') said.push(`${cap(rule)} is still in the redirect rules of ${zone.name}, as the API token does not have the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s Rules settings.`);
+      if (done === 'unsure') said.push(`${cap(rule)} may still be in the redirect rules of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s Rules settings.`);
+    }
+    // Rules that could not be read: said wherever the app's rule could stand, and always when the refusal was not the permission's.
+    if (unread && !(deniedHere(unread) && footing && !footing.placeholders.length && !footing.fronted)) {
+      const needs = deniedHere(unread) ? `: checking them takes the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}` : '';
+      said.push(`SiteOrigin Builder could not check the redirect rules of ${zone.name}${needs}. If ${rule} is there, delete it in Cloudflare’s Rules settings.`);
+    }
+    let ruleGone = !unread && deleted === own.length;
+    // None of the app's rules left, read again just before its record goes: a rule made since the first read keeps it.
+    if (ruleGone && footing?.placeholders.length)
+      ruleGone = await redirectRules(token, zone, signal).then(
+        (now) => !now?.rules.some((r) => r.own(name)),
+        () => false
+      );
+    if (!footing) {
+      if (own.length || unread) said.push(`SiteOrigin Builder could not check the DNS records of ${www}. Once the redirect from it is gone, delete ${record} in Cloudflare’s DNS settings, if it is there.`);
+      return said.join(' ');
+    }
+    for (const p of footing.placeholders) {
+      if (!ruleGone) {
+        said.push(`${cap(record)} was kept until that rule is gone: delete it in Cloudflare’s DNS settings after the rule.`);
+        break;
+      }
+      const done = await deleteOwn(
+        token,
+        path,
+        name,
+        p.id,
+        async () => (await placeholdersAt(token, zone, www, signal)).some((x) => x.id === p.id),
+        () => call<unknown>(`/zones/${zone.id}/dns_records/${p.id}`, { auth: token, method: 'DELETE', signal }),
+        signal
+      );
+      if (done === 'again') return again();
+      if (done === 'denied') said.push(`${cap(record)} is still in the Cloudflare DNS of ${zone.name}, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s DNS settings.`);
+      if (done === 'unsure') said.push(`${cap(record)} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s DNS settings.`);
+    }
+    return said.join(' ');
   }
 
   /** Whether `k` is at the name again: Cloudflare takes no second record of the same type and value, whatever its settings. */
@@ -598,91 +862,300 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       if (at) made = await madeIn(token, at.zone, at.pagesHost, name, signal);
     } catch (e) {
       const needs = e instanceof HostingError && e.code === 'auth-rejected' ? ` Checking them takes the ${ZONE_READ_PERMISSION} permission, and Zone › DNS › Read or Edit, for its zone.` : '';
-      return { left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it that points at this project’s pages.dev address and has the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.${notBack('')}` };
+      const www = name.startsWith('www.') ? '' : ` If it sent www.${name} to it, delete that redirect too, described “${WWW_RULE}” in Cloudflare’s Rules settings, and then the AAAA record at www.${name} with the comment “${WWW_COMMENT}”.`;
+      return { left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it that points at this project’s pages.dev address and has the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.${notBack('')}${www}` };
     }
-    // Put back only in the zone they were in: a name whose DNS has moved since is the new zone's to say.
-    const restoring = kept && at && at.zone.id === restore?.zoneId ? kept : null;
-    const moved = kept && !restoring ? notBack(`, as ${name} is no longer in the Cloudflare zone they were in`) : '';
-    const done = moved ? { left: `${name} was removed from the project.${moved}` } : undefined;
-    if (!at || (!made.length && !restoring)) return done;
-    const { zone, pagesHost } = at;
-    const record = `the CNAME record SiteOrigin Builder added for it, pointing at ${pagesHost},`;
-    const remedy = `If ${name} is no longer on the project, delete it in Cloudflare’s DNS settings, or visitors get an error.`;
-    // Cloudflare has one CNAME at a name: the one matched here is the only one ever deleted, by its ID. Each try looks at
-    // the name again (the CNAME repointed or commented on since is the author's own, and stays; another record there
-    // is someone's, and nothing is put back over it), then asks the project last, and once: added again meanwhile (from
-    // another computer, or the project opened again), it is served through this record. The CNAME and the records it
-    // replaced change places in one change, made whole or not at all. The last look changes nothing, and says what
-    // became of the try before it.
-    const id = made[0]?.id ?? null;
-    let again = false;
-    let taken: HostingReplacedDnsRecord[] | null = null;
-    let refused = false;
-    let mine = id !== null;
-    for (let attempt = 1; ; attempt++) {
-      let pause = GONE_PAUSE_MS * attempt;
-      try {
-        const rs = await recordsAt(token, zone, name, signal);
-        mine = id !== null && rs.some((r) => r.id === id && isMade(r, pagesHost));
-        if (restoring) {
-          if (!mine && putBack(rs, restoring)) return;
-          if (!mine && rs.length) {
-            // Someone's records at the name: nothing is put over them, and only those not there already are said.
-            taken = restoring.filter((k) => !isBack(rs, k));
-            break;
+    /** The domain's own record, and the records adding it replaced (#3327): what is left to say of them, if anything. */
+    const ownRecord = async (at: NonNullable<Awaited<ReturnType<typeof ownDns>>> | null): Promise<{ left: string; listed?: true } | void> => {
+      // Put back only in the zone they were in: a name whose DNS has moved since is the new zone's to say.
+      const restoring = kept && at && at.zone.id === restore?.zoneId ? kept : null;
+      const moved = kept && !restoring ? notBack(`, as ${name} is no longer in the Cloudflare zone they were in`) : '';
+      const done = moved ? { left: `${name} was removed from the project.${moved}` } : undefined;
+      if (!at || (!made.length && !restoring)) return done;
+      const { zone, pagesHost } = at;
+      const record = `the CNAME record SiteOrigin Builder added for it, pointing at ${pagesHost},`;
+      const remedy = `If ${name} is no longer on the project, delete it in Cloudflare’s DNS settings, or visitors get an error.`;
+      // Cloudflare has one CNAME at a name: the one matched here is the only one ever deleted, by its ID. Each try looks at
+      // the name again (the CNAME repointed or commented on since is the author's own, and stays; another record there
+      // is someone's, and nothing is put back over it), then asks the project last, and once: added again meanwhile (from
+      // another computer, or the project opened again), it is served through this record. The CNAME and the records it
+      // replaced change places in one change, made whole or not at all. The last look changes nothing, and says what
+      // became of the try before it.
+      const id = made[0]?.id ?? null;
+      let again = false;
+      let taken: HostingReplacedDnsRecord[] | null = null;
+      let refused = false;
+      let mine = id !== null;
+      for (let attempt = 1; ; attempt++) {
+        let pause = GONE_PAUSE_MS * attempt;
+        try {
+          const rs = await recordsAt(token, zone, name, signal);
+          mine = id !== null && rs.some((r) => r.id === id && isMade(r, pagesHost));
+          if (restoring) {
+            if (!mine && putBack(rs, restoring)) return;
+            if (!mine && rs.length) {
+              // Someone's records at the name: nothing is put over them, and only those not there already are said.
+              taken = restoring.filter((k) => !isBack(rs, k));
+              break;
+            }
+          } else if (!mine) return done;
+          if (attempt > DELETE_TRIES || (mine && !RECORD_ID_RE.test(id ?? ''))) break;
+          again = await listed(call, token, path, name, signal);
+          if (!again) {
+            try {
+              if (restoring)
+                await call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
+                  auth: token,
+                  method: 'POST',
+                  json: { deletes: mine ? [{ id }] : [], posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl })) },
+                  signal
+                });
+              else await call<unknown>(`/zones/${zone.id}/dns_records/${id}`, { auth: token, method: 'DELETE', signal });
+              return restoring ? undefined : done;
+            } catch (e) {
+              if (deniedHere(e))
+                return {
+                  left: mine
+                    ? `${name} was removed from the project, but ${record} is still in the Cloudflare DNS of ${zone.name}, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s DNS settings: until then, visitors to ${name} get an error.${notBack('')}`
+                    : `${name} was removed from the project.${notBack(`, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}`)}`
+                };
+              // Refused outright: nothing of the change was made.
+              refused = e instanceof CloudflareRefused && e.status !== 404 && !busy(e);
+              throw e;
+            }
           }
-        } else if (!mine) return done;
-        if (attempt > DELETE_TRIES || (mine && !RECORD_ID_RE.test(id ?? ''))) break;
-        again = await listed(call, token, path, name, signal);
-        if (!again) {
-          try {
-            if (restoring)
-              await call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
-                auth: token,
-                method: 'POST',
-                json: { deletes: mine ? [{ id }] : [], posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl })) },
-                signal
-              });
-            else await call<unknown>(`/zones/${zone.id}/dns_records/${id}`, { auth: token, method: 'DELETE', signal });
-            return restoring ? undefined : done;
-          } catch (e) {
-            if (deniedHere(e))
-              return {
-                left: mine
-                  ? `${name} was removed from the project, but ${record} is still in the Cloudflare DNS of ${zone.name}, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s DNS settings: until then, visitors to ${name} get an error.${notBack('')}`
-                  : `${name} was removed from the project.${notBack(`, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}`)}`
-              };
-            // Refused outright: nothing of the change was made.
-            refused = e instanceof CloudflareRefused && e.status !== 404 && !busy(e);
-            throw e;
-          }
+        } catch (e) {
+          // No answer, busy, or gone already (404): looked at again, as a reply that was lost may have been a yes.
+          if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)))) break;
+          if (e instanceof CloudflareRefused && e.retryAfterMs !== null) pause = e.retryAfterMs;
+          if (pause > MAX_RETRY_AFTER_MS) break;
         }
-      } catch (e) {
-        // No answer, busy, or gone already (404): looked at again, as a reply that was lost may have been a yes.
-        if (!(busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)))) break;
-        if (e instanceof CloudflareRefused && e.retryAfterMs !== null) pause = e.retryAfterMs;
-        if (pause > MAX_RETRY_AFTER_MS) break;
+        if (!(await sleep(pause, signal).then(() => true, () => false))) break;
       }
-      if (!(await sleep(pause, signal).then(() => true, () => false))) break;
-    }
-    if (taken) return { left: `${name} was removed from the project.${notBack(`, as the Cloudflare DNS of ${zone.name} has other records for ${name} now`, taken)}` };
-    if (restoring && refused) {
-      // Said as the name is now: a try before whose reply was lost may have put them back after all, and this refusal
-      // was of the same ones again; or someone changed the name meanwhile.
-      const last = await recordsAt(token, zone, name, signal).catch(() => null);
-      let missing = restoring;
-      if (last) {
-        mine = id !== null && last.some((r) => r.id === id && isMade(r, pagesHost));
-        missing = restoring.filter((k) => !isBack(last, k));
-        if (!mine && !missing.length) return;
+      if (taken) return { left: `${name} was removed from the project.${notBack(`, as the Cloudflare DNS of ${zone.name} has other records for ${name} now`, taken)}` };
+      if (restoring && refused) {
+        // Said as the name is now: a try before whose reply was lost may have put them back after all, and this refusal
+        // was of the same ones again; or someone changed the name meanwhile.
+        const last = await recordsAt(token, zone, name, signal).catch(() => null);
+        let missing = restoring;
+        if (last) {
+          mine = id !== null && last.some((r) => r.id === id && isMade(r, pagesHost));
+          missing = restoring.filter((k) => !isBack(last, k));
+          if (!mine && !missing.length) return;
+        }
+        return { left: mine ? `${name} was removed from the project, but Cloudflare refused to put back the DNS records it replaced, so ${record} is still in the Cloudflare DNS of ${zone.name}. ${remedy}${notBack('', missing)}` : `${name} was removed from the project.${notBack(', as Cloudflare refused them', missing)}` };
       }
-      return { left: mine ? `${name} was removed from the project, but Cloudflare refused to put back the DNS records it replaced, so ${record} is still in the Cloudflare DNS of ${zone.name}. ${remedy}${notBack('', missing)}` : `${name} was removed from the project.${notBack(', as Cloudflare refused them', missing)}` };
-    }
-    // Still the project's (#3327): what adding it replaced stays kept, for when it is removed again.
-    const stillKept = kept ? ` The DNS records it replaced were not put back: removing ${name} again offers to.` : '';
-    if (again) return { left: mine ? `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}${stillKept}` : `The project lists ${name} again, so nothing was changed in its DNS.${stillKept}`, listed: true };
-    return { left: mine ? `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. ${remedy}${maybeBack}` : `${name} was removed from the project.${maybeBack}` };
+      // Still the project's (#3327): what adding it replaced stays kept, for when it is removed again.
+      const stillKept = kept ? ` The DNS records it replaced were not put back: removing ${name} again offers to.` : '';
+      if (again) return { left: mine ? `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}${stillKept}` : `The project lists ${name} again, so nothing was changed in its DNS.${stillKept}`, listed: true };
+      return { left: mine ? `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. ${remedy}${maybeBack}` : `${name} was removed from the project.${maybeBack}` };
+    };
+    const own = await ownRecord(at);
+    // The bare domain of its zone: the redirect from its www goes with it (#3328), unless the project lists it again.
+    if (own?.listed || !at || at.zone.name !== name) return own;
+    const www = await removeWww(token, path, at.zone, name, signal);
+    if (!www) return own;
+    return { left: own ? `${own.left} ${www}` : www };
   }
 
-  return { addDomain, listDomains, getDomain, removeDomain, domainDns };
+  /**
+   * Send `www.<name>` to `name` (#3328): only for the bare domain of an active zone on the account whose www is kept in
+   * that zone. The rule is added first, so a token without the permission, or a zone with all the rules its plan
+   * allows, makes nothing; then the placeholder at www, when nothing is there. A record already at www stays as it is,
+   * and only a proxied CNAME to `name` itself is taken as it stands (Cloudflare answers for it, and it goes there
+   * already); anything else there, or a rule of the author's naming www, skips the redirect. An add that finds the
+   * app's own rule and record in place makes nothing new.
+   */
+  async function redirectWww(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingWwwRedirect | null> {
+    pathOf(target, name);
+    const www = `www.${name}`;
+    if (name.startsWith('www.') || hostingDomainName(www) !== www) return null;
+    const not = `${www} is not sent to ${name}`;
+    const skipped = (reason: string): HostingWwwRedirect => ({ status: 'skipped', reason: `${not}: ${reason}` });
+    const cancelled = (e: unknown) => e instanceof Stopped || signal?.aborted || (e instanceof HostingError && e.code === 'cancelled');
+    /** Cloudflare's own words about a refusal, cut short: the author's next step is said after them. */
+    const saidOf = (e: unknown) => (e instanceof CloudflareRefused && e.said && !tokenRefused(e) ? ` Cloudflare said: ${e.said.slice(0, 200)}` : '');
+    /** Anything else that stopped it: what Cloudflare said, if anything, and that adding the domain again tries once more. */
+    const failed = (e: unknown, doing: string) => {
+      if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
+      const why =
+        e instanceof CloudflareUnreachable
+          ? e.timedOut
+            ? ' Cloudflare took too long to answer.'
+            : ' Cloudflare could not be reached.'
+          : e instanceof CloudflareRefused
+            ? saidOf(e) || ` Cloudflare answered ${e.status}.`
+            : e instanceof HostingError
+              ? ` ${e.message}`
+              : '';
+      return skipped(`SiteOrigin Builder could not ${doing}.${why} Add ${name} again to try once more.`);
+    };
+    const permission = (zone: string) => skipped(`the Cloudflare API token does not have the ${REDIRECT_EDIT_PERMISSION} permission for ${zone}. Edit the token in Cloudflare to give it that permission, then add ${name} again.`);
+    /** A record at www the redirect cannot stand on: anything but the app's placeholder or a proxied CNAME to `name` itself. */
+    const foreign = (r: { type: string; content: string; comment: string; name: string; proxied: boolean }) => !placeholder(r, www) && !(r.type === 'CNAME' && r.content === name && r.proxied);
+    const occupied = (zone: string, other: { type: string; said: string; proxied: boolean }, after = '') =>
+      skipped(
+        `it already has ${withArticle(other.type)} record in the Cloudflare DNS of ${zone}${other.said ? `, pointing at ${other.said}` : ''}${other.proxied ? '' : ', not proxied'}, which SiteOrigin Builder leaves as it is. To send ${www} to ${name}, delete that record in Cloudflare’s DNS settings, then add ${name} again.${after}`
+      );
+
+    let where: Place;
+    let zoneOfWww: Place['zone'];
+    try {
+      where = await place(token, target.accountId, name, true, signal);
+      if (!where.zone) return where.apex ? skipped(`Cloudflare sends it there only once the DNS of ${name} is on this Cloudflare account. Add ${name} again once it is.`) : null;
+      if (where.zone.name !== name) return null;
+      zoneOfWww = (await zoneOf(token, target.accountId, www, true, signal)).zone;
+    } catch (e) {
+      return failed(e, `read the zone of ${name}`);
+    }
+    const zone = where.zone;
+    // A www handed to other name servers, or kept in a zone of its own, is not this zone's to send.
+    if (zoneOfWww?.id !== zone.id) return skipped(`its DNS is not kept in the Cloudflare zone of ${name}.`);
+
+    let there: Awaited<ReturnType<typeof recordsAt>>;
+    try {
+      there = await recordsAt(token, zone, www, signal);
+    } catch (e) {
+      if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
+      return skipped(e instanceof HostingError && e.code === 'auth-rejected' ? `the Cloudflare API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Edit the token in Cloudflare to give it that permission, then add ${name} again.` : `SiteOrigin Builder could not read the DNS records of ${www}. Add ${name} again to try once more.`);
+    }
+    const other = there.find(foreign);
+    if (other) return occupied(zone.name, other);
+    // The app's placeholder with its proxy turned off: Cloudflare does not answer for www, so no rule of its would run.
+    if (there.some((r) => placeholder(r, www) && !r.proxied))
+      return skipped(`the AAAA record SiteOrigin Builder added at ${www} for the redirect is not proxied, so Cloudflare does not answer for ${www}. Turn its proxy on in Cloudflare’s DNS settings, or delete it, then add ${name} again.`);
+
+    /** What a zone's rules say of www: the app's rule to use, a reason to skip, or nothing there for it yet. */
+    const judge = (now: { id: string; rules: RedirectRule[] } | null): { use: { ruleset: string; id: string } } | { skip: HostingWwwRedirect } | null => {
+      // An author's rule naming www may run before the app's: theirs is left to send www, whatever the app's says.
+      if (now?.rules.some((r) => r.enabled && !r.own(name) && names(r.expression, www))) return { skip: skipped(`a redirect rule of ${zone.name} already names ${www}, which SiteOrigin Builder leaves as it is.`) };
+      const mine = now?.rules.find((r) => r.own(name));
+      if (mine && !mine.enabled) return { skip: skipped(`the redirect SiteOrigin Builder added for it in ${zone.name} is turned off in Cloudflare’s Rules settings. Turn it on there, or delete it and add ${name} again.`) };
+      if (mine) return { use: { ruleset: now!.id, id: mine.id } };
+      return null;
+    };
+    let set: Awaited<ReturnType<typeof redirectRules>>;
+    try {
+      set = await redirectRules(token, zone, signal);
+    } catch (e) {
+      if (deniedHere(e)) return permission(zone.name);
+      return failed(e, `read the redirect rules of ${zone.name}`);
+    }
+    const first = judge(set);
+    if (first && 'skip' in first) return first.skip;
+    // The rule to send www, and whether this call made it: only one it made is ever taken off again.
+    let rule = first?.use ?? null;
+    let made = false;
+    if (!rule) {
+      const body = wwwRule(name);
+      /** The rule a call made, in the ruleset Cloudflare answered with: the last of the app's there, as an append goes on the end. */
+      const ownIn = (result: unknown) => {
+        const now = rulesetOf(result);
+        const r = now.rules.filter((x) => x.own(name)).at(-1);
+        return r ? { ruleset: now.id, id: r.id } : null;
+      };
+      const append = async (ruleset: string) => ownIn((await call<unknown>(`/zones/${zone.id}/rulesets/${ruleset}/rules`, { auth: token, method: 'POST', json: body, signal })).result);
+      /** The zone's rules read again, and what they say of www now; undefined when they could not be read. */
+      const reread = () =>
+        redirectRules(token, zone, signal).then(
+          (now) => ({ now, said: judge(now) }),
+          () => undefined
+        );
+      const refusedHere = (e: unknown) => e instanceof CloudflareRefused && !deniedHere(e) && !tokenRefused(e) && e.status >= 400 && e.status < 500 && ![404, 429].includes(e.status);
+      let refusal: unknown = null;
+      try {
+        // Added once: appended to the zone's rules, after the author's, or as the first of an entrypoint made for them.
+        // The entrypoint is made, never put in place whole: that would replace any rule the author made meanwhile.
+        rule = set ? await append(set.id) : ownIn((await call<unknown>(`/zones/${zone.id}/rulesets`, { auth: token, method: 'POST', json: { name: 'default', kind: 'zone', phase: REDIRECT_PHASE, rules: [body] }, signal })).result);
+        made = !!rule;
+      } catch (e) {
+        if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
+        refusal = e;
+      }
+      if (!rule) {
+        // However it went, the rule may be there: added before the reply was lost, or by another add of the same domain.
+        let now = await reread();
+        // An entrypoint made meanwhile (by the author, or another add) refuses another: the rule goes on the end of it,
+        // once, unless what is there now says otherwise.
+        if (now?.now && !now.said && !set && refusedHere(refusal)) {
+          try {
+            rule = await append(now.now.id);
+            made = !!rule;
+          } catch (e) {
+            if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
+            refusal = e;
+          }
+          if (!rule) now = await reread();
+        }
+        if (!rule && now?.said) {
+          if ('skip' in now.said) return now.said.skip;
+          rule = now.said.use;
+        }
+        if (!rule) {
+          if (refusal === null) return skipped(`Cloudflare’s reply about the redirect rule could not be read. Add ${name} again to try once more.`);
+          if (deniedHere(refusal)) return permission(zone.name);
+          if (refusedHere(refusal))
+            return skipped(`Cloudflare would not add the redirect rule to ${zone.name}.${saidOf(refusal)} If the zone has all the redirect rules its plan allows (10 on the Free plan), delete one in Cloudflare’s Rules settings, then add ${name} again.`);
+          return failed(refusal, `add the redirect rule to ${zone.name}`);
+        }
+      }
+    }
+    /**
+     * Take off what this call made, as it found it could not stand: one try each, saying what stays. The placeholder goes
+     * whatever becomes of the rule: it is what would make Cloudflare answer for www, and the rule run there.
+     */
+    const undo = async (placeholderId: string | null) => {
+      const ruleKept =
+        made && rule
+          ? await call<unknown>(`/zones/${zone.id}/rulesets/${rule.ruleset}/rules/${rule.id}`, { auth: token, method: 'DELETE', signal }).then(
+              () => false,
+              () => true
+            )
+          : !!rule && !first;
+      const recordKept = placeholderId
+        ? await call<unknown>(`/zones/${zone.id}/dns_records/${placeholderId}`, { auth: token, method: 'DELETE', signal }).then(
+            () => false,
+            () => true
+          )
+        : false;
+      return [
+        ruleKept ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.` : '',
+        recordKept ? ` The AAAA record SiteOrigin Builder added at ${www}, with the comment “${WWW_COMMENT}”, may still be there: delete it in Cloudflare’s DNS settings.` : ''
+      ].join('');
+    };
+
+    if (!there.length) {
+      // The placeholder this call made, by the ID Cloudflare gave it: one found in its place was another add's.
+      let mine: string | null = null;
+      try {
+        // Made once: one that got no answer is looked for before anything is said.
+        const result = (await call<unknown>(`/zones/${zone.id}/dns_records`, { auth: token, method: 'POST', json: { type: 'AAAA', name: www, content: WWW_ADDRESS, proxied: true, ttl: 1, comment: WWW_COMMENT }, signal })).result;
+        const id = result && typeof result === 'object' ? (result as Record<string, unknown>).id : null;
+        mine = typeof id === 'string' && RECORD_ID_RE.test(id) ? id : null;
+      } catch (e) {
+        if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
+        const placed: boolean | null = await placeholdersAt(token, zone, www, signal).then(
+          (rs) => rs.length > 0,
+          () => null
+        );
+        if (placed !== true) {
+          // Without its record the rule never runs: one this call made comes off again when the record surely is not there.
+          const left = placed === false ? await undo(null) : rule ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.` : '';
+          if (deniedHere(e)) return skipped(`the Cloudflare API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}, which the record at ${www} takes. Edit the token in Cloudflare to give it that permission, then add ${name} again.${left}`);
+          return skipped(`SiteOrigin Builder could not add the record at ${www} that the redirect needs.${saidOf(e)} Add ${name} again to try once more.${left}`);
+        }
+      }
+      // A record put at www meanwhile would be proxied along with the placeholder (Cloudflare proxies every address
+      // record at a name when one is), and its visitors redirected: what this call made comes off again.
+      const now = await recordsAt(token, zone, www, signal).catch(() => null);
+      const came = now?.find(foreign);
+      if (now && came) {
+        const left = await undo(mine && now.some((r) => r.id === mine && placeholder(r, www)) ? mine : null);
+        return occupied(zone.name, came, left);
+      }
+    }
+    return { status: 'made' };
+  }
+
+  return { addDomain, listDomains, getDomain, removeDomain, domainDns, redirectWww };
 }

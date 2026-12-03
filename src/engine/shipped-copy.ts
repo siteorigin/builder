@@ -50,8 +50,8 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'faq.list': [...INTRO, 'items.question', 'items.answer'],
   'content.pages': INTRO,
   'blog.featured': INTRO,
-  'blog.grid': INTRO,
-  'blog.list': INTRO,
+  // Its Read more cue is a word for every card, hidden from screen readers (the title is the card's link).
+  'blog.posts': [...INTRO, 'readMoreLabel'],
   'media.gallery': INTRO,
   'media.video': INTRO,
   // A recording's title also names its player, so only who made it is plain copy (#1945).

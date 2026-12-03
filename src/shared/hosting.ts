@@ -9,7 +9,7 @@
 import type { ExportBrowserCheck, ExportNote } from './api';
 import { withArticle } from './collections';
 import { checkPublicUrl } from './public-url';
-import type { WebServerNodeApp } from './web-server-app';
+import type { WebServerHostReport, WebServerNodeApp } from './web-server-app';
 
 /**
  * The hosting providers a static website can be published to directly, and `web-server`: a folder on the author's own
@@ -165,7 +165,7 @@ export const HOSTING_KIND_MODES: Record<HostingTargetKind, readonly HostingPubli
   worker: ['full'],
   // A web server's folder takes the built files alone: Apache runs no Node.js server code.
   folder: ['static'],
-  // A Node.js app runs the site's server code (shared/web-server-app.ts). The app can't publish to one yet: web-server-host.ts claims none.
+  // A Node.js app runs the site's server code (shared/web-server-app.ts), as cPanel's Setup Node.js App sets one up (#3339).
   app: ['full']
 };
 
@@ -368,8 +368,10 @@ export const NETLIFY_SIGNIN_NOTICE = 'Signing in gives SiteOrigin Builder access
 
 /**
  * The Cloudflare permissions publishing needs, as the dashboard's prefilled API-token page names them: reading the
- * token's accounts, Pages projects (a static site), Workers scripts and routes (a full site and its domains), and a
- * custom domain's zone and DNS records (#2646, #2647). The page drops a key it does not know without a word.
+ * token's accounts, Pages projects (a static site), Workers scripts and routes (a full site and its domains), a custom
+ * domain's zone and DNS records (#2646, #2647), and the zone's Single Redirect rules, which send www to a bare domain
+ * (#3328). The page drops a key it does not know without a word. The browser sign-in's scopes (#2624) take the same
+ * Single Redirect permission once it is switched on.
  */
 export const CLOUDFLARE_TOKEN_PERMISSIONS = [
   { key: 'account_settings', type: 'read' },
@@ -378,7 +380,8 @@ export const CLOUDFLARE_TOKEN_PERMISSIONS = [
   { key: 'workers_scripts', type: 'edit' },
   { key: 'workers_routes', type: 'edit' },
   { key: 'zone', type: 'read' },
-  { key: 'dns', type: 'edit' }
+  { key: 'dns', type: 'edit' },
+  { key: 'dynamic_redirect', type: 'edit' }
 ] as const;
 
 /**
@@ -857,11 +860,19 @@ export interface WebServerBackup {
  * server, user and folder as now, the credential kept for it stays.
  */
 export interface WebServerBindingRequest {
+  /**
+   * The way of publishing the target is for (#3339): a static site's folder (`folder`), or a full site's Node.js app
+   * (`app`), already set up in cPanel's Setup Node.js App.
+   */
+  mode: HostingPublishMode;
   protocol: WebServerProtocol;
   host: string;
   port?: number;
   username: string;
+  /** The folder the website goes in, as the connection sees it: a full site's is its app's folder. */
   folder: string;
+  /** A full site's: its app's folder as cPanel names it (Application root), below the account's home folder (WebServerNodeApp.root). */
+  appRoot?: string;
   publicUrl: string;
   auth: 'password' | 'key';
   password?: string;
@@ -876,7 +887,8 @@ export interface WebServerBindingRequest {
   /**
    * Make the folder when it isn't there and its parent is (#3161): set for a subfolder the author was asked to choose
    * beside a website already in the folder, and when the author says to make one that was refused as missing (#3293).
-   * Otherwise a folder that isn't there is refused (`not-found`, with `canMakeFolder` when it can be made).
+   * Otherwise a folder that isn't there is refused (`not-found`, with `canMakeFolder` when it can be made). Never a
+   * full site's: cPanel makes an app's folder as it sets the app up.
    */
   makeFolder?: true;
 }
@@ -884,10 +896,10 @@ export interface WebServerBindingRequest {
 /**
  * Saving a web server folder (#3161), which first signs in, checks the folder is there and puts a file in it and
  * deletes it again. `existingSite`: the folder holds a website Builder didn't put there, which the first publish asks
- * about. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
+ * about. `hostReport`: what the server was found to run (#3336), with the host report to copy. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
  * nothing was saved; saving again with its fingerprint accepts it.
  */
-export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure;
+export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean; hostReport: WebServerHostReport } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure;
 
 /**
  * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it
@@ -895,6 +907,8 @@ export type WebServerBindingResult = { ok: true; binding: HostingBinding; existi
  * (`.`, the account's home, when left out), and the identity the author accepted when the server asked.
  */
 export interface WebServerBrowseRequest {
+  /** The way of publishing whose target's password or key is used when none is given; a static site's when left out. */
+  mode?: HostingPublishMode;
   protocol: WebServerProtocol;
   host: string;
   port?: number;
@@ -1134,10 +1148,12 @@ export interface HostingDomainRequest {
 }
 
 /**
- * Add a domain (#2645). `replace`: the `confirm` of the HostingDomainConflictFailure the author agreed to (#3327), so
- * the records it listed, and only those, are replaced by the one the host needs.
+ * Add a domain (#2645). With `www`, the author also asks for `www.<name>` to be sent to it (#3328). `replace`: the
+ * `confirm` of the HostingDomainConflictFailure the author agreed to (#3327), so the records it listed, and only those,
+ * are replaced by the one the host needs.
  */
 export interface HostingAddDomainRequest extends HostingDomainRequest {
+  www?: boolean;
   replace?: string;
 }
 
@@ -1182,17 +1198,31 @@ export interface HostingDomainConflictFailure {
 }
 
 /**
- * What adding or checking a domain came to: the domain as the host has it now. `note`: something the author has to
- * know that nothing else will say (records replaced that could not be kept to put back).
+ * What came of sending `www.<name>` to a bare domain as it was added (#3328): `made`, visitors there are redirected to
+ * it (the redirect and the record it needs are in place); `skipped`, it was not set up, and `reason` says why and what
+ * the author can do. The domain itself was added either way.
  */
-export type HostingDomainResult = { ok: true; domain: HostingDomain; note?: string } | HostingFailure | HostingDomainConflictFailure;
+export type HostingWwwRedirect = { status: 'made' } | { status: 'skipped'; reason: string };
 
 /**
- * What removing a domain does to its DNS (#3326), read before the author confirms it: `made`, the DNS record SiteOrigin
- * Builder made for it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or the record
- * at the name is someone else's), so its records stay as they are; `unknown`, the host did not say.
+ * What adding or checking a domain came to: the domain as the host has it now, and with an add that asked for it, what
+ * became of its www. `note`: something the author has to know that nothing else will say (records replaced that could
+ * not be kept to put back).
  */
-export type HostingDomainDns = 'made' | 'kept' | 'unknown';
+export type HostingDomainResult = { ok: true; domain: HostingDomain; www?: HostingWwwRedirect; note?: string } | HostingFailure | HostingDomainConflictFailure;
+
+/**
+ * Whether removing a domain takes something SiteOrigin Builder made with it (#3326), read before the author confirms:
+ * `made`, it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or what is there is
+ * someone else's), so the DNS stays as it is; `unknown`, the host did not say.
+ */
+export type HostingDnsMade = 'made' | 'kept' | 'unknown';
+
+/** What removing a domain does to its DNS: its own record (#3326), and the redirect from its www with that one's record (#3328). */
+export interface HostingDomainDns {
+  record: HostingDnsMade;
+  www: HostingDnsMade;
+}
 /**
  * `restore`: the records adding the domain replaced (#3327), which removing it can put back. `confirm` stands for them
  * (or for none), and goes with the removal the author confirms.

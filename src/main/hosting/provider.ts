@@ -12,7 +12,7 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -231,6 +231,13 @@ export interface HostingProviderAdapter {
    * itself and removes them with the domain. `unknown` when the host does not say.
    */
   domainDns?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomainDns>;
+  /**
+   * Send visitors at `www.<name>` to `name` (#3328), once `name` is attached: for a host where the adapter can, and only
+   * where `name` is the bare domain of DNS the host keeps on the target's account. What is at www already is never
+   * replaced. Null when there is nothing to say (`name` is a subdomain); a redirect that could not be made is `skipped`
+   * with the reason, never a failure, as the domain is added either way. Removing `name` takes it away again.
+   */
+  redirectWww?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingWwwRedirect | null>;
   /**
    * Whether `token` still reaches the target, asked before a publish builds anything (#2652): one quick request, never
    * tried again, that resolves when the target is there and the token may publish to it. Throws HostingUnreachable when

@@ -627,7 +627,9 @@ describe('browser sign-in switched off', () => {
       { key: 'workers_scripts', type: 'edit' },
       { key: 'workers_routes', type: 'edit' },
       { key: 'zone', type: 'read' },
-      { key: 'dns', type: 'edit' }
+      { key: 'dns', type: 'edit' },
+      // Zone › Single Redirect › Edit, for sending www to a bare domain (#3328).
+      { key: 'dynamic_redirect', type: 'edit' }
     ]);
     expect(CLOUDFLARE_TOKEN_PERMISSIONS.every((p) => p.type === 'read' || p.type === 'edit')).toBe(true);
   });

@@ -41,6 +41,12 @@ export const NODE_SERVER_SERVED_DIRS: readonly string[] = ['client', 'prerendere
 export const NODE_SERVER_RESERVED: readonly string[] = ['public', 'tmp', 'node_modules', '.htaccess', 'stderr.log'];
 
 /**
+ * The file in an app's folder whose new modification time tells Passenger (and LiteSpeed's lsnode.js) to restart the app
+ * at its next request, so it runs the files just published (#3339). Never part of a build, nor of Builder's record.
+ */
+export const NODE_APP_RESTART_FILE = 'tmp/restart.txt';
+
+/**
  * `input` as a startup file, or null when it is not one: a `.cjs` file in the app's folder or below it, in plain letters,
  * never where visitors are served files or the host keeps its own. Only `.cjs` is CommonJS whatever the package.json
  * beside it says, and older Passenger releases load nothing else.
@@ -158,6 +164,12 @@ export type WebServerNodeUnknown =
 
 export type WebServerNodeVerdict = { status: 'available'; reason: null } | { status: 'unavailable'; reason: WebServerNodeUnavailable } | { status: 'unknown'; reason: WebServerNodeUnknown };
 
+/**
+ * What Test and connect found a web server can run (#3336), as the editor gets it: the verdict, and the host report as
+ * plain text for the author to copy. The facts it was worked out from stay in the main process.
+ */
+export type WebServerHostReport = WebServerNodeVerdict & { text: string };
+
 /** What a web server can run, as Builder found it: whether a build that needs Node.js `minNode` can run there as a Node.js app, and what that was worked out from. */
 export type WebServerNodeReport = WebServerNodeVerdict & { minNode: string; facts: WebServerFacts };
 
@@ -190,7 +202,8 @@ const shortLine = (v: unknown): boolean => typeof v === 'string' && v.length > 0
 const listOf = (v: unknown, max: number, ok: (v: unknown) => boolean, key: string): boolean =>
   Array.isArray(v) && v.length <= max && [...v].every(ok) && new Set(v.map((x: Record<string, unknown>) => x[key])).size === v.length;
 
-const versionOk = (v: unknown): boolean =>
+/** Whether `v` is a Node.js version the selector offers, as a report keeps it. */
+export const webServerNodeVersionOk = (v: unknown): v is WebServerNodeVersion =>
   exactly(v, ['name', 'full', 'enabled']) &&
   nodeVersionOk(v.name) &&
   !v.name.includes('.') &&
@@ -200,7 +213,8 @@ const versionOk = (v: unknown): boolean =>
 
 const mountPathOk = (v: unknown): boolean => v === '' || (shortLine(v) && (v as string).split('/').every((p) => p !== '' && p !== '.' && p !== '..'));
 
-const existingAppOk = (v: unknown): boolean =>
+/** Whether `v` is a Node.js app already on the account, as a report keeps it. */
+export const webServerExistingAppOk = (v: unknown): v is WebServerExistingApp =>
   exactly(v, ['root', 'domain', 'path', 'version', 'startupFile', 'mode', 'running']) &&
   webServerAppRoot(v.root) !== null &&
   webServerAppRoot(v.root) === v.root &&
@@ -234,8 +248,8 @@ export function webServerFactsOk(v: unknown): v is WebServerFacts {
     (f.selector === null || f.commands === true) &&
     // Only a selector that is there lists versions and apps.
     ((f.versions === null && f.apps === null) || f.selector === 'on' || f.selector === 'off') &&
-    orNull(f.versions, (x) => listOf(x, WEB_SERVER_REPORT_VERSIONS, versionOk, 'name')) &&
-    orNull(f.apps, (x) => listOf(x, WEB_SERVER_REPORT_APPS, existingAppOk, 'root')) &&
+    orNull(f.versions, (x) => listOf(x, WEB_SERVER_REPORT_VERSIONS, webServerNodeVersionOk, 'name')) &&
+    orNull(f.apps, (x) => listOf(x, WEB_SERVER_REPORT_APPS, webServerExistingAppOk, 'root')) &&
     placeOk(f.home, f.folder)
   );
 }

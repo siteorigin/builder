@@ -16,6 +16,7 @@ import { validateOperation, type ApplyResult, type EditBatch, type EditOperation
 import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
+import type { WebServerHostReport } from '@shared/web-server-app';
 import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -39,7 +40,8 @@ import { archivePages, deliveredArchives } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
-import { publishDeployTarget, runsOnNode } from '@shared/deploy-target';
+import { NODE_SERVER_MIN_VERSION, publishDeployTarget, runsOnNode } from '@shared/deploy-target';
+import { WEB_SERVER_STARTUP_FILE, webServerAppAddress, webServerAppRoot, type WebServerNodeApp } from '@shared/web-server-app';
 import { ownServerHook } from './project/server-hook';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
@@ -131,6 +133,7 @@ import {
   type HostingProductionUrlResult,
   type HostingVisitorAccessResult,
   type HostingVisitorAccess,
+  type HostingWwwRedirect,
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
@@ -142,6 +145,7 @@ import {
   type HostingConnection,
   type HostingConnectResult,
   type DnsManager,
+  type HostingDnsMade,
   type HostingDomain,
   type HostingDnsRecordInWay,
   type HostingDomainDnsResult,
@@ -1165,6 +1169,13 @@ const DOMAIN_MS = 60_000;
 const DOMAIN_DNS_MS = 10_000;
 /** How much longer than that the dialog waits for an adapter that stops slowly, before saying the host took too long. */
 const DOMAIN_GRACE_MS = 5_000;
+/**
+ * What a redirect of an added domain's www (#3328) leaves of the call's DOMAIN_MS, and how long past its own end it is
+ * waited for: its answer, or that it took too long, always comes before the call's deadline, so a domain the host added
+ * is never said to have failed.
+ */
+const DOMAIN_WWW_SPARE_MS = 3_000;
+const DOMAIN_WWW_GRACE_MS = 1_000;
 
 /** A binding without the name of its account. */
 const withoutAccountName = ({ accountName: _name, ...rest }: HostingBinding): HostingBinding => (void _name, rest);
@@ -9624,7 +9635,7 @@ export class Controller {
   /** `provider` as the editor is told of it: each account connected to it, by the name the host gives it, and how. Never a secret. */
   private hostingConnection(provider: HostingProviderId, connections: readonly HostingConnectionInfo[]): HostingConnection {
     // A web server has no account to connect: each folder is signed in to with the credential kept for it (#2659).
-    if (provider === 'web-server') return { provider, available: true, connected: true, accounts: [], capabilities: WEB_SERVER_CAPABILITIES };
+    if (provider === 'web-server') return { provider, available: true, connected: true, accounts: [], capabilities: this.hostingCapabilities(provider) };
     const accounts = connections.filter((c) => c.provider === provider).map((c) => ({ id: c.id, name: c.accountName, method: c.method }));
     const adapter = this.hostingProviders[provider];
     // Netlify's sign-in has no scopes: the author is told it reaches their whole account before the browser opens (#2633).
@@ -9652,7 +9663,11 @@ export class Controller {
    * (#2644). Variables are a full site's alone; domains are any target's.
    */
   private hostingCapabilities(provider: HostingProviderId): HostingCapabilities {
-    if (provider === 'web-server') return WEB_SERVER_CAPABILITIES;
+    // A web server's adapter is made for each publish (webServerHostFor): a full site's Node.js app only once the app has a builder for one.
+    if (provider === 'web-server') {
+      const { app: nodeApp, ...targets } = WEB_SERVER_CAPABILITIES.targets;
+      return { targets: { ...targets, ...(nodeApp && this.hostingServerBuilder ? { app: nodeApp } : {}) } };
+    }
     const adapter = this.hostingProviders[provider];
     const targets: HostingCapabilities['targets'] = {};
     const claimed = adapter?.capabilities?.targets;
@@ -10338,6 +10353,27 @@ export class Controller {
     return a.host === b.host && a.username === b.username;
   }
 
+  /**
+   * The password or key kept for signing in as `server` says, when none is given: the one kept for `own` (this way of
+   * publishing's target) for the same user signing in the same way, at any protocol or port (#3294); else the one kept
+   * for `other` (the other way's, #3339), for the very same sign-in alone: its protocol, host, port, user and how. With
+   * the target it is kept for.
+   */
+  private async webServerKeptCredential(
+    s: ProjectSession,
+    own: HostingBinding | null,
+    other: HostingBinding | null,
+    server: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username' | 'auth'>
+  ): Promise<{ credential: WebServerCredential; from: HostingBinding } | null> {
+    for (const b of [own, other]) {
+      if (!b?.server || !Controller.webServerSameLogin(b.server, server) || b.server.auth !== server.auth) continue;
+      if (b === other && Controller.webServerEndpoint(b.server) !== Controller.webServerEndpoint(server)) continue;
+      const credential = await this.webServerCredentials.resolve(b.id, this.webServerOwner(s, b.server)).catch(() => null);
+      if (credential) return { credential, from: b };
+    }
+    return null;
+  }
+
   /** Who a web server folder's credential is kept for: the project in its folder, and the server account and folder. */
   private webServerOwner(s: ProjectSession, server: WebServerFolder): WebServerCredentialOwner {
     const owner = this.deployOwner(s);
@@ -10345,9 +10381,10 @@ export class Controller {
   }
 
   /**
-   * Choose a folder on the author's own web server as where the open project's static site is published (#2659): its
-   * server, how it is reached, the folder, and the Public URL visitors reach it at, with the password or private key to
-   * sign in with. The credential is kept for this target alone, in the user's own file, and never sent back. The same
+   * Choose a folder on the author's own web server as where the open project's static site is published (#2659), or a
+   * Node.js app already set up there in cPanel's Setup Node.js App as where its full site is (#3339): its server, how it
+   * is reached, the folder (an app's, as the connection sees it, and as cPanel names it), and the Public URL visitors
+   * reach it at, with the password or private key to sign in with. Each way of publishing keeps its own target. The credential is kept for this target alone, in the user's own file, and never sent back. The same
    * server, user, folder and address again keeps the target as it is, with its receipt, and takes a new password only
    * when one is given: over SFTP or FTPS, at any port, with a password or a key, since those change only how Builder
    * signs in (#3294). The identity the author accepted is kept only on the same protocol and port. Another folder on
@@ -10374,15 +10411,28 @@ export class Controller {
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof WebServerBindingRequest, unknown>>;
     const invalid = (message: string): HostingFailure => ({ ok: false, code: 'invalid', message });
+    if (!isHostingPublishMode(r.mode)) return invalid('Choose whether the web server takes the static site or the site with a server.');
+    const mode = r.mode;
+    const otherMode: HostingPublishMode = mode === 'full' ? 'static' : 'full';
+    // A full site goes to a Node.js app the author already set up in cPanel's Setup Node.js App (#3339).
+    const full = mode === 'full';
     const conn = Controller.webServerConnection(r);
     if (!conn.ok) return conn;
     const { protocol, host, port, username, auth, given } = conn;
     const folder = webServerFolder(r.folder);
-    if (!folder) return invalid('Enter the folder the website is served from, such as public_html, without “..”.');
+    if (!folder) return invalid(full ? 'Enter the app’s folder, such as apps/mysite, without “..”.' : 'Enter the folder the website is served from, such as public_html, without “..”.');
+    // The app's folder as cPanel names it, which an FTP account limited to it may see as another (shared/web-server-app.ts).
+    const appRoot = full ? webServerAppRoot(r.appRoot) : null;
+    if (full && !appRoot) return invalid('Enter the app’s folder as cPanel’s Setup Node.js App names it (its Application root), such as apps/mysite: a folder inside your home folder, without “..”.');
+    // cPanel makes an app's folder as it sets the app up: one that isn't there is no app.
+    if (full && r.makeFolder === true) return invalid('Set the app up in cPanel’s Setup Node.js App first: it makes the app’s folder.');
     const address = webServerPublicUrl(r.publicUrl);
-    if (!address) return invalid('Enter the address visitors reach that folder at, starting with https://.');
+    if (!address) return invalid(full ? 'Enter the address visitors reach the app at, starting with https://.' : 'Enter the address visitors reach that folder at, starting with https://.');
+    if (full && !webServerAppAddress(address)) return invalid('Enter the address the app is reached at as cPanel’s Setup Node.js App shows it: https://, its domain and the path it is mounted at, with no port.');
     const server: WebServerFolder = { protocol, host, port, username, folder, publicUrl: address, auth, trustedFingerprint: null };
-    const target = { provider: 'web-server' as const, accountId: webServerAccountId(server), kind: 'folder' as const, siteId: folder, siteName: webServerSiteName(server), mode: 'static' as const };
+    // What a full site's target keeps of its app: Builder's build always starts from the same file, and needs the same Node.js.
+    const nodeApp: WebServerNodeApp | null = appRoot ? { root: appRoot, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION } : null;
+    const target = { provider: 'web-server' as const, accountId: webServerAccountId(server), kind: nodeApp ? ('app' as const) : ('folder' as const), siteId: nodeApp?.root ?? folder, siteName: webServerSiteName(server), mode };
     if (!opaqueOk(target.accountId) || !opaqueOk(target.siteId) || !opaqueOk(target.siteName)) return invalid('The server’s address, user name or folder is too long.');
     let secrets: string[];
     try {
@@ -10391,29 +10441,36 @@ export class Controller {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
     // The project keeps the target: none of it may be a saved token or password, nor this one.
-    const shown = `${host}\n${username}\n${folder}\n${address}`;
+    const shown = `${host}\n${username}\n${folder}\n${appRoot ?? ''}\n${address}`;
     if (holdsSecretValue(shown, [...secrets, ...(given ? Object.values(given) : [])])) return invalid('The server’s address, user name, folder or Public URL holds a password or token. Check what was typed in each box.');
     const owner = this.deployOwner(s);
     const credOwner = this.webServerOwner(s, server);
     const before = await readDeployBindingsToReplace(s.dir, owner).catch((): HostingBindings => ({ static: null, full: null }));
-    const was = before.static?.server ? before.static : null;
+    // This way of publishing's web server target, which the save replaces.
+    const was = before[mode]?.server ? before[mode] : null;
+    // The other way's, on the same server: its password and the identity accepted there are offered to this one too.
+    const kin = before[otherMode]?.server ? before[otherMode] : null;
     // The same user on the same server (#3294): over SFTP or FTPS, at any port, it is the account its password is for.
     const sameLogin = !!was && Controller.webServerSameLogin(was.server!, server);
-    // The same site: that account's folder, at the same address. How Builder signs in to it (protocol, port, password or
-    // key) is not the site, so changing it keeps the target, and the receipt of what is live there.
-    const same = sameLogin && was!.siteId === folder && was!.server!.publicUrl === address;
+    // The same site: that account's folder (an app's, by its folder as cPanel names it too), at the same address. How
+    // Builder signs in to it (protocol, port, password or key) is not the site, so changing it keeps the target, and the
+    // receipt of what is live there.
+    const same = sameLogin && was!.siteId === target.siteId && was!.server!.folder === folder && was!.server!.publicUrl === address;
     // The same server (protocol, host and port): the identity the author accepted there holds for any folder on it.
-    const sameServer = !!was && was.server!.protocol === protocol && was.server!.host === host && was.server!.port === port;
+    const onServer = (b: HostingBinding | null) => !!b && b.server!.protocol === protocol && b.server!.host === host && b.server!.port === port;
     const id = same ? was!.id : `hb_${randomBytes(12).toString('hex')}`;
-    let credential = given;
     const wasOwner = was ? this.webServerOwner(s, was.server!) : null;
-    if (!credential && sameLogin && was!.server!.auth === server.auth) credential = await this.webServerCredentials.resolve(was!.id, wasOwner!).catch(() => null);
+    // Given none, the password or key kept for this way's target, else the other way's for the very same sign-in.
+    const kept = given ? null : await this.webServerKeptCredential(s, was, kin, server);
+    const credential = given ?? kept?.credential ?? null;
+    // Kept for another target than this one: kept for this one too once it is saved.
+    const borrowed = !!kept && kept.from !== was;
     if (!credential) return invalid(r.auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.');
     // The identity to sign in with: one this very server showed a browse or a save from this project, which the author
-    // then accepted (#2660, #3161), else the one accepted for the target on the same server. Any other fingerprint is
+    // then accepted (#2660, #3161), else the one accepted for a target on the same server. Any other fingerprint is
     // not taken: the server is asked again, and what it shows is what the author accepts.
     const endpoint = Controller.webServerEndpoint(server);
-    const pinned = sameServer ? was!.server!.trustedFingerprint : null;
+    const pinned = onServer(was) ? was!.server!.trustedFingerprint : onServer(kin) ? kin!.server!.trustedFingerprint : null;
     const asked = typeof r.trustedFingerprint === 'string' && WEB_SERVER_FINGERPRINT_RE.test(r.trustedFingerprint) ? r.trustedFingerprint : null;
     const shownHere = [this.webServerBrowseShown.get(endpoint), this.webServerBrowseTrust.get(endpoint)].some((x) => x?.s === s && x.fingerprint === asked);
     const browsed = asked && asked !== pinned && shownHere ? asked : null;
@@ -10424,8 +10481,15 @@ export class Controller {
     const closed: HostingFailure = { ok: false, code: 'closed', message: 'No project open.' };
     if (signal.aborted || this.closing || this.session !== s) return closed;
     let found: string[];
+    let hostReport: WebServerHostReport;
     try {
-      ({ found } = await testWebServer(tested, this.webServerConnect, signal, { owner: s.state.manifest.projectId, makeFolder: r.makeFolder === true, log: openWebServerLog(this.webServerLog, 'Test and connect', tested) }));
+      ({ found, host: hostReport } = await testWebServer(tested, this.webServerConnect, signal, {
+        owner: s.state.manifest.projectId,
+        makeFolder: !full && r.makeFolder === true,
+        app: full,
+        log: openWebServerLog(this.webServerLog, 'Test and connect', tested),
+        builder: app.getVersion()
+      }));
     } catch (e) {
       if (signal.aborted || this.closing || this.session !== s) return closed;
       if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
@@ -10456,18 +10520,19 @@ export class Controller {
         replaces: null,
         receipt: same ? was!.receipt : null,
         // The identity it just signed in with.
-        server: { ...server, trustedFingerprint: fingerprint }
+        server: { ...server, trustedFingerprint: fingerprint },
+        ...(nodeApp ? { app: nodeApp } : {})
       };
       // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
       // as it was when the same target was saved with a new password, or now signs in to the account another way (it is
       // kept for the account it signs in to, which names the protocol and port).
-      const credentialChanged = !same || !!given || was!.accountId !== target.accountId;
+      const credentialChanged = !same || !!given || borrowed || was!.accountId !== target.accountId;
       // What the same target keeps now, to put back: the credential it was just tested with when none was given, else
       // read first. One that can't be read stops the save before anything changes, rather than being forgotten later.
       let previous: WebServerCredential | null = null;
       if (same && credentialChanged) {
         try {
-          previous = given ? await this.webServerCredentials.resolve(id, wasOwner!) : credential;
+          previous = given || borrowed ? await this.webServerCredentials.resolve(id, wasOwner!) : credential;
         } catch (e) {
           return { ok: false, code: 'failed', message: (e as Error).message };
         }
@@ -10477,7 +10542,7 @@ export class Controller {
        * (#3294): the credential is kept for the way it signs in, and one put back for the way before is found by nothing.
        */
       const putBack = async () => {
-        const now = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
+        const now = await readDeployBinding(s.dir, owner, mode).catch(() => undefined);
         const how = (f: WebServerFolder) => `${f.protocol}:${f.port}:${f.auth}`;
         if (now?.id === id && now.server && how(now.server) === how(server) && how(server) !== how(was!.server!)) return;
         await (previous ? this.webServerCredentials.set(id, wasOwner!, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
@@ -10503,15 +10568,15 @@ export class Controller {
         if (signal.aborted || this.closing || this.session !== s) return void (calledOff = true);
         // Changed meanwhile: chosen again from what it is now. So is an identity accepted for it at a publish while the
         // server was tested: the save signed in with the one before.
-        if ((all.static?.id ?? null) !== (before.static?.id ?? null)) return void (busy = true);
-        if ((all.static?.server?.trustedFingerprint ?? null) !== (before.static?.server?.trustedFingerprint ?? null)) return void (busy = true);
-        if (same && all.static) written = { ...next, receipt: all.static.receipt };
-        await writeDeployBindings(s.dir, owner, { ...all, static: written });
+        if ((all[mode]?.id ?? null) !== (before[mode]?.id ?? null)) return void (busy = true);
+        if ((all[mode]?.server?.trustedFingerprint ?? null) !== (before[mode]?.server?.trustedFingerprint ?? null)) return void (busy = true);
+        if (same && all[mode]) written = { ...next, receipt: all[mode]!.receipt };
+        await writeDeployBindings(s.dir, owner, { ...all, [mode]: written });
       }).catch(() => ((failed = true), false));
       if (!wrote || busy || calledOff) {
         if (!same) {
           // Only when the target written is not this one: a write that landed but could not be confirmed keeps its credential.
-          const landed = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
+          const landed = await readDeployBinding(s.dir, owner, mode).catch(() => undefined);
           if (landed !== undefined && landed?.id !== id) await this.webServerCredentials.forget(id, owner).catch(() => undefined);
         } else if (credentialChanged) await putBack();
         if (calledOff || signal.aborted || this.closing) return closed;
@@ -10523,7 +10588,7 @@ export class Controller {
       this.webServerSeen.delete(id);
       if (browsed) this.webServerBrowseTrust.delete(endpoint);
       await this.refreshPublishing(s);
-      return { ok: true, binding: written, existingSite: found.length > 0 };
+      return { ok: true, binding: written, existingSite: found.length > 0, hostReport };
     } finally {
       this.webServerSaving.delete(s);
     }
@@ -10582,14 +10647,14 @@ export class Controller {
       const directory = webServerFolder(r.directory === undefined ? '.' : r.directory);
       if (!directory) return { ok: false, code: 'invalid', message: 'That is not a folder on the server.' };
       const endpoint = Controller.webServerEndpoint({ protocol, host, port });
-      // The target the open project publishes to now, for the same user on the server: its credential, and the identity
-      // accepted there.
-      const bound = await readDeployBinding(s.dir, this.deployOwner(s), 'static').catch(() => null);
-      const was = bound?.server ? bound : null;
-      const sameAccount = !!was?.server && Controller.webServerSameLogin(was.server, { host, username }) && was.server.auth === auth;
-      const credential = given ?? (sameAccount ? await this.webServerCredentials.resolve(was!.id, this.webServerOwner(s, was!.server!)).catch(() => null) : null);
+      // The targets the open project publishes to now on a web server, the way asked for first (#3339): for the same user
+      // on the server, its credential, and the identity accepted there.
+      const mode: HostingPublishMode = r.mode === 'full' ? 'full' : 'static';
+      const [own, other] = await Promise.all(([mode, mode === 'full' ? 'static' : 'full'] as const).map((m) => readDeployBinding(s.dir, this.deployOwner(s), m).then((b) => (b?.server ? b : null), () => null)));
+      // As saving it would find it (hostingSetWebServer).
+      const credential = given ?? (await this.webServerKeptCredential(s, own, other, { protocol, host, port, username, auth }))?.credential ?? null;
       if (!credential) return { ok: false, code: 'invalid', message: auth === 'key' ? 'Paste the private key to sign in with.' : 'Enter the password to sign in with.' };
-      const pinned = was?.server && Controller.webServerEndpoint(was.server) === endpoint ? was.server.trustedFingerprint : null;
+      const pinned = [own, other].find((b) => !!b && Controller.webServerEndpoint(b.server!) === endpoint)?.server!.trustedFingerprint ?? null;
       // The identity to sign in with: the one accepted for the target, or one this server showed a browse from this
       // project and the author then accepted. Any other fingerprint is not taken: the server is asked again, and its
       // answer (an identity to show) is what the author accepts. So nothing the server never showed is ever trusted.
@@ -10651,11 +10716,13 @@ export class Controller {
     let failed = false;
     const wrote = await this.writeFence(s)(async () => {
       const all = await readDeployBindingsToReplace(s.dir, owner);
-      const now = all.static;
+      // The static site's target or the full site's (#3339), whichever it is.
+      const mode = HOSTING_PUBLISH_MODES.find((m) => all[m]?.id === bindingId);
+      const now = mode ? all[mode] : null;
       // Still the very server it was shown for: a target whose server changed meanwhile (on disk, under the same ID) asks again.
-      if (!now?.server || now.id !== bindingId || Controller.webServerEndpoint(now.server) !== seen.endpoint) return;
+      if (!mode || !now?.server || Controller.webServerEndpoint(now.server) !== seen.endpoint) return;
       next = { ...now, server: { ...now.server, trustedFingerprint: fingerprint } };
-      await writeDeployBindings(s.dir, owner, { ...all, static: next });
+      await writeDeployBindings(s.dir, owner, { ...all, [mode]: next });
     }).catch(() => ((failed = true), false));
     if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
     if (!next) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
@@ -11011,7 +11078,7 @@ export class Controller {
         // A page that showed the site's error page once opened (#1534): said as a build that failed is.
         let brokenPages: BrokenPagesStop | null = null;
         // A full site in Maintenance whose host answers it with HTTP 503 (#2617), as its build was set up to.
-        const unavailable = !!built && isHoldingWebsite(live) && answersUnavailable(live.site, holdingServerOf(bound.provider));
+        const unavailable = !!built && isHoldingWebsite(live) && answersUnavailable(live.site, holdingServerOf(bound.provider, bound.mode));
         // Password protected, left to the host's own protection (#2620): checked there once it is live, static or full.
         const behindHost = passwordProtected(live.site) && isPasswordHost(bound.provider) ? bound.provider : undefined;
         // Password protected otherwise (#2619): built with the host's password check, which must go live with it, and is
@@ -11168,7 +11235,9 @@ export class Controller {
             // Kept until Check what's live finds it, or a publish goes over it: the host may have it (#2656). A web
             // server's upload picks up from its own record in the folder instead, so it is simply published again.
             if (d.code === 'outcome-unknown' && !web) this.hostingUnknown.set(`${owner.projectId}:${Controller.targetKey(bound)}`, { owner, deployId: d.deployId ?? null, revision, before: seen.observed, live, checked: false, mode: bound.mode });
-            outcome.result = fail(d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}) });
+            // A web server's failure once the files were in place (a Node.js app not asked to restart, #3339) is said as its
+            // own: the new version is there, so nothing says the live site hasn't changed.
+            outcome.result = fail(web && d.mayBeLive ? 'outcome-unknown' : d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}) });
           }
           return { ok: false, message: '', warnings: [] };
         }
@@ -11344,7 +11413,7 @@ export class Controller {
     }
     if (!credential) return { ok: false, code: 'not-connected', message: `No password is saved for ${binding.siteName} on this computer. Enter it again under Web server, then publish.` };
     logged.log = openWebServerLog(this.webServerLog, 'publish', webServerTarget(binding.server, credential));
-    return createWebServerHost({ server: binding.server, credential, connect: this.webServerConnect, replaceSite, backupRoot: this.webServerBackups(), owner: s.state.manifest.projectId, ...(logged.log ? { log: logged.log } : {}) });
+    return createWebServerHost({ server: binding.server, credential, connect: this.webServerConnect, replaceSite, backupRoot: this.webServerBackups(), owner: s.state.manifest.projectId, app: binding.kind === 'app', ...(logged.log ? { log: logged.log } : {}) });
   }
 
   /** Why a site can't be published to `server` as it is: its Public URL (Site details) is not the address the folder is reached at. */
@@ -11763,11 +11832,21 @@ export class Controller {
     return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: [...new Set([...access.secrets, ...(await this.hostingSecretValues())])] };
   }
 
-  /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. */
-  private static domainAsked(request: unknown): { bindingId: unknown; name: string } | null {
+  /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. `www` only when asked with `true` (#3328). */
+  private static domainAsked(request: unknown): { bindingId: unknown; name: string; www: boolean } | null {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
     const name = hostingDomainName(r.name);
-    return name ? { bindingId: r.bindingId, name } : null;
+    return name ? { bindingId: r.bindingId, name, www: r.www === true } : null;
+  }
+
+  /** What a host said about sending a domain's www to it (#3328), as the editor is told it: never with a saved secret, and nothing when it said nothing. */
+  private static wwwShown(said: unknown, secrets: readonly string[]): HostingWwwRedirect | undefined {
+    if (!said || typeof said !== 'object') return undefined;
+    const x = said as Record<string, unknown>;
+    if (x.status === 'made') return { status: 'made' };
+    if (x.status !== 'skipped') return undefined;
+    const reason = typeof x.reason === 'string' ? redactSecrets(x.reason, secrets).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 1200) : '';
+    return { status: 'skipped', reason: reason || 'The host did not say why.' };
   }
 
   /** What a host's answer about a domain says to the editor: the domain itself, or why it can't be shown. */
@@ -11917,6 +11996,8 @@ export class Controller {
       // A saved secret typed as a domain is never sent to the host, nor said back.
       if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
       return await this.hostingDomainWrite(at, doing === 'add', async (signal): Promise<HostingDomainResult> => {
+        // When the call's time runs out (DOMAIN_MS, from about now): a redirect of its www stops short of it.
+        const deadline = performance.now() + DOMAIN_MS - DOMAIN_WWW_SPARE_MS;
         let said: unknown;
         try {
           // Records in the name's way are replaced only when they are the very ones the author agreed to (#3327).
@@ -11942,17 +12023,48 @@ export class Controller {
           if (e instanceof HostingDnsConflict && e.domain === name) return this.domainConflict(at, name, e);
           throw e;
         }
-        const shown = Controller.domainShown(said, name, at.secrets);
-        const replaced = doing === 'add' && shown.ok && said && typeof said === 'object' ? (said as { replaced?: HostingReplacedDns }).replaced : undefined;
-        if (!shown.ok || !replaced) return shown;
-        const it = replaced.records.length === 1 ? 'it' : 'them';
-        // One holding a saved secret (as Cloudflare said it deleted it) is never kept, nor said.
-        if (holdsSecretValue(replaced.records.map((r) => r.content).join('\n'), at.secrets))
-          return { ...shown, note: `Adding ${name} replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back.` };
-        // Kept with the target, so removing the domain can offer to put them back; never lost unsaid when they can't be.
-        if (await this.keepReplacedDns(at, name, replaced)) return shown;
-        const words = dnsRecordsInWords(replaced.records.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })));
-        return { ...shown, note: redactSecrets(`Adding ${name} replaced ${words}, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back. Note ${it} down if you may need ${it} again.`, at.secrets) };
+        const shown = await (async (): Promise<HostingDomainResult> => {
+          const got = Controller.domainShown(said, name, at.secrets);
+          const replaced = doing === 'add' && got.ok && said && typeof said === 'object' ? (said as { replaced?: HostingReplacedDns }).replaced : undefined;
+          if (!got.ok || !replaced) return got;
+          const it = replaced.records.length === 1 ? 'it' : 'them';
+          // One holding a saved secret (as Cloudflare said it deleted it) is never kept, nor said.
+          if (holdsSecretValue(replaced.records.map((r) => r.content).join('\n'), at.secrets))
+            return { ...got, note: `Adding ${name} replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back.` };
+          // Kept with the target, so removing the domain can offer to put them back; never lost unsaid when they can't be.
+          if (await this.keepReplacedDns(at, name, replaced)) return got;
+          const words = dnsRecordsInWords(replaced.records.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })));
+          return { ...got, note: redactSecrets(`Adding ${name} replaced ${words}, but SiteOrigin Builder could not keep ${it} with this project, so removing ${name} can’t put ${it} back. Note ${it} down if you may need ${it} again.`, at.secrets) };
+        })();
+        if (!shown.ok || doing !== 'add' || !asked.www || !at.adapter.redirectWww) return shown;
+        // Its www, once the domain is on, in what is left of the call's time: whatever comes of it, the domain was added
+        // (#3328), and said so before the call's own deadline could take that answer away.
+        const late: HostingWwwRedirect = { status: 'skipped', reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.` };
+        const left = deadline - performance.now();
+        if (left <= 0) return { ...shown, www: late };
+        const stop = new AbortController();
+        const stopping = setTimeout(() => stop.abort(), left);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let www: HostingWwwRedirect | undefined;
+        try {
+          const ran = at.adapter.redirectWww(at.token, at.target, name, AbortSignal.any([signal, stop.signal]));
+          // A redirect still being made once the add is answered holds publishing and the choice of target, as the add's
+          // own call does, until it is over; its end is heard here too, never an unhandled rejection.
+          const writing = { owner: this.deployOwner(at.s) };
+          this.hostingDomainWrites.add(writing);
+          void ran.then(
+            () => this.hostingDomainWrites.delete(writing),
+            () => this.hostingDomainWrites.delete(writing)
+          );
+          const said = await Promise.race([ran, new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), left + DOMAIN_WWW_GRACE_MS)))]);
+          www = said === 'late' ? late : Controller.wwwShown(said, at.secrets);
+        } catch {
+          www = late;
+        } finally {
+          clearTimeout(timer);
+          clearTimeout(stopping);
+        }
+        return www ? { ...shown, www } : shown;
       });
     } catch {
       return { ok: false, code: 'failed', message: doing === 'add' ? `${name} could not be added. Try again.` : `${name} could not be checked. Try again.` };
@@ -12065,11 +12177,13 @@ export class Controller {
       // What adding it replaced (#3327), which removing it can put back: kept with the target, and said as it is now.
       const kept = at.binding.replacedDns?.[asked.name] ?? null;
       const restore = kept ? { restore: kept.records.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })), confirm: this.domainConfirm(at, ['restore', asked.name, kept]) } : {};
-      if (!at.adapter.domainDns) return { ok: true, dns: 'kept', ...restore };
-      const dns = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => 'unknown' as const);
-      return { ok: true, dns: dns === 'made' || dns === 'kept' ? dns : 'unknown', ...restore };
+      if (!at.adapter.domainDns) return { ok: true, dns: { record: 'kept', www: 'kept' }, ...restore };
+      const dns: unknown = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => null);
+      const said = (dns && typeof dns === 'object' ? dns : {}) as Record<string, unknown>;
+      const made = (v: unknown): HostingDnsMade => (v === 'made' || v === 'kept' ? v : 'unknown');
+      return { ok: true, dns: { record: made(said.record), www: made(said.www) }, ...restore };
     } catch {
-      return { ok: true, dns: 'unknown' };
+      return { ok: true, dns: { record: 'unknown', www: 'unknown' } };
     }
   }
 
@@ -12535,7 +12649,7 @@ export class Controller {
     if (!build.ok) return { ok: false, ...explainBuildFailure(live, build, this.buildFailureContext(staging, project, s.dir)) };
     // Maintenance (#2617): where code runs in front of the site's files (a Node.js server, a Cloudflare Worker), every
     // address answers HTTP 503 with the holding page, set up in the build before anything in it is listed or checked.
-    const unavailable = holding && answersUnavailable(live.site, host ? holdingServerOf(host) : node ? 'node' : 'static');
+    const unavailable = holding && answersUnavailable(live.site, host ? holdingServerOf(host, 'full') : node ? 'node' : 'static');
     if (unavailable) {
       try {
         // The 503 says noindex as the holding page does while it is hidden from search engines (#2956).
@@ -12580,10 +12694,14 @@ export class Controller {
       if ((off = calledOff())) return off;
     }
     const out = hostBuild ? hostBuild.assetsRoot : join(project, 'build');
+    // A host's build that serves its files and pages from one folder (Vercel's, Netlify's, a Cloudflare Worker's), where
+    // a file of the site's own and a page of the same name are one file. A web server's Node.js app is adapter-node's
+    // build (#3337), served by the server itself as a Node.js server's is.
+    const oneFolder = !!hostBuild && hostBuild.served.client === hostBuild.served.prerendered;
     // A Node.js server (shared/deploy-target.ts) keeps its prerendered pages and its assets in folders of their own,
     // each under the site's sub-path, beside the server that answers everything else (adapter-node).
-    const pagesRoot = hostBuild ? join(out, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
-    const publicRoots = hostBuild ? [pagesRoot] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
+    const pagesRoot = hostBuild ? join(hostBuild.served.prerendered, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
+    const publicRoots = oneFolder ? [pagesRoot] : hostBuild ? [pagesRoot, join(hostBuild.served.client, ...mount)] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
     // Vercel's redirect rules go beside the website's files, where it reads them. A Node.js server reads none.
     const vercelStop = node ? null : await deliverVercelConfig(project, out, live, opts.deploy?.provider ?? null);
     if (vercelStop) return { ok: false, message: vercelStop, warnings: [] };
@@ -12599,8 +12717,9 @@ export class Controller {
     // Only Apache and LiteSpeed read .htaccess: a full site's host would serve one the build carries (the project's own,
     // in static/; a site with a server gets none generated) as a public file (#2643), and its build has already listed
     // its files, so its publish stops. A Node.js server of its own serves no file whose name starts with a dot.
-    // A host's adapter may put the static files at the root of its served folder or under the site's sub-path.
-    if (host) {
+    // A host's adapter may put the static files at the root of its served folder or under the site's sub-path. adapter-node
+    // on a web server serves no file whose name starts with a dot either, and an app's folder holds none of the build's (#3339).
+    if (oneFolder && host) {
       const strays = await Promise.all([...new Set([out, pagesRoot])].map((root) => fs.lstat(join(root, '.htaccess')).catch(() => null)));
       if (strays.some(Boolean)) return { ok: false, message: `The website has its own static/.htaccess, which only Apache and LiteSpeed read and ${SERVER_HOST_NAMES[host]} would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.`, warnings: [] };
     }
@@ -12621,19 +12740,19 @@ export class Controller {
     // Spelled exactly: adapter-node keys its files by their names, case and all, whatever the disk compares. A host's
     // adapter writes the site's files and its pages into one folder, so the page's file is written over one of the
     // same name and the built folder cannot tell: the project's static/ is looked at instead.
-    const shadowRoot = hostBuild ? join(project, 'static') : node ? publicRoots[1] : null;
+    const shadowRoot = oneFolder ? join(project, 'static') : node ? publicRoots[1] : null;
     // A host serves `about.html` and `about/index.html` apart, so only the page's own file can clash there; on a disk
     // that ignores case, its adapter writes the page over a file spelled otherwise and keeps that spelling
     // (static/about/Index.html), so any spelling of it counts.
     const shadowing = (route: string) =>
-      hostBuild
+      oneFolder
         ? [join(shadowRoot!, route, 'index.html')].find((f) => isPlainFile(f))
         : shadowRoot
           ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(shadowRoot, f))
           : undefined;
     const shadowStop = (route: string, file: string) => ({
       ok: false as const,
-      message: hostBuild
+      message: oneFolder
         ? `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, at ${route}, the address of a page, so the host would serve only one of them. Remove or rename the file, then export again.`
         : `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`,
       warnings: warnings()
@@ -12713,7 +12832,7 @@ export class Controller {
       if (shadow) return shadowStop(from, shadow);
       if (node) {
         // A host also serves `old.html` at `old/` before its server code is asked (Cloudflare moves one address to the other).
-        const asHtml = hostBuild && from !== '/' ? join(pagesRoot, `${from.replace(/\/$/, '')}.html`) : null;
+        const asHtml = oneFolder && from !== '/' ? join(pagesRoot, `${from.replace(/\/$/, '')}.html`) : null;
         if (existsSync(file) || (asHtml && isPlainFile(asHtml))) return { ok: false, message: `The build has a page at ${from}, an old address ${hostBuild ? 'the website’s server code' : 'the Node.js server'} should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
         continue;
       }
@@ -12749,7 +12868,7 @@ export class Controller {
       if (!isHolding(homeHtml) || !isHolding(notFound)) return { ok: false, message: `${label} is on, but the website’s ${isHolding(homeHtml) ? 'not-found page' : 'home page'} isn’t the holding page, so it wasn’t exported. Export again.`, warnings: warnings() };
       // Each served page by its address: under the folders visitors are served from (a Node.js server's own code is not).
       // A host serves the whole folder its build uploads, around the site's sub-path too.
-      const served = hostBuild ? [''] : publicRoots.map((root) => builtRel(root));
+      const served = oneFolder ? [''] : publicRoots.map((root) => builtRel(root));
       const address = (rel: string) => {
         const root = served.find((r) => !r || rel.startsWith(r + '/'));
         return root === undefined ? null : '/' + (root ? rel.slice(root.length + 1) : rel);

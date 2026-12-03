@@ -37,12 +37,14 @@ export const certificateFingerprint = (der: Buffer): string => `SHA256:${createH
 const pemOf = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/(.{64})/g, '$1\n').replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
 
 export const connectFtps: WebServerConnector = async (target, signal, log) => {
-  const { client, verified } = await signIn(target, signal, null, log);
-  return ftpsFolder(client, credentialSecrets(target), async (spare) => {
+  const { client, verified, welcome } = await signIn(target, signal, null, log);
+  const folder = ftpsFolder(client, credentialSecrets(target), async (spare) => {
     const another = await signIn(target, spare, verified, log);
     log?.note('another connection: signed in');
     return another.client;
   }, log);
+  // The server as its welcome names it (#3336), on the connection that signed in.
+  return welcome ? Object.assign(folder, { software: welcome }) : folder;
 };
 
 /**
@@ -50,7 +52,7 @@ export const connectFtps: WebServerConnector = async (target, signal, log) => {
  * With `known`, those options of a connection already made: the server must show the same certificate, and nothing is
  * asked of the author.
  */
-async function signIn(target: WebServerTarget, signal: AbortSignal, known: ConnectionOptions | null, log?: WebServerLog): Promise<{ client: Client; verified: ConnectionOptions }> {
+async function signIn(target: WebServerTarget, signal: AbortSignal, known: ConnectionOptions | null, log?: WebServerLog): Promise<{ client: Client; verified: ConnectionOptions; welcome: string | null }> {
   /** Which connection it is, in the log: they open while requests run on the first. */
   const which = known ? 'another connection: ' : '';
   const port = target.port ?? 21;
@@ -79,13 +81,16 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
   };
   signal.addEventListener('abort', onAbort, { once: true });
 
+  /** What the server said on the connection last made (its 220 welcome). */
+  let welcome: string | null = null;
   /** A new control connection, made encrypted (AUTH TLS) with `options` before anything else is sent on it. */
   const encrypted = async (options: ConnectionOptions) => {
     client.close();
     client = new (basicFtp().Client)(TIMEOUT_MS);
     if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');
     try {
-      await race(client.connect(target.host, port));
+      const said = await race(client.connect(target.host, port));
+      welcome = typeof said?.message === 'string' ? said.message : null;
     } catch (e) {
       heard('connect', e);
       throw new WebServerError('failed', `Builder could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
@@ -183,7 +188,7 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
       throw new WebServerError('failed', `The server at ${where} did not take Builder's settings: ${reasonOf(e, secrets)}.`, 'connect');
     }
     staged?.();
-    return { client, verified };
+    return { client, verified, welcome };
   } catch (e) {
     client.close();
     if (signal.aborted) throw new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect');

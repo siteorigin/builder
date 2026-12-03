@@ -106,8 +106,11 @@ export function holdingStatus(site: Partial<VisibilityFields> | undefined): stri
  */
 export type HoldingServer = 'static' | 'node' | 'vercel' | 'netlify' | 'cloudflare';
 
-/** Where a site published straight to `provider` is answered: the author's own web server serves plain files (#2659). */
-export const holdingServerOf = (provider: 'vercel' | 'netlify' | 'cloudflare' | 'web-server'): HoldingServer => (provider === 'web-server' ? 'static' : provider);
+/**
+ * Where a site published straight to `provider` the `mode` way is answered: the author's own web server serves a static
+ * site's plain files (#2659), and runs a full site as a Node.js server in an app (#3339).
+ */
+export const holdingServerOf = (provider: 'vercel' | 'netlify' | 'cloudflare' | 'web-server', mode: 'static' | 'full'): HoldingServer => (provider !== 'web-server' ? provider : mode === 'full' ? 'node' : 'static');
 
 /** How long a site in Maintenance asks search engines to wait before they come back (Retry-After, in seconds). */
 export const MAINTENANCE_RETRY_AFTER = 3600;

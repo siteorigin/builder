@@ -1019,7 +1019,7 @@ describe('posts in an AI turn', () => {
     for (const caps of [{}, { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000, maxOutputTokens: 2000 }]) {
       const env = await setup([
         () => [call('c1', 'upsert_collection_entry', { collectionId: 'posts', title: 'Kiln opening night', publishedAt: '2027-04-01', excerpt: 'The new kiln fires for the first time.', categories: ['News', 'Events'], body: ['## What to expect', 'Doors open at **6pm**.', '- Studio tours', 'Book on the [contact page](/contact/).'] })],
-        () => [call('c2', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.grid', props: { heading: 'Latest news', collection: 'posts', count: 3 } }] })],
+        () => [call('c2', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.posts', props: { heading: 'Latest news', collection: 'posts', count: 3 } }] })],
         () => finish('Drafted the post and added a Latest news feed to Home.')
       ], caps);
       const before = structuredClone(env.session.state);
@@ -1033,7 +1033,7 @@ describe('posts in an AI turn', () => {
       expect(drafted).toMatchObject({ publishedAt: '2027-04-01', draft: true, excerpt: 'The new kiln fires for the first time.', terms: { categories: ['news', 'events'] } });
       expect(drafted.body.map((b) => b.type)).toEqual(['h2', 'p', 'ul', 'p']);
       const home = env.session.state.pages[env.home];
-      const feed = home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => env.session.state.components[n.definitionId]?.componentId === 'blog.grid');
+      const feed = home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => env.session.state.components[n.definitionId]?.componentId === 'blog.posts');
       expect(feed?.props).toMatchObject({ heading: 'Latest news', collection: 'posts', count: 3 });
       // The sections Home had stay.
       for (const id of before.pages[env.home].rootIds) expect(home.rootIds).toContain(id);
@@ -1212,7 +1212,7 @@ describe('posts in an AI turn', () => {
     await env.send('List the issue-12 posts oldest first on this page.', { scope: 'site' });
     const req = env.adapter.requests[0];
     expect(req.tools.map((t) => t.name)).toContain('connect_collection_list');
-    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), use a collection loop or a placed section with a list of its own items \(never a ready-made feed such as blog\.grid, whose own Category, Tag and count controls would then do nothing\) and connect it with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
+    expect(req.system).toMatch(/For other filters or an order of its own \(oldest first, say\), use a collection loop or a placed section with a list of its own items \(never a ready-made feed such as blog\.posts, whose own Category, Tag and count controls would then do nothing\) and connect it with connect_collection_list: where on terms\.tags or terms\.categories, sort on publishedAt with direction "asc" for oldest first or "desc" for newest first\. It needs no code\./);
     await env.session.close();
     const locked = blog();
     locked.manifest = { ...locked.manifest, editingMode: 'content' };
@@ -1288,8 +1288,8 @@ describe('posts in an AI turn', () => {
 
   it('places a feed of posts on a page from a request limited to that page, with no items of its own', async () => {
     const env = await setup([
-      () => [call('p1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.list', props: { heading: 'Latest news', collection: 'posts', category: 'news', count: 2 } }] })],
-      () => [call('p2', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.grid', props: { heading: 'More', items: [{ title: 'Typed by hand' }] } }] })],
+      () => [call('p1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.posts', props: { heading: 'Latest news', collection: 'posts', category: 'news', count: 2 } }] })],
+      () => [call('p2', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.posts', props: { heading: 'More', items: [{ title: 'Typed by hand' }] } }] })],
       () => finish('Added the feed.')
     ]);
     const before = structuredClone(env.session.state);
@@ -1321,7 +1321,7 @@ describe('posts in an AI turn', () => {
         expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'upsert_collection_entry']));
         return [call('u1', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', categories: ['News', 'Events'] })];
       },
-      (req) => (expect(result(req)).toContain('\\"ok\\":true'), [call('p1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.list', props: { heading: 'Events', collection: 'posts', category: 'events', count: 3 } }] })]),
+      (req) => (expect(result(req)).toContain('\\"ok\\":true'), [call('p1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.posts', props: { heading: 'Events', collection: 'posts', category: 'events', count: 3 } }] })]),
       (req) => (expect(result(req)).toContain('\\"ok\\":true'), finish('Filed it under a new Events category and listed Events on Home.'))
     ]);
     await env.send('File this under a new Events category and list Events on Home.', { scope: 'site', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
