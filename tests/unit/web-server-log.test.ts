@@ -267,6 +267,13 @@ describe('the log of a web server’s operations (#3334)', () => {
     expect(log.text()).toContain('mounted at [secret]\n');
     expect(log.text()).toContain('refused xx [secret] yy\n');
     expect(log.text()).not.toMatch(/horse%25/i);
+    // An escaped % before letters is that and no more: the letters are neither read as an escape nor taken for a secret.
+    const percent = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'key+%a', folder: '.' })!;
+    percent.note('refused key%2b%25ab');
+    const marker = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'AB-marker', folder: '.' })!;
+    marker.note('kept %25ab-marker');
+    expect(log.text()).toContain('refused [secret]b\n');
+    expect(log.text()).toContain('kept %25ab-marker\n');
     // A secret made of one character over and over, in a reply made of it too, is found again everywhere in no time.
     const repeated = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'a'.repeat(16 * 1024), folder: '.' })!;
     const started = performance.now();

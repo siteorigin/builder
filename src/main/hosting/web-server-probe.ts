@@ -164,15 +164,18 @@ const saysOff = (sample: string) =>
     sample
       .replace(/(["'`])[^"'`\n]*\1/g, ' ')
       .split('\n')
-      .map((line) => line.split(/[ \t\r\f\v]+/).filter((word) => !/[/\\]/.test(word)).join(' '))
+      .map((line) => line.split(/[ \t\r\f\v\u00a0]+/).filter((word) => !/[/\\]/.test(word)).join(' '))
       .join('\n')
   );
 /**
- * Whether `text` says so: at its start or its end, each on its own, as such a message is short and an answer may be
- * megabytes long. Each is read in whole words, and where the start is cut is marked, never taken for where a sentence ended.
+ * Whether `text` says so: in its first or its last lines, each on its own, as such a message is short and an answer may
+ * be megabytes long. Only whole lines are read, so a cut never ends a sentence or opens a quote; one long line is not.
  */
-const switchedOffSaid = (text: string) =>
-  text.length > 8000 ? saysOff(`${/^[\s\S]*\s/.exec(text.slice(0, 4000))?.[0] ?? ''}…`) || saysOff(text.slice(-4000).replace(/^\S*/, '')) : saysOff(text);
+const switchedOffSaid = (text: string) => {
+  if (text.length <= 8000) return saysOff(text);
+  const end = text.slice(-4001);
+  return saysOff(text.slice(0, text.lastIndexOf('\n', 4000) + 1)) || (end.includes('\n') && saysOff(end.slice(end.indexOf('\n') + 1)));
+};
 
 /** The statuses the selector gives a version, as CloudLinux documents them: only `enabled` is one an app may use. */
 const STATUSES = new Set(['enabled', 'disabled', 'not_installed', 'installing', 'removing']);

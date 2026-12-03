@@ -106,10 +106,9 @@ const CONTROL_BUT_NEWLINE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u202
 
 /** Takes a credential out of text, however a server may write it, and anything that could forge a line. */
 function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>) {
-  // An escape in either case is the same character (%2b, %2B), escaped twice over too (%252b). Text is searched as it is
-  // and with each of its escapes in capitals, which keeps every character where it was, so what either finds comes out
-  // of the text as it is.
-  const upperEscapes = (text: string) => text.replace(/%(?:25)?[0-9a-f]{2}/gi, (x) => x.toUpperCase());
+  // An escape in either case is the same character (%2b, %2B). Text is searched as it is and with each of its escapes in
+  // capitals, which keeps every character where it was, so what either finds comes out of the text as it is.
+  const upperEscapes = (text: string) => text.replace(/%[0-9a-f]{2}/gi, (x) => x.toUpperCase());
   const values = new Set<string>();
   const short: RegExp[] = [];
   const add = (v: string) => {
@@ -122,8 +121,8 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
     for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url'), ...inHtml(v)]) if (form !== v) add(form);
   }
   if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
-  // As an address or a JSON body would carry each.
-  for (const v of [...values]) for (const form of secretForms(v)) values.add(form);
+  // As an address or a JSON body would carry each, its escapes in either case, so escaped again it is found either way (%252b).
+  for (const v of [...values]) for (const form of secretForms(v)) values.add(form).add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
   const forms = [...new Set([...values].flatMap((v) => secretForms(v)).flatMap((v) => [v, upperEscapes(v)]))].map((f) => [f, period(f)] as const);
   const redact = (input: string) => {
     const text = input.replace(PRIVATE_KEY, '[private key]');
@@ -156,7 +155,7 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
     return out + text.slice(shown);
   };
   // A secret's start, with its escapes in capitals as far as they go (%2F%C of %2f%c3).
-  const escapesUp = (text: string) => text.replace(/%(?:25)?[0-9a-f]{1,2}/gi, (x) => x.toUpperCase());
+  const escapesUp = (text: string) => text.replace(/%[0-9a-f]{1,2}/gi, (x) => x.toUpperCase());
   const starts = [...values].map((v) => [v, escapesUp(v)] as const);
   /** Words of the app's own may carry a reply already cut short (reasonOf), and with it the start of a secret's other form. */
   const redactCut = (text: string) => {
