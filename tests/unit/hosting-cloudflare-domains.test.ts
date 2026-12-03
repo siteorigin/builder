@@ -898,6 +898,24 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
     expect(ownRules(zone)).toHaveLength(1);
 
+    // Two of the app's rules, the second not to be deleted: the record stays with it.
+    const second = { ...ownRules(zone)[0], id: 'second-own'.padEnd(32, '0') };
+    zone.redirects!.rules.push(second);
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    cf.hook = (req) => (req.method === 'DELETE' && req.path.endsWith(`/rules/${second.id}`) ? refusal(403, 10000, 'Authentication error') : undefined);
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left).toMatch(/is still in the redirect rules of example\.com.*was kept until that rule is gone/);
+    expect(ownRules(zone).map((r) => r.id)).toEqual([second.id]);
+    expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
+    // One made after the rules were first read keeps it too.
+    cf.hook = (req) => {
+      if (req.method === 'DELETE' && req.path.endsWith(`/rules/${second.id}`)) zone.redirects!.rules.push({ ...second, id: 'third-own'.padEnd(32, '0') });
+      return undefined;
+    };
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left).toMatch(/was kept until that rule is gone/);
+    expect(zone.records.map((r) => r.type)).toEqual(['AAAA']);
+    zone.redirects!.rules = zone.redirects!.rules.filter((r) => r.id !== 'third-own'.padEnd(32, '0'));
+
     // The rule deleted, its DNS not to be changed: the record left is said.
     cf.hook = null;
     cf.dnsReadOnly.add(zone.id);
@@ -930,6 +948,9 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     cf.hook = (req) => (req.path.includes('/rulesets/') ? refusal(500, 10000, 'Internal error') : undefined);
     expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toEqual({ record: 'kept', www: 'unknown' });
     expect((await adapter.removeDomain(TOKEN, TARGET, 'example.com'))?.left).toMatch(/^SiteOrigin Builder could not check the redirect rules of example\.com\. If the redirect rule/);
+    // A request Cloudflare could not route is not a zone without redirect rules.
+    cf.hook = (req) => (req.path.includes('/rulesets/') ? refusal(404, 7003, 'Could not route to /zones/x/rulesets, perhaps your object identifier is invalid?') : undefined);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'example.com')).toEqual({ record: 'kept', www: 'unknown' });
   });
 
   it('names the permission when Cloudflare refuses the rule itself, though the token may read the rules', async () => {
@@ -953,6 +974,27 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/already has an A record .*pointing at 192\.0\.2\.44, not proxied, which SiteOrigin Builder leaves as it is/) });
     expect(zone.records.filter((r) => r.name === 'www.example.com').map((r) => r.id)).toEqual(['rec-origin']);
     expect(zone.redirects!.rules).toEqual([]);
+
+    // Its placeholder not to be taken back: said, with what to delete.
+    zone.records = zone.records.filter((r) => r.id !== 'rec-origin');
+    cf.hook = (req) => {
+      if (req.method === 'POST' && req.path.endsWith('/dns_records')) zone.records.push({ id: 'rec-origin', type: 'A', name: 'www.example.com', content: '192.0.2.44', proxied: false });
+      if (req.method === 'DELETE' && req.path.includes('/dns_records/')) return refusal(500, 10000, 'Internal error');
+      return undefined;
+    };
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/already has an A record .*The AAAA record SiteOrigin Builder added at www\.example\.com, .* may still be there: delete it in Cloudflare’s DNS settings\.$/) });
+    expect(zone.redirects!.rules).toEqual([]);
+
+    // Another add's placeholder, found where this one's was refused, is that add's to take back.
+    zone.records = zone.records.filter((r) => r.name !== 'www.example.com');
+    cf.hook = (req) => {
+      if (req.method !== 'POST' || !req.path.endsWith('/dns_records')) return undefined;
+      zone.records.push({ id: 'rec-other-add', ...PLACEHOLDER }, { id: 'rec-origin', type: 'A', name: 'www.example.com', content: '192.0.2.44', proxied: false });
+      return refusal(400, 81058, 'An identical record already exists.');
+    };
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/already has an A record/) });
+    expect(zone.records.filter((r) => r.name === 'www.example.com').map((r) => r.id)).toEqual(['rec-other-add', 'rec-origin']);
+    expect(zone.redirects!.rules).toEqual([]);
   });
 
   it('leaves a rule the author made for www in an entrypoint made meanwhile, and a placeholder whose proxy was turned off', async () => {
@@ -969,7 +1011,12 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(zone.redirects!.rules).toEqual([campaign]);
     expect(zone.records.map((r) => r.type)).toEqual(['CNAME']);
 
+    // Beside the app's own rule, too: the author's may run first.
     cf.hook = null;
+    zone.redirects = { id: 'redirects'.padEnd(32, '0'), rules: [{ id: 'own-rule'.padEnd(32, '0'), ...RULE }, { ...campaign }] };
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/a redirect rule of example\.com already names www\.example\.com/) });
+    expect(zone.records.map((r) => r.type)).toEqual(['CNAME']);
+
     zone.redirects = undefined;
     zone.records.push({ id: 'rec-www', ...PLACEHOLDER, proxied: false });
     expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/added at www\.example\.com for the redirect is not proxied/) });

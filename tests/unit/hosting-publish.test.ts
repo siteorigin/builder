@@ -3784,13 +3784,19 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     let finish!: () => void;
     // A host that never hears it was called off: only finishing ends its call.
     host.adapter.redirectWww = (_token, _target, _name, signal) => ((stopped = signal), new Promise((resolve) => (finish = () => resolve({ status: 'made' }))));
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    // The domain itself takes 20 s of the call's time.
+    const attach = host.adapter.addDomain!;
+    let attaching = false;
+    host.adapter.addDomain = (token, target, name, signal) => ((attaching = true), new Promise((resolve) => setTimeout(resolve, 20_000)).then(() => attach(token, target, name, signal)));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     try {
       const adding = c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: true });
-      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
       let said: unknown = null;
       void adding.then((r) => (said = r));
-      await vi.advanceTimersByTimeAsync(57_000);
+      await vi.waitFor(() => expect(attaching).toBe(true));
+      await vi.advanceTimersByTimeAsync(20_000);
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+      await vi.advanceTimersByTimeAsync(37_000);
       expect(stopped?.aborted).toBe(true);
       expect(said).toBeNull();
       // Its answer comes before the call's own deadline, which would say the add failed.

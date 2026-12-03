@@ -1178,9 +1178,11 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const lastDone = useRef(state.left);
   useEffect(() => {
     const list = state.domains;
-    // What an add did as asked (its www sent to it, #3328): said with the row it changed, in the one message.
-    const done = Object.entries(state.left).filter(([name, note]) => note.tone === 'done' && lastDone.current[name] !== note).map(([, note]) => note.text);
-    lastDone.current = state.left;
+    // What an add did as asked (its www sent to it, #3328): said with the row it changed, in the one message, so only
+    // once that row is listed.
+    const fresh = Object.entries(state.left).filter(([name, note]) => note.tone === 'done' && lastDone.current[name] !== note && list?.some((d) => d.name === name));
+    lastDone.current = { ...lastDone.current, ...Object.fromEntries(fresh) };
+    const done = fresh.map(([, note]) => note.text);
     const manual = state.lastManual;
     const removedItem = state.lastRemoved;
     const isNewManual = !!manual && manual.seq !== lastManualSeq.current;

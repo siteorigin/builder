@@ -11917,14 +11917,14 @@ export class Controller {
       if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
       return await this.hostingDomainWrite(at, doing === 'add', async (signal) => {
         // When the call's time runs out (DOMAIN_MS, from about now): a redirect of its www stops short of it.
-        const deadline = Date.now() + DOMAIN_MS - DOMAIN_WWW_SPARE_MS;
+        const deadline = performance.now() + DOMAIN_MS - DOMAIN_WWW_SPARE_MS;
         const said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name, signal) : await at.adapter.getDomain!(at.token, at.target, name, signal);
         const shown = Controller.domainShown(said, name, at.secrets);
         if (!shown.ok || doing !== 'add' || !asked.www || !at.adapter.redirectWww) return shown;
         // Its www, once the domain is on, in what is left of the call's time: whatever comes of it, the domain was added
         // (#3328), and said so before the call's own deadline could take that answer away.
         const late: HostingWwwRedirect = { status: 'skipped', reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.` };
-        const left = deadline - Date.now();
+        const left = deadline - performance.now();
         if (left <= 0) return { ...shown, www: late };
         const stop = new AbortController();
         const stopping = setTimeout(() => stop.abort(), left);

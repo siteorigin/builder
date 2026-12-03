@@ -672,7 +672,13 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       const needs = deniedHere(unread) ? `: checking them takes the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}` : '';
       said.push(`SiteOrigin Builder could not check the redirect rules of ${zone.name}${needs}. If ${rule} is there, delete it in Cloudflare’s Rules settings.`);
     }
-    const ruleGone = !unread && deleted === own.length;
+    let ruleGone = !unread && deleted === own.length;
+    // None of the app's rules left, read again just before its record goes: a rule made since the first read keeps it.
+    if (ruleGone && footing?.placeholders.length)
+      ruleGone = await redirectRules(token, zone, signal).then(
+        (now) => !now?.rules.some((r) => r.own(name)),
+        () => false
+      );
     if (!footing) {
       if (own.length || unread) said.push(`SiteOrigin Builder could not check the DNS records of ${www}. Once the redirect from it is gone, delete ${record} in Cloudflare’s DNS settings, if it is there.`);
       return said.join(' ');
@@ -817,10 +823,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
 
     /** What a zone's rules say of www: the app's rule to use, a reason to skip, or nothing there for it yet. */
     const judge = (now: { id: string; rules: RedirectRule[] } | null): { use: { ruleset: string; id: string } } | { skip: HostingWwwRedirect } | null => {
+      // An author's rule naming www may run before the app's: theirs is left to send www, whatever the app's says.
+      if (now?.rules.some((r) => r.enabled && !r.own(name) && names(r.expression, www))) return { skip: skipped(`a redirect rule of ${zone.name} already names ${www}, which SiteOrigin Builder leaves as it is.`) };
       const mine = now?.rules.find((r) => r.own(name));
       if (mine && !mine.enabled) return { skip: skipped(`the redirect SiteOrigin Builder added for it in ${zone.name} is turned off in Cloudflare’s Rules settings. Turn it on there, or delete it and add ${name} again.`) };
       if (mine) return { use: { ruleset: now!.id, id: mine.id } };
-      if (now?.rules.some((r) => r.enabled && names(r.expression, www))) return { skip: skipped(`a redirect rule of ${zone.name} already names ${www}, which SiteOrigin Builder leaves as it is.`) };
       return null;
     };
     let set: Awaited<ReturnType<typeof redirectRules>>;
@@ -901,14 +908,26 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
               () => true
             )
           : !!rule && !first;
-      if (placeholderId) await call<unknown>(`/zones/${zone.id}/dns_records/${placeholderId}`, { auth: token, method: 'DELETE', signal }).catch(() => undefined);
-      return ruleKept ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.` : '';
+      const recordKept = placeholderId
+        ? await call<unknown>(`/zones/${zone.id}/dns_records/${placeholderId}`, { auth: token, method: 'DELETE', signal }).then(
+            () => false,
+            () => true
+          )
+        : false;
+      return [
+        ruleKept ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.` : '',
+        recordKept ? ` The AAAA record SiteOrigin Builder added at ${www}, with the comment “${WWW_COMMENT}”, may still be there: delete it in Cloudflare’s DNS settings.` : ''
+      ].join('');
     };
 
     if (!there.length) {
+      // The placeholder this call made, by the ID Cloudflare gave it: one found in its place was another add's.
+      let mine: string | null = null;
       try {
         // Made once: one that got no answer is looked for before anything is said.
-        await call<unknown>(`/zones/${zone.id}/dns_records`, { auth: token, method: 'POST', json: { type: 'AAAA', name: www, content: WWW_ADDRESS, proxied: true, ttl: 1, comment: WWW_COMMENT }, signal });
+        const result = (await call<unknown>(`/zones/${zone.id}/dns_records`, { auth: token, method: 'POST', json: { type: 'AAAA', name: www, content: WWW_ADDRESS, proxied: true, ttl: 1, comment: WWW_COMMENT }, signal })).result;
+        const id = result && typeof result === 'object' ? (result as Record<string, unknown>).id : null;
+        mine = typeof id === 'string' && RECORD_ID_RE.test(id) ? id : null;
       } catch (e) {
         if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
         const placed: boolean | null = await placeholdersAt(token, zone, www, signal).then(
@@ -927,7 +946,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       const now = await recordsAt(token, zone, www, signal).catch(() => null);
       const came = now?.find(foreign);
       if (now && came) {
-        const left = await undo(now.find((r) => placeholder(r, www))?.id ?? null);
+        const left = await undo(mine && now.some((r) => r.id === mine && placeholder(r, www)) ? mine : null);
         return occupied(zone.name, came, left);
       }
     }
