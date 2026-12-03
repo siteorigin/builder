@@ -21,16 +21,17 @@
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, FolderPlus, Server, ShieldCheck } from 'lucide-react';
-import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerHost, webServerPortField, webServerPortOnProtocol, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
+import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerHost, webServerPortField, webServerPortOnProtocol, webServerPublicUrl, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
-import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
+import { WEB_SERVER_STARTUP_FILE, webServerAppSetupValues, webServerNodeUnavailableMessage } from '@shared/web-server-app';
 import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import type { HostPanelProps } from './PublishPanel';
 import { Tooltip } from '../components/Tooltip';
-import { rememberHostReport, WebServerHostReport } from './WebServerHostReport';
+import { hostReportAccount, rememberHostReport, rememberNodeApps, useNodeAppsUnavailable, WebServerHostReport } from './WebServerHostReport';
+import { WebServerAppSetupSteps } from './WebServerAppSetup';
 import './WebServerPanel.css';
 
 /** What the form holds: the password, key and passphrase only until it is saved. */
@@ -40,6 +41,8 @@ interface Draft {
   port: string;
   username: string;
   folder: string;
+  /** A full site's: its app's folder as cPanel names it, when the connection sees it as another (an FTP account limited to it); empty, the folder. */
+  appRoot: string;
   publicUrl: string;
   auth: 'password' | 'key';
   password: string;
@@ -80,6 +83,9 @@ export function subfolderOf(folder: string, url: string, name = 'new-site'): { f
   return { folder: base === '/' ? `/${name}` : base ? `${base}/${name}` : name, publicUrl: `${url.replace(/\/+$/, '')}/${name}` };
 }
 
+/** A full site's app folder as cPanel names it, as the form holds it (#3343): given apart, or else the folder the connection sees. */
+const appRootOf = (d: Pick<Draft, 'folder' | 'appRoot'>): string => (d.appRoot.trim() || d.folder.trim()).replace(/\/+$/, '');
+
 export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hold, setWorking, subfolder, subfolderTaken }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
@@ -99,6 +105,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
     username: known?.username ?? '',
     // A new target's folder is chosen (Browse…) or typed: none is assumed, as not every host serves from public_html.
     folder: server ? (server.folder === '.' ? '' : server.folder) : '',
+    appRoot: own?.app && own.app.root !== server?.folder ? own.app.root : '',
     publicUrl: server?.publicUrl ?? (checkPublicUrl(siteUrl).ok ? siteUrl : ''),
     auth: known?.auth ?? 'password',
     password: '',
@@ -277,8 +284,8 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
       ...(port !== undefined ? { port } : {}),
       username: draft.username.trim(),
       folder: draft.folder,
-      // The app's folder as this connection sees it is the one cPanel names (an FTP account limited to it is #3343's).
-      ...(app ? { appRoot: draft.folder.trim().replace(/\/+$/, '') } : {}),
+      // The app's folder as cPanel names it: the one this connection sees, unless an FTP account limited to it sees it as another (#3343).
+      ...(app ? { appRoot: appRootOf(draft) } : {}),
       publicUrl: url.url,
       auth: draft.auth,
       ...(draft.auth === 'password' ? (draft.password ? { password: draft.password } : {}) : draft.privateKey ? { privateKey: draft.privateKey, ...(draft.passphrase ? { passphrase: draft.passphrase } : {}) } : {}),
@@ -296,6 +303,12 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
     try {
       const r = await api.project.hostingSetWebServer(request);
       if (!r.ok) {
+        // A server found to run no Node.js apps (#3343): said here while the form names its account, and on the card of a
+        // full site's target already there.
+        if ('hostReport' in r) {
+          rememberNodeApps(hostReportAccount({ host: webServerHost(request.host) ?? request.host, username: request.username }), opening, r.hostReport);
+          void refresh();
+        }
         if (!mounted.current) return;
         // A server whose identity the author hasn't accepted: nothing was sent to it, and nothing saved.
         if (r.code === 'untrusted-server' && 'identity' in r) return void setChallenge({ endpoint, identity: r.identity, message: r.message, ...(make ? { make: folderKey(draft) } : {}) });
@@ -344,6 +357,11 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
   // Shown only while the form names the account and folder it was said of.
   const offered = offer && offer.endpoint === endpointOf(draft) && offer.username === draft.username.trim() && offer.folder === draft.folder.trim() ? offer : null;
 
+  // The app as the form names it (#3343): the values cPanel's Setup Node.js App takes for it, once its folder and address are ones it takes.
+  const setupValues = app ? webServerAppSetupValues({ root: appRootOf(draft), startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION }, webServerPublicUrl(draft.publicUrl)) : null;
+  // The account the form names, when a host report found it runs no Node.js apps: a site with a server can't go there.
+  const noNode = useNodeAppsUnavailable(app && webServerHost(draft.host) && draft.username.trim() ? hostReportAccount({ host: webServerHost(draft.host)!, username: draft.username.trim() }) : null);
+
   const shownProblem = problem ? (
     <p className="web-server-problem" id={`${ids}-problem`} role="alert">
       <CircleAlert size={13} aria-hidden /> <span>{problem}</span>
@@ -372,7 +390,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
           )}
         </div>
       )}
-      {app && !server && (
+      {app && !server && !noNode && (
         <p className="web-server-note" data-testid="web-server-app-note">
           A site with a server goes to a Node.js app. Where your account can run commands over SFTP and has CloudLinux’s Node.js selector, Builder sets up the app the first time you publish. Otherwise, set it up first in cPanel’s Setup Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer and its Application startup file set to {WEB_SERVER_STARTUP_FILE}. Builder uploads the site into the app’s folder and restarts the app each time you publish.
         </p>
@@ -463,13 +481,34 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
                 ? `The app’s Application root in cPanel’s Setup Node.js App, inside your home folder, or a new folder for Builder to set the app up in. Its Application startup file must be ${WEB_SERVER_STARTUP_FILE}. Browse signs in and lists the folders in your account’s home.`
                 : 'Where the website is served from, usually public_html. Browse signs in and lists the folders in your account’s home.'}
             </span>
-            {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} app={app} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
+            {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} app={app} rootElsewhere={!!draft.appRoot.trim()} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
           </div>
+          {app && (
+            <div className="field">
+              <label htmlFor={`${ids}-root`}>Application root in cPanel (if different)</label>
+              <input id={`${ids}-root`} className="input" autoComplete="off" spellCheck={false} placeholder={draft.folder.trim() || 'apps/mysite'} value={draft.appRoot} readOnly={off} onChange={(e) => set('appRoot', e.target.value)} />
+              <span className="field-hint">Leave it empty when you sign in with your cPanel account’s own user name. An FTP account limited to the app’s folder sees that folder as /: enter the Application root cPanel shows for it instead.</span>
+            </div>
+          )}
           <div className="field">
             <label htmlFor={`${ids}-url`}>Website address</label>
             <input id={`${ids}-url`} className="input" type="url" autoComplete="off" spellCheck={false} placeholder="https://example.com" value={draft.publicUrl} readOnly={off} onChange={(e) => set('publicUrl', e.target.value)} />
             <span className="field-hint">{app ? 'The address visitors reach the app at: its domain and Application URL in cPanel. Search and sharing links use it.' : 'The address visitors reach that folder at. Search and sharing links use it.'}</span>
           </div>
+          {/* The app is set up in cPanel before Test and connect finds its folder (#3343): the values it takes, as typed above. */}
+          {app && noNode && (
+            <p className="web-server-problem" role="note" data-testid="web-server-app-unavailable">
+              <CircleAlert size={13} aria-hidden /> <span>{webServerNodeUnavailableMessage(noNode)} Test and connect checks it again.</span>
+            </p>
+          )}
+          {app && !noNode && setupValues && (
+            <div className="web-server-app-setup" data-testid="web-server-app-setup-draft">
+              <p>
+                <strong>Set up the app in cPanel first.</strong> Then Test and connect finds its folder.
+              </p>
+              <WebServerAppSetupSteps values={setupValues} />
+            </div>
+          )}
           <div className="web-server-actions">
             <button type="submit" className="btn btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
               <Server size={13} aria-hidden /> {saving ? 'Connecting…' : server ? 'Save changes' : 'Test and connect'}
@@ -557,13 +596,13 @@ function TrustPrompt({ identity, message, off, trust, close }: { identity: WebSe
  * picks the one shown. At the account's home, public_html (where cPanel serves a website from) is suggested. A server
  * whose identity Builder hasn't seen asks for the author's word first, with the fingerprint to check.
  */
-function FolderBrowser({ id, browse, off, app = false, open, trust, choose, close }: { id: string; browse: Browse; off: boolean; /** Choosing a Node.js app's folder (#3339): never the home folder, and public_html is not suggested. */ app?: boolean; open(dir: string): void; trust(fingerprint: string): void; choose(dir: string): void; close(): void }) {
+function FolderBrowser({ id, browse, off, app = false, rootElsewhere = false, open, trust, choose, close }: { id: string; browse: Browse; off: boolean; /** Choosing a Node.js app's folder (#3339): never the home folder, and public_html is not suggested. */ app?: boolean; /** The app's folder as cPanel names it is given apart (#3343): an FTP account limited to the app's folder has it as its home. */ rootElsewhere?: boolean; open(dir: string): void; trust(fingerprint: string): void; choose(dir: string): void; close(): void }) {
   const dir = browse.directory;
   const up = parentFolder(dir);
   const trail = folderTrail(dir);
   const suggested = !app && browse.status === 'list' && dir === '.' && browse.folders.includes(SUGGESTED_FOLDER);
-  // An app's folder is one inside the home folder, as cPanel's Setup Node.js App makes it.
-  const choosable = !(app && (dir === '.' || dir === '/'));
+  // An app's folder is one inside the home folder, as cPanel's Setup Node.js App makes it, unless the account is limited to it.
+  const choosable = !(app && !rootElsewhere && (dir === '.' || dir === '/'));
   return (
     <div className="web-server-browser" id={id} role="group" aria-label="Folders on the server" data-testid="web-server-browser" aria-busy={browse.status === 'loading' || undefined}>
       {browse.status === 'trust' ? (

@@ -461,6 +461,19 @@ describe('Publish changes', () => {
     expect(host.publishes).toHaveLength(0);
   });
 
+  it('checks the site in the dialog, publishing nothing, while its Node.js app waits for the Setup Node.js App step or its server runs none (#3343)', async () => {
+    const server = { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null };
+    const app = (a: object) => ({ ...BINDING, provider: 'web-server', kind: 'app', mode: 'full', server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: null, nodeUnavailable: null, ...a } }) as unknown as HostingBinding;
+    for (const waits of [{ manualSetup: { confirmed: false } }, { manualSetup: { confirmed: true }, nodeUnavailable: 'no-selector' }, { nodeUnavailable: 'old-node' }]) {
+      open();
+      host.binding = app(waits);
+      changes.publishChanges();
+      await until(() => store.getState().modal !== null);
+      expect(store.getState().modal, JSON.stringify(waits)).toEqual({ kind: 'export', focus: 'target' });
+    }
+    expect(host.publishes).toHaveLength(0);
+  });
+
   it('opens the dialog, publishing nothing, at a target a publish found its host no longer has, until a list finds it (#3073)', async () => {
     open();
     changes.publishChanges();

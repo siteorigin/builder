@@ -9,6 +9,7 @@ import { publicationIds, publicationPlan } from '@generator/checks';
 import { targetAccountName, type HostingBinding, type HostingProviderId } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding, publicUrlUnset } from '@shared/public-url';
 import { settledDeployTarget } from '@shared/deploy-target';
+import { webServerAppAwaitsSetup } from '@shared/web-server-app';
 import { isPasswordHost, passwordProtected } from '@shared/site-visibility';
 import { api, dismissToast, getState, setState, toast, toastWithId, useStore, type State } from '../store';
 import { heldGone, hostingRunBusy, publishModeOf, startHostingRun, targetChanges, targetPublishable, type RunStop } from './hosting-run';
@@ -48,6 +49,9 @@ async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof
   // account is no longer connected, where the dialog asks for one (#2653).
   // Nor one a publish found its host no longer has (#3073): the dialog says what a list of its sites finds.
   if (!binding || binding.id !== bindingId || !targetPublishable(binding, connection, mode) || heldGone(binding.id)) return { stop: 'target' };
+  // A web server's Node.js app the author hasn't said is set up in cPanel, or that its server can't run (#3343): the
+  // dialog's card says which, with the steps.
+  if (webServerAppAwaitsSetup(binding) || binding.app?.nodeUnavailable) return { stop: 'target' };
   return { ...binding, env: !!connection?.capabilities.targets[binding.kind]?.env, accountName: targetAccountName(connection, binding) };
 }
 

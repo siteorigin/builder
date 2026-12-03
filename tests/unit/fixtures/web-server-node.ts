@@ -36,7 +36,7 @@ export const webServerStaticBinding = (over: Partial<WebServerFolder> = {}): Hos
 /** A full site's target on a web server: a Node.js app. */
 export const webServerAppBinding = (over: Partial<WebServerFolder> = {}, app: Partial<WebServerNodeApp> = {}, id = 'b'): HostingBinding => {
   const server = webServer(over);
-  const own: WebServerNodeApp = { root: 'apps/books', startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION, ...app };
+  const own: WebServerNodeApp = { root: 'apps/books', startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION, manualSetup: { confirmed: true }, nodeUnavailable: null, ...app };
   return { ...target(server, id), kind: 'app', mode: 'full', siteId: own.root, app: own };
 };
 

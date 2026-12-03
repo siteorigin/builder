@@ -23,7 +23,7 @@ import { HostingError, type DeployFile } from './provider';
 import { newReleaseKey, readReleaseFile, releaseFileText, type AppRelease } from './web-server-release';
 import type { WebServerLog } from './web-server-log';
 import { finishNodeApp, nodeAppHost, nodeAppProgress, planNodeApp, prepareNodeApp, appChangeMessage, ownApp, type NodeAppSetup, type NodeAppWanted } from './web-server-node-app';
-import { hostReportText, logHostReport, probeWebServer, type HostProbe, type PROBE_TIMEOUTS } from './web-server-probe';
+import { hostReportText, logHostReport, probeWebServer, type HostCheck, type HostProbe, type PROBE_TIMEOUTS } from './web-server-probe';
 
 /**
  * The step an upload was at when it failed, named in its error: `app`, a Node.js app set up or changed through the
@@ -76,6 +76,17 @@ export class WebServerError extends HostingError {
   ) {
     super(code, message, opts);
     this.name = 'WebServerError';
+  }
+}
+
+/**
+ * A Node.js app's folder that isn't there, on a server Test and connect found runs no Node.js apps (#3343): the reason
+ * there is no app. `host` is what was found, with the host report.
+ */
+export class NodeAppsUnavailableError extends WebServerError {
+  constructor(readonly host: WebServerHostReport & { status: 'unavailable' }) {
+    super('unsupported-target', 'The server runs no Node.js apps.', 'folder');
+    this.name = 'NodeAppsUnavailableError';
   }
 }
 
@@ -661,8 +672,10 @@ export async function testWebServer(
   let probe: string | null = null;
   let removing = false;
   /** What the server can run, said as the host report once the folder is settled. */
-  const reported = async (runs: HostProbe, appToMake = false) => {
+  const reported = async (runs: HostProbe, appToMake = false, stopped?: HostCheck) => {
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    // The check of the folder Test and connect stopped at (#3343) is said first among the report's checks.
+    if (stopped) runs.checks.unshift(stopped);
     const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), credential: target, appToMake });
     if (log) logHostReport(log, text);
     return { status: runs.report.status, reason: runs.report.reason, text } as WebServerHostReport;
@@ -673,21 +686,25 @@ export async function testWebServer(
     let refused = false;
     let root = opts.app ? await remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? ((refused = true), null) : Promise.reject(e))) : await remote.list(folder);
     looked?.(entriesSaid(root));
-    if (!root && !refused && opts.app && opts.nodeApp) {
-      // Where Builder sets the app up itself (#3341), the first publish makes its folder: what the server can run says so.
+    if (!root && opts.app) {
+      // A Node.js app's folder is cPanel's to make, as it sets the app up (#3339): never made here, nor offered to be.
       clearTimeout(timer);
       const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
-      const host = nodeAppHost(runs, folder, opts.nodeApp);
-      if (!host.managed) throw new WebServerError('not-found', host.why ?? appFolderMissingMessage(folder), 'folder');
-      // Another app at the address is said now, rather than at the first publish.
-      const plan = planNodeApp(host, opts.nodeApp);
-      if (plan.do === 'refuse') throw new WebServerError('invalid', plan.message, 'app');
-      log?.note('done: the app’s folder isn’t there yet, and the first publish sets up the app');
-      return { found: [], host: await reported(runs, true) };
+      // Where Builder sets the app up itself (#3341), the first publish makes its folder: what the server can run says so.
+      const host = !refused && opts.nodeApp ? nodeAppHost(runs, folder, opts.nodeApp) : null;
+      if (host?.managed) {
+        // Another app at the address is said now, rather than at the first publish.
+        const plan = planNodeApp(host, opts.nodeApp!);
+        if (plan.do === 'refuse') throw new WebServerError('invalid', plan.message, 'app');
+        log?.note('done: the app’s folder isn’t there yet, and the first publish sets up the app');
+        return { found: [], host: await reported(runs, true) };
+      }
+      // On a server found to run no Node.js apps, that is why it isn't there (#3343), and the report says so.
+      const report = await reported(runs, false, { name: 'The app’s folder', outcome: 'not found, so Test and connect stopped there' });
+      if (report.status === 'unavailable') throw new NodeAppsUnavailableError(report);
+      throw new WebServerError('not-found', host?.why ?? appFolderMissingMessage(folder), 'folder');
     }
     if (!root) {
-      // A Node.js app's folder is cPanel's to make, as it sets the app up (#3339): never made here, nor offered to be.
-      if (opts.app) throw new WebServerError('not-found', appFolderMissingMessage(folder), 'folder');
       const missing = await missingFolder(remote, folder);
       if (!(missing instanceof MissingFolderError) || !opts.makeFolder) throw missing;
       failing = (reason) => `The folder ${folder} could not be made on the server. Check the permissions of the folder it goes in, or choose another folder. ${serverSaid(reason)}`;

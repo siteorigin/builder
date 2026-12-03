@@ -6,7 +6,7 @@
  * main/hosting/node-server-layout.ts.
  */
 import { NODE_SERVER_MIN_VERSION } from './deploy-target';
-import { hostingDomainName, WEB_SERVER_PROTOCOLS, webServerFolder, webServerPublicUrl, type WebServerProtocol } from './hosting';
+import { HOSTING_SMOKE_SIGN_IN, hostingDomainName, WEB_SERVER_PROTOCOLS, webServerFolder, webServerPublicUrl, type HostingSmoke, type WebServerFolder, type WebServerProtocol } from './hosting';
 
 /** The startup file a Node.js server's build has for Passenger, which loads it with `require()`: CommonJS, whatever its package.json says. */
 export const WEB_SERVER_STARTUP_FILE = 'app.cjs';
@@ -23,6 +23,18 @@ export interface WebServerNodeApp {
   startupFile: string;
   /** The oldest Node.js the build ran on when the target was saved, as a full version (`22.17.0`). A publish sets the app up for its own build's (#3341). */
   minNode: string;
+  /**
+   * The author sets the app up in cPanel's Setup Node.js App (#3343), as Builder can't run commands on the server to see
+   * it or set it up (its Node.js apps are *unknown* to it): `confirmed` once the author says it is set up with the values
+   * Builder showed (webServerAppSetupValues), and nothing is published to it until then. Null where Test and connect
+   * found the server's Node.js apps *available*.
+   */
+  manualSetup: { confirmed: boolean } | null;
+  /**
+   * Why the server can't run the app after all (#3343): Test and connect found its Node.js apps *unavailable* once the
+   * target was saved, so nothing is published to it until it is saved again with them available or *unknown*.
+   */
+  nodeUnavailable: WebServerNodeUnavailable | null;
 }
 
 /** `input` as an app's folder as cPanel names it, or null when it is not one: webServerFolder's rules, below the home folder. */
@@ -102,13 +114,88 @@ export function nodeVersionMeets(version: string, min: string): boolean | null {
 /** Whether `v` is a minimum Node.js version as a target keeps it: a full version, no older than every Node.js server build needs. */
 export const webServerMinNodeOk = (v: unknown): v is string => nodeVersionOk(v) && v.split('.').length === 3 && nodeVersionMeets(v, NODE_SERVER_MIN_VERSION) === true;
 
+/** Whether `v` is how a Node.js app is set up, as a target keeps it. */
+const manualSetupOk = (v: unknown): boolean => v === null || (!!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 1 && typeof (v as { confirmed?: unknown }).confirmed === 'boolean');
+
 /**
  * Whether `v` is a Node.js app as a target keeps it. Its minimum is what the build needed when the target was saved, any
  * full version: a later Builder's build may need a newer one, which publishing sets the app up for (#3341).
  */
 export function webServerNodeAppOk(v: unknown): v is WebServerNodeApp {
   const a = v as WebServerNodeApp;
-  return !!a && typeof a === 'object' && webServerAppRoot(a.root) !== null && webServerAppRoot(a.root) === a.root && webServerStartupFile(a.startupFile) !== null && nodeVersionOk(a.minNode) && a.minNode.split('.').length === 3;
+  return !!a && typeof a === 'object' && webServerAppRoot(a.root) !== null && webServerAppRoot(a.root) === a.root && webServerStartupFile(a.startupFile) !== null && nodeVersionOk(a.minNode) && a.minNode.split('.').length === 3 && manualSetupOk(a.manualSetup) && (a.nodeUnavailable === null || WEB_SERVER_NODE_UNAVAILABLE.includes(a.nodeUnavailable));
+}
+
+/**
+ * What the author enters in cPanel's Setup Node.js App to set an app up for this site (#3343), field by field: a
+ * Node.js version of `minNode` or newer, Production as its Application mode, its Application root, its Application URL
+ * (the domain chosen from cPanel's list, and the path typed beside it, `''` at the domain's root) and its Application
+ * startup file.
+ */
+export interface WebServerAppSetupValues {
+  minNode: string;
+  mode: 'Production';
+  root: string;
+  domain: string;
+  path: string;
+  startupFile: string;
+}
+
+/** The values cPanel's Setup Node.js App is given for `app` reached at `publicUrl`; null when either is not one cPanel takes. */
+export function webServerAppSetupValues(app: Pick<WebServerNodeApp, 'root' | 'startupFile' | 'minNode'>, publicUrl: unknown): WebServerAppSetupValues | null {
+  const root = webServerAppRoot(app.root);
+  const address = webServerAppAddress(publicUrl);
+  if (!root || !address) return null;
+  return { minNode: app.minNode, mode: 'Production', root, domain: address.domain, path: address.path, startupFile: app.startupFile };
+}
+
+/** A full site's target as the author's word that its app is set up is given for (#3343): the server, how it is reached, the folder, the address and the app. */
+type AppTarget = { provider: string; server?: Pick<WebServerFolder, 'protocol' | 'host' | 'port' | 'username' | 'folder' | 'publicUrl' | 'trustedFingerprint'>; app?: WebServerNodeApp };
+
+/** Whether `b` is a Node.js app the author sets up in cPanel and hasn't yet said is set up (#3343): nothing is published to it until they do. */
+export const webServerAppAwaitsSetup = (b: AppTarget | null | undefined): boolean => !!b && b.provider === 'web-server' && !!b.server && b.app?.manualSetup?.confirmed === false;
+
+/**
+ * The app an author's word that it is set up holds for (#3343): its server, the account and the identity accepted
+ * there, the folder it is reached at, its address, and what cPanel is given for it. Any change to one is another app
+ * to set up, or the same one set up another way.
+ */
+export const webServerAppSetupKey = (b: AppTarget): string => {
+  const s = b.server;
+  const a = b.app;
+  return JSON.stringify(s && a ? [s.protocol, s.host, s.port, s.username, s.trustedFingerprint, s.folder, s.publicUrl, a.root, a.startupFile, a.minNode] : null);
+};
+
+/**
+ * Whether a full site's check at its address (#3339) found no Node.js app answering there (#3343): its home page didn't
+ * load, as when the app isn't set up for that address, or won't start. A host asking visitors to sign in is not that.
+ */
+export const webServerAppNotAnswering = (smoke: HostingSmoke | null | undefined): boolean =>
+  smoke?.status === 'failed' && !smoke.expect && smoke.checks.some((c) => c.kind === 'page' && c.result === 'failed' && c.answer !== HOSTING_SMOKE_SIGN_IN);
+
+/** What a publish says when its app is set up by the author and their word for it isn't given yet (#3343). */
+export const WEB_SERVER_APP_SETUP_NEEDED = 'Set up the Node.js app in cPanel’s Setup Node.js App with the values shown under the web server, then confirm it there. Nothing was published.';
+
+/**
+ * What a full site's check says when it found no Node.js app the author set up answering at its address (#3343,
+ * webServerAppNotAnswering): the page that didn't load, and the step to check.
+ */
+export function webServerAppNotAnsweringMessage(smoke: HostingSmoke): string {
+  const page = smoke.checks.find((c) => c.kind === 'page' && c.result === 'failed');
+  const at = !page?.path || page.path === '/' ? 'The home page' : page.path;
+  const how = !page?.answer || page.answer === 'no answer' ? 'didn’t load' : `didn’t load (${page.answer})`;
+  return `${at} ${how} when it was checked, so the Node.js app isn’t answering at that address. Check the Setup Node.js App step: in cPanel, the app’s Application root, Application URL and Application startup file must be the values shown under the web server, with a Node.js version new enough, and the app must be started. Then publish again.`;
+}
+
+/** Why a site with a server can't go to a server whose Node.js apps are unavailable (#3343), in plain words. */
+export function webServerNodeUnavailableMessage(reason: WebServerNodeUnavailable, minNode: string = NODE_SERVER_MIN_VERSION): string {
+  const why: Record<WebServerNodeUnavailable, string> = {
+    'no-selector': 'it has no Setup Node.js App (CloudLinux’s Node.js selector) to run a Node.js app',
+    'selector-off': 'your host has turned Node.js apps off there',
+    'no-versions': 'its Setup Node.js App offers no Node.js version an app can use',
+    'old-node': `every Node.js version it offers is older than ${minNode}, which the site needs`
+  };
+  return `A site with a server can’t be published to this server: ${why[reason]}. Ask your host about Node.js apps, or choose another host for it. A static site still publishes to this server.`;
 }
 
 /** A Node.js version CloudLinux's selector offers. */
@@ -167,6 +254,9 @@ export type WebServerNodeUnavailable =
   | 'no-versions'
   /** Every version it offers is older than the build needs. */
   | 'old-node';
+
+/** Every reason a server's Node.js apps are unavailable. */
+export const WEB_SERVER_NODE_UNAVAILABLE: readonly WebServerNodeUnavailable[] = ['no-selector', 'selector-off', 'no-versions', 'old-node'];
 
 /** Why it isn't known whether a server can run Node.js apps. */
 export type WebServerNodeUnknown =

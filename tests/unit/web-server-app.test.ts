@@ -13,7 +13,7 @@ import { serverArtifact } from '../../src/main/hosting/publish';
 import { WEB_SERVER_CAPABILITIES } from '../../src/main/hosting/web-server-host';
 import { HOSTING_PROVIDER_KINDS, hostingCan, hostingKindNoun, hostingKindTakes, type HostingBinding } from '@shared/hosting';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
-import { nodeVersionMeets, webServerAppAddress, webServerAppRoot, webServerFactsOk, webServerMinNodeOk, webServerNodeAppOk, webServerNodeReport, webServerNodeReportOk, webServerStartupFile, type WebServerNodeReport } from '@shared/web-server-app';
+import { nodeVersionMeets, webServerAppAddress, webServerAppAwaitsSetup, webServerAppNotAnswering, webServerAppNotAnsweringMessage, webServerAppRoot, webServerAppSetupKey, webServerAppSetupValues, webServerFactsOk, webServerMinNodeOk, webServerNodeAppOk, webServerNodeReport, webServerNodeReportOk, webServerNodeUnavailableMessage, webServerStartupFile, type WebServerNodeReport } from '@shared/web-server-app';
 import { EXISTING_APPS, JAILED_APP_BINDING, NODE_REPORTS, SUBPATH_APP_BINDING, nodeServerBuild, nodeServerFiles, nodeVersion, serverFacts, webServerAppBinding, webServerStaticBinding } from './fixtures/web-server-node';
 
 const dirs: string[] = [];
@@ -98,8 +98,57 @@ describe('a full site’s target on a web server', () => {
     expect(webServerAppAddress('https://books.example')).toEqual({ domain: 'books.example', path: '' });
     expect(webServerAppAddress('https://books.example/shop/uk')).toEqual({ domain: 'books.example', path: 'shop/uk' });
     expect(['https://books.example/', 'http://books.example', 'https://books.example:8443', 'https://192.0.2.1', 'https://books.example/a/../b', '', null, undefined].map(webServerAppAddress)).toEqual(Array(8).fill(null));
-    expect(webServerNodeAppOk({ root: 'a', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION })).toBe(true);
-    expect([null, {}, { root: 'a', startupFile: 'app.cjs' }, { root: 'a/', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION }, { root: null, startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION }, { root: 'a', startupFile: 'app.mjs', minNode: NODE_SERVER_MIN_VERSION }].some(webServerNodeAppOk)).toBe(false);
+    const ok = { root: 'a', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION, manualSetup: null, nodeUnavailable: null };
+    expect([ok, { ...ok, manualSetup: { confirmed: false } }, { ...ok, manualSetup: { confirmed: true }, nodeUnavailable: 'old-node' }].map(webServerNodeAppOk)).toEqual([true, true, true]);
+    expect([null, {}, { root: 'a', startupFile: 'app.cjs' }, { ...ok, root: 'a/' }, { ...ok, root: null }, { ...ok, startupFile: 'app.mjs' }, { ...ok, manualSetup: undefined }, { ...ok, manualSetup: {} }, { ...ok, manualSetup: { confirmed: 'yes' } }, { ...ok, manualSetup: { confirmed: true, by: 'x' } }, { ...ok, nodeUnavailable: undefined }, { ...ok, nodeUnavailable: 'no-commands' }].some(webServerNodeAppOk)).toBe(false);
+  });
+});
+
+describe('the Setup Node.js App step (#3343)', () => {
+  it('gives cPanel’s form this site’s values: an app at the root of its domain', () => {
+    const app = webServerAppBinding({ publicUrl: 'https://books.example' });
+    expect(webServerAppSetupValues(app.app!, app.server!.publicUrl)).toEqual({ minNode: NODE_SERVER_MIN_VERSION, mode: 'Production', root: 'apps/books', domain: 'books.example', path: '', startupFile: 'app.cjs' });
+  });
+
+  it('gives cPanel’s form this site’s values: an app under a path, reached by an account limited to its folder', () => {
+    expect(webServerAppSetupValues(SUBPATH_APP_BINDING.app!, SUBPATH_APP_BINDING.server!.publicUrl)).toEqual({ minNode: NODE_SERVER_MIN_VERSION, mode: 'Production', root: 'apps/shop', domain: 'books.example', path: 'shop', startupFile: 'app.cjs' });
+    // cPanel names the folder the jailed FTP account sees as /.
+    expect(webServerAppSetupValues(JAILED_APP_BINDING.app!, JAILED_APP_BINDING.server!.publicUrl)).toMatchObject({ root: 'apps/shop', path: 'shop' });
+    expect(webServerAppSetupValues({ root: 'apps/shop', startupFile: 'app.cjs', minNode: '24.1.0' }, 'https://www.books.example/shop/uk')).toEqual({ minNode: '24.1.0', mode: 'Production', root: 'apps/shop', domain: 'www.books.example', path: 'shop/uk', startupFile: 'app.cjs' });
+    // As the form holds them, typed: a folder with a slash after it is the same folder.
+    expect(webServerAppSetupValues({ root: 'apps/shop/', startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION }, 'https://books.example/shop')).toMatchObject({ root: 'apps/shop' });
+    // Nothing cPanel takes: no values.
+    for (const [root, url] of [['', 'https://books.example'], ['/', 'https://books.example'], ['apps/shop', 'https://books.example:8443'], ['apps/shop', null], ['apps/shop', 'https://192.0.2.1']]) expect(webServerAppSetupValues({ root: root as string, startupFile: 'app.cjs', minNode: NODE_SERVER_MIN_VERSION }, url)).toBe(null);
+  });
+
+  it('waits for the author’s word only where the author sets the app up, and holds it for that very app', () => {
+    const app = webServerAppBinding({}, { manualSetup: { confirmed: false } });
+    expect([app, webServerAppBinding(), webServerAppBinding({}, { manualSetup: null }), webServerStaticBinding(), null].map(webServerAppAwaitsSetup)).toEqual([true, false, false, false, false]);
+    const key = webServerAppSetupKey(app);
+    // The same app, reached the same way: the same word. A password, a receipt or the binding's ID is not the app.
+    expect(webServerAppSetupKey({ ...app, id: 'hb_other', receipt: null, app: { ...app.app!, manualSetup: { confirmed: true } } })).toBe(key);
+    for (const changed of [{ port: 2222 }, { protocol: 'ftps' as const }, { username: 'other' }, { host: 'other.example' }, { folder: 'apps/other' }, { publicUrl: 'https://books.example/shop' }, { trustedFingerprint: `SHA256:${'B'.repeat(43)}` }])
+      expect(webServerAppSetupKey(webServerAppBinding(changed, { manualSetup: { confirmed: false } })), JSON.stringify(changed)).not.toBe(key);
+    expect(webServerAppSetupKey(webServerAppBinding({}, { root: 'apps/other', manualSetup: { confirmed: false } }))).not.toBe(key);
+  });
+
+  it('finds no app answering when the page didn’t load, and not when the host asked for a sign-in or the check was cut short', () => {
+    const page = (answer: string) => ({ status: 'failed' as const, checks: [{ kind: 'page' as const, result: 'failed' as const, path: '/shop/', answer }, { kind: 'not-found' as const, result: 'passed' as const }] });
+    expect(['no answer', 'HTTP 503', 'HTTP 404', 'HTTP 200 without a page'].map((a) => webServerAppNotAnswering(page(a)))).toEqual([true, true, true, true]);
+    expect(webServerAppNotAnswering(page('a sign-in to the host'))).toBe(false);
+    expect(webServerAppNotAnswering({ status: 'failed', checks: [{ kind: 'page', result: 'passed' }, { kind: 'endpoint', result: 'failed', answer: 'HTTP 500' }] })).toBe(false);
+    expect(webServerAppNotAnswering({ status: 'interrupted', checks: [] })).toBe(false);
+    expect(webServerAppNotAnswering({ ...page('HTTP 503'), expect: 'unavailable' })).toBe(false);
+    expect([undefined, null].map(webServerAppNotAnswering)).toEqual([false, false]);
+    expect(webServerAppNotAnsweringMessage(page('HTTP 503'))).toMatch(/^\/shop\/ didn’t load \(HTTP 503\) when it was checked, so the Node\.js app isn’t answering at that address\. Check the Setup Node\.js App step/);
+    expect(webServerAppNotAnsweringMessage({ status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'no answer' }] })).toMatch(/^The home page didn’t load when/);
+  });
+
+  it('says in plain words why a server runs no Node.js apps, and that a static site still publishes there', () => {
+    expect(webServerNodeUnavailableMessage('no-selector')).toMatch(/no Setup Node\.js App.*A static site still publishes to this server\.$/);
+    expect(webServerNodeUnavailableMessage('selector-off')).toContain('turned Node.js apps off');
+    expect(webServerNodeUnavailableMessage('no-versions')).toContain('offers no Node.js version');
+    expect(webServerNodeUnavailableMessage('old-node', '22.17.0')).toContain('older than 22.17.0');
   });
 });
 

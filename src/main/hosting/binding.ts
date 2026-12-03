@@ -227,7 +227,7 @@ export function bindingOk(v: unknown): v is HostingBinding {
 const plainServer = (f: WebServerFolder): WebServerFolder => ({ protocol: f.protocol, host: f.host, port: f.port, username: f.username, folder: f.folder, publicUrl: f.publicUrl, auth: f.auth, trustedFingerprint: f.trustedFingerprint });
 
 /** Only the fields a web server's Node.js app has. */
-const plainApp = (a: WebServerNodeApp): WebServerNodeApp => ({ root: a.root, startupFile: a.startupFile, minNode: a.minNode });
+const plainApp = (a: WebServerNodeApp): WebServerNodeApp => ({ root: a.root, startupFile: a.startupFile, minNode: a.minNode, manualSetup: a.manualSetup && { confirmed: a.manualSetup.confirmed }, nodeUnavailable: a.nodeUnavailable });
 
 /** Only the fields a binding has, so nothing else read or given is ever written or sent. */
 const plain = (b: HostingBinding): HostingBinding => ({

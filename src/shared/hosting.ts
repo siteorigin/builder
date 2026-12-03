@@ -502,6 +502,9 @@ export interface HostingSmokeCheck {
   answer?: string;
 }
 
+/** What a check answered that asked a visitor to sign in to the host instead (#2815). */
+export const HOSTING_SMOKE_SIGN_IN = 'a sign-in to the host';
+
 /**
  * A full site's check at the host (#2524): whether the deployment answers as the site should, `interrupted` when the
  * project closed before it finished. It never takes the deployment back: a failure is said on its receipt.
@@ -941,7 +944,18 @@ export interface WebServerBindingRequest {
  * about. `hostReport`: what the server was found to run (#3336), with the host report to copy. `untrusted-server` asks for the author's word on the server's identity first: nothing was sent to it, and
  * nothing was saved; saving again with its fingerprint accepts it.
  */
-export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean; hostReport: WebServerHostReport } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure;
+export type WebServerBindingResult = { ok: true; binding: HostingBinding; existingSite: boolean; hostReport: WebServerHostReport } | HostingFailure | WebServerTrustFailure | WebServerMissingFolderFailure | WebServerNodeUnavailableFailure;
+
+/**
+ * A site with a server refused for a server Test and connect found to run no Node.js apps (#3343): `message` says why
+ * in plain words, and `hostReport` is what was found. Nothing was saved.
+ */
+export interface WebServerNodeUnavailableFailure {
+  ok: false;
+  code: 'unsupported-target';
+  message: string;
+  hostReport: WebServerHostReport;
+}
 
 /**
  * Look at the folders on the author's own web server before choosing one (#2660): the connection as the form holds it

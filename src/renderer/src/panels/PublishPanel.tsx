@@ -30,6 +30,8 @@ import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { WebServerPanel } from './WebServerPanel';
 import { WebServerHostReport } from './WebServerHostReport';
+import { WebServerAppCard } from './WebServerAppSetup';
+import { webServerAppAwaitsSetup } from '@shared/web-server-app';
 import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
@@ -903,6 +905,11 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             `Publishing waits until ${HOSTING_PROVIDER_LABELS[binding.provider]} accepts the account again.`
           : !hostingCan(bound.capabilities, binding.kind, mode)
             ? `${label} can’t take a ${modeSite(mode)} in a ${hostingKindNoun(binding.kind)} from SiteOrigin Builder yet.`
+            : binding.app?.nodeUnavailable
+              ? // Said with why on the card, below (#3343).
+                'This server runs no Node.js apps, so the site with a server can’t be published there.'
+              : webServerAppAwaitsSetup(binding)
+                ? 'Set up its Node.js app in cPanel first, with the values below.'
             : mode === 'static' && staticBlocked
               ? 'Static site isn’t available for this website: it publishes with a server.'
               : binding.receipt
@@ -914,7 +921,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // The state line is the last publish's: its time follows, kept whole.
   const stateIsReceipt = !!binding?.receipt && targetState === receiptPrefix;
   const unconfirmed = !!hostPassword && !hostPassword.confirmed;
-  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || !!choice.pending || unconfirmed;
+  // A web server's Node.js app its server can't run, or one the author hasn't said is set up in cPanel yet (#3343).
+  const appWaits = !!binding?.app && (!!binding.app.nodeUnavailable || webServerAppAwaitsSetup(binding));
+  const publishOff = locked || unavailable || choice.saving || hosting.held || !hosting.publishable || !!env.saving || (mode === 'static' && staticBlocked) || !!choice.pending || unconfirmed || appWaits;
   // The way the website goes out now, for a host's choice that lands after it changed (a project made, then chosen).
   const modeNow = useRef(mode);
   modeNow.current = mode;
@@ -1265,7 +1274,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 Cancel
               </button>
             ) : stageSaid ? null : (
-              <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) || changing || recovering || hosting.gone ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...describedBy].join(' ')} onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}>
+              <button ref={publishRef} type="button" className={`btn ${(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) || changing || recovering || hosting.gone ? '' : 'btn-primary '}publish-go`} aria-disabled={publishOff || hosting.checking || !!pendingTarget || undefined} aria-describedby={[`${targetId}-state`, ...(mode === 'static' && staticBlocked && choice.developer ? [`${targetId}-static`] : []), ...((mode === 'static' && staticBlocked) || choice.pending ? [`${targetId}-picked`] : []), ...(unconfirmed ? [`${targetId}-password`] : []), ...(appWaits ? [`${targetId}-app`] : []), ...describedBy].join(' ')} onClick={() => !publishOff && !hosting.checking && !pendingTarget && onPublish()}>
                 {(live && !live.laterEdits) || (!live && (siteNow === 'live' || siteNow === 'check-failed')) ? 'Publish again' : (siteNow === 'changes' && binding.receipt) || live?.laterEdits ? 'Publish changes' : 'Publish'}
               </button>
             )}
@@ -1325,6 +1334,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           {/* What Test and connect found the author's own web server can run (#3336), to copy and send: here, unless the
               web server's own controls are open below, which offer it then. */}
           {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && <WebServerHostReport binding={binding} />}
+          {/* Its Node.js app (#3343): the Setup Node.js App step until the author says it is done, then its values to hand. */}
+          {!(changing && boundReady) && binding.provider === 'web-server' && <WebServerAppCard binding={binding} disabled={locked || hosting.busy || hosting.held} refresh={hosting.refresh} describedId={`${targetId}-app`} smoke={live?.bindingId === binding.id ? (live.receipt.smoke ?? null) : undefined} />}
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />
