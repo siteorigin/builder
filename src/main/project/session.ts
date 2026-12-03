@@ -85,6 +85,7 @@ export { statTrusted };
 import { claimedFiles, heldAsMedia, isVersionMedia, newVersionId, VERSION_DAMAGED, VERSION_NAME_MAX, VersionStore, type PendingOutcome, type SavedVersion } from './versions';
 import { clearHandoverMark, handoverMarked, stampHandover } from './handover-marker';
 import { gitSaveProblem, keptOutOfGit, versionsGit, writeVersionCommit, type VersionsGit } from './versions-git';
+import { HashMemo } from './hash-memo';
 import { captureSnapshotInventory, foldName, GENERATED_MANIFEST, listSnapshotFiles, MAX_SNAPSHOT_FILE } from './snapshot-inventory';
 import { GitError, type FileInput } from '../git/protocol';
 
@@ -1096,6 +1097,8 @@ export class ProjectSession extends EventEmitter {
    * whose stat has not changed since is not read again.
    */
   private seenOnDisk = new Map<string, { stamp: string; hash: string }>();
+  /** What the project's files held when a saved version last read them (hash-memo.ts): a file left alone is not read again. */
+  private readonly versionHashes = new HashMemo(() => this.settleMs);
   /** Generated files whose variant changed alone but which could not be touched for the preview: tried again. */
   private untouched = new Set<string>();
   /** The hash of each generated file's latest content, by absolute path, so unchanged content is not hashed again. */
@@ -5611,7 +5614,7 @@ export class ProjectSession extends EventEmitter {
       }
       try {
         const st = await fs.lstat(abs);
-        media[rel] = st.isFile() ? await this.versions.putFile(abs) : null;
+        media[rel] = st.isFile() ? await this.versions.putFile(abs, this.versionHashes) : null;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${rel} could not be read, so nothing was saved: ${(e as Error).message}`);
         media[rel] = null;
@@ -5649,7 +5652,7 @@ export class ProjectSession extends EventEmitter {
     let inventory: Awaited<ReturnType<typeof captureSnapshotInventory>>;
     const captured = perf.span('versions.capture');
     try {
-      inventory = await captureSnapshotInventory(this.dir, { settleMs: this.settleMs, ...(opts.stop ? { paused: () => stopIf(opts.stop), stop: opts.stop } : {}) });
+      inventory = await captureSnapshotInventory(this.dir, { settleMs: this.settleMs, memo: this.versionHashes, ...(opts.stop ? { paused: () => stopIf(opts.stop), stop: opts.stop } : {}) });
       captured({ files: inventory.tree.length + inventory.attachments.length });
     } catch (e) {
       captured({ failed: true });
@@ -5706,7 +5709,7 @@ export class ProjectSession extends EventEmitter {
       // A file the site names that a snapshot leaves out (a private name, a nested repository's, another spelling of a
       // file on a disk that ignores case): held as it always was, an object beside the list, and never in history.
       stopIf(opts.stop);
-      media[rel] = await this.versions.putFile(abs);
+      media[rel] = await this.versions.putFile(abs, this.versionHashes);
       outside.push(rel);
     }
     stopIf(opts.stop);
@@ -5715,6 +5718,9 @@ export class ProjectSession extends EventEmitter {
     try {
       stored = await writeVersionCommit(git.repository(this.dir), files, id, time, opts.restored ? 'restored' : opts.auto ? 'auto' : 'saved', opts.signal ? { signal: opts.signal } : {});
     } catch (e) {
+      // The worker read a file whose bytes were not the ones its hash was taken from: anything kept by stat alone may be
+      // as wrong, so the next capture reads every file again.
+      if (e instanceof GitError && e.code === 'changed') this.versionHashes.clear();
       if (opts.stop?.()) throw new CaptureStopped();
       if (e instanceof GitError && e.code === 'corrupt') throw new HistoryDamaged(gitSaveProblem(e));
       throw new Error(gitSaveProblem(e));

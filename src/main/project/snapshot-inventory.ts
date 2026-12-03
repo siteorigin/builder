@@ -35,6 +35,7 @@ import { TASKS_FILE } from '@shared/tasks';
 import { CREDENTIAL_STEMS, isPrivateFileName } from './private-files';
 import { isMissing, stampOf, statTrusted } from './stable-read';
 import { perf } from '../perf';
+import type { HashMemo } from './hash-memo';
 
 /** Why a path is no part of a snapshot. */
 export type SnapshotExclusion =
@@ -552,16 +553,27 @@ async function settledBatches<T, R>(items: T[], fn: (item: T) => Promise<R>): Pr
  * the project as it was throughout (see the top of this file). Throws a SnapshotCaptureError when it was not. `settleMs`
  * is how long a file must have been left alone for its stat to stand for its bytes (statTrusted); `paused` is called
  * once the files are listed and once they are hashed, before the check that nothing changed (for tests). `stop` is
- * asked before each file is hashed (or hashed again): true ends the capture with an error.
+ * asked before each file is hashed (or hashed again): true ends the capture with an error. `memo` keeps what files were
+ * found to hold from one capture to the next, so a file left alone is not read again.
  */
-export async function captureSnapshotInventory(root: string, opts: { settleMs?: number; paused?: (at: 'listed' | 'hashed') => Promise<void> | void; stop?: () => boolean } = {}): Promise<SnapshotInventory> {
+export async function captureSnapshotInventory(root: string, opts: { settleMs?: number; paused?: (at: 'listed' | 'hashed') => Promise<void> | void; stop?: () => boolean; memo?: HashMemo } = {}): Promise<SnapshotInventory> {
   const settleMs = opts.settleMs ?? 3000;
   const before = await listProject(root, settleMs);
   const files = [...before.values()].filter((l) => !l.dir);
   const clash = nameClash(files.map((l) => l.rel));
   if (clash) throw badName(clash[1], `and ${clash[0]} have names some computers cannot tell apart`);
   await opts.paused?.('listed');
-  const hashed = await settledBatches(files, (l) => (opts.stop?.() ? Promise.reject(new Error('The snapshot was stopped.')) : hashListed(l)));
+  const { memo } = opts;
+  // A file whose settled stat is the one it was last hashed under holds what it held then (hash-memo.ts): not read again.
+  // Its listing is still checked against the one after, as every file's is, and its bytes against the hash when read.
+  const hashed = await settledBatches(files, async (l) => {
+    if (opts.stop?.()) throw new Error('The snapshot was stopped.');
+    const known = l.trusted ? memo?.get(l.abs, l.stamp) : null;
+    if (known) return { sha256: known, stamp: l.stamp };
+    const h = await hashListed(l);
+    if (l.trusted && h.stamp === l.stamp) memo?.keepSettled(l.abs, l.stamp, h.sha256);
+    return h;
+  });
   await opts.paused?.('hashed');
   // A file whose stamp cannot stand for its bytes could have changed without it: it is hashed again. Before the last
   // listing, so that one also sees what was added, removed or swapped while these were read.

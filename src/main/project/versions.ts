@@ -16,6 +16,8 @@ import { isPrivateFileName } from './private-files';
 import { GitError, OID_RE, VERSIONS_BRANCH } from '../git/protocol';
 import { advanceVersions, gitSaveProblem, keptOutOfGit, repositoryBytes, versionsGit } from './versions-git';
 import { GENERATED_MANIFEST } from './snapshot-inventory';
+import type { HashMemo } from './hash-memo';
+import { stampOf } from './stable-read';
 
 /** The format of versions.json. A newer one is left alone: nothing is saved, deleted or collected. */
 export const VERSIONS_FORMAT = 1;
@@ -434,12 +436,32 @@ export class VersionStore {
   /**
    * Store the file at `abs` and return its hash. Where the disk supports it the object is a copy-on-write clone of the
    * file, which takes no space until one of them changes; it is kept only when it holds exactly the bytes that were
-   * read and hashed, and otherwise those bytes are written instead.
+   * read and hashed, and otherwise those bytes are written instead. With `memo`, a file left alone since it was last read
+   * (hash-memo.ts) is not read again while this store holds its bytes.
    */
-  async putFile(abs: string): Promise<string> {
-    const buf = await fs.readFile(abs);
+  async putFile(abs: string, memo?: HashMemo): Promise<string> {
+    if (memo) {
+      const st = await fs.stat(abs, { bigint: true }).catch(() => null);
+      const known = st?.isFile() ? memo.get(abs, stampOf(st)) : null;
+      if (known && (await this.has(known, Number(st!.size)))) return known;
+    }
+    const at = Date.now();
+    const handle = await fs.open(abs, 'r');
+    let buf: Buffer;
+    let h: string;
+    try {
+      const before = await handle.stat({ bigint: true });
+      buf = await handle.readFile();
+      const after = await handle.stat({ bigint: true });
+      h = sha(buf);
+      if (memo) {
+        if (stampOf(after) === stampOf(before) && BigInt(buf.length) === before.size) memo.keep(abs, before, at, h);
+        else memo.forget(abs);
+      }
+    } finally {
+      await handle.close();
+    }
     countMediaRead(buf.length);
-    const h = sha(buf);
     if (await this.has(h, buf.length)) return h;
     await ensureDir(this.objectDir);
     const tmp = join(this.objectDir, `.${randomBytes(6).toString('hex')}.tmp`);

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { GitError, VERSIONS_BRANCH, VERSIONS_GITDIR, type CallOptions, type CommitInput, type FileInput, type GitRepository, type Identity, type Oid } from '../git/protocol';
 import { snapshotPlace } from './snapshot-inventory';
 import { perf } from '../perf';
+import { eachAtMost } from './fsutil';
 
 /** How the app reaches Git for saved versions. The app gives the worker's client; tests give one in their own process. */
 export interface VersionsGit {
@@ -128,15 +129,22 @@ export async function repositoryBytes(project: string): Promise<number> {
   for (let i = 1; i <= parts.length; i++) if (!(await lstat(join(project, ...parts.slice(0, i))).catch(() => null))?.isDirectory()) return 0;
   const top = join(project, ...parts);
   let total = 0;
+  // A folder at a time, a few looks at a time in it: a repository of many versions holds thousands of loose objects,
+  // and one look after another keeps the disk waiting on each.
   const walk = async (dir: string, depth: number): Promise<void> => {
-    for (const name of await readdir(dir).catch(() => [] as string[])) {
+    const folders: string[] = [];
+    await eachAtMost(LOOKS_AT_ONCE, await readdir(dir).catch(() => [] as string[]), async (name) => {
       perf.count('versions.gitStats');
       const s = await lstat(join(dir, name)).catch(() => null);
       if (s?.isDirectory()) {
-        if (depth < 8) await walk(join(dir, name), depth + 1);
+        if (depth < 8) folders.push(name);
       } else if (s?.isFile()) total += s.size;
-    }
+    });
+    for (const name of folders.sort()) await walk(join(dir, name), depth + 1);
   };
   await walk(top, 0);
   return total;
 }
+
+/** How many files or folders of one folder the repository's measure looks at at once. */
+const LOOKS_AT_ONCE = 8;
