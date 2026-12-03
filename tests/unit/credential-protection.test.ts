@@ -261,6 +261,19 @@ describe('turning protection on and off', () => {
     expect((await credentialProtection(env.userData)).on).toBe(true);
   });
 
+  it('puts every file back though the marker cannot be looked for again', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    const encrypted = raw();
+    const stat = fsp.stat;
+    let looked = 0;
+    const watch = vi.spyOn(fsp, 'stat').mockImplementation(((path: string) => (path.endsWith(PROTECTION_MARKER) && ++looked > 1 ? Promise.reject(new Error('EIO')) : stat(path))) as typeof fsp.stat);
+    fails.names = ['hosting-credentials.json', PROTECTION_MARKER];
+    await expect(setCredentialProtection(env.userData, false).finally(() => watch.mockRestore())).rejects.toThrow(/stay as they were/);
+    expect(raw()).toEqual(encrypted);
+  });
+
   it('still reads every credential when putting the files back fails too, and the next launch finishes encrypting', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
@@ -325,6 +338,15 @@ describe('what an earlier launch left', () => {
     expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });
   });
 
+  it('says in Settings when it could not look for one', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    const scan = vi.spyOn(fsp, 'readdir').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    const status = await credentialProtection(env.userData).finally(() => scan.mockRestore());
+    expect(status).toMatchObject({ on: true, available: true, problem: expect.stringMatching(/couldn’t check for temporary copies/) });
+  });
+
   it('writes credentials through a temporary file that is told apart from others, and private by its name', async () => {
     const stages: string[] = [];
     const watch = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => (stages.push(basename(String(from))), renameSync(String(from), String(to))));
@@ -380,6 +402,35 @@ describe('saves made during a change', () => {
     await credentialWritesSettled();
     expect(JSON.parse(readFileSync(at('api-keys.json'), 'utf8'))).toEqual({ openai: 'sk-proj-first-0123456789', anthropic: KEY });
     await Promise.all([first, second]);
+  });
+
+  it('gives a save queued behind a slow one the full patience once its turn comes', async () => {
+    let release!: () => void;
+    fails.hold = new Promise((r) => (release = r));
+    const first = setKey('openai', 'sk-proj-first-0123456789');
+    await vi.waitFor(() => expect(fails.held).toBe(1));
+    const second = setKey('anthropic', KEY);
+    const quit = credentialWritesSettled(100);
+    await new Promise((r) => setTimeout(r, 200));
+    fails.hold = null;
+    release();
+    await quit;
+    expect(JSON.parse(readFileSync(at('api-keys.json'), 'utf8'))).toEqual({ openai: 'sk-proj-first-0123456789', anthropic: KEY });
+    await Promise.all([first, second]);
+  });
+
+  it('holds quitting for a sign-in renewed too late, while another’s renewal holds the queue', async () => {
+    const answers: Array<(r: { accessToken: string; refreshToken: string; expiresAt: number }) => void> = [];
+    const store = hosting({ renew: () => new Promise((resolve) => answers.push(resolve)), now: () => 1_000_000, renewTimeoutMs: 200 });
+    const signIn = (n: string) => store.connect('cloudflare', n, { kind: 'cloudflare-oauth', accessToken: `cfat_${n}0123456789`, refreshToken: `cfrt_${n}0123456789`, expiresAt: 1_000_001 });
+    const [a, b] = [await signIn('a'), await signIn('b')];
+    expect(await store.access(a.id)).toMatchObject({ ok: false });
+    const other = store.access(b.id);
+    await vi.waitFor(() => expect(answers.length).toBe(2));
+    answers[0]!({ accessToken: 'cfat_late0123456789', refreshToken: 'cfrt_late0123456789', expiresAt: 9_000_000 });
+    await credentialWritesSettled(0);
+    expect(readFileSync(at('hosting-credentials.json'), 'utf8')).toContain('cfrt_late0123456789');
+    await other;
   });
 
   it('does not hold quitting for a change alone, which the next launch finishes', async () => {

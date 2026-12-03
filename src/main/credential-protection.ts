@@ -19,7 +19,7 @@ import { basename, dirname, join } from 'node:path';
 import { setImmediate as turn } from 'node:timers/promises';
 import type { CredentialProtection } from '@shared/api';
 import { atomicWrite, syncDir } from './project/fsutil';
-import { CREDENTIAL_STEMS, isCredentialFile } from './project/private-files';
+import { CREDENTIAL_STEMS } from './project/private-files';
 
 /** The marker's name in the app's data folder: there while saved credentials are encrypted. It holds nothing secret. */
 export const PROTECTION_MARKER = 'credential-protection.json';
@@ -47,7 +47,12 @@ export function useCredentialKeys(next: CredentialKeys | null): void {
 const writing = new Set<Promise<unknown>>();
 let switching: Promise<unknown> | null = null;
 /** Every save asked for and not done, one held up by a change included. */
-const saves = new Set<Promise<void>>();
+const saves = new Set<Promise<unknown>>();
+/** Keep the app from quitting until `save` is done: one asked for, or one that still waits its turn to be (a renewed sign-in). */
+export function holdQuit<T>(save: Promise<T>): Promise<T> {
+  saves.add(save);
+  return save.finally(() => saves.delete(save));
+}
 /** Every read under way: a store reads its file, then saves it changed. */
 const reads = new Set<Promise<unknown>>();
 /** The change the author asked for, from before the system is asked for its key. */
@@ -147,11 +152,7 @@ async function read(file: string): Promise<string | null> {
 }
 
 /** Keep `text` as `file`, readable only by the user's account, and encrypted while protection is on. */
-export function writeCredentialFile(file: string, text: string): Promise<void> {
-  const save = write(file, text);
-  saves.add(save);
-  return save.finally(() => saves.delete(save));
-}
+export const writeCredentialFile = (file: string, text: string): Promise<void> => holdQuit(write(file, text));
 
 async function write(file: string, text: string): Promise<void> {
   // A change of the setting reads and writes every file: a write meanwhile waits, and lands in the form it settled on.
@@ -204,8 +205,10 @@ async function convert(dir: string, on: boolean, files = filesIn(dir)): Promise<
   const mark = () => atomicWrite(marker, '{}', { mode: 0o600 });
   const unmark = async () => {
     await fs.rm(marker, { force: true });
+    unmarked = true;
     await syncDir(dir);
   };
+  let unmarked = false;
   let begun = 0;
   try {
     if (on && !was) await mark();
@@ -219,7 +222,7 @@ async function convert(dir: string, on: boolean, files = filesIn(dir)): Promise<
     // once everything is plain. The file that failed is put back too: a write can fail after the file was replaced.
     let undone = true;
     const undo = (step: Promise<unknown>) => step.catch(() => void (undone = false));
-    if (was && !(await protectedIn(dir).catch(() => false))) await undo(mark());
+    if (unmarked) await undo(mark());
     if (undone) for (const c of changes.slice(0, begun)) await undo(put(c.file, c.from));
     if (undone && !was) await undo(unmark());
     const outcome = undone ? 'so they stay as they were' : 'and some may be encrypted while others are not. SiteOrigin Builder can still read all of them';
@@ -228,7 +231,8 @@ async function convert(dir: string, on: boolean, files = filesIn(dir)): Promise<
 }
 
 /** What writes cut off by a crash left beside the files in `dir`, which may hold credentials in plain. Only with no write under way (alone). */
-const strayStages = async (dir: string): Promise<string[]> => (await fs.readdir(dir)).filter((name) => /\.json\.[0-9a-f]{12}\.tmp$/.test(name) && isCredentialFile(name)).map((name) => join(dir, name));
+const STAGE = new RegExp(`^\\.(${CREDENTIAL_STEMS.join('|')})\\.json\\.[0-9a-f]{12}\\.tmp$`);
+const strayStages = async (dir: string): Promise<string[]> => (await fs.readdir(dir).catch((e: unknown) => (missing(e) ? [] : Promise.reject(e as Error)))).filter((name) => STAGE.test(name)).map((name) => join(dir, name));
 /** Remove them. One that will not go is said in Settings (credentialProtection). */
 const sweepStages = async (dir: string): Promise<void> => void (await Promise.allSettled((await strayStages(dir).catch(() => [])).map((stage) => fs.rm(stage, { force: true }))));
 
@@ -273,11 +277,12 @@ export async function credentialProtection(dir: string): Promise<CredentialProte
     const { on, files, stray } = await alone(async () => ({
       on: await protectedIn(dir),
       files: keys ? await Promise.all(filesIn(dir).map(async (f) => ({ ...f, bytes: await readBytes(f.file).catch((e: unknown) => e as Error) }))) : [],
-      stray: keys ? await strayStages(dir).catch(() => []) : []
+      stray: keys ? await strayStages(dir).catch(() => null) : []
     }));
     let problem: string | null = null;
     for (const { file, label, bytes } of files) if ((problem = await problemWith(file, label, bytes, on))) break;
-    if (!problem && on && stray.length) problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
+    if (!problem && on && !stray) problem = 'SiteOrigin Builder couldn’t check for temporary copies of your saved credentials.';
+    if (!problem && on && stray?.length) problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
     return { on, available: !!keys, problem };
   } catch {
     return { on: false, available: false, problem: 'SiteOrigin Builder couldn’t tell whether your saved credentials are encrypted.' };
@@ -331,13 +336,13 @@ export const credentialWritesBusy = (): boolean => !!switching || saves.size > 0
  * it), only for `patience` ms, as the system may be asking the author.
  */
 export async function credentialWritesSettled(patience = 2000): Promise<void> {
-  const end = performance.now() + patience;
+  let end = performance.now() + patience;
   for (;;) {
     // A store saves what it just read, and the next change in its queue starts, before this looks.
     await turn();
     if (!credentialWritesBusy()) return;
     const left = end - performance.now();
-    if (saves.size) await Promise.allSettled([...saves]);
+    if (saves.size) await Promise.allSettled([...saves]).then(() => (end = performance.now() + patience));
     else if (left <= 0) return;
     else await Promise.race([Promise.allSettled([switching, ...reads]), new Promise((r) => setTimeout(r, left))]);
   }

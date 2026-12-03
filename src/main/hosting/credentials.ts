@@ -13,7 +13,7 @@
  * a fresh token at once share one renewal, and the token a renewal brings is kept on disk before anyone uses it.
  */
 import { randomBytes } from 'node:crypto';
-import { readCredentialFile, unreadableCredentials, writeCredentialFile } from '../credential-protection';
+import { holdQuit, readCredentialFile, unreadableCredentials, writeCredentialFile } from '../credential-protection';
 import { opaqueOk } from '../remote/binding';
 import { HOSTING_CONNECTION_ID_RE, HOSTING_PROVIDER_LABELS, hostingTokenOk, isHostingProvider, type HostingConnectionMethod, type HostingFailure, type HostingProviderId } from '@shared/hosting';
 
@@ -232,10 +232,12 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
     const doubt = { refreshToken: c.auth.refreshToken, since: now() };
     inDoubt.set(c.id, doubt);
     const settleLate = (to: CloudflareAuth | null | undefined) =>
-      locked(async () => {
-        if (to !== undefined) pending.set(c.id, { from: c.auth, to });
-        await load();
-      })
+      holdQuit(
+        locked(async () => {
+          if (to !== undefined) pending.set(c.id, { from: c.auth, to });
+          await load();
+        })
+      )
         .catch(() => undefined)
         .finally(() => inDoubt.get(c.id) === doubt && inDoubt.delete(c.id));
     late.then(
