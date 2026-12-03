@@ -495,6 +495,7 @@
   .menu-info .hint { flex: none; font-size: 12px; color: var(--text-3); }
   .menu-info .menu-lead { height: 18px; }
   .menu-label { padding: 6px 8px 4px var(--menu-inset); font-size: 12px; font-weight: 600; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .menu-label.wrap { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
   /* With a leading slot, group labels line up with the item labels below them. */
   .menu.has-lead .menu-label { padding-left: calc(var(--menu-inset) + var(--menu-lead) + var(--menu-gap)); }
   /* A button whose menu is up is drawn pressed in (a sunken fill and a full 3:1 ring), so the menu reads as coming
@@ -661,6 +662,7 @@
   .editor.defining .reset-dot { color: var(--plum); }
   .link-btn { border: 0; background: none; padding: 0; color: var(--accent-text); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
   .link-btn:hover { text-decoration-color: currentColor; }
+  .link-btn:is(:disabled, [aria-disabled='true']) { color: var(--text-3); text-decoration: none; cursor: default; }
   .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
   .history-list li { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 12px; border-top: 1px solid var(--border); }
   .history-list li:first-child { border-top: 0; }

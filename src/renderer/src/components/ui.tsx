@@ -269,6 +269,8 @@ export interface MenuItem {
   muted?: boolean;
   separator?: boolean;
   heading?: string;
+  /** With `heading`, a long one wraps instead of being cut: for a heading that names something shown cut short elsewhere. */
+  wrap?: boolean;
 }
 
 /** Number of popup menus open; global editor shortcuts stay out of the way while one is. */
@@ -307,11 +309,13 @@ const boxOf = (el: HTMLElement): Box => {
  * modal, so the first press outside (in the page preview too) only closes it. Focus returns to the trigger (else whatever had focus when it opened) unless an action
  * moved it somewhere, such as into a dialog.
  */
-export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, trigger, focusLast, above, beside, portalOwner }: { x: number; y: number; items: MenuItems; onClose: () => void; label?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; trigger?: HTMLElement; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string }) {
+export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, trigger, focusLast, above, beside, portalOwner }: { x: number; y: number; items: MenuItems; onClose: () => void; label?: string; alignEnd?: boolean; returnTo?: MenuReturn; trigger?: HTMLElement; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string }) {
   const contentRef = useRef<HTMLDivElement>(null);
   const idBase = useId();
   // Who gets focus back when the menu closes: the trigger, else whatever had focus when it opened.
-  const opener = useRef<HTMLElement | null>(returnTo ?? (document.activeElement as HTMLElement | null));
+  const opener = useRef<HTMLElement | null>((typeof returnTo === 'function' ? trigger : returnTo) ?? (document.activeElement as HTMLElement | null));
+  const returning = useRef(returnTo);
+  returning.current = returnTo;
   // If an action removes the opener (Delete removes the chip), focus stays in the same region instead.
   const region = useRef<HTMLElement | null>(opener.current?.closest<HTMLElement>('.canvas, [role="tabpanel"], .side-panel-view, .toolbar, [role="dialog"]') ?? null);
   /** Set when Tab closed the menu: focus then continues from the opener in that direction (APG menu). */
@@ -337,6 +341,13 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
     const c = contentRef.current;
     if (c && (!document.activeElement || document.activeElement === document.body)) c.focus({ preventScroll: true });
   });
+  // The layout can move the trigger under an open menu (a row above it gets shorter): the menu goes with it.
+  useLayoutEffect(() => {
+    // Not a trigger a layout change has stopped drawing: it has no place to follow.
+    if (!trigger?.isConnected || !trigger.getClientRects().length) return;
+    const at = boxOf(trigger);
+    if (Math.abs(at.left - anchor.left) > 0.5 || Math.abs(at.top - anchor.top) > 0.5) setAnchor(at);
+  });
   // A live menu whose rows have all gone (what it was about was deleted), or whose button has left the page, closes.
   useLayoutEffect(() => {
     if (!items.length || (trigger && !trigger.isConnected)) closeRef.current();
@@ -355,7 +366,7 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
       const dir = tabbed.current;
       setTimeout(() => {
         if (document.activeElement && document.activeElement !== document.body) return;
-        const o = opener.current;
+        const o = typeof returning.current === 'function' ? returning.current() : opener.current;
         // Not to an opener a layout change has stopped drawing (a toolbar control a narrow window lets go).
         const back = o && o.isConnected && o.getClientRects().length > 0 ? o : fallbackIn(region.current);
         // Back where the person was: their button's tooltip has nothing new to say (components/Tooltip).
@@ -408,7 +419,7 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
     it.separator ? (
       <DropdownMenu.Separator key={keyOf(it, i)} className="menu-sep" />
     ) : it.heading ? (
-      <DropdownMenu.Label key={keyOf(it, i)} id={headId(it, i)} className="menu-label">
+      <DropdownMenu.Label key={keyOf(it, i)} id={headId(it, i)} className={`menu-label${it.wrap ? ' wrap' : ''}`}>
         {it.heading}
         <span className="sr-only">.</span>
       </DropdownMenu.Label>
@@ -558,6 +569,9 @@ function stepTab(from: HTMLElement, dir: 1 | -1) {
   next?.focus();
 }
 
+/** Where focus goes when a menu closes: an element, or a function asked then (its trigger may have left the page by now). */
+export type MenuReturn = HTMLElement | null | (() => HTMLElement | null);
+
 let menuKey = 0;
 
 const onWindowResize = (fn: () => void) => {
@@ -585,7 +599,7 @@ export const MenuTriggers = createContext<(key?: string) => MenuTriggerProps>((k
  * tells apart the buttons that share one hook). primitives.css draws that button pressed in while its menu is up.
  */
 export function useMenu() {
-  const [menu, setMenu] = useState<{ key: number; x: number; y: number; items: MenuItems; label?: string; trigger?: HTMLElement; owner?: string; alignEnd?: boolean; returnTo?: HTMLElement | null; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string } | null>(null);
+  const [menu, setMenu] = useState<{ key: number; x: number; y: number; items: MenuItems; label?: string; trigger?: HTMLElement; owner?: string; alignEnd?: boolean; returnTo?: MenuReturn; focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string } | null>(null);
   const close = useCallback(() => setMenu(null), []);
   // The same function until another trigger's menu opens or it closes, so what is handed it (MenuTriggers, which every
   // Layers row reads) changes only then, and a row a selection change leaves alone stays so.
@@ -606,14 +620,14 @@ export function useMenu() {
     closeIfTriggerGone,
     /** Open at a point (right-click); focus returns to `returnTo` (the row) on close. With `beside`, the point is the
      *  menu's top left and it shifts up to fit rather than flipping. */
-    open: (x: number, y: number, items: MenuItems, label?: string, returnTo?: HTMLElement | null, opts?: { beside?: boolean }) => setMenu({ key: ++menuKey, x, y, items, label, returnTo, beside: opts?.beside }),
+    open: (x: number, y: number, items: MenuItems, label?: string, returnTo?: MenuReturn, opts?: { beside?: boolean }) => setMenu({ key: ++menuKey, x, y, items, label, returnTo, beside: opts?.beside }),
     /** Open below a trigger button; small icon triggers align the menu's right edge with theirs. With
      *  `focusLast` (Up arrow on the trigger), a keyboard-opened menu starts on its last item. With `above`, it opens
      *  over the trigger instead (a control at the foot of a panel, so the menu does not cover what sits under it). With
      *  `beside`, it opens past the sidebar's edge, level with the trigger (a sidebar row's menu, which can then use the
      *  window's whole height and covers none of the rows it acts on). `returnTo` takes focus back instead of the
-     *  trigger (a button that hides once its menu closes). */
-    openAt: (el: HTMLElement, items: MenuItems, label?: string, opts?: { focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string; returnTo?: HTMLElement | null }) => {
+     *  trigger (a button that hides once its menu closes; as a function, asked when it does, for a trigger that may be gone). */
+    openAt: (el: HTMLElement, items: MenuItems, label?: string, opts?: { focusLast?: boolean; above?: boolean; beside?: boolean; portalOwner?: string; returnTo?: MenuReturn }) => {
       if (menu?.trigger === el) return setMenu(null);
       const r = el.getBoundingClientRect();
       const narrow = r.width < 48;

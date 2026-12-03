@@ -431,45 +431,64 @@
   .publish-env-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .publish-env-form > .input { flex: 1 1 180px; min-width: 0; }
   .publish-env-form-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-  /* The author's own domain on the target (#2645): each with where it is on its way, and the records to add. */
+  /* The author's own domain on the target (#2645): each on one line with where it is on its way, and what there is to do under it. */
   .publish-domains { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .publish-domains h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
-  .publish-domains-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .publish-domain-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-  .publish-domain { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; }
-  .publish-domain:first-child { border-top: 0; padding-top: 0; }
-  .publish-domain-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-  .publish-domain-name { font-family: var(--mono); font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
-  .publish-domain-status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .publish-domain-status.is-live { color: var(--green); }
-  .publish-domain-status.is-failed { color: var(--red); }
-  .publish-domain-remove { margin-left: auto; }
-  .publish-domain-check { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-  .publish-domain-checked { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
-  .publish-domain-checked.is-failed { color: var(--red); }
+  /* When the host was last read, and Check now: one line for every domain. */
+  .publish-domains-line { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 20px; color: var(--text-2); }
+  .publish-domains-line > svg { flex: none; margin-top: 4px; color: var(--red); }
+  .publish-domains-failed { color: var(--red); }
+  /* One run of text: Check now sits where the words end, and what it found after it. */
+  .publish-domains-line-text { min-width: 0; overflow-wrap: anywhere; }
+  .publish-domains-line-text > p { display: inline; margin: 0; }
+  .publish-domains-line-text > .link-btn { margin: -2px 8px; min-height: 24px; font-size: 12px; line-height: inherit; }
+  .publish-domains-line.is-problem .publish-domains-line-text > .link-btn { margin-inline-start: 6px; }
+  .publish-domains-found { color: var(--text-2); }
+  .publish-domain-cue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0; font-size: 12px; line-height: 20px; color: var(--text-2); }
+  .publish-domain-cue .link-btn, .publish-domains .link-btn[data-testid='publish-domain-add-another'] { font-size: 12px; min-height: 24px; }
+  .publish-domains-line time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  /* Names, chips and menus line up down the list: every row takes the list's columns. */
+  .publish-domain-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(128px, max-content) 24px; column-gap: 10px; margin: 0 0 4px; padding: 0; list-style: none; border-bottom: 1px solid var(--border); }
+  .publish-domain { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-width: 0; border-top: 1px solid var(--border); }
+  .publish-domain-line { display: grid; grid-column: 1 / 3; grid-template-columns: subgrid; align-items: center; min-height: 36px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; border-radius: var(--r-sm); }
+  .publish-domain-line > :first-child { grid-column: 1; grid-row: 1; justify-self: start; width: 14px; }
+  .publish-domain-line > .publish-domain-name { grid-column: 1; grid-row: 1; padding-inline-start: 20px; }
+  .publish-domain-line > .publish-domain-status { grid-column: 2; justify-self: start; }
+  button.publish-domain-line:hover .publish-domain-name { text-decoration: underline; text-decoration-color: var(--border-control); text-underline-offset: 3px; }
+  .publish-domain-name { display: flex; min-width: 0; font-family: var(--mono); font-size: 12px; color: var(--text); white-space: nowrap; }
+  .publish-domain-name-start { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .publish-domain-name-end { flex: none; }
+  .publish-domain-menu { grid-column: 3; }
+  .publish-domain-body { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 0 12px 20px; }
+  .publish-domain-body[hidden] { display: none; }
   .publish-domain-text, .publish-domain-hint { margin: 0; font-size: 12px; color: var(--text-2); text-wrap: pretty; overflow-wrap: anywhere; }
   .publish-domain-hint { color: var(--text-3); }
   .publish-domain-records { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
-  .publish-domain-records th { padding: 4px 6px; font-weight: 600; text-align: left; color: var(--text-2); border-bottom: 1px solid var(--border); }
+  .publish-domain-records th { padding: 4px 8px 4px 0; font-weight: 600; text-align: left; color: var(--text-2); border-bottom: 1px solid var(--border); }
   .publish-domain-records th:first-child { width: 52px; }
-  .publish-domain-records td { padding: 4px 6px; vertical-align: top; color: var(--text); border-bottom: 1px solid var(--border); }
-  .publish-domain-records code { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  /* Room between a wrapped name's Copy and the next column: it is that name's, not the value's. */
+  .publish-domain-records td:nth-child(2), .publish-domain-records th:nth-child(2) { padding-right: 18px; }
+  /* The value has the wider column: a 32-character ownership code stays on one line beside its Copy. */
+  .publish-domain-records th:nth-child(2) { width: auto; }
+  /* The characters, at the 12px monospace's width, then Copy and its gap. */
+  .publish-domain-records th:nth-child(3) { width: calc(var(--value-ch, 32) * 7.25px + 38px); }
+  .publish-domain-records :is(th, td):last-child { padding-right: 0; }
+  .publish-domain-records td { padding: 5px 8px 5px 0; vertical-align: top; color: var(--text); border-bottom: 1px solid var(--border); }
+  /* Text and Copy share one line height, so a record's three cells read along one baseline. */
+  .publish-domain-records code { font-family: var(--mono); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
+  .publish-domain-records td > code { display: block; padding-top: 3px; }
   .publish-domain-records tr.is-alternative td { color: var(--text-2); }
-  .publish-domain-or td { color: var(--text-2); font-style: italic; }
-  .publish-domain-cell { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; min-width: 0; }
+  .publish-domain-or td { color: var(--text-2); }
+  .publish-domain-cell { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
   .publish-domain-cell > code { min-width: 0; padding-top: 3px; }
-  .publish-domain-cell .copy-text { flex: none; gap: 4px; min-height: 22px; padding: 0 6px; font-size: 11.5px; font-weight: 500; color: var(--text-3); }
-  .publish-domain-cell .copy-text svg { width: 12px; height: 12px; }
-  .publish-domain-managed { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); }
-  .publish-domain-managed-title { margin: 0; font-size: 12px; font-weight: 500; color: var(--text); text-wrap: pretty; }
-  .publish-domain-choices { display: flex; flex-direction: column; gap: 8px; margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-2); }
-  .publish-domain-choices > li { display: flex; flex-direction: column; gap: 4px; text-wrap: pretty; overflow-wrap: anywhere; }
-  .publish-domain-choices strong { color: var(--text); font-weight: 600; }
-  .publish-domain-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
-  .publish-domain-warn > svg { flex: none; margin-top: 2px; color: var(--amber); }
-  .publish-domain-choice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-  .publish-domain-offer { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--text-2); }
-  .publish-domain-offer > span { flex: 1 1 200px; min-width: 0; text-wrap: pretty; }
+  .publish-domain-cell .copy-text { flex: none; color: var(--text-2); }
+  .publish-domain-managed { display: flex; flex-direction: column; gap: 10px; }
+  .publish-domain-steps { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 12px; color: var(--text-2); }
+  .publish-domain-steps > ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-inline-start: 18px; }
+  .publish-domain-steps li { padding-inline-start: 2px; text-wrap: pretty; overflow-wrap: anywhere; }
+  .publish-domain-steps li::marker { color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .publish-domain-steps li[data-testid='publish-domain-email-warning'] { color: var(--text); }
+  .publish-domain-steps li > svg { display: inline-block; margin-inline-end: 3px; vertical-align: -2px; color: var(--amber); }
+  .publish-domain-label { flex-basis: 100%; font-size: 12px; font-weight: 600; color: var(--text); }
   @media (max-width: 560px) {
     .publish-domain-records thead { display: none; }
     .publish-domain-records, .publish-domain-records tbody, .publish-domain-records tr, .publish-domain-records td { display: block; width: 100%; }
@@ -528,9 +547,6 @@
   .publish-domains-fold > summary + * { margin-top: 8px; }
   .publish-domains-summary { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
   .publish-domains-state { font-size: 12px; font-weight: 400; color: var(--text-2); overflow-wrap: anywhere; }
-  .publish-domain-head > .publish-domains-check { margin-inline-start: auto; }
-  /* The value column takes the room a host name needs, so one someone checks by eye isn't broken mid-label. */
-  .publish-domain-records th:nth-child(2) { width: 41%; }
   .host-panel-sep { color: var(--text-3); }
   /* What the dialog says under the target once there is one to publish to: the address question and the checks. */
   .publish-after-target { display: flex; flex-direction: column; gap: 10px; }
