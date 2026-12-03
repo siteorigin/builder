@@ -175,11 +175,15 @@ describe('turning protection on and off', () => {
   it('keeps a damaged file’s bytes through both, still reported as damaged by its store', async () => {
     useCredentialKeys(fakeKeys());
     writeFileSync(at('source-secrets.json'), '{"p1": {"/site": {"api": "source-tok');
+    // Not even text: every byte comes back all the same.
+    const bytes = Buffer.from([0x7b, 0xff, 0x00, 0xc3, 0x28]);
+    writeFileSync(at('api-keys.json'), bytes);
     await setCredentialProtection(env.userData, true);
     expect(readFileSync(at('source-secrets.json'), 'utf8')).not.toContain('source-tok');
     await expect(sources().names('p1')).rejects.toThrow(/damaged/);
     await setCredentialProtection(env.userData, false);
     expect(readFileSync(at('source-secrets.json'), 'utf8')).toBe('{"p1": {"/site": {"api": "source-tok');
+    expect(readFileSync(at('api-keys.json'))).toEqual(bytes);
   });
 
   it('changes nothing when the system gives no key', async () => {
@@ -225,17 +229,24 @@ describe('turning protection on and off', () => {
     expect(await readAll()).toEqual(ALL);
   });
 
-  it('finishes at the next launch what a crash left plain', async () => {
-    useCredentialKeys(fakeKeys());
+  it('finishes at the next launch what a crash left plain, and says so while the keys are locked', async () => {
+    const keys = fakeKeys();
+    useCredentialKeys(keys);
     await saveAll();
     const plain = readFileSync(at('api-keys.json'), 'utf8');
     await setCredentialProtection(env.userData, true);
     // As turning it off, or on, was cut off: the marker is there and one file is plain.
     writeFileSync(at('api-keys.json'), plain);
     expect(await readAll()).toEqual(ALL);
+    keys.locked = true;
+    for (const f of FILES.filter((f) => f !== 'api-keys.json')) rmSync(at(f));
+    await expect(resumeCredentialProtection(env.userData)).rejects.toThrow(/^Nothing was changed/);
+    expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: expect.stringMatching(/^Your API keys are not encrypted yet\./) });
+    keys.locked = false;
     await resumeCredentialProtection(env.userData);
     expect(allRaw()).not.toContain(KEY);
-    expect(await readAll()).toEqual(ALL);
+    expect((await getKey('anthropic'))?.key).toBe(KEY);
+    expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });
   });
 });
 

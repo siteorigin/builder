@@ -3052,6 +3052,21 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'Settings… from the command menu is never chosen by a test', owner: 'settings' }]
   },
   {
+    id: 'settings.credential-protection',
+    area: 'settings',
+    intent: 'Encrypt my saved keys and passwords with a key the operating system keeps (#3200)',
+    start: 'Settings › General, off',
+    routes: ['dialog:Settings › General › Saved keys and passwords'],
+    outcome: 'All five credential files are encrypted in place, and plain 0600 files again when turned off, losing nothing; before that, and in an automated launch, the operating system is never asked for a key; locked credentials say so and are never saved over',
+    scenario: 'any project or none',
+    proof: [
+      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'an automated launch never encrypts them, nor can it be made to' },
+      { test: 'tests/unit/credential-protection.test.ts', kind: 'unit' },
+      { test: 'tests/unit/settings-credential-protection-browser.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'The real macOS Keychain, Windows data protection and Linux keyrings are never reached by a test', owner: 'settings' }]
+  },
+  {
     id: 'settings.menu',
     area: 'settings',
     intent: 'Open Settings from the application menu or its shortcut',
