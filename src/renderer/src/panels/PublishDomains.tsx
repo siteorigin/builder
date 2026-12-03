@@ -9,6 +9,7 @@
  * A host the app can't add domains at links to its own domain settings instead.
  */
 import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { CircleAlert, CircleCheck, Clock, CornerDownRight, Ellipsis, ExternalLink, Globe, RefreshCw, ShieldCheck, Split, SquarePen, Trash2, TriangleAlert } from 'lucide-react';
 import { connectedAccount, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
@@ -1325,8 +1326,11 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       if (!now || scopeRef.current !== at || !writableRef.current || busyRef.current || disabledRef.current || !sectionRef.current?.getClientRects().length) return dropAsk();
       d = now;
       dns = r?.ok ? r.dns : 'unknown';
-      // Another row's menu may have been opened meanwhile: the question is never asked under it.
-      menu.close();
+      // Another row's menu may have been opened meanwhile: the question is never asked under it, and goes back to its own row.
+      if (menuUp.current) {
+        flushSync(menu.close);
+        placeFor({ name: d.name, index: 0 })?.focus();
+      }
     }
     const txtOnly = binding.provider === 'netlify' && waitsForTxt(d);
     const body =

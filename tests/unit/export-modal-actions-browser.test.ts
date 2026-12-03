@@ -6641,6 +6641,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => status('www.test-studio.org')).toBe('Checking DNS…');
       await expect.poll(announced).toBe('Checking the DNS of www.test-studio.org.');
       expect(await section().getByTestId('publish-domain-cue').getByRole('button').isDisabled()).toBe(true);
+      await choose('shop.test-studio.org', 'Check now');
       const otherMenu = await actions('shop.test-studio.org');
       expect(await action(otherMenu, 'Remove…').getAttribute('aria-disabled')).toBe('true');
       expect(await question('www.test-studio.org').count()).toBe(0);
