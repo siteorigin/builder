@@ -17,7 +17,7 @@ import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { aiActivity, api, commitDraft, errorText, getOverlay, getState, markDraft, openRunThread, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useOverlay, useStore, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
-import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../lib/bridge';
+import { PROTOCOL, acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../lib/bridge';
 import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, measuredRects, pointedAt, rectList, sameRects, slotBoxes, spaceSizes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
 import { blocksFromDom, richDom } from '../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -32,6 +32,7 @@ import { aimKey, assetAim, descKey, imageDropTargets, imageInsertOps, resolveIma
 import { askFrame, followed, followReport, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { inlineLinkProblem } from '../lib/link-problems';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
+import { setStylePreviewSink } from '../lib/style-preview';
 import { ARRIVAL_MS, arrivalShown, takeArrival } from '../lib/arrival';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
@@ -41,7 +42,7 @@ import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
 import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definitionPick, descOf, designCtx, inDefinition, itemStep, needsStudio, placementsOn, refExists, refLabel, resolveRef, selectionFromChain, stepItem, studioDescOf, studioDesignCtx, studioPick, throughPlacement, toDefinitionRef, withoutSlot, type BridgeDesc, type CodeTextTarget } from '../lib/model';
-import { NEW_STUDIO, StudioLoads, studioSpec } from '../lib/studio';
+import { NEW_STUDIO, StudioLoads, studioSpec, swapHold } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
 import { askAiAbout, setShownPageReturn, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
@@ -71,7 +72,7 @@ import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '
 import { formSendOf, formsOf, practiceSentNote, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
 import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
-import { canvasPickPanel, rightSideKey } from '../lib/right-rail';
+import { aiAimedAtSelection, canvasPickPanel, doubleClickPanel, rightSideKey } from '../lib/right-rail';
 import { elementMenu } from '../lib/element-menu';
 import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
 import { codeTextEntry, entryAt, sectionSources } from '../lib/entry-source';
@@ -219,6 +220,8 @@ export function Canvas() {
   useLayoutEffect(measureScrollView);
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
+  /** The frame document's port for styles shown before their save (lib/style-preview), from its last ready. */
+  const stylePort = useRef<MessagePort | null>(null);
   /** Whether the picture kept of the first page stands in for it now (#1766), for the frame's messages to read. */
   const keptShownRef = useRef(false);
   /**
@@ -540,6 +543,10 @@ export function Canvas() {
   /** The studio has stopped the frame taking picks until its first preview of the component arrives. */
   const studioPending = useRef(false);
   const studioLoads = useRef<StudioLoads | null>(null);
+  /** The latest revision the frame has applied (its bridge said so), on the preview server running now. */
+  const frameApplied = useRef<number | null>(null);
+  /** A prepared preview waiting for the frame on screen to apply its save before it replaces it (swapHold). */
+  const studioSwap = useRef<{ revision: number; show: () => void } | null>(null);
   studioLoads.current ??= new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined));
   const [studioRetry, setStudioRetry] = useState(0);
   const studioView = useStore((s) => (s.definitionMode?.studio ? s.definitionMode : null));
@@ -551,6 +558,12 @@ export function Canvas() {
     () => (studioView?.studio && studioDef ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined)) : null),
     [studioView, studioDef, variantStyle, studioPlacementState]
   );
+  /** The prepared preview waiting to replace the frame (if one is) goes in now. */
+  const swapStudio = () => {
+    const swap = studioSwap.current;
+    studioSwap.current = null;
+    swap?.show();
+  };
   /** The frame shows (or is being given) a component preview, on the server running now. */
   const showsStudio = () => !!studioAt.current && studioAt.current.url === url;
   /** The name of the component edited everywhere, for what the canvas says about its preview. */
@@ -1036,7 +1049,7 @@ export function Canvas() {
   useEffect(() => () => endInlineEdit(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Component Studio: a preview of what it shows, prepared again whenever that or the project changes (a quick run of
-  // changes is one preview). While an inline text edit is open the frame is left as it is, since replacing it would
+  // changes is one more preview once it pauses). While an inline text edit is open the frame is left as it is, since replacing it would
   // lose what is being typed: the edit's own commit changes the project, and the preview after it follows.
   useEffect(() => {
     const loads = studioLoads.current!;
@@ -1055,6 +1068,8 @@ export function Canvas() {
       return;
     }
     const request = loads.begin();
+    // A preview of this revision is asked for (scripts/perf: the studioEdit scenario).
+    if (perfOn) perfMark('studio.asked', { revision: revision ?? null });
     const spec = JSON.parse(studioRequest) as { definitionId: string };
     // Until the first preview of this component is there, what the frame shows (the page, or another component) is
     // not what is being edited: it takes no picks.
@@ -1069,22 +1084,51 @@ export function Canvas() {
       setFrameError(message);
       setRetrying(false);
     };
+    // A single edit is prepared at once; a quick run of them, once it pauses (StudioLoads.settle).
+    const wait = loads.settle(performance.now(), first);
     const timer = setTimeout(
-      () =>
+      () => {
+        if (perfOn) perfMark('studio.prepareStart', { revision: revision ?? null });
         api.project.prepareComponentPreview(spec).then(
           (prepared) => {
             if (!prepared.ok) return failed(prepared.message);
-            if (!loads.prepared(request, prepared.key)) return;
-            studioAt.current = { url: server, path: prepared.path, revision, definitionId: prepared.definitionId };
-            studioFrom.current = from;
-            setSession(newSessionId());
+            // Out of date already: released.
+            if (!loads.latest(request)) return void loads.prepared(request, prepared.key);
+            if (perfOn) perfMark('studio.prepared', { revision: revision ?? null });
+            // Taken (and the preview it replaces released) only as it goes in the frame: one made out of date while it
+            // waits is released instead.
+            const show = () => {
+              // An inline edit begun while it waited keeps the frame it is typed in: the preview is released.
+              if (inlineEdit.active) loads.supersede();
+              if (!loads.prepared(request, prepared.key)) return;
+              studioAt.current = { url: server, path: prepared.path, revision, definitionId: prepared.definitionId };
+              studioFrom.current = from;
+              // Each prepared preview is loaded in a frame of its own.
+              perfCount('studio.frames');
+              setSession(newSessionId());
+            };
+            // A component's first preview replaces a page, or another component, that has no save of this one to apply.
+            const hold = first ? 0 : swapHold(wait, revision, frameApplied.current);
+            if (hold === 0) return show();
+            // One waits at a time: one still waiting is out of date now, and goes (released) first.
+            swapStudio();
+            const held = setTimeout(swapStudio, hold);
+            studioSwap.current = { revision: revision!, show: () => (clearTimeout(held), show()) };
           },
           (e: unknown) => failed(`The component preview could not be prepared: ${e instanceof Error ? e.message : String(e)}`)
-        ),
-      first ? 0 : 120
+        );
+      },
+      wait
     );
     return () => clearTimeout(timer);
   }, [studioRequest, snapshot?.revision, url, workspaceKey, editing, studioRetry]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Revisions start again with another preview server.
+  useEffect(() => void (frameApplied.current = null), [url]);
+  // The studio's frame says it shows the component, as of the revision its preview was prepared from (scripts/perf:
+  // studioEdit). Only once this frame's bridge has said so: until then `ready` is still the frame's before it.
+  useEffect(() => {
+    if (perfOn && ready && readySession.current === session && showsStudio()) perfMark('studio.shown', { revision: studioAt.current!.revision ?? null });
+  }, [ready, session]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the studio releases its preview, and the frame opens the page again.
   // An inline edit still open there is finished first (committed, or kept for the author when it no longer can be), so
   // leaving never loses what was typed; a preview that does not answer is left without it after a while.
@@ -1225,6 +1269,16 @@ export function Canvas() {
           frameTextFocus.active = false;
           endInlineEdit();
           post('mode', { mode: !studio && studioPending.current ? 'edit' : getState().mode, canvas: true });
+          // Each document gets its own way for a style shown before its save (lib/style-preview).
+          stylePort.current?.close();
+          stylePort.current = null;
+          if (!studio && frameRef.current?.contentWindow && origin) {
+            // A port's messages pass straight between the editor and the frame, where a window message between them
+            // waits for the main process, which a save keeps busy.
+            const channel = new MessageChannel();
+            frameRef.current.contentWindow.postMessage({ protocolVersion: PROTOCOL, sessionId: session, navigationId: '', revision: 0, type: 'stylePort', payload: {} }, origin, [channel.port2]);
+            stylePort.current = channel.port1;
+          }
           // A new page load knows nothing of the last one's forms or sends.
           setForms([]);
           setLastSend(null);
@@ -1479,7 +1533,8 @@ export function Canvas() {
             const hit = typeof p.hit === 'string' && p.hit.length <= 20 ? p.hit : undefined;
             beginTextEdit(ref, desc, hit);
           } else if (ref) {
-            selectOnPage(ref, { rightTab: 'inspect' });
+            // Nothing here to type into: the double-click asks for the element's Inspector (lib/right-rail).
+            selectOnPage(ref, doubleClickPanel(s));
             const r = resolveRef(st, ref);
             const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
             // Words shown for one entry of a collection: a connected list's card or a loop's row, a code component's included.
@@ -1621,7 +1676,7 @@ export function Canvas() {
             setState({ selection: null });
             break;
           }
-          if (ref) selectOnPage(ref, s.rightTab === 'styles' ? { rightTab: 'inspect' } : {});
+          if (ref) selectOnPage(ref, canvasPickPanel(s) ?? {});
           const fr = frameRef.current!.getBoundingClientRect();
           const z = currentZoom();
           const at = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -1676,6 +1731,9 @@ export function Canvas() {
           if (at !== undefined) {
             shownRevision.current = at;
             gate.current!.shown(at);
+            // The frame has told the preview server too (src/runtime/bridge.client.js): a preview waiting for it goes in.
+            frameApplied.current = Math.max(frameApplied.current ?? at, at);
+            if (studioSwap.current && at >= studioSwap.current.revision) swapStudio();
           }
           // A change shown by the page clears its own error, not the canvas's report that a page never arrived, and not
           // an error the page had while showing this same change (the change that broke it, shown a moment later).
@@ -2101,6 +2159,37 @@ export function Canvas() {
       visitorStep = null;
     };
   });
+  // A style chosen in the Inspector, shown on the page before its save (lib/style-preview): only on the page being edited
+  // in this canvas, never in Preview or Component Studio.
+  useEffect(() => {
+    setStylePreviewSink({
+      show: (id, seq, ref, decls, media) => {
+        const s = getState();
+        if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
+        const desc = descFor(ref);
+        if (!desc) return false;
+        sendStyle({ id, seq, desc, decls, media });
+        return true;
+      },
+      handoff: (id, seq, revision) => sendStyle({ id, seq, handoff: revision }),
+      clear: (id, seq) => sendStyle({ id, seq, clear: true })
+    });
+    return () => setStylePreviewSink(null);
+  });
+  useEffect(
+    () => () => {
+      stylePort.current?.close();
+      stylePort.current = null;
+    },
+    []
+  );
+  /** A style preview's message, on the frame's own port when it has one (see openFramePort). */
+  function sendStyle(payload: Record<string, unknown>) {
+    // Stamped with the page the editor knows the frame to show, so a pick reaching a page it has since left shows nothing.
+    const stamped = { ...payload, navigationId: viewNow()?.navigationId ?? '' };
+    if (stylePort.current) stylePort.current.postMessage(stamped);
+    else post('stylePreview', stamped);
+  }
   useEffect(() => {
     frameVisit = (path, fullReload = false) => {
       if (path === null) {
@@ -4594,7 +4683,8 @@ export function SelectionChip({ box, frameWidth, view, name, icon, parent, repea
   const inspectorHidden = useStore((s) => !s.dockOpen || s.rightTab !== 'inspect');
   // A live session's viewer or copy editor moves, drags and duplicates nothing, and has no Edit with AI (#2778).
   const structure = useStore(structureOffered);
-  const askOffered = useStore(editWithAiOffered);
+  // Edit with AI aims the AI at the selection: with the AI column showing aimed at it already, it has nothing to add (#3357).
+  const askOffered = useStore((s) => editWithAiOffered(s) && !aiAimedAtSelection(s));
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef(0);
   /** Whether focus is in the chip, so a control that disappears under it (the parent link, after its

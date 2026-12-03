@@ -22,6 +22,7 @@ import { perf } from '../perf';
 import { redactSecrets } from '../sources/redact';
 import { opaqueOk } from '../remote/binding';
 import { publicHttpsUrl } from './binding';
+import { nodeServerLayoutProblem } from './node-server-layout';
 import { HostingError, type DeployFile, type DeployOutcome, type HostingProviderAdapter, type ServerBuildArtifact, type StagedServerBuild } from './provider';
 
 /** The most files a website handed to a provider may have: more than any brochure or blog site builds. */
@@ -232,6 +233,8 @@ export async function serverArtifact(build: StagedServerBuild, opts: ListOptions
   if (lists.some((l) => ![...l].every((f) => relOk(f)) || new Set(l).size !== l.length)) throw unreadable();
   const serverFiles = new Set(build.server.files);
   if (!Array.isArray(build.server.entries) || !build.server.entries.length || ![...build.server.entries].every((e) => typeof e === 'string' && serverFiles.has(e))) throw unreadable();
+  const layout = build.provider === 'web-server' ? nodeServerLayoutProblem(build) : null;
+  if (layout) throw new DeployListError(`The website’s server build can’t run on a web server, so it was not published: ${layout}.`);
   // Each file is one part's alone, as the staged project names it: never server code listed as an asset too, which
   // the host would serve to anyone; and never in the staged project's own node_modules, the build tools kept for the
   // next build once this one is handed over.

@@ -19,6 +19,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import { HOSTING_CANCELLED, type HostingErrorCode } from '@shared/hosting';
 import { HostingError, type DeployFile } from './provider';
+import type { WebServerLog } from './web-server-log';
 
 /** The step an upload was at when it failed, named in its error. */
 export type WebServerStep = 'connect' | 'authenticate' | 'folder' | 'upload';
@@ -98,6 +99,8 @@ export class MissingFolderError extends WebServerError {
 export class ConnectionLost extends Error {
   /** The step the upload was at, once known. */
   step?: WebServerStep;
+  /** The server's reply that ended it, when it gave one (FTP's 425, say), for the log. */
+  code?: number;
 }
 
 /** An entry of a folder on the server. */
@@ -135,8 +138,19 @@ export interface RemoteFolder {
   close(): void;
 }
 
-/** Opens a signed-in connection, or throws WebServerError at the `connect` or `authenticate` step. */
-export type WebServerConnector = (target: WebServerTarget, signal: AbortSignal) => Promise<RemoteFolder>;
+/** Opens a signed-in connection, or throws WebServerError at the `connect` or `authenticate` step. What happens on the way goes to `log`. */
+export type WebServerConnector = (target: WebServerTarget, signal: AbortSignal, log?: WebServerLog) => Promise<RemoteFolder>;
+
+/** A connection whose requests, and whatever stops it being made, are in the log. */
+async function openRemote(connect: WebServerConnector, target: WebServerTarget, signal: AbortSignal, log: WebServerLog | undefined): Promise<RemoteFolder> {
+  try {
+    const remote = await connect(target, signal, log);
+    return log?.watch(remote) ?? remote;
+  } catch (e) {
+    log?.stopped(e);
+    throw e;
+  }
+}
 
 export interface WebServerProgress {
   step: WebServerStep;
@@ -151,6 +165,7 @@ export interface WebServerUploadRequest {
   /** Called off by the author or the project closing: the connection closes at once. */
   signal: AbortSignal;
   onProgress?(progress: WebServerProgress): void;
+  log?: WebServerLog;
   /** How many times a dropped connection is opened again within this upload; 1 when not given. */
   reconnects?: number;
   /**
@@ -329,19 +344,29 @@ export function existingSiteMessage(folder: string, found: readonly string[]): s
   return `The folder ${folder} on the server already holds ${what}, so nothing was uploaded. Publish into a new subfolder to try it first, or replace the site: Builder backs up the files it replaces and the folder’s .htaccess first. Replacing the .htaccess ends any password protection or other rules it set there.`;
 }
 
+/** What the log says a listing held. */
+const entriesSaid = (root: ReadonlyMap<string, RemoteEntry> | null) => (root ? `${root.size} entries` : 'no such folder, or the server won’t list it');
+/** What the log says of a website already there. */
+const foundSaid = (found: readonly string[]) => (found.length ? `a website there: ${found.join(', ')}` : 'no other website there');
+
 /**
  * Sign in and look at the target folder before anything is built (#2659): throws WebServerError at the step that
  * fails (an identity to accept, a refused password) and says what shows a website already there that Builder didn't
  * put there (existingSiteFound). A folder that isn't there yet holds nothing. Changes nothing on the server.
  */
-export async function inspectWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, owner?: string): Promise<{ found: string[] }> {
+export async function inspectWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, owner?: string, log?: WebServerLog): Promise<{ found: string[] }> {
   const folder = normalizeFolder(target.folder);
-  const remote = await connect(target, signal);
+  const remote = await openRemote(connect, target, signal, log);
   const onAbort = () => remote.close();
   signal.addEventListener('abort', onAbort, { once: true });
   try {
-    return { found: await siteFoundIn(remote, folder, await remote.list(folder), owner) };
+    const looked = log?.stage('look at folder');
+    const root = await remote.list(folder);
+    const found = await siteFoundIn(remote, folder, root, owner);
+    looked?.(`${entriesSaid(root)}, ${foundSaid(found)}`);
+    return { found };
   } catch (e) {
+    log?.stopped(signal.aborted ? 'canceled' : e);
     if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'folder');
     if (e instanceof WebServerError) throw e;
     throw new WebServerError('failed', `The folder ${folder} could not be read on the server: ${reasonOf(e, credentialSecrets(target))}.`, 'folder');
@@ -433,15 +458,16 @@ const TEST_TIMEOUT_MS = 30_000;
  * what shows a website already in the folder that Builder didn't put there (inspectWebServer), which publishing asks
  * about. With `makeFolder`, a missing folder whose parent is there is made first, as the first publish would make it.
  */
-export async function testWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, opts: { owner?: string; makeFolder?: boolean; timeoutMs?: number } = {}): Promise<{ found: string[] }> {
+export async function testWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, opts: { owner?: string; makeFolder?: boolean; timeoutMs?: number; log?: WebServerLog } = {}): Promise<{ found: string[] }> {
+  const { log, timeoutMs = TEST_TIMEOUT_MS } = opts;
   const secrets = credentialSecrets(target);
   const folder = normalizeFolder(target.folder);
   const where = folder === '.' ? 'your account’s home folder' : `the folder ${folder}`;
   const Where = `${where[0].toUpperCase()}${where.slice(1)}`;
-  const remote = await connect(target, signal);
+  const remote = await openRemote(connect, target, signal, log);
   let timedOut = false;
   const onAbort = () => remote.close();
-  const timer = setTimeout(() => ((timedOut = true), remote.close()), opts.timeoutMs ?? TEST_TIMEOUT_MS);
+  const timer = setTimeout(() => ((timedOut = true), remote.close()), timeoutMs);
   signal.addEventListener('abort', onAbort, { once: true });
   /** What failing at the step under way is said as. */
   let failing = (reason: string) => `${Where} could not be read on the server. ${serverSaid(reason)}`;
@@ -450,12 +476,16 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
   let removing = false;
   try {
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    const looked = log?.stage('look at folder');
     let root = await remote.list(folder);
+    looked?.(entriesSaid(root));
     if (!root) {
       const missing = await missingFolder(remote, folder);
       if (!(missing instanceof MissingFolderError) || !opts.makeFolder) throw missing;
       failing = (reason) => `The folder ${folder} could not be made on the server. Check the permissions of the folder it goes in, or choose another folder. ${serverSaid(reason)}`;
+      const made = log?.stage('make folder');
       await remote.mkdir(folder);
+      made?.();
       failing = (reason) => `The folder ${folder} was made on the server, but can’t be opened. ${serverSaid(reason)}`;
       root = await remote.list(folder);
       if (!root) throw new WebServerError('failed', `The folder ${folder} was made on the server, but can’t be opened.`, 'folder');
@@ -466,6 +496,7 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
     const at = remoteOf(folder, name);
     failing = (reason) => `SiteOrigin Builder can’t put files in ${where} on the server. Check the folder’s permissions, or choose another folder. ${serverSaid(reason)}`;
     probe = name;
+    const tried = log?.stage('put a test file and delete it');
     try {
       await remote.write(at, Buffer.from(WRITE_TEST_TEXT));
     } catch (e) {
@@ -479,12 +510,15 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
     removing = true;
     await remote.remove(at);
     probe = null;
+    tried?.(listed ? undefined : 'but the folder doesn’t list it');
     if (!listed) throw new WebServerError('failed', unlistedMessage(Where), 'folder');
     failing = (reason) => `${Where} could not be read on the server. ${serverSaid(reason)}`;
     const found = await siteFoundIn(remote, folder, root, opts.owner);
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    log?.note(`done: the folder takes files, ${foundSaid(found)}`);
     return { found };
   } catch (e) {
+    log?.stopped(timedOut ? `timeout: no answer within ${timeoutMs}ms` : signal.aborted ? 'canceled' : e);
     if (e instanceof WebServerError) throw e;
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     // Named once: a deletion refused says it in its own message, one that never answered doesn't.
@@ -513,22 +547,25 @@ const browsableName = (name: string): boolean => name !== '.' && name !== '..' &
  * connection, closed whatever happens, that changes nothing there. Their names sorted, or null when there is no such
  * folder. Throws WebServerError at the step that fails: an identity to accept, a refused password, no answer.
  */
-export async function listWebServerFolders(target: WebServerTarget, connect: WebServerConnector, dir: string, signal: AbortSignal, timeoutMs = BROWSE_TIMEOUT_MS): Promise<string[] | null> {
+export async function listWebServerFolders(target: WebServerTarget, connect: WebServerConnector, dir: string, signal: AbortSignal, timeoutMs = BROWSE_TIMEOUT_MS, log?: WebServerLog): Promise<string[] | null> {
   const secrets = credentialSecrets(target);
-  const remote = await connect(target, signal);
+  const remote = await openRemote(connect, target, signal, log);
   let timedOut = false;
   const onAbort = () => remote.close();
   const timer = setTimeout(() => ((timedOut = true), remote.close()), timeoutMs);
   signal.addEventListener('abort', onAbort, { once: true });
   try {
     if (signal.aborted) throw new WebServerError('cancelled', 'Looking at the server’s folders was canceled.', 'folder');
+    const looked = log?.stage('list folder');
     const entries = await remote.list(normalizeFolder(dir));
+    looked?.(entriesSaid(entries));
     if (!entries) return null;
     return [...entries]
       .filter(([name, e]) => e.type === 'dir' && browsableName(name))
       .map(([name]) => name)
       .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
   } catch (e) {
+    log?.stopped(timedOut ? `timeout: no answer within ${timeoutMs}ms` : signal.aborted ? 'canceled' : e);
     if (e instanceof WebServerError) throw e;
     if (signal.aborted) throw new WebServerError('cancelled', 'Looking at the server’s folders was canceled.', 'folder');
     if (timedOut) throw new WebServerError('failed', `The server at ${target.host} did not list the folder in time.`, 'folder');
@@ -589,7 +626,7 @@ const cancelled = (live: boolean) =>
  * at; `untrusted-server` carries the identity the author must accept first.
  */
 export async function uploadToWebServer(request: WebServerUploadRequest, connect: WebServerConnector): Promise<WebServerUploadResult> {
-  const { target, files, signal } = request;
+  const { target, files, signal, log } = request;
   const folder = normalizeFolder(target.folder);
   for (const f of files) {
     if (!pathOk(f.path) || !DIGEST.test(f.sha256)) throw new WebServerError('invalid', `${f.path} is not a file path that can be uploaded.`, 'upload');
@@ -606,7 +643,7 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
     say('connect');
     let remote: RemoteFolder;
     try {
-      remote = await connect(target, signal);
+      remote = await openRemote(connect, target, signal, log);
     } catch (e) {
       if (signal.aborted) throw cancelled(state.live);
       if (state.live && e instanceof WebServerError) {
@@ -620,11 +657,13 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
     const onAbort = () => remote.close();
     signal.addEventListener('abort', onAbort, { once: true });
     try {
-      return await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite);
+      return await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log);
     } catch (e) {
+      log?.stopped(signal.aborted ? 'canceled' : e);
       if (signal.aborted) throw cancelled(state.live);
       if (e instanceof ConnectionLost && attemptsLeft > 0) {
         attemptsLeft--;
+        log?.note('the connection was lost, so it is made again to pick up where it stopped');
         continue;
       }
       if (e instanceof WebServerError) {
@@ -657,7 +696,8 @@ async function uploadOnce(
   say: (step: WebServerStep) => void,
   state: { live: boolean; placed: Set<string>; deleted: number; kept: Set<string>; backedUp: Set<string> },
   target: WebServerTarget,
-  existingSite?: WebServerUploadRequest['existingSite']
+  existingSite?: WebServerUploadRequest['existingSite'],
+  log?: WebServerLog
 ): Promise<WebServerUploadResult> {
   const at = (path: string) => remoteOf(folder, path);
   const fail = (step: WebServerStep, message: string, e?: unknown): never => {
@@ -718,6 +758,7 @@ async function uploadOnce(
 
   // The folder: made when it isn't there, and its record read.
   say('folder');
+  const opened = log?.stage('open folder');
   const listings = new Map<string, Map<string, RemoteEntry> | null>();
   /** Listings asked for and not yet answered, so a folder several files share is asked for once. */
   const asked = new Map<string, Promise<Map<string, RemoteEntry> | null>>();
@@ -841,6 +882,8 @@ async function uploadOnce(
     fail('folder', `The folder ${folder} could not be read on the server`, e);
   }
 
+  opened?.(`${madeFolder ? 'made' : entriesSaid(listings.get('.') ?? null)}, Builder’s record there lists ${Object.keys(record.files).length} files${record.pending ? ` and an upload stopped while ${record.pending.phase}` : ''}`);
+
   // Another project's record (#2659): its files are another website's. Asked about first; at the author's word nothing
   // of it is Builder's to go on, so nothing of it is deleted, and what this upload replaces is backed up.
   if (existingSite?.owner !== undefined && recordOfAnother(record, existingSite.owner)) {
@@ -848,6 +891,8 @@ async function uploadOnce(
     record = { version: 1, files: {} };
   }
   const recordOwner = existingSite?.owner;
+
+  const compared = log?.stage('compare with what is there', `${files.length} files in the website`);
 
   // What is there now: the folders the build, the record and its upload under way name.
   const owned = byPath<RecordedFile>(record.files);
@@ -1010,6 +1055,7 @@ async function uploadOnce(
         fail('folder', `The files the upload would replace could not be backed up on this computer, so nothing was changed`, e);
       }
       for (const p of toKeep) state.backedUp.add(p);
+      log?.note(`backed up ${kept.length} files there that Builder didn’t put there (${total(kept, (f) => f.bytes.length)} bytes)`);
     }
   }
 
@@ -1051,6 +1097,11 @@ async function uploadOnce(
   for (const path of Object.keys(owned)) if (!wanted.has(path)) deletes.push(path);
   for (const temp of [...leftovers]) if (!(await entryOf(temp)) || !(await plainWay(temp))) leftovers.delete(temp);
   const putCount = Object.keys(puts).length;
+  const toPlace = total(Object.values(puts), (p) => p.size);
+  const left = total(toSend, ({ file, resumeFrom }) => file.size - resumeFrom);
+  compared?.(
+    `${toSend.length} files to send (${left} bytes), ${unchanged + placedBefore} skipped as already there (${total(files, (f) => f.size) - toPlace} bytes), ${putCount - toSend.length} sent by an earlier upload (${toPlace - total(toSend, ({ file }) => file.size)} bytes), ${deletes.length} to delete, ${leftovers.size} left over to clear`
+  );
   progress.total = putCount;
   progress.done = putCount - toSend.length;
   say('upload');
@@ -1113,8 +1164,11 @@ async function uploadOnce(
   };
 
   // 1. Say what is about to be written, before writing any of it.
+  const recorded = log?.stage('write record');
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: owned, pending: { phase: 'staging', puts }, ...(leftovers.size ? { leftovers: [...leftovers] } : {}) }));
   await together([...leftovers], (temp) => step(`A file left over from an earlier upload (${temp}) could not be deleted`, () => remote.remove(at(temp))));
+
+  recorded?.();
 
   // 2. Each file to its temporary name, its folder made first when the server has none: several at a time, each
   // folder made once, before the first file that goes in it.
@@ -1138,6 +1192,9 @@ async function uploadOnce(
     }
     return making;
   };
+  const sent = log?.stage('send files', `${toSend.length} files, ${left} bytes`);
+  /** What was sent, which is the whole file when a partly uploaded one could not be picked up. */
+  let sentBytes = 0;
   await togetherByCase(
     toSend,
     ({ file }) => file.path,
@@ -1148,8 +1205,9 @@ async function uploadOnce(
         const bytes = await f.read();
         if (signal.aborted) throw new ConnectionLost('canceled');
         const temp = at(puts[f.path].temp);
-        if (resumeFrom > 0 && (await resumed(remote, temp, bytes, resumeFrom))) return;
+        if (resumeFrom > 0 && (await resumed(remote, temp, bytes, resumeFrom))) return void (sentBytes += bytes.length - resumeFrom);
         await remote.write(temp, bytes);
+        sentBytes += bytes.length;
       });
       progress.done++;
       say('upload');
@@ -1158,10 +1216,13 @@ async function uploadOnce(
     ({ file, resumeFrom }) => file.size + resumeFrom
   );
 
+  sent?.(`${toSend.length} files, ${sentBytes} bytes`);
+
   // 3. Put them in place, then delete what the build no longer has, saying first that this has begun. A file that is
   // gone from the record's list since, or changed on the server since Builder put it there, is not Builder's to delete.
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: owned, pending: { phase: 'applying', puts } }));
   state.live = true;
+  const placed = log?.stage('put files in place', `${putCount} files`);
   await togetherByCase(
     Object.entries(puts),
     ([path]) => path,
@@ -1175,6 +1236,8 @@ async function uploadOnce(
       await step(`${path} could not be put in place`, () => replace(put.temp, path, asideOf(put.temp), existed));
     }
   );
+  placed?.();
+  const cleared = log?.stage('delete old files', `${deletes.length} files`);
   const wantedFolded = new Map([...wanted].map((p) => [p.toLowerCase(), p]));
   /**
    * Whether `path` and `spelling`, the same but for case, are two files on this server: at the first part where they
@@ -1211,12 +1274,18 @@ async function uploadOnce(
     (path) => owned[path].size
   );
 
+  cleared?.(`${state.deleted} deleted, ${state.kept.size} kept as changed on the server`);
+
   // 4. The record of what is there now.
+  const finished = log?.stage('write record');
   const next = byPath<RecordedFile>();
   for (const f of files) next[f.path] = { sha256: f.sha256, size: f.size };
   await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: next }));
+  finished?.();
   return { uploaded: putCount + placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
 }
+
+const total = <T>(items: readonly T[], size: (item: T) => number): number => items.reduce((sum, item) => sum + size(item), 0);
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 

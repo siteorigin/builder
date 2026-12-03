@@ -17,6 +17,7 @@ import type { ConnectionOptions, PeerCertificate, TLSSocket } from 'node:tls';
 import type { Client, FileInfo } from 'basic-ftp';
 import { basicFtp } from '../lazy-packages';
 import { ConnectionLost, credentialSecrets, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerTarget } from './web-server';
+import type { WebServerLog } from './web-server-log';
 
 const TIMEOUT_MS = 30_000;
 const CONNECT_TIMEOUT_MS = 60_000;
@@ -35,9 +36,13 @@ export const certificateFingerprint = (der: Buffer): string => `SHA256:${createH
 
 const pemOf = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString('base64').replace(/(.{64})/g, '$1\n').replace(/\n$/, '')}\n-----END CERTIFICATE-----\n`;
 
-export const connectFtps: WebServerConnector = async (target, signal) => {
-  const { client, verified } = await signIn(target, signal, null);
-  return ftpsFolder(client, credentialSecrets(target), async (spare) => (await signIn(target, spare, verified)).client);
+export const connectFtps: WebServerConnector = async (target, signal, log) => {
+  const { client, verified } = await signIn(target, signal, null, log);
+  return ftpsFolder(client, credentialSecrets(target), async (spare) => {
+    const another = await signIn(target, spare, verified, log);
+    log?.note('another connection: signed in');
+    return another.client;
+  }, log);
 };
 
 /**
@@ -45,7 +50,9 @@ export const connectFtps: WebServerConnector = async (target, signal) => {
  * With `known`, those options of a connection already made: the server must show the same certificate, and nothing is
  * asked of the author.
  */
-async function signIn(target: WebServerTarget, signal: AbortSignal, known: ConnectionOptions | null): Promise<{ client: Client; verified: ConnectionOptions }> {
+async function signIn(target: WebServerTarget, signal: AbortSignal, known: ConnectionOptions | null, log?: WebServerLog): Promise<{ client: Client; verified: ConnectionOptions }> {
+  /** Which connection it is, in the log: they open while requests run on the first. */
+  const which = known ? 'another connection: ' : '';
   const port = target.port ?? 21;
   const where = `${target.host}:${port}`;
   const secrets = credentialSecrets(target);
@@ -61,10 +68,15 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
     stop(new WebServerError('cancelled', 'Connecting to the server was canceled.', 'connect'));
   };
   const deadline = setTimeout(() => {
+    log?.note(`${which}timeout: not signed in within ${CONNECT_TIMEOUT_MS}ms`);
     client.close();
     stop(new WebServerError('failed', `The server at ${where} took too long to answer.`, 'connect'));
   }, CONNECT_TIMEOUT_MS);
   const race = <T>(p: Promise<T>) => Promise.race([p, stopped]);
+  /** What the server answered, or how the connection failed, before it is said in the app's own words. */
+  const heard = (what: string, e: unknown) => {
+    if (!signal.aborted && !(e instanceof WebServerError)) log?.reply('connection', `${which}${what}`, e);
+  };
   signal.addEventListener('abort', onAbort, { once: true });
 
   /** A new control connection, made encrypted (AUTH TLS) with `options` before anything else is sent on it. */
@@ -75,11 +87,13 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
     try {
       await race(client.connect(target.host, port));
     } catch (e) {
+      heard('connect', e);
       throw new WebServerError('failed', `Builder could not connect to ${where}: ${reasonOf(e, secrets)}.`, 'connect');
     }
     try {
       await race(client.useTLS(options));
     } catch (e) {
+      heard('AUTH TLS', e);
       if (e instanceof basicFtp().FTPError && !DROPPED.has(e.code)) {
         throw new WebServerError(
           'unsupported-target',
@@ -92,6 +106,9 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
     return client.ftp.socket as TLSSocket;
   };
 
+  // Only of the first connection, which is all there is to do meanwhile.
+  const stage = (name: string) => (known ? undefined : log?.stage(name));
+  let staged = stage('connect');
   try {
     let verified: ConnectionOptions;
     if (known) {
@@ -106,6 +123,7 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
       const cert: PeerCertificate | undefined = socket.getPeerCertificate();
       if (!cert?.raw) throw new WebServerError('failed', `The server at ${where} sent no certificate, so Builder did not sign in.`, 'connect');
       const fingerprint = certificateFingerprint(cert.raw);
+      log?.note(`certificate ${fingerprint} ${socket.authorized ? 'verifies' : `does not verify (${String(socket.authorizationError ?? 'UNABLE_TO_VERIFY')}), and is ${target.trustedFingerprint === fingerprint ? 'the one accepted' : target.trustedFingerprint ? 'not the one accepted' : 'not accepted yet'}`}`);
       if (socket.authorized) verified = { ...base, rejectUnauthorized: true };
       else {
         const reason = String(socket.authorizationError ?? 'UNABLE_TO_VERIFY');
@@ -138,25 +156,33 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
     }
     // The file transfers' connections are made with the same options, and refuse what the control connection would.
     client.ftp.tlsOptions = verified;
+    staged?.('encrypted');
+    staged = stage('sign in');
 
     try {
       await race(client.login(target.username, target.password ?? ''));
     } catch (e) {
+      heard('sign in', e);
       if (e instanceof basicFtp().FTPError && (e.code === 530 || e.code === 430)) throw new WebServerError('auth-rejected', `The server at ${where} refused the username or password.`, 'authenticate');
       throw new WebServerError('failed', `Signing in to ${where} failed: ${reasonOf(e, secrets)}.`, 'authenticate');
     }
+    staged?.('signed in');
+    staged = stage('encrypt file transfers');
     try {
       await race(client.send('PBSZ 0'));
       await race(client.send('PROT P'));
     } catch (e) {
+      heard('PROT P', e);
       if (e instanceof basicFtp().FTPError && !DROPPED.has(e.code)) throw new WebServerError('unsupported-target', `The server at ${where} won't encrypt the files sent to it, so nothing was sent.`, 'connect');
       throw e;
     }
     try {
       await race(client.useDefaultSettings());
     } catch (e) {
+      heard('settings', e);
       throw new WebServerError('failed', `The server at ${where} did not take Builder's settings: ${reasonOf(e, secrets)}.`, 'connect');
     }
+    staged?.();
     return { client, verified };
   } catch (e) {
     client.close();
@@ -177,7 +203,7 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
  * record: no request starts after it, and every one waiting is told, but those already under way on other connections
  * finish first, so none of their files is cut off part way by Builder itself. Closing the folder ends them all at once.
  */
-export function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], openSpare: (signal: AbortSignal) => Promise<Client>): RemoteFolder {
+export function ftpsFolder(first: Client, secrets: readonly (string | undefined)[], openSpare: (signal: AbortSignal) => Promise<Client>, log?: WebServerLog): RemoteFolder {
   let closed = false;
   /** A connection was found gone: no request starts any more, and each connection closes once its request is done. */
   let ending = false;
@@ -227,6 +253,7 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
         grow();
       },
       () => {
+        if (!ending) log?.note(`no more connections could be opened: the upload goes on with ${idle.length + busy.size}`);
         opening = null;
         mayOpen = false;
       }
@@ -277,10 +304,18 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
     } catch (e) {
       if (e instanceof basicFtp().FTPError && !client.closed && !DROPPED.has(e.code)) throw e;
       client.close();
-      throw new ConnectionLost(reasonOf(e, secrets));
+      const lost = new ConnectionLost(reasonOf(e, secrets));
+      if (e instanceof basicFtp().FTPError) lost.code = e.code;
+      throw lost;
     }
   };
   const refused = (e: unknown) => e instanceof basicFtp().FTPError && e.code >= 400;
+  /** The same, its reply kept in the log, as what is then said is only that there is nothing there. */
+  const refusedAs = (kind: string, path: string, e: unknown) => {
+    if (!refused(e)) return false;
+    log?.reply(kind, `${kind} ${path}`, e);
+    return true;
+  };
 
   /** The folder each connection signed in to, which its relative paths are read from: null when the server won't say. */
   const homes = new WeakMap<Client, string | null>();
@@ -314,7 +349,7 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
       // Whole, so that no server reads a name starting with ~ as an account's home.
       await call(client, () => client.send(`CWD ${posix.resolve('/', back, dir)}`));
     } catch (e) {
-      if (refused(e)) return null;
+      if (refusedAs('list', dir, e)) return null;
       throw e;
     }
     const value = await run().catch(async (e: unknown) => {
@@ -369,7 +404,7 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
         }
         return out;
       } catch (e) {
-        if (refused(e)) return null;
+        if (refusedAs('list', dir, e)) return null;
         throw e;
       }
     },
@@ -384,7 +419,7 @@ export function ftpsFolder(first: Client, secrets: readonly (string | undefined)
       try {
         await using((client) => call(client, () => client.downloadTo(sink, path)));
       } catch (e) {
-        if (refused(e)) return null;
+        if (refusedAs('read', path, e)) return null;
         throw e;
       }
       return Buffer.concat(chunks);

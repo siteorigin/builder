@@ -334,7 +334,8 @@ export function StyleControls({
   grouped,
   statePart,
   properties,
-  onNewProperty
+  onNewProperty,
+  onPreview
 }: {
   styles: ResponsiveStyles | undefined;
   inherited: ResponsiveStyles | undefined;
@@ -346,6 +347,11 @@ export function StyleControls({
    * that interactive state (hover, focus, pressed) rather than the resting style.
    */
   onSet: (prop: string, value: StyleValue | null, expectedRevision?: number, state?: StyleState) => unknown;
+  /**
+   * A resting style being picked, before `onSet` is given it: a colour dragged in its picker, whose saves wait for the
+   * one before (see pick-gate), so the canvas may show each step at once.
+   */
+  onPreview?: (prop: string, value: StyleValue) => void;
   /**
    * Clears this element's changes: at one size when a size is given, otherwise at every size. With `states`, only the
    * changes for those interactive states (at that size, or at every size), in one step.
@@ -638,7 +644,7 @@ export function StyleControls({
               onSet={(v, rev) => onSet(p.id, v, rev, state ?? undefined)}
             />
           ) : (
-            <Control def={p} label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} />
+            <Control def={p} label={side ? `${SIDES[p.id].short}, ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label} value={value} under={under} underText={underText} underFrom={underFrom} tokens={tokens} properties={properties} onNewProperty={properties && onNewProperty ? (start) => onNewProperty(p.id, start, state ?? undefined) : undefined} state={state} describedBy={lines.length ? sourceId : undefined} onSet={(v) => onSet(p.id, v, undefined, state ?? undefined)} onPreview={onPreview && !state ? (v) => onPreview(p.id, v) : undefined} />
           )}
         </div>
         {lines.length > 0 && (
@@ -926,7 +932,8 @@ function Control({
   onNewProperty,
   state: styleState,
   describedBy,
-  onSet
+  onSet,
+  onPreview
 }: {
   def: StylePropDef;
   label: string;
@@ -944,6 +951,8 @@ function Control({
   state: StyleState | null;
   describedBy?: string;
   onSet: (v: StyleValue | null) => void;
+  /** A colour picked, before its save is sent (see StyleControls). */
+  onPreview?: (v: StyleValue) => void;
 }) {
   // Choosing "Custom value…" opens an editor first; nothing is written until a value is entered, and the
   // stored value (a site style, a preset) stays in place until then.
@@ -1234,6 +1243,7 @@ function Control({
               className="md"
               value={literal ? String(value) : colorText}
               onPick={onSet}
+              onPreview={onPreview}
               presets={tokOpts.filter((t) => t.group === 'color').map((t) => ({ id: t.id, label: t.label, value: linkedColor(tokens, { token: t.id }) }))}
               propId={def.id}
               label={label}

@@ -7182,6 +7182,305 @@ export const colour: Scenario = {
 };
 
 // ---------------------------------------------------------------------------
+// inspectorPreview
+// ---------------------------------------------------------------------------
+
+/** What `inspectorPreview` types over the home hero's Heading, one key at a time, with the iteration after it. */
+export const TYPED_PREVIEW_HEADING = 'Typed preview';
+/** The time between two keys as `inspectorPreview` types: a quick typist's. */
+export const TYPE_KEY_MS = 100;
+/**
+ * The style controls `inspectorPreview` changes on the home hero's Heading part, each to a site style the hero's heading
+ * does not show (its metric's name, the control's `data-prop`, the option chosen, and the computed values compared).
+ */
+export const STYLE_PICKS = [
+  { metric: 'colour', prop: 'color', option: 'token:color.accent', reads: ['color'] },
+  { metric: 'textStyle', prop: 'textStyle', option: 'token:text.h3', reads: ['fontSize', 'fontFamily', 'lineHeight', 'fontWeight', 'letterSpacing', 'textTransform'] }
+] as const;
+/** The parts of `inspectorPreview`, in the order it does them. */
+export const PREVIEW_PARTS = ['type', ...STYLE_PICKS.map((p) => p.metric)] as const;
+
+/** Whitespace folded, as the page lays text out: what a heading shows. */
+const shownText = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** One change the preview frame painted on the hero's heading: when the frame showing it was drawn, and what it showed. */
+interface HeadingSample {
+  t: number;
+  text: string;
+  color: string;
+  fontSize: string;
+  fontFamily: string;
+  lineHeight: string;
+  fontWeight: string;
+  letterSpacing: string;
+  textTransform: string;
+}
+
+/**
+ * In the preview frame: watch the home hero's heading and note each change of its text or of the styles a pick reads,
+ * at the end of the first frame drawn with it (a message posted from the animation callback that saw it runs once the
+ * frame is drawn). Read once a frame, so whatever shows it (the page's own update, or a preview laid over it) is seen
+ * the same way. `__soHeadingWatch.samples` holds them; `stop()` ends the watch. A script rather than a function: the
+ * runner's transform would name its inner functions with a helper the page does not have.
+ */
+const WATCH_HEADING = (sel: string) => `(() => {
+  const sel = ${JSON.stringify(sel)};
+  globalThis.__soHeadingWatch?.stop();
+  const read = () => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const s = getComputedStyle(el);
+    return { text: (el.textContent ?? '').replace(/\\s+/g, ' ').trim(), color: s.color, fontSize: s.fontSize, fontFamily: s.fontFamily, lineHeight: s.lineHeight, fontWeight: s.fontWeight, letterSpacing: s.letterSpacing, textTransform: s.textTransform };
+  };
+  const samples = [];
+  const initial = read();
+  let last = JSON.stringify(initial);
+  let on = true;
+  const tick = () => {
+    if (!on) return;
+    const now = read();
+    const key = JSON.stringify(now);
+    if (key !== last && now) {
+      last = key;
+      const ch = new MessageChannel();
+      ch.port1.onmessage = () => samples.push({ t: performance.timeOrigin + performance.now(), ...now });
+      ch.port2.postMessage(0);
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  globalThis.__soHeadingWatch = { samples, initial, stop: () => void (on = false) };
+  return initial;
+})()`;
+
+/**
+ * In the editor's page, ahead of the editor's own listeners: mark each key pressed and each style control changed in
+ * the Inspector at the moment the event happened (`inspectorPreview.input`), while `__soInspectorInput` names the part.
+ */
+const WATCH_INSPECTOR_INPUT = `(() => {
+  if (globalThis.__soInspectorWatched) return;
+  globalThis.__soInspectorWatched = true;
+  globalThis.__soInspectorKeys = 0;
+  const inInspector = (e) => !!e.target?.closest?.('#dock-panel-inspect');
+  document.addEventListener('keydown', (e) => {
+    const part = globalThis.__soInspectorInput;
+    if (part !== 'type' || !e.isTrusted || !inInspector(e)) return;
+    const kind = e.key === 'Tab' ? 'tab' : e.key.length === 1 ? 'key' : null;
+    if (!kind) return;
+    globalThis.__siteoriginPerf?.mark('inspectorPreview.input', { part, kind, i: kind === 'key' ? ++globalThis.__soInspectorKeys : 0 }, performance.timeOrigin + e.timeStamp);
+  }, true);
+  document.addEventListener('change', (e) => {
+    const part = globalThis.__soInspectorInput;
+    const row = e.target?.closest?.('#dock-panel-inspect [data-prop]');
+    if (!part || part === 'type' || !row) return;
+    globalThis.__siteoriginPerf?.mark('inspectorPreview.input', { part, kind: 'style', prop: row.getAttribute('data-prop') }, performance.timeOrigin + e.timeStamp);
+  }, true);
+})()`;
+
+/** Mark in the editor at a time of its own (the frame's clock is the same epoch clock: src/shared/perf.ts). */
+async function markAt(win: Page, name: string, attrs: PerfAttrs, at: number) {
+  await win.evaluate((a) => (globalThis as unknown as { __siteoriginPerf?: { mark(n: string, at?: PerfAttrs, t?: number): void } }).__siteoriginPerf?.mark(a.name, a.attrs, a.at), { name, attrs, at });
+}
+
+/** The site style a node's part follows for `prop` at All sizes (`overrides[part].base[prop].token`), if any. */
+export function partStyle(doc: unknown, nodeId: string, part: string, prop: string): string | undefined {
+  const stack: unknown[] = [doc];
+  while (stack.length) {
+    const v = stack.pop();
+    if (!v || typeof v !== 'object') continue;
+    const node = v as { id?: unknown; overrides?: Record<string, { base?: Record<string, unknown> }> };
+    if (node.id === nodeId && node.overrides) {
+      const value = node.overrides[part]?.base?.[prop];
+      return value && typeof value === 'object' && typeof (value as { token?: unknown }).token === 'string' ? (value as { token: string }).token : undefined;
+    }
+    for (const child of Array.isArray(v) ? v : Object.values(v)) stack.push(child);
+  }
+  return undefined;
+}
+
+export const inspectorPreview: Scenario = {
+  name: 'inspectorPreview',
+  after: 'open',
+  description:
+    'With the home hero selected, type a new Heading in the Inspector one key at a time and leave the field, then set its Heading part’s Color and Text style to site styles it does not show; time each key and each change to the preview frame first drawing it, and each to the preview showing it saved.',
+  async run(ctx) {
+    const { win, fixture, projectDir } = ctx;
+    const frame = preview(win);
+    const sel = `[data-so-node="${fixture.heroId}"][data-so-code] .hero__heading`;
+    const before = await snapshotOf(win);
+    expect(before, 'no project is open');
+    // Choosing what to edit is not timed.
+    const hero = win.getByRole('treeitem', { name: 'Split hero' }).first();
+    if (!(await hero.isVisible())) await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
+    await hero.click();
+    await showRailView(win, 'inspect');
+    const inspector = win.locator('#dock-panel-inspect');
+    const field = inspector.getByRole('textbox', { name: 'Heading', exact: true }).first();
+    await field.waitFor({ timeout: 15_000 });
+    await frame.locator(sel).first().waitFor({ timeout: 30_000 });
+    await win.evaluate(WATCH_INSPECTOR_INPUT);
+    await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+    await settledAgain(ctx);
+    await ctx.mark('scenario.start', { scenario: 'inspectorPreview' });
+
+    /** Watch the heading in the frame; what it shows now. */
+    const watch = async () => (await frame.locator('html').evaluate(WATCH_HEADING(sel))) as Omit<HeadingSample, 't'> | null;
+    /** End the watch: every change it saw. */
+    const watched = async () =>
+      (await frame.locator('html').evaluate(() => {
+        const w = (globalThis as unknown as { __soHeadingWatch?: { samples: unknown[]; stop(): void } }).__soHeadingWatch;
+        w?.stop();
+        return w?.samples ?? [];
+      })) as HeadingSample[];
+    /** Until the project is at `target` and the canvas has shown it, and nothing is being saved. */
+    const landed = async (target: number, what: string) => {
+      await ctx.waitTrace((t) => !!t.first('canvas.revisionApplied', atRevision(target)), 60_000);
+      const s = await snapshotOf(win);
+      expect(s && s.revision === target, `${what} left the project at revision ${s?.revision}, not ${target}`);
+      return s;
+    };
+
+    // Typing: every key over the selected heading, then the field left, which saves it.
+    const heading = `${TYPED_PREVIEW_HEADING} ${ctx.iteration}`;
+    const was = await watch();
+    expect(was, 'the preview does not show the home hero’s heading');
+    expect(!heading.startsWith(was.text.slice(0, 1)), `the hero’s heading already starts as the typed one does (${was.text.slice(0, 20)})`);
+    await field.click();
+    await win.keyboard.press('ControlOrMeta+A');
+    await win.evaluate(() => void ((globalThis as unknown as { __soInspectorInput?: string }).__soInspectorInput = 'type'));
+    await win.keyboard.type(heading, { delay: TYPE_KEY_MS });
+    await win.keyboard.press('Tab');
+    await win.evaluate(() => void ((globalThis as unknown as { __soInspectorInput?: string }).__soInspectorInput = undefined));
+    const typedRevision = before.revision + 1;
+    await frame.locator(sel).filter({ hasText: heading }).first().waitFor({ timeout: 60_000 });
+    const typed = await landed(typedRevision, 'typing the heading');
+    expect(findHeading(typed.state.pages[fixture.homePageId], fixture.heroId)?.heading === heading, 'the project does not hold the typed heading on the home hero');
+    const doc = join(projectDir, 'siteorigin', 'pages', `${fixture.homePageId}.json`);
+    expect(findHeading(JSON.parse(readFileSync(doc, 'utf8')) as unknown, fixture.heroId)?.heading === heading, 'the home page’s document on disk does not hold the typed heading');
+    await sleep(500);
+    const typeSamples = await watched();
+    // Never anything but the heading as it was or part of what was typed, ending on what was saved: a preview of the
+    // typing that showed something else, or stayed after the save, would be seen here.
+    const full = shownText(heading);
+    for (const s of typeSamples) expect(s.text === was.text || (s.text.length > 0 && full.startsWith(s.text)), `the preview showed “${s.text.slice(0, 40)}” while “${full}” was typed`);
+    // Typing only adds: once the frame shows what was typed, it never goes back to less of it, or to the old heading.
+    typeSamples.forEach((s, i) => {
+      const before = typeSamples[i - 1];
+      if (before && before.text !== was.text) expect(s.text !== was.text && s.text.length >= before.text.length, `the preview went back from “${before.text.slice(0, 40)}” to “${s.text.slice(0, 40)}” while “${full}” was typed`);
+    });
+    expect(typeSamples.length > 0 && typeSamples[typeSamples.length - 1].text === full, 'the preview did not end on the saved heading');
+    for (const s of typeSamples) await markAt(win, 'inspectorPreview.frame', { part: 'type', shows: s.text === was.text ? 0 : s.text.length }, s.t);
+    await ctx.mark('inspectorPreview.part', { part: 'type', revision: typedRevision });
+
+    // Styles: the Heading part's controls, each set to a site style it does not show.
+    const styleHead = inspector.locator('button.section-head', { hasText: /^Style/ }).first();
+    if ((await styleHead.getAttribute('aria-expanded')) === 'false') await styleHead.click();
+    const partSelect = inspector.locator(`[id="${fixture.heroId}-style-part"]`);
+    await partSelect.waitFor({ timeout: 15_000 });
+    await partSelect.selectOption('heading');
+    let revision = typedRevision;
+    for (const pick of STYLE_PICKS) {
+      const control = inspector.locator(`[data-prop="${pick.prop}"] select`).first();
+      await control.waitFor({ timeout: 15_000 });
+      // Opening the section and choosing the part save the workspace 300 ms later: before the change, not in it.
+      await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+      const from = await watch();
+      expect(from, 'the preview does not show the home hero’s heading');
+      await win.evaluate((p) => void ((globalThis as unknown as { __soInspectorInput?: string }).__soInspectorInput = p), pick.metric);
+      await control.selectOption(pick.option);
+      await win.evaluate(() => void ((globalThis as unknown as { __soInspectorInput?: string }).__soInspectorInput = undefined));
+      revision++;
+      const after = await landed(revision, `setting the heading’s ${pick.metric}`);
+      const token = pick.option.slice('token:'.length);
+      expect(partStyle(after.state.pages[fixture.homePageId], fixture.heroId, 'heading', pick.prop) === token, `the project does not hold ${token} as the hero’s heading ${pick.metric}`);
+      expect(partStyle(JSON.parse(readFileSync(doc, 'utf8')) as unknown, fixture.heroId, 'heading', pick.prop) === token, `the home page’s document on disk does not hold ${token} as the hero’s heading ${pick.metric}`);
+      // The saved value is read from the page's own stylesheet: any style the editor showed before the save has gone by
+      // then (or the save never replaced it), and the frame is watched a while after, so a step back would be seen.
+      const overlay = () => frame.locator('style[data-so-style-preview], [data-so-sp]').count();
+      for (const until = Date.now() + 3000; (await overlay()) && Date.now() < until; ) await sleep(50);
+      expect((await overlay()) === 0, `the style shown before the save of the heading’s ${pick.metric} is still on the page 3 s after the save`);
+      await sleep(300);
+      const samples = await watched();
+      const read = (s: Omit<HeadingSample, 't'>) => pick.reads.map((k) => s[k]).join('|');
+      const settled = (await frame.locator(sel).first().evaluate((el, reads) => {
+        const s = (globalThis as unknown as { getComputedStyle(e: unknown): Record<string, string> }).getComputedStyle(el);
+        return reads.map((k) => s[k]).join('|');
+      }, [...pick.reads])) as string;
+      expect(settled !== read(from), `the preview’s heading still shows the ${pick.metric} it had before (${settled})`);
+      // Only ever the value before and the value saved: a preview of the change that showed anything else, or a value
+      // the save then replaced, would be seen here.
+      const relevant = samples.filter((s, i) => read(s) !== (i ? read(samples[i - 1]) : read(from)));
+      for (const s of relevant) expect(read(s) === read(from) || read(s) === settled, `the preview showed ${read(s)} for the heading’s ${pick.metric}, neither ${read(from)} nor the saved ${settled}`);
+      // Once the frame shows the change it never goes back to the value before: a preview that stepped aside before the
+      // save was shown would be seen here.
+      const firstNew = relevant.findIndex((s) => read(s) === settled);
+      expect(firstNew < 0 || relevant.slice(firstNew).every((s) => read(s) === settled), `the preview went back to ${read(from)} for the heading’s ${pick.metric} after showing ${settled}`);
+      for (const s of relevant) await markAt(win, 'inspectorPreview.frame', { part: pick.metric, shows: read(s) === settled ? 1 : 0 }, s.t);
+      await ctx.mark('inspectorPreview.part', { part: pick.metric, revision });
+    }
+    await sleep(ctx.settleMs);
+    await ctx.mark('scenario.end', { scenario: 'inspectorPreview' });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('inspectorPreview', 'renderer')) && !!t.first('scenario.end', forScenario('inspectorPreview', 'main')));
+  },
+  measure: (trace) => measureInspectorPreview(trace)
+};
+
+/** The metrics of `inspectorPreview`, from its input marks, the frames it saw drawn and the revisions its parts made. */
+export function measureInspectorPreview(trace: Trace): Collector {
+  const m = new Collector();
+  const start = m.need('scenario.start (renderer)', trace.first('scenario.start', forScenario('inspectorPreview', 'renderer')));
+  const end = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario('inspectorPreview', 'renderer')));
+  if (!start || !end) return m;
+  const ofPart = (name: string, part: string) => trace.all(name, (r) => r.proc === 'renderer' && r.attrs?.part === part).sort((a, b) => a.t - b.t);
+  const partMark = (part: string) => m.need(`inspectorPreview.part ${part}`, trace.first('inspectorPreview.part', (r) => r.proc === 'renderer' && r.attrs?.part === part, start.t));
+  /** The end of the first frame at or after `from` that showed at least `shows`. */
+  const shownAfter = (frames: PerfRecord[], from: PerfRecord, shows: number) => frames.find((f) => f.t >= from.t && typeof f.attrs?.shows === 'number' && f.attrs.shows >= shows);
+  const savedAt = (revision: unknown, from: PerfRecord) => (typeof revision === 'number' ? trace.first('canvas.revisionApplied', atRevision(revision), from.t) : undefined);
+
+  // Typing: each key to the frame first drawn with the text typed up to it.
+  const inputs = ofPart('inspectorPreview.input', 'type');
+  const keys = inputs.filter((r) => r.attrs?.kind === 'key').sort((a, b) => (a.attrs!.i as number) - (b.attrs!.i as number));
+  const tab = m.need('inspectorPreview.input tab', inputs.find((r) => r.attrs?.kind === 'tab'));
+  const typedFrames = ofPart('inspectorPreview.frame', 'type');
+  const typedPart = partMark('type');
+  if (!keys.length) m.need('inspectorPreview.input key', undefined);
+  const lags: number[] = [];
+  keys.forEach((k, n) => {
+    const shown = m.need(`inspectorPreview.frame showing key ${n + 1}`, shownAfter(typedFrames, k, n + 1));
+    if (shown) lags.push(shown.t - k.t);
+  });
+  if (keys.length && lags.length === keys.length) {
+    m.ms('inspectorPreview.typeFirstShown', lags[0]);
+    m.ms('inspectorPreview.typeKeyShown', median(lags));
+    m.ms('inspectorPreview.typeLastKeyShown', lags[lags.length - 1]);
+  }
+  if (tab && typedPart) {
+    m.since('inspectorPreview.typeSaved', tab, m.need('canvas.revisionApplied (the typed heading)', savedAt(typedPart.attrs?.revision, tab)));
+    const first = keys[0];
+    if (first) {
+      // What each key cost the editor, from the first key to the field being left.
+      const per = (n: number) => Math.round((n / keys.length) * 10) / 10;
+      if (trace.first('perf.reactCommitsUncounted')) m.need('inspectorPreview.typeCommitsPerKey (the editor could not count React commits)', undefined);
+      else m.count('inspectorPreview.typeCommitsPerKey', per(counter(tab, 'react.commits') - counter(first, 'react.commits')));
+      m.count('inspectorPreview.typeCanvasRendersPerKey', per(counter(tab, 'canvas.renders') - counter(first, 'canvas.renders')));
+      m.count('inspectorPreview.typeSelectorRunsPerKey', per(counter(tab, 'store.selectorRuns') - counter(first, 'store.selectorRuns')));
+      m.count('inspectorPreview.typeSnapshotsSent', trace.all('controller.snapshotSent', inProc('main'), first.t, tab.t).length);
+    }
+  }
+
+  // Styles: each change to the frame first drawn with the value saved, and to the preview showing the save.
+  for (const pick of STYLE_PICKS) {
+    const input = m.need(`inspectorPreview.input ${pick.metric}`, ofPart('inspectorPreview.input', pick.metric).find((r) => r.attrs?.kind === 'style'));
+    const part = partMark(pick.metric);
+    if (!input || !part) continue;
+    m.since(`inspectorPreview.${pick.metric}Shown`, input, m.need(`inspectorPreview.frame showing the ${pick.metric}`, shownAfter(ofPart('inspectorPreview.frame', pick.metric), input, 1)));
+    m.since(`inspectorPreview.${pick.metric}Saved`, input, m.need(`canvas.revisionApplied (the ${pick.metric})`, savedAt(part.attrs?.revision, input)));
+  }
+  m.ms('inspectorPreview.mainStallMax', stallMax(trace, start, end));
+  return m;
+}
+
+// ---------------------------------------------------------------------------
 // editFullHistory
 // ---------------------------------------------------------------------------
 
@@ -9396,7 +9695,205 @@ export const sourceSync: Scenario = {
 /** The scenarios that show every panel, Insert among them, before `thumbs` could run in the same launch. */
 const PANEL_TOURS = ['firstShow', 'panels', 'panelsInUse'] as const;
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, keptEdits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, keptEditsMemory];
+// ---------------------------------------------------------------------------
+// studioEdit
+// ---------------------------------------------------------------------------
+
+/** The project component the studioEdit scenario makes, then edits in Component Studio. */
+export const STUDIO_CARD = 'Benchmark card';
+/** Its Heading property's starting content, as the studio first shows it. */
+export const STUDIO_HEADING = 'Benchmark studio heading';
+/** The steps of studioEdit, each one edit timed to the studio's preview showing it. */
+export const STUDIO_STEPS = ['content', 'style'] as const;
+type StudioStep = (typeof STUDIO_STEPS)[number];
+
+/** The design the scenario makes: a heading showing a property, a paragraph, and a theme component placed in it. */
+const studioCardOps = () => [
+  {
+    type: 'component.upsert',
+    name: STUDIO_CARD,
+    properties: { heading: { type: 'string', label: 'Heading', default: STUDIO_HEADING } },
+    nodes: [
+      { kind: 'element', id: 'root', tag: 'section', children: ['title', 'body', 'cta'] },
+      { kind: 'text', id: 'title', tag: 'h2', text: { $prop: 'heading' } },
+      { kind: 'text', id: 'body', tag: 'p', text: 'A project component the benchmark edits in Component Studio.' },
+      { kind: 'instance', id: 'cta', definitionId: 'foundation.cta.banner' }
+    ]
+  }
+];
+
+/** What the studio's frame fetched since `since` (epoch ms): every request, the preview's own files, and those its cache answered. */
+async function studioFetches(win: Page, since: number): Promise<{ requests: number; previewRequests: number; cachedRequests: number }> {
+  return preview(win)
+    .locator('html')
+    .evaluate((_, from) => {
+      const p = (globalThis as unknown as { performance: { timeOrigin: number; getEntriesByType(t: string): { name: string; startTime: number; transferSize: number }[] } }).performance;
+      const rs = p.getEntriesByType('resource').filter((r) => p.timeOrigin + r.startTime >= from);
+      return {
+        requests: rs.length,
+        previewRequests: rs.filter((r) => r.name.includes('/.siteorigin/cache/dev/isolated/') || r.name.includes('siteorigin-component-preview')).length,
+        cachedRequests: rs.filter((r) => r.transferSize === 0).length
+      };
+    }, since);
+}
+
+/**
+ * One edit in Component Studio, bracketed as `step`, until the studio's preview shows it: `act` makes the edit,
+ * `shows` is true once the preview's frame shows it. Checks that the project moved exactly one revision and that the
+ * preview the studio says it shows is of that revision or later.
+ */
+async function studioStep(ctx: ScenarioContext, step: StudioStep, act: () => Promise<void>, shows: () => Promise<boolean>) {
+  const { win } = ctx;
+  const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+  expect(before, 'no project is open');
+  const target = before.revision + 1;
+  await ctx.mark('studioEdit.step', { scenario: 'studioEdit', step, phase: 'start' });
+  const since = Date.now();
+  await act();
+  for (const end = Date.now() + 60_000; !(await shows().catch(() => false)); ) {
+    expect(Date.now() < end, `the studio's preview did not show the ${step} edit within 60 s`);
+    await sleep(25);
+  }
+  const t = await ctx.waitTrace((tr) => !!tr.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target), 30_000);
+  expect(t.first('studio.shown', (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target), `the studio never said it shows revision ${target} after the ${step} edit`);
+  const after = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
+  expect(after && after.revision === target, `the ${step} edit left the project at revision ${after?.revision}, not ${target}`);
+  const fetched = await studioFetches(win, since);
+  await sleep(ctx.settleMs);
+  await ctx.mark('studioEdit.step', { scenario: 'studioEdit', step, phase: 'end', ...fetched });
+  return after;
+}
+
+export const studioEdit: Scenario = {
+  name: 'studioEdit',
+  after: 'open',
+  description: `Make a project component, open it in Component Studio, then change its Heading’s starting content and its heading’s alignment in the Inspector, each until the studio’s preview shows it.`,
+  async run(ctx) {
+    const { win, projectDir } = ctx;
+    // Not timed: the component is made and opened in the studio, and its heading picked in the preview.
+    const made = await win.evaluate((operations) => (globalThis as unknown as EditorPage).builder.project.apply({ operations } as never, { label: 'Make benchmark card' }), studioCardOps());
+    expect(made.ok, `the benchmark card could not be made: ${JSON.stringify(made).slice(0, 300)}`);
+    const definitionId = (made as { results?: { definitionId?: string }[] }).results?.[0]?.definitionId;
+    expect(typeof definitionId === 'string', 'making the benchmark card returned no component');
+    await win.keyboard.press('ControlOrMeta+K');
+    const input = win.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
+    await input.waitFor({ timeout: 15_000 });
+    await input.fill(`Open ${STUDIO_CARD} in Component Studio`);
+    await win.getByRole('option', { name: new RegExp(`Open ${STUDIO_CARD} in Component Studio`) }).first().waitFor({ timeout: 15_000 });
+    await win.keyboard.press('Enter');
+    // The studio's frame, showing the component on its own (not the page it replaces), with its heading.
+    await win.locator('.frame-box iframe[src*="/__siteorigin/component/"]').first().waitFor({ timeout: 60_000 });
+    await preview(win).getByRole('heading', { name: STUDIO_HEADING, exact: true }).first().waitFor({ timeout: 60_000 });
+    const heading = preview(win).locator('h2').first();
+    expect((await heading.textContent())?.trim() === STUDIO_HEADING, `the studio shows “${await heading.textContent()}”, not the card’s heading`);
+    await showRailView(win, 'inspect');
+    const field = win.locator('#dock-panel-inspect').getByRole('textbox', { name: 'Heading', exact: true }).first();
+    // A pick made a moment before the studio's frame takes picks selects nothing: picked again until the Inspector has it.
+    for (let tries = 0; !(await field.isVisible()); tries++) {
+      expect(tries < 10, 'picking the card’s heading in the studio never selected it');
+      await heading.click();
+      await field.waitFor({ timeout: 3_000 }).catch(() => undefined);
+    }
+    await sleep(Math.max(ctx.settleMs, WORKSPACE_SAVE_WAIT_MS));
+    await ctx.mark('scenario.start', { scenario: 'studioEdit' });
+    const doc = () => {
+      const file = join(projectDir, 'siteorigin', 'components', definitionId!, 'component.json');
+      return existsSync(file) ? readFileSync(file, 'utf8') : '';
+    };
+
+    // The property's starting content, as the studio's sample shows it.
+    const text = `Studio heading ${ctx.iteration}`;
+    const one = await studioStep(
+      ctx,
+      'content',
+      async () => {
+        await field.fill(text);
+        await win.keyboard.press('Tab');
+      },
+      async () => (await heading.textContent({ timeout: 1000 }))?.trim() === text
+    );
+    const def = one.state.components[definitionId!] as { properties: Record<string, { default?: unknown }> } | undefined;
+    expect(def?.properties.heading?.default === text, 'the project does not hold the new starting content');
+    expect((JSON.parse(doc() || '{}') as { properties?: Record<string, { default?: unknown }> }).properties?.heading?.default === text, 'the component’s document on disk does not hold the new starting content');
+
+    // A style of the heading, for every placement.
+    const align = win.locator('#dock-panel-inspect').getByRole('combobox', { name: 'Alignment', exact: true }).first();
+    await align.waitFor({ timeout: 15_000 });
+    const two = await studioStep(
+      ctx,
+      'style',
+      () => align.selectOption({ label: 'Center' }).then(() => undefined),
+      async () => (await heading.evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { textAlign: string } }).getComputedStyle(el).textAlign, undefined, { timeout: 1000 })) === 'center'
+    );
+    expect(JSON.stringify(two.state.components[definitionId!]).includes('center'), 'the project does not hold the heading’s new alignment');
+    expect(doc().includes('center'), 'the component’s document on disk does not hold the heading’s new alignment');
+    expect((await heading.textContent())?.trim() === text, 'the studio no longer shows the starting content after the style edit');
+    await ctx.mark('scenario.end', { scenario: 'studioEdit' });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario('studioEdit', 'renderer')) && !!t.first('scenario.end', forScenario('studioEdit', 'main')));
+  },
+  measure: (trace) => measureStudioEdit(trace)
+};
+
+/** studioEdit's metrics, each named `studioEdit.<step>.<metric>`. */
+export function measureStudioEdit(trace: Trace): Collector {
+  const m = new Collector();
+  for (const step of STUDIO_STEPS) {
+    const name = (metric: string) => `studioEdit.${step}.${metric}`;
+    const at = (phase: string, proc: 'main' | 'renderer') => trace.first('studioEdit.step', (r) => r.proc === proc && r.attrs?.step === step && r.attrs?.phase === phase);
+    const start = m.need(`studioEdit.step ${step} start`, at('start', 'renderer'));
+    const end = m.need(`studioEdit.step ${step} end`, at('end', 'renderer'));
+    const startMain = m.need(`studioEdit.step ${step} start (main)`, at('start', 'main'));
+    const endMain = m.need(`studioEdit.step ${step} end (main)`, at('end', 'main'));
+    const req = m.need(`edit.requested (${step})`, trace.first('edit.requested', inProc('renderer'), start?.t ?? Infinity, end?.t ?? -Infinity));
+    const target = typeof req?.attrs?.revision === 'number' ? req.attrs.revision + 1 : NaN;
+    const from = req?.t ?? Infinity;
+    const until = end?.t ?? -Infinity;
+    // The first of each of the studio's steps for the edit's revision or a later one.
+    const studio = (mark: string) => trace.first(mark, (r) => r.proc === 'renderer' && typeof r.attrs?.revision === 'number' && r.attrs.revision >= target, from, until);
+    const applied = m.need(`controller.apply (${step})`, trace.first('controller.apply', atRevision(target), from));
+    const changed = m.need(`session.changed (${step})`, trace.first('session.changed', atRevision(target), from));
+    const asked = m.need(`studio.asked (${step})`, studio('studio.asked'));
+    const prepareStart = m.need(`studio.prepareStart (${step})`, studio('studio.prepareStart'));
+    const prepared = m.need(`studio.prepared (${step})`, studio('studio.prepared'));
+    const shown = m.need(`studio.shown (${step})`, studio('studio.shown'));
+    m.span(name('apply'), applied);
+    m.since(name('changed'), req, changed);
+    m.since(name('asked'), req, asked);
+    m.since(name('prepareStart'), req, prepareStart);
+    m.since(name('prepared'), req, prepared);
+    m.since(name('shown'), req, shown);
+    // The stretches: the edit to the studio asking, its wait before preparing, preparing, and the frame loading it.
+    m.since(name('askedToPrepareStart'), asked, prepareStart);
+    m.since(name('prepareStartToPrepared'), prepareStart, prepared);
+    m.since(name('preparedToShown'), prepared, shown);
+    const shownAt = shown?.t ?? -Infinity;
+    const sum = (rs: PerfRecord[]) => rs.reduce((n, r) => n + (r.ms ?? NaN), 0);
+    // Everything the main process spent preparing previews until the step ended, so a later one is still counted.
+    const prepares = trace.all('componentPreview.prepare', inProc('main'), from, until);
+    m.count(name('prepares'), prepares.length);
+    m.ms(name('prepareMain'), sum(prepares));
+    m.ms(name('generate'), sum(trace.all('componentPreview.generate', inProc('main'), from, until)));
+    m.ms(name('write'), sum(trace.all('componentPreview.write', inProc('main'), from, until)));
+    m.count(name('previewFiles'), counter(endMain, 'componentPreview.files') - counter(startMain, 'componentPreview.files'));
+    m.count(name('previewBytes'), counter(endMain, 'componentPreview.bytes') - counter(startMain, 'componentPreview.bytes'), 'bytes');
+    m.count(name('frames'), counter(end, 'studio.frames') - counter(start, 'studio.frames'));
+    // The preview server: the files of previews it read for Vite to compile, and its answer for the preview's page.
+    m.count(name('modulesLoaded'), trace.all('runtime.previewModuleLoaded', inProc('main'), from, until).length);
+    m.count(name('pagesServed'), trace.all('runtime.previewPageAnswered', inProc('main'), from, until).length);
+    const pageAsked = trace.first('runtime.previewPageAsked', inProc('main'), from, shownAt);
+    m.since(name('pageAnswer'), pageAsked, pageAsked && trace.first('runtime.previewPageAnswered', inProc('main'), pageAsked.t, shownAt));
+    // What the frame fetched for the edit (the scenario reads it from the frame once the edit shows).
+    for (const k of ['requests', 'previewRequests', 'cachedRequests']) {
+      const v = end?.attrs?.[k];
+      if (typeof v === 'number') m.count(name(k), v);
+      else m.need(`${name(k)} (the frame's fetches)`, undefined);
+    }
+    m.ms(name('mainStallMax'), stallMax(trace, req, shown));
+  }
+  return m;
+}
+
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, keptEdits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, inspectorPreview, thumbs, exportSite, exportAgain, publishSite, publishAgain, publishStatus, cmdk, pageSwitch, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads, keptEditsMemory, studioEdit];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS

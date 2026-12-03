@@ -8,6 +8,7 @@
  */
 import type { ExportBrowserCheck, ExportNote } from './api';
 import { checkPublicUrl } from './public-url';
+import type { WebServerNodeApp } from './web-server-app';
 
 /**
  * The hosting providers a static website can be published to directly, and `web-server`: a folder on the author's own
@@ -141,10 +142,11 @@ export const isHostingPublishMode = (v: unknown): v is HostingPublishMode => v =
 
 /**
  * What a target at a host is: a `site` (Netlify's site, Vercel's project) takes a static or a full site; Cloudflare
- * keeps them apart, a static site in a `pages` project and a full site in a `worker`, each with IDs of its own.
+ * keeps them apart, a static site in a `pages` project and a full site in a `worker`, each with IDs of its own. So does
+ * the author's own web server: a static site in a `folder`, a full site in a Node.js `app` (#3333).
  */
-export type HostingTargetKind = 'site' | 'pages' | 'worker' | 'folder';
-export const HOSTING_TARGET_KINDS: readonly HostingTargetKind[] = ['site', 'pages', 'worker', 'folder'];
+export type HostingTargetKind = 'site' | 'pages' | 'worker' | 'folder' | 'app';
+export const HOSTING_TARGET_KINDS: readonly HostingTargetKind[] = ['site', 'pages', 'worker', 'folder', 'app'];
 export const isHostingTargetKind = (v: unknown): v is HostingTargetKind => typeof v === 'string' && (HOSTING_TARGET_KINDS as readonly string[]).includes(v);
 
 /** The kinds of target each provider has, its static one first. */
@@ -152,7 +154,7 @@ export const HOSTING_PROVIDER_KINDS: Record<HostingProviderId, readonly HostingT
   vercel: ['site'],
   netlify: ['site'],
   cloudflare: ['pages', 'worker'],
-  'web-server': ['folder']
+  'web-server': ['folder', 'app']
 };
 
 /** The ways of publishing each kind of target can take, whatever an adapter claims. */
@@ -161,7 +163,9 @@ export const HOSTING_KIND_MODES: Record<HostingTargetKind, readonly HostingPubli
   pages: ['static'],
   worker: ['full'],
   // A web server's folder takes the built files alone: Apache runs no Node.js server code.
-  folder: ['static']
+  folder: ['static'],
+  // A Node.js app runs the site's server code (shared/web-server-app.ts). The app can't publish to one yet: web-server-host.ts claims none.
+  app: ['full']
 };
 
 /** Whether `provider` has targets of `kind`, and they can take `mode`. */
@@ -172,8 +176,12 @@ export const HOSTING_KIND_LABELS: Record<HostingTargetKind, string> = {
   site: 'Site',
   pages: 'Pages project',
   worker: 'Worker',
-  folder: 'Folder'
+  folder: 'Folder',
+  app: 'Node.js app'
 };
+
+/** Each kind of target inside a sentence: in lower case, but for a name that isn't written so. */
+export const hostingKindNoun = (kind: HostingTargetKind): string => (kind === 'app' ? HOSTING_KIND_LABELS.app : HOSTING_KIND_LABELS[kind].toLowerCase());
 
 /**
  * What the app can do at a provider, by kind of target: the ways of publishing it can take there, whether it can
@@ -242,6 +250,21 @@ export interface HostingDomain {
    * (`managed-dns-required`), as a Cloudflare Worker does a subdomain too.
    */
   needsManagedDns: boolean;
+}
+
+/** A company that runs DNS, and its help on changing DNS records. */
+export interface DnsCompany {
+  name: string;
+  help: string;
+}
+
+/** Who runs the DNS of `zone`, a domain or a parent of it, by its nameservers (#3330). */
+export interface DnsManager {
+  zone: string;
+  /** The company, when its nameservers are known: more than one where several share them. */
+  companies: DnsCompany[];
+  /** Otherwise the domains its nameservers are under (`clusterdns.example`). */
+  nameservers: string[];
 }
 
 const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
@@ -596,6 +619,8 @@ export function webServerFolderOk(v: unknown): v is WebServerFolder {
     !!f &&
     typeof f === 'object' &&
     WEB_SERVER_PROTOCOLS.includes(f.protocol) &&
+    // Text, each one: what isn't normalizes to null, as a null of its own would.
+    [f.host, f.folder, f.publicUrl].every((x) => typeof x === 'string') &&
     webServerHost(f.host) === f.host &&
     Number.isSafeInteger(f.port) &&
     f.port >= 1 &&
@@ -627,11 +652,16 @@ export interface HostingBinding extends HostingTarget {
    */
   replaces: string | null;
   /**
-   * A folder on the author's own web server (provider `web-server`, kind `folder`, #2659): where it is and how it is
-   * reached. Its account is webServerAccountId of it, its site ID its folder, and its name webServerSiteName. Only a
-   * web server's target has one.
+   * A folder on the author's own web server (provider `web-server`, #2659): where it is and how it is reached. Its
+   * account is webServerAccountId of it, and its name webServerSiteName. Its site ID is its folder for a static site
+   * (kind `folder`), and the app's root for a full one (kind `app`). Only a web server's target has one.
    */
   server?: WebServerFolder;
+  /**
+   * The Node.js app a full site is published to there (kind `app`, #3333), with `server` the connection, the app's
+   * folder as the connection sees it, and the address it is mounted at. Only such a target has one.
+   */
+  app?: WebServerNodeApp;
 }
 
 /**
@@ -1076,5 +1106,16 @@ export interface HostingDomainRequest {
 /** What adding or checking a domain came to: the domain as the host has it now. */
 export type HostingDomainResult = { ok: true; domain: HostingDomain } | HostingFailure;
 
-/** What removing a domain came to. */
-export type HostingRemoveDomainResult = { ok: true } | HostingFailure;
+/**
+ * What removing a domain does to its DNS (#3326), read before the author confirms it: `made`, the DNS record SiteOrigin
+ * Builder made for it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or the record
+ * at the name is someone else's), so its records stay as they are; `unknown`, the host did not say.
+ */
+export type HostingDomainDns = 'made' | 'kept' | 'unknown';
+export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns } | HostingFailure;
+
+/**
+ * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Builder made for it
+ * is still there, or could not be looked for: which record, why, and what the author does about it.
+ */
+export type HostingRemoveDomainResult = { ok: true; left?: string } | HostingFailure;

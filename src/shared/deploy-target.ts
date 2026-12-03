@@ -93,5 +93,8 @@ export type ServerHost = (typeof SERVER_HOSTS)[number];
 /** The variable the project's vite.config.js reads the host of one server build from (unset: a Node.js server). */
 export const SERVER_HOST_VARIABLE = 'SITEORIGIN_ADAPTER';
 
+/** The oldest Node.js a website built as a Node.js server runs on. */
+export const NODE_SERVER_MIN_VERSION = '22.17.0';
+
 /** The command that starts an exported Node.js server, from inside its folder. */
 export const NODE_START_COMMAND = 'node index.js';

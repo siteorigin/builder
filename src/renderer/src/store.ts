@@ -1235,7 +1235,8 @@ function targetSiteFollows(p: Partial<State>): Partial<State> {
 
 /**
  * What the next AI message may change starts again from the selected element (or, with none, the page) whenever what
- * the editor shows changes: another page, a component edited everywhere or not, another element or none, the SEO view
+ * the editor shows changes: another page, a component edited everywhere or not, another element, set of layers or none
+ * (#3357: one layer picked alone from those selected with it is another target too), the SEO view
  * opened or left, or another document chosen there. A choice
  * made for one view never carries into the next. An update that says its own scope ("Edit and try again", Edit with AI
  * about this) keeps it.
@@ -1244,7 +1245,6 @@ function scopeFollows(p: Partial<State>): Partial<State> {
   if (p.chatContextEnabled) return p;
   const s = useStore.getState();
   if (s.chatContextEnabled.scope === 'selection') return p;
-  const key = (r: ElementRef | null | undefined) => (r ? refKey(r) : null);
   const subject = (x: SeoViewSubject | null | undefined) => (x ? seoSubjectKey(x) : null);
   const moved =
     ('pageId' in p && p.pageId !== s.pageId) ||
@@ -1254,8 +1254,20 @@ function scopeFollows(p: Partial<State>): Partial<State> {
     ('workspace' in p && (p.workspace === 'seo') !== (s.workspace === 'seo')) ||
     ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
     ('templateMode' in p && (p.templateMode?.collectionId ?? null) !== (s.templateMode?.collectionId ?? null)) ||
-    ('selection' in p && key(p.selection) !== key(s.selection));
+    selectsAnother(p, s);
   return moved ? { ...p, chatContextEnabled: { ...s.chatContextEnabled, scope: 'selection' } } : p;
+}
+
+/**
+ * Whether an update selects another target than the one selected now, by identity (canvasTarget): another element or
+ * none, or another set of layers selected together, as the update leaves them (a selection made anywhere but Layers' own
+ * picks lets the layers selected with it go, oneSelection). One layer picked alone from those selected with it is
+ * another target (#3357).
+ */
+function selectsAnother(p: Partial<State>, s: State): boolean {
+  if (!('selection' in p || 'layerSet' in p)) return false;
+  const target = (r: ElementRef | null | undefined, set: LayerSet | null | undefined) => (r ? canvasTarget(r, set ?? null) : null);
+  return target('selection' in p ? p.selection : s.selection, 'layerSet' in p ? p.layerSet : 'selection' in p ? null : s.layerSet) !== target(s.selection, s.layerSet);
 }
 
 /** Picks a slot of a placed component as where Insert puts things: the selection, and any layers picked with it, go. */

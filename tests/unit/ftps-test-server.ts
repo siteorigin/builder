@@ -29,6 +29,10 @@ export interface FtpsHost {
   commands: string[];
   /** Refuse AUTH TLS, as a plain FTP server does. */
   plainOnly: boolean;
+  /** What a refused sign-in is answered, from the password sent: a server that repeats it (#3334). */
+  refuseSignIn: (password: string) => string;
+  /** Refuse a file sent with this reply, from its path as sent and its bytes; null takes it (#3334). */
+  refuseStore: ((path: string, bytes: Buffer) => string | null) | null;
   /** Refuse PROT P. */
   refuseProtP: boolean;
   /** Drop the connection as soon as this many more files have been renamed into place. */
@@ -110,6 +114,8 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     fingerprint: fingerprintOf(pair.cert),
     commands: [],
     plainOnly: false,
+    refuseSignIn: () => '530 Login incorrect',
+    refuseStore: null,
     refuseProtP: false,
     dropAfterRenames: null,
     renameOverwrites: true,
@@ -251,7 +257,7 @@ export async function startFtpsHost(opts: { username?: string; password?: string
           host.signIns++;
           return reply('230 Signed in');
         }
-        return reply('530 Login incorrect');
+        return reply(host.refuseSignIn(arg));
       }
       if (cmd === 'QUIT') {
         reply('221 Bye');
@@ -352,6 +358,8 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         });
         data.once('end', () => {
           if (dropped) return;
+          const refusal = host.refuseStore?.(arg, Buffer.concat(chunks));
+          if (refusal) return reply(refusal);
           void store().then(
             () => reply('226 Stored'),
             () => reply('553 Could not store')

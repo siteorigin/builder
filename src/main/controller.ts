@@ -73,7 +73,8 @@ import { authorEmailProblem, authorNameProblem, checkedAuthor, DEFAULT_PUBLISH_B
 import { gitConfigAuthor } from './git-config-author';
 import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialError, type CredentialOwner, type RemoteCredentialStore } from './remote/credentials';
 import { createHostingCredentialStore, HostingCredentialError, HOSTING_CREDENTIALS_FILE, type HostingAuth, type HostingConnectionInfo, type HostingCredentialStore } from './hosting/credentials';
-import { shownDomain } from './hosting/shown-domain';
+import { dnsManagerOf } from './hosting/dns-manager';
+import { recordName, shownDomain } from './hosting/shown-domain';
 import { DEPLOY_BINDING_ID_RE, DEPLOY_STATE_FILE, publicHttpsUrl, publishesWith, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
@@ -90,15 +91,16 @@ import { publicUrl, siteMount } from '@shared/public-url';
 import { credentialSecrets, listWebServerFolders, MissingFolderError, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
+import { openWebServerLog, type WebServerLog, type WebServerLogWrite } from './hosting/web-server-log';
 import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, webServerTarget, type WebServerHostAdapter } from './hosting/web-server-host';
 import {
   ownDeployIds,
   receiptDeployIds,
-  HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
   HOSTING_PROVIDER_KINDS,
   HOSTING_PUBLISH_MODES,
   hostingCan,
+  hostingKindNoun,
   isHostingPublishMode,
   isHostingTargetKind,
   type HostingCapabilities,
@@ -138,7 +140,9 @@ import {
   type HostingLiveFailure,
   type HostingConnection,
   type HostingConnectResult,
+  type DnsManager,
   type HostingDomain,
+  type HostingDomainDnsResult,
   type HostingDomainResult,
   type HostingDomainsResult,
   type HostingRemoveDomainResult,
@@ -1154,6 +1158,8 @@ const KIND_NOUN: Record<AssetRecord['kind'], string> = { image: 'an image', font
 const DOMAIN_METHODS = ['addDomain', 'listDomains', 'getDomain', 'removeDomain'] as const;
 /** How long a host has to answer about the author's domains (#2645) before the dialog is told it took too long. */
 const DOMAIN_MS = 60_000;
+/** How long it has to say what removing one would do to its DNS (#3326), which the confirmation waits for. */
+const DOMAIN_DNS_MS = 10_000;
 /** How much longer than that the dialog waits for an adapter that stops slowly, before saying the host took too long. */
 const DOMAIN_GRACE_MS = 5_000;
 
@@ -3787,6 +3793,15 @@ export class Controller {
    * releaseComponentPreview once it is no longer shown.
    */
   async prepareComponentPreview(request: unknown): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
+    if (!perf.on) return this.preparedComponentPreview(request);
+    // The whole preparation, as the editor waits for it (scripts/perf: the studioEdit scenario).
+    const end = perf.span('componentPreview.prepare');
+    const r = await this.preparedComponentPreview(request);
+    end({ ok: r.ok });
+    return r;
+  }
+
+  private async preparedComponentPreview(request: unknown): Promise<{ ok: true; key: string; path: string; definitionId: string } | { ok: false; message: string }> {
     const session = this.session;
     const dev = this.dev;
     if (!session || !dev || dev.status.state !== 'ready') return { ok: false, message: 'The preview is not running.' };
@@ -3810,11 +3825,14 @@ export class Controller {
     // The lock is read again before writing into the project: a takeover the heartbeat has not seen yet gets nothing.
     if (!this.stage && !(await session.stillOwner())) return { ok: false, message: 'The preview is not running.' };
     let written: { key: string; path: string };
+    const endWrite = perf.span('componentPreview.write');
     try {
       written = await writeComponentPreview(root, made.files);
     } catch (e) {
+      endWrite();
       return { ok: false, message: `The component preview could not be prepared: ${(e as Error).message}` };
     }
+    endWrite();
     // The preview server it was made for stopped (or started stopping) meanwhile: its files go with it.
     if (this.dev !== dev || dev.status.state !== 'ready' || this.session !== session || (this.stage ?? session.dir) !== root) {
       await removeComponentPreview(root, written.key).catch(() => undefined);
@@ -9425,6 +9443,8 @@ export class Controller {
 
   /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
   hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs'> = {};
+  /** Who runs a domain's DNS (hosting/dns-manager.ts): asked of DNS unless a test says, and never by an automated run. */
+  hostingDns: { managerOf: (names: readonly string[]) => Promise<DnsManager | null> } = { managerOf: (names) => dnsManagerOf(names) };
   /** How long a publish waits for the host to say whether the token still reaches the target (#2652): tests shorten it. */
   hostingTargetCheckMs = TARGET_CHECK_MS;
 
@@ -9455,6 +9475,8 @@ export class Controller {
   webServerCredentials: WebServerCredentialStore = createWebServerCredentialStore(() => join(app.getPath('userData'), WEB_SERVER_CREDENTIALS_FILE));
   /** How a web server is reached over SFTP or FTPS (hosting/web-server-connect.ts): tests may give their own. */
   webServerConnect: WebServerConnector = connectWebServer;
+  /** Where what is done at a web server is logged (#3334): the main process's log, given as the app starts, or nowhere. */
+  webServerLog: WebServerLogWrite | null = null;
   /** Where the files a publish to a web server replaces are backed up first (#2659): outside every project. */
   webServerBackups: () => string = () => join(app.getPath('userData'), WEB_SERVER_BACKUPS_DIR);
   /**
@@ -9947,7 +9969,7 @@ export class Controller {
   /** Everything a binding names that is kept or shown, for a search for the user's tokens in it. */
   private static bindingText(b: HostingBinding): string {
     const smoke = b.receipt?.smoke?.checks.flatMap((c) => [c.path ?? '', c.answer ?? '']) ?? [];
-    return [b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.replaces ?? '', b.receipt?.url ?? '', b.receipt?.deployId ?? '', b.receipt?.envDeployId ?? '', ...smoke, ...(b.server ? [b.server.host, b.server.username, b.server.folder, b.server.publicUrl] : [])].join('\n');
+    return [b.accountId, b.accountName ?? '', b.siteId, b.siteName, b.replaces ?? '', b.receipt?.url ?? '', b.receipt?.deployId ?? '', b.receipt?.envDeployId ?? '', ...smoke, ...(b.server ? [b.server.host, b.server.username, b.server.folder, b.server.publicUrl] : []), ...(b.app ? [b.app.root, b.app.startupFile] : [])].join('\n');
   }
 
   /** A target's key among those made from this app. */
@@ -10058,7 +10080,7 @@ export class Controller {
     // Named, unless the provider has one kind of target alone: a Cloudflare Pages project and a Worker are not interchangeable.
     const k = kind === undefined && HOSTING_PROVIDER_KINDS[p].length === 1 ? HOSTING_PROVIDER_KINDS[p][0] : kind;
     if (!isHostingTargetKind(k) || !HOSTING_PROVIDER_KINDS[p].includes(k)) return { ok: false, code: 'invalid', message: 'That is not a kind of site this host has.' };
-    if (!this.hostingCapabilities(p).targets[k]) return { ok: false, code: 'unsupported-target', message: `The app cannot publish to a ${HOSTING_KIND_LABELS[k].toLowerCase()} at this host yet.` };
+    if (!this.hostingCapabilities(p).targets[k]) return { ok: false, code: 'unsupported-target', message: `The app cannot publish to a ${hostingKindNoun(k)} at this host yet.` };
     // The project it is made from, as it was asked: one opened meanwhile is not given it.
     const asking = this.session;
     try {
@@ -10202,7 +10224,7 @@ export class Controller {
     // A web server folder is chosen with its server, folder and password (hostingSetWebServer, #2659).
     if (t?.provider === 'web-server') return { ok: false, code: 'invalid', message: 'Enter the web server’s address, folder and password to publish there.' };
     if (t && !HOSTING_KIND_MODES[t.kind!].includes(t.mode!))
-      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a static site only. Choose a target for the site with a server.` : `A ${HOSTING_KIND_LABELS[t.kind!].toLowerCase()} takes a site with a server only. Choose a target for the static site.` };
+      return { ok: false, code: 'unsupported-target', message: t.mode === 'full' ? `A ${hostingKindNoun(t.kind!)} takes a static site only. Choose a target for the site with a server.` : `A ${hostingKindNoun(t.kind!)} takes a site with a server only. Choose a target for the static site.` };
     // The project keeps the target: none of it may be a token, as it is or as an address spells it.
     let tokens: string[];
     let connectionId: string | undefined;
@@ -10395,7 +10417,7 @@ export class Controller {
     if (signal.aborted || this.closing || this.session !== s) return closed;
     let found: string[];
     try {
-      ({ found } = await testWebServer(tested, this.webServerConnect, signal, { owner: s.state.manifest.projectId, makeFolder: r.makeFolder === true }));
+      ({ found } = await testWebServer(tested, this.webServerConnect, signal, { owner: s.state.manifest.projectId, makeFolder: r.makeFolder === true, log: openWebServerLog(this.webServerLog, 'Test and connect', tested) }));
     } catch (e) {
       if (signal.aborted || this.closing || this.session !== s) return closed;
       if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
@@ -10572,7 +10594,7 @@ export class Controller {
       // Called off (another browse, the project closing) while the credential was read: nothing is sent.
       if (abort.signal.aborted || this.closing || this.session !== s) return closed;
       try {
-        const folders = await listWebServerFolders(target, this.webServerConnect, directory, abort.signal);
+        const folders = await listWebServerFolders(target, this.webServerConnect, directory, abort.signal, undefined, openWebServerLog(this.webServerLog, 'browse folders', target));
         if (this.session !== s) return closed;
         if (!folders) return { ok: false, code: 'not-found', message: `The server has no folder ${directory === '.' ? 'home' : directory}, or won’t list it.` };
         // Signed in with the identity the author accepted here: saving this server keeps it.
@@ -10816,10 +10838,21 @@ export class Controller {
    * recorded.
    */
   hostingPublish(request: unknown): Promise<HostingPublishResult> {
-    return timed('controller.hostingPublish', () => this.hostingPublishNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+    const logged: { log?: WebServerLog } = {};
+    const publish = async () => {
+      const r = await this.hostingPublishNow(request, logged);
+      // A receipt means the server has it, whatever its check there said.
+      if (r.ok) logged.log?.note(`done: ${r.upToDate ? 'up to date, so nothing was sent' : 'published'}`);
+      // An unknown outcome is always said in the app's own words, so they are never left out.
+      else if (r.code === 'outcome-unknown') logged.log?.note(`not published (${r.code}): ${r.message}`);
+      else logged.log?.note(`${'receipt' in r ? 'published, but' : 'not published'} (${r.code})`, r.message);
+      return r;
+    };
+    return timed('controller.hostingPublish', publish, (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
   }
 
-  private async hostingPublishNow(request: unknown): Promise<HostingPublishResult> {
+  /** `logged` gets the publish's log once it is known to go to a web server (#3334). */
+  private async hostingPublishNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishResult> {
     const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup } = {}): HostingPublishResult => ({ ok: false, code, message, warnings: extra.warnings ?? [], ...(extra.details ? { details: extra.details } : {}), ...(extra.backup ? { backup: extra.backup } : {}) });
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingPublishRequest, unknown>>;
     if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId)) return fail('invalid', 'Choose the site to publish to.');
@@ -10853,7 +10886,10 @@ export class Controller {
     const redact = (text: string) => redactSecrets(text, secretValues);
     const clean = (notes: ExportNote[]): ExportNote[] => notes.map((n) => ({ ...n, message: redact(n.message) }));
     const stopped = () => (signal.reason === STOPPED ? fail('cancelled', HOSTING_CANCELLED) : fail('closed', 'The project was closed before it was published.'));
+    let lastStage: HostingStage | null = null;
     const say = (stage: HostingStage, done?: number, total?: number) => {
+      if (stage !== lastStage) logged.log?.note(`publish stage: ${stage}`);
+      lastStage = stage;
       // Said only to the editor of the project it is publishing, and never once it was called off.
       if (run.id && this.hostingRun === run && this.session === s && (!signal.aborted || run.finalizing)) this.send('hosting:progress', { id: run.id, stage, ...(done !== undefined && total !== undefined ? { done, total } : {}) });
     };
@@ -10902,7 +10938,7 @@ export class Controller {
         // in another way since (#3294) is asked again, as that server's folder may hold another website.
         const found = this.webServerFound.get(binding.id);
         const replaceSite = r.replaceSite === true && found?.s === s && found.endpoint === Controller.webServerEndpoint(binding.server);
-        const ready = await this.webServerHostFor(s, binding, replaceSite);
+        const ready = await this.webServerHostFor(s, binding, replaceSite, logged);
         if ('ok' in ready) return { ...ready, warnings: [] };
         web = ready;
       }
@@ -10913,7 +10949,7 @@ export class Controller {
       if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a site with a server is not available yet. Publish it as a static site, or export it to deploy by hand.');
       // The host, and the app, can take this way of publishing to this kind of target: else nothing is built.
       if (!hostingCan(this.hostingCapabilities(binding.provider), binding.kind, mode))
-        return fail('unsupported-target', mode === 'full' ? `This host cannot publish a site with a server to a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from the app yet, so nothing was published.`);
+        return fail('unsupported-target', mode === 'full' ? `This host cannot publish a site with a server to a ${hostingKindNoun(binding.kind)} from the app yet, so nothing was published. Publish it as a static site, or export it to deploy by hand.` : `This host cannot take a static site in a ${hostingKindNoun(binding.kind)} from the app yet, so nothing was published.`);
       const server = mode === 'full' ? this.hostingServerBuilder : null;
       if (access.token) secretValues.push(access.token);
       if (web) secretValues.push(...web.secrets);
@@ -11287,9 +11323,10 @@ export class Controller {
 
   /**
    * The adapter a publish to `binding`'s web server folder goes through (#2659), signed in to with the credential kept
-   * for it; or why there is none (none kept for this target, in this folder: a copy of the project, say).
+   * for it; or why there is none (none kept for this target, in this folder: a copy of the project, say). The publish's
+   * log is opened with it, as `logged.log`.
    */
-  private async webServerHostFor(s: ProjectSession, binding: HostingBinding, replaceSite: boolean): Promise<WebServerHostAdapter | HostingFailure> {
+  private async webServerHostFor(s: ProjectSession, binding: HostingBinding, replaceSite: boolean, logged: { log?: WebServerLog }): Promise<WebServerHostAdapter | HostingFailure> {
     if (!binding.server) return { ok: false, code: 'invalid', message: 'That is not a web server folder.' };
     let credential: WebServerCredential | null;
     try {
@@ -11298,7 +11335,8 @@ export class Controller {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
     if (!credential) return { ok: false, code: 'not-connected', message: `No password is saved for ${binding.siteName} on this computer. Enter it again under Web server, then publish.` };
-    return createWebServerHost({ server: binding.server, credential, connect: this.webServerConnect, replaceSite, backupRoot: this.webServerBackups(), owner: s.state.manifest.projectId });
+    logged.log = openWebServerLog(this.webServerLog, 'publish', webServerTarget(binding.server, credential));
+    return createWebServerHost({ server: binding.server, credential, connect: this.webServerConnect, replaceSite, backupRoot: this.webServerBackups(), owner: s.state.manifest.projectId, ...(logged.log ? { log: logged.log } : {}) });
   }
 
   /** Why a site can't be published to `server` as it is: its Public URL (Site details) is not the address the folder is reached at. */
@@ -11738,19 +11776,19 @@ export class Controller {
   }
 
   /**
-   * A host's call about the target's domains, given DOMAIN_MS to answer: a host still working past it (an adapter
+   * A host's call about the target's domains, given `ms` (DOMAIN_MS when not said) to answer: a host still working past it (an adapter
    * confirming a lost answer, say) is said to have taken too long, and the dialog is free again. `settled` runs once the
    * call itself is over, whatever was said meanwhile.
    */
-  private static async domainBounded<T>(call: (signal: AbortSignal) => Promise<T>, settled?: () => void): Promise<T | 'late'> {
-    const going = call(AbortSignal.timeout(DOMAIN_MS));
+  private static async domainBounded<T>(call: (signal: AbortSignal) => Promise<T>, settled?: () => void, ms = DOMAIN_MS): Promise<T | 'late'> {
+    const going = call(AbortSignal.timeout(ms));
     // Its end is heard here too, so an answer that comes after the dialog was told is never an unhandled rejection.
     void going.then(
       () => settled?.(),
       () => settled?.()
     );
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), DOMAIN_MS + DOMAIN_GRACE_MS)));
+    const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), ms + DOMAIN_GRACE_MS)));
     try {
       return await Promise.race([going, late]);
     } finally {
@@ -11867,6 +11905,44 @@ export class Controller {
     }
   }
 
+  /**
+   * What removing the domain would do to its DNS (#3326), for the confirmation to say: read at the host now, and nothing
+   * changed. A host that does not answer soon is `unknown`, so the author is never kept waiting for the question.
+   */
+  hostingDomainDns(request: unknown): Promise<HostingDomainDnsResult> {
+    return timed('controller.hostingDomainDns', () => this.hostingDomainDnsNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingDomainDnsNow(request: unknown): Promise<HostingDomainDnsResult> {
+    const asked = Controller.domainAsked(request);
+    if (!asked) return { ok: false, code: 'invalid', message: 'That isn’t a domain name.' };
+    try {
+      const at = await this.hostingDomainTarget(asked.bindingId);
+      if ('ok' in at) return at;
+      if (!at.adapter.domainDns) return { ok: true, dns: 'kept' };
+      const dns = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => 'unknown' as const);
+      return { ok: true, dns: dns === 'made' || dns === 'kept' ? dns : 'unknown' };
+    } catch {
+      return { ok: true, dns: 'unknown' };
+    }
+  }
+
+  /**
+   * Who runs the DNS the records named `names` go in (#3330), for the records help: best effort, apart from the host's
+   * own calls so it holds none of them up. A name that is no record's, or holds a saved secret, is never asked of DNS.
+   */
+  async hostingDnsManager(names: unknown): Promise<DnsManager | null> {
+    try {
+      if (!this.session || this.closing || !Array.isArray(names) || !names.length || names.length > 8) return null;
+      if (!names.every((n): n is string => typeof n === 'string' && recordName(n) && n.includes('.'))) return null;
+      const secrets = await this.hostingSecretValues();
+      if (!this.session || this.closing || names.some((n) => holdsSecretValue(n, secrets))) return null;
+      return await this.hostingDns.managerOf(names);
+    } catch {
+      return null;
+    }
+  }
+
   /** Take the domain off the target the author confirmed (#2645): one it doesn't have is already off. */
   hostingRemoveDomain(request: unknown): Promise<HostingRemoveDomainResult> {
     return timed('controller.hostingRemoveDomain', () => this.hostingRemoveDomainNow(request), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
@@ -11879,8 +11955,9 @@ export class Controller {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
       return await this.hostingDomainWrite(at, true, async (signal): Promise<HostingRemoveDomainResult> => {
-        await at.adapter.removeDomain!(at.token, at.target, asked.name, signal);
-        return { ok: true };
+        const said = await at.adapter.removeDomain!(at.token, at.target, asked.name, signal);
+        // Off the target, whatever became of its DNS record: one still there is told, not taken as a failure (#3326).
+        return { ok: true, ...(said?.left ? { left: redactSecrets(said.left, at.secrets) } : {}) };
       });
     } catch {
       return { ok: false, code: 'failed', message: `${asked.name} could not be removed. Try again.` };

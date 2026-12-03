@@ -35,7 +35,7 @@ export const sftpParallel = (maxOpenHandles: number | undefined): number =>
 /** A key's fingerprint as OpenSSH prints it: `SHA256:` and the unpadded base64 digest of its wire form. */
 export const sshFingerprint = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
 
-export const connectSftp: WebServerConnector = (target, signal) =>
+export const connectSftp: WebServerConnector = (target, signal, log) =>
   new Promise<RemoteFolder>((resolve, reject) => {
     const conn = new (ssh2().Client)();
     const port = target.port ?? 22;
@@ -45,6 +45,12 @@ export const connectSftp: WebServerConnector = (target, signal) =>
     let opening: ReturnType<typeof setTimeout> | undefined;
     let gone = false;
     const secrets = credentialSecrets(target);
+    /** The stage under way, in the log. */
+    let staged = log?.stage('connect');
+    const next = (stage: string, outcome?: string) => {
+      staged?.(outcome);
+      staged = log?.stage(stage);
+    };
     const settle = (e: WebServerError | null, folder?: RemoteFolder) => {
       if (settled) return;
       settled = true;
@@ -62,9 +68,12 @@ export const connectSftp: WebServerConnector = (target, signal) =>
 
     conn.on('close', () => {
       gone = true;
+      if (!settled) log?.note('connection failed: the server closed it before signing in');
       settle(new WebServerError('failed', `The server at ${target.host}:${port} closed the connection before signing in.`, verified ? 'authenticate' : 'connect'));
     });
     conn.on('error', (e: Error & { level?: string }) => {
+      // Also one after signing in (no answer to a keepalive, say), which is all that tells why the connection went.
+      if (!identity) log?.reply('connection', 'connection', e);
       if (identity) {
         const { fingerprint, changed } = identity;
         return settle(
@@ -82,15 +91,22 @@ export const connectSftp: WebServerConnector = (target, signal) =>
       settle(new WebServerError('failed', `Builder could not connect to ${target.host}:${port}: ${reasonOf(e, secrets)}.`, verified ? 'authenticate' : 'connect'));
     });
     conn.on('keyboard-interactive', (_name, _instructions, _lang, prompts, finish) => {
+      log?.note(`the server asks for ${prompts.length} answers (keyboard-interactive)`);
       // A password asked for as a single hidden prompt (as many servers ask it) gets the password; anything else, nothing.
       finish(prompts.length === 1 && !prompts[0].echo && target.password ? [target.password] : []);
     });
     conn.on('ready', () => {
+      next('open SFTP', 'signed in');
       // A server that signs in but never opens SFTP would otherwise be waited on for ever.
-      opening = setTimeout(() => settle(new WebServerError('failed', `The server at ${target.host}:${port} did not open SFTP.`, 'connect')), CONNECT_TIMEOUT_MS);
+      opening = setTimeout(() => {
+        log?.note(`timeout: SFTP not opened within ${CONNECT_TIMEOUT_MS}ms`);
+        settle(new WebServerError('failed', `The server at ${target.host}:${port} did not open SFTP.`, 'connect'));
+      }, CONNECT_TIMEOUT_MS);
       conn.sftp((e, sftp) => {
+        if (e) log?.reply('connection', 'open SFTP', e);
         if (e) return settle(new WebServerError('failed', `The server at ${target.host}:${port} has no SFTP: ${reasonOf(e, secrets)}.`, 'connect'));
         if (settled) return void conn.end();
+        staged?.();
         settle(null, sftpFolder(conn, sftp, () => gone, secrets));
       });
     });
@@ -108,10 +124,13 @@ export const connectSftp: WebServerConnector = (target, signal) =>
       hostVerifier: (key: Buffer) => {
         const fingerprint = sshFingerprint(key);
         if (target.trustedFingerprint === fingerprint) {
+          // Asked again whenever the connection changes its keys, long after signing in.
+          if (!verified) next('sign in', `host key ${fingerprint} is the one accepted`);
           verified = true;
           return true;
         }
         identity = { kind: 'host-key', fingerprint, changed: !!target.trustedFingerprint };
+        log?.note(`host key ${fingerprint} is ${identity.changed ? 'not the one accepted' : 'new, and not accepted yet'}: nothing sent`);
         return false;
       }
       });

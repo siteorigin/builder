@@ -529,6 +529,8 @@ const HOSTING_BRIDGE = `
         if (answer) return typeof answer === 'function' ? answer(bindingId) : answer;
         return { ok: true, domains: snapshot };
       }
+    // Who runs the DNS of the records (#3330): window.__dnsManager(names), or unknown, as a failed lookup is.
+    : key === 'hostingDnsManager' ? async (names) => (window.__dnsAsked.push(names), window.__dnsManager ? window.__dnsManager(names) : null)
     : key === 'hostingAddDomain' ? async (request) => {
         window.__calls.push(['addDomain', { ...request }]);
         if (window.__addAnswer) return window.__addAnswer(request);
@@ -543,6 +545,12 @@ const HOSTING_BRIDGE = `
         const d = window.__domains.find((x) => x.name === request.name);
         return d ? { ok: true, domain: structuredClone(d) } : { ok: false, code: 'not-found', message: 'Not there.' };
       }
+    // What removing a domain would do to its DNS (#3326): window.__dns, held while window.__holdDns.
+    : key === 'hostingDomainDns' ? async (request) => {
+        window.__calls.push(['domainDns', { ...request }]);
+        if (window.__holdDns) await new Promise((r) => (window.__dnsHeld ??= []).push(r));
+        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept' };
+      }
     : key === 'hostingRemoveDomain' ? async (request) => {
         window.__calls.push(['removeDomain', { ...request }]);
         if (window.__holdRemove) await new Promise((r) => (window.__removesHeld ??= []).push(r));
@@ -554,6 +562,7 @@ const HOSTING_BRIDGE = `
     ${NO_GIT}
     : any('project.' + String(key)) });
   window.__domains = [];
+  window.__dnsAsked = [];
   window.__makeDomain = (name) => name.split('.').length === 2
     ? { name, status: 'waiting-dns', records: [{ type: 'ALIAS', name, value: 'apex-loadbalancer.netlify.com', or: [{ type: 'A', name, value: '75.2.60.5' }] }], needsManagedDns: false }
     : { name, status: 'waiting-dns', records: [{ type: 'CNAME', name, value: 'test-studio.netlify.app' }], needsManagedDns: false };
@@ -567,6 +576,7 @@ const HOSTING_BRIDGE = `
   window.__releaseDomains = () => ((window.__holdDomains = false), (window.__domainsHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseNextDomains = () => (window.__domainsHeld ?? []).shift()?.();
   window.__releaseChecks = () => ((window.__holdCheck = false), (window.__checksHeld ?? []).splice(0).forEach((r) => r()));
+  window.__releaseDns = () => ((window.__holdDns = false), (window.__dnsHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseRemoves = () => ((window.__holdRemove = false), (window.__removesHeld ?? []).splice(0).forEach((r) => r()));
   window.__releaseNextRemove = () => (window.__removesHeld ?? []).shift()?.();
   const project = new Proxy({}, { get: (_, key) => Object.hasOwn(cf, key) ? (...args) => ((key === 'hostingSetBinding' ? args[0]?.provider : args[0]) === 'cloudflare' ? cf[key] : base[key])(...args) : base[key] });
@@ -6015,7 +6025,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await section().getByRole('button', { name: 'Add domain' }).click();
     };
 
-    it('adds the domain typed, shows its records as registrars name them with copy buttons, and checks again on its own and on demand', async () => {
+    it('adds the domain typed, shows its records as DNS providers name them with copy buttons, and checks again on its own and on demand', async () => {
       await open({ setup: DOMAINS, clock: true });
       await openDomains();
       await expect.poll(() => domainCalls('domains')).toEqual([['domains', 'hb_0123456789abcdef01234567']]);
@@ -6083,8 +6093,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await types(rows)).toEqual(['ALIAS', 'A']);
       expect(await rows.getByTestId('publish-domain-record-value').allInnerTexts()).toEqual(['apex-loadbalancer.netlify.com', '75.2.60.5']);
       expect(await rows.getByTestId('publish-domain-record-name').allInnerTexts()).toEqual(['test-studio.org', 'test-studio.org']);
-      expect(await domain('test-studio.org').getByTestId('publish-domain-records').innerText()).toContain('Or, if your registrar has no ALIAS or ANAME records, add this one instead:');
-      expect(await domain('test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('For test-studio.org itself, some registrars want @.');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-records').innerText()).toContain('Or, if your DNS provider has no ALIAS or ANAME records, add this one instead:');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('For test-studio.org itself, some DNS providers want @.');
       // The host's own refusal is said as it is.
       await page.evaluate("window.__addAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org is already attached to another Netlify site.' })");
       await addDomain('shop.test-studio.org');
@@ -6112,7 +6122,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
       await choices.getByRole('radio', { name: 'Use www instead' }).click();
       expect(await choices.getByTestId('publish-domain-choice-move').count()).toBe(0);
-      expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding there from test-studio.org to https://www.test-studio.org');
+      expect(await choices.getByTestId('publish-domain-choice-www').innerText()).toContain('set up forwarding from test-studio.org to https://www.test-studio.org');
       const add = choices.getByRole('button', { name: 'Add www.test-studio.org' });
       expect(await add.getAttribute('class')).not.toContain('btn-primary');
       await add.click();
@@ -6122,8 +6132,97 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // The bare domain stays at the host, said as forwarded to www rather than offered again.
       expect(await status('test-studio.org')).toBe('Not used');
       await unfoldRow('test-studio.org');
-      expect(await domain('test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('Forward test-studio.org to https://www.test-studio.org');
+      expect(await domain('test-studio.org').getByTestId('publish-domain-text').innerText()).toContain('Forward test-studio.org to https://www.test-studio.org once');
       expect(await domain('test-studio.org').getByTestId('publish-domain-managed').count()).toBe(0);
+    });
+
+    const NAMECHEAP = `window.__dnsManager = () => ({ zone: 'test-studio.org', companies: [{ name: 'Namecheap', help: 'https://www.namecheap.com/support/dns' }], nameservers: [] });`;
+    const UNKNOWN_DNS = `window.__dnsManager = () => ({ zone: 'test-studio.org', companies: [], nameservers: ['a.example', 'b.example', 'c.example'] });`;
+    const text = (name: string) => domain(name).getByTestId('publish-domain-text').innerText();
+
+    it('names the company that runs the domain’s DNS, with a link to its DNS help (#3330)', async () => {
+      await open({ setup: `${DOMAINS} ${NAMECHEAP}` });
+      await addDomain('test-studio.org');
+      await expect.poll(() => text('test-studio.org')).toMatch(/^Add this record at Namecheap, where test-studio\.org’s DNS is managed\. If it’s already there/);
+      expect(await page.evaluate('window.__dnsAsked[0]')).toEqual(['test-studio.org']);
+      const row = domain('test-studio.org');
+      expect(await row.getByTestId('publish-domain-records').innerText()).toContain('Or, if Namecheap has no ALIAS or ANAME records, add this one instead:');
+      await row.getByRole('button', { name: 'Namecheap DNS help' }).click();
+      expect(await page.evaluate("window.__calls.filter((c) => c[0] === 'open')")).toEqual([['open', 'https://www.namecheap.com/support/dns']]);
+    });
+
+    it('gives the nameservers’ domains when their company is unknown, and today’s wording when the lookup fails (#3330)', async () => {
+      const records = `[{ type: 'CNAME', name: 'shop.test-studio.org', value: 'x.pages.dev' }, { type: 'TXT', name: '_cf-custom-hostname.shop.test-studio.org', value: 'abc' }]`;
+      await open({ setup: `${DOMAINS} ${UNKNOWN_DNS} window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: ${records}, needsManagedDns: false }];` });
+      await openDomains();
+      await expect.poll(() => text('shop.test-studio.org')).toMatch(/^Add these records in test-studio\.org’s DNS settings: its DNS is managed by a\.example, b\.example and c\.example\. If they’re/);
+      expect(await text('shop.test-studio.org')).not.toContain('registered');
+      expect(await page.evaluate('window.__dnsAsked[0]')).toEqual(['_cf-custom-hostname.shop.test-studio.org', 'shop.test-studio.org']);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-dns-help').isVisible()).toBe(false);
+      // The zone the nameservers gave is what the names are entered under.
+      const hint = () => domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText();
+      expect(await hint()).toBe('If your DNS provider shows .test-studio.org beside Name/Host, enter only the part before it.');
+      // Asked again with the next check; a failed lookup says nothing of a company, nor of a zone it can't be sure of.
+      await page.evaluate("window.__dnsManager = () => Promise.reject(new Error('DNS is down.'))");
+      await choose('shop.test-studio.org', 'Check now');
+      await expect.poll(() => text('shop.test-studio.org')).toMatch(/^Add these records where shop\.test-studio\.org’s DNS is managed, usually the company you registered it with\. If they’re/);
+      expect(await hint()).toContain('shows the end of a name beside Name/Host');
+    });
+
+    it('says where the www record goes in the www choice, asked again with each check, and keeps the nameserver change at the registrar (#3330)', async () => {
+      await open({ setup: `${DOMAINS} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [], needsManagedDns: true }];` });
+      await openDomains();
+      const choices = domain('test-studio.org').getByTestId('publish-domain-managed');
+      await choices.getByRole('radio', { name: 'Use www instead' }).click();
+      const www = () => choices.getByTestId('publish-domain-choice-www').innerText();
+      await expect.poll(www).toContain('Add that record where test-studio.org’s DNS is managed, usually the company you registered it with.');
+      expect(await page.evaluate('window.__dnsAsked[0]')).toEqual(['www.test-studio.org']);
+      await page.evaluate(NAMECHEAP);
+      await choose('test-studio.org', 'Check now');
+      await expect.poll(www).toContain('Add that record at Namecheap, where test-studio.org’s DNS is managed.');
+      await choices.getByRole('radio', { name: 'Move DNS to Netlify' }).click();
+      expect(await choices.getByTestId('publish-domain-choice-move').innerText()).toContain('At your registrar, change test-studio.org’s nameservers');
+    });
+
+    it('asks who runs the DNS only while the instructions show, and keeps focus on the row when a later answer takes the help link away (#3330)', async () => {
+      await open({ setup: `${DOMAINS} ${NAMECHEAP} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [{ type: 'ALIAS', name: 'test-studio.org', value: 'apex-loadbalancer.netlify.com', or: [{ type: 'A', name: 'test-studio.org', value: '75.2.60.5' }] }], needsManagedDns: false }];` });
+      await openDomains();
+      const row = domain('test-studio.org');
+      const help = row.getByRole('button', { name: 'Namecheap DNS help' });
+      await help.focus();
+      await page.evaluate('window.__dnsManager = () => null');
+      await page.evaluate("window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => help.count()).toBe(0);
+      expect(await page.evaluate("document.activeElement.getAttribute('data-testid')")).toBe('publish-domain-toggle');
+      // Folded away, a check asks nothing of DNS.
+      await row.getByTestId('publish-domain-toggle').click();
+      expect(await row.getByTestId('publish-domain-toggle').getAttribute('aria-expanded')).toBe('false');
+      const asked = await page.evaluate<number>('window.__dnsAsked.length');
+      const reads = (await domainCalls('domains')).length;
+      await choose('test-studio.org', 'Check now');
+      await expect.poll(async () => (await domainCalls('domains')).length).toBeGreaterThan(reads);
+      await expect.poll(() => checkNumber()).toBeGreaterThan(1);
+      expect(await page.evaluate('window.__dnsAsked.length')).toBe(asked);
+    });
+
+    it('shows no earlier company while a row opened again is looked up (#3330)', async () => {
+      await open({ setup: `${DOMAINS} ${NAMECHEAP} window.__domains = [{ name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];` });
+      await openDomains();
+      await expect.poll(() => text('www.test-studio.org')).toContain('at Namecheap');
+      const toggle = domain('www.test-studio.org').getByTestId('publish-domain-toggle');
+      await toggle.click();
+      // The next lookup is held: nothing of the last one is said meanwhile.
+      await page.evaluate('window.__dnsManager = () => new Promise(() => {})');
+      await toggle.click();
+      await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(await text('www.test-studio.org')).toContain('usually the company you registered it with');
+    });
+
+    it('never suggests @ for a CNAME at a zone’s own name (#3330)', async () => {
+      await open({ setup: `${DOMAINS} window.__dnsManager = () => ({ zone: 'www.test-studio.org', companies: [], nameservers: ['a.example'] }); window.__domains = [{ name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];` });
+      await openDomains();
+      await expect.poll(() => text('www.test-studio.org')).toContain('in www.test-studio.org’s DNS settings');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-hint').count()).toBe(0);
     });
 
     it('offers both ways on when the host refuses a domain until it manages its DNS', async () => {
@@ -6272,7 +6371,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => domainCalls('checkDomain')).toEqual([['checkDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
       expect(await types(domain('shop.test-studio.org').getByTestId('publish-domain-record'))).toEqual(['TXT', 'CNAME']);
       // Never told to enter @ for the whole name, which would replace the bare domain's own record.
-      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your registrar shows the end of a name beside Name/Host, enter only the part before it, or @ if nothing is left.');
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your DNS provider shows the end of a name beside Name/Host, enter only the part before it, or @ if nothing is left.');
       // A check the host refuses is said, and stays said once the host no longer lists the domain.
       await page.evaluate("window.__checkAnswer = () => ({ ok: false, code: 'domain-in-use', message: 'shop.test-studio.org was added to another Netlify site.' })");
       await choose('shop.test-studio.org', 'Check now');
@@ -6619,6 +6718,188 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await workerConfirm.getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => domain('api.test-studio.org').count()).toBe(0);
       expect(await domainCalls('removeDomain')).toEqual([['removeDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'api.test-studio.org' }]]);
+    });
+
+    it('says before removing a Cloudflare Pages domain what happens to its DNS, and keeps saying which record was left (#3326)', async () => {
+      const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' };`;
+      const live = (name: string) => ({ name, status: 'live', records: [], needsManagedDns: false });
+      await open({ setup: `${PAGES} window.__domains = ${JSON.stringify([live('www.test-studio.org'), live('shop.test-studio.org')])}; window.__dns = 'made'; window.__holdDns = true;` });
+      await openDomains();
+      const announced = () => section().getByTestId('publish-domains-announce').textContent();
+      const question = (name: string) => page.getByRole('dialog', { name: `Remove ${name}?` });
+
+      // The record is looked for first: the question waits for it, and nothing else is asked or added meanwhile.
+      await choose('www.test-studio.org', 'Remove…');
+      await expect.poll(() => status('www.test-studio.org')).toBe('Checking DNS…');
+      await expect.poll(announced).toBe('Checking the DNS of www.test-studio.org.');
+      expect(await section().getByTestId('publish-domain-cue').getByRole('button').isDisabled()).toBe(true);
+      await choose('shop.test-studio.org', 'Check now');
+      const otherMenu = await actions('shop.test-studio.org');
+      expect(await action(otherMenu, 'Remove…').getAttribute('aria-disabled')).toBe('true');
+      expect(await question('www.test-studio.org').count()).toBe(0);
+      // Another row's menu is open as the answer comes: it closes for the question, and focus goes back to the row asked about.
+      await page.evaluate('window.__releaseDns()');
+      await question('www.test-studio.org').waitFor();
+      await expect.poll(() => page.getByRole('menu').count()).toBe(0);
+      expect(await domainCalls('domainDns')).toEqual([['domainDns', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]]);
+      const said = await question('www.test-studio.org').innerText();
+      expect(said).toContain('The DNS record SiteOrigin Builder added for www.test-studio.org is removed as well.');
+      expect(said).not.toContain('Manage its DNS records separately');
+
+      await question('www.test-studio.org').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => page.evaluate<string>('document.activeElement?.getAttribute("aria-label") ?? ""')).toBe('Actions for www.test-studio.org');
+      expect(await status('www.test-studio.org')).toBe('Live');
+      await choose('www.test-studio.org', 'Remove…');
+      await question('www.test-studio.org').waitFor();
+
+      // Removed, with its record left: told outside the row, and through the next reading of the list. An open menu hides
+      // its alert from a screen reader, so it is said once that menu closes.
+      await page.evaluate("window.__removeAnswer = (r) => ((window.__domains = window.__domains.filter((d) => d.name !== r.name)), { ok: true, left: 'The CNAME record for ' + r.name + ' is still in the Cloudflare DNS of test-studio.org.' })");
+      await page.evaluate('window.__holdRemove = true');
+      await question('www.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => status('www.test-studio.org')).toBe('Removing…');
+      await actions('shop.test-studio.org');
+      await page.evaluate('window.__releaseRemoves()');
+      const note = page.locator('[data-testid="publish-domain-left"][data-domain="www.test-studio.org"]');
+      await expect.poll(() => note.innerText()).toContain('The CNAME record for www.test-studio.org is still in the Cloudflare DNS of test-studio.org.');
+      expect(await domain('www.test-studio.org').count()).toBe(0);
+      expect(await announced()).not.toContain('is still in the Cloudflare DNS');
+      await page.keyboard.press('Escape');
+      await expect.poll(announced).toContain('The CNAME record for www.test-studio.org is still in the Cloudflare DNS of test-studio.org.');
+      expect(await announced()).toContain('www.test-studio.org removed.');
+      const reads = (await domainCalls('domains')).length;
+      await page.evaluate("window.dispatchEvent(new Event('focus'))");
+      await expect.poll(async () => (await domainCalls('domains')).length).toBeGreaterThan(reads);
+      expect(await note.count()).toBe(1);
+
+      // Dismissed, and the focus goes to the section's heading.
+      await note.getByRole('button', { name: 'Dismiss the note about www.test-studio.org' }).click();
+      await expect.poll(() => note.count()).toBe(0);
+      await expect.poll(() => page.evaluate<string>('document.activeElement?.tagName ?? ""')).toBe('SUMMARY');
+
+      // A record of someone else's, or DNS kept elsewhere: the author's to manage, and nothing more is claimed.
+      await page.evaluate("window.__dns = 'made'; window.__dnsOf = { 'shop.test-studio.org': 'kept' }");
+      await choose('shop.test-studio.org', 'Remove…');
+      await question('shop.test-studio.org').waitFor();
+      const kept = await question('shop.test-studio.org').innerText();
+      expect(kept).toContain('Manage its DNS records separately in your DNS settings.');
+      expect(kept).not.toContain('is removed as well');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => question('shop.test-studio.org').count()).toBe(0);
+      await page.evaluate('window.__dnsOf = {}');
+
+      // The host did not say whose DNS it is: so does the question.
+      await page.evaluate("window.__dns = 'unknown'");
+      await choose('shop.test-studio.org', 'Remove…');
+      await question('shop.test-studio.org').waitFor();
+      expect(await question('shop.test-studio.org').innerText()).toContain('Its DNS records could not be checked.');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => question('shop.test-studio.org').count()).toBe(0);
+
+      // Added again after a removal that left its record: the note goes, as the record is in use.
+      await page.evaluate("window.__dns = 'made'");
+      await choose('shop.test-studio.org', 'Remove…');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
+      const shopNote = page.locator('[data-testid="publish-domain-left"][data-domain="shop.test-studio.org"]');
+      await shopNote.waitFor();
+      await section().getByRole('textbox', { name: 'Your domain' }).fill('shop.test-studio.org');
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await domain('shop.test-studio.org').waitFor();
+      await expect.poll(() => shopNote.count()).toBe(0);
+
+      // Left while the project was opened again (another opening of it, as the dialog has it then): told there, above the fold.
+      await page.evaluate('window.__holdRemove = true');
+      await choose('shop.test-studio.org', 'Remove…');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Removing…');
+      await page.evaluate("window.__setOpening('w2')");
+      await section().locator('summary').waitFor();
+      await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold?.open) fold.querySelector('summary')?.click(); })()");
+      await page.evaluate('window.__releaseRemoves()');
+      await shopNote.waitFor();
+      expect(await shopNote.isVisible()).toBe(true);
+      expect(await section().locator('.publish-domains-fold').getAttribute('open')).toBeNull();
+      expect(await shopNote.getAttribute('role')).toBe('alert');
+      await shopNote.getByRole('button', { name: 'Dismiss the note about shop.test-studio.org' }).click();
+      await expect.poll(() => shopNote.count()).toBe(0);
+      // Gone for good, not just from this view.
+      await page.evaluate("window.__setOpening('w3')");
+      await section().locator('summary').waitFor();
+      expect(await shopNote.count()).toBe(0);
+      await page.evaluate("window.__domains = [{ name: 'shop.test-studio.org', status: 'live', records: [], needsManagedDns: false }]; window.dispatchEvent(new Event('focus'))");
+      await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
+      await domain('shop.test-studio.org').waitFor();
+
+      // The domain is made the Public URL while its DNS is looked at: the question warns of it, as saved by then.
+      await page.evaluate("window.__dns = 'made'; window.__holdDns = true");
+      await choose('shop.test-studio.org', 'Remove…');
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Checking DNS…');
+      await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, baseUrl: 'https://shop.test-studio.org' } }); window.__releaseDns()");
+      await question('shop.test-studio.org').waitFor();
+      expect(await question('shop.test-studio.org').innerText()).toContain('This address is set as the website’s Public URL');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
+      await shopNote.waitFor();
+
+      // Added again, answered only once the project is open again: the note is gone there too.
+      await page.evaluate("window.__addAnswer = async (r) => { await new Promise((done) => (window.__releaseAdd = done)); const d = { name: r.name, status: 'live', records: [], needsManagedDns: false }; window.__domains = [d]; return { ok: true, domain: d }; }");
+      await section().getByRole('textbox', { name: 'Your domain' }).fill('shop.test-studio.org');
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__releaseAdd')).toBe('function');
+      await page.evaluate("window.__setOpening('w4')");
+      await shopNote.waitFor();
+      await page.evaluate('window.__releaseAdd()');
+      await expect.poll(() => shopNote.count()).toBe(0);
+
+      // A removal that leaves a record while an older add is still unanswered: its note outlives that add's late answer.
+      await page.evaluate("window.__releaseAdd = null; window.dispatchEvent(new Event('focus'))");
+      const openFold = () => page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
+      await openFold();
+      await domain('shop.test-studio.org').waitFor();
+      await section().getByTestId('publish-domain-add-another').click();
+      await section().getByRole('textbox', { name: 'Your domain' }).fill('shop.test-studio.org');
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__releaseAdd')).toBe('function');
+      await page.evaluate("window.__setOpening('w5')");
+      await section().locator('summary').waitFor();
+      await openFold();
+      await choose('shop.test-studio.org', 'Remove…');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
+      await shopNote.waitFor();
+      await page.evaluate('window.__releaseAdd()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await shopNote.count()).toBe(1);
+      await shopNote.getByRole('button', { name: 'Dismiss the note about shop.test-studio.org' }).click();
+      await page.evaluate("window.__addAnswer = null; window.dispatchEvent(new Event('focus'))");
+      await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
+      await domain('shop.test-studio.org').waitFor();
+
+      // Another tab of the dialog is shown before the host answered: the question is not asked over it.
+      await page.evaluate('window.__holdDns = true');
+      const asksBefore = (await domainCalls('removeDomain')).length;
+      await choose('shop.test-studio.org', 'Remove…');
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Checking DNS…');
+      await page.getByRole('tab', { name: 'Export files' }).click();
+      await page.evaluate('window.__releaseDns()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await question('shop.test-studio.org').count()).toBe(0);
+      await page.getByRole('tab', { name: 'Publish to web' }).click();
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Live · Website address');
+      expect(await domainCalls('removeDomain')).toHaveLength(asksBefore);
+
+      // A lookup overtaken by the domain leaving the list never opens the question.
+      await page.evaluate('window.__holdDns = true');
+      const removesBefore = (await domainCalls('removeDomain')).length;
+      await choose('shop.test-studio.org', 'Remove…');
+      await expect.poll(() => status('shop.test-studio.org')).toBe('Checking DNS…');
+      await page.evaluate("window.__domains = []; window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
+      await page.evaluate('window.__releaseDns()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await question('shop.test-studio.org').count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toHaveLength(removesBefore);
+      expect(await section().getByRole('button', { name: 'Add domain' }).getAttribute('aria-disabled')).toBe('true');
+      await section().getByRole('textbox', { name: 'Your domain' }).fill('new.test-studio.org');
+      expect(await section().getByRole('button', { name: 'Add domain' }).getAttribute('aria-disabled')).toBeNull();
     });
 
     it('matches inline button heights to their adjacent fields across the Publish dialog (#2867)', async () => {

@@ -3,7 +3,8 @@ import { dirname } from 'node:path';
 import { format, inspect } from 'node:util';
 
 /**
- * The main process's log (#887): the errors and warnings it meets, kept in a file on this computer that a person can
+ * The main process's log (#887): the errors and warnings it meets, and what it does at the author's own web servers
+ * (#3334, hosting/web-server-log.ts), kept in a file on this computer that a person can
  * attach to a bug report (Help > Show Log File). Nothing is sent anywhere.
  *
  * Each launch writes one line naming the build, so an error later in the file can be read against the build that met
@@ -24,7 +25,7 @@ export interface MainLogOptions {
   now?: () => Date;
 }
 
-export type LogLevel = 'start' | 'build' | 'error' | 'warn' | 'uncaught' | 'trace';
+export type LogLevel = 'start' | 'build' | 'error' | 'warn' | 'uncaught' | 'trace' | 'web-server';
 
 export interface MainLog {
   readonly file: string;

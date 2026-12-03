@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine, listedPages } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, TriangleAlert } from 'lucide-react';
-import { connectedAccount, targetAccountName, HOSTING_KIND_LABELS, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
+import { connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
@@ -847,7 +847,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // Each way of publishing in a sentence: “a static site”, “the site with a server”.
   const modeSite = (m: HostingPublishMode) => (m === 'full' ? 'site with a server' : 'static site');
   // The kind of target this host keeps a site of this way in: Cloudflare's Worker for a full site, its Pages project for a static one.
-  const kindFor = (p: HostingProviderId, m: HostingPublishMode) => HOSTING_KIND_LABELS[HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]].toLowerCase();
+  const kindFor = (p: HostingProviderId, m: HostingPublishMode) => hostingKindNoun(HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]);
   // Where the site at this target stands, as the toolbar says it (#2649): only while it is the one Publish changes goes to.
   const siteNow = hostTarget && binding && hostTarget.bindingId === binding.id ? (hostTarget.state === 'live' && hostTarget.checkFailed ? 'check-failed' : hostTarget.state) : null;
   // While it publishes, the card says how far along it is, under its own head, in place of where it stands.
@@ -871,7 +871,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           ? // The refusal itself is said once, in the host's account row, with what fixes it (#3073).
             `Publishing waits until ${HOSTING_PROVIDER_LABELS[binding.provider]} accepts the account again.`
           : !hostingCan(bound.capabilities, binding.kind, mode)
-            ? `${label} can’t take a ${modeSite(mode)} in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from SiteOrigin Builder yet.`
+            ? `${label} can’t take a ${modeSite(mode)} in a ${hostingKindNoun(binding.kind)} from SiteOrigin Builder yet.`
             : mode === 'static' && staticBlocked
               ? 'Static site isn’t available for this website: it publishes with a server.'
               : binding.receipt

@@ -9,7 +9,7 @@
  * Installed only in automated runs, under HOSTING_TEST_HOOK on globalThis: no IPC channel, preload API, setting or port
  * is added, and a normal launch has nothing to reach. No electron import, so it is tested on its own.
  */
-import { isHostingProvider } from '@shared/hosting';
+import { isHostingProvider, type DnsManager } from '@shared/hosting';
 import { HostingError, type HostingProviderAdapter, type HostingProviders } from './provider';
 import type { SmokeOptions } from './smoke';
 
@@ -21,9 +21,13 @@ export interface HostingTestHook {
   use(provider: string, adapter: Omit<HostingProviderAdapter, 'id'> | null): void;
   /** Answer a full site's check at the host with `fetch` from the next check on; null asks the network again. */
   smokeFetch(fetch: typeof globalThis.fetch | null): void;
+  /** Say who runs a domain's DNS from the next lookup on: an automated run never asks DNS itself. */
+  dnsManager(managerOf: HostingDnsLookup): void;
   /** What an adapter throws for a provider's definite answer (provider.ts). */
   readonly HostingError: typeof HostingError;
 }
+
+type HostingDnsLookup = (names: readonly string[]) => Promise<DnsManager | null>;
 
 const ADAPTER_METHODS = ['verifyToken', 'listSites', 'createSite', 'liveDeployment', 'deployFiles'] as const;
 
@@ -31,11 +35,15 @@ const ADAPTER_METHODS = ['verifyToken', 'listSites', 'createSite', 'liveDeployme
  * Publish the hook for `providers` and `smoke` (the controller's own, changed in place) on `global`: call it only in an
  * automated run.
  */
-export function installHostingTestHook(global: object, providers: HostingProviders, smoke: Pick<SmokeOptions, 'fetch'> = {}): HostingTestHook {
+export function installHostingTestHook(global: object, providers: HostingProviders, smoke: Pick<SmokeOptions, 'fetch'> = {}, dns: { managerOf?: HostingDnsLookup } = {}): HostingTestHook {
   const own: HostingProviders = { ...providers };
   const ownFetch = smoke.fetch;
+  dns.managerOf = async () => null;
   const hook: HostingTestHook = {
     HostingError,
+    dnsManager(managerOf) {
+      dns.managerOf = managerOf;
+    },
     smokeFetch(fetch) {
       if (fetch !== null && typeof fetch !== 'function') throw new Error('A test answers the check with a function, or null.');
       if (fetch) smoke.fetch = fetch;

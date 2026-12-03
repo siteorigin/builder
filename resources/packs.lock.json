@@ -3,11 +3,11 @@
 	"packs": {
 		"foundation": {
 			"version": "0.1.0",
-			"digest": "fe90108d26acc87fb673782b02707a3b14c89bfbcbc8896d09eef63002451515"
+			"digest": "3b7d1e6d78af702548f6bdfe99ccb31de65e4e0defb678c6a1ed7e2ee8020074"
 		},
 		"foundation-alt": {
 			"version": "0.1.0",
-			"digest": "de6fd36de6caf6bc76160e7df1986e4583ba0bc8435862663ea0cfd12506ce9d"
+			"digest": "83ef78ffc47424eeaa8e83a54b52f3f4eaa15af67b359cdb6da890dd1d125248"
 		}
 	}
 }

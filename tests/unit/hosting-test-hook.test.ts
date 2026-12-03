@@ -2,7 +2,8 @@
  * The hook an automated run gives a test to stand its own adapter in for a hosting provider (#2497): only what it is
  * asked to replace changes, and the app's own adapter comes back when the test is done with it.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { DnsManager } from '@shared/hosting';
 import { HOSTING_TEST_HOOK, installHostingTestHook } from '../../src/main/hosting/test-hook';
 import { HostingError, type HostingProviderAdapter, type HostingProviders } from '../../src/main/hosting/provider';
 
@@ -23,6 +24,19 @@ describe('the hosting test hook', () => {
     const hook = installHostingTestHook(global, {});
     expect((global as Record<symbol, unknown>)[HOSTING_TEST_HOOK]).toBe(hook);
     expect(hook.HostingError).toBe(HostingError);
+  });
+
+  it('keeps an automated run from asking DNS who runs a domain’s, until a test says', async () => {
+    const real = vi.fn(async (_names: readonly string[]): Promise<DnsManager | null> => null);
+    const dns = { managerOf: real as (names: readonly string[]) => Promise<DnsManager | null> };
+    const hook = installHostingTestHook({}, {}, {}, dns);
+    expect(await dns.managerOf(['example.com'])).toBeNull();
+    expect(real).not.toHaveBeenCalled();
+    const fake: DnsManager = { zone: 'example.com', companies: [], nameservers: ['clusterdns.example'] };
+    const said = vi.fn(async () => fake);
+    hook.dnsManager(said);
+    expect(await dns.managerOf(['www.example.com'])).toBe(fake);
+    expect(said).toHaveBeenCalledWith(['www.example.com']);
   });
 
   it('replaces only the provider asked for, in the providers the controller reads, and puts its own back', async () => {

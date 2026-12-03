@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
+import { MOD, createProject, eventually, launch, sampleAsset, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
+
+const READING = sampleAsset('reading');
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('flows');
 const { app, win, errors } = await launch(WORK);
@@ -588,11 +590,11 @@ await pageRow('Home').click();
 step('place a library image already used in the Gallery from Assets (#13)');
 const readingAlt = 'A reading corner with an armchair and shelves of books';
 const placedReading = () =>
-  win.evaluate(async () => {
+  win.evaluate(async (reading) => {
     const snap = await window.builder.project.snapshot();
     const home = snap.state.pages[snap.state.site.homePageId];
-    return Object.values(home.nodes).filter((n) => n.kind === 'image' && n.image.assetId === 'a_reading').map((n) => n.image.alt);
-  });
+    return Object.values(home.nodes).filter((n) => n.kind === 'image' && n.image.assetId === reading).map((n) => n.image.alt);
+  }, READING);
 const homeSections = () => win.evaluate(async () => {
   const snap = await window.builder.project.snapshot();
   return snap.state.pages[snap.state.site.homePageId].rootIds.length;
@@ -601,17 +603,17 @@ assert.deepEqual(await placedReading(), [], 'the reading nook starts out only in
 const sectionsBefore = await homeSections();
 const previewReading = frame.locator(`img[alt="${readingAlt}"]`);
 await win.locator('.rail [aria-label="Assets"]').click();
-await win.locator('[data-asset="a_reading"]').click();
+await win.locator(`[data-asset="${READING}"]`).click();
 // Its Gallery use names the row and selects the Gallery on Home with that row open at its image (#228): the copy
 // goes right after the Gallery, in a section of its own.
 await win.locator('button.asset-use', { has: win.locator('.what', { hasText: 'Gallery · Image 3: Reading room, Old Mill' }) }).click();
 // The row's ID is the one the placed Gallery gave it, not the starter's.
-const readingRow = await win.evaluate(async () => {
+const readingRow = await win.evaluate(async (reading) => {
   const snap = await window.builder.project.snapshot();
   const home = snap.state.pages[snap.state.site.homePageId];
   const gallery = Object.values(home.nodes).find((n) => n.kind === 'instance' && snap.state.components[n.definitionId]?.name === 'Gallery');
-  return gallery.props.images.find((row) => row.image?.assetId === 'a_reading').id;
-});
+  return gallery.props.images.find((row) => row.image?.assetId === reading).id;
+}, READING);
 await eventually(async () =>
   assert.deepEqual(
     await win.evaluate((id) => {
@@ -638,7 +640,7 @@ assert.equal(
     const next = home.nodes[home.rootIds[at + 1]];
     return (next.slots?.content ?? []).map((id) => home.nodes[id].image?.assetId).join();
   }),
-  'a_reading',
+  READING,
   'the new section is the one right after the Gallery'
 );
 await eventually(async () => assert.equal(await previewReading.count(), shownBefore + 1, 'the preview shows the placed copy beside the Gallery’s'));
@@ -1041,7 +1043,8 @@ const count = 4;
 assert.equal(await shownCount.innerText(), `4 / ${max}`, 'the count shows the schema maximum');
 const subject = (await titles())[1];
 const focusedId = () => win.evaluate(() => document.activeElement?.id ?? '');
-const status = () => cards.locator('[role="status"]').innerText();
+// The list's own announcement: each card's image field has a live region of its own.
+const status = () => cards.locator('[role="status"]:not(.insp-image [role="status"])').innerText();
 const moveTo = async (dir, expectedIndex) => {
   const button = cards.locator('.list-editor-item', { has: win.locator('button.title', { hasText: subject }) }).getByRole('button', { name: `Move ${subject} ${dir}` });
   await button.focus();

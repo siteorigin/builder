@@ -482,6 +482,9 @@
   .publish-domain-cell > code { min-width: 0; padding-top: 3px; }
   .publish-domain-cell .copy-text { flex: none; color: var(--text-2); }
   .publish-domain-managed { display: flex; flex-direction: column; gap: 10px; }
+  .publish-domain-dns-help { display: inline-flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; }
+  .publish-domain-dns-help[hidden] { display: none; }
+  .publish-domain-dns-help .link-btn { display: inline-flex; align-items: center; gap: 4px; font-size: inherit; }
   .publish-domain-steps { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 12px; color: var(--text-2); }
   .publish-domain-steps > ol { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-inline-start: 18px; }
   .publish-domain-steps li { padding-inline-start: 2px; text-wrap: pretty; overflow-wrap: anywhere; }
@@ -489,6 +492,10 @@
   .publish-domain-steps li[data-testid='publish-domain-email-warning'] { color: var(--text); }
   .publish-domain-steps li > svg { display: inline-block; margin-inline-end: 3px; vertical-align: -2px; color: var(--amber); }
   .publish-domain-label { flex-basis: 100%; font-size: 12px; font-weight: 600; color: var(--text); }
+  .publish-domain-left { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 0; font-size: 12px; overflow-wrap: anywhere; }
+  .publish-domain-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
+  .publish-domain-warn > span { min-width: 0; text-wrap: pretty; }
+  .publish-domain-warn > svg { flex: none; margin-top: 2px; color: var(--amber); }
   @media (max-width: 560px) {
     .publish-domain-records thead { display: none; }
     .publish-domain-records, .publish-domain-records tbody, .publish-domain-records tr, .publish-domain-records td { display: block; width: 100%; }

@@ -184,6 +184,16 @@ export async function openPublishChecks(dialog) {
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
 }
 
+/** FNV-1a, as src/shared/ids.ts's stableHash. */
+const stableHash = (text) => {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+};
+
+/** The asset ID a theme's sample picture gets in a project, as src/engine/theme-content.ts's sampleAssetId. */
+export const sampleAsset = (mediaId, packId = 'foundation') => `a_${stableHash(`${packId}\u0000${mediaId}`)}${stableHash(`${mediaId}\u0000${packId}`)}`;
+
 export const step = (m) => console.log(`\n== ${m}`);
 
 /** Opens App settings as the author does from the editor: the App menu (the toolbar's mark), then App settings… (#2888). */
