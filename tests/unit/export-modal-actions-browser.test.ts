@@ -549,7 +549,9 @@ const HOSTING_BRIDGE = `
     : key === 'hostingDomainDns' ? async (request) => {
         window.__calls.push(['domainDns', { ...request }]);
         if (window.__holdDns) await new Promise((r) => (window.__dnsHeld ??= []).push(r));
-        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept' };
+        // A plain value is the domain's own record (#3326); the redirect from its www (#3328) is given whole when it matters.
+        const dns = (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept';
+        return { ok: true, dns: typeof dns === 'string' ? { record: dns, www: 'kept' } : dns };
       }
     : key === 'hostingRemoveDomain' ? async (request) => {
         window.__calls.push(['removeDomain', { ...request }]);
@@ -6900,6 +6902,81 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await section().getByRole('button', { name: 'Add domain' }).getAttribute('aria-disabled')).toBe('true');
       await section().getByRole('textbox', { name: 'Your domain' }).fill('new.test-studio.org');
       expect(await section().getByRole('button', { name: 'Add domain' }).getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('offers to send www to a domain added to a Cloudflare Pages project, says what came of it, and what removing it takes (#3328)', async () => {
+      const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' };`;
+      // The host's answer about www for each domain added, as window.__www says.
+      const ANSWER = `window.__www = {}; window.__addAnswer = (request) => { const d = window.__makeDomain(request.name); window.__domains = [...window.__domains.filter((x) => x.name !== d.name), d]; const www = window.__www[request.name]; return { ok: true, domain: structuredClone(d), ...(www ? { www } : {}) }; };`;
+      await open({ setup: `${PAGES} ${ANSWER}` });
+      await openDomains();
+      const field = () => section().getByRole('textbox', { name: 'Your domain' });
+      const offer = () => section().getByTestId('publish-domain-www');
+      const note = (name: string) => page.locator(`[data-testid="publish-domain-left"][data-domain="${name}"]`);
+      const add = async (typed: string) => {
+        if (!(await field().count())) await section().getByTestId('publish-domain-add-another').click();
+        await field().fill(typed);
+      };
+
+      // Nothing typed, or a name at www already: nothing to offer.
+      expect(await offer().count()).toBe(0);
+      await add('www.test-studio.org');
+      expect(await offer().count()).toBe(0);
+      // A name as typed is offered as it will be added; on until unticked.
+      await add('  Test-Studio.ORG ');
+      const box = offer().getByRole('checkbox', { name: 'Also send www.test-studio.org here' });
+      expect(await box.isChecked()).toBe(true);
+      await page.evaluate("window.__www['test-studio.org'] = { status: 'made' }");
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => domain('test-studio.org').count()).toBe(1);
+      expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'test-studio.org', www: true }]]);
+      await expect.poll(() => note('test-studio.org').getAttribute('data-tone')).toBe('done');
+      expect(await note('test-studio.org').getAttribute('role')).toBe('status');
+      expect(await note('test-studio.org').innerText()).toContain('Visitors at www.test-studio.org are sent to test-studio.org.');
+
+      // Skipped: the host's reason is said as a warning, beside the domain, until dismissed.
+      const reason = 'www.studio-two.org is not sent to studio-two.org: the Cloudflare API token does not have the Zone › Single Redirect › Edit permission for studio-two.org.';
+      await page.evaluate(`window.__www['studio-two.org'] = { status: 'skipped', reason: ${JSON.stringify(reason)} }`);
+      await add('studio-two.org');
+      expect(await offer().getByRole('checkbox').isChecked()).toBe(true);
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => note('studio-two.org').count()).toBe(1);
+      expect(await note('studio-two.org').getAttribute('role')).toBe('alert');
+      expect(await note('studio-two.org').getAttribute('data-tone')).toBe('warn');
+      expect(await note('studio-two.org').innerText()).toContain(reason);
+      await note('studio-two.org').getByRole('button', { name: 'Dismiss the note about studio-two.org' }).click();
+      await expect.poll(() => note('studio-two.org').count()).toBe(0);
+
+      // Unticked: not asked for, and the next add offers it again, on.
+      await add('studio-three.org');
+      await offer().getByRole('checkbox').uncheck();
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => domain('studio-three.org').count()).toBe(1);
+      expect((await domainCalls('addDomain')).at(-1)).toEqual(['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'studio-three.org' }]);
+      await add('studio-four.org');
+      expect(await offer().getByRole('checkbox').isChecked()).toBe(true);
+
+      // Removing the bare domain says its redirect goes too; the note about it goes with the domain.
+      await page.evaluate("window.__dnsOf = { 'test-studio.org': { record: 'made', www: 'made' }, 'studio-three.org': { record: 'made', www: 'unknown' } }");
+      await choose('test-studio.org', 'Remove…');
+      const question = page.getByRole('dialog', { name: 'Remove test-studio.org?' });
+      await question.waitFor();
+      expect(await question.innerText()).toContain('The redirect from www.test-studio.org that SiteOrigin Builder added with it, and the DNS record it needs, are removed as well.');
+      await question.getByRole('button', { name: 'Remove domain' }).click();
+      await expect.poll(() => domain('test-studio.org').count()).toBe(0);
+      await expect.poll(() => note('test-studio.org').count()).toBe(0);
+      await choose('studio-three.org', 'Remove…');
+      const unsure = page.getByRole('dialog', { name: 'Remove studio-three.org?' });
+      await unsure.waitFor();
+      expect(await unsure.innerText()).toContain('Whether SiteOrigin Builder sent www.studio-three.org here could not be checked.');
+      await unsure.getByRole('button', { name: 'Cancel' }).click();
+
+      // A Netlify site is never offered it.
+      await page.context().close();
+      await open({ setup: `${DOMAINS} window.__domains = [];` });
+      await openDomains();
+      await add('test-studio.org');
+      expect(await offer().count()).toBe(0);
     });
 
     it('matches inline button heights to their adjacent fields across the Publish dialog (#2867)', async () => {

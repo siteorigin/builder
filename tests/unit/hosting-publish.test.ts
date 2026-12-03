@@ -3691,18 +3691,23 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     const { c, host, binding } = await bound();
     const asking = { bindingId: binding.id, name: 'www.books.example' };
     // A host where the app makes no records of its own leaves DNS as it is.
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'kept' });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: { record: 'kept', www: 'kept' } });
     expect(await c.hostingDomainDns({ bindingId: binding.id, name: 'https://books.example/' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingDomainDns({ ...asking, bindingId: `hb_${'0'.repeat(24)}` })).toMatchObject({ ok: false, code: 'not-bound' });
 
     const asked: unknown[] = [];
-    host.adapter.domainDns = async (_token, target, name) => (asked.push([target.siteId, name]), 'made');
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'made' });
+    host.adapter.domainDns = async (_token, target, name) => (asked.push([target.siteId, name]), { record: 'made', www: 'kept' });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: { record: 'made', www: 'kept' } });
     expect(asked).toEqual([[binding.siteId, 'www.books.example']]);
+    // The redirect from www the app made goes too (#3328); anything else a host says is not known.
+    host.adapter.domainDns = async () => ({ record: 'kept', www: 'made' });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: { record: 'kept', www: 'made' } });
+    host.adapter.domainDns = async () => ({ record: 'gone', www: undefined }) as never;
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: { record: 'unknown', www: 'unknown' } });
     host.adapter.domainDns = async () => {
       throw new Error('The host broke.');
     };
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'unknown' });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: { record: 'unknown', www: 'unknown' } });
 
     // The domain came off, so it is a removal, with what it left.
     host.adapter.removeDomain = async (token) => ({ left: `The record is still there, says ${token}.` });
@@ -3731,6 +3736,43 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     await vi.waitFor(() => expect(started).toBe(true));
     expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: true });
     expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ name: 'www.books.example' }] });
+  });
+
+  it('sends www to a domain only when the author asked, and adds the domain whatever comes of it, never with a saved secret (#3328)', async () => {
+    const { c, host, binding } = await bound();
+    const asked: unknown[] = [];
+    host.adapter.redirectWww = async (token, target, name) => (asked.push([target.siteId, name]), { status: 'skipped', reason: `www.${name} is not sent to ${name}: the token ${token} may not.` });
+    // Not asked for: the host is never asked, and the add says nothing of www.
+    const plain = await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example' });
+    expect(plain).toMatchObject({ ok: true, domain: { name: 'books.example' } });
+    expect(plain).not.toHaveProperty('www');
+    // Only `true` asks for it.
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: 'yes' } as never)).not.toHaveProperty('www');
+    expect(asked).toEqual([]);
+
+    const skipped = await c.hostingAddDomain({ bindingId: binding.id, name: 'Books.Example', www: true });
+    expect(skipped).toMatchObject({ ok: true, domain: { name: 'books.example' }, www: { status: 'skipped', reason: 'www.books.example is not sent to books.example: the token [secret] may not.' } });
+    expect(JSON.stringify(skipped)).not.toContain(FAKE_HOST_TOKEN);
+    expect(asked).toEqual([[binding.siteId, 'books.example']]);
+
+    host.adapter.redirectWww = async () => ({ status: 'made' });
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: true })).toMatchObject({ ok: true, domain: { name: 'books.example' }, www: { status: 'made' } });
+    // Nothing to say (a subdomain): nothing said.
+    host.adapter.redirectWww = async () => null;
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example', www: true })).not.toHaveProperty('www');
+    // The host broke or took too long: the domain is still added, and its www said to be skipped.
+    host.adapter.redirectWww = async () => {
+      throw new Error('The host broke.');
+    };
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: true })).toMatchObject({ ok: true, domain: { name: 'books.example' }, www: { status: 'skipped', reason: expect.stringMatching(/^www\.books\.example is not sent to books\.example: .*Add books\.example again/) } });
+    // A domain the host refused is not sent anything.
+    asked.length = 0;
+    host.adapter.redirectWww = async (_token, _target, name) => (asked.push(name), { status: 'made' });
+    host.adapter.addDomain = async () => {
+      throw new HostingError('domain-in-use', 'Another site has it.');
+    };
+    expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'books.example', www: true })).toMatchObject({ ok: false, code: 'domain-in-use' });
+    expect(asked).toEqual([]);
   });
 
   it('refuses what isn’t a domain, a target that isn’t the project’s, and a host that can’t take domains', async () => {
