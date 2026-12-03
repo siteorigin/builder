@@ -3039,7 +3039,7 @@ export const INTERACTIONS: Interaction[] = [
     outcome: 'The key is stored in a user-only local file, never in the OS keychain, which is not asked for anything unless encryption is turned on (settings.credential-protection); once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
     scenario: 'Business starter · none',
     proof: [
-      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'API keys are stored in a user-only local file, never the OS keychain' },
+      { test: 'tests/e2e/smoke.mjs', kind: 'e2e', step: 'an automated launch stores API keys in a user-only local file, never the OS keychain' },
       { test: 'tests/e2e/snapshot.mjs', kind: 'driver', step: 'a dialog over the editor, focus in it, and a credential that never comes back' },
       { test: 'tests/e2e/outcomes.mjs', kind: 'driver', step: 'a credential typed into Settings is kept out of the record' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'a credential entered through the actions never comes back, nor does a screenshot while it is known' },

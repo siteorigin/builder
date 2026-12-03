@@ -5,9 +5,9 @@
  * during the change lose nothing, and an automated launch never reaches the keys. The real stores over a stand-in for
  * the system's keys.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({ userData: '' }));
@@ -248,6 +248,19 @@ describe('turning protection on and off', () => {
     expect(await readAll()).toEqual(ALL);
   });
 
+  it('puts every file back when the marker will not go, though it cannot be rewritten either', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    const encrypted = raw();
+    // Neither removable nor replaceable as a file is, but there.
+    rmSync(at(PROTECTION_MARKER));
+    mkdirSync(at(PROTECTION_MARKER));
+    await expect(setCredentialProtection(env.userData, false)).rejects.toThrow(/stay as they were/);
+    expect(raw()).toEqual(encrypted);
+    expect((await credentialProtection(env.userData)).on).toBe(true);
+  });
+
   it('still reads every credential when putting the files back fails too, and the next launch finishes encrypting', async () => {
     useCredentialKeys(fakeKeys());
     await saveAll();
@@ -292,14 +305,32 @@ describe('what an earlier launch left', () => {
     writeFileSync(at('web-server-credentials.json'), plain['web-server-credentials.json']!);
     rmSync(at('source-secrets.json'));
     mkdirSync(at('source-secrets.json'));
-    // A plain copy a crash left between its writing and its rename, and one this launch is still writing.
-    writeFileSync(at('.0123456789ab.tmp'), plain['api-keys.json']!);
-    utimesSync(at('.0123456789ab.tmp'), 1, 1);
-    writeFileSync(at('.ba9876543210.tmp'), 'in use');
-    utimesSync(at('.ba9876543210.tmp'), Date.now() / 1000 + 5, Date.now() / 1000 + 5);
+    // A plain copy a crash left between its writing and its rename, and another file's, perhaps being written.
+    writeFileSync(at('.api-keys.json.0123456789ab.tmp'), plain['api-keys.json']!);
+    writeFileSync(at('.ba9876543210.tmp'), 'settings');
     await expect(resumeCredentialProtection(env.userData)).rejects.toThrow(/source secrets could not be read/);
     expect(readFileSync(at('web-server-credentials.json'), 'utf8')).not.toContain(PASSWORD);
     expect(readdirSync(env.userData).filter((n) => n.endsWith('.tmp'))).toEqual(['.ba9876543210.tmp']);
+    expect((await web().resolve(BINDING, webOwner))?.password).toBe(PASSWORD);
+  });
+
+  it('says in Settings when a temporary copy of the credentials would not go', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    // Not removable as a file is.
+    mkdirSync(at('.api-keys.json.0123456789ab.tmp'));
+    await setCredentialProtection(env.userData, true);
+    expect((await credentialProtection(env.userData)).problem).toMatch(/temporary copy.*\.api-keys\.json\.0123456789ab\.tmp/);
+    rmSync(at('.api-keys.json.0123456789ab.tmp'), { recursive: true });
+    expect(await credentialProtection(env.userData)).toEqual({ on: true, available: true, problem: null });
+  });
+
+  it('writes credentials through a temporary file that is told apart from others, and private by its name', async () => {
+    const stages: string[] = [];
+    const watch = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => (stages.push(basename(String(from))), renameSync(String(from), String(to))));
+    await writeCredentialFile(at('api-keys.json'), '{}').finally(() => watch.mockRestore());
+    expect(stages).toEqual([expect.stringMatching(/^\.api-keys\.json\.[0-9a-f]{12}\.tmp$/)]);
+    expect(isPrivateFileName(stages[0]!)).toBe(true);
   });
 });
 
@@ -329,7 +360,8 @@ describe('saves made during a change', () => {
     const save = writeCredentialFile(at('api-keys.json'), JSON.stringify({ openai: 'sk-proj-late-0123456789' }));
     expect(credentialWritesBusy()).toBe(true);
     let settled = false;
-    const quit = credentialWritesSettled().then(() => (settled = true));
+    // However long: past the patience a change alone is given.
+    const quit = credentialWritesSettled(10).then(() => (settled = true));
     await new Promise((r) => setTimeout(r, 50));
     // Only the change's own write is under way: the save waits for it, and quitting for both.
     expect([fails.held, settled]).toEqual([1, false]);
@@ -340,6 +372,43 @@ describe('saves made during a change', () => {
     expect(allRaw()).not.toContain('sk-proj-late');
     await Promise.all([change, save]);
     expect(credentialWritesBusy()).toBe(false);
+  });
+
+  it('holds quitting for a key whose save has not got further than its read, and for the one queued behind it', async () => {
+    const first = setKey('openai', 'sk-proj-first-0123456789');
+    const second = setKey('anthropic', KEY);
+    await credentialWritesSettled();
+    expect(JSON.parse(readFileSync(at('api-keys.json'), 'utf8'))).toEqual({ openai: 'sk-proj-first-0123456789', anthropic: KEY });
+    await Promise.all([first, second]);
+  });
+
+  it('does not hold quitting for a change alone, which the next launch finishes', async () => {
+    useCredentialKeys(fakeKeys());
+    await saveAll();
+    let release!: () => void;
+    fails.hold = new Promise((r) => (release = r));
+    const change = setCredentialProtection(env.userData, true);
+    await vi.waitFor(() => expect(fails.held).toBe(1));
+    await credentialWritesSettled(10);
+    expect(credentialWritesBusy()).toBe(true);
+    fails.hold = null;
+    release();
+    await change;
+  });
+
+  it('holds no save up for a key the system is being asked for, to say how the credentials are kept', async () => {
+    const keys = fakeKeys();
+    useCredentialKeys(keys);
+    await saveAll();
+    await setCredentialProtection(env.userData, true);
+    let answer!: () => void;
+    const asked = new Promise<void>((r) => (answer = r));
+    const decrypt = keys.decrypt;
+    useCredentialKeys({ ...keys, decrypt: async (data) => (await asked, decrypt(data)) });
+    const status = credentialProtection(env.userData);
+    await writeCredentialFile(at('api-keys.json'), '{}');
+    answer();
+    expect(await status).toEqual({ on: true, available: true, problem: null });
   });
 
   it('keeps the refresh token a renewal rotated while the change was made, and only that one', async () => {

@@ -16,9 +16,10 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { setImmediate as turn } from 'node:timers/promises';
 import type { CredentialProtection } from '@shared/api';
 import { atomicWrite, syncDir } from './project/fsutil';
-import { CREDENTIAL_STEMS } from './project/private-files';
+import { CREDENTIAL_STEMS, isCredentialFile } from './project/private-files';
 
 /** The marker's name in the app's data folder: there while saved credentials are encrypted. It holds nothing secret. */
 export const PROTECTION_MARKER = 'credential-protection.json';
@@ -47,6 +48,8 @@ const writing = new Set<Promise<unknown>>();
 let switching: Promise<unknown> | null = null;
 /** Every save asked for and not done, one held up by a change included. */
 const saves = new Set<Promise<void>>();
+/** Every read under way: a store reads its file, then saves it changed. */
+const reads = new Set<Promise<unknown>>();
 /** The change the author asked for, from before the system is asked for its key. */
 let changing: Promise<void> | null = null;
 
@@ -64,6 +67,9 @@ function sealed(file: Buffer): Buffer | null {
   if (!v || typeof v !== 'object' || Object.keys(v).length !== 2 || v.encrypted !== KIND || typeof v.data !== 'string') return null;
   return Buffer.from(v.data, 'base64');
 }
+
+/** A credential file is written 0600 before the rename, so it is never briefly readable by other accounts (see strayStages). */
+const put = (file: string, data: string | Buffer) => atomicWrite(file, data, { mode: 0o600, named: true });
 
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
 const readBytes = (file: string): Promise<Buffer | null> => fs.readFile(file).catch((e: unknown) => (missing(e) ? null : Promise.reject(e as Error)));
@@ -120,7 +126,13 @@ const ENCRYPTED_WHILE_OFF = 'They are encrypted, but encryption is turned off in
  * CredentialsLockedError when it is encrypted and cannot be read now, and with the file system's own error when it is
  * there but unreadable: neither is ever taken for an empty store, which the next save would write over it.
  */
-export async function readCredentialFile(file: string): Promise<string | null> {
+export function readCredentialFile(file: string): Promise<string | null> {
+  const run = read(file);
+  reads.add(run);
+  return run.finally(() => reads.delete(run));
+}
+
+async function read(file: string): Promise<string | null> {
   const bytes = await readBytes(file);
   const data = bytes && sealed(bytes);
   if (!data) return bytes && bytes.toString('utf8');
@@ -147,8 +159,7 @@ async function write(file: string, text: string): Promise<void> {
   const run = (async () => {
     let data = text;
     if (await protectedIn(dirname(file))) data = envelope(await encrypt(Buffer.from(text, 'utf8'), 'Nothing was saved'));
-    // Created with 0600 before the rename, so the credentials are never briefly readable by other accounts.
-    await atomicWrite(file, data, { mode: 0o600 });
+    await put(file, data);
   })();
   writing.add(run);
   try {
@@ -196,38 +207,30 @@ async function convert(dir: string, on: boolean, files = filesIn(dir)): Promise<
     await syncDir(dir);
   };
   let begun = 0;
-  let unmarking = false;
   try {
     if (on && !was) await mark();
     for (const c of changes) {
       begun++;
-      await atomicWrite(c.file, c.to, { mode: 0o600 });
+      await put(c.file, c.to);
     }
-    if (!on) {
-      unmarking = true;
-      await unmark();
-    }
+    if (!on) await unmark();
   } catch (e) {
     // Each step whatever came of the others, but the marker is there before anything is encrypted again, and goes only
     // once everything is plain. The file that failed is put back too: a write can fail after the file was replaced.
     let undone = true;
     const undo = (step: Promise<unknown>) => step.catch(() => void (undone = false));
-    if (unmarking) await undo(mark());
-    if (undone) for (const c of changes.slice(0, begun)) await undo(atomicWrite(c.file, c.from, { mode: 0o600 }));
+    if (was && !(await protectedIn(dir).catch(() => false))) await undo(mark());
+    if (undone) for (const c of changes.slice(0, begun)) await undo(put(c.file, c.from));
     if (undone && !was) await undo(unmark());
     const outcome = undone ? 'so they stay as they were' : 'and some may be encrypted while others are not. SiteOrigin Builder can still read all of them';
     throw new Error(`Your saved credentials could not all be rewritten, ${outcome}. Check that this computer has free space, then try again.`, { cause: e });
   }
 }
 
-/** Remove what a write cut off in an earlier launch left beside the files in `dir` (atomicWrite): it may hold credentials in plain. */
-async function sweepStages(dir: string): Promise<void> {
-  for (const name of await fs.readdir(dir)) {
-    if (!/^\.[0-9a-f]{12}\.tmp$/.test(name)) continue;
-    const stage = join(dir, name);
-    if ((await fs.stat(stage)).mtimeMs < performance.timeOrigin) await fs.rm(stage, { force: true });
-  }
-}
+/** What writes cut off by a crash left beside the files in `dir`, which may hold credentials in plain. Only with no write under way (alone). */
+const strayStages = async (dir: string): Promise<string[]> => (await fs.readdir(dir)).filter((name) => /\.json\.[0-9a-f]{12}\.tmp$/.test(name) && isCredentialFile(name)).map((name) => join(dir, name));
+/** Remove them. One that will not go is said in Settings (credentialProtection). */
+const sweepStages = async (dir: string): Promise<void> => void (await Promise.allSettled((await strayStages(dir).catch(() => [])).map((stage) => fs.rm(stage, { force: true }))));
 
 /** Run `f` with no write of a credential file under way, nor any other change of the setting. */
 async function alone<T>(f: () => Promise<T>): Promise<T> {
@@ -244,10 +247,10 @@ async function alone<T>(f: () => Promise<T>): Promise<T> {
   }
 }
 
-/** What keeps `file` from being read, or encrypted though protection is `on`, or null. No key is reached while it is off. */
-async function problemWith(file: string, label: string, on: boolean): Promise<string | null> {
+/** What keeps `bytes`, the file read, from being readable, or encrypted though protection is `on`, or null. No key is reached while it is off. */
+async function problemWith(file: string, label: string, bytes: Buffer | Error | null, on: boolean): Promise<string | null> {
   try {
-    const bytes = await readBytes(file);
+    if (bytes instanceof Error) throw bytes;
     const data = bytes && sealed(bytes);
     if (data && !on) throw new CredentialsLockedError(ENCRYPTED_WHILE_OFF);
     if (data) await unlock(file, data);
@@ -265,16 +268,20 @@ async function problemWith(file: string, label: string, on: boolean): Promise<st
  */
 export async function credentialProtection(dir: string): Promise<CredentialProtection> {
   while (changing) await changing.catch(() => undefined);
-  return alone(async () => {
+  try {
+    // Read together with no write under way. Unlocked after, as the system may ask the author, and no save waits for that.
+    const { on, files, stray } = await alone(async () => ({
+      on: await protectedIn(dir),
+      files: keys ? await Promise.all(filesIn(dir).map(async (f) => ({ ...f, bytes: await readBytes(f.file).catch((e: unknown) => e as Error) }))) : [],
+      stray: keys ? await strayStages(dir).catch(() => []) : []
+    }));
     let problem: string | null = null;
-    try {
-      const on = await protectedIn(dir);
-      if (keys) for (const { file, label } of filesIn(dir)) if ((problem = await problemWith(file, label, on))) break;
-      return { on, available: !!keys, problem };
-    } catch {
-      return { on: false, available: false, problem: 'SiteOrigin Builder couldn’t tell whether your saved credentials are encrypted.' };
-    }
-  });
+    for (const { file, label, bytes } of files) if ((problem = await problemWith(file, label, bytes, on))) break;
+    if (!problem && on && stray.length) problem = `A temporary copy of your saved credentials could not be removed. Quit SiteOrigin Builder and delete ${basename(stray[0]!)} from the app’s data folder.`;
+    return { on, available: !!keys, problem };
+  } catch {
+    return { on: false, available: false, problem: 'SiteOrigin Builder couldn’t tell whether your saved credentials are encrypted.' };
+  }
 }
 
 /** Encrypt every credential saved in `dir`, and those saved from now on, or write them all back as plain files. */
@@ -288,8 +295,10 @@ export async function setCredentialProtection(dir: string, on: boolean): Promise
       const data = await encrypt(sample, 'Nothing was changed');
       if (!(await unlock(PROTECTION_MARKER, data).catch(() => null))?.equals(sample)) throw new Error(`Nothing was changed: ${keyPlace} didn’t give back what it was given.`);
     }
-    await alone(() => convert(dir, on));
-    if (on) await sweepStages(dir).catch(() => undefined);
+    await alone(async () => {
+      await convert(dir, on);
+      if (on) await sweepStages(dir);
+    });
   })();
   try {
     await changing;
@@ -307,18 +316,31 @@ export async function resumeCredentialProtection(dir: string): Promise<void> {
   await alone(async () => {
     // Asked again now that nothing changes it: it may have been turned off since.
     if (!(await protectedIn(dir))) return;
-    await sweepStages(dir).catch(() => undefined);
+    await sweepStages(dir);
     const failures: unknown[] = [];
     for (const f of filesIn(dir)) await convert(dir, true, [f]).catch((e: unknown) => failures.push(e));
     if (failures.length) throw failures[0];
   });
 }
 
-/** Whether a credential file is being saved, or is to be, or the setting is changing them. */
-export const credentialWritesBusy = (): boolean => !!switching || saves.size > 0;
-/** Settles once none is, the saves a change held up included: for the app to quit after. */
-export async function credentialWritesSettled(): Promise<void> {
-  while (credentialWritesBusy()) await Promise.allSettled([switching, ...saves]);
+/** Whether a credential file is being saved, or read to be, or the setting is changing them. */
+export const credentialWritesBusy = (): boolean => !!switching || saves.size > 0 || reads.size > 0;
+/**
+ * Settles once the app may quit. A save asked for is waited for however long it takes, the one a change holds up
+ * included: the token it holds may be the only one left that works. A read, or a change alone (the next launch finishes
+ * it), only for `patience` ms, as the system may be asking the author.
+ */
+export async function credentialWritesSettled(patience = 2000): Promise<void> {
+  const end = performance.now() + patience;
+  for (;;) {
+    // A store saves what it just read, and the next change in its queue starts, before this looks.
+    await turn();
+    if (!credentialWritesBusy()) return;
+    const left = end - performance.now();
+    if (saves.size) await Promise.allSettled([...saves]);
+    else if (left <= 0) return;
+    else await Promise.race([Promise.allSettled([switching, ...reads]), new Promise((r) => setTimeout(r, left))]);
+  }
 }
 
 /** What osCredentialKeys uses of Electron. */

@@ -8,7 +8,7 @@ const { WORK, SHOTS: OUT, cleanup } = scratch('smoke');
 const { app, win, errors } = await launch(WORK);
 await win.screenshot({ path: join(OUT, '01-welcome.png') });
 
-step('API keys are stored in a user-only local file, never the OS keychain');
+step('an automated launch stores API keys in a user-only local file, never the OS keychain');
 const saved = await win.evaluate(async () => (await window.builder.ai.setKey('anthropic', 'sk-ant-test')).find((p) => p.id === 'anthropic'));
 assert.equal(saved.configured, true, 'the saved key is reported as configured');
 const keyFile = join(WORK, 'userdata', 'api-keys.json');

@@ -2228,8 +2228,8 @@ if (learningConfig) {
 }
 /** Whether the app is still writing what it must not be cut off in: learning mode's last records, or saved credentials. */
 const writesLeft = (): boolean => !!learning?.busy || credentialWritesBusy();
-/** Those writes finished before the app quits, waiting no more than two seconds. */
-const drainWrites = (): Promise<void> => (writesLeft() ? Promise.race([Promise.all([learning?.flush(), credentialWritesSettled()]).then(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, 2000))]) : Promise.resolve());
+/** Those writes finished before the app quits: the records in two seconds at most, a credential save however long it takes. */
+const drainWrites = (): Promise<unknown> => Promise.all([learning?.busy && Promise.race([learning.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]), credentialWritesSettled()]);
 /** Settles once startup (IPC, the menu) is done: no window may open before then. */
 let markStarted!: () => void;
 const started = new Promise<void>((resolve) => (markStarted = resolve));

@@ -23,9 +23,10 @@ const ENTRY = [
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
   `import { SettingsModal } from ${src('renderer/src/panels/SettingsModal')};`,
-  `import { useStore } from ${src('renderer/src/store')};`,
-  'window.mount = (tab, providers) => {',
-  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider: 'openai', models: { openai: 'm', anthropic: 'm', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false } };",
+  `import { getConfirm, useStore } from ${src('renderer/src/store')};`,
+  'window.confirming = () => getConfirm()?.confirmLabel;',
+  'window.mount = (tab, providers, ai) => {',
+  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider: 'openai', models: { openai: 'm', anthropic: 'm', local: '' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...ai } };",
   '  window.bridge.providers = providers;',
   "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab } }));",
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(SettingsModal)));",
@@ -41,6 +42,8 @@ const bridge = (platform: string, start: CredentialProtection) => `
     'app.setCredentialProtection': (on) => new Promise((done) => {
       b.release = () => { if (!b.failWith) b.now = { ...b.now, on }; done({ ...b.now, ...(b.failWith ? { failed: b.failWith } : {}) }); };
     }),
+    'ai.localModels': () => ({ ok: false, models: [], message: 'Offline.' }),
+    'ai.localContext': () => ({ server: '', reportedWindow: null }),
     'ai.providers': () => b.providers
   };
   const any = (path) => new Proxy(function () {}, {
@@ -92,7 +95,7 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     await browser?.close();
   }, 60_000);
 
-  const mount = async ({ platform = 'darwin', start = OFF, tab = 'general', providers = [provider('openai'), provider('anthropic')] }: { platform?: string; start?: CredentialProtection; tab?: 'general' | 'ai'; providers?: ProviderStatus[] } = {}) => {
+  const mount = async ({ platform = 'darwin', start = OFF, tab = 'general', providers = [provider('openai'), provider('anthropic')], ai = {} }: { platform?: string; start?: CredentialProtection; tab?: 'general' | 'ai'; providers?: ProviderStatus[]; ai?: object } = {}) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -103,7 +106,7 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${bridge(platform, start)}</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([t, p]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(t, p), [tab, providers] as unknown[]);
+    await page.evaluate(([t, p, a]) => (globalThis as unknown as { mount(...a: unknown[]): void }).mount(t, p, a), [tab, providers, ai] as unknown[]);
   };
   const changes = () => page.evaluate(() => (globalThis as unknown as { bridge: Bridge }).bridge.calls.filter((c) => c[0] === 'app.setCredentialProtection').map((c) => c[1]));
   const release = (failWith: string | null = null) =>
@@ -182,5 +185,21 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     await page.locator('#settings-api-key').fill('sk-proj-notARealKey');
     await page.getByText('A new key can’t be saved until your saved keys can be read.').waitFor();
     expect(await page.getByRole('button', { name: 'Save key', exact: true }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: /^Get an OpenAI key/ }).count()).toBe(0);
+    const saves = () => page.evaluate(() => (globalThis as unknown as { bridge: Bridge }).bridge.calls.filter((c) => c[0] === 'ai.setKey').length);
+    await page.locator('#settings-api-key').press('Enter');
+    // Closing asks only whether to drop it.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { confirming(): string | undefined }).confirming())).toBe('Discard');
+    expect(await saves()).toBe(0);
+  });
+
+  it('warns that a saved server key goes to a new machine before it knows whether there is one', async () => {
+    const local = { provider: 'local', local: { baseURL: 'http://192.168.1.5:1234/v1', allowRemote: false, toolMode: 'native', contextWindow: null, modelsByServer: {} } };
+    for (const providers of [[], [{ ...provider('openai'), id: 'local', label: 'Local model', keysProblem: 'Your API keys are locked.' } as unknown as ProviderStatus]]) {
+      await context?.close();
+      await mount({ tab: 'ai', providers, ai: local });
+      await page.getByText('So does a server key saved before, once it can be read.').waitFor();
+    }
   });
 });
