@@ -94,7 +94,7 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
   const label = publishButtonLabel(status, running);
   const changes = oneClick || running;
   // What the button does, in words; its shortcut is the tooltip's keycaps (Publish changes has a key of its own).
-  const what = running ? 'Show the publish under way' : changes ? `${status?.hostTarget?.state === 'never' ? 'Publish your website' : 'Publish every saved change'} to ${site}. ${keys('⌘E')} opens the Publish dialog` : 'Publish your website';
+  const what = running ? 'Show the publish under way' : changes ? `${status?.hostTarget?.state === 'never' ? 'Publish your website' : 'Publish every saved change'} to ${site}.\n${keys('⌘E')} opens the Publish dialog` : 'Publish your website';
   const shortcut = running ? undefined : changes ? 'publishChanges' : 'publish';
   /** Put away from its button: what a publish came to is seen, as when it is closed, so the next opening starts clean. */
   const putAway = () => {
@@ -152,7 +152,7 @@ export function PublishControls({ keys, unpublished, unpublishedNote, compact }:
         </Tooltip>
       )}
       {label && (
-        <Tooltip shortcut={shortcut} state={unpublished && !status ? `${unpublishedNote}. ${what}` : what}>
+        <Tooltip shortcut={shortcut} state={unpublished && !status ? `${what}\n${unpublishedNote}` : what}>
           <button
             ref={trigger}
             className={`btn btn-sm${deferred ? '' : ' btn-primary'} export-btn`}

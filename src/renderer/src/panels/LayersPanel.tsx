@@ -185,6 +185,22 @@ function visibilityOf(state: ProjectState, tree: NodeTree, n: GraphNode, partId?
   return rowVisibility(state, tree, n, scopeForWidth(getState().viewport), partId);
 }
 
+/** The longest a rule runs in the conditions flag's tooltip: past it, the tooltip quotes the start and the Inspector has it whole. */
+const RULE_TIP_CHARS = 120;
+
+/** A layer's conditions for its flag's tooltip: a rule a line, each kept to one line and a bounded length, so a long
+ *  value compared against (a paragraph of text) never runs the bubble off the window. */
+function conditionsTip(conditions: string[]): string {
+  let cut = false;
+  const lines = conditions.map((rule) => {
+    const flat = rule.replace(/\s*\n\s*/g, ' ');
+    if (flat.length <= RULE_TIP_CHARS) return `${flat}.`;
+    cut = true;
+    return `${flat.slice(0, RULE_TIP_CHARS - 1).trimEnd()}…`;
+  });
+  return cut ? `${lines.join('\n')}\nThe Inspector shows them in full.` : lines.join('\n');
+}
+
 /** The visible rows, in order (a row inside a closed branch is not rendered at all). */
 const treeRows = (from: Element | null) => [...(from?.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
 const rowFor = (id: string) => document.querySelector<HTMLElement>(`.layers-tree [data-node="${id}"]`);
@@ -1655,7 +1671,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
           </Tooltip>
         )}
         {conditions.length > 0 && !renaming && (
-          <Tooltip side="right" label="Conditions" state={`${conditions.join('.\n')}.`}>
+          <Tooltip side="right" label="Conditions" state={conditionsTip(conditions)}>
             <span className="layer-flag layer-cond">
               <Split aria-hidden="true" />
             </span>

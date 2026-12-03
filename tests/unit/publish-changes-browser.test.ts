@@ -145,7 +145,7 @@ describe.skipIf(!browserInstalled)('Publish changes in the toolbar (#2650)', { t
     expect((await button().innerText()).trim()).toBe('Publish changes');
     expect(await button().getAttribute('aria-haspopup')).toBe('dialog');
     expect(await button().getAttribute('title')).toBeNull();
-    expect(await hoverTip(page, button())).toEqual({ name: null, keys: ['⇧⌘E'], state: 'Publish every saved change to test-studio.netlify.app. ⌘E opens the Publish dialog' });
+    expect(await hoverTip(page, button())).toEqual({ name: null, keys: ['⇧⌘E'], state: 'Publish every saved change to test-studio.netlify.app.\n⌘E opens the Publish dialog' });
     await button().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     expect(await page.evaluate('window.__publishes[0].bindingId')).toBe('hb_0123456789abcdef01234567');
