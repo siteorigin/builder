@@ -45,7 +45,8 @@ import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definiti
 import { NEW_STUDIO, StudioLoads, studioSpec, swapHold } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
-import { askAiAbout, setShownPageReturn, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
+import { partDeletable } from '../lib/part-delete';
+import { askAiAbout, deletePart, setShownPageReturn, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
@@ -2446,6 +2447,7 @@ export function Canvas() {
     const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
     // A live session's viewer or copy editor is offered only what its role can use (#2778).
     const shown = getState();
+    const partSeen = partDeletable(shown, ref);
     // A card or row showing one entry of a collection opens that entry in Content's writer; a section or loop showing a
     // collection opens its list there, one for each collection it shows (#3018). None for whoever has no Content.
     const fromEntry = contentJumpsOffered(shown) ? entryAt(state, ref, shown.templateMode && !shown.templateMode.archive ? shown.templateMode.entryId : null) : null;
@@ -2483,7 +2485,10 @@ export function Canvas() {
               ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: live(ref, () => saveToLibrary(kept)) }, { label: 'Export component…', icon: <Download />, onSelect: live(ref, () => exportComponentFile(kept)) }] : []),
               ...(locked || fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
             ]
-          : [])
+          : // A part of a placed section that shows an optional property (#3356).
+            partSeen !== null
+            ? [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: live(ref, () => deletePart(ref, partSeen)) }]
+            : [])
       ],
       // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
       lock: lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: live(ref, () => lockCmd.run()) }] : []

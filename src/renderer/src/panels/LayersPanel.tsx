@@ -15,7 +15,8 @@ import { Tooltip } from '../components/Tooltip';
 import { editWithAiOffered, structureOffered } from '../lib/remote-session';
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
-import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
+import { partDeletable } from '../lib/part-delete';
+import { askAiAbout, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy, treeLocks } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
@@ -716,7 +717,11 @@ export function LayersPanel() {
     const shown = getState();
     const structure = structureOffered(shown);
     if (picked && inGroup(picked, ref) && structure) return openGroupMenu(el, picked);
+    // A part picked in one item on the page stays that item's: its row is for the part in every item.
+    const on = shown.selection;
+    if (ref.partId && on?.itemPath?.length && selectionKeysOf(on).bare === refKey(ref)) ref = { ...ref, itemPath: on.itemPath };
     setState({ selection: ref });
+    const partSeen = partDeletable(shown, ref);
     const tree = treeFor(st, ref.owner);
     if (!tree) return;
     const node = tree.nodes[ref.instancePath[0] ?? ref.nodeId];
@@ -839,7 +844,8 @@ export function LayersPanel() {
           : structure && isDefRoot
             ? slotItems
             : [],
-        editable && !fixed ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }] : []
+        // A part of a placed section goes when it shows an optional property (#3356).
+        editable && !fixed ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }] : partSeen !== null ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(ref, partSeen, true) }] : []
       ])
     ];
     // A row (treeitem) is not a menu button: open at the row and return focus to it, without marking it expanded.
@@ -1757,6 +1763,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             const pref: ElementRef = { owner, instancePath: [id], nodeId: p.nodeId, partId: pid };
             const psel = selectedPart !== null && selectedPart === refKey(pref);
             const partNode = def?.tree?.nodes[p.nodeId];
+            // The part picked in one item on the page stays that item's when its own row is chosen again.
+            const picked = (): ElementRef => ({ ...pref, ...(psel && getState().selection?.itemPath?.length ? { itemPath: getState().selection!.itemPath } : {}) });
             // A part hidden in this preview by this placement's settings, or by the placement or a layer above it.
             const pvis = rowVisibility(state, tree, n, size, pid);
             // A part hidden at every size shows the closed eye alone, as a layer does; at some sizes, the eye and their names.
@@ -1776,7 +1784,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
                 onClick={(e) => {
                   // A Shift or Cmd/Ctrl pick of a part says why it can't join layers selected, rather than replacing them.
                   if (e.shiftKey || additive(e)) return void pickRow(e.shiftKey ? 'range' : 'toggle', { ...pref });
-                  showLayer({ ...pref });
+                  showLayer(picked());
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowLeft') (e.preventDefault(), showLayer(freshRef()), rowFor(id)?.focus());
@@ -1785,7 +1793,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
                     // Space toggles, as on any row: a selected part lets go; Enter selects it.
                     if (e.key === ' ' && !psel) pickRow('toggle', { ...pref });
                     else if (e.key === ' ') setState({ selection: null });
-                    else showLayer({ ...pref });
+                    else showLayer(picked());
                   }
                   if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') (e.preventDefault(), onMenu((e.target as HTMLElement).closest<HTMLElement>('.actions button') ?? e.currentTarget, pref, false));
                 }}

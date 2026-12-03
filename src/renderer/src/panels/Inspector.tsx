@@ -124,7 +124,8 @@ import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
-import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
+import { partDeletable } from '../lib/part-delete';
+import { askAiAbout, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
 import { wrapItems } from './WrapItems';
 import { collectionLanguage, isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
 import { translationReview } from '@shared/translation-review';
@@ -1137,6 +1138,12 @@ function lockMenu(state: ProjectState, selection: ElementRef | null): MenuItem[]
   return cmd && !cmd.locked ? [{ separator: true }, { label: 'Lock', icon: <Lock />, hint: 'Against changes', onSelect: () => void cmd.run() }] : [];
 }
 
+/** Delete for a part of a placed section that shows an optional property (#3356), as the canvas's menu offers it. */
+function useDeletePartItems(selection: ElementRef): MenuItem[] {
+  const seen = useStore((s) => partDeletable(s, selection));
+  return seen !== null ? [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(selection, seen) }] : [];
+}
+
 function groupedItems(plan: ReturnType<typeof planLayers>, title: string, own: MenuItem[], batch: MenuItem[]): MenuItem[] {
   const ownItems = own.filter((it, i, all) => !(it.separator && (i === 0 || i === all.length - 1 || all[i - 1]?.separator)));
   if (!plan?.several) return [...ownItems, ...(ownItems.length && batch.length ? [{ separator: true }] : []), ...batch];
@@ -2106,6 +2113,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
   const templateMode = useStore((s) => s.templateMode);
   const scope = useStore((s) => s.styleScope);
   const styleItems = useStyleCopyItems(selection);
+  const deleteItems = useDeletePartItems(selection);
   const devUrl = useDevUrl();
   const r = resolveRef(state, selection);
   const def = r.def!;
@@ -2281,7 +2289,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
         kind={parentLink}
         tone={everywhere ? 'definition' : owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : 'local'}
         icon={kind.icon}
-        actions={everywhere ? <DoneButton /> : <SelectionActions title={title} selection={selection} items={[{ label: `Select ${parentName}`, icon: <Component />, shortcut: 'Esc', onSelect: () => selectAndFocus(parent) }, ...(styleItems.length ? [{ separator: true }, ...styleItems] : [])]} />}
+        actions={everywhere ? <DoneButton /> : <SelectionActions title={title} selection={selection} items={[{ label: `Select ${parentName}`, icon: <Component />, shortcut: 'Esc', onSelect: () => selectAndFocus(parent) }, ...(styleItems.length ? [{ separator: true }, ...styleItems] : []), ...deleteItems]} />}
       >
         {everywhere ? (
           <EverywhereScope state={state} def={everywhere} />
@@ -2548,6 +2556,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
 function CodePartInspector({ state, selection, tokens }: { state: ProjectState; selection: ElementRef & { partId: string }; tokens: Tokens }) {
   const scope = useStore((s) => s.styleScope);
   const styleItems = useStyleCopyItems(selection);
+  const deleteItems = useDeletePartItems(selection);
   const r = resolveRef(state, selection);
   const def = r.def!;
   const inst = r.instance!;
@@ -2648,7 +2657,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
         }
         tone={owner.kind === 'shell' || owner.kind === 'template' ? 'shared' : 'local'}
         icon={<Code />}
-        actions={<SelectionActions title={part.label} selection={selection} items={[{ label: `Select ${parentName}`, icon: <Component />, shortcut: 'Esc', onSelect: () => selectAndFocus(parent) }, ...(styleItems.length ? [{ separator: true }, ...styleItems] : [])]} />}
+        actions={<SelectionActions title={part.label} selection={selection} items={[{ label: `Select ${parentName}`, icon: <Component />, shortcut: 'Esc', onSelect: () => selectAndFocus(parent) }, ...(styleItems.length ? [{ separator: true }, ...styleItems] : []), ...deleteItems]} />}
       >
         <OwnerScope
           owner={owner}

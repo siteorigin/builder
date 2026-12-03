@@ -61,6 +61,7 @@ import { contentMode } from './content-mode';
 import { inspectUnlessAi, rightSideKey } from './right-rail';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { saidLocked, selectionLock, structuralLockWhy } from './locks';
+import { partDelete } from './part-delete';
 
 export type { InsertSpec, Primitive } from './insert-search';
 
@@ -134,20 +135,79 @@ async function askDelete(st: ProjectState, t: ElementRef, label: string, held: H
   return ok === null ? null : ok ? 'keep' : 'all';
 }
 
-/** A deletion being asked about or saved: Delete pressed again meanwhile (a held key) asks nothing twice. */
 /** A deletion being asked about or saved, by opening and target: Delete pressed again for it meanwhile (a held key)
  *  asks nothing twice, while another layer picked meanwhile is deleted as asked. */
 const deleting = new Set<string>();
 
 /**
- * Delete the selection. One holding a component placement or slot content (heldContent) asks first whether to take
- * what it holds with it or keep that in its place (#662); anything else goes at once. Either way, one change and one
- * Undo, said with an Undo beside it.
+ * Delete one part of a placed section (#3356): the optional property it shows is emptied, one change and one Undo, and
+ * its section is selected, whose fields still offer it, empty. One that can't be deleted says why. `seen`: what a menu
+ * offered to delete (partDeletable); a part that has changed since is refused, to be looked at again. `inLayers`: asked
+ * for from a Layers menu, which holds the focus until it closes and gives it back to the part's row.
+ */
+export async function deletePart(ref: ElementRef | null = getState().selection, seen: string | null = null, inLayers = false) {
+  const s = getState();
+  let snap = s.snapshot;
+  if (!snap || !ref) return;
+  const opening = snap.workspaceKey;
+  const key = [opening, refKey(ref)].join('\n');
+  if (deleting.has(key)) return;
+  deleting.add(key);
+  const follow = inLayers || focusInLayers();
+  const watch = followChange(opening);
+  const here = (k: string | undefined) => k === opening && getState().snapshot?.workspaceKey === opening;
+  // Followed from its first send until it lands or is given up, its plans again included: saving and leaving wait for it.
+  let done: ((o: ApplyOutcome) => void) | null = null;
+  const giveUp = (message: string) => {
+    done?.({ ok: false, message });
+    done = null;
+    toast(message, 'error');
+  };
+  try {
+    for (let tries = 0; ; tries++) {
+      const found = partDelete({ ...getState(), snapshot: snap }, ref);
+      if (!found) return;
+      if ('why' in found) return giveUp(found.why);
+      const name = refLabel(snap.state, ref);
+      const changed = `${name} changed before it could be deleted. Check it, then delete it again.`;
+      if (seen !== null && found.seen !== seen) return giveUp(changed);
+      seen = found.seen;
+      // One that has moved on meanwhile (another save on its way) is planned again on the project's own copy.
+      if (!done) trackApply(new Promise<ApplyOutcome>((d) => (done = d)));
+      const r = await commitOps([found.op], found.label, undefined, snap.revision, { replanStale: true });
+      if (r && !r.ok) {
+        const again = tries < 2 ? await api.project.snapshot().catch(() => null) : null;
+        if (!here(opening)) return;
+        if (!again || !here(again.workspaceKey)) return giveUp(`${name} was not deleted: the project changed while it was. Delete it again.`);
+        snap = again;
+        continue;
+      }
+      // A reply that arrives after its project closed has nothing left here to select or announce.
+      if (!r || !here(r.workspaceKey)) return;
+      if (watch.still()) {
+        setState({ selection: { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] }, layerSet: null });
+        // Focus goes on with the selection: the part's own row is still there, and ⌫ on it would take the section.
+        if (follow) focusSelectedRow();
+      }
+      return toast(`Deleted ${name}`, 'info', undoAction(r));
+    }
+  } finally {
+    (done as ((o: ApplyOutcome) => void) | null)?.({ ok: true });
+    deleting.delete(key);
+    watch.stop();
+  }
+}
+
+/**
+ * Delete the selection: a part of a placed section by deletePart. One holding a component placement or slot content
+ * (heldContent) asks first whether to take what it holds with it or keep that in its place (#662); anything else goes
+ * at once. Either way, one change and one Undo, said with an Undo beside it.
  */
 export async function deleteSelection() {
   const s = getState();
   const t = structuralTarget(s.selection);
   let snap = s.snapshot;
+  if (!t && s.selection?.instancePath.length) return deletePart(s.selection);
   if (!t || !snap) return;
   // Locked content (#2404), what sits in it and what holds it are never deleted: say why.
   if (saidLocked(t)) return;

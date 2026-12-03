@@ -30,9 +30,12 @@ export function forgetInsert(): void {
 
 const fromInsert = (target: Target, selection: unknown) => !!target && inserted?.control === target && inserted.selection === selection;
 
-/** `repeat`: a held key never deletes from the tile, where the press may have begun before the insert landed. */
+/**
+ * `repeat`: a held key deletes once. The press may have begun before an insert landed, and a part deleted from a placed
+ * section leaves that section selected (#3356), which the repeats would delete next.
+ */
 export function deleteKeyIsEditors(target: Target, body: unknown, selection: unknown, repeat = false): boolean {
-  return target === body || !!target?.closest?.(DELETE_FROM) || (!repeat && fromInsert(target, selection));
+  return !repeat && (target === body || !!target?.closest?.(DELETE_FROM) || fromInsert(target, selection));
 }
 
 export function clipKeyIsEditors(chord: 'copy' | 'paste', target: Target, body: unknown, selection?: unknown): boolean {
