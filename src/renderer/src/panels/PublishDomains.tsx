@@ -580,7 +580,8 @@ function useDnsManager(names: string[], check: number): DnsManager | null {
   const key = [...new Set(names)].sort().join('\n');
   const [found, setFound] = useState<{ key: string; manager: DnsManager | null }>({ key: '', manager: null });
   useEffect(() => {
-    if (!key) return;
+    // No longer shown: what was found may be out of date by the time it is.
+    if (!key) return setFound((was) => (was.key ? { key: '', manager: null } : was));
     let dropped = false;
     void api.project
       .hostingDnsManager(key.split('\n'))

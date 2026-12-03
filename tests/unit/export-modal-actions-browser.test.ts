@@ -6205,6 +6205,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.evaluate('window.__dnsAsked.length')).toBe(asked);
     });
 
+    it('shows no earlier company while a row opened again is looked up (#3330)', async () => {
+      await open({ setup: `${DOMAINS} ${NAMECHEAP} window.__domains = [{ name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];` });
+      await openDomains();
+      await expect.poll(() => text('www.test-studio.org')).toContain('at Namecheap');
+      const toggle = domain('www.test-studio.org').getByTestId('publish-domain-toggle');
+      await toggle.click();
+      // The next lookup is held: nothing of the last one is said meanwhile.
+      await page.evaluate('window.__dnsManager = () => new Promise(() => {})');
+      await toggle.click();
+      await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(await text('www.test-studio.org')).toContain('usually the company you registered it with');
+    });
+
     it('never suggests @ for a CNAME at a zone’s own name (#3330)', async () => {
       await open({ setup: `${DOMAINS} window.__dnsManager = () => ({ zone: 'www.test-studio.org', companies: [], nameservers: ['a.example'] }); window.__domains = [{ name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];` });
       await openDomains();
