@@ -499,8 +499,9 @@ describe('the loaded context window', () => {
 
   it('fits the reply into a small configured window', async () => {
     // Small enough that the reply must shrink to fit beside a code run's small tools (which outgrew 16,384 with the
-    // site settings, page settings and page arranging #1950 gave them, and 17,408 with request_tools, #2342).
-    const window = 17_664;
+    // site settings, page settings and page arranging #1950 gave them, 17,408 with request_tools, #2342, and 17,664 with the
+    // Menu / price list in the catalogue, #2283).
+    const window = 17_920;
     const { run } = await setup({ contextWindow: window, toolMode: 'native' });
     server.script(textReply('Hello.'));
     const { result } = await run('Hi');
@@ -568,11 +569,11 @@ describe('the loaded context window', () => {
     expect(chatPosts()[0].body.max_tokens).toBe(DEFAULT_LOCAL_PROFILE.maxOutput);
     server.requests.length = 0;
     // The size set in Settings caps the one the server reports: small enough here that the reply shrinks.
-    const { run } = await setup({ contextWindow: 17_664, toolMode: 'native' }, { context: { windowTokens: 65_536, server: 'lm-studio' } });
+    const { run } = await setup({ contextWindow: 17_920, toolMode: 'native' }, { context: { windowTokens: 65_536, server: 'lm-studio' } });
     server.script(textReply('Hello.'));
     await run('Hi');
     expect(chatPosts()[0].body.max_tokens).toBeLessThan(DEFAULT_LOCAL_PROFILE.maxOutput);
-    expect(estimateOf(chatPosts()[0].body) + chatPosts()[0].body.max_tokens).toBeLessThanOrEqual(17_664);
+    expect(estimateOf(chatPosts()[0].body) + chatPosts()[0].body.max_tokens).toBeLessThanOrEqual(17_920);
   });
 
   it('summarises the earlier messages, rather than refusing, when they are what no longer fit', async () => {
