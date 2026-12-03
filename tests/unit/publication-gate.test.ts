@@ -45,6 +45,20 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('publication gate', () => {
+  it('counts, for the benchmark, the watcher’s events, temporary files’ among them, a file waited out and what the page was sent', async () => {
+    const counts: Record<string, number> = {};
+    const gate = createPublicationGate({ root: ROOT, ignored, count: (name, by = 1) => void (counts[name] = (counts[name] ?? 0) + by) });
+    const vite = fakeVite(gate);
+    gate.hold('1');
+    vite.watcher.emit('add', abs('src/lib/.0123456789ab.tmp'));
+    vite.watcher.emit('unlink', abs('src/lib/.0123456789ab.tmp'));
+    vite.watcher.emit('change', abs('src/lib/A.svelte'));
+    // B.svelte is never reported: the batch waits it out.
+    gate.release('1', ['src/lib/A.svelte', 'src/lib/B.svelte']);
+    await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs + 50);
+    expect(counts).toEqual({ watchEvents: 3, tmpEvents: 2, settleTimeouts: 1, updates: 1 });
+  });
+
   it('passes each file straight through when no batch is held', async () => {
     const gate = createPublicationGate({ root: ROOT, ignored });
     const vite = fakeVite(gate);

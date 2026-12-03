@@ -89,7 +89,21 @@ export function mergeHotPayloads(sent: unknown[][]): unknown[][] {
   return [...(updates.size ? [[{ type: 'update', updates: [...updates.values()] }]] : []), ...rest];
 }
 
-export function createPublicationGate(opts: { root: string; ignored: (path: string) => boolean }) {
+/**
+ * The gate's counters for the benchmark (scripts/perf/README.md): the watcher's file events, those of the editor's own
+ * temporary files, what a released batch had to wait for or fall back to, and what the pages were sent. Only when marks
+ * are on; then the worker hands them to the main process.
+ */
+export type GateCount = (name: 'watchEvents' | 'tmpEvents' | 'settleTimeouts' | 'collectTimeouts' | 'updates' | 'fullReloads', by?: number) => void;
+/** The temporary files atomicWrite (src/main/project/fsutil.ts) writes beside the file it replaces. */
+const TEMP_FILE = /[\\/]\.[0-9a-f]{12}\.tmp$/;
+
+/** The gate's timing marks for the benchmark: a batch's events handed to Vite, and its update sent to the pages. */
+export type GateMark = (name: 'runtime.gateHanded' | 'runtime.gateSent') => void;
+
+export function createPublicationGate(opts: { root: string; ignored: (path: string) => boolean; count?: GateCount; mark?: GateMark }) {
+  const count: GateCount = opts.count ?? (() => {});
+  const mark: GateMark = opts.mark ?? (() => {});
   const holds = new Map<string, ReturnType<typeof setTimeout>>();
   /** Releases that arrived before their hold (the editor stopped waiting for it): that hold is never opened. */
   const releasedEarly = new Set<string>();
@@ -189,6 +203,7 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
     settleTimer = null;
     // One batch's updates at a time: the next waits for the page to get this one, and a batch held meanwhile joins.
     if (collecting || holds.size) return;
+    mark('runtime.gateHanded');
     const events = buffer;
     buffer = [];
     // A file the watcher has not reported (a change it dropped as a repeat of one just before, say) is reported
@@ -204,11 +219,12 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
     const due = events.filter(([event]) => typeof event === 'string' && UPDATE_EVENTS.has(event)).length;
     if (!due || !emit || !server) {
       if (emit) for (const args of events) emit(...args);
+      mark('runtime.gateSent');
       if (waiting.length || reload) sendReady(waiting.splice(0), reload);
       delivered = opened;
       return runAfter();
     }
-    const c: Collecting = { due, ready: waiting.splice(0), timer: setTimeout(() => ((c.reload = true), sendUpdates()), GATE_LIMITS.collectMs), covers: opened, reload };
+    const c: Collecting = { due, ready: waiting.splice(0), timer: setTimeout(() => (count('collectTimeouts'), (c.reload = true), sendUpdates()), GATE_LIMITS.collectMs), covers: opened, reload };
     collecting = c;
     for (const args of events) {
       const event = args[0];
@@ -220,7 +236,7 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
   function maybeSettle() {
     if (holds.size) return;
     if (!expected.size) return settle();
-    settleTimer ??= setTimeout(() => settle(), GATE_LIMITS.settleMs);
+    settleTimer ??= setTimeout(() => (count('settleTimeouts'), settle()), GATE_LIMITS.settleMs);
   }
 
   /** Send what Vite made of the batch's files as one update per environment, then what waited for it. */
@@ -235,6 +251,7 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
       if (c.reload) partial = true;
       return;
     }
+    mark('runtime.gateSent');
     sendReady(c.ready, c.reload);
     delivered = Math.max(delivered, c.covers);
     runAfter();
@@ -280,7 +297,24 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
       server = s;
       const own = s.watcher.emit.bind(s.watcher) as Emit;
       emit = own;
+      if (opts.count) {
+        // What the page is sent, however it is sent (through the gate or past it).
+        const client = s.environments.client?.hot;
+        if (client) {
+          const send = client.send;
+          client.send = (...args: unknown[]) => {
+            const type = (args[0] as Payload | null)?.type;
+            if (type === 'update') count('updates');
+            else if (type === 'full-reload') count('fullReloads');
+            return send.apply(client, args);
+          };
+        }
+      }
       s.watcher.emit = (event: string | symbol, ...args: unknown[]) => {
+        if (typeof event === 'string' && UPDATE_EVENTS.has(event)) {
+          count('watchEvents');
+          if (typeof args[0] === 'string' && TEMP_FILE.test(args[0])) count('tmpEvents');
+        }
         if (typeof event === 'string' && FILE_EVENTS.has(event) && closed()) {
           buffer.push([event, ...args]);
           // 'all' names the event first, then the path.
