@@ -1,0 +1,195 @@
+/**
+ * Cloudflare Turnstile on the theme's forms (#2625), as the editor and the generator know it: which services offer it,
+ * what is said of its keys, which websites show it (and so ask for consent and carry its words), and that the editor's
+ * preview and Builder's hidden windows never load it. tests/unit/turnstile-browser.test.ts drives the check itself.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { getTheme } from '@catalogue/index';
+import { applyOperations } from '@engine/apply';
+import { installComponent, makeInstance } from '@engine/install';
+import { startFreshSite } from '@engine/fresh-site';
+import { validateState } from '@engine/validate';
+import { RUNTIME_DIR, generateProject, generateVisitorTextJs, publishedHead } from '@generator/index';
+import { consentPolicy, showsConsent } from '@generator/privacy-consent';
+import { TURNSTILE_KEYS, showsTurnstile } from '@generator/turnstile';
+import { formServiceSetup, formUnsendable, turnstileKeyProblem, turnstileOn } from '@shared/form-contract';
+import { TURNSTILE_ORIGIN, quietRequest } from '@shared/integrations';
+import { destinationForDiagnostic, formDestinationField } from '../../src/renderer/src/lib/destinations';
+
+const KEY = '0x4AAAAAAADnPIDROrmt1Wwj';
+const ENDPOINT = 'https://formspree.io/f/abc123';
+const ON = { provider: 'endpoint', endpoint: ENDPOINT, turnstileSiteKey: KEY };
+const forms = ['contact.form', 'block.signup'].map((id) => [id, getTheme('foundation').components.find((c) => c.componentId === id)!] as const);
+const fresh = () => createStarterState('business', 'Test Studio', false);
+const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
+
+/** A site with one of the theme's forms on its home page. */
+function withForm(props: Record<string, unknown>, componentId = 'contact.form') {
+  const s = fresh();
+  const def = s.components[installComponent(s, componentId)];
+  const node = makeInstance(def, props);
+  const home = s.pages[s.site.homePageId];
+  home.nodes[node.id] = node;
+  home.rootIds.push(node.id);
+  return { s, node, def, owner: { kind: 'page' as const, id: home.id } };
+}
+
+describe.each(forms)('the site key of %s', (_id, def) => {
+  const setup = (props: Record<string, unknown>, deployTarget?: 'node') => formServiceSetup(def, props, deployTarget ? { deployTarget } : {})!;
+
+  it('is offered for a form service’s endpoint and Web3Forms alone, and kept for a switch back', () => {
+    expect(def.properties.turnstileSiteKey).toMatchObject({ type: 'string', default: '' });
+    for (const props of [{}, { endpoint: ENDPOINT }, { provider: 'web3forms' }]) expect(setup(props).hidden).not.toContain('turnstileSiteKey');
+    for (const [props, target] of [[{ provider: 'netlify' }, undefined], [{ endpoint: '/api/contact' }, 'node'], [{ endpoint: '/api/contact' }, undefined]] as const) {
+      expect(setup(props, target).hidden).toContain('turnstileSiteKey');
+      expect(setup(props, target).turnstile).toBeUndefined();
+      expect(turnstileOn(def, { ...props, turnstileSiteKey: KEY, formName: 'contact' })).toBe(false);
+    }
+  });
+
+  it('says where the secret key goes, and that Web3Forms needs a paid plan for it', () => {
+    const words = (props: Record<string, unknown>) => setup(props).turnstile!.setup;
+    expect(words({ provider: 'web3forms' })).toMatch(/secret key goes in the form’s settings at Web3Forms, which needs a paid plan/);
+    expect(words({ endpoint: ENDPOINT })).toMatch(/secret key goes in the form’s settings at Formspree/);
+    expect(words({ endpoint: 'https://usebasin.com/f/abc' })).toMatch(/at Basin/);
+    // Any other service: whether it verifies anything is the author's to find out.
+    for (const endpoint of ['', 'https://forms.example/x', 'https://notformspree.io/f/x']) expect(words({ endpoint })).toMatch(/Check that the service verifies Turnstile/);
+  });
+
+  it('is on only with a key and a connected service that takes it', () => {
+    expect(turnstileOn(def, ON)).toBe(true);
+    expect(turnstileOn(def, { provider: 'web3forms', accessKey: 'abc', turnstileSiteKey: KEY })).toBe(true);
+    expect(turnstileOn(def, { ...ON, turnstileSiteKey: '  ' })).toBe(false);
+    expect(turnstileOn(def, { ...ON, endpoint: '' })).toBe(false);
+    expect(turnstileOn(def, { provider: 'web3forms', turnstileSiteKey: KEY })).toBe(false);
+    // A value only known where it is placed may be one.
+    expect(turnstileOn(def, { ...ON, turnstileSiteKey: { $prop: 'siteKey' } })).toBe(true);
+  });
+});
+
+describe('a site key that is not one', () => {
+  it('is caught, a secret key above all', () => {
+    for (const key of ['', ' ', KEY, '1x00000000000000000000AA', ` ${KEY} `]) expect(turnstileKeyProblem(key)).toBeUndefined();
+    expect(turnstileKeyProblem('0x4AAAAAAADnPIDROrmt1WwjAbCdEfGhIjKl')).toMatch(/secret key, take it out/);
+    for (const key of ['https://example.com', '<div data-sitekey="x">', 'two words here', 'short']) expect(turnstileKeyProblem(key)).toMatch(/not a Turnstile site key/);
+  });
+
+  it('is a Project health warning that leads to the field, and keeps the form from being called ready', () => {
+    const { s, node, def, owner } = withForm({ ...ON, turnstileSiteKey: 'two words here' });
+    const found = validateState(s).filter((d) => d.code === 'FORM_TURNSTILE_KEY');
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: 'warning', owner, nodeId: node.id });
+    const dest = destinationForDiagnostic(s, found[0])!;
+    expect(dest).toEqual({ kind: 'form', owner, nodeId: node.id, setting: 'turnstile' });
+    expect(formDestinationField(s, dest as Extract<typeof dest, { kind: 'form' }>)).toEqual({ prop: 'turnstileSiteKey', label: 'Cloudflare Turnstile site key' });
+    expect(formUnsendable(def, node.props, s.site)).toMatch(/Turnstile site key/);
+    // Kept while the form sends elsewhere, where it does nothing, it is no problem.
+    const netlify = run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'provider', value: 'netlify' });
+    expect(validateState(netlify).filter((d) => d.code === 'FORM_TURNSTILE_KEY')).toEqual([]);
+  });
+});
+
+describe('the website', () => {
+  it('has no trace of Turnstile while no form has a key', () => {
+    const { s } = withForm({ provider: 'endpoint', endpoint: ENDPOINT });
+    const asking = run(s, { type: 'site.update', privacyConsent: true });
+    for (const state of [s, asking]) {
+      expect(showsTurnstile(state)).toBe(false);
+      expect(showsConsent(state)).toBe(false);
+      const files = generateProject(state);
+      // The loader is there for a key to turn on; nothing on the site calls it, and no page, style or word names it.
+      expect(publishedHead(state)).not.toMatch(/turnstile|challenges\.cloudflare/i);
+      for (const [path, text] of files) if (path !== `${RUNTIME_DIR}/turnstile.js` && path !== `${RUNTIME_DIR}/Turnstile.svelte` && !path.startsWith('siteorigin/')) expect(text, path).not.toContain('challenges.cloudflare.com');
+      const words = generateVisitorTextJs(state);
+      for (const key of TURNSTILE_KEYS) expect(words).not.toContain(key);
+    }
+    // A key kept on a form that sends elsewhere is no check either.
+    expect(showsTurnstile(withForm({ provider: 'netlify', turnstileSiteKey: KEY }).s)).toBe(false);
+    expect(showsTurnstile(withForm({ endpoint: '/api/contact', turnstileSiteKey: KEY }).s)).toBe(false);
+  });
+
+  it('writes the helper only while a component can show it', () => {
+    expect([...generateProject(createStarterState('blank', 'Test', false)).keys()].filter((f) => /turnstile/i.test(f))).toEqual([]);
+    const { s } = withForm(ON);
+    expect([...generateProject(s).keys()].filter((f) => /turnstile/i.test(f)).sort()).toEqual([`${RUNTIME_DIR}/Turnstile.svelte`, `${RUNTIME_DIR}/turnstile.js`]);
+  });
+
+  it('never loads it in the editor’s preview or Builder’s hidden windows', () => {
+    const files = generateProject(withForm(ON).s, { instrument: true });
+    expect(files.has(`${RUNTIME_DIR}/turnstile.js`)).toBe(false);
+    expect(files.get(`${RUNTIME_DIR}/Turnstile.svelte`)).not.toMatch(/turnstile\.js|import |<script src/);
+    for (const [path, text] of files) if (!path.startsWith('siteorigin/')) expect(text, path).not.toContain('challenges.cloudflare.com');
+    expect(quietRequest(`${TURNSTILE_ORIGIN}/turnstile/v0/api.js?render=explicit&onload=soTurnstileReady`, 'script')).toBe(true);
+    expect(quietRequest(`${TURNSTILE_ORIGIN}/cdn-cgi/challenge-platform/x`, 'subFrame')).toBe(true);
+    expect(quietRequest('https://cloudflare.com/turnstile/v0/api.js', 'script')).toBe(false);
+  });
+
+  it('waits for consent on a site that asks, with nothing else to ask about', () => {
+    const { s, node, owner } = withForm(ON);
+    expect(generateProject(s).get(`${RUNTIME_DIR}/turnstile.js`)).toContain('const ASKS = false;');
+    expect(publishedHead(s)).toBe('');
+    const asking = run(s, { type: 'site.update', privacyConsent: true });
+    expect(showsConsent(asking)).toBe(true);
+    const files = generateProject(asking);
+    expect(files.get(`${RUNTIME_DIR}/turnstile.js`)).toContain('const ASKS = true;');
+    expect(files.get('src/routes/+layout.svelte')).toContain('class="so-consent"');
+    expect(files.get('src/lib/siteorigin/styles/site.css')).toContain('.so-consent-settings');
+    for (const key of [...TURNSTILE_KEYS, 'consentSettings']) expect(generateVisitorTextJs(asking)).toContain(`"${key}"`);
+    // Another key is the same service: the visitor is not asked again. The last one going takes the banner with it.
+    const set = (value: string) => run(asking, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'turnstileSiteKey', value });
+    expect(publishedHead(set('1x00000000000000000000AA'))).toBe(publishedHead(asking));
+    expect(showsConsent(set(''))).toBe(false);
+    // A choice made before Turnstile was added does not answer for it.
+    expect(consentPolicy('<script></script>', true)).not.toBe(consentPolicy('<script></script>'));
+  });
+
+  it('counts a form wherever the website shows it, and nowhere else', () => {
+    // On a draft, it is not on the website.
+    const { s, node, owner } = withForm(ON);
+    const contact = Object.values(s.pages).find((p) => p.id !== s.site.homePageId)!;
+    const moved = structuredClone(s);
+    delete moved.pages[s.site.homePageId].nodes[node.id];
+    moved.pages[s.site.homePageId].rootIds = moved.pages[s.site.homePageId].rootIds.filter((id) => id !== node.id);
+    expect(showsTurnstile(moved)).toBe(false);
+    moved.pages[contact.id].nodes[node.id] = structuredClone(node);
+    moved.pages[contact.id].rootIds.push(node.id);
+    expect(showsTurnstile(moved)).toBe(true);
+    expect(showsTurnstile(run(moved, { type: 'page.update', pageId: contact.id, draft: true }))).toBe(false);
+    // A copy made the project's own still shows the check.
+    const unique = run(s, { type: 'component.makeUnique', owner, nodeId: node.id });
+    expect((unique.components[(unique.pages[owner.id].nodes[node.id] as InstanceNode).definitionId] as ComponentDefinition).owner).toBe('project');
+    expect(showsTurnstile(unique)).toBe(true);
+    // The shared footer's.
+    const footer = fresh();
+    const signup = makeInstance(footer.components[installComponent(footer, 'block.signup')], ON);
+    footer.site.shell.footer.nodes[signup.id] = signup;
+    footer.site.shell.footer.rootIds.push(signup.id);
+    expect(showsTurnstile(footer)).toBe(true);
+  });
+
+  it('counts a key the author’s own code hands a form, and not one it leaves empty', () => {
+    const { s, node, def, owner } = withForm({ provider: 'endpoint', endpoint: ENDPOINT });
+    const wrap = (attribute: string) => {
+      const state = structuredClone(s);
+      const file = `${def.id}`;
+      const source = `<script>\n\timport Form from './${(def.name ?? file).replace(/\W/g, '')}.svelte';\n</script>\n\n<Form endpoint="${ENDPOINT}" ${attribute} />\n`;
+      state.components['code.wrap'] = { ...structuredClone(def), id: 'code.wrap', componentId: 'code.wrap', name: 'Wrap', owner: 'project', provenance: undefined, properties: {}, source } as ComponentDefinition;
+      (state.pages[owner.id].nodes[node.id] as InstanceNode).definitionId = 'code.wrap';
+      (state.pages[owner.id].nodes[node.id] as InstanceNode).props = {};
+      return showsTurnstile(state);
+    };
+    expect(wrap(`turnstileSiteKey="${KEY}"`)).toBe(true);
+    expect(wrap('turnstileSiteKey=""')).toBe(false);
+    expect(wrap("turnstileSiteKey={''}")).toBe(false);
+    expect(wrap('')).toBe(false);
+  });
+
+  it('leaves the first client’s site key behind when a project starts a new site', () => {
+    const { s, node, owner } = withForm(ON);
+    expect(startFreshSite(s, 'Another Studio')).toBeNull();
+    expect((s.pages[owner.id].nodes[node.id] as InstanceNode).props).not.toHaveProperty('turnstileSiteKey');
+  });
+});
