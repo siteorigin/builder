@@ -941,13 +941,14 @@ function netlifyForms(state: ProjectState, owner: OwnerRef, tree: NodeTree): Arr
  * at any depth (inside designs, content areas and kept panels), in the layout of a collection with a published
  * entry, or in an archive layout an archive page shows (shownArchiveLayouts), entries or none. A component only
  * installed, or placed only on drafts, is not shown. With
- * `throughCode`, code that places the component itself (a design converted to code) shows it too.
+ * `throughCode`, code that places the component itself (a design converted to code) shows it too. With `everyState`, so
+ * does a placement a visitor can open: a state that starts another way hides it only until then.
  *
  * `test` is also given the values each placement has: those the website renders, or a placement's own (bindings and
  * all) where a layout is read without its entries; none of them where code places it, which decides its values
  * itself. Asked without any, it says whether some placement of the component could be one.
  */
-export function siteShowsCode(state: ProjectState, test: CodeTest, opts: { throughCode?: boolean } = {}): boolean {
+export function siteShowsCode(state: ProjectState, test: CodeTest, opts: { throughCode?: boolean; everyState?: boolean } = {}): boolean {
   const reached = new Map<string, boolean>();
   const picks: CodeTest = (def, props) => test(def, props) || (!!opts.throughCode && def.kind === 'code' && codeReaches(state, def, test, reached));
   // Nothing installed is one, or leads to one: nothing to look for.
@@ -969,6 +970,7 @@ export function siteShowsCode(state: ProjectState, test: CodeTest, opts: { throu
     let found = false;
     walkRendered(s, tree, {
       kept: true,
+      ...(opts.everyState ? { everyState: true } : {}),
       prune: () => found,
       code: (def, props) => {
         if (!found && picks(def, props)) found = true;

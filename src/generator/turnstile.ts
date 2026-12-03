@@ -1,7 +1,8 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { TURNSTILE_PROP, asksTurnstile, isFormDefinition, turnstileOn } from '@shared/form-contract';
 import { TURNSTILE_ORIGIN, asksConsent } from '@shared/integrations';
-import { siteShowsCode } from './checks';
+import { siteShowsCode, type CodeTest } from './checks';
+import { defFile } from './index';
 import { derived } from './cache';
 
 /**
@@ -54,9 +55,12 @@ export function loadTurnstile() {
 	if (window.turnstile?.render) return Promise.resolve(window.turnstile);
 	loading ??= new Promise((resolve, reject) => {
 		const script = document.createElement('script');
+		// Given up on, a load has no more to say: another may be under way.
+		let ended = false;
 		const end = (loaded) => {
+			if (ended) return;
+			ended = true;
 			clearTimeout(timer);
-			delete window[READY];
 			if (loaded) return resolve(window.turnstile);
 			script.remove();
 			loading = null;
@@ -64,6 +68,7 @@ export function loadTurnstile() {
 		};
 		// A script that came too late for the time before this one is there all the same.
 		const timer = setTimeout(() => end(!!window.turnstile?.render), WAIT);
+		// A script given up on that comes after all answers for the one that replaced it.
 		window[READY] = () => end(true);
 		script.onerror = () => end(false);
 		script.src = SCRIPT + '?render=explicit&onload=' + READY;
@@ -105,12 +110,13 @@ export function turnstileSvelte(instrument = false): string {
     return `<script>
 	/**
 	 * Cloudflare Turnstile's check, as the editor shows it: where it will be, and nothing from Cloudflare. A practice
-	 * send passes it, since it goes nowhere.
+	 * send passes it, since it goes nowhere. A viewer of a live session has no practice sends: theirs would reach the
+	 * form service, so without a real token nothing is sent.
 	 */
 	let box = $state();
 
 	export function take() {
-		return 'practice';
+		return window.__siteoriginLiveViewer ? '' : 'practice';
 	}
 	export function renew() {}
 	export function focus() {
@@ -119,7 +125,7 @@ export function turnstileSvelte(instrument = false): string {
 </script>
 
 <div class="so-check so-check--editor" ${TURNSTILE_BOX_ATTR} tabindex="-1" bind:this={box}>
-	<p class="so-check__words">Cloudflare Turnstile’s check shows here on your published site. The editor doesn’t load it.</p>
+	<p class="so-check__words">Cloudflare Turnstile’s check shows here on the published site, not in this preview.</p>
 </div>
 
 ${STYLE}
@@ -172,7 +178,8 @@ ${STYLE}
 	onMount(() => {
 		const heard = () => (agreed = allowed());
 		heard();
-		const woken = () => token && Date.now() - since > LIFE && renew();
+		// Once the page has its place back: coming back with Back, it hears first what the visitor chose meanwhile.
+		const woken = () => setTimeout(() => token && Date.now() - since > LIFE && renew());
 		const stop = onChoice(heard);
 		addEventListener('pageshow', woken);
 		document.addEventListener('visibilitychange', woken);
@@ -260,7 +267,7 @@ ${STYLE}
 	/** Asks for a new token: the last one was sent, or is too old to be. */
 	export function renew() {
 		token = '';
-		if (api && widget !== undefined && widget !== null) api.reset(widget);
+		if (allowed() && api && widget !== undefined && widget !== null) api.reset(widget);
 	}
 
 	export function focus() {
@@ -272,7 +279,8 @@ ${STYLE}
 <div class="so-check" ${TURNSTILE_BOX_ATTR} role="group" aria-labelledby={uid + '-words'} tabindex="-1" bind:this={box}>
 	<!-- Filled by Turnstile. -->
 	<div class="so-check__widget" bind:this={holder} hidden={phase !== 'show' && phase !== 'trouble'}></div>
-	<div id={uid + '-words'}>
+	<!-- What changes after that (the check did not load after all) is read as it comes. -->
+	<div id={uid + '-words'} aria-live={refused ? 'polite' : undefined}>
 		{#if phase === 'consent'}
 			<p class={['so-check__words', refused && 'so-check__words--refused']} lang={textLang('formCheckConsent')}>{text().formCheckConsent}</p>
 			<button type="button" class="so-check__button" data-so-consent="open" lang={textLang('consentSettings')}>{text().consentSettings}</button>
@@ -342,7 +350,23 @@ function showsCheck(def: ComponentDefinition, props?: Record<string, unknown>): 
   return def.kind === 'code' && !isFormDefinition(def) && typeof def.source === 'string' && KEY_IN_CODE.test(def.source);
 }
 
-const siteShowsCheck = (state: ProjectState): boolean => siteShowsCode(state, showsCheck, { throughCode: true });
+/** A component placed in code with whatever values another one holds: one of them may be a site key. */
+const SPREADS_IN_CODE = /<[A-Z][\w.]*\b[^>]*\{\s*\.\.\./;
+
+/**
+ * Forms a visitor can open count as the rest: in any state the page can come to. So does one placed in code with values
+ * spread from elsewhere, and a copy whose own code shows the check by the theme's helper with a key of its own.
+ */
+function siteShowsCheck(state: ProjectState): boolean {
+  const forms = Object.values(state.components).flatMap((d) => (asksTurnstile(d) ? [`/${defFile(d).split('/').pop()}`] : []));
+  const shows: CodeTest = (def, props) => {
+    if (showsCheck(def, props)) return true;
+    const source = def.kind === 'code' && typeof def.source === 'string' ? def.source : '';
+    if (asksTurnstile(def)) return false;
+    return NAMES_TURNSTILE.test(source) || (SPREADS_IN_CODE.test(source) && forms.some((f) => source.includes(f)));
+  };
+  return siteShowsCode(state, shows, { throughCode: true, everyState: true });
+}
 
 /**
  * Whether the published website has a form with Turnstile's check, on any page a visitor can reach. What the site says

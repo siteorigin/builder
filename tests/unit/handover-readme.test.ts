@@ -127,6 +127,11 @@ describe('the handover section of an exported README', () => {
     const text = projectHandover(set('n_form2'), trees(set('n_form2')));
     expect(text).toMatch(/Home[^\n]*Web3Forms \(an access key is set\), after Cloudflare Turnstile’s check/);
     expect(text).toMatch(/Cloudflare account that made it, with the hostnames it works on/);
+    expect(text).not.toContain('0x4AAAAAAADnPIDROrmt1Wwj');
+    // A form endpoint's line says it too.
+    const at = (prop: string, value: string) => ({ type: 'instance.setProp' as const, owner, nodeId: 'n_form', prop, value });
+    const endpoint = apply(s, [at('provider', 'endpoint'), at('endpoint', 'https://formspree.io/f/abc123'), at('turnstileSiteKey', '0x4AAAAAAADnPIDROrmt1Wwj')]);
+    expect(projectHandover(endpoint, trees(endpoint))).toMatch(/a form endpoint at [^\n]*formspree\.io[^\n]*, after Cloudflare Turnstile’s check/);
     // Netlify Forms doesn't take one: the key kept on that form does nothing.
     expect(projectHandover(set('n_form'), trees(set('n_form')))).not.toContain('Turnstile');
   });

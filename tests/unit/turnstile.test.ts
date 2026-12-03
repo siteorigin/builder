@@ -11,13 +11,13 @@ import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { startFreshSite } from '@engine/fresh-site';
-import { validateState } from '@engine/validate';
-import { RUNTIME_DIR, generateProject, generateVisitorTextJs, publishedHead } from '@generator/index';
+import { validateState, websiteFormNotes } from '@engine/validate';
+import { RUNTIME_DIR, defFile, generateProject, generateVisitorTextJs, publishedHead } from '@generator/index';
 import { consentPolicy, showsConsent } from '@generator/privacy-consent';
 import { TURNSTILE_KEYS, showsTurnstile } from '@generator/turnstile';
 import { formServiceSetup, formUnsendable, turnstileKeyProblem, turnstileOn } from '@shared/form-contract';
 import { TURNSTILE_ORIGIN, quietRequest } from '@shared/integrations';
-import { destinationForDiagnostic, formDestinationField } from '../../src/renderer/src/lib/destinations';
+import { destinationForDiagnostic, formDestinationField, noteState } from '../../src/renderer/src/lib/destinations';
 
 const KEY = '0x4AAAAAAADnPIDROrmt1Wwj';
 const ENDPOINT = 'https://formspree.io/f/abc123';
@@ -65,6 +65,9 @@ describe.each(forms)('the site key of %s', (_id, def) => {
     expect(turnstileOn(def, { ...ON, turnstileSiteKey: '  ' })).toBe(false);
     expect(turnstileOn(def, { ...ON, endpoint: '' })).toBe(false);
     expect(turnstileOn(def, { provider: 'web3forms', turnstileSiteKey: KEY })).toBe(false);
+    // A connection only known where it is placed may be one too, unless it is known to take none.
+    for (const props of [{ ...ON, endpoint: { $prop: 'to' } }, { provider: 'web3forms', accessKey: { $prop: 'key' }, turnstileSiteKey: KEY }, { ...ON, provider: { $prop: 'service' } }]) expect(turnstileOn(def, props)).toBe(true);
+    expect(turnstileOn(def, { ...ON, provider: 'netlify', turnstileSiteKey: { $prop: 'siteKey' } })).toBe(false);
     // A value only known where it is placed may be one.
     expect(turnstileOn(def, { ...ON, turnstileSiteKey: { $prop: 'siteKey' } })).toBe(true);
   });
@@ -72,9 +75,17 @@ describe.each(forms)('the site key of %s', (_id, def) => {
 
 describe('a site key that is not one', () => {
   it('is caught, a secret key above all', () => {
-    for (const key of ['', ' ', KEY, '1x00000000000000000000AA', ` ${KEY} `]) expect(turnstileKeyProblem(key)).toBeUndefined();
-    expect(turnstileKeyProblem('0x4AAAAAAADnPIDROrmt1WwjAbCdEfGhIjKl')).toMatch(/secret key, take it out/);
-    for (const key of ['https://example.com', '<div data-sitekey="x">', 'two words here', 'short']) expect(turnstileKeyProblem(key)).toMatch(/not a Turnstile site key/);
+    for (const key of ['', ' ', KEY, '1x00000000000000000000AA', ` ${KEY} `, 'x'.repeat(32)]) expect(turnstileKeyProblem(key)).toBeUndefined();
+    // Cloudflare's own test secret, and the shortest text too long to be a site key.
+    for (const key of ['1x0000000000000000000000000000000AA', 'x'.repeat(33)]) expect(turnstileKeyProblem(key)).toMatch(/secret key, take it out/);
+    for (const key of ['https://example.com', '<div data-sitekey="x">', 'two words here']) expect(turnstileKeyProblem(key)).toMatch(/not a Turnstile site key/);
+  });
+
+  it('is refused before it is saved when it is as long as a secret', () => {
+    const { s, node, owner } = withForm(ON);
+    const set = (value: string) => run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'turnstileSiteKey', value });
+    expect(() => set('1x0000000000000000000000000000000AA')).toThrow(/longer than 32 characters/);
+    expect(() => set('x'.repeat(32))).not.toThrow();
   });
 
   it('is a Project health warning that leads to the field, and keeps the form from being called ready', () => {
@@ -89,6 +100,26 @@ describe('a site key that is not one', () => {
     // Kept while the form sends elsewhere, where it does nothing, it is no problem.
     const netlify = run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'provider', value: 'netlify' });
     expect(validateState(netlify).filter((d) => d.code === 'FORM_TURNSTILE_KEY')).toEqual([]);
+    // A corrected key clears it, and the form is ready to send.
+    const right = run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'turnstileSiteKey', value: KEY });
+    expect(validateState(right).filter((d) => d.code === 'FORM_TURNSTILE_KEY')).toEqual([]);
+    expect(formUnsendable(def, (right.pages[owner.id].nodes[node.id] as InstanceNode).props, right.site)).toBeUndefined();
+  });
+});
+
+describe('the notes of an export and a publish', () => {
+  it('say which form visitors cannot send for its site key, until it is corrected', () => {
+    const { s, node, owner } = withForm({ ...ON, turnstileSiteKey: 'two words here' });
+    const notes = websiteFormNotes(s);
+    expect(notes).toEqual([{ message: expect.stringContaining('site key is not one'), destination: { kind: 'form', owner, nodeId: node.id, setting: 'turnstile' } }]);
+    const said = (state: ProjectState) => noteState(state, notes[0], websiteFormNotes(state));
+    expect(said(s)).toBe('open');
+    const fix = (value: string) => run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'turnstileSiteKey', value });
+    expect(said(fix(KEY))).toBe('fixed');
+    // Not connected any more either: the key's own note is fixed all the same.
+    const unconnected = run(fix(KEY), { type: 'instance.setProp', owner, nodeId: node.id, prop: 'endpoint', value: '' });
+    expect(said(unconnected)).toBe('fixed');
+    expect(websiteFormNotes(unconnected).map((n) => n.destination)).toEqual([expect.objectContaining({ setting: 'connection' })]);
   });
 });
 
@@ -174,8 +205,7 @@ describe('the website', () => {
     const { s, node, def, owner } = withForm({ provider: 'endpoint', endpoint: ENDPOINT });
     const wrap = (attribute: string) => {
       const state = structuredClone(s);
-      const file = `${def.id}`;
-      const source = `<script>\n\timport Form from './${(def.name ?? file).replace(/\W/g, '')}.svelte';\n</script>\n\n<Form endpoint="${ENDPOINT}" ${attribute} />\n`;
+      const source = `<script>\n\timport Form from './${defFile(def).split('/').pop()}';\n</script>\n\n<Form endpoint="${ENDPOINT}" ${attribute} />\n`;
       state.components['code.wrap'] = { ...structuredClone(def), id: 'code.wrap', componentId: 'code.wrap', name: 'Wrap', owner: 'project', provenance: undefined, properties: {}, source } as ComponentDefinition;
       (state.pages[owner.id].nodes[node.id] as InstanceNode).definitionId = 'code.wrap';
       (state.pages[owner.id].nodes[node.id] as InstanceNode).props = {};
@@ -185,6 +215,40 @@ describe('the website', () => {
     expect(wrap('turnstileSiteKey=""')).toBe(false);
     expect(wrap("turnstileSiteKey={''}")).toBe(false);
     expect(wrap('')).toBe(false);
+    // Values spread from elsewhere may hold one.
+    expect(wrap('{...settings}')).toBe(true);
+  });
+
+  it('counts a form whose code shows the check with a key of its own', () => {
+    const { s, node, def, owner } = withForm({ provider: 'endpoint', endpoint: ENDPOINT });
+    const place = (source: string) => {
+      const state = structuredClone(s);
+      const { turnstileSiteKey: _, ...properties } = def.properties;
+      state.components['code.mine'] = { ...structuredClone(def), id: 'code.mine', componentId: 'code.mine', name: 'Mine', owner: 'project', provenance: undefined, properties, source } as ComponentDefinition;
+      (state.pages[owner.id].nodes[node.id] as InstanceNode).definitionId = 'code.mine';
+      return showsTurnstile(state);
+    };
+    expect(place(`<script>\n\timport SoTurnstile from '../runtime/Turnstile.svelte';\n</script>\n\n<SoTurnstile siteKey="${KEY}" />\n`)).toBe(true);
+    expect(place('<p>Nothing here</p>\n')).toBe(false);
+  });
+
+  it('counts a form a visitor opens, and the key kept while a form sends elsewhere', () => {
+    const { s, node, owner } = withForm(ON);
+    const set = (prop: string, value: unknown, from = s) => run(from, { type: 'instance.setProp', owner, nodeId: node.id, prop, value: value as string });
+    const away = set('provider', 'netlify');
+    expect(showsTurnstile(away)).toBe(false);
+    expect((away.pages[owner.id].nodes[node.id] as InstanceNode).props.turnstileSiteKey).toBe(KEY);
+    expect(showsTurnstile(set('provider', 'endpoint', away))).toBe(true);
+    // Closed as the page opens, in a panel of a project component that a button opens.
+    const band = structuredClone(s);
+    const host = { ...structuredClone(band.components[node.definitionId]), kind: 'managed', source: undefined } as unknown as ComponentDefinition;
+    const form = structuredClone(band.pages[owner.id].nodes[node.id]) as InstanceNode;
+    Object.assign(host, { id: 'band', componentId: 'band', name: 'Band', owner: 'project', provenance: undefined, properties: {}, state: { open: { type: 'boolean', default: false } } });
+    host.tree = { rootIds: ['b'], nodes: { b: { kind: 'element', id: 'b', tag: 'div', children: [form.id] }, [form.id]: { ...form, when: { $state: 'open' } } } } as unknown as ComponentDefinition['tree'];
+    band.components.band = host;
+    (band.pages[owner.id].nodes[node.id] as InstanceNode).definitionId = 'band';
+    (band.pages[owner.id].nodes[node.id] as InstanceNode).props = {};
+    expect(showsTurnstile(band)).toBe(true);
   });
 
   it('leaves the first client’s site key behind when a project starts a new site', () => {

@@ -332,5 +332,6 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
     const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     return unsent || (def && serviceOf({ def, props: node.kind === 'instance' ? node.props : {} }) === 'netlify') ? 'open' : 'fixed';
   }
-  return forms.some(({ destination: f }) => f?.kind === 'form' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId) ? 'open' : 'fixed';
+  // Its connection and its Turnstile site key are each their own note's.
+  return forms.some(({ destination: f }) => f?.kind === 'form' && f.setting === dest.setting && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId) ? 'open' : 'fixed';
 }

@@ -317,7 +317,7 @@ export function turnstileOn(def: ComponentDefinition, props: Record<string, unkn
  */
 export function turnstileKeyProblem(value: unknown): string | undefined {
   const key = text(value ?? '').trim();
-  if (!key || /^[\w-]{10,32}$/.test(key)) return undefined;
+  if (!key || /^[\w-]{1,32}$/.test(key)) return undefined;
   return /^[\w-]{33,}$/.test(key)
     ? 'This is too long for a site key. If it is the secret key, take it out: it belongs only in the form service’s settings.'
     : 'This is not a Turnstile site key. Copy the one Cloudflare shows for the widget, such as 0x4AAAAAAA….';

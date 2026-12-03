@@ -27,11 +27,14 @@ const CLOUDFLARE = 'https://challenges.cloudflare.com';
 const KEY = '0x4AAAAAAADnPIDROrmt1Wwj';
 const EMAIL = [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }];
 const CONTACT = { provider: 'endpoint', endpoint: `${SERVICE}/contact`, turnstileSiteKey: KEY, fields: EMAIL, heading: 'Contact us' };
-const SIGNUP = { ...CONTACT, endpoint: `${SERVICE}/signup`, heading: 'Newsletter' };
+const SIGNUP = { ...CONTACT, endpoint: `${SERVICE}/signup`, heading: 'Newsletter', turnstileSiteKey: '0x4BBBBBBBBnPIDROrmt1Wwk' };
+const WEB3FORMS = 'https://api.web3forms.com';
 const words = builtInVisitorText('en') as Record<string, string>;
 
 /** Turnstile as a page sees it: each widget's options are kept for the test to answer, and nothing is verified. */
 const TURNSTILE = `(() => {
+	// A second copy of the script answers as the first does.
+	if (window.turnstile) return window[new URL(document.currentScript.src).searchParams.get('onload')]();
 	let n = 0;
 	window.widgets = [];
 	const at = (id) => window.widgets.find((w) => w.id === id);
@@ -135,16 +138,17 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     expect(errors).toEqual([]);
   });
 
-  async function open(forms: Record<string, Record<string, unknown>>, { asks = false, width = 800 } = {}) {
+  async function open(forms: Record<string, Record<string, unknown>>, { asks = false, width = 800, hold }: { asks?: boolean; width?: number; hold?: Route[] } = {}) {
     context = await browser.newContext({ viewport: { width, height: 900 } });
     context.setDefaultTimeout(5_000);
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${CLOUDFLARE}/**`, (route) => {
       asked.push(route.request().url());
+      if (hold) return void hold.push(route);
       return loads ? route.fulfill({ contentType: 'text/javascript', body: TURNSTILE }) : route.abort();
     });
-    await context.route(`${SERVICE}/**`, async (route) => {
+    await context.route((url) => [SERVICE, WEB3FORMS].includes(url.origin), async (route) => {
       const request = route.request();
       const data = await new Response(request.postDataBuffer(), { headers: { 'content-type': request.headers()['content-type'] ?? '' } }).formData();
       held.push(route);
@@ -162,7 +166,9 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await context.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/forms.js' ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: scripts[asks ? 'asks' : 'free'] }) : route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
     );
-    await tab.goto(`${SITE}/`, { waitUntil: 'load' });
+    // A load held back is given up on by a clock the test moves.
+    if (hold) await tab.clock.install();
+    await tab.goto(`${SITE}/`, { waitUntil: hold ? 'commit' : 'load' });
   }
 
   const form = (name: string) => tab.locator(`#${name}`);
@@ -185,7 +191,7 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await open({ contact: CONTACT, signup: SIGNUP });
     await expect.poll(widgets).toEqual(['contact', 'signup']);
     expect(asked).toEqual([`${CLOUDFLARE}/turnstile/v0/api.js?render=explicit&onload=soTurnstileReady`]);
-    expect(await tab.evaluate(`window.widgets.map((w) => [w.options.sitekey, w.options['response-field']])`)).toEqual([[KEY, false], [KEY, false]]);
+    expect(await tab.evaluate(`window.widgets.map((w) => [w.options.sitekey, w.options['response-field']])`)).toEqual([[KEY, false], [SIGNUP.turnstileSiteKey, false]]);
     // A send before the check is done goes nowhere, and says so where the visitor lands.
     await send('contact');
     await expect.poll(() => box('contact').innerText()).toContain(words.formCheckNeeded);
@@ -227,8 +233,15 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await tab.evaluate(`document.querySelector('#signup form').requestSubmit()`);
     await settle();
     expect(posts).toHaveLength(1);
+    // Nor with a token ready.
+    await pass('signup', 'token-early');
+    await tab.evaluate(`document.querySelector('#signup form').requestSubmit()`);
+    await settle();
+    expect(posts).toHaveLength(1);
+    expect(await resets('signup')).toBe(0);
     await posts[0].respond(500);
     await expect.poll(() => form('signup').locator('[role="alert"]').innerText()).toBe(words.formFailed);
+    expect(await resets('signup')).toBe(1);
     expect(await form('signup').getByLabel('Email').inputValue()).toBe('ada@example.com');
     await button('signup').click();
     await settle();
@@ -258,11 +271,19 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     expect(posts).toEqual([]);
     expect(await resets('contact')).toBe(1);
     await answer('contact', 'w.expired = false;');
+    // Sent before the page hears it has woken, by the clock alone.
+    await pass('contact', 'late');
+    await tab.evaluate(`(() => { window.slept = Date.now; Date.now = () => window.slept() + 300000; })()`);
+    await button('contact').click();
+    await settle();
+    expect(posts).toEqual([]);
+    expect(await resets('contact')).toBe(2);
+    await tab.evaluate('Date.now = window.slept;');
     await pass('contact', 'oldest');
     await tab.evaluate(`(() => { const now = Date.now; Date.now = () => now() + 300000; })()`);
     // Woken, the page asks for a new one before the visitor sends.
     await tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
-    expect(await resets('contact')).toBe(2);
+    await expect.poll(() => resets('contact')).toBe(3);
     await button('contact').click();
     await settle();
     expect(posts).toEqual([]);
@@ -282,13 +303,50 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await tab.getByRole('button', { name: words.formCheckRetry }).click();
     await expect.poll(widgets).toEqual(['contact']);
     expect(asked).toHaveLength(2);
-    // An error in the widget says so too, until Turnstile's own retry gives a token.
+    // Turned away since, the visitor hears what changes after.
+    expect(await box('contact').locator('[aria-live="polite"]').count()).toBe(1);
+    // An error in the widget says so too, until Turnstile's own retry gives a token; one it had is not sent.
+    await pass('contact', 'before-error');
     await answer('contact', `if (w.options['error-callback']('300030') !== true) throw new Error('left to Turnstile');`);
     await expect.poll(() => box('contact').innerText()).toContain(words.formCheckFailed);
+    await button('contact').click();
+    await settle();
+    expect(posts).toEqual([]);
     await pass('contact', 'after-error');
     expect(await box('contact').innerText()).not.toContain(words.formCheckFailed);
     await button('contact').click();
     await expect.poll(() => posts.map((p) => p.tokens)).toEqual([['after-error']]);
+  });
+
+  it('sends a Web3Forms form’s token with it, and a form without a key as before', async () => {
+    await open({ contact: { ...CONTACT, provider: 'web3forms', accessKey: 'abc-123' }, signup: { ...SIGNUP, turnstileSiteKey: '' } });
+    await expect.poll(widgets).toEqual(['submit']);
+    await answer('submit', `w.options.callback('token-w');`);
+    await send('contact');
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0]).toMatchObject({ to: 'submit', tokens: ['token-w'] });
+    await send('signup');
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1]).toMatchObject({ to: 'signup', tokens: [] });
+  });
+
+  it('takes a script that comes after it was given up on for the retry', async () => {
+    const late: Route[] = [];
+    await open({ contact: CONTACT }, { hold: late });
+    await expect.poll(() => late.length).toBe(1);
+    // The first load is given up on, as after its time runs out.
+    await tab.evaluate(`window.first = document.querySelector('script[src*="turnstile"]')`);
+    await tab.clock.runFor(21_000);
+    await expect.poll(() => box('contact').innerText()).toContain(words.formCheckFailed);
+    await tab.getByRole('button', { name: words.formCheckRetry }).click();
+    expect(await box('contact').innerText()).not.toContain(words.formCheckFailed);
+    // Its failure, heard only now, is not the retry's: another form waits for the same load.
+    await tab.evaluate(`window.first.onerror(); window.mountForm('signup', ${JSON.stringify(SIGNUP)})`);
+    expect(await tab.locator('script[src*="turnstile"]').count()).toBe(1);
+    expect(await box('contact').innerText()).not.toContain(words.formCheckFailed);
+    // The browser asks once for the two: the first answer is the retry's, though it was the one given up on.
+    for (const route of late) await route.fulfill({ contentType: 'text/javascript', body: TURNSTILE }).catch(() => {});
+    await expect.poll(widgets).toEqual(['contact', 'signup']);
   });
 
   it('says so when Turnstile refuses the site key', async () => {

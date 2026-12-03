@@ -968,6 +968,7 @@ describe('component packages: export and import (#371)', () => {
     const defId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }] }, { label: 'Create' })).results![0].definitionId as string;
     const { path } = await exportTo(s, defId);
     expect(readFileSync(path, 'utf8')).toContain('https://forms.example.com/f/abc');
+    expect(readFileSync(path, 'utf8')).toContain('0x4AAAAAAADnPIDROrmt1Wwj');
     const dest = await blank('Dest');
     const r = ok(await importInto(dest, path, { codeAllowed: false }));
     const landed = dest.state.components[r.results!.at(-1)!.definitionId as string];
