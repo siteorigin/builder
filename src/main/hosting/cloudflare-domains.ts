@@ -20,7 +20,7 @@
  * adding it replaced go back in its place when the author asks, in the same one change, while the name has no other.
  */
 import { Resolver } from 'node:dns/promises';
-import { HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingReplacedDns, type HostingReplacedDnsRecord } from '@shared/hosting';
+import { dnsRecordsInWords, HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingReplacedDns, type HostingReplacedDnsRecord } from '@shared/hosting';
 import { withArticle } from '@shared/collections';
 import { redactSecrets } from '../sources/redact';
 import { replacedRecordOk } from './binding';
@@ -93,14 +93,11 @@ interface ZoneRecord {
   said: string;
 }
 
-/** `rs` in words: "an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1". */
-const recordsSaid = (rs: readonly { type: string; said: string; proxied?: boolean }[]) => {
-  const each = rs.map((r) => `${withArticle(r.type)} record${r.said ? ` pointing at ${r.said}` : ''}${r.proxied ? ' (proxied)' : ''}`);
-  return each.length <= 2 ? each.join(' and ') : `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}`;
-};
+/** Records read in words, as the author may be told them: never the token. */
+const recordsSaid = (rs: readonly ZoneRecord[]) => dnsRecordsInWords(rs.map((r) => ({ type: r.type, value: r.said, proxied: r.proxied })));
 
-/** Kept records in words, as recordsSaid says them. */
-const keptSaid = (rs: readonly HostingReplacedDnsRecord[]) => recordsSaid(rs.map((r) => ({ type: r.type, said: r.content, proxied: r.proxied })));
+/** Kept records in words. */
+const keptSaid = (rs: readonly HostingReplacedDnsRecord[]) => dnsRecordsInWords(rs.map((r) => ({ type: r.type, value: r.content, proxied: r.proxied })));
 
 /** Whether two sets of records are the same records, each holding the same as before. */
 const sameRecords = (a: readonly DnsRecordInWay[], b: readonly DnsRecordInWay[]) => {

@@ -668,6 +668,66 @@ describe('the project’s deployment target', () => {
     expect(readFileSync(file, 'utf8')).toBe(before);
   });
 
+  it('keeps the records a Pages project’s domains replaced, only as the app writes them, and never a file larger than it reads (#3327)', async () => {
+    const dir = temp('project');
+    const owner = { projectId: 'prj_books', dir };
+    const zoneId = 'a'.repeat(32);
+    const pages: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'static' };
+    const kept = {
+      'shop.example.com': {
+        zoneId,
+        records: [
+          { type: 'A' as const, content: '192.0.2.10', proxied: false, ttl: 300 },
+          { type: 'AAAA' as const, content: '2001:db8::1', proxied: true, ttl: 1 },
+          { type: 'CNAME' as const, content: 'old-host.example.net', proxied: false, ttl: 86400 }
+        ]
+      }
+    };
+    await writeDeployBinding(dir, owner, { ...pages, replacedDns: kept });
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual({ ...pages, replacedDns: kept });
+    // Only the fields a kept record has are written.
+    const extra = { 'shop.example.com': { ...kept['shop.example.com'], note: VERCEL, records: kept['shop.example.com'].records.map((r) => ({ ...r, comment: VERCEL })) } };
+    await writeDeployBinding(dir, owner, { ...pages, replacedDns: extra } as HostingBinding);
+    expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toContain(VERCEL);
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual({ ...pages, replacedDns: kept });
+    // None kept is written as none.
+    await writeDeployBinding(dir, owner, { ...pages, replacedDns: {} });
+    expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).bindings.static).not.toHaveProperty('replacedDns');
+
+    const record = kept['shop.example.com'].records[0];
+    const one = (r: Record<string, unknown>, name = 'shop.example.com', zone = zoneId) => ({ ...pages, replacedDns: { [name]: { zoneId: zone, records: [r] } } });
+    for (const bad of [
+      // Only a Cloudflare Pages project's domains replace records.
+      { ...binding, replacedDns: kept },
+      { ...pages, id: 'hb_aaaaaaaaaaaaaaaaaaaaaaaa', kind: 'worker', mode: 'full', replacedDns: kept },
+      one(record, 'https://shop.example.com/'),
+      one(record, 'Shop.example.com'),
+      one(record, 'shop.example.com', 'zone/1'),
+      { ...pages, replacedDns: { 'shop.example.com': { zoneId, records: [] } } },
+      { ...pages, replacedDns: { 'shop.example.com': { zoneId, records: Array.from({ length: 21 }, (_, i) => ({ ...record, content: `192.0.2.${i + 1}` })) } } },
+      { ...pages, replacedDns: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`d${i}.example.com`, kept['shop.example.com']])) },
+      one({ ...record, type: 'TXT', content: 'v=spf1 -all' }),
+      one({ ...record, content: '2001:db8::1' }),
+      one({ ...record, type: 'AAAA', content: '192.0.2.10' }),
+      one({ ...record, type: 'CNAME', content: 'Old-Host.example.net' }),
+      one({ ...record, type: 'CNAME', content: 'localhost' }),
+      one({ ...record, type: 'CNAME', content: `${'a'.repeat(64)}.example.net` }),
+      one({ ...record, proxied: 'yes' }),
+      one({ ...record, ttl: 0 }),
+      one({ ...record, ttl: 2.5 }),
+      one({ ...record, ttl: 90000 })
+    ])
+      await expect(writeDeployBinding(dir, owner, bad as HostingBinding), JSON.stringify(bad).slice(0, 120)).rejects.toThrow(/not a deployment target/);
+
+    // As many as it keeps, each holding the longest a CNAME can: too large to read back, so never written.
+    const label = 'a'.repeat(60);
+    const long = { type: 'CNAME' as const, content: `${label}.${label}.${label}.${label}.example`, proxied: false, ttl: 1 };
+    const most = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`d${i}.example.com`, { zoneId, records: Array.from({ length: 20 }, () => long) }]));
+    await writeDeployBinding(dir, owner, pages);
+    await expect(writeDeployBinding(dir, owner, { ...pages, replacedDns: most })).rejects.toThrow(/too much to keep/);
+    expect(await readDeployBinding(dir, owner, 'static')).toEqual(pages);
+  });
+
   it('is never read or written through a link out of the project', async () => {
     const dir = temp('project');
     const outside = temp('outside');

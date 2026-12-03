@@ -10,7 +10,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2757,16 +2757,22 @@ export interface BuilderApi {
     hostingRemoveEnv(request: HostingRemoveEnvRequest): Promise<HostingRemoveEnvResult>;
     /** The author's own domains on the target (`bindingId`) for the way the website goes out now, as its host has them (#2645). */
     hostingDomains(bindingId: string): Promise<HostingDomainsResult>;
-    /** Attach a domain to the target, or report it again when it has it: the records the author adds come back. */
-    hostingAddDomain(request: HostingDomainRequest): Promise<HostingDomainResult>;
+    /**
+     * Attach a domain to the target, or report it again when it has it: the records the author adds come back. Records
+     * in its way at the host (#3327) are offered (`dns-conflict`), and replaced once the request carries its `confirm`.
+     */
+    hostingAddDomain(request: HostingAddDomainRequest): Promise<HostingDomainResult>;
     /** One domain on the target, as the host has it now. */
     hostingCheckDomain(request: HostingDomainRequest): Promise<HostingDomainResult>;
     /** What removing a domain would do to its DNS, for the confirmation to say (#3326). Changes nothing. */
     hostingDomainDns(request: HostingDomainRequest): Promise<HostingDomainDnsResult>;
     /** Who runs the DNS of the records named `names`, by their nameservers (#3330); null when that can't be said. */
     hostingDnsManager(names: string[]): Promise<DnsManager | null>;
-    /** Take a domain off the target, with the DNS record SiteOrigin Builder made for it. Any other record stays. */
-    hostingRemoveDomain(request: HostingDomainRequest): Promise<HostingRemoveDomainResult>;
+    /**
+     * Take a domain off the target, with the DNS record SiteOrigin Builder made for it. Any other record stays. The
+     * records adding it replaced (#3327) are put back when the author asks (`restore`).
+     */
+    hostingRemoveDomain(request: HostingRemoveDomainRequest): Promise<HostingRemoveDomainResult>;
     /** The Git repository the open project publishes to over HTTPS (#2289), or null: its address and branch, never a credential. */
     gitRemoteStatus(): Promise<GitRemoteResult>;
     /** Connect the open project to a Git repository, in place of any it had. The token is kept in the user's own file and never sent back. */

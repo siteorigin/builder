@@ -7,6 +7,7 @@
  * the value of a variable set on a host.
  */
 import type { ExportBrowserCheck, ExportNote } from './api';
+import { withArticle } from './collections';
 import { checkPublicUrl } from './public-url';
 import type { WebServerNodeApp } from './web-server-app';
 
@@ -1140,9 +1141,20 @@ export interface HostingAddDomainRequest extends HostingDomainRequest {
   replace?: string;
 }
 
-/** Remove a domain (#2645). `restore`: put back the records adding it replaced (#3327), when the target kept them. */
+/**
+ * Remove a domain (#2645). `restore`: put back the records adding it replaced (#3327), when the target kept them.
+ * `confirm`: the HostingDomainDnsResult's, which stands for what was kept when the author was asked: kept since, they
+ * are asked again.
+ */
 export interface HostingRemoveDomainRequest extends HostingDomainRequest {
   restore?: boolean;
+  confirm?: string;
+}
+
+/** Records in words, for the author: "an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied)". */
+export function dnsRecordsInWords(records: readonly { type: string; value: string; proxied?: boolean }[]): string {
+  const each = records.map((r) => `${withArticle(r.type)} record${r.value ? ` pointing at ${r.value}` : ''}${r.proxied ? ' (proxied)' : ''}`);
+  return each.length <= 2 ? each.join(' and ') : `${each.slice(0, -1).join(', ')} and ${each[each.length - 1]}`;
 }
 
 /** A DNS record at a domain's name that sends visitors elsewhere, as the author is shown it (#3327). */
@@ -1181,8 +1193,11 @@ export type HostingDomainResult = { ok: true; domain: HostingDomain; note?: stri
  * at the name is someone else's), so its records stay as they are; `unknown`, the host did not say.
  */
 export type HostingDomainDns = 'made' | 'kept' | 'unknown';
-/** `restore`: the records adding the domain replaced (#3327), which removing it can put back. */
-export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns; restore?: HostingDnsRecordInWay[] } | HostingFailure;
+/**
+ * `restore`: the records adding the domain replaced (#3327), which removing it can put back. `confirm` stands for them
+ * (or for none), and goes with the removal the author confirms.
+ */
+export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns; restore?: HostingDnsRecordInWay[]; confirm?: string } | HostingFailure;
 
 /**
  * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Builder made for it
