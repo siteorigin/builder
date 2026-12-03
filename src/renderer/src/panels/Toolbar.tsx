@@ -474,9 +474,10 @@ export function Toolbar() {
     ...(addsPages ? [{ separator: true }, { label: 'Add page…', icon: <FilePlus />, disabled: !!snap.readOnly, hint: snap.readOnly ? 'Read-only' : undefined, onSelect: openAddPage }] : [])
   ];
   // In a narrow window the project's name gives way (Toolbar.css), and the App menu carries the project's actions,
-  // under its name, so they read as the project's and not the app's.
+  // under its name, so they read as the project's and not the app's. The arrow keys pass the heading over, so Home, which
+  // could be the app's own, says the project's name itself.
   // Read again while the menu is open, so one open when the Project menu goes takes its rows on.
-  appMenuRows.current = !remoteShell && !projectDrawn ? [...appRows.current, { separator: true }, { heading: projectName }, ...projectRows.current] : appRows.current;
+  appMenuRows.current = !remoteShell && !projectDrawn ? [...appRows.current, { separator: true }, { heading: projectName }, ...projectRows.current.map((row) => (row.label === 'Home' ? { ...row, ariaLabel: `Home, ${projectName}` } : row))] : appRows.current;
   // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
   const placeGlyph = seo ? (
     <SearchCheck aria-hidden="true" />

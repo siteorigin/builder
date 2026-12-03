@@ -24,6 +24,10 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Toolbar } from ${renderer('panels/Toolbar')};`,
   `import { setState, useStore } from ${renderer('store')};`,
+  `import { setShownPageReturn } from ${renderer('lib/actions')};`,
+  // The canvas's part, which takes the frame back to the page the editor shows.
+  'window.returns = 0;',
+  'setShownPageReturn(() => { window.returns++; useStore.setState({ sitePreviewAt: null }); });',
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Toolbar)));",
@@ -381,19 +385,22 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     const go = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { storeSet: (p: unknown) => void }).storeSet(p), patch);
     const row = () => page.locator('[role="menu"] [role="menuitem"]').filter({ has: page.locator('.lucide-house') });
     const clear = { leftTab: 'layers', postView: 'write', post: null, mode: 'edit', pageId: other, definitionMode: null, templateMode: null };
-    for (const [where, patch] of [
-      ['another page', {}],
-      ['a component edited everywhere', { definitionMode: { definitionId, returnPageId: other } }],
-      ['an entry layout', { templateMode: post }],
-      ['an index layout', { templateMode: { collectionId: 'posts', entryId: null, archive: true } }],
-      ['the SEO view', { leftTab: 'seo' }],
-      ['Site settings', { leftTab: 'site' }],
-      ['Content', { leftTab: 'posts' }],
-      ['the post writer', { leftTab: 'posts', post }],
-      ['Preview', { mode: 'preview' }]
-    ] as [string, Record<string, unknown>][]) {
+    const title = state.pages[other].title;
+    for (const [where, starts, patch] of [
+      ['another page', title, {}],
+      ['a component edited everywhere', state.components[definitionId].name, { definitionMode: { definitionId, returnPageId: other } }],
+      ['an entry layout', `${name} layout`, { templateMode: post }],
+      ['an index layout', `${name} index layout`, { templateMode: { collectionId: 'posts', entryId: null, archive: true } }],
+      ['the SEO view', 'SEO', { leftTab: 'seo' }],
+      ['Site settings', 'Site settings', { leftTab: 'site' }],
+      ['Content', name, { leftTab: 'posts' }],
+      ['the post writer', 'First post', { leftTab: 'posts', post }],
+      ['Preview', title, { mode: 'preview' }]
+    ] as [string, string, Record<string, unknown>][]) {
       await go(clear);
       await go(patch);
+      // Somewhere else to begin with, or on the other page itself.
+      expect(await place(), where).toBe(starts);
       await projectMenu().click();
       await row().click();
       // Preview goes on previewing, on the home page, as choosing it in the Page menu does.
@@ -401,6 +408,22 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
       expect(await place(), where).toBe(home);
       expect(await homeGlyphs(), where).toBe(1);
     }
+    // An entry previewed in the site ends there (the editor then goes back to Edit, see Editor).
+    await go({ ...clear, leftTab: 'posts', post, postView: 'preview', mode: 'preview' });
+    expect(await place()).toBe('First post');
+    await projectMenu().click();
+    await row().click();
+    expect(await at()).toMatchObject({ pageId: homeId, workspace: null, postView: 'write' });
+    expect(await place()).toBe(home);
+    // Previewing a collection's index over the home page: the frame is asked back to it, still in Preview.
+    await go({ ...clear, pageId: homeId, mode: 'preview', sitePreviewAt: state.collections.posts.settings.route });
+    expect(await place()).toBe(`${name} index`);
+    await page.evaluate('window.returns = 0');
+    await projectMenu().click();
+    await row().click();
+    expect(await page.evaluate('window.returns')).toBe(1);
+    expect(await at()).toMatchObject({ pageId: homeId, mode: 'preview' });
+    expect(await place()).toBe(home);
     // The home page can change while the menu is open: the row goes to the one the site has now.
     await go(clear);
     await projectMenu().click();
@@ -515,7 +538,13 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
     // Under the project's name, so they don't read as the app's.
     expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('Test Studio')]);
-    expect(await page.locator('[role="menu"] .menu-label + [role="menuitem"]').innerText()).toBe('Home');
+    const first = page.locator('[role="menu"] .menu-label + [role="menuitem"]');
+    expect(await first.innerText()).toBe('Home');
+    // Heard with the project's name too, as the arrow keys pass the heading over.
+    expect(await first.getAttribute('aria-label')).toBe('Home, Test Studio');
+    await set({ pageId: state.site.pageOrder.find((id) => id !== state.site.homePageId) });
+    await first.click();
+    expect(await place()).toBe(home);
   });
 
   it('locks the design from the Project menu, saying what that means, and shows it locked (#2897)', async () => {
