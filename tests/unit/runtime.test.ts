@@ -87,6 +87,16 @@ describe('production build worker', () => {
     await after;
   });
 
+  it('asks for a server that holds its own packages only in the build told to (#3338)', async () => {
+    const builds = [buildProject('/project', undefined, { bundlePackages: true }), buildProject('/project')];
+    // Why one couldn't hold a package comes back as the worker said it.
+    const failure = { message: '“p” is, or needs, a native addon.', code: 'UNBUNDLED_PACKAGE' };
+    workers[0].emit('message', { type: 'built', ok: false, error: failure.message, failure, logs: [] });
+    workers[1].emit('message', { type: 'built', ok: true, logs: [] });
+    expect(await Promise.all(builds)).toMatchObject([{ ok: false, failure }, { ok: true }]);
+    expect(workers.map((w) => w.posted)).toEqual([[{ type: 'build', dir: '/project', bundlePackages: true }], [{ type: 'build', dir: '/project' }]]);
+  });
+
   it('builds a static website with the public variables it is given, and nothing else of them (#3041)', async () => {
     const p = buildProject('/project', undefined, { publicEnv: { PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', CRM_KEY: 'sk_live', public_lower: 'x', PUBLIC_: 'y', NODE_ENV: 'development', PUBLIC_BAD: 5 as unknown as string } });
     expect(forked[0].env).toMatchObject({ PUBLIC_MAP_KEY: 'pk_123', PUBLIC_EMPTY: '', NODE_ENV: 'production' });

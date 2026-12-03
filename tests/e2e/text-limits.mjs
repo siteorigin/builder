@@ -164,7 +164,7 @@ await selectHero();
 assert.equal(await imageDescription().inputValue(), shortAlt);
 
 step('refused text for a page that is then removed goes, offered to copy');
-const added = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Studio notes', route: '/studio-notes/', starter: 'intro' }] }, { label: 'Add page' }));
+const added = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Studio notes', route: '/studio-notes/', layoutId: 'intro' }] }, { label: 'Add page' }));
 assert.ok(added.ok, JSON.stringify(added));
 const notesId = added.results[0].pageId;
 await openPage('Studio notes', '/studio-notes/');

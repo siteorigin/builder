@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +8,7 @@ import { applyOperations } from '@engine/apply';
 import { FOUNDATION_OBJECT_TEXT, labelKeyFor, missingSectionLinks, renderedContent, shippedCode, siteLinks } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { findTheme } from '@catalogue/index';
-import { contentFields, contentSearch, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+import { contentFields, contentSearch, contentTarget, entryTarget, entryTextAt, findContent, placedSections, planReplace, sampleContactMatches, sampleScan, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
 import { entryRoute } from '@shared/collections';
 import { ProjectSession } from '../../src/main/project/session';
 import { P, item as dslItem, prop } from '@catalogue/dsl';
@@ -1238,6 +1238,50 @@ describe('the starter’s sample contact details (#15)', () => {
     expect(onHome()).toEqual(['Button label']);
     about.draft = true;
     expect(onHome()).toEqual([]);
+  });
+
+  it('carried from state to state, reads again only the pages an edit changed and finds what a fresh scan finds', () => {
+    let s = fresh();
+    const home = s.pages[s.site.homePageId];
+    const about = pageAt(s, '/about/');
+    // A button on Home to About, labelled with the sample address: shown while About is published.
+    home.nodes.n_mail_btn = { id: 'n_mail_btn', kind: 'link', label: 'hello@example.com', link: { type: 'page', target: about.id }, appearance: 'primary' };
+    home.rootIds.push('n_mail_btn');
+    const scan = sampleScan();
+    const same = (state: ProjectState) => {
+      const carried = sampleContactMatches(state, scan);
+      expect(carried).toEqual(sampleContactMatches(state));
+      return carried;
+    };
+    const footerEmails = (groups: ReturnType<typeof sampleContactMatches>) => groups.find((g) => g.kind === 'email')!.matches.filter((m) => m.field.where === 'Footer');
+    const before = same(s);
+    const onHome = (groups: ReturnType<typeof sampleContactMatches>) => groups.flatMap((g) => g.matches).filter((m) => m.field.owner.id === home.id).map((m) => m.match);
+    expect(onHome(before)).toEqual(['hello@example.com']);
+    // An edit of Contact's content: Contact is read again, and the shared footer's matches are the very ones found before.
+    const contact = Object.values(pageAt(s, '/contact/').nodes).find((n): n is InstanceNode => n.kind === 'instance' && Object.values(n.props).some((v) => typeof v === 'string'))!;
+    const textProp = Object.entries(contact.props).find(([, v]) => typeof v === 'string')![0];
+    s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, nodeId: contact.id, prop: textProp, value: 'Write to hello@example.com' }]).state;
+    const edited = same(s);
+    expect(footerEmails(edited)[0]).toBe(footerEmails(before)[0]);
+    expect(edited.find((g) => g.kind === 'email')!.matches.some((m) => m.field.nodeId === contact.id && m.match === 'hello@example.com')).toBe(true);
+    // About's settings changing (a draft) changes what Home shows without Home changing: every page is read again.
+    s = applyOperations(s, [{ type: 'page.update', pageId: about.id, draft: true }]).state;
+    expect(onHome(same(s))).toEqual([]);
+    s = applyOperations(s, [{ type: 'page.update', pageId: about.id, draft: false }]).state;
+    expect(onHome(same(s))).toEqual(['hello@example.com']);
+    // A change outside the pages (the site's own settings) reads every page again too.
+    s = applyOperations(s, [{ type: 'site.update', name: 'Another Studio' }]).state;
+    const renamed = same(s);
+    expect(footerEmails(renamed)[0]).not.toBe(footerEmails(before)[0]);
+    // So does the next day: a list of entries can show only those from today on.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(Date.now() + 86_400_000));
+      s = applyOperations(s, [{ type: 'instance.setProp', owner: { kind: 'page', id: pageAt(s, '/contact/').id }, nodeId: contact.id, prop: textProp, value: 'Write to us' }]).state;
+      expect(footerEmails(same(s))[0]).not.toBe(footerEmails(renamed)[0]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('replaces each detail everywhere in one step, the number as written and as dialled, and finds none left', () => {

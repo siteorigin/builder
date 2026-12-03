@@ -177,7 +177,7 @@ await menu.waitFor({ state: 'detached' });
 
 step('usage locations show where a component is placed, and deleting a used one reviews where instead');
 // A second page with its own card below the fold, so choosing a location has to switch pages and scroll there.
-const [{ pageId: floor }] = await apply([{ type: 'page.create', title: 'Floor plan', starter: 'intro' }], 'Add page');
+const [{ pageId: floor }] = await apply([{ type: 'page.create', title: 'Floor plan', layoutId: 'intro' }], 'Add page');
 const card = Object.values((await snapshot()).components).find((d) => d.name === 'Exhibitor card').id;
 await apply([...Array(4)].map(() => ({ type: 'node.insert', owner: { kind: 'page', id: floor }, componentId: 'content.text' })), 'Insert text sections');
 const [{ nodeId: onFloor }] = await apply([{ type: 'node.insert', owner: { kind: 'page', id: floor }, definitionId: card }], 'Insert Exhibitor card');

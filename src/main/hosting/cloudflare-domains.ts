@@ -18,6 +18,7 @@
  */
 import { Resolver } from 'node:dns/promises';
 import { hostingDomainName, type HostingDnsRecord, type HostingDomain } from '@shared/hosting';
+import { withArticle } from '@shared/collections';
 import { redactSecrets } from '../sources/redact';
 import { HostingError, type EnvTarget } from './provider';
 import {
@@ -254,7 +255,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     if (zone && other)
       throw new HostingError(
         'failed',
-        `${name} already has a ${other.type} record in the Cloudflare DNS of ${zone.name}${other.said ? `, pointing at ${other.said}` : ''}. Remove it in Cloudflare’s DNS settings, then add the domain again.`
+        `${name} already has ${withArticle(other.type)} record in the Cloudflare DNS of ${zone.name}${other.said ? `, pointing at ${other.said}` : ''}. Remove it in Cloudflare’s DNS settings, then add the domain again.`
       );
 
     let domain: PagesDomain | null = null;

@@ -354,7 +354,7 @@ describe('asking visitors for consent', () => {
 
   it('asks a site whose only third-party request is a font stylesheet', () => {
     const s = run(fresh(), { type: 'site.update', headCode: '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">', privacyConsent: true });
-    expect(showsConsent(s.site)).toBe(true);
+    expect(showsConsent(s)).toBe(true);
     const head = publishedHead(s);
     expect(head.indexOf('<template')).toBeGreaterThan(0);
     expect(head.slice(0, head.indexOf('<template'))).not.toContain('fonts.googleapis.com');

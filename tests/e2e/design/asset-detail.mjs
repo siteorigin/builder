@@ -25,7 +25,7 @@ const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-d
 mkdirSync(OUT, { recursive: true });
 // Resolved, because Vite fails to import through a symlinked project path (macOS tmpdir is one).
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-detail-')));
-const STARTER = resolve('resources/starter-assets');
+const STARTER = resolve('tests/fixtures/sample-photos');
 const TALL = 2000;
 
 // ---- Fixtures: a large photo that records where it was taken, and an ordinary one to replace with ----

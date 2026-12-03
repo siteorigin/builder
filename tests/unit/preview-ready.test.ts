@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { homeClientModules, PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForEndpointRoute, waitForPreviewPage, WARM_SERVER_MODULES, warmRouteModules } from '../../src/runtime/preview-ready';
 import { PREVIEW_FIRST_PAGE, PREVIEW_STEP_LIMIT_MS } from '../../src/shared/preview-start';
 
 describe('generated preview client URLs', () => {
@@ -139,6 +139,82 @@ describe('the home page’s modules the preview transforms ahead of the canvas',
     const anything = () => true;
     for (const route of ['/../../secrets', '/./about', '/.siteorigin/x', '/a\\..\\b', '/%2e%2e/x', '/a?b', '/a#b'])
       expect(homeClientModules(routes, route, anything)).toEqual(['/src/routes/+layout.svelte']);
+  });
+});
+
+describe('a page’s modules compiled for the server ahead of it being opened', () => {
+  /**
+   * A server whose modules import what `graph` says, recording what is entered in its graph and compiled, in order. It
+   * has seen `seen` already (compiled, or `invalidated` since); `fails` do not compile; `slow` take a while.
+   */
+  const serverOf = (graph: Record<string, string[]>, { seen = [] as string[], invalidated = [] as string[], fails = [] as string[], slow = [] as string[] } = {}) => {
+    const log: string[] = [];
+    const entered = new Set([...seen, ...invalidated]);
+    return {
+      log,
+      compiled: () => log.filter((l) => l.startsWith('compile ')).map((l) => l.slice(8)),
+      moduleGraph: {
+        getModuleByUrl: async (url: string) => (entered.has(url) ? { transformResult: invalidated.includes(url) ? null : { deps: graph[url] ?? [] } } : undefined),
+        ensureEntryFromUrl: async (url: string) => void (entered.add(url), log.push(`enter ${url}`))
+      },
+      transformRequest: async (url: string) => {
+        log.push(`compile ${url}`);
+        if (slow.includes(url)) await new Promise((r) => setTimeout(r, 20));
+        if (fails.includes(url)) throw new Error(`${url} does not compile`);
+        return { deps: graph[url] ?? [] };
+      }
+    };
+  };
+  const PAGE = ['/src/routes/+layout.svelte', '/src/routes/about/+page.svelte'];
+  const always = () => true;
+
+  it('compiles the page’s own modules and the project’s modules they import, each once, entering each before reading it', async () => {
+    const server = serverOf({
+      '/src/routes/+layout.svelte': ['/src/lib/Header.svelte', '/node_modules/.vite/deps/svelte.js', 'svelte/internal'],
+      '/src/routes/about/+page.svelte': ['/src/lib/Header.svelte', '/src/lib/Team.svelte'],
+      '/src/lib/Team.svelte': ['/src/lib/Person.svelte', '/src/routes/+layout.svelte']
+    });
+    await warmRouteModules(server, PAGE, always);
+    expect([...server.compiled()].sort()).toEqual([...PAGE, '/src/lib/Header.svelte', '/src/lib/Team.svelte', '/src/lib/Person.svelte'].sort());
+    for (const url of server.compiled()) expect(server.log.indexOf(`enter ${url}`)).toBeLessThan(server.log.indexOf(`compile ${url}`));
+  });
+
+  it('compiles only modules the server has never seen, following the imports of those it has, so the runner is never told an old module is current', async () => {
+    const graph = { '/src/routes/+layout.svelte': ['/src/lib/Header.svelte', '/src/lib/Footer.svelte'], '/src/routes/about/+page.svelte': ['/src/lib/Team.svelte'], '/src/lib/Team.svelte': ['/src/lib/Person.svelte'] };
+    // The layout was compiled for home; the team list changed since it was run there.
+    const server = serverOf(graph, { seen: ['/src/routes/+layout.svelte', '/src/lib/Header.svelte'], invalidated: ['/src/lib/Team.svelte'] });
+    await warmRouteModules(server, PAGE, always);
+    expect([...server.compiled()].sort()).toEqual(['/src/lib/Footer.svelte', '/src/routes/about/+page.svelte'].sort());
+  });
+
+  it('goes on past a module that fails, and waits for every import still compiling', async () => {
+    const server = serverOf({ '/src/routes/about/+page.svelte': ['/src/lib/Broken.svelte', '/src/lib/Slow.svelte'], '/src/lib/Slow.svelte': ['/src/lib/Deep.svelte'] }, { fails: [PAGE[0], '/src/lib/Broken.svelte'], slow: ['/src/lib/Slow.svelte'] });
+    await expect(warmRouteModules(server, PAGE, always)).resolves.toBeUndefined();
+    expect(server.compiled()).toContain('/src/lib/Deep.svelte');
+  });
+
+  it('compiles no more than 200 modules, however many the project has', async () => {
+    expect(WARM_SERVER_MODULES).toBe(200);
+    const graph = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`/src/lib/M${i}.svelte`, [`/src/lib/M${i + 1}.svelte`]]));
+    const server = serverOf({ ...graph, [PAGE[1]]: ['/src/lib/M0.svelte'] });
+    await warmRouteModules(server, PAGE, always);
+    expect(server.compiled().length).toBe(200);
+  });
+
+  it('stops once a save is on its way or the server is no longer the one asked, compiling nothing more', async () => {
+    const graph = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`/src/lib/M${i}.svelte`, [`/src/lib/M${i + 1}.svelte`]]));
+    const server = serverOf({ ...graph, [PAGE[1]]: ['/src/lib/M0.svelte'] });
+    let open = true;
+    const compile = server.transformRequest;
+    server.transformRequest = async (url) => {
+      if (url === '/src/lib/M3.svelte') open = false;
+      return compile(url);
+    };
+    await warmRouteModules(server, PAGE, () => open);
+    expect(server.compiled()).toContain('/src/lib/M3.svelte');
+    expect(server.compiled()).not.toContain('/src/lib/M4.svelte');
+    await warmRouteModules(server, ['/src/routes/team/+page.svelte'], () => false);
+    expect(server.log.some((l) => l.includes('team'))).toBe(false);
   });
 });
 

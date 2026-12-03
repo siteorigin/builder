@@ -133,6 +133,18 @@ export interface AppSettings {
   };
 }
 
+/**
+ * Whether the credentials saved on this computer (API keys, source secrets, and the sign-ins to hosts, web servers and Git
+ * repositories) are encrypted with a key the operating system keeps (#3200). Never a credential itself.
+ */
+export interface CredentialProtection {
+  on: boolean;
+  /** Whether this launch can change it: an automated one never uses the operating system's keys. */
+  available: boolean;
+  /** What keeps saved credentials from being read now, or null. */
+  problem: string | null;
+}
+
 /** What Git the app has for saved versions: the bundled one, which needs nothing installed, and the computer's own. */
 export interface GitRuntimeInfo {
   bundled: { engine: 'isomorphic-git'; ready: true; version: string } | { engine: 'isomorphic-git'; ready: false; reason: string };
@@ -154,9 +166,11 @@ export interface ProviderStatus {
   label: string;
   configured: boolean;
   source: 'stored' | 'session' | 'environment' | null;
-  /** Keys live in a local file for this user account; the OS keychain is never used. */
+  /** Keys live in a local file for this user account, encrypted while CredentialProtection is on. */
   storage: 'local-file';
   models: Array<{ id: string; label: string; note?: string }>;
+  /** Why the saved keys could not be read (encrypted and locked, say): no key is known then, and none can be saved. */
+  keysProblem?: string;
   /** Shown wherever the user decides what to send: project content would leave this computer. */
   warning?: string;
   /**
@@ -610,10 +624,18 @@ export interface SavedAltReview {
 export interface CreateProjectOptions {
   name: string;
   parentDir: string;
-  starter: 'business' | 'blank' | 'showcase';
+  /** One of the theme's site kits by ID, `blank`, or the dev-only `showcase` (catalogue/starters.ts startersFor). */
+  starter: string;
   sampleImages: boolean;
-  /** The theme the site starts with; without one, the default theme. It can be changed any time in Site styles. */
+  /** The theme the site starts with; without one, the default theme. Themes of one family can be swapped in Site styles; any other is a redesign. */
   themeId?: string;
+  /** One of the theme's style variations, over the kit's own; null: none. */
+  variation?: string | null;
+  /**
+   * A redesign of the open project (engine/redesign.ts): the new site, made from `starter` on `themeId`, takes the open
+   * project's site details, collections and entries, and library files. The open project is left as it is.
+   */
+  redesign?: boolean;
   /** Names this attempt in its progress events, so a dialog follows only its own (another may still be running). */
   attempt?: string;
 }
@@ -791,7 +813,7 @@ export interface ExportNotesConsent extends ExportNotesChoice {
  * layout (shown on `entryId`'s page).
  */
 export type EditorDestination =
-  | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'service' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
+  | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'service' | 'turnstile' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   // `notFound` is the Not-found page's settings. `from` goes with `redirects`: the old address that needs a redirect.
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' | 'visibility' | 'notFound'; from?: string }
   /**
@@ -2220,10 +2242,27 @@ export interface BuilderApi {
     catalogue(): Promise<PackCatalogue>;
     /** A pack's preview image as a data URL, or null when it has none. */
     packPreview(packId: string, file: string): Promise<string | null>;
+    /**
+     * My themes: choose a .sopack file and install the theme in it (a newer release replaces the installed one). The
+     * themes are loaded again at once, and `packs:changed` brings the new catalogue.
+     */
+    installTheme(): Promise<{ ok: true; id: string; name: string; version: string; signed: boolean; replaced: string | null } | { ok: false; message: string; canceled?: true }>;
+    /** Remove an installed theme (never one that ships with the app, nor the open project's). */
+    removeTheme(id: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    /** The licence keys of bought themes, each shown by its last characters. */
+    themeLicenses(): Promise<Array<{ id: string; hint: string; themeId?: string; addedAt: string }>>;
+    addThemeLicense(key: string): Promise<{ ok: true } | { ok: false; message: string }>;
+    removeThemeLicense(id: string): Promise<void>;
+    /** The SiteOrigin theme store's themes, once it is open. */
+    themeStore(): Promise<{ ok: true; themes: Array<{ id: string; name: string; description: string; version: string; url: string; owned: boolean }> } | { ok: false; message: string }>;
     getSettings(): Promise<AppSettings>;
     setSettings(patch: SettingsPatch): Promise<AppSettings>;
     /** The Git saved versions use (#1153): the bundled one, ready or why not, and the computer's own if it has one. */
     gitRuntime(): Promise<GitRuntimeInfo>;
+    /** Whether saved credentials are encrypted with a key the operating system keeps, off until turned on here (#3200). */
+    credentialProtection(): Promise<CredentialProtection>;
+    /** Encrypt every saved credential, or keep them as plain files again: how they are kept after, and why when it did not work. */
+    setCredentialProtection(on: boolean): Promise<CredentialProtection & { failed?: string }>;
     openExternal(url: string): Promise<void>;
     /** Which build this is, as Help > Copy Build Details copies it, to quote in a report. */
     buildDetails(): Promise<string>;
@@ -2322,6 +2361,11 @@ export interface BuilderApi {
     apply(batch: EditBatch, opts?: { label?: string; coalesceKey?: string; steps?: string[]; opening?: string }): Promise<ApplyResult>;
     /** Wait for a generated page to be served by the current preview before opening it. Null while the preview starts. */
     previewRouteReady(route: string, revision: number): Promise<boolean | null>;
+    /**
+     * Compile the modules of the page at `route` in the running preview, ahead of it being opened (a page pointed at in
+     * Pages): nothing of the page runs. Nothing happens while no preview is ready.
+     */
+    warmPreviewRoute(route: string): Promise<void>;
     /** The canvas's frame shows `frame`, settled, in `opening`: pictured for the project's next opening (#1766). */
     keepPage(opening: string, frame: KeptFrame): Promise<void>;
     /** The page `frame` shows (as it is pictured) has `place` as its remembered element now, as the next opening selects it again (#1766). */
@@ -2452,6 +2496,12 @@ export interface BuilderApi {
      * from Fontsource, downloaded. All its files land together, as the project's own fonts, or none do. Answers with
      * the family the project now has and the font stack that uses it.
      */
+    /**
+     * Import an installed theme's sample pictures (by their IDs in the theme) into the open project's library, under the
+     * IDs its page layouts and patterns name them by, before one of those is placed. Pictures already there are kept.
+     */
+    /** Add a theme's sample pictures to the library, outside undo; `revision` says what it moved the project from and to. */
+    importThemeSamples(packId: string, mediaIds: string[]): Promise<{ ok: true; imported: number; revision?: { from: number; to: number } } | { ok: false; message: string }>;
     addLibraryFont(ref: LibraryFontRef, opening: string): Promise<{ ok: boolean; family?: string; stack?: string; assetIds?: string[]; message?: string; note?: string }>;
     /** A file of a font library family to draw its preview with, and the words to draw. */
     fontLibraryPreview(ref: LibraryFontRef, /** The author's own words, whose characters' files come too. */ text?: string): Promise<{ ok: true; /** The files to draw it with, each for its own characters. */ files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string; /** "300 700" for a variable file. */ weight: string }>; sample: string; /** The family's weights ("100 900"), each of them when its files are one weight each, whether it has italics, and its licence. */ facts: { weights: string; steps?: number[]; italic: boolean; license: string }; /** The characters of `text` the family has no file for. */ missing: string; /** Whether a file it needed could not be fetched. */ partial: boolean } | { ok: false; message: string }>;
@@ -2989,6 +3039,8 @@ export interface BuilderApi {
    */
   on(channel: 'project:changed', cb: (snap: ProjectSnapshot) => void): () => void;
   on(channel: 'project:closed', cb: () => void): () => void;
+  /** A theme was installed or removed (Settings → Themes): the catalogue as it is now. */
+  on(channel: 'packs:changed', cb: (catalogue: PackCatalogue) => void): () => void;
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;

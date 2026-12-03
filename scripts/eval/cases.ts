@@ -743,7 +743,7 @@ export const EVAL_CASES: EvalCase[] = [
     category: 'page',
     prompt: `${CLINIC_ASK}\n\n${CLINIC_DRAFT}`,
     // A page just made with only its introduction (the page's title), as Add page's Page introduction starter makes it.
-    setup: (state) => Object.assign(state, applyOperations(state, [{ type: 'page.create', title: 'Repair café', route: '/repair-cafe/', starter: 'intro' }]).state),
+    setup: (state) => Object.assign(state, applyOperations(state, [{ type: 'page.create', title: 'Repair café', route: '/repair-cafe/', layoutId: 'intro' }]).state),
     pageScope: '/repair-cafe/',
     grade: ({ before, after }) => [...pastedChecks(before, after, '/repair-cafe/', CLINIC_DRAFT, CLINIC_BLOCKS), ...restUntouched(before, after, '/repair-cafe/')],
     script: () => [

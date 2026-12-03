@@ -1670,6 +1670,8 @@ export interface ProjectManifest {
    * …"): Project health still knows that text as the starter's after the site is renamed.
    */
   starterSiteName?: string;
+  /** The site kit the project was made from, and its theme: what Project health reads that sample text from. */
+  starterKit?: { theme: string; kit: string };
   /**
    * The pages the starter made besides Home, by ID, each with what it was as the starter made it (see starterPageMark):
    * while a page is still exactly that, a WordPress import may put a page with the same address in its place (#3097).

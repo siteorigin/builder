@@ -289,6 +289,14 @@ describe('role operations', () => {
 });
 
 describe('checking a batch', () => {
+  it('lets a collaborator add the site theme’s layouts and patterns, and leaves another theme’s to the host', () => {
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'About', layoutId: 'about' }] })).toMatchObject({ ok: true });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'pattern.insert', owner: page, parentId: null, patternId: 'cta' }] })).toMatchObject({ ok: true });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'About', layoutId: 'about', layoutTheme: 'studio' }] })).toMatchObject({ ok: false });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'pattern.insert', owner: page, parentId: null, patternId: 'cta', packId: 'studio' }] })).toMatchObject({ ok: false });
+    expect(checkEditBatch('copy-editor', { operations: [{ type: 'theme.applyVariation', variationId: 'ink' }] })).toMatchObject({ ok: false });
+  });
+
   it('accepts a collaborator’s visual edits and returns them as parsed, not as sent', () => {
     const result = checkEditBatch('collaborator', { operations: [{ ...setText, note: 'dropped' }, setStyle], expectedRevision: 4, label: 'Edit text' });
     expect(result).toEqual({ ok: true, value: { operations: [setText, setStyle], expectedRevision: 4, label: 'Edit text' } });
@@ -353,7 +361,7 @@ describe('checking a batch', () => {
   });
 
   it('lets a collaborator add a page, but not make it a draft', () => {
-    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', starter: 'services', addToNavigation: true }] })).toMatchObject({ ok: true });
+    expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'Workshops', route: '/workshops/', layoutId: 'services', addToNavigation: true }] })).toMatchObject({ ok: true });
     for (const field of [{ draft: true }, { draft: false }])
       expect(checkEditBatch('collaborator', { operations: [{ type: 'page.create', title: 'News', ...field }] }), Object.keys(field)[0]).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 0 } });
   });

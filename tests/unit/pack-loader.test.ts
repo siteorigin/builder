@@ -3,7 +3,7 @@
  * and a malformed or unsafe one is refused whole with a reason, while the others still load.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -12,7 +12,10 @@ import { BUNDLED_PACK_IDS, type AuthoredPack, type PackManifest } from '@catalog
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
 import { buildPack, fileSource, writeRelease } from '../../src/main/packs/build';
-import { loadPackDir, loadPacks, type PackRoot } from '../../src/main/packs/loader';
+import { COMMERCIAL_THEME_LICENSE, loadPackDir, loadPacks, type PackRoot } from '../../src/main/packs/loader';
+import { PACK_SIGNATURE, newPackKeyPair, signPackManifest, trustPackKeyForTests } from '../../src/main/packs/signing';
+import { installPackFile, removeInstalledPack } from '../../src/main/packs/install-file';
+import { zipEntries } from '../../src/main/zip';
 import { readPackFile, registerPackFiles } from '../../src/main/packs/files';
 import { loadInstalledPacks, packPreview } from '../../src/main/packs/installed';
 import { defaultTheme, findTheme, registerPacks } from '@catalogue/index';
@@ -70,11 +73,15 @@ const asManaged = (c: ComponentDefinition): ComponentDefinition => {
  * A third-party pack: Foundation's components, as the app loads them, under another identity, with one font. `reuse`
  * keeps Foundation's own code components as they are; otherwise the pack brings data only.
  */
+/** One entry layout holding `tree`, as a pack's collection layouts. */
+const entryLayout = (tree: unknown) => [{ id: 'article', name: 'Article', description: 'One entry.', target: 'entry' as const, tree: tree as never }];
+
 function studio(id = 'studio', reuse = false, change: (c: ComponentDefinition) => ComponentDefinition = (c) => c): AuthoredPack {
   // Foundation itself, never the default theme standing in for it when another load has replaced the registry.
   const foundation = findTheme('foundation');
   if (!foundation) throw new Error('Foundation is not registered.');
-  const author = createPack(metaOf(foundation, { id, name: 'Studio', version: '1.0.0', license: 'MIT', devOnly: undefined, fonts: [builtinFont('Lora')] }));
+  // Without Foundation's content, which shows sample pictures a release built here does not carry.
+  const author = createPack(metaOf(foundation, { id, name: 'Studio', version: '1.0.0', license: 'MIT', devOnly: undefined, fonts: [builtinFont('Lora')], pageLayouts: undefined, patterns: undefined, siteKits: undefined, collectionLayouts: undefined, defaults: undefined }));
   return author.define(foundation.components.map((c) => author.adopt(change(c.kind === 'code' && !reuse ? asManaged(c) : c))));
 }
 /** Copy a release the app ships (Foundation, or the development fixture) into `root`, as it is committed. */
@@ -149,18 +156,17 @@ function editSampled(dir: string, change: (props: Record<string, Record<string, 
 const sampled = (): AuthoredPack => studio('studio', false, (c) => (c.componentId === 'hero.centered' ? { ...c, properties: { ...c.properties, ...sampleProperties() } } : c));
 
 describe('loading a theme pack release', () => {
-  it('loads a pack whose design and article layout draw decorative dividers (issue #356)', async () => {
+  it('loads a pack whose design and collection layout draw decorative dividers (issue #356)', async () => {
     const root = tmp();
     const dir = await release(root);
     edit(dir, (m) => {
       const def = m.components.find((c) => c.componentId === 'media.carousel')!;
       def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'icon', icon: 'leaf' } as never;
-      const at = m.articleTemplate!.rootIds[0];
-      m.articleTemplate!.nodes[at] = { ...m.articleTemplate!.nodes[at], kind: 'divider', shape: 'wave' } as never;
+      m.collectionLayouts = entryLayout({ rootIds: ['d'], nodes: { d: { id: 'd', kind: 'divider', shape: 'wave' } } });
     });
     const { pack } = await loadPackDir(dir, user(root));
     expect(pack.components.find((c) => c.componentId === 'media.carousel')!.tree!.nodes.caption).toMatchObject({ shape: 'icon', icon: 'leaf' });
-    expect(Object.values(pack.articleTemplate!.nodes)).toContainEqual(expect.objectContaining({ kind: 'divider', shape: 'wave' }));
+    expect(Object.values(pack.collectionLayouts![0].tree.nodes)).toContainEqual(expect.objectContaining({ kind: 'divider', shape: 'wave' }));
   });
 
   it('loads a valid pack exactly as it was built, with its digest and files', async () => {
@@ -174,9 +180,8 @@ describe('loading a theme pack release', () => {
     expect(JSON.stringify(pack.components)).toBe(JSON.stringify(studio().components));
     expect(pack.components[0].id).toBe('studio.shell.header');
     expect(pack.fonts.map((f) => f.name)).toEqual(['Lora']);
-    // The article layout a new collection starts with comes through as built.
-    expect(pack.articleTemplate?.rootIds).toHaveLength(1);
-    expect(pack.articleTemplate).toEqual(studio().articleTemplate);
+    // The theme's content comes through as built.
+    expect(pack.styleVariations).toEqual(studio().styleVariations);
     expect([...files.keys()].sort()).toEqual(Object.keys(manifestOf(dir).files).sort());
     expect(files.get(firstFont(dir))!.sha256).toBe(fileSource(join(dir, firstFont(dir))).sha256);
   });
@@ -213,10 +218,12 @@ describe('loading a theme pack release', () => {
 
   const refusals: Array<[string, (dir: string) => void | Promise<void>, RegExp]> = [
     ['a manifest that is not JSON', (d) => writeFileSync(join(d, 'pack.json'), '{ "id": '), /pack\.json is not valid JSON/],
-    ['a newer release format', (d) => edit(d, (m) => (m.format = 2)), /release format 2; this app reads format 1/],
+    ['a dependency the pack does not have', (d) => edit(d, (m) => (m.components.find((c) => c.kind === 'managed')!.dependencies = ['studio.nope'])), /depends on "studio\.nope", which the pack does not have/],
+    ['a newer release format', (d) => edit(d, (m) => (m.format = 3)), /release format 3; this app reads format 2/],
     ['a missing name', (d) => edit(d, (m) => delete (m as Partial<PackManifest>).name), /malformed at name/],
-    // A pack's article layout is elements and text only: a placed component could be one the project lacks.
-    ['an article layout that places a component', (d) => edit(d, (m) => (m.articleTemplate = { rootIds: ['a'], nodes: { a: { id: 'a', kind: 'instance', definitionId: 'x', props: {} } } })), /malformed at articleTemplate\.nodes\.a\.kind/],
+    // Theme content names components by their ID in the pack: a project's definition could be one the project lacks.
+    ['a collection layout that names a project definition', (d) => edit(d, (m) => (m.collectionLayouts = entryLayout({ rootIds: ['a'], nodes: { a: { id: 'a', kind: 'instance', definitionId: 'x', props: {} } } }))), /node "a" names a project definition/],
+    ['a collection layout that places a component the pack lacks', (d) => edit(d, (m) => (m.collectionLayouts = entryLayout({ rootIds: ['a'], nodes: { a: { id: 'a', kind: 'instance', componentId: 'nope.nope', props: {} } } }))), /places "nope\.nope", which the pack does not have/],
     ['an unknown top-level field (an install hook)', (d) => edit(d, (m) => Object.assign(m, { postinstall: 'node evil.js' })), /malformed at the top level/],
     ['a folder named for another pack', (d) => edit(d, (m) => (m.id = 'other')), /folder is named "studio" but holds the pack "other"/],
     ['a component under another pack ID', (d) => edit(d, (m) => (m.components[2].id = 'foundation.hero.centered')), /must be "studio\.hero\.centered"/],
@@ -415,10 +422,7 @@ describe('loading a theme pack release', () => {
       const def = m.components.find((c) => c.componentId === 'media.carousel')!;
       def.tree!.nodes.caption = { id: 'caption', kind: 'divider', shape: 'icon', icon: 'not-an-icon' } as never;
     }), /node "caption" names an icon that is not available/],
-    ['a divider shape in the article layout (issue #356)', (d) => edit(d, (m) => {
-      const root = m.articleTemplate!.rootIds[0];
-      m.articleTemplate!.nodes[root] = { ...m.articleTemplate!.nodes[root], kind: 'divider', shape: 'zigzag' } as never;
-    }), /Article template: node "[^"]+" has a shape that is not one of/],
+    ['a divider shape in a collection layout (issue #356)', (d) => edit(d, (m) => (m.collectionLayouts = entryLayout({ rootIds: ['d'], nodes: { d: { id: 'd', kind: 'divider', shape: 'zigzag' } } }))), /Collection layout Article: node "d" has a shape that is not one of/],
     ['a dialog mark on text (issue #378)', (d) => edit(d, (m) => {
       const def = m.components.find((c) => c.componentId === 'media.carousel')!;
       (def.tree!.nodes.caption as { overlay?: string }).overlay = 'dialog';
@@ -669,5 +673,84 @@ describe('reading a loaded pack file', () => {
     writeFileSync(join(dir, font), Buffer.alloc(files.get(font)!.size * 4));
     await expect(readPackFile('studio', font)).rejects.toThrow(/changed after it was loaded/);
     await expect(readPackFile('studio', 'fonts/other.woff2')).rejects.toThrow(/has no file/);
+  });
+});
+
+describe('signed releases (packs/signing.ts) and installing from a file (packs/install-file.ts)', () => {
+  const keys = newPackKeyPair();
+  const sign = (dir: string, keyId = 'test-key', privateKey = keys.privateKey) => writeFileSync(join(dir, PACK_SIGNATURE), signPackManifest(readFileSync(join(dir, 'pack.json')), privateKey, keyId));
+  const trusted = () => trustPackKeyForTests('test-key', keys.publicKey);
+  /** A release whose first component has code of its own, under the commercial licence. */
+  async function commercial(root: string): Promise<string> {
+    const dir = await release(root);
+    edit(dir, (m) => {
+      // Code that takes every property its manifest declares, as reused code must.
+      const props = Object.keys(m.components[0].properties);
+      asCode(m, 0, `<script>\n  let { ${props.join(', ')} } = $props();\n</script>\n<p>{${props[0] ?? "'Hello'"}}</p>\n`);
+      m.license = COMMERCIAL_THEME_LICENSE;
+      for (const c of m.components) c.license = COMMERCIAL_THEME_LICENSE;
+    });
+    return dir;
+  }
+
+  it('loads a release a trusted key signed with code of its own and a commercial licence, marked signed', async () => {
+    const root = tmp();
+    const dir = await commercial(root);
+    sign(dir);
+    const untrust = trusted();
+    try {
+      const { pack } = await loadPackDir(dir, user(root));
+      expect(pack.signed).toBe(true);
+      expect(pack.components[0].kind).toBe('code');
+    } finally {
+      untrust();
+    }
+  });
+
+  it('refuses the same release unsigned, signed by a key it does not trust, or changed after signing', async () => {
+    const root = tmp();
+    const dir = await commercial(root);
+    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/license|code of its own/);
+    sign(dir);
+    await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not trust/);
+    const untrust = trusted();
+    try {
+      edit(dir, (m) => void (m.description = 'Changed after signing.'));
+      await expect(loadPackDir(dir, user(root))).rejects.toThrow(/does not match the pack/);
+    } finally {
+      untrust();
+    }
+  });
+
+  it('installs a .sopack into the themes folder, replacing an older release in one step, and refuses one that does not load', async () => {
+    const src = tmp();
+    const dir = await release(src);
+    const zip = async (from: string, out: string) => {
+      const entries = (await import('node:fs')).readdirSync(from, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => {
+        const abs = join(e.parentPath, e.name);
+        return { name: `studio/${abs.slice(from.length + 1).split('\\').join('/')}`, data: readFileSync(abs) };
+      });
+      writeFileSync(out, await zipEntries(entries));
+    };
+    const file = join(src, 'studio.sopack');
+    await zip(dir, file);
+    const themes = tmp();
+    const r = await installPackFile(file, themes, new Set());
+    expect(r).toMatchObject({ ok: true, id: 'studio', signed: false, replaced: null });
+    expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe(readFileSync(join(dir, 'pack.json'), 'utf8'));
+    // An older release than the one installed is refused.
+    expect(await installPackFile(file, themes, new Set(), { inUse: (id) => (id === 'studio' ? 'In use.' : null) })).toMatchObject({ ok: false, message: 'In use.' });
+    expect(await installPackFile(file, themes, new Set(), { clashes: (p) => (p.id === 'studio' ? 'Shares a file.' : null) })).toMatchObject({ ok: false, message: 'Shares a file.' });
+    expect(await installPackFile(file, themes, new Set(), { installedVersion: () => '9.0.0' })).toMatchObject({ ok: false, message: expect.stringMatching(/newer/) });
+    // A damaged release leaves the installed one as it was.
+    edit(dir, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));
+    const bad = join(src, 'bad.sopack');
+    await zip(dir, bad);
+    expect(await installPackFile(bad, themes, new Set())).toMatchObject({ ok: false, message: expect.stringMatching(/not installed/) });
+    expect(existsSync(join(themes, 'studio', 'pack.json'))).toBe(true);
+    expect((await import('node:fs')).readdirSync(themes)).toEqual(['studio']);
+    expect(await removeInstalledPack('studio', themes)).toEqual({ ok: true });
+    expect(existsSync(join(themes, 'studio'))).toBe(false);
+    expect(await removeInstalledPack('foundation', themes)).toMatchObject({ ok: false });
   });
 });

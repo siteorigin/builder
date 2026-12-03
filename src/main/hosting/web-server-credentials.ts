@@ -1,17 +1,16 @@
 /**
  * The passwords and private keys the app signs in to the author's own web servers with (#2659): a file of the user's
  * own (`userData/web-server-credentials.json`), readable only by their account, as API keys, source secrets, Git
- * publishing credentials and hosting tokens are. Never the operating system keychain; never a project, its history,
- * logs, exports or the editor's window.
+ * publishing credentials and hosting tokens are, and encrypted when they turned that on in App settings
+ * (credential-protection.ts); never a project, its history, logs, exports or the editor's window.
  *
  * Each is kept for one deployment target (its binding's random ID, which the project's `.siteorigin/deploy.json`
  * holds), and given out only for that target of that very project, in that very folder, at that very server, user and
  * server folder, as Git publishing's are (remote/credentials.ts). A copy of the project made outside the app carries
  * the binding's ID but is in another folder, so it gets none; a target moved to another server or folder gets none.
  */
-import { promises as fs } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { atomicWrite } from '../project/fsutil';
+import { readCredentialFile, unreadableCredentials, writeCredentialFile } from '../credential-protection';
 import { DEPLOY_BINDING_ID_RE } from './binding';
 import { WEB_SERVER_SECRET_MAX } from '@shared/hosting';
 import { privateKeyLines } from './web-server';
@@ -87,13 +86,8 @@ export function createWebServerCredentialStore(file: () => string): WebServerCre
    * the read, so the next change never writes over every other credential.
    */
   const read = async (): Promise<CredentialFile> => {
-    let raw: string;
-    try {
-      raw = await fs.readFile(file(), 'utf8');
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return {};
-      throw new WebServerCredentialError('Your saved web server passwords could not be read.');
-    }
+    const raw = await readCredentialFile(file()).catch((e: unknown) => Promise.reject(new WebServerCredentialError(unreadableCredentials('Your saved web server passwords', e))));
+    if (raw === null) return {};
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
@@ -108,8 +102,7 @@ export function createWebServerCredentialStore(file: () => string): WebServerCre
     const write = writes.then(async () => {
       const all = await read();
       f(all);
-      // Created with 0600 before the rename, so the credentials are never briefly readable by other accounts.
-      await atomicWrite(file(), JSON.stringify(all), { mode: 0o600 });
+      await writeCredentialFile(file(), JSON.stringify(all));
     });
     writes = write.catch(() => undefined);
     return write;

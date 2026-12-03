@@ -65,7 +65,7 @@ const widthsOf = (variants: Array<{ width: number; mime: string }>, mime: string
 
 /** A real photo (the Business starter's hero) cut to a size, on which AVIF saves well over WebP. */
 async function photo(width: number, height: number, format: 'jpeg' | 'png' | 'webp' | 'avif' = 'jpeg'): Promise<Buffer> {
-  const img = sharp(readFileSync('resources/starter-assets/hero.jpg')).resize(width, height, { fit: 'cover' });
+  const img = sharp(readFileSync('tests/fixtures/sample-photos/hero.jpg')).resize(width, height, { fit: 'cover' });
   return (format === 'jpeg' ? img.jpeg({ quality: 92 }) : format === 'png' ? img.png() : format === 'webp' ? img.webp({ quality: 90 }) : img.avif({ quality: 70 })).toBuffer();
 }
 

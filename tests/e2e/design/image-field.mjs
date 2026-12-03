@@ -27,7 +27,7 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-imgfield-')));
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
-const STARTER = resolve('resources/starter-assets');
+const STARTER = resolve('tests/fixtures/sample-photos');
 
 // ---- Fixtures: distinct bytes per file (imports dedupe by hash) ----
 const FIX = join(WORK, 'fixtures');

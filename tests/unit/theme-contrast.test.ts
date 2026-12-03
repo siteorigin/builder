@@ -9,7 +9,7 @@ import { parseColor } from '@shared/color';
 import { evaluatePairs, formatRatio, isFailing, pairsOf, suggestForeground, type ContrastPair, type PairResult } from '@shared/contrast';
 import { effectiveTokens } from '@generator/index';
 import { getTheme, listThemes } from '@catalogue/index';
-import { STARTERS, createStarterState } from '@catalogue/starters';
+import { createStarterState, startersFor } from '@catalogue/starters';
 import { derivedBrandTokens } from '@agent/brand';
 import { sayContrast } from '../../src/renderer/src/lib/announce';
 
@@ -381,7 +381,7 @@ describe('what ships', () => {
       expect(results.map((r) => r.pair.id)).toEqual(expect.arrayContaining(['button', 'button-hover', 'dark-text', 'dark-accent', 'text-background', 'muted-surface-alt']));
       expect(results.filter((r) => r.status !== 'pass').map((r) => r.pair.id), theme.id).toEqual([]);
     }
-    for (const starter of STARTERS) {
+    for (const starter of startersFor()) {
       const state = createStarterState(starter.id, 'Harbour', false);
       const results = evaluatePairs(effectiveTokens(state), getTheme(state.site.themeId).contrastPairs ?? []);
       expect(results.filter((r) => r.status !== 'pass').map((r) => r.pair.id), starter.id).toEqual([]);
@@ -409,7 +409,7 @@ describe('what ships', () => {
   });
 
   it('gives every new project both error colours, which Site styles lists under Form errors (#1310)', () => {
-    for (const starter of STARTERS) {
+    for (const starter of startersFor()) {
       const colors = effectiveTokens(createStarterState(starter.id, 'Harbour', false)).filter((t) => t.group === 'color');
       expect(colors.filter((t) => t.id.startsWith('color.error')).map((t) => [t.id, t.label, t.value]), starter.id).toEqual([
         ['color.error', 'Errors', '#b3261e'],

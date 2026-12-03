@@ -173,7 +173,10 @@ describe('the contact form’s code', () => {
   it('tells the agent when the form’s own checks or its spam trap stop a send', () => {
     const adapted = adaptFormSource(FORM_SOURCE_FOR_TESTS)!;
     expect(adapted).toContain("controlOf(form, first)?.focus();\n\t\t\treturn 'invalid';");
-    expect(adapted).toMatch(/if \(data\.get\(honeypot\)\) \{\n\t+so_reset\(form\);\n\t+status = 'sent';\n\t+return 'trapped';/);
+    // Nor does a form whose Turnstile check the visitor has not passed send anything, and the agent hears why.
+    expect(adapted).toMatch(/check\?\.focus\(\);\n\t+return 'unchecked';/);
+    expect(adapted).toContain('The visitor has to pass the security check in the form first.');
+    expect(adapted).toMatch(/if \(data\.get\(honeypot\)\) \{\n\t+so_reset\(form\);\n\t+status = 'sent';\n\t+check\?\.renew\(\);\n\t+return 'trapped';/);
     // A form that cannot send, or a send that throws, answers for itself, never with an earlier send's status.
     expect(adapted).toContain("if (!ready || status === 'sending') return 'unready';");
     expect(adapted).toContain("so_send(event).then(done, () => done('failed'));");
@@ -243,7 +246,9 @@ describe('the contact form’s code', () => {
     expect(changed('class="so-form__field so-form__choices"', 'class="so-form__field so-form__group"')).toBeNull();
     expect(changed(/name=\{honeypot\}/g, 'name={trap}')).toBeNull();
     expect(changed('controlOf(form, first)?.focus();', 'controlOf(form, first)?.focus({ preventScroll: true });')).toBeNull();
-    expect(changed("status = 'sent';\n\t\t\treturn;", "status = 'sent';\n\t\t\treturn false;")).toBeNull();
+    expect(changed("status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn;", "status = 'sent';\n\t\t\tcheck?.renew();\n\t\t\treturn false;")).toBeNull();
+    // A check for a token that turned a send away some other way would tell the agent the form cannot be sent yet.
+    expect(changed('check?.focus();\n\t\t\treturn;', 'check?.focus();\n\t\t\treturn false;')).toBeNull();
     expect(changed("if (!ready || status === 'sending') return;", "if (!ready) return;")).toBeNull();
     // A field outside both, which would go undescribed or change under an agent.
     expect(changed('\t\t\t</form>', '\t\t\t\t<input name="company" />\n\t\t\t</form>')).toBeNull();

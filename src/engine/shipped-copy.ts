@@ -45,6 +45,7 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'pricing.plans': [...INTRO, 'plans.name', 'plans.pricePrefix', 'plans.price', 'plans.period', 'plans.priceNote', 'plans.description', 'plans.features', 'plans.actionLabel'],
   'pricing.toggle': [...INTRO, 'plans.name', 'plans.description', 'plans.features', 'plans.actionLabel'],
   'pricing.compare': [...INTRO, 'note'],
+  'pricing.menu': [...INTRO, 'note'],
   'faq.list': [...INTRO, 'items.question', 'items.answer'],
   'content.pages': INTRO,
   'blog.featured': INTRO,

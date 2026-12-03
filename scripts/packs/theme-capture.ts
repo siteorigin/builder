@@ -15,14 +15,14 @@
  * Chromium with the pack's own fonts. A page that paints nothing, or a font that does not load, throws rather than
  * writing an image.
  */
-import { mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import sharp from 'sharp';
 import type { GraphNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { findTheme, registerPacks } from '@catalogue/index';
-import { createStarterState, STARTER_ASSETS } from '@catalogue/starters';
+import { createStarterState } from '@catalogue/starters';
+import { sampleAssetId } from '@engine/theme-content';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { makeInstance } from '@engine/install';
 import { loadBundledPacks } from '../../src/main/packs/installed';
@@ -39,7 +39,6 @@ const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-d
 mkdirSync(OUT, { recursive: true });
 const THEMES = (process.env.THEMES ?? 'foundation').split(',');
 const ORIGIN = 'http://theme.capture';
-const ASSETS = join(root, 'resources', 'starter-assets');
 
 /** Every node of `tree`, copied into `into`, keyed by ID. */
 const copyNodes = (tree: NodeTree, into: Record<string, GraphNode>) => {
@@ -50,9 +49,12 @@ const copyNodes = (tree: NodeTree, into: Record<string, GraphNode>) => {
 async function starterState(themeId: string): Promise<{ state: ProjectState; pages: Array<{ name: string; pageId: string }> }> {
   const state = createStarterState('business', 'Harbour Lane', true, themeId);
   const createdAt = new Date().toISOString();
-  for (const a of STARTER_ASSETS) {
-    const meta = await sharp(join(ASSETS, a.source)).metadata();
-    state.assets.assets[a.id] = { id: a.id, name: a.name, file: `static/samples/${a.source}`, mime: 'image/jpeg', bytes: 1, width: meta.width, height: meta.height, hash: a.id, kind: 'image', createdAt };
+  // The theme's sample pictures, served from its release (media/<id>.webp).
+  const pack = findTheme(themeId)!;
+  for (const m of pack.media ?? []) {
+    const id = sampleAssetId(pack.id, m.id);
+    if (!Object.hasOwn(state.assets.assets, id)) continue;
+    state.assets.assets[id] = { id, name: m.name, file: `static/samples/${pack.id}/${m.id}.webp`, mime: 'image/webp', bytes: 1, width: m.width, height: m.height, hash: id, kind: 'image', createdAt };
   }
   const pages: Array<{ name: string; pageId: string }> = [];
   for (const pageId of [...state.site.pageOrder]) {
@@ -154,7 +156,8 @@ try {
         if (!font) failedFonts.push(url.pathname);
         return font ? route.fulfill({ contentType: 'font/woff2', body: font }) : route.abort();
       }
-      if (url.pathname.startsWith('/samples/')) return route.fulfill({ contentType: 'image/jpeg', body: readFileSync(join(ASSETS, url.pathname.slice('/samples/'.length))) });
+      const sample = /^\/samples\/([a-z0-9-]+)\/([a-z0-9-]+)\.webp$/.exec(url.pathname);
+      if (sample) return route.fulfill({ contentType: 'image/webp', body: await readPackFile(sample[1], `media/${sample[2]}.webp`) });
       return route.abort();
     });
     for (const s of shots) {

@@ -90,7 +90,7 @@ dist/
 # Local workflow verification runs (re-run after linked issues land)
 /.workflows/
 
-# Theme pack releases. Foundation and foundation-alt are built from siteorigin/builder-components and committed
+# Theme pack releases. Foundation and foundation-alt are built from siteorigin/builder-themes and committed
 # (resources/packs.lock.json pins them); anything else in these folders is a build's leftover.
 /resources/packs/*
 !/resources/packs/foundation/

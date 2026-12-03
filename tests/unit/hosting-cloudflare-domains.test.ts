@@ -117,7 +117,9 @@ describe('Cloudflare Pages custom domains', () => {
     expect((await failure(adapter.addDomain(TOKEN, TARGET, 'echo.example.com'))).message).toContain('[secret]');
     cf.zones[0].records.push({ id: 'rec-old', type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: false });
     const e = await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com'));
-    expect(e.message).toMatch(/shop\.example\.com already has an? A record .*192\.0\.2\.10.*Remove it/);
+    expect(e.message).toMatch(/shop\.example\.com already has an A record .*192\.0\.2\.10.*Remove it/);
+    cf.zones[0].records.push({ id: 'rec-v6', type: 'AAAA', name: 'v6.example.com', content: '2001:db8::1', proxied: false });
+    expect((await failure(adapter.addDomain(TOKEN, TARGET, 'v6.example.com'))).message).toMatch(/v6\.example\.com already has an AAAA record/);
     expect(attached()).toEqual(['www.example.com', 'staging.example.com']);
   });
 

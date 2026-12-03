@@ -25,7 +25,8 @@ vi.mock('electron', () => ({
 }));
 
 const { Controller } = await import('../../src/main/controller');
-const { STARTERS } = await import('@catalogue/starters');
+const { startersFor } = await import('@catalogue/starters');
+const { listThemes } = await import('@catalogue/index');
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -43,9 +44,10 @@ afterEach(() =>
 
 describe('the Component showcase starter in a packaged build', () => {
   it('is the only starter marked development-only', () => {
-    expect(STARTERS.filter((s) => s.devOnly).map((s) => s.id)).toEqual([
-      'showcase',
-    ]);
+    for (const theme of listThemes())
+      expect(startersFor(theme.id).filter((s) => s.devOnly).map((s) => s.id), theme.id).toEqual([
+        'showcase',
+      ]);
   });
 
   it('is refused before anything is made', async () => {

@@ -74,7 +74,7 @@ export interface ParentInfo {
  * Told of each walk below that scans a tree, for the performance harness (scripts/perf/README.md): set only while the
  * editor's timing marks are on, so otherwise a walk costs one look at an empty variable.
  */
-let countWalk: ((walk: 'findParent' | 'subtreeIds') => void) | null = null;
+let countWalk: ((walk: 'findParent' | 'subtreeIds' | 'instancesOf' | 'instancesOfNodes', by?: number) => void) | null = null;
 export function countTreeWalks(count: typeof countWalk): void {
   countWalk = count;
 }
@@ -617,8 +617,15 @@ export function templateTrees(state: ProjectState): Array<{ owner: OwnerRef; tre
 
 export function instancesOf(state: ProjectState, definitionId: string): Array<{ owner: OwnerRef; node: InstanceNode; label: string }> {
   const out: Array<{ owner: OwnerRef; node: InstanceNode; label: string }> = [];
+  let visited = 0;
   for (const t of allTrees(state)) {
-    for (const n of Object.values(t.tree.nodes)) if (n.kind === 'instance' && n.definitionId === definitionId) out.push({ owner: t.owner, node: n, label: t.label });
+    const nodes = Object.values(t.tree.nodes);
+    visited += nodes.length;
+    for (const n of nodes) if (n.kind === 'instance' && n.definitionId === definitionId) out.push({ owner: t.owner, node: n, label: t.label });
+  }
+  if (countWalk) {
+    countWalk('instancesOf');
+    countWalk('instancesOfNodes', visited);
   }
   return out;
 }

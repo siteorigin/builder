@@ -2550,7 +2550,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
   for (const p of pages) {
-    if (!p.intoHome && !p.replaces) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, starter: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
+    if (!p.intoHome && !p.replaces) ops.push({ type: 'page.create', pageId: p.pageId, title: p.title, route: p.route, layoutId: 'intro', ...(p.draft ? { draft: true } : {}), ...(p.liveAddress ? { liveAddress: true } : {}) } as EditOperation);
     const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
     // Home has settings of its own already, so what the source resets is reset there too.
     const seo = { ...seoFields(p.seo, !!p.intoHome || !!p.replaces), ...(socialImage ? { socialImage } : {}) };

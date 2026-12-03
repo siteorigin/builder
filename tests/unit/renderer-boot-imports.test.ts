@@ -12,8 +12,8 @@ describe('what the editor’s page evaluates to show Welcome', () => {
 
   it('never the editor: its screen, the canvas, its panels, inspection or the clipboard', () => {
     for (const file of ['src/renderer/src/Editor.tsx', 'src/renderer/src/editor-entry.ts', 'src/renderer/src/panels/Canvas.tsx', 'src/renderer/src/panels/InsertPanel.tsx', 'src/renderer/src/panels/Inspector.tsx', 'src/renderer/src/panels/Chat.tsx', 'src/renderer/src/lib/inspect.ts', 'src/renderer/src/lib/clipboard.ts', 'src/renderer/src/lib/actions.ts']) expect(files).not.toContain(file);
-    // Welcome's own dialogs are the only panels: Settings and the settings it shows.
-    expect(files.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual(['src/renderer/src/panels/LocalModelSettings.tsx', 'src/renderer/src/panels/SettingsModal.tsx', 'src/renderer/src/panels/ShortcutSettings.tsx']);
+    // Welcome's own dialogs are the only panels: Settings and the settings it shows (My themes among them).
+    expect(files.filter((f) => f.startsWith('src/renderer/src/panels/')).sort()).toEqual(['src/renderer/src/panels/LocalModelSettings.tsx', 'src/renderer/src/panels/MyThemes.tsx', 'src/renderer/src/panels/SettingsModal.tsx', 'src/renderer/src/panels/ShortcutSettings.tsx']);
   });
 
   it('never the code editor, nor the engine’s editing', () => {
