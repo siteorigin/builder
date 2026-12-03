@@ -3614,7 +3614,7 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     // The domain came off, so it is a removal, with what it left.
     host.adapter.removeDomain = async (token) => ({ left: `The record is still there, says ${token}.` });
     const removed = await c.hostingRemoveDomain(asking);
-    expect(removed).toMatchObject({ ok: true, left: expect.stringMatching(/^The record is still there, says /) });
+    expect(removed).toEqual({ ok: true, left: 'The record is still there, says [secret].' });
     expect(JSON.stringify(removed)).not.toContain(FAKE_HOST_TOKEN);
   });
 

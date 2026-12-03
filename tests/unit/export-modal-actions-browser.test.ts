@@ -547,7 +547,7 @@ const HOSTING_BRIDGE = `
     : key === 'hostingDomainDns' ? async (request) => {
         window.__calls.push(['domainDns', { ...request }]);
         if (window.__holdDns) await new Promise((r) => (window.__dnsHeld ??= []).push(r));
-        return { ok: true, dns: window.__dns ?? 'kept' };
+        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept' };
       }
     : key === 'hostingRemoveDomain' ? async (request) => {
         window.__calls.push(['removeDomain', { ...request }]);
@@ -6562,6 +6562,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await question('www.test-studio.org').count()).toBe(0);
       await page.evaluate('window.__releaseDns()');
       await question('www.test-studio.org').waitFor();
+      expect(await domainCalls('domainDns')).toEqual([['domainDns', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org' }]]);
       const said = await question('www.test-studio.org').innerText();
       expect(said).toContain('The DNS record SiteOrigin Builder added for www.test-studio.org is removed as well.');
       expect(said).not.toContain('Manage its DNS records separately');
@@ -6582,6 +6583,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => note.count()).toBe(0);
       await expect.poll(() => page.evaluate<string>('document.activeElement?.tagName ?? ""')).toBe('SUMMARY');
 
+      // A record of someone else's, or DNS kept elsewhere: the author's to manage, and nothing more is claimed.
+      await page.evaluate("window.__dns = 'made'; window.__dnsOf = { 'shop.test-studio.org': 'kept' }");
+      await remove('shop.test-studio.org').click();
+      await question('shop.test-studio.org').waitFor();
+      const kept = await question('shop.test-studio.org').innerText();
+      expect(kept).toContain('Manage its DNS records separately in your DNS settings.');
+      expect(kept).not.toContain('is removed as well');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => question('shop.test-studio.org').count()).toBe(0);
+      await page.evaluate('window.__dnsOf = {}');
+
       // The host did not say whose DNS it is: so does the question.
       await page.evaluate("window.__dns = 'unknown'");
       await remove('shop.test-studio.org').click();
@@ -6601,22 +6613,41 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await domain('shop.test-studio.org').waitFor();
       await expect.poll(() => shopNote.count()).toBe(0);
 
-      // Left while the author had gone to another project: told when this one is open again.
+      // Left while the project was opened again (another opening of it, as the dialog has it then): told there, above the fold.
       await page.evaluate('window.__holdRemove = true');
       await remove('shop.test-studio.org').click();
       await question('shop.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
       await expect.poll(() => remove('shop.test-studio.org').innerText()).toBe('Removing…');
-      await page.evaluate("window.__setOpening('w2'); window.__releaseRemoves()");
-      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
-      expect(await shopNote.count()).toBe(0);
-      await page.evaluate("window.__setOpening('w1')");
+      await page.evaluate("window.__setOpening('w2')");
+      await section().locator('summary').waitFor();
+      await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold?.open) fold.querySelector('summary')?.click(); })()");
+      await page.evaluate('window.__releaseRemoves()');
       await shopNote.waitFor();
+      expect(await shopNote.isVisible()).toBe(true);
+      expect(await section().locator('.publish-domains-fold').getAttribute('open')).toBeNull();
+      expect(await shopNote.getAttribute('role')).toBe('alert');
       await shopNote.getByRole('button', { name: 'Dismiss the note about shop.test-studio.org' }).click();
       await expect.poll(() => shopNote.count()).toBe(0);
+      // Gone for good, not just from this view.
+      await page.evaluate("window.__setOpening('w3')");
+      await section().locator('summary').waitFor();
+      expect(await shopNote.count()).toBe(0);
       await page.evaluate("window.__domains = [{ name: 'shop.test-studio.org', status: 'live', records: [], needsManagedDns: false }]; window.dispatchEvent(new Event('focus'))");
-      await section().waitFor();
       await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
       await domain('shop.test-studio.org').waitFor();
+
+      // Another tab of the dialog is shown before the host answered: the question is not asked over it.
+      await page.evaluate('window.__holdDns = true');
+      const asksBefore = (await domainCalls('removeDomain')).length;
+      await remove('shop.test-studio.org').click();
+      await expect.poll(() => remove('shop.test-studio.org').innerText()).toBe('Checking DNS…');
+      await page.getByRole('tab', { name: 'Export files' }).click();
+      await page.evaluate('window.__releaseDns()');
+      await page.evaluate('new Promise((r) => setTimeout(r, 80))');
+      expect(await question('shop.test-studio.org').count()).toBe(0);
+      await page.getByRole('tab', { name: 'Publish to web' }).click();
+      await expect.poll(() => remove('shop.test-studio.org').innerText()).toBe('Remove');
+      expect(await domainCalls('removeDomain')).toHaveLength(asksBefore);
 
       // A lookup overtaken by the domain leaving the list never opens the question.
       await page.evaluate('window.__holdDns = true');
