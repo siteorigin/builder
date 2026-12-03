@@ -549,7 +549,9 @@ const HOSTING_BRIDGE = `
     : key === 'hostingDomainDns' ? async (request) => {
         window.__calls.push(['domainDns', { ...request }]);
         if (window.__holdDns) await new Promise((r) => (window.__dnsHeld ??= []).push(r));
-        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept' };
+        // The records adding it replaced (#3327), from window.__restoreOf, with the confirmation that stands for them.
+        const restore = (window.__restoreOf ?? {})[request.name];
+        return { ok: true, dns: (window.__dnsOf ?? {})[request.name] ?? window.__dns ?? 'kept', ...(restore ? { restore, confirm: 'C'.repeat(43) } : {}) };
       }
     : key === 'hostingRemoveDomain' ? async (request) => {
         window.__calls.push(['removeDomain', { ...request }]);
@@ -6900,6 +6902,106 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await section().getByRole('button', { name: 'Add domain' }).getAttribute('aria-disabled')).toBe('true');
       await section().getByRole('textbox', { name: 'Your domain' }).fill('new.test-studio.org');
       expect(await section().getByRole('button', { name: 'Add domain' }).getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('offers to replace the records in a Cloudflare Pages domain’s way after a confirmation, and leaves them when cancelled (#3327)', async () => {
+      const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' };`;
+      // In the host's place: records in the way of each name until the request carries the confirmation given for them.
+      const answer = `window.__addAnswer = (r) => {
+        const inWay = { 'shop.test-studio.org': [{ type: 'A', value: '192.0.2.10', proxied: false }, { type: 'AAAA', value: '2001:db8::1', proxied: true }], 'cart.test-studio.org': [{ type: 'CNAME', value: 'old-host.example.net', proxied: false }] }[r.name];
+        const confirm = r.name[0].toUpperCase().repeat(43);
+        if (inWay && r.replace !== confirm) return { ok: false, code: 'dns-conflict', message: r.name + ' already has ' + (inWay.length === 1 ? 'a DNS record' : inWay.length + ' DNS records') + ' in the Cloudflare DNS of test-studio.org that send' + (inWay.length === 1 ? 's' : '') + ' visitors somewhere else.', zone: 'test-studio.org', records: inWay, confirm };
+        const d = { name: r.name, status: 'verifying', records: [], needsManagedDns: false };
+        window.__domains = [...window.__domains, d];
+        return { ok: true, domain: d, ...(r.name === 'cart.test-studio.org' ? { note: 'Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net, but SiteOrigin Builder could not keep it with this project.' } : {}) };
+      };`;
+      await open({ setup: `${PAGES} ${answer}` });
+      const offer = section().getByTestId('publish-domain-failure');
+      const question = page.getByRole('dialog', { name: 'Replace the DNS records of shop.test-studio.org?' });
+
+      await addDomain('shop.test-studio.org');
+      await expect.poll(() => offer.getAttribute('data-code')).toBe('dns-conflict');
+      expect(await offer.innerText()).toContain('shop.test-studio.org already has 2 DNS records in the Cloudflare DNS of test-studio.org that send visitors somewhere else.');
+      // Every record, as it is: never only the first.
+      expect(await offer.getByTestId('publish-domain-conflict-records').getByRole('listitem').allInnerTexts()).toEqual(['A 192.0.2.10', 'AAAA 2001:db8::1 · proxied']);
+      expect(await section().getByRole('textbox', { name: 'Your domain' }).getAttribute('aria-describedby')).toBe(await offer.getAttribute('id'));
+
+      // Asked first, saying what visitors will reach and what goes; Cancel sends nothing and leaves the offer.
+      await offer.getByRole('button', { name: 'Replace them' }).click();
+      await question.waitFor();
+      const asked = await question.innerText();
+      expect(asked).toContain('Visitors at shop.test-studio.org will reach this site instead of what the records point to now.');
+      expect(asked).toContain('They are deleted from the Cloudflare DNS of test-studio.org: an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied).');
+      expect(asked).toContain('Removing shop.test-studio.org from the project later offers to put them back.');
+      await question.getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => question.count()).toBe(0);
+      expect(await domainCalls('addDomain')).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
+      expect(await offer.getByRole('button', { name: 'Replace them' }).isVisible()).toBe(true);
+
+      // Agreed: added again with the confirmation the offer gave, and the offer goes with the domain added.
+      await offer.getByRole('button', { name: 'Replace them' }).click();
+      await question.getByRole('button', { name: 'Replace records' }).click();
+      await expect.poll(() => domainCalls('addDomain')).toEqual([
+        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }],
+        ['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org', replace: 'S'.repeat(43) }]
+      ]);
+      await domain('shop.test-studio.org').waitFor();
+      expect(await offer.count()).toBe(0);
+
+      // One record in the way: offered and asked about as one.
+      await addDomain('cart.test-studio.org');
+      await expect.poll(() => offer.getAttribute('data-code')).toBe('dns-conflict');
+      expect(await offer.getByRole('button', { name: 'Replace it' }).isVisible()).toBe(true);
+      await offer.getByRole('button', { name: 'Replace it' }).click();
+      const one = page.getByRole('dialog', { name: 'Replace the DNS record of cart.test-studio.org?' });
+      await one.waitFor();
+      expect(await one.innerText()).toContain('instead of what the record points to now.');
+      await one.getByRole('button', { name: 'Replace record' }).click();
+      // The records it replaced could not be kept to put back: said, and kept said, as a removal's record left is.
+      const note = page.locator('[data-testid="publish-domain-left"][data-domain="cart.test-studio.org"]');
+      await expect.poll(() => note.innerText()).toContain('Adding cart.test-studio.org replaced a CNAME record pointing at old-host.example.net, but SiteOrigin Builder could not keep it with this project.');
+    });
+
+    it('offers to put back the records a Cloudflare Pages domain replaced as it is removed, or to remove it only (#3327)', async () => {
+      const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' };`;
+      const live = (name: string) => ({ name, status: 'live', records: [], needsManagedDns: false });
+      const restore = { 'shop.test-studio.org': [{ type: 'A', value: '192.0.2.10', proxied: false }], 'www.test-studio.org': [{ type: 'CNAME', value: 'old-host.example.net', proxied: true }] };
+      await open({ setup: `${PAGES} window.__domains = ${JSON.stringify([live('www.test-studio.org'), live('shop.test-studio.org'), live('blog.test-studio.org')])}; window.__dns = 'made'; window.__restoreOf = ${JSON.stringify(restore)};` });
+      await openDomains();
+      const question = (name: string) => page.getByRole('dialog', { name: `Remove ${name}?` });
+
+      await choose('shop.test-studio.org', 'Remove…');
+      await question('shop.test-studio.org').waitFor();
+      const asked = await question('shop.test-studio.org').innerText();
+      expect(asked).toContain('Adding shop.test-studio.org replaced an A record pointing at 192.0.2.10. Remove and restore puts it back in Cloudflare’s DNS; Remove only leaves it out.');
+      expect(await question('shop.test-studio.org').getByRole('button').allInnerTexts()).toEqual(expect.arrayContaining(['Cancel', 'Remove only', 'Remove and restore']));
+      // Cancel stays the safe choice, and takes the focus.
+      await expect.poll(() => page.evaluate<string>('document.activeElement?.textContent ?? ""')).toBe('Cancel');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => question('shop.test-studio.org').count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toEqual([]);
+
+      // Remove only: the confirmation goes with it, and nothing is put back.
+      await choose('shop.test-studio.org', 'Remove…');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Remove only' }).click();
+      await expect.poll(() => domainCalls('removeDomain')).toEqual([['removeDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org', confirm: 'C'.repeat(43) }]]);
+      await expect.poll(() => domain('shop.test-studio.org').count()).toBe(0);
+
+      // Remove and restore.
+      await choose('www.test-studio.org', 'Remove…');
+      expect(await question('www.test-studio.org').innerText()).toContain('Adding www.test-studio.org replaced a CNAME record pointing at old-host.example.net (proxied).');
+      await question('www.test-studio.org').getByRole('button', { name: 'Remove and restore' }).click();
+      await expect.poll(() => domainCalls('removeDomain')).toHaveLength(2);
+      expect((await domainCalls('removeDomain'))[1]).toEqual(['removeDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'www.test-studio.org', restore: true, confirm: 'C'.repeat(43) }]);
+
+      // Nothing kept to put back: the question is as it was, with no third choice.
+      await choose('blog.test-studio.org', 'Remove…');
+      await question('blog.test-studio.org').waitFor();
+      expect(await question('blog.test-studio.org').getByRole('button', { name: 'Remove only' }).count()).toBe(0);
+      expect(await question('blog.test-studio.org').innerText()).not.toContain('Remove and restore');
+      await question('blog.test-studio.org').getByRole('button', { name: 'Cancel' }).click();
+      await expect.poll(() => question('blog.test-studio.org').count()).toBe(0);
+      expect(await domainCalls('removeDomain')).toHaveLength(2);
     });
 
     it('matches inline button heights to their adjacent fields across the Publish dialog (#2867)', async () => {
