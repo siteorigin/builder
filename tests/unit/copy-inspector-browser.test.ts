@@ -203,6 +203,8 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
       expect(await row.locator('[data-field="answer"]').count()).toBe(1);
     }
     // The section's own list, apart from the bulleted lists a drawer's text may hold, whose tools are the formatting toolbar's.
+    expect(await panel.locator('[data-field="items"] [id^="list-item-"]').evaluateAll((rows) => rows.map((e) => (e as unknown as { id: string }).id))).toEqual(items.map((i) => `list-item-${i.id}`));
+    expect(await panel.locator('[data-field="answer"] .rich-tools').count()).toBe(items.length);
     const own = panel.locator('button:not(.rich-tools button)');
     for (const gone of [/^Add/, /^Remove/, /Move/, /Duplicate/]) expect(await own.and(panel.getByRole('button', { name: gone })).count(), gone.source).toBe(0);
     for (const gone of [/link/i, /heading/i, /quote/i]) expect(await panel.locator('.rich-tools').getByRole('button', { name: gone }).count(), gone.source).toBe(0);

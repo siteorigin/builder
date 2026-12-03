@@ -539,7 +539,7 @@ describe('last review regressions', () => {
     expect(refusal(r.state, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: { name: 'field.years' } } })).toMatch(/can show as nothing/);
   });
 
-  it('fills a required rich text field from text every entry has, and refuses text one may leave empty (#2178)', () => {
+  it('fills a required rich text field from text every entry has, and refuses text one may leave empty (#2178)', async () => {
     const { s } = withTeam(studio());
     const r = applyOperations(s, [
       { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role' }, location: { type: 'string', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' } } },
@@ -548,9 +548,13 @@ describe('last review regressions', () => {
     const nodeId = r.results[1].nodeId as string;
     const source = (answer: string): EditOperation => ({ type: 'instance.setListSource', owner: home(s), nodeId, prop: 'items', source: { query: { collectionId: 'team' }, fields: { question: 'title', answer } } }) as EditOperation;
     expect(refusal(r.state, source('field.role'))).toMatch(/“Content” is required, but “Role” can be empty/);
-    const shown = applyOperations(r.state, [source('title')]).state;
+    const role = applyOperations(r.state, [{ type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role', required: true, default: 'Member' }, location: { type: 'string', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' } } }] as EditOperation[]).state;
+    const shown = applyOperations(role, [source('field.role')]).state;
     expect(validateState(shown).filter((d) => d.severity === 'error')).toEqual([]);
-    expect(generateProject(shown).get('src/routes/+page.svelte')).toContain('Ana Ruiz');
+    const html = await serverHtml(generateProject(publishedState(shown)), 'collection-loops-faq-', 'src/routes/+page.svelte');
+    const drawers = [...html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<details[\s\S]*?<\/details>/g)].map((m) => m[0]);
+    const ana = drawers.find((d) => d.includes('Ana Ruiz'))!;
+    expect(ana.slice(ana.indexOf('</summary>'))).toMatch(/<p[^>]*>Architect<\/p>/);
   });
 
   it('refuses an archive layout given whole whose list repeats nothing', () => {

@@ -1236,7 +1236,7 @@ describe('structured data on a page with contact details and an FAQ', () => {
     expect(ofType(shown.head, 'FAQPage')).toEqual([]);
     expect(shown.body).toContain('<strong>these</strong>');
     const markdown = generateProject(off).get(`static${contact.route}index.html.md`)!;
-    for (const line of ['Bring **these**', '- Apron', '- Clay', '[syllabus](https://files.example/pottery.pdf)']) expect(markdown).toContain(line);
+    expect(markdown).toMatch(/Week 1[\s\S]*Bring \*\*these\*\*\s+- Apron\s+- Clay\s+Download the \[syllabus\]\(https:\/\/files\.example\/pottery\.pdf\)/);
   });
 
   it('says nothing of an FAQ whose placement leaves it out of the structured data, still showing its drawers (#1943)', async () => {

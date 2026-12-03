@@ -143,6 +143,15 @@ describe('binding a section list to a list field', () => {
     expect(defaultListMap(FACTS as never, to as never)).toEqual({ question: 'name', answer: 'answer' });
   });
 
+  it('works out a required rich text field from a rich text cell before a text one (#2178)', () => {
+    const to = { type: 'list', label: 'FAQ', itemLabel: 'Item', default: [], fields: { question: { type: 'string', label: 'Heading', required: true }, answer: { type: 'richtext', label: 'Content', required: true } } };
+    const facts = (body: string) => ({ ...FACTS, fields: { question: { type: 'string', label: 'Question', required: true }, body: { type: body, label: 'Body', required: true } } });
+    expect(defaultListMap(facts('richtext') as never, to as never)).toEqual({ question: 'question', answer: 'body' });
+    expect(nextListMap(facts('richtext') as never, to as never, {}, 'question', 'question')).toEqual({ question: 'question', answer: 'body' });
+    // With text alone, text fills it.
+    expect(defaultListMap(facts('string') as never, to as never).answer).toBe('question');
+  });
+
   it('mends a map with two broken pairs from either choice, and fills a list of page cards or a required list only as it can', () => {
     const to = { type: 'list', label: 'FAQ', itemLabel: 'Question', default: [], fields: { question: { type: 'string', label: 'Question', required: true }, answer: { type: 'string', label: 'Answer', required: true }, note: { type: 'string', label: 'Note' } } };
     // Both required pairs name cells since removed, and one item field the list no longer has.
@@ -233,6 +242,8 @@ describe('an entry page showing a list field through a section', () => {
     const q = placed('faq.list', loose);
     expect(refusal(q.s, bind(q.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'answer' } }))).toMatch(/“Content” is required, but “Answer” can be empty/);
     expect(refusal(q.s, bind(q.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'years' } }))).toMatch(/“Content” of “Items” is filled from a cell of “Facts” that cannot fill it/);
+    // A choice always has a value, yet is neither text nor rich text: refused for a required one.
+    expect(listBindingProblem(FACTS as never, q.s.components[node(q.s, q.id).definitionId].properties.items, { question: 'name', answer: 'level' })).toMatch(/“Content” is required, but “Level” is a enum/);
     const files = generateProject(publishedState(s));
     const paint = await serverHtml(files, 'entry-list-binding-', 'src/routes/services/painting/+page.svelte');
     const HEADING = 'What clients ask before we start';

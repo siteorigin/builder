@@ -45,6 +45,12 @@ function requiredCellProblem(cell: ListFieldCellSchema, target: ScalarPropSchema
 /** Whether a cell can fill an item field, its being required included. */
 export const cellFills = (cell: ListFieldCellSchema, target: ScalarPropSchema): boolean => !cellFitProblem(cell, target) && (!target.required || !requiredCellProblem(cell, target));
 
+/** The first cell that can fill an item field an item must have: one of its own kind before text shown as rich text. */
+function firstFilling(cells: Record<string, ListFieldCellSchema>, target: ScalarPropSchema): string | undefined {
+  const fits = Object.entries(cells).filter(([, c]) => cellFills(c, target));
+  return (fits.find(([, c]) => c.type === target.type) ?? fits[0])?.[0];
+}
+
 /**
  * The map a binding written without one is read with: each item field filled from the cell of its own name where that
  * cell fills it, and each one an item must have that is still unfilled from the first cell that can.
@@ -59,8 +65,8 @@ export function defaultListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropS
   }
   for (const [name, target] of Object.entries(itemFieldsOf(to))) {
     if (!target.required || Object.hasOwn(out, name)) continue;
-    const first = Object.entries(cells).find(([, c]) => cellFills(c, target));
-    if (first) out[name] = first[0];
+    const first = firstFilling(cells, target);
+    if (first) out[name] = first;
   }
   return out;
 }
@@ -97,8 +103,8 @@ export function nextListMap(field: Pick<ListFieldSchema, 'fields'>, to: PropSche
   }
   for (const [name, target] of Object.entries(items)) {
     if (!target.required || Object.hasOwn(out, name)) continue;
-    const first = Object.entries(cells).find(([, c]) => cellFills(c, target));
-    if (first) out[name] = first[0];
+    const first = firstFilling(cells, target);
+    if (first) out[name] = first;
   }
   return out;
 }

@@ -752,7 +752,9 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       }
       // A question needs its answer, and an answer its question, as the site's list of them shows them, each answer with
       // its formatting and links; one with a picture, or anything else a section can't hold, keeps it all in the page's text.
-      const items = w.items.map((p) => ({ question: p.title, answer: r.rich(p.html) ?? [] }));
+      // A section's text holds no article heading: one is a subheading there, as in a text section.
+      const drawer = (html: string): RichText => (r.rich(html) ?? []).map((b) => (b.type === 'h2' ? { ...b, type: 'h3' } : b));
+      const items = w.items.map((p) => ({ question: p.title, answer: drawer(p.html) }));
       if (items.some((p) => !p.question || !p.answer.length)) return null;
       return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({ componentId: 'faq.list', props: { heading: i ? '' : w.title, items: list, structuredData: false } }));
     }

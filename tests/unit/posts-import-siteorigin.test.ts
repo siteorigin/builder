@@ -307,16 +307,19 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
   it('keeps an accordion’s formatting and links in its drawers, and puts one with a picture into the page’s text (#2178)', async () => {
     const s = site();
     const data = layout(
-      ['SiteOrigin_Widget_Accordion_Widget', { title: 'Course outline', panels: [{ title: 'Week 1', content_text: '<p>Bring <strong>an apron</strong>.</p><ul><li>Clay</li><li>Slip</li></ul><p>Read the <a href="https://files.example/outline.pdf">outline</a>.</p>' }] }],
-      ['SiteOrigin_Widget_Accordion_Widget', { panels: [{ title: 'The kiln', content_text: '<p>Hot.</p><img src="https://old.example/wp-content/uploads/2020/01/oven.jpg" alt="Oven">' }] }]
+      ['SiteOrigin_Widget_Accordion_Widget', { title: 'Course outline', panels: [{ title: 'Week 0', content_text: '<h2>Before you come</h2><p>Book a wheel.</p>[mc4wp_form id="7"]' }, { title: 'Week 1', content_text: '<p>Bring <strong>an apron</strong>.</p><ul><li>Clay</li><li>Slip</li></ul><p>Read the <a href="https://files.example/outline.pdf">outline</a>.</p>' }] }],
+      ['SiteOrigin_Widget_Accordion_Widget', { panels: [{ title: 'The wheel', content_text: '<p>Round.</p>' }, { title: 'The kiln', content_text: '<p>Hot.</p><img src="https://old.example/wp-content/uploads/2020/01/oven.jpg" alt="Oven">' }] }]
     );
     const source = await read(wxr([entry('page', 20, 'Course', 'course', '', meta('panels_data', ser(data))), attachment(50, '2020/01/oven.jpg', 'The oven')], ['2020/01/oven.jpg']), s);
-    const { after } = commit(s, source);
+    const { plan, after } = commit(s, source);
+    expect(plan.pages[0].notes.join(' ')).toContain('mc4wp_form');
     const shown = sections(after, '/course/');
     expect(shown.filter((x) => x.componentId === 'faq.list')).toHaveLength(1);
     expect(shown.find((x) => x.componentId === 'faq.list')!.props).toMatchObject({
       structuredData: false,
       items: [
+        // An article heading is a subheading in a section's text; a shortcode removed is named in the notes.
+        { question: 'Week 0', answer: [{ type: 'h3', spans: [{ text: 'Before you come' }] }, { type: 'p', spans: [{ text: 'Book a wheel.' }] }] },
         {
           question: 'Week 1',
           answer: [
@@ -327,7 +330,9 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
         }
       ]
     });
-    expect(shown.filter((x) => x.componentId !== 'faq.list').some((x) => JSON.stringify(x.props).includes('The kiln'))).toBe(true);
+    const rest = JSON.stringify(shown.filter((x) => x.componentId !== 'faq.list').map((x) => x.props));
+    for (const words of ['The wheel', 'Round.', 'The kiln', 'Hot.']) expect(rest).toContain(words);
+    expect(rest).toMatch(/"assetId":"a_so/);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
