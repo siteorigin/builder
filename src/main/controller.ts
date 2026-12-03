@@ -131,6 +131,7 @@ import {
   type HostingProductionUrlResult,
   type HostingVisitorAccessResult,
   type HostingVisitorAccess,
+  type HostingWwwRedirect,
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
@@ -142,6 +143,7 @@ import {
   type HostingConnection,
   type HostingConnectResult,
   type DnsManager,
+  type HostingDnsMade,
   type HostingDomain,
   type HostingDomainDnsResult,
   type HostingDomainResult,
@@ -1163,6 +1165,13 @@ const DOMAIN_MS = 60_000;
 const DOMAIN_DNS_MS = 10_000;
 /** How much longer than that the dialog waits for an adapter that stops slowly, before saying the host took too long. */
 const DOMAIN_GRACE_MS = 5_000;
+/**
+ * What a redirect of an added domain's www (#3328) leaves of the call's DOMAIN_MS, and how long past its own end it is
+ * waited for: its answer, or that it took too long, always comes before the call's deadline, so a domain the host added
+ * is never said to have failed.
+ */
+const DOMAIN_WWW_SPARE_MS = 3_000;
+const DOMAIN_WWW_GRACE_MS = 1_000;
 
 /** A binding without the name of its account. */
 const withoutAccountName = ({ accountName: _name, ...rest }: HostingBinding): HostingBinding => (void _name, rest);
@@ -11762,11 +11771,21 @@ export class Controller {
     return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets: [...new Set([...access.secrets, ...(await this.hostingSecretValues())])] };
   }
 
-  /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. */
-  private static domainAsked(request: unknown): { bindingId: unknown; name: string } | null {
+  /** The domain the editor asks about, as the host names it: null when it isn't one an author can attach. `www` only when asked with `true` (#3328). */
+  private static domainAsked(request: unknown): { bindingId: unknown; name: string; www: boolean } | null {
     const r = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>;
     const name = hostingDomainName(r.name);
-    return name ? { bindingId: r.bindingId, name } : null;
+    return name ? { bindingId: r.bindingId, name, www: r.www === true } : null;
+  }
+
+  /** What a host said about sending a domain's www to it (#3328), as the editor is told it: never with a saved secret, and nothing when it said nothing. */
+  private static wwwShown(said: unknown, secrets: readonly string[]): HostingWwwRedirect | undefined {
+    if (!said || typeof said !== 'object') return undefined;
+    const x = said as Record<string, unknown>;
+    if (x.status === 'made') return { status: 'made' };
+    if (x.status !== 'skipped') return undefined;
+    const reason = typeof x.reason === 'string' ? redactSecrets(x.reason, secrets).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 1200) : '';
+    return { status: 'skipped', reason: reason || 'The host did not say why.' };
   }
 
   /** What a host's answer about a domain says to the editor: the domain itself, or why it can't be shown. */
@@ -11904,8 +11923,39 @@ export class Controller {
       // A saved secret typed as a domain is never sent to the host, nor said back.
       if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
       return await this.hostingDomainWrite(at, doing === 'add', async (signal) => {
+        // When the call's time runs out (DOMAIN_MS, from about now): a redirect of its www stops short of it.
+        const deadline = performance.now() + DOMAIN_MS - DOMAIN_WWW_SPARE_MS;
         const said = doing === 'add' ? await at.adapter.addDomain!(at.token, at.target, name, signal) : await at.adapter.getDomain!(at.token, at.target, name, signal);
-        return Controller.domainShown(said, name, at.secrets);
+        const shown = Controller.domainShown(said, name, at.secrets);
+        if (!shown.ok || doing !== 'add' || !asked.www || !at.adapter.redirectWww) return shown;
+        // Its www, once the domain is on, in what is left of the call's time: whatever comes of it, the domain was added
+        // (#3328), and said so before the call's own deadline could take that answer away.
+        const late: HostingWwwRedirect = { status: 'skipped', reason: `www.${name} is not sent to ${name}: the host did not answer in time. Add ${name} again to try once more.` };
+        const left = deadline - performance.now();
+        if (left <= 0) return { ...shown, www: late };
+        const stop = new AbortController();
+        const stopping = setTimeout(() => stop.abort(), left);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let www: HostingWwwRedirect | undefined;
+        try {
+          const ran = at.adapter.redirectWww(at.token, at.target, name, AbortSignal.any([signal, stop.signal]));
+          // A redirect still being made once the add is answered holds publishing and the choice of target, as the add's
+          // own call does, until it is over; its end is heard here too, never an unhandled rejection.
+          const writing = { owner: this.deployOwner(at.s) };
+          this.hostingDomainWrites.add(writing);
+          void ran.then(
+            () => this.hostingDomainWrites.delete(writing),
+            () => this.hostingDomainWrites.delete(writing)
+          );
+          const said = await Promise.race([ran, new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), left + DOMAIN_WWW_GRACE_MS)))]);
+          www = said === 'late' ? late : Controller.wwwShown(said, at.secrets);
+        } catch {
+          www = late;
+        } finally {
+          clearTimeout(timer);
+          clearTimeout(stopping);
+        }
+        return www ? { ...shown, www } : shown;
       });
     } catch {
       return { ok: false, code: 'failed', message: doing === 'add' ? `${name} could not be added. Try again.` : `${name} could not be checked. Try again.` };
@@ -11926,11 +11976,13 @@ export class Controller {
     try {
       const at = await this.hostingDomainTarget(asked.bindingId);
       if ('ok' in at) return at;
-      if (!at.adapter.domainDns) return { ok: true, dns: 'kept' };
-      const dns = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => 'unknown' as const);
-      return { ok: true, dns: dns === 'made' || dns === 'kept' ? dns : 'unknown' };
+      if (!at.adapter.domainDns) return { ok: true, dns: { record: 'kept', www: 'kept' } };
+      const dns: unknown = await Controller.domainBounded((signal) => at.adapter.domainDns!(at.token, at.target, asked.name, signal), undefined, DOMAIN_DNS_MS).catch(() => null);
+      const said = (dns && typeof dns === 'object' ? dns : {}) as Record<string, unknown>;
+      const made = (v: unknown): HostingDnsMade => (v === 'made' || v === 'kept' ? v : 'unknown');
+      return { ok: true, dns: { record: made(said.record), www: made(said.www) } };
     } catch {
-      return { ok: true, dns: 'unknown' };
+      return { ok: true, dns: { record: 'unknown', www: 'unknown' } };
     }
   }
 
