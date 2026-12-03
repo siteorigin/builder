@@ -1191,6 +1191,8 @@ async function uploadOnce(
     return making;
   };
   const sent = log?.stage('send files', `${toSend.length} files, ${left} bytes`);
+  /** What was sent, which is the whole file when a partly uploaded one could not be picked up. */
+  let sentBytes = 0;
   await togetherByCase(
     toSend,
     ({ file }) => file.path,
@@ -1201,8 +1203,9 @@ async function uploadOnce(
         const bytes = await f.read();
         if (signal.aborted) throw new ConnectionLost('canceled');
         const temp = at(puts[f.path].temp);
-        if (resumeFrom > 0 && (await resumed(remote, temp, bytes, resumeFrom))) return;
+        if (resumeFrom > 0 && (await resumed(remote, temp, bytes, resumeFrom))) return void (sentBytes += bytes.length - resumeFrom);
         await remote.write(temp, bytes);
+        sentBytes += bytes.length;
       });
       progress.done++;
       say('upload');
@@ -1211,7 +1214,7 @@ async function uploadOnce(
     ({ file, resumeFrom }) => file.size + resumeFrom
   );
 
-  sent?.(`${toSend.length} files`);
+  sent?.(`${toSend.length} files, ${sentBytes} bytes`);
 
   // 3. Put them in place, then delete what the build no longer has, saying first that this has begun. A file that is
   // gone from the record's list since, or changed on the server since Builder put it there, is not Builder's to delete.

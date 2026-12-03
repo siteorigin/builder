@@ -355,6 +355,8 @@ describe('publishing to the author’s own web server', () => {
     host.password = 'changed-at-the-host';
     expect(await publish(c)).toMatchObject({ ok: false, code: 'auth-rejected' });
     expect(lastOf('publish')).toMatch(/connection: sign-in refused: /);
+    expect(lastOf('publish')).not.toContain('publish stage: build');
+    expect(new Set(log.filter((l) => l.startsWith('publish #')).map((l) => l.split(' ')[1])).size).toBe(2);
     expect(lastOf('publish')).toMatch(/not published \(auth-rejected\): The server at 127\.0\.0\.1/);
     expect(log.join('\n')).not.toContain(PASSWORD);
   });

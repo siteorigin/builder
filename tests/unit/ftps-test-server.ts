@@ -31,8 +31,8 @@ export interface FtpsHost {
   plainOnly: boolean;
   /** What a refused sign-in is answered, from the password sent: a server that repeats it (#3334). */
   refuseSignIn: (password: string) => string;
-  /** Refuse every file sent with this reply, from its bytes (#3334). */
-  refuseStore: ((bytes: Buffer) => string) | null;
+  /** Refuse a file sent with this reply, from its path as sent and its bytes; null takes it (#3334). */
+  refuseStore: ((path: string, bytes: Buffer) => string | null) | null;
   /** Refuse PROT P. */
   refuseProtP: boolean;
   /** Drop the connection as soon as this many more files have been renamed into place. */
@@ -358,7 +358,8 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         });
         data.once('end', () => {
           if (dropped) return;
-          if (host.refuseStore) return reply(host.refuseStore(Buffer.concat(chunks)));
+          const refusal = host.refuseStore?.(arg, Buffer.concat(chunks));
+          if (refusal) return reply(refusal);
           void store().then(
             () => reply('226 Stored'),
             () => reply('553 Could not store')

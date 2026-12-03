@@ -10822,7 +10822,9 @@ export class Controller {
     const logged: { log?: WebServerLog } = {};
     const publish = async () => {
       const r = await this.hostingPublishNow(request, logged);
-      logged.log?.note(r.ok ? `done: ${r.upToDate ? 'up to date, so nothing was sent' : 'published'}` : `not published (${r.code}): ${r.message}`);
+      // A receipt means the server has it, whatever its check there said.
+      if (r.ok) logged.log?.note(`done: ${r.upToDate ? 'up to date, so nothing was sent' : 'published'}`);
+      else logged.log?.note(`${'receipt' in r ? 'published, but' : 'not published'} (${r.code})`, r.message);
       return r;
     };
     return timed('controller.hostingPublish', publish, (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();

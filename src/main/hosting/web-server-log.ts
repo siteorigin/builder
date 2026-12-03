@@ -12,15 +12,15 @@
  */
 import { redactSecrets } from '../sources/redact';
 import { MIN_SECRET_LENGTH, secretForms } from '@shared/sources';
-import { ConnectionLost, credentialSecrets, normalizeFolder, privateKeyLines, reasonOf, WebServerError, type RemoteFolder, type WebServerTarget } from './web-server';
+import { ConnectionLost, credentialSecrets, normalizeFolder, privateKeyLines, WebServerError, type RemoteFolder, type WebServerTarget } from './web-server';
 
 /** Takes one entry for the log file. */
 export type WebServerLogWrite = (entry: string) => void;
 
 /** One operation's log. */
 export interface WebServerLog {
-  /** Something worth knowing, as it happens. */
-  note(text: string): void;
+  /** Something worth knowing, as it happens; `words` are ones that may repeat the server's, left out once those quote a file. */
+  note(text: string, words?: string): void;
   /** A stage begins: call what it returns once it is done. One still open when the operation stops is said to have stopped. */
   stage(name: string, detail?: string): (detail?: string) => void;
   /** What the server answered a request it refused, or how the connection failed under it. The first few of each `kind` are written, the rest counted. */
@@ -37,6 +37,8 @@ export interface WebServerLog {
 const MAX_TEXT = 1000;
 /** The longest reply written of a request that carried a file: one longer is left out, as no server needs as much to refuse one. */
 const MAX_FILE_REPLY = 400;
+/** The longest name of a request (its path), so a long one never leaves the reply out of the line. */
+const MAX_WHAT = 400;
 /** The longest output written of one command. */
 const MAX_OUTPUT = 6000;
 /** How many replies of one kind are written before the rest are only counted: a publish of thousands of files stays short. */
@@ -65,10 +67,12 @@ export function failureKind(e: unknown): 'timeout' | 'connection failed' | 'sign
   if (e instanceof WebServerError) return e.code === 'auth-rejected' ? 'sign-in refused' : null;
   const { code, level } = (e ?? {}) as { code?: unknown; level?: unknown };
   const message = messageOf(e);
+  // ssh2's errors of the connection itself have a level, and numbers of their own.
+  if (code === SFTP_PERMISSION_DENIED && level === undefined) return 'permission denied';
   if (code === 'ETIMEDOUT' || level === 'client-timeout' || /\btime(d )?-?out\b|\bETIMEDOUT\b/i.test(message)) return 'timeout';
   if (level === 'client-authentication' || code === 530 || code === 430) return 'sign-in refused';
   if (e instanceof ConnectionLost || level === 'client-socket' || level === 'client-dns' || code === 421 || code === 425 || code === 426 || (typeof code === 'string' && CONNECTION_CODES.has(code))) return 'connection failed';
-  if (code === SFTP_PERMISSION_DENIED || /permission denied|access (is )?denied|not permitted|\bEACCES\b|\bEPERM\b/i.test(message)) return 'permission denied';
+  if (/permission denied|access (is )?denied|not permitted|\bEACCES\b|\bEPERM\b/i.test(message)) return 'permission denied';
   return null;
 }
 
@@ -89,6 +93,8 @@ function quotesFile(message: string, bytes: Buffer): boolean {
 /** A terminal's colors and cursor moves, taken out whole: one in the middle of a secret would hide it. */
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\^_])/g;
+/** A secret as a page of HTML writes it. */
+const inHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
 /** Characters that could end a line, or be acted on by what shows the log: all but a newline, when `lines` are kept. */
@@ -108,18 +114,22 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
   };
   for (const v of credentialSecrets(credential)) {
     add(v);
-    for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url')]) if (form.length >= MIN_SECRET_LENGTH) values.add(form);
+    for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url'), inHtml(v)]) if (form !== v) add(form);
   }
   if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
   const redact = (text: string) => short.reduce((t, re) => t.replace(re, '[secret]'), redactSecrets(text.replace(PRIVATE_KEY, '[private key]'), [...values]));
   // An address may be escaped in either case (%2F, %2f).
   for (const v of [...values]) for (const form of secretForms(v)) if (/%[0-9A-F]{2}/.test(form)) values.add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
+  /** Words of the app's own may carry a reply already cut short (reasonOf), and with it the start of a secret's other form. */
+  const redactCut = (text: string) =>
+    text.replace(/[^…]+(?=…)/g, (part) => {
+      for (const v of values) for (let n = Math.min(v.length, part.length); n >= MIN_SECRET_LENGTH; n--) if (part.endsWith(v.slice(0, n))) return `${part.slice(0, -n)}[secret]`;
+      return part;
+    });
   return {
-    /** Never to be written from now on, in any line. */
-    withhold: (v: string) => v.length >= MIN_SECRET_LENGTH && values.add(v),
     /** Secrets go before the text is folded or cut, so none is left in part, and once more as folding may join one. */
     clean(text: string, max: number, lines = false): string {
-      const folded = redact(redact(text.replace(ANSI, '').replace(/\r\n?/g, '\n')).replace(lines ? CONTROL_BUT_NEWLINE : CONTROL, ' '));
+      const folded = redactCut(redact(redact(text.replace(ANSI, '').replace(/\r\n?/g, '\n')).replace(lines ? CONTROL_BUT_NEWLINE : CONTROL, ' ')));
       return folded.length > max ? `${folded.slice(0, max)}… (${folded.length - max} more characters)` : folded;
     }
   };
@@ -133,8 +143,10 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
   const began = performance.now();
   const since = (from: number) => `${Math.round(performance.now() - from)}ms`;
   const operation = `${name} #${++operations}`;
-  const { clean, withhold } = cleaner(target);
-  const secrets = credentialSecrets(target);
+  const { clean } = cleaner(target);
+  /** Once a reply quoted a file it refused, no words of the server's are written, nor any error's that may repeat them. */
+  let quoted = false;
+  const wordsOrNone = (words: string) => (quoted ? '(words left out, as the server quoted a file)' : words);
   /** Logging never throws: a line that can't be written is dropped. */
   const safely = (run: () => void) => {
     try {
@@ -147,14 +159,20 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
   const open = new Set<{ name: string; from: number }>();
   const replies = new Map<string, { count: number; last: string | null }>();
   const said = (e: unknown) => {
-    if (e instanceof WebServerError) return `${failureKind(e) ?? e.code} (${e.step}): ${e.message}`;
+    if (e instanceof WebServerError) return `${failureKind(e) ?? e.code} (${e.step}): ${wordsOrNone(e.message)}`;
     const { code } = (e ?? {}) as { code?: unknown };
     const kind = failureKind(e);
-    return `${kind ? `${kind}: ` : ''}${typeof code === 'number' || typeof code === 'string' ? `[${code}] ` : ''}${wordsOf(e)}`;
+    return `${kind ? `${kind}: ` : ''}${typeof code === 'number' || typeof code === 'string' ? `[${code}] ` : ''}${wordsOrNone(wordsOf(e))}`;
+  };
+
+  /** The replies only counted so far, and the last of each kind, which may be what stopped the operation. */
+  const flush = () => {
+    for (const [kind, { count, last }] of replies) if (last) line(`${kind}: ${count - MAX_REPLIES} more refused or failed, the last ${last}`);
+    replies.clear();
   };
 
   const log: WebServerLog = {
-    note: (text) => safely(() => line(text)),
+    note: (text, words) => safely(() => line(words === undefined ? text : `${text}: ${wordsOrNone(words)}`)),
     stage(stage, detail) {
       const at = { name: stage, from: performance.now() };
       safely(() => {
@@ -170,15 +188,13 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
       safely(() => {
         const seen = replies.get(kind) ?? { count: 0, last: null };
         replies.set(kind, seen);
-        const text = `${what}: ${said(e)}`;
+        const text = `${clean(what, MAX_WHAT)}: ${said(e)}`;
         seen.last = ++seen.count > MAX_REPLIES ? text : null;
         if (!seen.last) line(text);
       }),
     stopped: (why) =>
       safely(() => {
-        // What stopped it may be one of those only counted.
-        for (const [kind, { count, last }] of replies) if (last) line(`${kind}: ${count - MAX_REPLIES} more refused or failed, the last ${last}`);
-        replies.clear();
+        flush();
         for (const at of open) line(`${at.name}: stopped after ${since(at.from)}`);
         open.clear();
         line(`stopped: ${typeof why === 'string' ? why : said(why)}`);
@@ -203,11 +219,7 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
             // Once the app itself closed the connection, whatever was under way fails with it.
             if (!closed) {
               safely(() => {
-                if (!sent || !quotesFile(messageOf(e), sent)) return;
-                withhold(wordsOf(e));
-                withhold(messageOf(e));
-                // As the operation's own error repeats it.
-                withhold(reasonOf(e, secrets).replace(/…$/, ''));
+                if (sent && !quoted) quoted = quotesFile(messageOf(e), sent);
               });
               log.reply(kind, `${kind} ${path}`, e);
             }
@@ -225,11 +237,14 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
         rename: (from, to) => request('rename', `${from} to ${to}`, remote.rename(from, to)),
         remove: (path) => request('delete', path, remote.remove(path)),
         close() {
-          if (!closed) {
-            closed = true;
+          const first = !closed;
+          closed = true;
+          // Closed before anything is written, so a slow disk never holds up a cancel.
+          remote.close();
+          if (first) {
+            safely(flush);
             log.note(`connection closed, requests answered: ${[...took].map(([kind, t]) => `${kind} ${t.count}${t.bytes ? ` (${t.bytes} bytes)` : ''}`).join(', ') || 'none'}`);
           }
-          remote.close();
         }
       };
     }

@@ -5,7 +5,7 @@
  * server repeats it in, nor a file's contents.
  */
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -53,7 +53,6 @@ const build = (files: Record<string, string>): DeployFile[] =>
   });
 const signal = () => new AbortController().signal;
 const upload = (write: WebServerLogWrite, target: WebServerTarget, files: DeployFile[], connect = connectWebServer, abort = signal()) => uploadToWebServer({ target, files, signal: abort, log: openWebServerLog(write, 'publish', target) }, connect);
-const permissionsHold = process.platform !== 'win32' && process.getuid?.() !== 0;
 
 describe('the log of a web server’s operations (#3334)', () => {
   it('says each operation’s server, folder, stages, sign-in and times, and what an upload sent and skipped', async () => {
@@ -89,14 +88,15 @@ describe('the log of a web server’s operations (#3334)', () => {
     const password = 'p%4ss w/örd"& one';
     const host = await ftps();
     host.refuseSignIn = (sent) =>
-      ['530-Login incorrect', `530-for ${sent}`, `530-${encodeURIComponent(sent)} ${encodeURIComponent(sent).toLowerCase()} ${JSON.stringify(sent)} ${Buffer.from(sent).toString('base64')}`, '2026-01-01T00:00:00.000Z [error] forged\u2028', '530 Check your account'].join('\r\n');
+      ['530-Login incorrect', `530-plain=${sent}`, `530-url=${encodeURIComponent(sent)}; lower=${encodeURIComponent(sent).toLowerCase()}; json=${JSON.stringify(sent).slice(1, -1)}; base64=${Buffer.from(sent).toString('base64')}; html=${sent.replace('"', '&quot;').replace('& ', '&amp; ')};`, '2026-01-01T00:00:00.000Z [error] forged\u2028more', '530 Check your account'].join('\r\n');
     const log = logFile();
     const target = targetOf('ftps', host, { password });
     await expect(testWebServer(target, connectWebServer, signal(), { log: openWebServerLog(log.write, 'Test and connect', target) })).rejects.toMatchObject({ code: 'auth-rejected' });
     const text = log.text();
     expect(text).toMatch(/sign in: sign-in refused: \[530\].*Login incorrect/);
     expect(text).toContain('Check your account');
-    expect(text).toContain('[secret]');
+    for (const label of ['plain', 'url', 'lower', 'json', 'base64', 'html']) expect(text).toContain(`${label}=[secret]`);
+    expect(text).toContain('forged more');
     for (const form of [password, encodeURIComponent(password), encodeURIComponent(password).toLowerCase(), JSON.stringify(password).slice(1, -1), Buffer.from(password).toString('base64')]) expect(text).not.toContain(form);
     expect(text).not.toMatch(/^2026-01-01/m);
     expect(text.split('\n').filter(Boolean).every((l) => /^\S+Z \[web-server\] Test and connect #/.test(l))).toBe(true);
@@ -107,16 +107,23 @@ describe('the log of a web server’s operations (#3334)', () => {
     const log = logFile();
     const target = targetOf('ftps', host);
     const page = '<p>The unpublished price list: 4,200 for the boat</p>';
-    host.refuseStore = (bytes) => `550 Not allowed here: ${bytes.toString().slice(3, 40)}`;
-    await expect(upload(log.write, target, build({ 'index.html': page }))).rejects.toMatchObject({ code: 'failed' });
-    expect(log.text()).toContain('[550]');
-    // The record Builder sends first is refused, then nothing else is sent: its bytes are in no line either.
-    expect(log.text()).not.toMatch(/Not allowed here|"phase"|"version"/);
+    let refusedPage = '';
+    // Only the page is refused, after the record of the upload was taken; over several lines, indented, as a scanner may.
+    host.refuseStore = (path, bytes) => {
+      if (!path.includes('index.html')) return null;
+      refusedPage = bytes.toString();
+      return `550-Not allowed here:\r\n550-    ${refusedPage.slice(3, 40)}\r\n550 Refused`;
+    };
+    await expect(upload(log.write, target, build({ 'index.html': page }))).rejects.toThrow('price list');
+    expect(refusedPage).toBe(page);
+    expect(log.text()).toMatch(/write public_html\/\S+: \[550\] \(words left out, as the server quoted a file\)/);
+    expect(log.text()).toMatch(/stopped: failed \(upload\): \(words left out/);
+    expect(log.text()).not.toMatch(/Not allowed here|price list/);
     const opened = openWebServerLog(log.write, 'publish', target)!;
-    const refusing = { list: async () => new Map(), write: async () => Promise.reject(Object.assign(new Error(`Refused: ${page}`), { code: 553 })), close() {} } as unknown as RemoteFolder;
-    const e = await opened.watch(refusing).write('index.html', Buffer.from(page)).catch((x: Error) => x);
+    const refusing = { list: async () => new Map(), append: async () => Promise.reject(Object.assign(new Error(`Refused: ${page}`), { code: 553 })), close() {} } as unknown as RemoteFolder;
+    const e = await opened.watch(refusing).append('index.html', Buffer.from(page), 0).catch((x: Error) => x);
     opened.stopped(e);
-    opened.note(`not published (failed): index.html could not be uploaded: Refused: ${page}.`);
+    opened.note('not published (failed)', `index.html could not be uploaded: Refused: ${page}.`);
     expect(log.text()).not.toContain('price list');
     expect(log.text()).toContain('[553]');
     // One that quotes nothing is kept whole.
@@ -141,18 +148,18 @@ describe('the log of a web server’s operations (#3334)', () => {
     }
 
     const host = await sftp();
-    if (permissionsHold) {
-      const log = logFile();
-      const served = join(host.root, 'public_html');
-      chmodSync(served, 0o555);
-      try {
-        await expect(upload(log.write, targetOf('sftp', host), files)).rejects.toThrow();
-      } finally {
-        chmodSync(served, 0o755);
-      }
-      expect(log.text()).toMatch(/write public_html\/\S+: permission denied: \[3\] Permission denied/i);
-      expect(log.text()).not.toMatch(/connection failed|timeout/);
-    }
+    host.failWriteAt = { name: 'index.html', offset: 0 };
+    const refused = logFile();
+    await expect(upload(refused.write, targetOf('sftp', host), files)).rejects.toThrow();
+    expect(refused.text()).toMatch(/write public_html\/\S+: permission denied: \[3\] /);
+    expect(refused.text()).not.toMatch(/connection failed|timeout/);
+
+    // A publish whose transfer the server never answers, as basic-ftp says it.
+    const slow = logFile();
+    const silentAfter = { list: async () => Promise.reject(new ConnectionLost('Timeout (data socket)')), close() {} } as unknown as RemoteFolder;
+    await expect(upload(slow.write, targetOf('sftp', host), files, async () => silentAfter)).rejects.toThrow();
+    expect(slow.text()).toMatch(/list public_html: timeout: Timeout \(data socket\)/);
+    expect(slow.text()).not.toMatch(/connection failed|permission denied/);
 
     const log = logFile();
     const target = targetOf('sftp', host);
@@ -164,8 +171,11 @@ describe('the log of a web server’s operations (#3334)', () => {
     expect(log.text()).not.toMatch(/connection failed|permission denied/);
 
     expect(failureKind(new Error('Timeout (control socket)'))).toBe('timeout');
-    expect(failureKind(Object.assign(new Error('Keepalive timeout'), { level: 'client-timeout' }))).toBe('timeout');
+    expect(failureKind(Object.assign(new Error('No answer'), { level: 'client-timeout' }))).toBe('timeout');
     expect(failureKind(Object.assign(new Error('Can’t open that file: Permission denied'), { code: 553 }))).toBe('permission denied');
+    expect(failureKind(Object.assign(new Error('Refused after a timeout rule'), { code: 3 }))).toBe('permission denied');
+    // ssh2 numbers a failed key exchange 3 as well.
+    expect(failureKind(Object.assign(new Error('Handshake failed: no matching key exchange algorithm'), { code: 3, level: 'handshake' }))).toBe(null);
     expect(failureKind(Object.assign(new Error('No such file'), { code: 550 }))).toBe(null);
   });
 
@@ -178,6 +188,7 @@ describe('the log of a web server’s operations (#3334)', () => {
     expect(text).toMatch(/connection failed/);
     expect(text).toContain('the connection was lost, so it is made again to pick up where it stopped');
     expect(text).toMatch(/and an upload stopped while applying/);
+    expect(text).toContain('0 files to send (0 bytes)');
     expect(text.trimEnd()).toMatch(/connection closed, requests answered: [^\n]+$/);
   });
 
@@ -189,6 +200,8 @@ describe('the log of a web server’s operations (#3334)', () => {
     for (let i = 0; i < 5000; i++) await remote.rename(`.${i}.so-part`, `${i}.html`).catch(() => undefined);
     opened.stopped('canceled');
     expect(log.text().split('\n').length).toBeLessThan(15);
+    for (const i of [0, 4]) expect(log.text()).toContain(`rename .${i}.so-part to ${i}.html: [4] Failure`);
+    expect(log.text()).not.toContain('rename .5.so-part');
     expect(log.text()).toContain('rename: 4995 more refused or failed, the last rename .4999.so-part to 4999.html: [4] Failure');
   });
 
@@ -198,6 +211,8 @@ describe('the log of a web server’s operations (#3334)', () => {
       throw new Error('no log');
     };
     expect(await upload(broken, targetOf('sftp', host), build({ 'index.html': 'home' }))).toEqual({ uploaded: 1, unchanged: 0, deleted: 0, kept: [] });
+    host.failWriteAt = { name: 'next.html', offset: 0 };
+    await expect(upload(broken, targetOf('sftp', host), build({ 'next.html': 'next' }))).rejects.toMatchObject({ code: 'failed', step: 'upload' });
     expect(openWebServerLog(null, 'publish', targetOf('sftp', host))).toBeUndefined();
   });
 
@@ -209,8 +224,14 @@ describe('the log of a web server’s operations (#3334)', () => {
     opened.output('cloudlinux-selector', `node 22\r\n2026-01-01T00:00:00.000Z [error] forged\n${privateKey}\nline ${body[1]}\njoined ${body.join('')}\nopen\u001b[31m sesame\u001b[0m\n-----BEGIN RSA PRIVATE KEY-----\nc29tZW9uZSBlbHNl\n-----END RSA PRIVATE KEY-----\nlast`);
     const text = log.text();
     expect(text).toMatch(/host report #\d+ \+\d+ms cloudlinux-selector:\n {2}\| node 22\n {2}\| 2026-01-01T00:00:00\.000Z \[error\] forged\n/);
-    expect(text).toContain('  | last\n');
+    expect(text.split('\n').slice(1).filter(Boolean).filter((l) => !l.startsWith('  | ') && !l.includes('[web-server]'))).toEqual([]);
+    for (const l of ['line [secret]', 'joined [secret]', '[secret]', '[private key]', 'last']) expect(text).toContain(`  | ${l}\n`);
     for (const secret of [...body, 'AB==', 'open sesame', 'sesame', 'c29tZW9uZSBlbHNl', '\u001b']) expect(text).not.toContain(secret);
+    // Cut short in the app's own words, an encoded secret leaves no start of itself.
+    const cut = openWebServerLog(log.write, 'publish', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'correct horse battery', folder: '.' })!;
+    const start = Buffer.from('correct horse battery').toString('base64').slice(0, 15);
+    cut.note('not published (failed)', `Signing in failed: 451 ${start}….`);
+    expect(log.text()).toContain('451 [secret]….');
     // A password too short to look for in words is taken out where it stands alone.
     const short = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'xy', folder: '.' })!;
     short.note('refused for xy, proxy kept');

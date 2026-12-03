@@ -124,8 +124,9 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
       hostVerifier: (key: Buffer) => {
         const fingerprint = sshFingerprint(key);
         if (target.trustedFingerprint === fingerprint) {
+          // Asked again whenever the connection changes its keys, long after signing in.
+          if (!verified) next('sign in', `host key ${fingerprint} is the one accepted`);
           verified = true;
-          next('sign in', `host key ${fingerprint} is the one accepted`);
           return true;
         }
         identity = { kind: 'host-key', fingerprint, changed: !!target.trustedFingerprint };
