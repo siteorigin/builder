@@ -15,6 +15,7 @@ import { pageSwitch } from '../../scripts/perf/scenarios';
 import { welcomeReopens, WELCOME_REOPENS, WELCOME_REOPEN_CLOSES, WELCOME_REOPEN_READINGS, WELCOME_RSS_AFTER_MS } from '../../scripts/perf/scenarios';
 import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
 import { pictureName } from '../../src/main/sources/sync';
+import { keptEdits, KEPT_EDITS } from '../../scripts/perf/scenarios';
 import { publishSite, publishAgain, publishStatus, PUBLISH_STATUS_FOCUSES } from '../../scripts/perf/scenarios';
 
 let seq = 0;
@@ -971,6 +972,86 @@ describe('edits metrics', () => {
     expect(without((x) => x.name === 'canvas.revisionApplied' && x.attrs?.revision === target).missing).toEqual(['canvas.revisionApplied (the last edit)']);
     // A change the app took without its watch going off for it is not timed from an earlier look.
     expect(without((x) => x.name === 'controller.watchFired' && x.t > 12_000).missing).toEqual(['controller.watchFired (for the change made outside)']);
+  });
+});
+
+describe('keptEdits metrics', () => {
+  const base = 20;
+  const target = base + KEPT_EDITS;
+  function trace(drop: (x: PerfRecord) => boolean = () => false) {
+    const records: PerfRecord[] = [
+      // The opening's own picture, before the scenario: none of its work is the edits'.
+      span('kept.take', 900, 400, { attrs: { outcome: 'current' }, dc: { 'files.stats': 999 } }),
+      m('scenario.start', 1000, { attrs: { scenario: 'keptEdits' }, c: { 'kept.wants': 1, 'kept.shots': 0, 'hiddenPage.windows': 0, 'files.stats': 1000, 'files.read': 10, 'export.filesRead': 5 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'keptEdits' } })
+    ];
+    for (let k = 0; k < KEPT_EDITS; k++) {
+      const sent = 1100 + 4000 * k;
+      const rev = base + 1 + k;
+      records.push(
+        r('edit.requested', sent, { attrs: { revision: rev - 1, operations: 1 } }),
+        r('canvas.revisionApplied', sent + 200 + k, { attrs: { revision: rev } }),
+        span('kept.inputs', sent + 1800, 100),
+        span('kept.shoot', sent + 2800, 900, { attrs: { revision: rev, ok: true } }),
+        span('kept.inputs', sent + 2900, 100),
+        // Every picture but the third is kept; the third's edit came while it was taken.
+        span('kept.take', sent + 3000, 1300 + k, { attrs: { outcome: k === 2 ? 'none' : 'kept' }, dc: { 'files.stats': 200, 'export.filesRead': 3, 'files.read': 1, 'export.bytesRead': 1000, 'files.hashed': 2 } })
+      );
+      if (k !== 2) records.push(m('kept.kept', sent + 3000, { attrs: { revision: rev } }));
+    }
+    records.push(
+      span('main.stall', 5000, 80),
+      span('main.stall', 9000, 120),
+      m('keptEdits.edited', 33_000, { attrs: { scenario: 'keptEdits', revision: target } }),
+      r('keptEdits.edited', 33_000, { attrs: { scenario: 'keptEdits', revision: target } }),
+      m('scenario.end', 34_000, { attrs: { scenario: 'keptEdits' }, c: { 'kept.wants': 1 + KEPT_EDITS, 'kept.shots': KEPT_EDITS, 'hiddenPage.windows': KEPT_EDITS, 'files.stats': 3000, 'files.read': 30, 'export.filesRead': 45 } }),
+      r('scenario.end', 34_001, { attrs: { scenario: 'keptEdits' } }),
+      // After the scenario: none of its work.
+      span('kept.take', 40_000, 999),
+      span('main.stall', 40_000, 999)
+    );
+    return new Trace(records.filter((x) => !drop(x)).sort((a, b) => a.t - b.t));
+  }
+
+  it('count the pictures asked for, taken, kept and their windows and files, and time the last one from the last edit', () => {
+    const got = keptEdits.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(Object.fromEntries(Object.entries(got.metrics).map(([k, v]) => [k, `${v.value} ${v.unit}`]))).toEqual({
+      'keptEdits.wants': `${KEPT_EDITS} count`,
+      'keptEdits.takes': `${KEPT_EDITS} count`,
+      'keptEdits.shots': `${KEPT_EDITS} count`,
+      'keptEdits.kept': `${KEPT_EDITS - 1} count`,
+      'keptEdits.found': '0 count',
+      'keptEdits.windows': `${KEPT_EDITS} count`,
+      'keptEdits.takeStats': `${200 * KEPT_EDITS} count`,
+      'keptEdits.takeReads': `${4 * KEPT_EDITS} count`,
+      'keptEdits.takeBytesRead': `${1000 * KEPT_EDITS} bytes`,
+      'keptEdits.takeHashed': `${2 * KEPT_EDITS} count`,
+      'keptEdits.fileStats': '2000 count',
+      'keptEdits.filesRead': '60 count',
+      'keptEdits.take': '1303.5 ms',
+      'keptEdits.shoot': '900 ms',
+      'keptEdits.inputs': '100 ms',
+      'keptEdits.takeTotal': `${1300 * KEPT_EDITS + (KEPT_EDITS * (KEPT_EDITS - 1)) / 2} ms`,
+      // The last edit showed at 1100 + 4000 × 7 + 207, and its picture was kept at 1100 + 4000 × 7 + 3000.
+      'keptEdits.lastKept': '2793 ms',
+      'keptEdits.previewApplied': '203.5 ms',
+      'keptEdits.mainStalls': '2 count',
+      'keptEdits.mainStallTotal': '200 ms',
+      'keptEdits.mainStallMax': '120 ms'
+    });
+  });
+
+  it('name the picture of the last edit, or an edit, that is missing instead of reporting less work', () => {
+    const without = (drop: (x: PerfRecord) => boolean) => keptEdits.measure(trace(drop), facts);
+    expect(without((x) => x.name === 'kept.kept' && x.attrs?.revision === target).missing).toEqual(['kept.kept (the last edit)']);
+    expect(without((x) => x.name === 'edit.requested' && x.t === 1100).missing).toEqual([`${KEPT_EDITS} edit.requested (there were ${KEPT_EDITS - 1})`]);
+    expect(without((x) => x.name === 'keptEdits.edited' && x.proc === 'main').missing).toContain('keptEdits.edited (main)');
+    // The last picture found current (nothing changed since the one kept) is the page as the edits left it too.
+    const found = trace().records.map((x) => (x.name === 'kept.kept' && x.attrs?.revision === target ? { ...x, name: 'kept.current' } : x));
+    const got = keptEdits.measure(new Trace(found), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['keptEdits.found'].value).toBe(1);
   });
 });
 
