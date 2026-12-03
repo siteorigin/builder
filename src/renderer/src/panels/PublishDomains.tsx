@@ -11,7 +11,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { CircleAlert, CircleCheck, Clock, CornerDownRight, Ellipsis, ExternalLink, Globe, RefreshCw, ShieldCheck, Split, SquarePen, Trash2, TriangleAlert } from 'lucide-react';
-import { connectedAccount, type DnsManager, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult } from '@shared/hosting';
+import { connectedAccount, dnsRecordsInWords, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDnsRecordInWay, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult, type DnsManager } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
 import { CopyText } from '../components/CopyText';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
@@ -37,6 +37,9 @@ const removalListeners = new Map<string, Set<(succeeded: boolean) => void>>();
 interface LeftRecord {
   text: string;
   tone: 'warn' | 'done';
+  /** What an add said of records it replaced that could not be kept (#3327), within `text`: nothing else holds them,
+   *  so a removal adds to it, and an add again keeps it, until the author dismisses it. */
+  replaced?: string;
 }
 // What each removal left in DNS (#3326), and what came of sending a domain's www to it as it was added (#3328), by target
 // (its binding's ID) and domain: kept here, as the domain's row may be gone, and the dialog may be closed or the project
@@ -49,11 +52,14 @@ const subscribeLeft = (changed: () => void) => {
   leftListeners.add(changed);
   return () => void leftListeners.delete(changed);
 };
-/** Keep (or with '', forget) the note about `name` on the target: what removing it left in DNS, or what came of its www. */
-function keepLeft(bindingId: string, name: string, left: string, tone: LeftRecord['tone'] = 'warn') {
+/**
+ * Keep (or with '', forget) the note about `name` on the target: what removing it left in DNS, what came of its www, or
+ * records adding it replaced that could not be kept (`replaced`, within `left`).
+ */
+function keepLeft(bindingId: string, name: string, left: string, tone: LeftRecord['tone'] = 'warn', replaced?: string) {
   const { [name]: was, ...rest } = recordsLeft.get(bindingId) ?? NONE_LEFT;
   if (!left && was === undefined) return;
-  const now = left ? { ...rest, [name]: { text: left, tone } } : rest;
+  const now = left ? { ...rest, [name]: replaced ? { text: left, tone, replaced } : { text: left, tone } } : rest;
   if (Object.keys(now).length) recordsLeft.set(bindingId, now);
   else recordsLeft.delete(bindingId);
   leftListeners.forEach((changed) => changed());
@@ -152,7 +158,8 @@ export interface HostingDomainsState {
   checking: string | null;
   adding: string | null;
   removing: string | null;
-  failure: { name: string; code: HostingErrorCode; message: string } | null;
+  /** What the last add came to, when the host refused it: with the records in the domain's way, when it offers to replace them (#3327). */
+  failure: { name: string; code: HostingErrorCode | 'dns-conflict'; message: string; conflict?: { zone: string; records: HostingDnsRecordInWay[]; confirm: string } } | null;
   /** What the last check of each domain came to, when the host refused it: kept until a later check of it succeeds. */
   notes: Record<string, string>;
   /** When the host last listed the domains, and the check's number. */
@@ -168,9 +175,13 @@ export interface HostingDomainsState {
   /** The most recent confirmed domain removal, for combining removal with sibling status announcements. */
   lastRemoved: { name: string; seq: number } | null;
   check(name?: string): void;
-  /** Add `name`; with `www`, also asking for its www to be sent to it (#3328). */
-  add(name: string, www?: boolean): Promise<boolean>;
-  remove(name: string): Promise<boolean>;
+  /**
+   * Add `name`: with `www`, also asking for its www to be sent to it (#3328); with `replace`, the confirmation of the
+   * records in its way the author agreed to replace (#3327).
+   */
+  add(name: string, options?: { www?: boolean; replace?: string }): Promise<boolean>;
+  /** Remove `name`; `restore` puts back the records adding it replaced, as `confirm` (the question's) stands for them (#3327). */
+  remove(name: string, choice?: { restore: boolean; confirm?: string }): Promise<boolean>;
   dismissLeft(name: string): void;
   /** Let go of what the last add came to, once the address it was about is no longer the one in the field. */
   dismissFailure(): void;
@@ -434,7 +445,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   );
 
   const add = useCallback(
-    async (name: string, www = false): Promise<boolean> => {
+    async (name: string, { www = false, replace }: { www?: boolean; replace?: string } = {}): Promise<boolean> => {
       const at = scope.current;
       const e = epoch.current;
       if (!at || mutatingNow.current || hasActiveRemoval(at) || busyNow.current || !writableNow.current) return false;
@@ -450,12 +461,21 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       interruptCheck('Stopped while adding a domain.');
       const noteBefore = recordsLeft.get(bindingId)?.[name];
       try {
-        const r: HostingDomainResult = await api.project.hostingAddDomain({ bindingId, name, ...(www ? { www: true } : {}) }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be added. Try again.` }));
+        const r: HostingDomainResult = await api.project.hostingAddDomain({ bindingId, name, ...(www ? { www: true } : {}), ...(replace ? { replace } : {}) }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be added. Try again.` }));
         // Its record is in use again, whatever the dialog shows by now; a note from a removal since this add began stays.
-        // What came of its www takes the place of the note before it, said beside the domain until dismissed (#3328).
-        if (r.ok && recordsLeft.get(bindingId)?.[name] === noteBefore) {
-          if (r.www?.status === 'made') keepLeft(bindingId, r.domain.name, `Visitors at www.${r.domain.name} are sent to ${r.domain.name}.`, 'done');
-          else keepLeft(bindingId, r.domain.name, r.www?.reason ?? '');
+        // Records it replaced that could not be kept (#3327) are said the same way, after any such note: nothing else
+        // would tell of them. What came of its www takes the place of the note before it, said beside the domain until
+        // dismissed (#3328); a note of records replaced before is the only copy of them, and stays until dismissed.
+        const noteNow = recordsLeft.get(bindingId)?.[name];
+        if (r.ok) {
+          const wwwMade = r.www?.status === 'made' ? `Visitors at www.${r.domain.name} are sent to ${r.domain.name}.` : '';
+          const wwwSaid = r.www?.status === 'skipped' ? r.www.reason : '';
+          if (r.note) keepLeft(bindingId, r.domain.name, [noteNow && noteNow !== noteBefore ? noteNow.text : '', r.note, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', r.note);
+          else if (noteNow === noteBefore) {
+            const kept = noteNow?.replaced;
+            if (wwwMade && !kept) keepLeft(bindingId, r.domain.name, wwwMade, 'done');
+            else keepLeft(bindingId, r.domain.name, [kept, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', kept);
+          }
         }
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
@@ -468,7 +488,13 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
             seen.current = signature(next);
             return next;
           });
-        } else setFailure({ name, code: r.code, message: r.message || `${name} could not be added. Try again.` });
+        } else
+          setFailure({
+            name,
+            code: r.code,
+            message: r.message || `${name} could not be added. Try again.`,
+            ...(r.code === 'dns-conflict' && r.records.length ? { conflict: { zone: r.zone, records: r.records, confirm: r.confirm } } : {})
+          });
         return r.ok;
       } finally {
         if (op === mutatingOp.current && scope.current === at && e === epoch.current) {
@@ -483,7 +509,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   );
 
   const remove = useCallback(
-    async (name: string): Promise<boolean> => {
+    async (name: string, choice?: { restore: boolean; confirm?: string }): Promise<boolean> => {
       const at = scope.current;
       const e = epoch.current;
       if (!at || mutatingNow.current || hasActiveRemoval(at) || busyNow.current || !writableNow.current) return false;
@@ -504,10 +530,14 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       interruptCheck('Stopped while removing a domain.');
       let removedOk = false;
       try {
-        const r: HostingRemoveDomainResult = await api.project.hostingRemoveDomain({ bindingId, name }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed. Try again.` }));
+        const r: HostingRemoveDomainResult = await api.project
+          .hostingRemoveDomain({ bindingId, name, ...(choice?.restore ? { restore: true } : {}), ...(choice?.confirm ? { confirm: choice.confirm } : {}) })
+          .catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed. Try again.` }));
         removedOk = r.ok;
-        // Kept whatever the dialog shows by now: nothing else would tell the author of it.
-        if (r.ok) keepLeft(bindingId, name, r.left ?? '');
+        // Kept whatever the dialog shows by now: nothing else would tell the author of it. Nor of records adding it
+        // replaced that could not be kept (#3327): what the removal left is said before them.
+        const was = recordsLeft.get(bindingId)?.[name];
+        if (r.ok) keepLeft(bindingId, name, was?.replaced ? [r.left, was.replaced].filter(Boolean).join(' ') : (r.left ?? ''), 'warn', was?.replaced);
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [name]: _gone, ...rest }) => rest);
@@ -571,7 +601,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
 type Tone = 'wait' | 'todo' | 'idle' | 'live' | 'failed';
 
 /** A refusal about the address itself, rather than about reaching the host. */
-const ADDRESS_REFUSED: ReadonlySet<HostingErrorCode> = new Set<HostingErrorCode>(['domain-in-use', 'managed-dns-required', 'invalid']);
+const ADDRESS_REFUSED: ReadonlySet<HostingErrorCode | 'dns-conflict'> = new Set<HostingErrorCode | 'dns-conflict'>(['domain-in-use', 'managed-dns-required', 'invalid', 'dns-conflict']);
 
 /** Where a domain stands, in the words of its chip and of its longer explanation. */
 interface DomainStanding {
@@ -1284,6 +1314,9 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   disabledRef.current = disabled;
   const domainsRef = useRef(state.domains);
   domainsRef.current = state.domains;
+  // The last add's refusal as it is now: a Replace confirmed acts only on the offer still shown (#3327).
+  const failureRef = useRef(state.failure);
+  failureRef.current = state.failure;
   const askingRef = useRef<string | null>(null);
   const askingDomainRef = useRef<string | null>(null);
   // The domain whose DNS is being looked at, before its confirmation opens.
@@ -1400,7 +1433,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     const name = hostingDomainName(typed);
     if (!name) return setProblem('Enter a domain you own, like yourbusiness.com or www.yourbusiness.com, without https:// or a path.');
     setProblem('');
-    if (await state.add(name, wwwOf(name) !== null && sendWww)) showAdded(name);
+    if (await state.add(name, { www: wwwOf(name) !== null && sendWww })) showAdded(name);
   };
   /** The domain just added: open on what it needs, with focus on it once its form or choice has gone. */
   const showAdded = (name: string) => {
@@ -1428,6 +1461,9 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     askingDomainRef.current = asked.name;
     let d = asked;
     let dns: HostingDomainDns = { record: 'kept', www: 'kept' };
+    // The records adding it replaced (#3327), which removing it can put back, and what the answer stands for.
+    let restore: HostingDnsRecordInWay[] = [];
+    let confirm: string | undefined;
     if (binding.provider === 'cloudflare' && binding.kind === 'pages') {
       // Whose DNS it is, and whether the record is the app's, is asked first, so the question says what will happen.
       setLookingUp(d.name);
@@ -1442,6 +1478,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       if (!now || scopeRef.current !== at || !writableRef.current || busyRef.current || disabledRef.current || !sectionRef.current?.getClientRects().length) return dropAsk();
       d = now;
       dns = r?.ok ? r.dns : { record: 'unknown', www: 'unknown' };
+      restore = r?.ok ? (r.restore ?? []) : [];
+      confirm = r?.ok ? r.confirm : undefined;
       // Another row's menu may have been opened meanwhile: the question is never asked under it, and goes back to its own row.
       if (menuUp.current) {
         flushSync(menu.close);
@@ -1467,6 +1505,10 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
           ? 'If Netlify has already attached it and this is the primary domain with other custom domains, Netlify makes one of them primary.'
           : 'If this is the primary domain and the site has other custom domains, Netlify makes one of them primary.'
       });
+    }
+    if (restore.length) {
+      const words = dnsRecordsInWords(restore);
+      details.push({ kind: 'undo', text: `Adding ${d.name} replaced ${words}. Remove and restore puts ${restore.length === 1 ? 'it' : 'them'} back in Cloudflare’s DNS; Remove only leaves ${restore.length === 1 ? 'it' : 'them'} out.` });
     }
     if (binding.provider === 'cloudflare' && binding.kind === 'pages') {
       details.push({
@@ -1498,13 +1540,14 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     }
     details.push({ kind: 'keep', text: 'Your website files and local project aren’t changed.' });
 
+    // With records to put back, a third choice: Cancel stays the safe one, and takes the focus.
+    const offered = restore.length > 0;
     const answer = await confirmDialog({
       title: `Remove ${d.name}?`,
       body,
       subject: d.name,
       details,
-      confirmLabel: 'Remove domain',
-      cancelLabel: 'Cancel',
+      ...(offered ? { confirmLabel: 'Remove and restore', cancelLabel: 'Remove only', stayLabel: 'Cancel' } : { confirmLabel: 'Remove domain', cancelLabel: 'Cancel' }),
       tone: 'danger',
       icon: 'delete',
       key: ask
@@ -1513,12 +1556,12 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
       askingRef.current = null;
       askingDomainRef.current = null;
     }
-    if (answer !== true) return;
+    if (answer !== true && !(offered && answer === false)) return;
     // Recheck scope, permissions, busy state, and row presence after confirmation.
     const currentList = domainsRef.current ?? [];
     if (scopeRef.current !== at || !writableRef.current || busyRef.current || disabledRef.current || !currentList.some((x) => x.name === d.name)) return;
     const removedIndex = currentList.findIndex((x) => x.name === d.name);
-    const ok = await state.remove(d.name);
+    const ok = await state.remove(d.name, offered ? { restore: answer === true, confirm } : undefined);
     if (!ok || scopeRef.current !== at) return;
     refocus({ name: d.name, index: removedIndex });
   };
@@ -1526,6 +1569,40 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const refusal = state.failure;
   // A host that won't take the domain at all until it manages its DNS (a Cloudflare Worker, or a Pages project in some cases).
   const managedRefusal = refusal?.code === 'managed-dns-required' ? refusal : null;
+  // Records already at the name that send it elsewhere (#3327): shown, every one, with the offer to replace them.
+  const conflictRefusal = refusal?.code === 'dns-conflict' && refusal.conflict ? (refusal as typeof refusal & { conflict: NonNullable<typeof refusal.conflict> }) : null;
+
+  const confirmReplace = async (asked: NonNullable<typeof conflictRefusal>) => {
+    const at = scopeRef.current;
+    if (!at || off || askingRef.current) return;
+    const ask = `publish-domain-replace-${++removeAskSeq}`;
+    askingRef.current = ask;
+    const { zone, records, confirm } = asked.conflict;
+    const one = records.length === 1;
+    const answer = await confirmDialog({
+      title: `Replace the DNS ${one ? 'record' : 'records'} of ${asked.name}?`,
+      body: `Visitors at ${asked.name} will reach this site instead of what ${one ? 'the record points' : 'the records point'} to now.`,
+      subject: asked.name,
+      details: [
+        { kind: 'lose', text: `${one ? 'It is' : 'They are'} deleted from the Cloudflare DNS of ${zone}: ${dnsRecordsInWords(records)}.` },
+        { kind: 'note', text: `SiteOrigin Builder adds the CNAME record that points ${asked.name} at the ${binding.siteName} Pages project in ${one ? 'its' : 'their'} place.` },
+        { kind: 'undo', text: `Removing ${asked.name} from the project later offers to put ${one ? 'it' : 'them'} back.` }
+      ],
+      confirmLabel: one ? 'Replace record' : 'Replace records',
+      cancelLabel: 'Cancel',
+      tone: 'caution',
+      icon: 'replace',
+      key: ask
+    });
+    if (askingRef.current === ask) askingRef.current = null;
+    if (answer !== true) return;
+    // As it is now, after the question: the same target, still writable and free, and still this offer (the author may
+    // have typed another address meanwhile).
+    if (scopeRef.current !== at || !writableRef.current || busyRef.current || disabledRef.current || failureRef.current?.conflict?.confirm !== confirm) return;
+    if (await state.add(asked.name, { www: wwwOf(asked.name) !== null && sendWww, replace: confirm })) showAdded(asked.name);
+    // Refused: the Replace button went as the add began, so the field it was offered under takes the focus.
+    else if (scopeRef.current === at && (!document.activeElement || document.activeElement === document.body)) inputRef.current?.focus();
+  };
   const offerFor = (d: HostingDomain) => {
     if (d.status !== 'live') return null;
     const url = hostPublicUrl(`https://${d.name}`);
@@ -1675,10 +1752,33 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             <CircleAlert size={13} aria-hidden /> {problem}
           </p>
         )}
-        {refusal && !managedRefusal && (
+        {refusal && !managedRefusal && !conflictRefusal && (
           <p className="publish-env-failure" role="alert" id={`${ids}-refusal`} data-testid="publish-domain-failure" data-code={refusal.code}>
             <CircleAlert size={13} aria-hidden /> {refusal.message}
           </p>
+        )}
+        {conflictRefusal && (
+          <div className="publish-domain-conflict" data-testid="publish-domain-failure" data-code={conflictRefusal.code}>
+            <p className="publish-env-failure" role="alert" id={`${ids}-refusal`}>
+              <CircleAlert size={13} aria-hidden /> {conflictRefusal.message}
+            </p>
+            <ul className="publish-domain-conflict-records" data-testid="publish-domain-conflict-records" aria-label={`DNS records of ${conflictRefusal.name}`}>
+              {conflictRefusal.conflict.records.map((r, i) => (
+                <li key={i}>
+                  <code className="publish-domain-conflict-type">{r.type}</code> <code>{r.value}</code>
+                  {r.proxied && <span className="publish-domain-conflict-proxied"> · proxied</span>}
+                </li>
+              ))}
+            </ul>
+            <p className="publish-domain-hint">
+              Replace {conflictRefusal.conflict.records.length === 1 ? 'it' : 'them'} to send visitors at {conflictRefusal.name} to this site, or keep {conflictRefusal.conflict.records.length === 1 ? 'it' : 'them'} and add another domain.
+            </p>
+            <span>
+              <button type="button" className="btn" data-testid="publish-domain-replace" disabled={off} onClick={() => void confirmReplace(conflictRefusal)}>
+                {conflictRefusal.conflict.records.length === 1 ? 'Replace it' : 'Replace them'}
+              </button>
+            </span>
+          </div>
         )}
         {managedRefusal && (
           <>

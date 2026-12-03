@@ -496,6 +496,13 @@
   .publish-domain-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--text); }
   .publish-domain-warn > span { min-width: 0; text-wrap: pretty; }
   .publish-domain-warn > svg { flex: none; margin-top: 2px; color: var(--amber); }
+  /* Records already at a domain's name, offered to be replaced (#3327): each on its own line under what was said of them. */
+  .publish-domain-conflict { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+  .publish-domain-conflict-records { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0 0 0 19px; list-style: none; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+  .publish-domain-conflict-records code { font-family: var(--mono); font-size: 12px; }
+  .publish-domain-conflict-records .publish-domain-conflict-type { display: inline-block; min-width: 6ch; font-weight: 600; }
+  .publish-domain-conflict-proxied { color: var(--text-3); }
+  .publish-domain-conflict > .publish-domain-hint { padding-left: 19px; }
   .publish-domain-warn.is-done > svg { color: var(--green); }
   .publish-domain-www { display: flex; flex-basis: 100%; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
   .publish-domain-www input { flex: none; margin: 2px 0 0; }

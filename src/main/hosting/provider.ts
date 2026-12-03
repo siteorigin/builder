@@ -12,7 +12,7 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -204,8 +204,14 @@ export interface HostingProviderAdapter {
    * Attach `name` to the target, and report it as the host now has it. Attaching one the target already has reports it
    * again. Throws `domain-in-use` when another target has it, and `managed-dns-required` when the host will not take it
    * at all until its DNS is managed there; a host that takes it and waits for that reports it with `needsManagedDns`.
+   *
+   * A host where the adapter makes the domain's record itself (a Cloudflare Pages project's zone, #3327) throws
+   * HostingDnsConflict when the name has records that send it elsewhere, before anything changes. `replace` is asked
+   * about the records it finds then, every one: when it agrees, they are replaced by the domain's own record, all at
+   * once or not at all, and the report says what they were (`replaced`), so removing the domain can put them back. A
+   * `replace` that throws stops the add there, with nothing changed.
    */
-  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain>;
+  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>): Promise<HostingDomain & { replaced?: HostingReplacedDns }>;
   /** Every one of the author's domains on the target: never the host's own address (`*.netlify.app`). */
   listDomains?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingDomain[]>;
   /** One domain on the target, as the host has it now; `not-found` when the target has no such domain. */
@@ -214,8 +220,12 @@ export interface HostingProviderAdapter {
    * Detach `name` from the target, and delete the DNS record the adapter made for it (#3326), never another. Removing one
    * the target does not have is done already. A domain that came off while its record stayed, or could not be looked
    * for, is a removal that says so (`left`, the words the author is told), never a failure.
+   *
+   * `restore`: the records adding it replaced (#3327), put back in place of the adapter's own, all at once, while the
+   * name has no other. Ones that could not be put back are said in `left`, each as it was. `listed`: the target has the
+   * domain again (added back meanwhile), so it is still the target's, and so is what adding it replaced.
    */
-  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<{ left: string } | void>;
+  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns): Promise<{ left: string; listed?: true } | void>;
   /**
    * What removing `name` would do to its DNS (#3326), changing nothing: for a host where the adapter makes DNS records
    * itself and removes them with the domain. `unknown` when the host does not say.
@@ -298,6 +308,26 @@ export class HostingError extends Error {
     this.remedy = opts.remedy === true;
     this.live = opts.live === true;
     this.tokenRefused = opts.tokenRefused === true;
+  }
+}
+
+/** A record at a domain's name that sends it elsewhere, as an adapter read it (#3327): its ID at the host, and what it holds. */
+export interface DnsRecordInWay extends HostingReplacedDnsRecord {
+  id: string;
+}
+
+/**
+ * The domain's name has records in the host's DNS that send it elsewhere (#3327), and nothing was changed: every one of
+ * them, and the zone they are in. Its message says so in the app's own words, for a caller that offers nothing more.
+ */
+export class HostingDnsConflict extends HostingError {
+  constructor(
+    message: string,
+    readonly domain: string,
+    readonly zone: { id: string; name: string },
+    readonly records: DnsRecordInWay[]
+  ) {
+    super('failed', message);
   }
 }
 

@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createCloudflareAdapter } from '../../src/main/hosting/cloudflare';
-import { HostingError, type EnvTarget, type HostingProviderAdapter } from '../../src/main/hosting/provider';
+import { HostingDnsConflict, HostingError, type EnvTarget, type HostingProviderAdapter } from '../../src/main/hosting/provider';
 import { fakeCloudflare, PENDING_TO_ACTIVE, refusal, type FakeRedirectRule, type FakeZone } from './fake-cloudflare';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
@@ -691,6 +691,447 @@ describe('Cloudflare Pages custom domains', () => {
   });
 });
 
+/**
+ * Records already at a domain's name that send it elsewhere (#3327): offered to the author, every one of them, and
+ * replaced only once they agree to those very records, in one change Cloudflare makes whole or not at all; what they
+ * were is said, and put back in place of the app's CNAME when the domain is removed.
+ */
+describe('Cloudflare Pages: replacing the records in a domain’s way, and putting them back (#3327)', () => {
+  const OLD = [
+    { id: 'rec-old4', type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: false, ttl: 300 },
+    { id: 'rec-old6', type: 'AAAA', name: 'shop.example.com', content: '2001:db8::1', proxied: true, ttl: 1 }
+  ];
+  const KEPT = [
+    { type: 'A', content: '192.0.2.10', proxied: false, ttl: 300 },
+    { type: 'AAAA', content: '2001:db8::1', proxied: true, ttl: 1 }
+  ];
+  /** The zone's records at `name`, each as `type content proxied ttl`. */
+  const at = (zone: FakeZone, name = 'shop.example.com') => zone.records.filter((r) => r.name === name).map((r) => `${r.type} ${r.content} ${r.proxied} ${r.ttl ?? 1}`);
+  const batches = (cf: ReturnType<typeof setup>['cf']) => cf.requests.filter((r) => r.path.endsWith('/dns_records/batch')).map((r) => r.json);
+  /** Agrees to replace exactly what it is asked about, and keeps what it was asked. */
+  const agree = () => {
+    const asked: HostingDnsConflict[] = [];
+    return { asked, replace: (c: HostingDnsConflict) => (asked.push(c), true) };
+  };
+
+  it('offers every record in the way, changes nothing until the author agrees, and leaves DNS alone when they do not', async () => {
+    const { adapter, cf, attached, writes } = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    const e = await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com'));
+    expect(e).toBeInstanceOf(HostingDnsConflict);
+    const c = e as HostingDnsConflict;
+    expect(c.domain).toBe('shop.example.com');
+    expect(c.zone).toEqual({ id: cf.zones[0].id, name: 'example.com' });
+    expect(c.records).toEqual([
+      { id: 'rec-old4', ...KEPT[0] },
+      { id: 'rec-old6', ...KEPT[1] }
+    ]);
+    // Said in full where nothing more is offered: both records, never only the first.
+    expect(c.message).toBe('shop.example.com already has 2 records in the Cloudflare DNS of example.com: an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied). Remove them in Cloudflare’s DNS settings, then add the domain again.');
+
+    // Asked, and the author does not agree (Cancel): nothing is attached or written.
+    const asked: HostingDnsConflict[] = [];
+    await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, (found) => (asked.push(found), false)));
+    expect(asked.map((x) => x.records.map((r) => r.id))).toEqual([['rec-old4', 'rec-old6']]);
+    expect(writes()).toEqual([]);
+    expect(attached()).toEqual([]);
+    expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+  });
+
+  it('replaces them with the project’s CNAME in one change after attaching the domain, and says what they were', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: [...OLD.map((r) => ({ ...r })), { id: 'rec-txt', type: 'TXT', name: 'mail.example.com', content: 'v=spf1 -all', proxied: false }] }] });
+    const { asked, replace } = agree();
+    const added = await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, replace);
+    expect(added).toEqual({ name: 'shop.example.com', status: 'verifying', records: [], needsManagedDns: false, replaced: { zoneId: cf.zones[0].id, records: KEPT } });
+    expect(attached()).toEqual(['shop.example.com']);
+    // Asked about once, before anything changed; another name's record is never touched.
+    expect(asked).toHaveLength(1);
+    expect(batches(cf)).toEqual([{ deletes: [{ id: 'rec-old4' }, { id: 'rec-old6' }], posts: [{ type: 'CNAME', name: 'shop.example.com', content: PAGES_DEV, proxied: true, ttl: 1, comment: 'Custom domain of the Cloudflare Pages project.' }] }]);
+    expect(at(cf.zones[0])).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+    expect(at(cf.zones[0], 'mail.example.com')).toEqual(['TXT v=spf1 -all false 1']);
+    // The domain is attached first: a refusal to attach it leaves the zone as it was.
+    const order = cf.requests.filter((r) => r.method === 'POST').map((r) => r.path.replace(/^\/accounts\/[^/]+/, ''));
+    expect(order).toEqual(['/pages/projects/bookshop/domains', `/zones/${cf.zones[0].id}/dns_records/batch`]);
+  });
+
+  it('replaces a CNAME to another host, and keeps its name as a host name', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', records: [{ id: 'rec-cname', type: 'CNAME', name: 'www.example.com', content: 'Old-Host.Example.NET', proxied: false, ttl: 3600 }] }] });
+    const added = await adapter.addDomain(TOKEN, TARGET, 'www.example.com', undefined, () => true);
+    expect(added.replaced).toEqual({ zoneId: cf.zones[0].id, records: [{ type: 'CNAME', content: 'old-host.example.net', proxied: false, ttl: 3600 }] });
+    expect(at(cf.zones[0], 'www.example.com')).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+    // And put back as it was, in place of the app's own.
+    cf.requests.length = 0;
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'www.example.com', undefined, added.replaced)).toBeUndefined();
+    expect(at(cf.zones[0], 'www.example.com')).toEqual(['CNAME old-host.example.net false 3600']);
+    expect(batches(cf)).toEqual([{ deletes: [{ id: expect.stringMatching(/^made-/) }], posts: [{ type: 'CNAME', name: 'www.example.com', content: 'old-host.example.net', proxied: false, ttl: 3600 }] }]);
+  });
+
+  it('never offers what it could not make again: a record holding the token, or more than it keeps', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => ({ id: `rec-${i}`, type: 'A', name: 'many.example.com', content: `192.0.2.${i + 1}`, proxied: false, ttl: 1 }));
+    const { adapter, cf, writes } = setup({ zones: [{ name: 'example.com', records: [{ id: 'rec-token', type: 'CNAME', name: 'echo.example.com', content: `${TOKEN}.example`, proxied: false }, ...many] }] });
+    for (const name of ['echo.example.com', 'many.example.com']) {
+      const e = await failure(adapter.addDomain(TOKEN, TARGET, name, undefined, () => true));
+      expect(e).not.toBeInstanceOf(HostingDnsConflict);
+      expect(e.message).toMatch(/Remove (it|them) in Cloudflare’s DNS settings/);
+    }
+    expect(writes()).toEqual([]);
+    expect(cf.zones[0].records).toHaveLength(22);
+
+    // As many as it keeps, several of one type: every one offered.
+    cf.zones[0].records = cf.zones[0].records.filter((r) => r.id !== 'rec-20');
+    const offered = await failure(adapter.addDomain(TOKEN, TARGET, 'many.example.com'));
+    expect(offered).toBeInstanceOf(HostingDnsConflict);
+    expect((offered as HostingDnsConflict).records.map((r) => r.content)).toEqual(many.slice(0, 20).map((r) => r.content));
+  });
+
+  it('asks again about a record changed while the domain was being attached, and takes the domain off again', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    cf.hook = (req) => {
+      // Edited where it is, under the same ID, just after the author agreed.
+      if (req.method === 'POST' && req.path.endsWith('/domains')) cf.zones[0].records[0].content = '192.0.2.99';
+      return undefined;
+    };
+    const { asked, replace } = agree();
+    const e = await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, replace));
+    expect(e).toBeInstanceOf(HostingDnsConflict);
+    expect((e as HostingDnsConflict).records.map((r) => r.content)).toEqual(['192.0.2.99', '2001:db8::1']);
+    // Agreed to once, for what was there then: what is there now is not replaced unseen.
+    expect(asked).toHaveLength(1);
+    expect(batches(cf)).toEqual([]);
+    expect(attached()).toEqual([]);
+    expect(at(cf.zones[0])).toEqual(['A 192.0.2.99 false 300', 'AAAA 2001:db8::1 true 1']);
+
+    // Its settings alone changed, the proxy or the TTL: asked about again too.
+    for (const change of [(r: FakeZone['records'][number]) => (r.proxied = true), (r: FakeZone['records'][number]) => (r.ttl = 600)]) {
+      const two = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+      two.cf.hook = (req) => {
+        if (req.method === 'POST' && req.path.endsWith('/domains')) change(two.cf.zones[0].records[0]);
+        return undefined;
+      };
+      expect(await failure(two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).toBeInstanceOf(HostingDnsConflict);
+      expect(batches(two.cf)).toEqual([]);
+      expect(two.attached()).toEqual([]);
+    }
+  });
+
+  it('adds the domain as it is when its records were sent to the project by hand while it was being attached', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    cf.hook = (req) => {
+      if (req.method === 'POST' && req.path.endsWith('/domains'))
+        cf.zones[0].records = [...cf.zones[0].records.filter((r) => r.name !== 'shop.example.com'), { id: 'rec-hand', type: 'CNAME', name: 'shop.example.com', content: PAGES_DEV, proxied: true }];
+      return undefined;
+    };
+    const added = await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true);
+    // Served already: nothing to replace, nothing kept, and the domain stays.
+    expect(added.replaced).toBeUndefined();
+    expect(attached()).toEqual(['shop.example.com']);
+    expect(cf.requests.filter((r) => r.method !== 'GET' && r.path.includes('/dns_records'))).toEqual([]);
+    expect(at(cf.zones[0])).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+  });
+
+  it('leaves the records where they were when Cloudflare refuses the change, and takes off the domain it attached', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    cf.hook = (req) => (req.path.endsWith('/dns_records/batch') ? new Response(JSON.stringify({ success: false, errors: [{ code: 1004, message: 'DNS Validation Error' }] }), { status: 400 }) : undefined);
+    const e = await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true));
+    expect(e).not.toBeInstanceOf(HostingDnsConflict);
+    expect(e.message).toMatch(/Its DNS records were left as they were\.$/);
+    expect(attached()).toEqual([]);
+    expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+
+    // Refused by Cloudflare's own rules: another A added in the moment before, which the CNAME can't stand beside.
+    const two = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    two.cf.hook = (req) => {
+      if (req.path.endsWith('/dns_records/batch')) two.cf.zones[0].records.push({ id: 'rec-late', type: 'A', name: 'shop.example.com', content: '198.51.100.7', proxied: false });
+      return undefined;
+    };
+    expect((await failure(two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(/Its DNS records were left as they were\.$/);
+    expect(two.attached()).toEqual([]);
+    expect(at(two.cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1', 'A 198.51.100.7 false 1']);
+  });
+
+  it('takes a change whose reply was lost as made once its CNAME is there and what it replaced is gone', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    cf.hook = async (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      cf.hook = null;
+      await cf.answer(req);
+      throw new TypeError('fetch failed');
+    };
+    const added = await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true);
+    expect(added.replaced).toEqual({ zoneId: cf.zones[0].id, records: KEPT });
+    expect(attached()).toEqual(['shop.example.com']);
+    // Sent once: never again after a reply that was lost.
+    expect(batches(cf)).toHaveLength(1);
+
+    // No answer, and the records still there: Cloudflare may make it yet, so the domain stays and the records are said.
+    const two = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    two.cf.hook = (req) => {
+      if (req.path.endsWith('/dns_records/batch')) throw new TypeError('fetch failed');
+      return undefined;
+    };
+    const pending = (await failure(two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message;
+    expect(pending).not.toMatch(/left as they were/);
+    expect(pending).toMatch(/shop\.example\.com stays attached to the project: add it again to finish, or remove it\. If its DNS records were replaced after all, they were an A record pointing at 192\.0\.2\.10 and an AAAA record pointing at 2001:db8::1 \(proxied\)\.$/);
+    expect(two.attached()).toEqual(['shop.example.com']);
+    expect(at(two.cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+
+    // Busy, the records still there: an answer that refuses nothing, so the same.
+    const busy = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    busy.cf.hook = (req) => (req.path.endsWith('/dns_records/batch') ? new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Service unavailable' }] }), { status: 503 }) : undefined);
+    expect((await failure(busy.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(/stays attached to the project: add it again to finish, or remove it\. If its DNS records were replaced after all/);
+    expect(busy.attached()).toEqual(['shop.example.com']);
+
+    // Nothing can be read afterwards: the domain stays, and the records it was replacing are said as they were.
+    const three = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    let reads = 0;
+    three.cf.hook = (req) => {
+      if (req.path.endsWith('/dns_records/batch') || (req.method === 'GET' && req.path.includes('dns_records?name=') && ++reads > 2)) throw new TypeError('fetch failed');
+      return undefined;
+    };
+    expect((await failure(three.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(
+      /shop\.example\.com stays attached to the project.*If its DNS records were replaced after all, they were an A record pointing at 192\.0\.2\.10 and an AAAA record pointing at 2001:db8::1 \(proxied\)\./
+    );
+    expect(three.attached()).toEqual(['shop.example.com']);
+
+    // Made, then its CNAME deleted by someone before it was looked at: nothing says what became of it, so nothing is
+    // claimed, the domain stays, and the records are said as they were.
+    const four = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    four.cf.hook = async (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      four.cf.hook = null;
+      await four.cf.answer(req);
+      four.cf.zones[0].records = four.cf.zones[0].records.filter((r) => r.name !== 'shop.example.com');
+      throw new TypeError('fetch failed');
+    };
+    const unsure = (await failure(four.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message;
+    expect(unsure).not.toMatch(/left as they were/);
+    expect(unsure).toMatch(/If its DNS records were replaced after all, they were an A record pointing at 192\.0\.2\.10 and an AAAA record/);
+    expect(four.attached()).toEqual(['shop.example.com']);
+
+    // A CNAME to another host, with no answer: never taken for the project's own, and said as it was.
+    const five = setup({ zones: [{ name: 'example.com', records: [{ id: 'rec-cname', type: 'CNAME', name: 'shop.example.com', content: 'old-host.example.net', proxied: false, ttl: 3600 }] }] });
+    five.cf.hook = (req) => {
+      if (req.path.endsWith('/dns_records/batch')) throw new TypeError('fetch failed');
+      return undefined;
+    };
+    expect((await failure(five.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true))).message).toMatch(/If its DNS records were replaced after all, they were a CNAME record pointing at old-host\.example\.net\.$/);
+    expect(five.attached()).toEqual(['shop.example.com']);
+    expect(at(five.cf.zones[0])).toEqual(['CNAME old-host.example.net false 3600']);
+  });
+
+  it('looks once more for the records it was replacing when called off mid-change, and never leaves them unsaid', async () => {
+    // Made as it was called off: added, with what it replaced, so it can still be kept.
+    const one = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    const stop = new AbortController();
+    one.cf.hook = async (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      one.cf.hook = null;
+      await one.cf.answer(req);
+      stop.abort();
+      throw new TypeError('aborted');
+    };
+    expect((await one.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', stop.signal, () => true)).replaced).toEqual({ zoneId: one.cf.zones[0].id, records: KEPT });
+    expect(one.attached()).toEqual(['shop.example.com']);
+
+    // Called off before it was made: told so, with the records as they are, never as a bare cancel.
+    const two = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    const stopTwo = new AbortController();
+    two.cf.hook = (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      stopTwo.abort();
+      throw new TypeError('aborted');
+    };
+    const e = await failure(two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', stopTwo.signal, () => true));
+    expect(e.code).toBe('failed');
+    expect(e.message).toBe(
+      'Cloudflare took too long to answer while replacing the DNS records of shop.example.com. If its DNS records were replaced after all, they were an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied). shop.example.com stays attached to the project: add it again to finish, or remove it.'
+    );
+    expect(two.attached()).toEqual(['shop.example.com']);
+    expect(at(two.cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+  });
+
+  it('keeps what Cloudflare says it deleted, where that differs from what was read', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    cf.hook = async (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      // Edited in the moment between the last look and the change.
+      cf.zones[0].records[0].ttl = 600;
+      return undefined;
+    };
+    expect((await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true)).replaced?.records[0]).toEqual({ type: 'A', content: '192.0.2.10', proxied: false, ttl: 600 });
+
+    // A reply that leaves out a record's proxy setting or TTL: what was read is kept, never a guess.
+    const two = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    two.cf.hook = async (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      two.cf.hook = null;
+      const body = (await (await two.cf.answer(req)).json()) as { result: { deletes: Record<string, unknown>[] } };
+      body.result.deletes = body.result.deletes.map(({ proxied: _p, ttl: _t, ...d }) => d);
+      return new Response(JSON.stringify(body));
+    };
+    expect((await two.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true)).replaced?.records).toEqual(KEPT);
+  });
+
+  /** A project whose domain shop.example.com replaced OLD, as the controller keeps it. */
+  async function replaced() {
+    const s = setup({ zones: [{ name: 'example.com', records: OLD.map((r) => ({ ...r })) }] });
+    const added = await s.adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, () => true);
+    s.cf.requests.length = 0;
+    return { ...s, restore: added.replaced! };
+  }
+
+  it('puts the records back in place of the app’s CNAME, in one change, as they were', async () => {
+    const { adapter, cf, attached, restore } = await replaced();
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore)).toBeUndefined();
+    expect(attached()).toEqual([]);
+    expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+    const cname = (cf.requests.find((r) => r.path.endsWith('/dns_records/batch'))?.json as { deletes: { id: string }[] }).deletes;
+    expect(cname).toHaveLength(1);
+    expect(batches(cf)).toEqual([
+      {
+        deletes: cname,
+        posts: [
+          { type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: false, ttl: 300 },
+          { type: 'AAAA', name: 'shop.example.com', content: '2001:db8::1', proxied: true, ttl: 1 }
+        ]
+      }
+    ]);
+  });
+
+  it('removes only the app’s CNAME when the author does not ask for them back', async () => {
+    const { adapter, cf, restore } = await replaced();
+    expect(restore.records).toHaveLength(2);
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com')).toBeUndefined();
+    expect(at(cf.zones[0])).toEqual([]);
+    expect(batches(cf)).toEqual([]);
+  });
+
+  it('puts them back on a name whose CNAME was deleted since, and never twice', async () => {
+    const { adapter, cf, restore } = await replaced();
+    cf.zones[0].records = cf.zones[0].records.filter((r) => r.name !== 'shop.example.com');
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore)).toBeUndefined();
+    expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+    expect(batches(cf)).toEqual([{ deletes: [], posts: expect.any(Array) }]);
+
+    // Put back already (a removal whose reply was lost, asked again): nothing is sent.
+    cf.requests.length = 0;
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'shop.example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore)).toBeUndefined();
+    expect(batches(cf)).toEqual([]);
+    expect(at(cf.zones[0])).toHaveLength(2);
+  });
+
+  it('takes a change whose reply was lost as made when the records are back, and sends it once', async () => {
+    const { adapter, cf, restore } = await replaced();
+    cf.hook = async (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      cf.hook = null;
+      await cf.answer(req);
+      throw new TypeError('fetch failed');
+    };
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore)).toBeUndefined();
+    expect(batches(cf)).toHaveLength(1);
+    expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+  });
+
+  it('takes records put back by a try whose reply was lost as back, though the try after it was refused', async () => {
+    const { adapter, cf, restore } = await replaced();
+    cf.zones[0].records = cf.zones[0].records.filter((r) => r.name !== 'shop.example.com');
+    let first: Parameters<typeof cf.answer>[0] | null = null;
+    cf.hook = async (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      // The first is made only once the second is on its way, and the second is refused for it.
+      if (!first) {
+        first = req;
+        throw new TypeError('fetch failed');
+      }
+      cf.hook = null;
+      await cf.answer(first);
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 81058, message: 'An identical record already exists.' }] }), { status: 400 });
+    };
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore)).toBeUndefined();
+    expect(batches(cf)).toHaveLength(2);
+    expect(at(cf.zones[0])).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+
+    // Refused as someone deleted the app's CNAME and put one of them back by hand: said as the name is then.
+    const two = await replaced();
+    two.cf.hook = (req) => {
+      if (!req.path.endsWith('/dns_records/batch')) return undefined;
+      two.cf.zones[0].records = [...two.cf.zones[0].records.filter((r) => r.name !== 'shop.example.com'), { id: 'rec-hand', type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: false, ttl: 300 }];
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 1004, message: 'DNS Validation Error' }] }), { status: 400 });
+    };
+    expect((await two.adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, two.restore))?.left).toBe(
+      'shop.example.com was removed from the project. Some of the DNS records it replaced were not put back, as Cloudflare refused them: an AAAA record pointing at 2001:db8::1 (proxied). Add it again in Cloudflare’s DNS settings to send visitors there again.'
+    );
+  });
+
+  it('puts nothing back over a record someone else put at the name, and says what to add by hand', async () => {
+    const { adapter, cf, restore } = await replaced();
+    cf.zones[0].records = cf.zones[0].records.filter((r) => r.name !== 'shop.example.com');
+    cf.zones[0].records.push({ id: 'rec-new', type: 'A', name: 'shop.example.com', content: '198.51.100.7', proxied: true });
+    const left = (await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore))?.left;
+    expect(left).toBe(
+      'shop.example.com was removed from the project. The DNS records it replaced were not put back, as the Cloudflare DNS of example.com has other records for shop.example.com now: an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied). Add them again in Cloudflare’s DNS settings to send visitors there again.'
+    );
+    expect(batches(cf)).toEqual([]);
+    expect(at(cf.zones[0])).toEqual(['A 198.51.100.7 true 1']);
+
+    // One of them put back by hand beside an AAAA of someone's: only the one not there is said.
+    const two = await replaced();
+    two.cf.zones[0].records = [
+      ...two.cf.zones[0].records.filter((r) => r.name !== 'shop.example.com'),
+      { id: 'rec-hand', type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: true },
+      { id: 'rec-other', type: 'AAAA', name: 'shop.example.com', content: '2001:db8::99', proxied: false }
+    ];
+    expect((await two.adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, two.restore))?.left).toBe(
+      'shop.example.com was removed from the project. Some of the DNS records it replaced were not put back, as the Cloudflare DNS of example.com has other records for shop.example.com now: an AAAA record pointing at 2001:db8::1 (proxied). Add it again in Cloudflare’s DNS settings to send visitors there again.'
+    );
+    expect(batches(two.cf)).toEqual([]);
+    expect(at(two.cf.zones[0])).toEqual(['A 192.0.2.10 true 1', 'AAAA 2001:db8::99 false 1']);
+  });
+
+  it('keeps the CNAME of a domain the project lists again, puts nothing back, and says it is still the project’s', async () => {
+    const { adapter, cf, restore } = await replaced();
+    cf.hook = (req) => {
+      // Added again from elsewhere just after it came off.
+      if (req.method === 'DELETE' && req.path.includes('/pages/')) {
+        cf.hook = null;
+        cf.domains.set(`${ACCOUNT}/bookshop`, []);
+        cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'shop.example.com', states: PENDING_TO_ACTIVE, read: 0 }]);
+        return new Response(JSON.stringify({ success: true, errors: [], result: null }));
+      }
+      return undefined;
+    };
+    const said = await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, restore);
+    // Still the project's: what adding it replaced stays kept (`listed`), for when it is removed again.
+    expect(said).toEqual({ left: expect.stringMatching(/^The project lists shop\.example\.com again, so the CNAME record SiteOrigin Builder added for it.* was kept.* The DNS records it replaced were not put back: removing shop\.example\.com again offers to\.$/), listed: true });
+    expect(batches(cf)).toEqual([]);
+    expect(at(cf.zones[0])).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+  });
+
+  it('says which records were not put back when the token may not change DNS, or Cloudflare refuses them', async () => {
+    const one = await replaced();
+    one.cf.dnsReadOnly.add(one.cf.zones[0].id);
+    expect((await one.adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, one.restore))?.left).toMatch(
+      /is still in the Cloudflare DNS of example\.com, as the API token does not have the Zone › DNS › Edit permission for example\.com.*The DNS records it replaced were not put back: an A record pointing at 192\.0\.2\.10/
+    );
+    expect(at(one.cf.zones[0])).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+
+    const two = await replaced();
+    two.cf.hook = (req) => (req.path.endsWith('/dns_records/batch') ? new Response(JSON.stringify({ success: false, errors: [{ code: 1004, message: 'DNS Validation Error' }] }), { status: 400 }) : undefined);
+    expect((await two.adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, two.restore))?.left).toMatch(/Cloudflare refused to put back the DNS records it replaced, so the CNAME record .* is still in the Cloudflare DNS of example\.com\..*an AAAA record pointing at 2001:db8::1 \(proxied\)\. Add them again/);
+    expect(batches(two.cf)).toHaveLength(1);
+    expect(at(two.cf.zones[0])).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+  });
+
+  it('removes the app’s CNAME and names the records when the name’s DNS is in another zone now', async () => {
+    const { adapter, cf, restore } = await replaced();
+    const left = (await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, { ...restore, zoneId: 'f'.repeat(32) }))?.left;
+    expect(left).toMatch(/^shop\.example\.com was removed from the project\. The DNS records it replaced were not put back, as shop\.example\.com is no longer in the Cloudflare zone they were in: an A record/);
+    expect(at(cf.zones[0])).toEqual([]);
+    expect(batches(cf)).toEqual([]);
+  });
+});
+
 describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
   const RULE = {
     expression: 'http.host eq "www.example.com"',
@@ -711,7 +1152,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'made' });
     // Any path at www, over HTTP or HTTPS, to the same path and query at the bare domain, in one 301; after the author's rule.
     expect(zone.redirects!.rules).toEqual([shop, { id: expect.any(String), ...RULE }]);
-    expect(zone.records).toEqual([expect.objectContaining({ type: 'CNAME', name: 'example.com', content: PAGES_DEV }), { id: expect.any(String), ...PLACEHOLDER }]);
+    expect(zone.records).toEqual([expect.objectContaining({ type: 'CNAME', name: 'example.com', content: PAGES_DEV }), { id: expect.any(String), ttl: 1, ...PLACEHOLDER }]);
     // Appended to the zone's rules, never put in place whole; the rule first, so a refusal of it makes nothing.
     expect(writes().slice(before)).toEqual([`POST /zones/${zone.id}/rulesets/${zone.redirects!.id}/rules`, `POST /zones/${zone.id}/dns_records`]);
 
