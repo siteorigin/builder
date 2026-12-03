@@ -21,6 +21,7 @@ interface Shown {
   aiOpen: boolean;
   rightTab: string;
   selection: { nodeId: string } | null;
+  layerSet: unknown;
   chatMode: string;
   chatContextEnabled: { scope: string };
   chatImages: Record<string, string[]>;
@@ -345,6 +346,18 @@ describe('a selection made while the AI column shows (#3357)', () => {
       off();
     }
     expect(changes).toEqual([]);
+  });
+
+  it('retargets the AI at one layer picked alone from those selected with it, and keeps the choice for the same set again', () => {
+    const owner = { kind: 'page', id: home };
+    setState({ aiOpen: true, chatMode: 'edit', selection: other, layerSet: { owner, ids: [nodeId, otherId], anchor: nodeId } });
+    setState({ chatContextEnabled: { page: true, scope: 'page' } });
+    // The same layers selected again, led by the other: the same target, so the page stays chosen.
+    setState({ selection: ref, layerSet: { owner, ids: [otherId, nodeId], anchor: otherId } });
+    expect(getState().chatContextEnabled.scope).toBe('page');
+    // One of them picked alone, in Layers or on the page: another target, the AI's next message about it alone.
+    showLayer(ref);
+    expect(getState()).toMatchObject({ selection: { nodeId }, layerSet: null, chatContextEnabled: { scope: 'selection' } });
   });
 
   it('still brings the Inspector forward in the AI column’s place when it is asked for', () => {

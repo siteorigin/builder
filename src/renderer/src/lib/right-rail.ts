@@ -79,9 +79,16 @@ export function inspectUnlessAi(s: RailState): Partial<State> {
 
 /**
  * Whether the AI column shows aimed at the selection: its next message is an edit of what is selected, as a pick leaves
- * it. The selection toolbar's Edit with AI then has nothing to add, and steps aside (#3357); with the AI hidden, asking a
- * question or set to the page, it aims the AI at the selection. A guest's AI keeps its own target (RemoteChat), so a
- * guest's button always stays.
+ * it. The selection toolbar's Edit with AI then has nothing to add, and steps aside (#3357). It aims the AI at the
+ * selection where it is not: hidden, asking a question, set to the page, or widened to the whole site, for a selection
+ * the conversation set aside by allowing it (#2787) or a design open (#1961). A guest's AI keeps its own target
+ * (RemoteChat), so a guest's button always stays.
  */
-export const aiAimedAtSelection = (s: RailState & Pick<State, 'selection' | 'chatMode' | 'chatContextEnabled'>): boolean =>
-  aiShown(s) && !isRemoteShell(s) && !!s.selection && s.chatMode === 'edit' && s.chatContextEnabled.scope === 'selection';
+export const aiAimedAtSelection = (s: RailState & Pick<State, 'selection' | 'chatMode' | 'chatContextEnabled' | 'conversation' | 'chatSetAside' | 'chatTargetSite'>): boolean =>
+  aiShown(s) &&
+  !isRemoteShell(s) &&
+  !!s.selection &&
+  s.chatMode === 'edit' &&
+  s.chatContextEnabled.scope === 'selection' &&
+  !(s.conversation && Object.hasOwn(s.chatSetAside, s.conversation.id)) &&
+  s.chatTargetSite === null;

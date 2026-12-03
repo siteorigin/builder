@@ -121,14 +121,27 @@ describe('pressing a right rail button', () => {
 
   it('counts the AI as aimed at the selection only while it shows, editing what is selected, on this computer (#3357)', () => {
     const ref = { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' };
-    const aimed = (o: Parameters<typeof at>[0] & { selection?: unknown; chatMode?: string; scope?: string } = {}) =>
-      rail.aiAimedAtSelection({ ...at({ aiOpen: true, dockOpen: false, ...o }), selection: 'selection' in o ? o.selection : ref, chatMode: o.chatMode ?? 'edit', chatContextEnabled: { page: true, scope: o.scope ?? 'selection' } });
+    const aimed = (o: Parameters<typeof at>[0] & { selection?: unknown; chatMode?: string; scope?: string; setAside?: string; targetSite?: string } = {}) =>
+      rail.aiAimedAtSelection({
+        ...at({ aiOpen: true, dockOpen: false, ...o }),
+        selection: 'selection' in o ? o.selection : ref,
+        chatMode: o.chatMode ?? 'edit',
+        chatContextEnabled: { page: true, scope: o.scope ?? 'selection' },
+        conversation: { id: 'c1', messages: [] },
+        chatSetAside: o.setAside ? { [o.setAside]: 'page:p1|n1' } : {},
+        chatTargetSite: o.targetSite ?? null
+      });
     expect(aimed()).toBe(true);
     expect(aimed({ aiOpen: false, dockOpen: true })).toBe(false);
     expect(aimed({ scope: 'page' })).toBe(false);
     expect(aimed({ chatMode: 'ask' })).toBe(false);
     expect(aimed({ chatMode: 'site' })).toBe(false);
     expect(aimed({ selection: null })).toBe(false);
+    // Widened to the whole site: the selection set aside by this conversation's allowing it (#2787), or a design open
+    // (#1961). Another conversation's setting aside is not this one's.
+    expect(aimed({ setAside: 'c1' })).toBe(false);
+    expect(aimed({ setAside: 'c2' })).toBe(true);
+    expect(aimed({ targetSite: 'component:d1' })).toBe(false);
     // A guest's AI keeps its own target: Edit with AI stays on offer.
     expect(aimed({ role: 'collaborator' })).toBe(false);
   });
