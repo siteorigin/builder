@@ -23,7 +23,7 @@ try {
     assert.equal(await frame.locator('html').evaluate(() => window.percentPathTest), true);
 
     step('add a page while that preview is running');
-    const result = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Workshop details', route: '/workshop-details/', starter: 'intro' }] }));
+    const result = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Workshop details', route: '/workshop-details/', layoutId: 'intro' }] }));
     assert.equal(result.ok, true, result.error?.message);
     await toolbar.getByRole('radio', { name: 'Edit', exact: true }).click();
     const pages = win.locator('.rail').getByRole('button', { name: 'Pages', exact: true });

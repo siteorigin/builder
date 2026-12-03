@@ -13,6 +13,7 @@ import { PaletteHarmony } from './PaletteHarmony';
 import { getTheme, listThemes, themePinProblem, type ThemePack } from '@catalogue/index';
 import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
+import { REDESIGN_EVENT } from '../lib/redesign';
 import { installedFonts } from '@catalogue/fonts';
 import { activePairing, activeTypeScale, availablePairings, pairingOps, scaleRoles, sizeAtWidth, typeScale, typeScaleOps, TYPE_SCALE_CHOICES, type TypeScaleChoice } from '@shared/type-scale';
 import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
@@ -508,6 +509,52 @@ function LookSwatch({ look }: { look: SiteLook }) {
  * and the card then says it happened, with an Undo for that switch while it can still be undone. A project open
  * read-only gets the reason in the card instead, and nothing the project would refuse.
  */
+/**
+ * The theme's style variations: ready-made sets of colours, fonts and spacing for the same design. Applying one sets
+ * the tokens it gives as the site's own values (one step, undoable); the rest of the site's changes are kept.
+ */
+function StyleVariations({ theme, say, disabled }: { theme: ThemePack; say: (text: string) => void; disabled: boolean }) {
+  const variations = theme.styleVariations ?? [];
+  if (!variations.length) return null;
+  const apply = async (id: string, name: string) => {
+    const r = await commitOps([{ type: 'theme.applyVariation', variationId: id }], `Use the ${name} style`);
+    if (r?.ok) {
+      say(`${name} applied. You can undo this.`);
+      toast(`${name} applied.`, 'info', undoAction(r));
+    }
+  };
+  return (
+    <div className="ss-variations" role="group" aria-label="Style variations">
+      <div className="ss-eyebrow">Style variations</div>
+      <div className="ss-variation-list">
+        {variations.map((v) => (
+          <VariationTile key={v.id} theme={theme} id={v.id} name={v.name} description={v.description} preview={v.preview} colors={['color.brand', 'color.accent', 'color.background'].flatMap((t) => (typeof v.tokens[t] === 'string' ? [v.tokens[t] as string] : []))} disabled={disabled} onApply={() => void apply(v.id, v.name)} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function VariationTile({ theme, name, description, preview, colors, disabled, onApply }: { theme: ThemePack; id: string; name: string; description: string; preview?: string; colors: string[]; disabled: boolean; onApply: () => void }) {
+  const shot = usePackPreview(preview ? theme.id : undefined, preview);
+  return (
+    <Tooltip state={description} silent={!description}>
+      <button type="button" className="ss-variation" disabled={disabled} onClick={onApply}>
+        {shot ? (
+          <img src={shot} alt="" draggable={false} />
+        ) : (
+          <span className="ss-variation-dots" aria-hidden="true">
+            {colors.map((c, i) => (
+              <span key={i} style={{ background: c }} />
+            ))}
+          </span>
+        )}
+        <span className="ss-variation-name">{name}</span>
+      </button>
+    </Tooltip>
+  );
+}
+
 function ThemeCard({ st, theme, themes, look, lookOf, changedCount, changes, say }: { st: ProjectState; theme: ThemePack; themes: ThemePack[]; look: SiteLook; lookOf: (themeId: string) => SiteLook; changedCount: number; changes: ReactNode; say: (text: string) => void }) {
   const uid = useId();
   const snap = useStore((s) => s.snapshot);
@@ -932,7 +979,9 @@ export function SiteStyles() {
     // The changes bar goes with the reset: focus moves to the theme, the next thing down, not back to the top.
     refocus(trigger, null, null, () => panel?.querySelector<HTMLElement>('.ss-theme-change, .ss-color.compact input.ss-hex') ?? panel?.querySelector<HTMLElement>('.insp-jump button') ?? null);
   };
-  const themes = listThemes().filter((t) => !t.devOnly || dev || t.id === theme.id);
+  // Only a theme of the same family takes the site's theme's place; any other is a different design, reached by a
+  // redesign (a new project from one of its site kits).
+  const themes = listThemes().filter((t) => t.id === theme.id || ((!t.devOnly || dev) && !!theme.switchFamily && t.switchFamily === theme.switchFamily));
   const hex = (id: string) => resolveColor(tokens, byId(id)?.value);
   const themeHex = (id: string) => resolveColor(theme.tokens, themeValue(id));
   // Colours as the palette shown has them. In the dark palette a colour is changed when it has a dark value of its
@@ -1797,6 +1846,16 @@ export function SiteStyles() {
         )
           }
         />
+        <StyleVariations theme={theme} say={say} disabled={!!snap.readOnly} />
+        {/* Any theme outside this one's family is a different design: a new project from one of its kits, carrying the site over. */}
+        {listThemes().some((t) => !t.devOnly && t.id !== theme.id && (!theme.switchFamily || t.switchFamily !== theme.switchFamily)) && (
+          <p className="ss-redesign">
+            <button type="button" className="btn btn-sm" onClick={() => window.dispatchEvent(new Event(REDESIGN_EVENT))}>
+              Redesign with another theme…
+            </button>
+            <span className="note">Starts a new project from another theme’s site kit, with your site details, collections and pictures. This project stays as it is.</span>
+          </p>
+        )}
         {/* Site-wide is this panel's ordinary scope, so it is a quiet line (as the Inspector's ordinary scope is), not a tinted box. */}
         <p className="ss-scope">
           <Globe aria-hidden="true" />

@@ -262,9 +262,9 @@ describe('session files', () => {
     const { areas } = folders();
     const staged = await stageImport(REPO_ROOT, areas.imports, { name: 'harbour.jpg', sample: 'hero.jpg' });
     expect(staged).toMatchObject({ path: join(areas.imports, 'harbour.jpg'), logical: 'imports/harbour.jpg', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
-    expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'resources', 'starter-assets', 'hero.jpg')));
+    expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'tests', 'fixtures', 'sample-photos', 'hero.jpg')));
     await expect(stageImport(REPO_ROOT, areas.imports, { name: 'harbour.jpg', sample: 'studio.jpg' })).rejects.toMatchObject({ code: 'OP_FAILED', details: { reason: 'exists' } });
-    expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'resources', 'starter-assets', 'hero.jpg')));
+    expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'tests', 'fixtures', 'sample-photos', 'hero.jpg')));
     for (const args of [{ name: '../x.jpg', sample: 'hero.jpg' }, { name: 'a\\b.jpg', sample: 'hero.jpg' }, { name: 'x.png', sample: 'hero.jpg' }, { sample: 'nope.jpg' }, { name: '.hidden.jpg', sample: 'hero.jpg' }, { sample: 'hero.jpg', from: '/etc/passwd' }])
       await expect(stageImport(REPO_ROOT, areas.imports, args), JSON.stringify(args)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
     expect(existsSync(join(areas.imports, 'x.png'))).toBe(false);
@@ -382,7 +382,7 @@ describe('the session’s desktop operations', () => {
     const { s } = started();
     const staged = ok<any>(await s.call(req('files.stageImport', { name: 'team.jpg', sample: 'person-1.jpg' })));
     expect(staged.logical).toBe('imports/team.jpg');
-    expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'resources', 'starter-assets', 'person-1.jpg')));
+    expect(readFileSync(staged.path)).toEqual(readFileSync(join(REPO_ROOT, 'tests', 'fixtures', 'sample-photos', 'person-1.jpg')));
     expect(ok<any>(await s.call(req('files.list', { path: 'imports' }))).entries.map((e: any) => e.name)).toEqual(['team.jpg']);
     expect(err(await s.call(req('files.list', { path: 'imports', deep: true })))).toMatchObject({ code: 'BAD_REQUEST' });
   });

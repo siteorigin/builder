@@ -14,7 +14,7 @@ import { perfMark, perfMarkOnce } from './lib/perf';
 import { loadEditor } from './lib/editor-module';
 import { peekEarlyRecents, takeEarlyRecents, type EarlyRecents } from './lib/early-recents';
 import { RecentPreviewIntent } from './lib/recent-preview-intent';
-// A crop of the Business starter's own hero picture (resources/starter-assets/hero.jpg), for the first-run sketch.
+// A crop of Foundation's own hero sample picture (its media/hero.webp), for the first-run sketch.
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';

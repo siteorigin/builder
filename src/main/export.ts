@@ -16,7 +16,7 @@ import { audioAssetId, audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkSiteUrl, publicUrl } from '@shared/public-url';
-import { STARTER_ASSETS } from '@catalogue/starters';
+import { themeSamples } from '@catalogue/starters';
 import { findTheme, getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage, largeFileMessage } from '@engine/validate';
@@ -2294,7 +2294,7 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
   const published = await readHandoverPublication(dest);
   if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest)), siteEntries(state).some((e) => isDraftEntry(e.entry)), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
-  const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
+  const usesSamples = listThemes().some((t) => themeSamples(t.id).some((a) => state.assets.assets[a.id]));
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
   if (searchProvider(state.site) === 'searchsocket' && !existsSync(join(dest, SEARCHSOCKET_CONFIG_FILE))) await fs.writeFile(join(dest, SEARCHSOCKET_CONFIG_FILE), SEARCHSOCKET_CONFIG);

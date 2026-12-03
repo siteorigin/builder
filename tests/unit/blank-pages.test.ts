@@ -15,7 +15,7 @@ const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops
 const health = (s: ProjectState) => validateState(s).filter((d) => d.code === 'PAGE_EMPTY');
 const notes = (s: ProjectState) => blankPageWarnings(publishedState(s));
 const business = () => createStarterState('business', 'Test Studio', false);
-const newPage = (s: ProjectState, title: string, draft = false, route = `/${title.toLowerCase()}/`) => run(s, { type: 'page.create', pageId: `pg_${title.toLowerCase()}`, title, route, starter: 'empty', draft });
+const newPage = (s: ProjectState, title: string, draft = false, route = `/${title.toLowerCase()}/`) => run(s, { type: 'page.create', pageId: `pg_${title.toLowerCase()}`, title, route, draft });
 
 describe('published pages with nothing on them (#1550)', () => {
   for (const starter of ['business', 'showcase'] as const)

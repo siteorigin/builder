@@ -2615,7 +2615,7 @@ describe('previewImages', () => {
   it('make each photo’s component and the page that places them as the fixture places its cards', () => {
     const ops = galleryPlacements(['pc_a', 'pc_b']);
     expect(ops.map((o) => o.type)).toEqual(['page.create', 'node.insert', 'node.insert', 'node.insert', 'node.insert']);
-    expect(ops[0]).toMatchObject({ pageId: GALLERY_PAGE.pageId, route: '/gallery/', starter: 'empty' });
+    expect(ops[0]).toMatchObject({ pageId: GALLERY_PAGE.pageId, route: '/gallery/' });
     expect(ops[2]).toMatchObject({ parentId: 'n_gals01', slot: 'content', definitionId: 'pc_a', newNodeId: 'n_galc01' });
     expect(ops[3]).toMatchObject({ parentId: null, componentId: 'layout.section', newNodeId: 'n_gals02' });
     expect(galleryComponent(7)).toMatchObject({ type: 'component.upsert', name: 'Gallery photo 07', newDefinitionId: 'proj.gallery-photo-07-bench' });

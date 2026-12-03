@@ -23,7 +23,7 @@ const OUT = process.env.DESIGN_CAPTURE_DIR ?? join(realpathSync(tmpdir()), 'so-d
 mkdirSync(OUT, { recursive: true });
 const THEMES = ['light', 'dark'];
 const POSTS_FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'unit', 'fixtures', 'posts-import');
-const STARTER = resolve('resources/starter-assets');
+const STARTER = resolve('tests/fixtures/sample-photos');
 
 const { WORK, cleanup } = scratch('import-reviews');
 const { app, win, errors } = await launch(WORK);

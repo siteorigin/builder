@@ -59,7 +59,12 @@ const { missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missing
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { applyOperations, assetUsages } = await import('@engine/apply');
-const { createStarterState, STARTER_ASSETS } = await import('@catalogue/starters');
+const { createStarterState } = await import('@catalogue/starters');
+const { sampleId, themeSampleFiles } = await import('./theme-samples');
+/** Foundation's sample pictures the Business kit shows, by the asset IDs a project gives them. */
+const HERO = sampleId('hero');
+const READING = sampleId('reading');
+const PERSON3 = sampleId('person-3');
 const { validateOperation } = await import('@shared/ops');
 const { sha } = await import('../../src/main/project/fsutil');
 const { altChecks } = await import('../../src/renderer/src/lib/alt-review');
@@ -232,8 +237,8 @@ describe('importing a picture no browser can show', () => {
     expect(big.record.variants!.map((v) => v.file).filter((f) => f.endsWith('-2000w.webp'))).toEqual([]);
   });
 
-  it('accepts every picture bundled with the Business starter, which new projects import', async () => {
-    for (const a of STARTER_ASSETS) expect(imageProblem(readFileSync(join('resources/starter-assets', a.source)), 'image/jpeg'), a.source).toBeNull();
+  it('accepts every sample picture bundled with the theme, which new projects import', async () => {
+    for (const a of themeSampleFiles()) expect(imageProblem(readFileSync(a.path), 'image/webp'), a.path).toBeNull();
   });
 
   it('keeps the good files of a batch while naming each refused one', async () => {
@@ -295,23 +300,23 @@ describe('finding image files that left the project folder', () => {
 
   it('names the image in Project health, as a problem while the site uses it, without mentioning how often', () => {
     const state = createStarterState('business', 'Health', true);
-    for (const a of STARTER_ASSETS) state.assets.assets[a.id] = { id: a.id, name: a.name, file: `static/assets/${a.id.slice(2)}-00000000.jpg`, mime: 'image/jpeg', bytes: 1, hash: a.id, kind: 'image', createdAt: 'now' };
+    for (const a of themeSampleFiles()) state.assets.assets[a.id] = { id: a.id, name: a.name, file: `static/assets/${a.mediaId.replace('-', '')}-00000000.jpg`, mime: 'image/jpeg', bytes: 1, hash: a.id, kind: 'image', createdAt: 'now' };
     const missing = [
-      { assetId: 'a_reading', original: true, variants: ['static/assets/reading-00000000-480w.jpg', 'static/assets/reading-00000000-960w.jpg'], damaged: [] },
-      { assetId: 'a_person3', original: false, variants: ['static/assets/person3-00000000-480w.jpg'], damaged: [] }
+      { assetId: READING, original: true, variants: ['static/assets/reading-00000000-480w.jpg', 'static/assets/reading-00000000-960w.jpg'], damaged: [] },
+      { assetId: PERSON3, original: false, variants: ['static/assets/person3-00000000-480w.jpg'], damaged: [] }
     ];
     // Used with only a copy gone is a problem; unused with the original gone is a warning.
     const unused = structuredClone(state);
-    walkImages(unused, (v) => v.assetId === 'a_reading' && (v.assetId = null));
-    expect(assetUsages(unused).a_reading).toBeUndefined();
+    walkImages(unused, (v) => v.assetId === READING && (v.assetId = null));
+    expect(assetUsages(unused)[READING]).toBeUndefined();
     expect(missingFileDiagnostics(unused, missing)).toEqual([
-      { severity: 'warning', code: 'ASSET_FILE_MISSING', message: 'Reading nook is missing its original file and 2 smaller copies in the project folder. Locate the file or choose another image in Assets.', owner: { kind: 'asset', id: 'a_reading' } },
-      { severity: 'error', code: 'ASSET_FILE_MISSING', message: 'Portrait 3 is missing a smaller copy in the project folder. Make the copies again in Assets.', owner: { kind: 'asset', id: 'a_person3' } }
+      { severity: 'warning', code: 'ASSET_FILE_MISSING', message: 'Reading nook is missing its original file and 2 smaller copies in the project folder. Locate the file or choose another image in Assets.', owner: { kind: 'asset', id: READING } },
+      { severity: 'error', code: 'ASSET_FILE_MISSING', message: 'Portrait 3 is missing a smaller copy in the project folder. Make the copies again in Assets.', owner: { kind: 'asset', id: PERSON3 } }
     ]);
     // A second use changes nothing in what Project health says.
     const twice = structuredClone(state);
-    twice.site.socialImage = 'a_reading';
-    expect([assetUsages(state).a_reading, assetUsages(twice).a_reading]).toEqual([1, 2]);
+    twice.site.socialImage = READING;
+    expect([assetUsages(state)[READING], assetUsages(twice)[READING]]).toEqual([1, 2]);
     expect(missingFileDiagnostics(twice, missing)).toEqual(missingFileDiagnostics(state, missing));
     expect(missingFileDiagnostics(state, missing)[0].severity).toBe('error');
   });
@@ -500,11 +505,11 @@ describe('a smaller copy that is there but damaged (#1459)', () => {
 
   it('is said in Project health by its file name, beside what is missing', () => {
     const state = createStarterState('business', 'Health', true);
-    for (const a of STARTER_ASSETS) state.assets.assets[a.id] = { id: a.id, name: a.name, file: `static/assets/${a.id.slice(2)}-00000000.jpg`, mime: 'image/jpeg', bytes: 1, hash: a.id, kind: 'image', createdAt: 'now' };
+    for (const a of themeSampleFiles()) state.assets.assets[a.id] = { id: a.id, name: a.name, file: `static/assets/${a.mediaId.replace('-', '')}-00000000.jpg`, mime: 'image/jpeg', bytes: 1, hash: a.id, kind: 'image', createdAt: 'now' };
     const avif = 'static/assets/person3-00000000-480w.avif';
     const webp = 'static/assets/person3-00000000-960w.webp';
-    expect(missingFileDiagnostics(state, [{ assetId: 'a_person3', original: false, variants: [avif], damaged: [avif] }])[0].message).toBe('Portrait 3 has a damaged smaller copy (person3-00000000-480w.avif) in the project folder. Make the copies again in Assets.');
-    expect(missingFileDiagnostics(state, [{ assetId: 'a_person3', original: true, variants: ['static/assets/person3-00000000-160w.jpg', avif, webp], damaged: [avif, webp] }])[0].message).toBe(
+    expect(missingFileDiagnostics(state, [{ assetId: PERSON3, original: false, variants: [avif], damaged: [avif] }])[0].message).toBe('Portrait 3 has a damaged smaller copy (person3-00000000-480w.avif) in the project folder. Make the copies again in Assets.');
+    expect(missingFileDiagnostics(state, [{ assetId: PERSON3, original: true, variants: ['static/assets/person3-00000000-160w.jpg', avif, webp], damaged: [avif, webp] }])[0].message).toBe(
       'Portrait 3 is missing its original file and a smaller copy and has 2 damaged smaller copies (person3-00000000-480w.avif, person3-00000000-960w.webp) in the project folder. Locate the file or choose another image in Assets.'
     );
   });
@@ -543,23 +548,23 @@ describe('a smaller copy that is there but damaged (#1459)', () => {
   it('in an open project, shows in Project health, is made again from Assets, and stops a website export that uses it', async () => {
     const { c, dir } = await openProject();
     const s = c.session!;
-    const hero = s.state.assets.assets.a_hero;
-    expect(c.snapshot()!.assetUsage.a_hero).toBeGreaterThan(0);
+    const hero = s.state.assets.assets[HERO];
+    expect(c.snapshot()!.assetUsage[HERO]).toBeGreaterThan(0);
     const { file: webp } = cut(dir, hero, 'webp');
     const name = webp.split('/').pop()!;
     await s.refreshAssetFiles();
     const snap = c.snapshot()!;
-    expect(snap.missingAssets).toEqual([{ assetId: 'a_hero', original: false, variants: [webp], damaged: [webp] }]);
-    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toEqual({ severity: 'error', code: 'ASSET_FILE_MISSING', message: `Hero interior has a damaged smaller copy (${name}) in the project folder. Make the copies again in Assets.`, owner: { kind: 'asset', id: 'a_hero' } });
+    expect(snap.missingAssets).toEqual([{ assetId: HERO, original: false, variants: [webp], damaged: [webp] }]);
+    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toEqual({ severity: 'error', code: 'ASSET_FILE_MISSING', message: `Hero interior has a damaged smaller copy (${name}) in the project folder. Make the copies again in Assets.`, owner: { kind: 'asset', id: HERO } });
     // A website export stops before it gets to the photos' details, saying how to repair the copy; an editable one
     // goes ahead and says it carries the damaged copy.
     const site = await c.buildStaticTo(join(temp('dest'), 'site'));
-    expect(site).toMatchObject({ ok: false, assetId: 'a_hero', message: `Hero interior has a damaged smaller copy (${name}) in the project folder, and the website uses it. Make the copies again in Assets, then export again.`, warnings: [`Hero interior: ${webp} damaged.`] });
+    expect(site).toMatchObject({ ok: false, assetId: HERO, message: `Hero interior has a damaged smaller copy (${name}) in the project folder, and the website uses it. Make the copies again in Assets, then export again.`, warnings: [`Hero interior: ${webp} damaged.`] });
     const source = await c.exportSourceTo(join(temp('dest'), 'source'));
     expect(source.ok).toBe(true);
     expect(source.warnings).toContain(`Hero interior has a damaged smaller copy (${name}) in the project folder, so the exported project has the damaged copy as it is. Make the copies again in Assets and export again.`);
     // Make the copy again: the copy is whole, and nothing is wrong any more.
-    expect(await c.regenerateAssetCopies('a_hero')).toEqual({ ok: true, message: 'Made a smaller copy of Hero interior again.' });
+    expect(await c.regenerateAssetCopies(HERO)).toEqual({ ok: true, message: 'Made a smaller copy of Hero interior again.' });
     expect(await sharp(join(dir, webp)).metadata()).toMatchObject({ format: 'webp', width: hero.variants!.find((v) => v.file === webp)!.width });
     expect(c.snapshot()!.missingAssets).toEqual([]);
     expect(c.snapshot()!.diagnostics.some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(false);
@@ -619,7 +624,7 @@ describe('giving a library image a new file', () => {
 });
 
 /**
- * The Business starter's sample pictures, imported once for the whole file: making every one's smaller copies (WebP and
+ * The theme's sample pictures, imported once for the whole file: making every one's smaller copies (WebP and
  * AVIF at each width) is most of the work of opening a project, and on a loaded runner took most of a test's time.
  * Each project opened copies the files, which are named for their content, and takes the records as they are.
  */
@@ -628,8 +633,8 @@ const starterPictures = () =>
   (starterImport ??= (async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-asset-starter-')));
     const records: Record<string, AssetRecord> = {};
-    for (const a of STARTER_ASSETS) {
-      const { record } = await importAsset(dir, join('resources/starter-assets', a.source), []);
+    for (const a of themeSampleFiles()) {
+      const { record } = await importAsset(dir, a.path, []);
       records[a.id] = { ...record, id: a.id, name: a.name, altSuggestion: a.alt };
     }
     return { dir, records };
@@ -677,15 +682,15 @@ describe('a project whose picture was moved out of its folder', () => {
     const s = c.session!;
     await s.refreshAssetFiles();
     for (const watcher of (c as unknown as { watchers: Array<{ close(): void }> }).watchers) watcher.close();
-    unlinkSync(join(dir, s.state.assets.assets.a_reading.file));
-    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === 'a_reading' && m.original), 'the silent watch to be recovered by the asset poll', 20_000);
+    unlinkSync(join(dir, s.state.assets.assets[READING].file));
+    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === READING && m.original), 'the silent watch to be recovered by the asset poll', 20_000);
   });
 
   it('lists it in Project health with its uses kept, and relinks a new picture in one step that can be undone', async () => {
     const { c, dir } = await openProject();
     const s = c.session!;
-    const nook = s.state.assets.assets.a_reading;
-    const uses = c.snapshot()!.assetUsage.a_reading;
+    const nook = s.state.assets.assets[READING];
+    const uses = c.snapshot()!.assetUsage[READING];
     expect(uses).toBeGreaterThan(0);
     expect(c.snapshot()!.missingAssets).toEqual([]);
     // A check still running from opening the project would report the files it reached before they went; a newer
@@ -710,39 +715,39 @@ describe('a project whose picture was moved out of its folder', () => {
     // The folder watcher notices; the library entry and its uses stay. It can report while files are still going, so
     // wait for all of them.
     const gone = 1 + (nook.variants ?? []).length;
-    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === 'a_reading' && (m.original ? 1 : 0) + m.variants.length === gone), 'the missing files to be noticed', 10_000);
+    await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === READING && (m.original ? 1 : 0) + m.variants.length === gone), 'the missing files to be noticed', 10_000);
     const snap = c.snapshot()!;
-    expect(snap.missingAssets).toEqual([{ assetId: 'a_reading', original: true, variants: (nook.variants ?? []).map((v) => v.file), damaged: [] }]);
-    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toMatchObject({ severity: 'error', owner: { kind: 'asset', id: 'a_reading' }, message: expect.stringMatching(/^Reading nook is missing its original file/) });
-    expect(snap.assetUsage.a_reading).toBe(uses);
+    expect(snap.missingAssets).toEqual([{ assetId: READING, original: true, variants: (nook.variants ?? []).map((v) => v.file), damaged: [] }]);
+    expect(snap.diagnostics.find((d) => d.code === 'ASSET_FILE_MISSING')).toMatchObject({ severity: 'error', owner: { kind: 'asset', id: READING }, message: expect.stringMatching(/^Reading nook is missing its original file/) });
+    expect(snap.assetUsage[READING]).toBe(uses);
     // The AI's own checks never see it: it cannot bring the file back.
     expect(s.diagnostics().some((d) => d.code === 'ASSET_FILE_MISSING')).toBe(false);
     // A website export stops before the build, naming the image; an editable one goes ahead and says what it lacks.
     const site = await c.buildStaticTo(join(temp('dest'), 'site'));
-    expect(site).toMatchObject({ ok: false, assetId: 'a_reading', message: expect.stringMatching(/^Reading nook is missing its original file and \d+ smaller copies in the project folder, and the website uses them\. Locate the file in Assets, then export again\.$/) });
+    expect(site).toMatchObject({ ok: false, assetId: READING, message: expect.stringMatching(/^Reading nook is missing its original file and \d+ smaller copies in the project folder, and the website uses them\. Locate the file in Assets, then export again\.$/) });
     const source = await c.exportSourceTo(join(temp('dest'), 'source'));
     expect(source.ok).toBe(true);
     expect(source.warnings).toContainEqual(expect.stringMatching(/^Reading nook is missing its original file/));
-    const alts = JSON.stringify(s.state.pages).match(/"assetId":"a_reading","alt":"[^"]*"/g);
+    const alts = JSON.stringify(s.state.pages).match(new RegExp(`"assetId":"${READING}","alt":"[^"]*"`, 'g'));
 
     // A different picture becomes this image's file, everywhere it is used.
     const replacement = sourceFile('new-nook.png', await picture('png', 900, 600, { r: 40, g: 160, b: 90 }));
-    const r = await c.locateAsset('a_reading', replacement);
+    const r = await c.locateAsset(READING, replacement);
     expect(r).toMatchObject({ ok: true, message: 'new-nook.png now shows wherever Reading nook is used.', entryId: expect.any(String), revision: s.revision });
     expect(c.snapshot()!.history.entries.find((e) => e.id === r.entryId)).toMatchObject({ applied: true });
-    const relinked = s.state.assets.assets.a_reading;
+    const relinked = s.state.assets.assets[READING];
     expect(relinked.originalName).toBe('new-nook.png');
-    expect(relinked).toMatchObject({ id: 'a_reading', name: 'Reading nook', mime: 'image/png', width: 900 });
+    expect(relinked).toMatchObject({ id: READING, name: 'Reading nook', mime: 'image/png', width: 900 });
     // The suggestion described the old picture (#1385): it goes, and every use keeps its alt text, listed to check.
     expect(relinked.altSuggestion).toBeUndefined();
-    expect(JSON.stringify(s.state.pages).match(/"assetId":"a_reading","alt":"[^"]*"/g)).toEqual(alts);
+    expect(JSON.stringify(s.state.pages).match(new RegExp(`"assetId":"${READING}","alt":"[^"]*"`, 'g'))).toEqual(alts);
     expect(r.altReview?.length).toBeGreaterThan(0);
-    expect(r.altReview?.length).toBe(altChecks(s.state, 'a_reading', r.altReview!).length);
+    expect(r.altReview?.length).toBe(altChecks(s.state, READING, r.altReview!).length);
     expect(r.altReview!.every((x) => (x.reason === 'custom' ? !!x.alt.trim() : !x.alt.trim()))).toBe(true);
     // Kept with the workspace at once, as a check of this picture, so closing before the editor hears of it loses
     // nothing (#1864).
     expect(r.hash).toBe(relinked.hash);
-    const check = { entryId: r.entryId, assetId: 'a_reading', withId: 'a_reading', review: r.altReview, picture: relinked.hash };
+    const check = { entryId: r.entryId, assetId: READING, withId: READING, review: r.altReview, picture: relinked.hash };
     expect(c.snapshot()!.localState.altReviews).toEqual([check]);
     // A save the editor sent before hearing of it never drops it; once the editor has named it, its Done does.
     const key = c.snapshot()!.workspaceKey;
@@ -756,12 +761,12 @@ describe('a project whose picture was moved out of its folder', () => {
 
     // Undo points the image back at the old files, which are still missing.
     expect((await s.undo()).ok).toBe(true);
-    expect(s.state.assets.assets.a_reading).toEqual(nook);
+    expect(s.state.assets.assets[READING]).toEqual(nook);
     await until(() => !!c.snapshot()!.missingAssets.length, 'the old files to be missing again');
 
     // Putting the original back (located under any name) restores it in place, with no change to the project.
     const revision = s.revision;
-    const r2 = await c.locateAsset('a_reading', join(outside, nook.file.split('/').pop()!));
+    const r2 = await c.locateAsset(READING, join(outside, nook.file.split('/').pop()!));
     // The same picture is no new one to describe: nothing to check.
     expect(r2).toEqual({ ok: true, message: 'Reading nook is back in the project folder.' });
     expect(s.revision).toBe(revision);
@@ -771,24 +776,24 @@ describe('a project whose picture was moved out of its folder', () => {
   it('lets only one of two Locates for the same image change it', async () => {
     const { c, dir } = await openProject();
     const s = c.session!;
-    const nook = s.state.assets.assets.a_reading;
+    const nook = s.state.assets.assets[READING];
     unlinkSync(join(dir, nook.file));
     const first = sourceFile('first.png', await picture('png', 900, 600, { r: 200, g: 10, b: 10 }));
     const second = sourceFile('second.png', await picture('png', 900, 600, { r: 10, g: 10, b: 200 }));
-    const [a, b] = await Promise.all([c.locateAsset('a_reading', first), c.locateAsset('a_reading', second)]);
+    const [a, b] = await Promise.all([c.locateAsset(READING, first), c.locateAsset(READING, second)]);
     expect([a.ok, b.ok].sort()).toEqual([false, true]);
     const lost = a.ok ? b : a;
     expect(lost.message).toMatch(/changed while|was left as it is/);
     const won = a.ok ? first : second;
-    expect(s.state.assets.assets.a_reading.hash).toBe(sha(readFileSync(won)));
+    expect(s.state.assets.assets[READING].hash).toBe(sha(readFileSync(won)));
   }, 60_000);
 
   it('makes missing copies again, and refuses to work on a project open read-only', async () => {
     const { c, dir } = await openProject();
-    const hero = c.session!.state.assets.assets.a_hero;
+    const hero = c.session!.state.assets.assets[HERO];
     expect(hero.variants?.length).toBeGreaterThan(0);
     for (const v of hero.variants!) unlinkSync(join(dir, v.file));
-    const r = await c.regenerateAssetCopies('a_hero');
+    const r = await c.regenerateAssetCopies(HERO);
     expect(r.ok).toBe(true);
     expect(r.message).toMatch(/^Made \d+ smaller copies of Hero interior again\.$|^Made a smaller copy of Hero interior again\.$/);
     for (const v of hero.variants!) expect(existsSync(join(dir, v.file))).toBe(true);

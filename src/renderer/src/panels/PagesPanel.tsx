@@ -29,8 +29,7 @@ import { translationsToReview } from '@shared/translation-review';
 import { openEditorDestination } from '../lib/open-destination';
 import { editHeaderMenu } from '../lib/edit-header-menu';
 import { isDraftPage } from '@generator/index';
-import { catalogueComponent } from '@catalogue/index';
-import { pageStarterComponents, type PageStarter } from '@engine/page-starters';
+import { contentSections, offerKey, pageLayoutsOffered, parseOfferKey, prepareSamples, afterSamples } from '../lib/theme-content';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
 import { followsPageOrder, pageHeaderMenu } from '@engine/header-order';
 import { setHeaderMenuOrder } from '../lib/header-menu-order';
@@ -113,23 +112,24 @@ const rowClipped = (row: HTMLElement) =>
     (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || !el.getClientRects().length
   );
 
-/** What Add page can start a page with, in the order it offers them. */
-const PAGE_STARTERS: Array<[PageStarter, string]> = [
-  ['empty', 'Blank'],
-  ['intro', 'Page introduction'],
-  ['services', 'Services'],
-  ['about', 'About'],
-  ['contact', 'Contact'],
-  ['pricing', 'Pricing'],
-  ['faq', 'FAQ']
-];
-
-/** The sections a starter places with this theme, by the names Insert shows them under. */
-function starterNote(st: ProjectState, starter: PageStarter): string {
-  if (starter === 'empty') return 'No sections, ready for the first one';
-  const names = pageStarterComponents(st, starter).map((id) => catalogueComponent(st.site.themeId, id)?.name ?? id);
-  return names.length ? names.join(', ') : 'No sections: this theme has none of them';
+/** What a page made from `key` (a theme's page layout, or '' for none) starts with, by the names Insert shows. */
+function starterNote(st: ProjectState, key: string): string {
+  const at = parseOfferKey(key);
+  const offer = at && pageLayoutsOffered(st).find((o) => o.pack.id === at.packId);
+  const layout = offer?.items.find((l) => l.id === at!.id);
+  if (!offer || !layout) return 'No sections, ready for the first one';
+  const names = contentSections(offer.pack, layout.tree);
+  const from = offer.own ? '' : ` From the ${offer.pack.name} theme.`;
+  return `${layout.description}${names.length ? ` ${names.join(', ')}.` : ''}${from}`;
 }
+
+/** The layout Add page starts with: the site theme's page introduction, when it has one. */
+function firstLayout(st: ProjectState): string {
+  const own = pageLayoutsOffered(st).find((o) => o.own);
+  const intro = own?.items.find((l) => l.id === 'intro');
+  return own && intro ? offerKey(own.pack.id, intro.id) : '';
+}
+
 /**
  * A page's address. A long one shortens its parent folders from their start and keeps the page's own segment with
  * its slash ("…tfolio/kowhai-street-apartment/"); a segment too long even then ends in an ellipsis, keeping its start
@@ -219,8 +219,8 @@ export function PagesPanel() {
   // The page the new page goes inside (its section), or null for the top level.
   const [parentId, setParentId] = useState<string | null>(null);
   const [addToNav, setAddToNav] = useState(true);
-  // What the new page starts with (see PAGE_STARTERS). News and announcements are posts, never pages (#2318).
-  const [starter, setStarter] = useState<PageStarter>('intro');
+  // What the new page starts with: one of the installed themes' page layouts, or nothing. News and announcements are posts, never pages (#2318).
+  const [starter, setStarter] = useState<string>(() => (snap ? firstLayout(snap.state) : ''));
   // Whether the author chose the menu option themselves: choosing a section then leaves it alone.
   const navChosen = useRef(false);
   const [query, setQuery] = useState('');
@@ -719,7 +719,7 @@ export function PagesPanel() {
     addFrom.current = null;
     setTitle('');
     setAdding(false);
-    setStarter('intro');
+    setStarter(firstLayout(st));
     setParentId(null);
     // The author's own header-menu choice lasts as long as the form it was made in.
     setAddToNav(true);
@@ -774,13 +774,24 @@ export function PagesPanel() {
     if (!t || creating || titleOver || !canEdit) return;
     setCreating(true);
     const nav = addToNav && (toHeader || toFooter);
+    // The layout's sample pictures are in the library before it is placed, so the page shows them.
+    const chosen = parseOfferKey(starter);
+    const offer = chosen ? pageLayoutsOffered(st).find((o) => o.pack.id === chosen.packId) : undefined;
+    const layout = chosen && offer?.items.find((l) => l.id === chosen.id);
+    let base: number | undefined = snap?.revision;
+    if (offer && layout) {
+      const { problem, revision } = await prepareSamples(api.project, offer.pack, layout.tree);
+      if (problem) toast(`The page’s sample pictures couldn’t be added: ${problem}`, 'info');
+      base = afterSamples(base, revision);
+    }
+    const layoutOp = offer && layout ? { layoutId: layout.id, ...(offer.own ? {} : { layoutTheme: offer.pack.id }) } : {};
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
     const r = await applyOps(
-      [{ type: 'page.create', title: t, route: newRoute, starter, ...(savedAfter ? { afterPageId: savedAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
+      [{ type: 'page.create', title: t, route: newRoute, ...layoutOp, ...(savedAfter ? { afterPageId: savedAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
       `Add page ${t}`,
       undefined,
-      snap?.revision
+      base
     );
     setCreating(false);
     const id = r?.[0]?.pageId as string | undefined;
@@ -1204,12 +1215,17 @@ export function PagesPanel() {
                 value={starter}
                 disabled={creating || !canEdit}
                 aria-describedby="pages-add-starter-note"
-                onChange={(e) => setStarter(e.target.value as PageStarter)}
+                onChange={(e) => setStarter(e.target.value)}
               >
-                {PAGE_STARTERS.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
+                <option value="">Blank</option>
+                {pageLayoutsOffered(st).map((o) => (
+                  <optgroup key={o.pack.id} label={o.own ? `${o.pack.name} layouts` : `From ${o.pack.name}`}>
+                    {o.items.map((l) => (
+                      <option key={l.id} value={offerKey(o.pack.id, l.id)}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
               <span className="note" id="pages-add-starter-note">

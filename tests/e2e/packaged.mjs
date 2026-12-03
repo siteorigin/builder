@@ -211,7 +211,7 @@ try {
     const page = new URL(frame.url());
     const responses = [
       { what: 'rendered page', url: page.href, accept: 'text/html', type: /^text\/html/ },
-      { what: 'image copy', url: new URL(`/${photo.variants[0].file.replace(/^static\//, '')}`, page.origin).href, accept: 'image/*', type: /^image\/jpeg/ }
+      { what: 'image copy', url: new URL(`/${photo.variants[0].file.replace(/^static\//, '')}`, page.origin).href, accept: 'image/*', type: /^image\/(jpeg|webp|avif)/ }
     ];
     for (const { what, url, accept, type } of responses) {
       const res = await fetch(url, { headers: { accept }, signal: AbortSignal.timeout(30000) });

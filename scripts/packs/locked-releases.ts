@@ -1,9 +1,9 @@
 /**
- * The theme releases built from siteorigin/builder-components (private) and committed here, so this public repository
+ * The theme releases built from siteorigin/builder-themes (private) and committed here, so this public repository
  * builds, tests and packages without it: Foundation in `resources/packs/foundation/` and its development fixture in
  * `resources/packs-dev/foundation-alt/`. `resources/packs.lock.json` pins each release by version and digest (the
- * SHA-256 of its `pack.json`, which lists the hash of every other file in it) and names the builder-components commit
- * they were built from. `npm run build:packs` refreshes them from a builder-components checkout, or checks them
+ * SHA-256 of its `pack.json`, which lists the hash of every other file in it) and names the builder-themes commit
+ * they were built from. `npm run build:packs` refreshes them from a builder-themes checkout, or checks them
  * against the lock when there is none.
  */
 import { execFileSync } from 'node:child_process';
@@ -24,12 +24,12 @@ export const LOCKED_RELEASES = [
 
 export const LOCK_FILE = 'resources/packs.lock.json';
 
-/** The environment variable naming a builder-components checkout to build the locked releases from. */
-export const CHECKOUT_ENV = 'SITEORIGIN_BUILDER_COMPONENTS';
+/** The environment variable naming a builder-themes checkout to build the locked releases from. */
+export const CHECKOUT_ENV = 'SITEORIGIN_BUILDER_THEMES';
 
 export interface PackLock {
-  /** The builder-components commit the releases were built from. */
-  builderComponentsCommit: string;
+  /** The builder-themes commit the releases were built from. */
+  builderThemesCommit: string;
   packs: Record<string, { version: string; digest: string }>;
 }
 
@@ -41,7 +41,7 @@ export function readLock(root: string): PackLock {
   const file = join(root, LOCK_FILE);
   if (!existsSync(file)) throw new Error(`${LOCK_FILE} is missing.`);
   const lock = JSON.parse(readFileSync(file, 'utf8')) as PackLock;
-  if (typeof lock?.builderComponentsCommit !== 'string' || !COMMIT.test(lock.builderComponentsCommit)) throw new Error(`${LOCK_FILE} names no builder-components commit.`);
+  if (typeof lock?.builderThemesCommit !== 'string' || !COMMIT.test(lock.builderThemesCommit)) throw new Error(`${LOCK_FILE} names no builder-themes commit.`);
   const ids = Object.keys(lock.packs ?? {}).sort();
   const expected = LOCKED_RELEASES.map((r) => r.id).sort();
   if (ids.join() !== expected.join()) throw new Error(`${LOCK_FILE} must pin exactly ${expected.join(', ')} (it pins ${ids.join(', ') || 'nothing'}).`);
@@ -55,7 +55,7 @@ export function readLock(root: string): PackLock {
 /** The lock, serialized as it is committed. */
 export function lockJson(lock: PackLock): string {
   const packs = Object.fromEntries(LOCKED_RELEASES.map(({ id }) => [id, { version: lock.packs[id].version, digest: lock.packs[id].digest }]));
-  return JSON.stringify({ builderComponentsCommit: lock.builderComponentsCommit, packs }, null, '\t') + '\n';
+  return JSON.stringify({ builderThemesCommit: lock.builderThemesCommit, packs }, null, '\t') + '\n';
 }
 
 /**
@@ -115,7 +115,7 @@ export async function committedReleaseProblems(root: string): Promise<string[]> 
   return problems;
 }
 
-const isCheckout = (dir: string) => existsSync(join(dir, 'themes', 'index.ts'));
+const isCheckout = (dir: string) => existsSync(join(dir, 'themes', 'bundled.ts'));
 
 /** The first worktree git lists for this checkout, its main one; null outside git. */
 function mainWorktree(root: string): string | null {
@@ -129,19 +129,19 @@ function mainWorktree(root: string): string | null {
 }
 
 /**
- * The builder-components checkout to build the locked releases from: the one the environment names, else a
- * `builder-components` folder beside this checkout, or beside the main checkout when this is one of its worktrees.
+ * The builder-themes checkout to build the locked releases from: the one the environment names, else a
+ * `builder-themes` (or `BuilderThemes`) folder beside this checkout, or beside the main checkout when this is one of its worktrees.
  * Null when there is none. A checkout the environment names that is not one is an error, never a silent fallback.
  */
 export function findCheckout(root: string, env: NodeJS.ProcessEnv = process.env): string | null {
   const named = env[CHECKOUT_ENV]?.trim();
   if (named) {
     const dir = isAbsolute(named) ? named : resolve(root, named);
-    if (!isCheckout(dir)) throw new Error(`${CHECKOUT_ENV} names ${dir}, which is not a builder-components checkout (it has no themes/index.ts).`);
+    if (!isCheckout(dir)) throw new Error(`${CHECKOUT_ENV} names ${dir}, which is not a builder-themes checkout (it has no themes/bundled.ts).`);
     return dir;
   }
   const main = mainWorktree(root);
-  for (const dir of [join(root, '..', 'builder-components'), ...(main ? [join(dirname(main), 'builder-components')] : [])]) {
+  for (const dir of ['builder-themes', 'BuilderThemes'].flatMap((name) => [join(root, '..', name), ...(main ? [join(dirname(main), name)] : [])])) {
     if (isCheckout(dir)) return resolve(dir);
   }
   return null;

@@ -48,7 +48,7 @@ const home = (await snapshot()).state;
 const homeTitle = home.pages[home.site.homePageId].title;
 
 step('a Lookbook page with a contact form left unconnected');
-assert.ok((await apply([{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', starter: 'intro' }], 'Add page')).ok);
+assert.ok((await apply([{ type: 'page.create', title: 'Lookbook', route: '/lookbook/', layoutId: 'intro' }], 'Add page')).ok);
 await openPage('Lookbook', '/lookbook/');
 await win.getByRole('button', { name: 'Insert', exact: true }).click();
 await win.getByRole('button', { name: 'Contact form' }).click();

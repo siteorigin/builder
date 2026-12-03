@@ -625,6 +625,8 @@ export function remoteApi(joinId: string): RemoteApi {
       addLibraryFont: async () => ({ ok: false, message: 'In a live session, the host adds fonts to the project.' }),
       fontLibraryPreview: (ref: LibraryFontRef, text?: string) => local().project.fontLibraryPreview(ref, text),
       fontsourceFamilies: () => local().project.fontsourceFamilies(),
+      // A theme's sample pictures are files on the host's computer: a guest's layout or pattern is placed without them.
+      importThemeSamples: async () => ({ ok: true as const, imported: 0 }),
       photoMetadata: async () => null,
       webCopyPlan: async () => null,
       // The host's store is read by the host's computer, so its products are chosen there.

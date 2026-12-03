@@ -484,11 +484,52 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
     addPlain(props.note);
   };
 
+  /**
+   * Foundation's menu / price list as its page shows it: its items under their categories, each category once in the
+   * order the items first name it (items naming none first), and each item as a line of its name and price with its
+   * description and badges.
+   */
+  const menu = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode) => {
+    const words = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\s+/g, ' ').trim() : '');
+    addPlain(props.eyebrow);
+    const level = TAG_LEVEL[String(props.headingLevel)] ?? 2;
+    if (!codePartsHidden(def, n, ['heading'])) addPlain(props.heading, level);
+    addPlain(props.lead);
+    type Item = { category?: unknown; name?: unknown; price?: unknown; description?: unknown; tags?: unknown };
+    const plain: Item[] = [];
+    const named: Array<{ key: string; label: string; items: Item[] }> = [];
+    for (const raw of Array.isArray(props.items) ? (props.items as unknown[]) : []) {
+      const item = (raw && typeof raw === 'object' ? raw : {}) as Item;
+      const tags = words(item.tags).split(/[,،，、]/).map(words).filter(Boolean);
+      if (!words(item.name) && !words(item.price) && !words(item.description) && !tags.length) continue;
+      const label = words(item.category);
+      if (!label) plain.push(item);
+      else {
+        let group = named.find((g) => g.key === label.toLowerCase());
+        if (!group) named.push((group = { key: label.toLowerCase(), label, items: [] }));
+        group.items.push(item);
+      }
+    }
+    const line = (item: Item) => {
+      const tags = words(item.tags).split(/[,،，、]/).map(words).filter(Boolean);
+      const head = [words(item.name) && `**${inline(words(item.name))}**`, inline(words(item.price))].filter(Boolean).join(' — ');
+      return [head, inline(words(item.description)), tags.length ? `(${tags.map(inline).join(', ')})` : ''].filter(Boolean).join(' ');
+    };
+    const list = (items: Item[]) => add(items.map((i) => `- ${line(i)}`).join('\n'));
+    if (plain.length) list(plain);
+    for (const g of named) {
+      add(inline(g.label), Math.min(level + 1, 6));
+      list(g.items);
+    }
+    addPlain(props.note);
+  };
+
   /** What the theme's own code components show: their words around the table, form, video or recording, and a table's cells. */
   const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
     // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
     if (codePartsHidden(def, n, ['root'])) return;
     if (def.componentId === 'pricing.compare' && rendersAsShipped(def)) return compare(def, props, n, scope);
+    if (def.componentId === 'pricing.menu' && rendersAsShipped(def)) return menu(def, props, n);
     const which = shippedCode(state, def);
     // The compact video's only words are its caption.
     if (which === 'block.video') return void addPlain(props.caption);
