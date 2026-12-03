@@ -1,6 +1,6 @@
 // End-to-end smoke test: drives the real Electron app through key storage, project creation and selection.
 import assert from 'node:assert/strict';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step, clickPreview } from './harness.mjs';
 
@@ -8,12 +8,22 @@ const { WORK, SHOTS: OUT, cleanup } = scratch('smoke');
 const { app, win, errors } = await launch(WORK);
 await win.screenshot({ path: join(OUT, '01-welcome.png') });
 
-step('API keys are stored in a user-only local file, never the OS keychain');
+step('an automated launch stores API keys in a user-only local file, never the OS keychain');
 const saved = await win.evaluate(async () => (await window.builder.ai.setKey('anthropic', 'sk-ant-test')).find((p) => p.id === 'anthropic'));
 assert.equal(saved.configured, true, 'the saved key is reported as configured');
 const keyFile = join(WORK, 'userdata', 'api-keys.json');
 assert.equal(JSON.parse(readFileSync(keyFile, 'utf8')).anthropic, 'sk-ant-test', 'the key is stored in api-keys.json');
 if (process.platform !== 'win32') assert.equal((statSync(keyFile).mode & 0o777).toString(8), '600', 'api-keys.json is readable only by the user');
+step('an automated launch never encrypts them, nor can it be made to');
+{
+  const before = readFileSync(keyFile, 'utf8');
+  const asked = await win.evaluate(async () => [await window.builder.app.credentialProtection(), await window.builder.app.setCredentialProtection(true)]);
+  assert.deepEqual(asked[0], { on: false, available: false, problem: null }, 'protection is off, and not this launch’s to change');
+  assert.equal(asked[1].on, false, 'protection stays off');
+  assert.match(asked[1].failed, /automated launch never uses/, 'turning it on says why it did not');
+  assert.equal(readFileSync(keyFile, 'utf8'), before, 'the key file is as it was');
+  assert.equal(existsSync(join(WORK, 'userdata', 'credential-protection.json')), false, 'nothing marks it as encrypted');
+}
 const cleared = await win.evaluate(async () => (await window.builder.ai.setKey('anthropic', null)).find((p) => p.id === 'anthropic'));
 assert.equal(cleared.configured, false, 'the key is reported as removed');
 assert.equal(JSON.parse(readFileSync(keyFile, 'utf8')).anthropic, undefined, 'the key is removed from api-keys.json');
