@@ -178,6 +178,48 @@ function entryWalks(m: Collector, name: string, from: PerfRecord | undefined, to
   else m.count(name, counter(to, 'collections.siteEntries') - counter(from, 'collections.siteEntries'));
 }
 
+/** The editor's work over the whole project that `rendererWork` reports, as `<prefix><Metric>`: counters of lib/perf.ts. */
+const RENDERER_WALKS = [
+  ['instancesOf', 'tree.instancesOf'],
+  ['instancesOfNodes', 'tree.instancesOfNodes'],
+  ['seoOverviews', 'seo.overviews'],
+  ['sampleContactWalks', 'walk.sampleContacts'],
+  ['sampleContactFields', 'walk.sampleContactFields'],
+  ['headerNoticeWalks', 'walk.headerNotices'],
+  ['assetLabelWalks', 'walk.assetLabels'],
+  ['tokenUseWalks', 'walk.tokenUses'],
+  ['seoDocumentWalks', 'walk.seoDocuments']
+] as const;
+const RENDERER_WALK_TIMES = [
+  ['sampleContactMs', 'walk.sampleContactsMs'],
+  ['headerNoticeMs', 'walk.headerNoticesMs'],
+  ['assetLabelMs', 'walk.assetLabelsMs'],
+  ['tokenUseMs', 'walk.tokenUsesMs'],
+  ['seoDocumentMs', 'walk.seoDocumentsMs']
+] as const;
+
+/**
+ * What the editor did between two of its marks for a change, beside its commits: the components React rendered, the
+ * store's updates and the selectors they ran, and its walks over the whole project (each search of every tree for a
+ * component's placements and the nodes it read, the sample contact scan and the content fields it read, the image library's labels, the site styles'
+ * uses, the SEO lists, the header notices past their end) with the time the timed ones took, and that time added up (`walkMs`). Missing when the editor
+ * never counted one, never a zero.
+ */
+function rendererWork(m: Collector, name: (metric: string) => string, from: PerfRecord | undefined, to: PerfRecord | undefined) {
+  if (!from || !to) return;
+  const gained = (metric: string, c: string, ms = false) => {
+    if (from.c?.[c] === undefined || to.c?.[c] === undefined) m.need(`${name(metric)} (the editor never counted ${c})`, undefined);
+    else if (ms) m.ms(name(metric), counter(to, c) - counter(from, c));
+    else m.count(name(metric), counter(to, c) - counter(from, c));
+  };
+  gained('rendererRenders', 'react.renders');
+  gained('storeUpdates', 'store.updates');
+  gained('selectorRuns', 'store.selectorRuns');
+  for (const [metric, c] of RENDERER_WALKS) gained(metric, c);
+  for (const [metric, c] of RENDERER_WALK_TIMES) gained(metric, c, true);
+  m.ms(name('walkMs'), RENDERER_WALK_TIMES.reduce((n, [, c]) => n + counter(to, c) - counter(from, c), 0));
+}
+
 /** The longest main-process stall in [from, to], 0 when there was none. */
 function stallMax(trace: Trace, from: PerfRecord | undefined, to: PerfRecord | undefined): number {
   if (!from || !to) return 0;
@@ -718,6 +760,7 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.count(name('reloadFromDisk'), trace.all('session.reloadFromDisk', inProc('main'), at, endMain?.t).length);
   commits(m, trace, name('rendererCommits'), req, endRenderer);
   entryWalks(m, name('siteEntryWalks'), req, endRenderer);
+  rendererWork(m, name, req, endRenderer);
   m.ms(name('mainStallMax'), stallMax(trace, req, shown));
   return m;
 }
@@ -858,6 +901,7 @@ export const edits: Scenario = {
     m.count('edits.snapshotsSent', sent.length);
     bytesSent(m, 'edits.snapshotBytes', sent);
     commits(m, trace, 'edits.rendererCommits', startRenderer, outRenderer);
+    rendererWork(m, (metric) => `edits.${metric}`, startRenderer, outRenderer);
     m.ms('edits.mainStallMax', stallMax(trace, startMain, outMain));
     m.count('edits.watchFired', trace.all('controller.watchFired', inProc('main'), from, to).length);
     // The change made outside the app, from the watch going off for it (when the system tells of a change is its own

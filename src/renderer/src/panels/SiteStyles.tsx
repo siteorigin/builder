@@ -34,6 +34,7 @@ import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
 import './SiteStyles.css';
+import { perfTimed } from '../lib/perf';
 
 /**
  * What the Foundation theme uses each colour for, checked against its base CSS and component styles, so an
@@ -814,7 +815,7 @@ export function SiteStyles() {
   const [dev, setDev] = useState(false);
   useEffect(() => void api.app.info().then((i) => setDev(i.dev)), []);
   const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const uses = useMemo(() => (snap ? tokenUsePlaces(snap.state) : new Map<string, TokenUsePlaces>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const uses = useMemo(() => (snap ? perfTimed('tokenUses', () => tokenUsePlaces(snap.state)) : new Map<string, TokenUsePlaces>()), [snap?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const [openDetail, setOpenDetail] = useState<string | null>(null);
   const [openText, setOpenText] = useState<string | null>(null);
   // Type scale choices, one at a time: the arrow keys choose as they move, faster than a choice saves. Each is planned

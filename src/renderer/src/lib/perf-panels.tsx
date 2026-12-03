@@ -17,7 +17,8 @@ import { countSiteEntryWalks } from '@shared/collections';
 import { countSeoOverviews } from './seo-overview';
 import { countChatStarters } from './chatSuggestions';
 import { overlayView, StoreViewContext, useStore, type OverlayState, type State } from '../store';
-import { perfCount, perfOn, perfPanel, setPerfPanelTypes } from './perf';
+import { perfCount, perfOn, perfPanel, perfTimed, setPerfPanelTypes } from './perf';
+import { PERF_WALKS, countWalks } from './perf-walks';
 
 const now = () => performance.now();
 /** When each panel's probe before it rendered, in the render under way. */
@@ -60,12 +61,22 @@ if (perfOn) {
   // The editor's scans of a tree (src/engine/tree.ts), counted from zero so a build without them is told apart.
   perfCount('tree.findParent', 0);
   perfCount('tree.subtreeIds', 0);
+  // Its searches of every tree in the project for one component's placements (instancesOf), and the nodes they read.
+  perfCount('tree.instancesOf', 0);
+  perfCount('tree.instancesOfNodes', 0);
+  // The work an edit's render does over the whole project (perfTimed): each counted with the time it took.
+  perfCount('walk.sampleContactFields', 0);
+  for (const walk of PERF_WALKS) {
+    perfCount(`walk.${walk}`, 0);
+    perfCount(`walk.${walk}Ms`, 0);
+  }
+  countWalks(perfTimed, perfCount);
   // The work panels do over the whole site while they render: the SEO overview, the website read for an entry's
   // address (SeoPreview's useDocumentPreview) and the AI panel's starters.
   perfCount('seo.overviews', 0);
   perfCount('seo.routes', 0);
   perfCount('chat.starters', 0);
-  countTreeWalks((walk) => perfCount(`tree.${walk}`));
+  countTreeWalks((walk, by) => perfCount(`tree.${walk}`, by));
   // Its walks of every collection entry for the site's addresses (shared/collections.ts siteEntries): work that follows
   // the project's size, however small the change it renders.
   perfCount('collections.siteEntries', 0);

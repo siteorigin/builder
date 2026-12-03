@@ -418,6 +418,27 @@ describe('switch metrics', () => {
   });
 });
 
+/** The editor's work counters (lib/perf.ts) as a mark carries them: `n` of each, `ms` for each timed walk. */
+const walkCounters = (renders: number, n: number, ms: number) => ({
+  'react.renders': renders,
+  'store.updates': n,
+  'store.selectorRuns': n * 10,
+  'tree.instancesOf': n,
+  'tree.instancesOfNodes': n * 100,
+  'seo.overviews': 0,
+  'walk.sampleContacts': n,
+  'walk.sampleContactsMs': ms,
+  'walk.sampleContactFields': n * 50,
+  'walk.headerNotices': n,
+  'walk.headerNoticesMs': ms,
+  'walk.assetLabels': n,
+  'walk.assetLabelsMs': ms,
+  'walk.tokenUses': 0,
+  'walk.tokenUsesMs': 0,
+  'walk.seoDocuments': 0,
+  'walk.seoDocumentsMs': 0
+});
+
 describe('edit metrics', () => {
   const base = 7;
   const target = 8;
@@ -428,7 +449,7 @@ describe('edit metrics', () => {
         m('scenario.start', 9000, { attrs: { scenario: 'edit' } }),
         // Before the edit: none of its checks.
         span('session.check', 9500, 99, { attrs: { check: 'updates' } }),
-        r('edit.requested', 10_000, { attrs: { revision: base, operations: 1 }, c: { 'react.commits': 110, 'collections.siteEntries': 4 } }),
+        r('edit.requested', 10_000, { attrs: { revision: base, operations: 1 }, c: { 'react.commits': 110, 'collections.siteEntries': 4, ...walkCounters(500, 2, 3) } }),
         // Another revision's records inside the window: never taken for this edit.
         r('canvas.revisionApplied', 10_002, { attrs: { revision: base } }),
         m('session.changed', 10_003, { attrs: { revision: base } }),
@@ -478,7 +499,7 @@ describe('edit metrics', () => {
         // One run after the acknowledgement: counted as a sweep, not as one the edit waited on.
         span('session.sweep', 10_700, 5),
         m('scenario.end', 11_640, { attrs: { scenario: 'edit' } }),
-        r('scenario.end', 11_641, { attrs: { scenario: 'edit' }, c: { 'react.commits': 160, 'collections.siteEntries': 7 } }),
+        r('scenario.end', 11_641, { attrs: { scenario: 'edit' }, c: { 'react.commits': 160, 'collections.siteEntries': 7, ...walkCounters(900, 5, 7.5) } }),
         // After the scenario: none of its counts.
         m('session.reloadFromDisk', 12_000),
         span('session.check', 12_000.5, 50, { attrs: { check: 'diagnostics' } }),
@@ -539,6 +560,24 @@ describe('edit metrics', () => {
       'edit.reloadFromDisk': '1 count',
       'edit.rendererCommits': '50 count',
       'edit.siteEntryWalks': '3 count',
+      'edit.rendererRenders': '400 count',
+      'edit.storeUpdates': '3 count',
+      'edit.selectorRuns': '30 count',
+      'edit.instancesOf': '3 count',
+      'edit.instancesOfNodes': '300 count',
+      'edit.seoOverviews': '0 count',
+      'edit.sampleContactWalks': '3 count',
+      'edit.sampleContactFields': '150 count',
+      'edit.headerNoticeWalks': '3 count',
+      'edit.assetLabelWalks': '3 count',
+      'edit.tokenUseWalks': '0 count',
+      'edit.seoDocumentWalks': '0 count',
+      'edit.sampleContactMs': '4.5 ms',
+      'edit.headerNoticeMs': '4.5 ms',
+      'edit.assetLabelMs': '4.5 ms',
+      'edit.tokenUseMs': '0 ms',
+      'edit.seoDocumentMs': '0 ms',
+      'edit.walkMs': '13.5 ms',
       'edit.mainStallMax': '70 ms',
       'edit.batchChecks': '1 ms',
       'edit.batchSyncedEntries': '0.25 ms',
@@ -561,6 +600,14 @@ describe('edit metrics', () => {
       'edit.snapshotBuild': '14 ms',
       'edit.snapshotBuilds': '2 count'
     });
+  });
+
+  it('name the editor’s work counters that are missing instead of reporting none', () => {
+    const uncounted = new Trace(trace().records.map((x) => (x.name === 'edit.requested' ? { ...x, c: { 'react.commits': 110, 'collections.siteEntries': 4 } } : x)));
+    const got = edit.measure(uncounted, facts);
+    expect(got.missing).toContain('edit.instancesOf (the editor never counted tree.instancesOf)');
+    expect(got.missing).toContain('edit.sampleContactMs (the editor never counted walk.sampleContactsMs)');
+    expect(got.metrics['edit.instancesOf']).toBeUndefined();
   });
 
   it('count a check the edit no longer works out as none, never missing, and need the batch’s checks', () => {
@@ -609,7 +656,7 @@ describe('edit metrics', () => {
   });
 
   it('leave the editor’s walks of every entry missing when it never counted them, never a false zero', () => {
-    const uncounted = new Trace(trace().records.map((x) => (x.c ? { ...x, c: { 'react.commits': x.c['react.commits'] } } : x)));
+    const uncounted = new Trace(trace().records.map((x) => (x.c ? { ...x, c: Object.fromEntries(Object.entries(x.c).filter(([k]) => k !== 'collections.siteEntries')) } : x)));
     const got = edit.measure(uncounted, facts);
     expect(got.missing).toEqual(['edit.siteEntryWalks (the editor never counted its walks of every entry)']);
     expect(got.metrics['edit.siteEntryWalks']).toBeUndefined();
@@ -769,7 +816,7 @@ describe('edits metrics', () => {
   const target = base + EDITS;
   function trace(drop: (x: PerfRecord) => boolean = () => false) {
     const records: PerfRecord[] = [
-      r('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'react.commits': 10 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'react.commits': 10, ...walkCounters(100, 1, 1) } }),
       m('scenario.start', 1000, { attrs: { scenario: 'edits' }, c: { 'files.read': 100, 'docs.read': 50, 'files.hashed': 5, 'fs.durableWrites': 3, 'fs.fsyncs': 4 } }),
       // An edit that failed: never taken for the revision the project was at.
       span('controller.apply', 1050, 9999, { attrs: { revision: base + 5, ok: false } }),
@@ -794,7 +841,7 @@ describe('edits metrics', () => {
     records.push(
       span('main.stall', 5000, 80),
       m('edits.outside', 12_000, { attrs: { scenario: 'edits', revision: target }, c: { 'files.read': 300, 'docs.read': 150, 'files.hashed': 25, 'fs.durableWrites': 63, 'fs.fsyncs': 124 } }),
-      r('edits.outside', 12_001, { attrs: { scenario: 'edits', revision: target }, c: { 'react.commits': 210 } }),
+      r('edits.outside', 12_001, { attrs: { scenario: 'edits', revision: target }, c: { 'react.commits': 210, ...walkCounters(4100, 41, 21) } }),
       // The watch went off twice for the change made outside: the second look took it.
       m('controller.watchFired', 12_100),
       m('controller.watchFired', 12_440),
@@ -830,6 +877,24 @@ describe('edits metrics', () => {
       'edits.snapshotsSent': `${EDITS} count`,
       'edits.snapshotBytes': `${EDITS * 100} bytes`,
       'edits.rendererCommits': '200 count',
+      'edits.rendererRenders': '4000 count',
+      'edits.storeUpdates': '40 count',
+      'edits.selectorRuns': '400 count',
+      'edits.instancesOf': '40 count',
+      'edits.instancesOfNodes': '4000 count',
+      'edits.seoOverviews': '0 count',
+      'edits.sampleContactWalks': '40 count',
+      'edits.sampleContactFields': '2000 count',
+      'edits.headerNoticeWalks': '40 count',
+      'edits.assetLabelWalks': '40 count',
+      'edits.tokenUseWalks': '0 count',
+      'edits.seoDocumentWalks': '0 count',
+      'edits.sampleContactMs': '20 ms',
+      'edits.headerNoticeMs': '20 ms',
+      'edits.assetLabelMs': '20 ms',
+      'edits.tokenUseMs': '0 ms',
+      'edits.seoDocumentMs': '0 ms',
+      'edits.walkMs': '60 ms',
       'edits.mainStallMax': '80 ms',
       'edits.watchFired': `${EDITS - 1} count`,
       // From the look that took it.
