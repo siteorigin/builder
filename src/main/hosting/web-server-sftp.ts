@@ -5,9 +5,9 @@
  * otherwise with a plain rename, after deleting the file it replaces when the server won't rename over one.
  */
 import { createHash } from 'node:crypto';
-import type { Client, SFTPWrapper } from 'ssh2';
+import type { Client, ClientChannel, SFTPWrapper } from 'ssh2';
 import { ssh2 } from '../lazy-packages';
-import { ConnectionLost, credentialSecrets, inParallel, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerConnector, type WebServerIdentity } from './web-server';
+import { CommandRefused, CommandTimedOut, ConnectionLost, credentialSecrets, inParallel, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type RemoteRun, type WebServerConnector, type WebServerIdentity } from './web-server';
 
 /** SFTP's status for a path that isn't there. */
 const NO_SUCH_FILE = 2;
@@ -141,6 +141,21 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
     }
   });
 
+/** Close a command's channel, which may already be gone with its connection. */
+function closeQuietly(channel: ClientChannel): void {
+  try {
+    channel.close();
+  } catch {
+    // Gone already.
+  }
+}
+
+/** The SSH server's software as it named itself (`OpenSSH_8.0`): what ssh2 keeps of its version line, when it kept it. */
+function remoteSoftware(conn: Client): string | undefined {
+  const said = (conn as unknown as { _remoteVer?: unknown })._remoteVer;
+  return typeof said === 'string' && said ? said : undefined;
+}
+
 function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secrets: readonly (string | undefined)[]): RemoteFolder {
   let closed = false;
   // ssh2 leaves some requests (a file being written) unanswered when the connection goes: every one still waiting
@@ -262,6 +277,71 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
     async remove(path) {
       await call<void>((cb) => sftp.unlink(path, cb as never));
     },
+    run: (command, { timeoutMs, maxBytes }) =>
+      new Promise<RemoteRun>((resolve, reject) => {
+        if (closed || gone()) return reject(new ConnectionLost('the connection was closed'));
+        let channel: ClientChannel | null = null;
+        let done = false;
+        /** What it printed, stdout then stderr, up to `maxBytes` of both together. */
+        const out: [Buffer[], Buffer[]] = [[], []];
+        let kept = 0;
+        let truncated = false;
+        const finish = (e: Error | null, code?: unknown) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          waiting.delete(fail);
+          if (channel) {
+            channel.removeAllListeners('data');
+            channel.stderr.removeAllListeners('data');
+            // A command stopped or cut short: its channel is closed, so nothing more of it is waited on.
+            if (e || truncated) closeQuietly(channel);
+          }
+          if (e) reject(e);
+          else resolve({ code: typeof code === 'number' ? code : null, stdout: Buffer.concat(out[0]).toString('utf8'), stderr: Buffer.concat(out[1]).toString('utf8'), truncated });
+        };
+        const fail = (e: Error) => finish(e);
+        waiting.add(fail);
+        // Started before the request, so a server that never answers it is given up on too.
+        const timer = setTimeout(() => finish(new CommandTimedOut(`no answer within ${timeoutMs}ms`)), timeoutMs);
+        const keep = (into: Buffer[]) => (chunk: Buffer) => {
+          if (done) return;
+          const room = maxBytes - kept;
+          into.push(chunk.subarray(0, Math.max(room, 0)));
+          kept += Math.min(chunk.length, Math.max(room, 0));
+          if (chunk.length > room) {
+            truncated = true;
+            finish(null, null);
+          }
+        };
+        try {
+          conn.exec(command, (e, stream) => {
+            // An answer after the command was given up on: its channel goes at once.
+            if (done) return void (stream && closeQuietly(stream));
+            if (e) {
+              if (closed || gone()) return finish(new ConnectionLost(reasonOf(e, secrets)));
+              // The server refused to run it, which an account with no shell does; a session it couldn't open (too many at
+              // once, say) is no answer either way.
+              return finish('reason' in e || !/unable to exec/i.test(e.message) ? new Error(reasonOf(e, secrets)) : new CommandRefused(reasonOf(e, secrets)));
+            }
+            channel = stream;
+            stream.on('data', keep(out[0]));
+            stream.stderr.on('data', keep(out[1]));
+            // Its exit status comes with the channel's close, once everything it printed has been read.
+            stream.on('close', (code: unknown) => finish(null, code));
+            stream.on('error', (x: Error) => finish(closed || gone() ? new ConnectionLost(reasonOf(x, secrets)) : x));
+            // Its error output is a stream of its own, which a server sending more after the end of it can fail: never unheard.
+            stream.stderr.on('error', (x: Error) => finish(closed || gone() ? new ConnectionLost(reasonOf(x, secrets)) : x));
+            // Nothing is sent: a shell, or an SFTP server forced in its place, sees the end of its input at once.
+            stream.end();
+          });
+        } catch (e) {
+          // Not connected any more.
+          finish(new ConnectionLost(reasonOf(e, secrets)));
+        }
+      }),
+    realpath: (path) => call<string>((cb) => sftp.realpath(path, cb as never)),
+    software: remoteSoftware(conn),
     close() {
       lost();
       conn.destroy();

@@ -19,7 +19,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import { HOSTING_CANCELLED, type HostingErrorCode } from '@shared/hosting';
 import { HostingError, type DeployFile } from './provider';
+import type { WebServerHostReport } from '@shared/web-server-app';
 import type { WebServerLog } from './web-server-log';
+import { hostReportText, logHostReport, probeWebServer, type PROBE_TIMEOUTS } from './web-server-probe';
 
 /** The step an upload was at when it failed, named in its error. */
 export type WebServerStep = 'connect' | 'authenticate' | 'folder' | 'upload';
@@ -103,6 +105,22 @@ export class ConnectionLost extends Error {
   code?: number;
 }
 
+/** The server would not run a command (#3336): it refused the request, as an SFTP-only account or a server with no shell does. */
+export class CommandRefused extends Error {}
+
+/** A command run on the server gave no answer in time (#3336): it was stopped. */
+export class CommandTimedOut extends Error {}
+
+/** What a command run on the server came to. */
+export interface RemoteRun {
+  /** Its exit status; null when the server said none (it was stopped, or the server doesn't send one). */
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  /** More came than was kept (`maxBytes` of each), and the command was stopped. */
+  truncated: boolean;
+}
+
 /** An entry of a folder on the server. */
 export interface RemoteEntry {
   type: 'file' | 'dir' | 'other';
@@ -134,6 +152,16 @@ export interface RemoteFolder {
   rename(from: string, to: string): Promise<void>;
   /** Delete file `path`. */
   remove(path: string): Promise<void>;
+  /**
+   * Run `command` in the account's shell (#3336), with nothing sent to it: SFTP alone, as an SSH session can. Rejects
+   * with CommandRefused when the server won't run it, CommandTimedOut after `timeoutMs`, and ConnectionLost once the
+   * connection is gone. Absent where commands can't be run at all (FTPS).
+   */
+  run?(command: string, opts: { timeoutMs: number; maxBytes: number }): Promise<RemoteRun>;
+  /** The absolute path the server takes `path` to be, links followed (#3336): SFTP alone. */
+  realpath?(path: string): Promise<string>;
+  /** The server software as it named itself on connecting (an SSH server's version, an FTP server's welcome), when it did. */
+  readonly software?: string;
   /** Close the connection, whatever is under way. */
   close(): void;
 }
@@ -457,8 +485,18 @@ const TEST_TIMEOUT_MS = 30_000;
  * (MissingFolderError when it can be made, else naming the part of its path that isn't there: missingFolder). Says
  * what shows a website already in the folder that Builder didn't put there (inspectWebServer), which publishing asks
  * about. With `makeFolder`, a missing folder whose parent is there is made first, as the first publish would make it.
+ *
+ * Then, on the same connection, it finds out what the server can run (#3336, probeWebServer) and says it as a host
+ * report, for the author to copy and in the log. That has a deadline of its own and never fails the test: a probe
+ * refused or with no answer is a report that says so. Cancelling still stops it. `builder` is the app's version, which
+ * the report names.
  */
-export async function testWebServer(target: WebServerTarget, connect: WebServerConnector, signal: AbortSignal, opts: { owner?: string; makeFolder?: boolean; timeoutMs?: number; log?: WebServerLog } = {}): Promise<{ found: string[] }> {
+export async function testWebServer(
+  target: WebServerTarget,
+  connect: WebServerConnector,
+  signal: AbortSignal,
+  opts: { owner?: string; makeFolder?: boolean; timeoutMs?: number; log?: WebServerLog; builder?: string; probeTimeouts?: Partial<typeof PROBE_TIMEOUTS> } = {}
+): Promise<{ found: string[]; host: WebServerHostReport }> {
   const { log, timeoutMs = TEST_TIMEOUT_MS } = opts;
   const secrets = credentialSecrets(target);
   const folder = normalizeFolder(target.folder);
@@ -516,7 +554,13 @@ export async function testWebServer(target: WebServerTarget, connect: WebServerC
     const found = await siteFoundIn(remote, folder, root, opts.owner);
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
     log?.note(`done: the folder takes files, ${foundSaid(found)}`);
-    return { found };
+    // The folder is settled: what the server can run has a deadline of its own, and is never why the test fails.
+    clearTimeout(timer);
+    const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
+    if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
+    const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), credential: target });
+    if (log) logHostReport(log, text);
+    return { found, host: { status: runs.report.status, reason: runs.report.reason, text } as WebServerHostReport };
   } catch (e) {
     log?.stopped(timedOut ? `timeout: no answer within ${timeoutMs}ms` : signal.aborted ? 'canceled' : e);
     if (e instanceof WebServerError) throw e;

@@ -97,7 +97,7 @@ function certificate(dir: string): { key: string; cert: string } {
 
 const fingerprintOf = (pem: string) => `SHA256:${createHash('sha256').update(new X509Certificate(pem).raw).digest('base64').replace(/=+$/, '')}`;
 
-export async function startFtpsHost(opts: { username?: string; password?: string } = {}): Promise<FtpsHost> {
+export async function startFtpsHost(opts: { username?: string; password?: string; welcome?: string } = {}): Promise<FtpsHost> {
   const dir = mkdtempSync(join(tmpdir(), 'so-ftps-host-'));
   const root = join(dir, 'root');
   await fs.mkdir(root);
@@ -429,7 +429,7 @@ export async function startFtpsHost(opts: { username?: string; password?: string
       });
     };
     listen(raw);
-    reply('220 Test FTPS server');
+    reply(`220 ${opts.welcome ?? 'Test FTPS server'}`);
   });
   servers.add(control);
   await new Promise<void>((resolve) => control.listen(0, '127.0.0.1', resolve));

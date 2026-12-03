@@ -29,6 +29,7 @@ import { HostPlan } from '../components/HostPlan';
 import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { WebServerPanel } from './WebServerPanel';
+import { WebServerHostReport } from './WebServerHostReport';
 import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
@@ -954,6 +955,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // A target that can be published to: the target card offers Change (or Cancel), whatever is being asked below it.
   const boundReady = !!binding && hosting.publishable;
   const destinationsOpen = !settled || changing || (gitChosen && !!gitBusy);
+  /** The web server's own controls are on show, with what Test and connect found the server can run (#3336). */
+  const webServerShown = destinationsOpen && !gitChosen && shown === 'web-server' && !!Panel && !!shownConnection;
   const notesFirst = !!binding && settled && !changing;
   const shownDest: Destination = gitChosen ? 'git' : shown;
   // What each destination's row says at its end: only what changes the choice (it is the target, it is connected, it
@@ -1272,6 +1275,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <span>When it was last published, {label} wasn’t seen to ask for a password. Open the site in a private window to check that it does.</span>
             </p>
           )}
+          {/* What Test and connect found the author's own web server can run (#3336), to copy and send: here, unless the
+              web server's own controls are open below, which offer it then. */}
+          {!(changing && boundReady) && binding.provider === 'web-server' && !webServerShown && <WebServerHostReport binding={binding} />}
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />

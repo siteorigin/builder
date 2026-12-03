@@ -108,13 +108,17 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
     for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url'), ...inHtml(v)]) if (form !== v) add(form);
   }
   if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
-  const redact = (text: string) => short.reduce((t, re) => t.replace(re, '[secret]'), redactSecrets(text.replace(PRIVATE_KEY, '[private key]'), [...values]));
+  // An escape in either case is the same character (%2b, %2B), so the text is read with each in capitals: a form with
+  // its escapes in any mix of cases is then the one form, and the text keeps its length.
+  const upperEscapes = (text: string) => text.replace(/%[0-9a-f]{2}/gi, (x) => x.toUpperCase());
+  const redact = (text: string) => short.reduce((t, re) => t.replace(re, '[secret]'), redactSecrets(upperEscapes(text).replace(PRIVATE_KEY, '[private key]'), [...values]));
   // An address may be escaped in either case (%2F, %2f).
   for (const v of [...values])
     for (const form of secretForms(v)) {
       values.add(form);
       values.add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
     }
+  for (const v of [...values]) values.add(upperEscapes(v));
   /** Words of the app's own may carry a reply already cut short (reasonOf), and with it the start of a secret's other form. */
   const redactCut = (text: string) => {
     const parts = text.split('…');
@@ -128,6 +132,8 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
       .join('…');
   };
   return {
+    /** The text with the credential taken out in each form above, and nothing else changed. */
+    redact: (text: string) => redact(redact(text)),
     /** Secrets go before the text is folded or cut, so none is left in part, and once more as folding may join one. */
     clean(text: string, max: number, lines = false): string {
       const folded = redactCut(redact(redact(text.replace(ANSI, '').replace(/\r\n?/g, '\n')).replace(lines ? CONTROL_BUT_NEWLINE : CONTROL, ' ')));
@@ -135,6 +141,9 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
     }
   };
 }
+
+/** Takes `credential` out of text in every form the log takes it out of: for text that goes elsewhere (a host report, #3336). */
+export const credentialRedactor = (credential: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>): ((text: string) => string) => cleaner(credential).redact;
 
 let operations = 0;
 
@@ -233,6 +242,10 @@ export function openWebServerLog(write: WebServerLogWrite | null, name: string, 
         mkdir: (path) => request('make folder', path, remote.mkdir(path)),
         rename: (from, to) => request('rename', `${from} to ${to}`, remote.rename(from, to)),
         remove: (path) => request('delete', path, remote.remove(path)),
+        // A command's output is never written here: what it prints may be the account's secrets (#3336).
+        ...(remote.run ? { run: (command: string, opts: { timeoutMs: number; maxBytes: number }) => request('run', command, remote.run!(command, opts)) } : {}),
+        ...(remote.realpath ? { realpath: (path: string) => request('realpath', path, remote.realpath!(path)) } : {}),
+        software: remote.software,
         close() {
           const first = !closed;
           closed = true;
