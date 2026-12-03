@@ -56,9 +56,11 @@ function beginning(node: unknown): string {
   return plainString(at) ?? '';
 }
 
+/** The name of the property a member expression reads, when it is written out. */
+const propertyRead = (node: AstNode): string | null => (node.computed ? plainString(node.property) : String((node.property as AstNode).name));
+
 /** The property read from `import.meta`, when that is what `node` reads. */
-const metaProperty = (node: AstNode): string | null =>
-  node.type === 'MemberExpression' && isNode(node.object) && node.object.type === 'MetaProperty' && !node.computed ? String((node.property as AstNode).name) : null;
+const metaProperty = (node: AstNode): string | null => (node.type === 'MemberExpression' && isNode(node.object) && node.object.type === 'MetaProperty' ? propertyRead(node) : null);
 
 /** Whether `node` is a call of `name`, bare, as a property of a module's namespace, or as `(0, ns.name)(…)`. */
 function callsNamed(node: unknown, name: RegExp): boolean {
@@ -82,7 +84,18 @@ const BRANCH_TEST: Record<string, string> = { ConditionalExpression: 'test', IfS
 export interface ModuleVerdict {
   reasons: Set<Reason>;
   loads: string[];
+  /** How the names it puts together as it runs begin, where they begin with a package's: `words/plugins/`. */
+  within: string[];
 }
+
+/** A name a module declares: every value it is written as given, and the place of a parameter among its function's. */
+interface Binding {
+  values: AstNode[];
+  param: number | null;
+}
+const FUNCTION = /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/;
+/** What keeps the `let` and `const` declared in it to itself. */
+const BLOCK = /^(?:Program|BlockStatement|StaticBlock|SwitchStatement|For\w*Statement)$/;
 
 /**
  * Judge a module by its rendered code (`program`); `exported`: the names other modules may read from it. The syntax tree
@@ -91,7 +104,8 @@ export interface ModuleVerdict {
 export function judgeModule(program: unknown, exported: ReadonlySet<string> = new Set()): ModuleVerdict {
   const reasons = new Set<Reason>();
   const loads: string[] = [];
-  if (!isNode(program)) return { reasons, loads };
+  const within: string[] = [];
+  if (!isNode(program)) return { reasons, loads, within };
   const nodes: AstNode[] = [program];
   const parents: number[] = [-1];
   const keys: string[] = [''];
@@ -110,46 +124,67 @@ export function judgeModule(program: unknown, exported: ReadonlySet<string> = ne
     const p = nodes[parents[i]];
     return !!p && !p.computed && ((p.type === 'MemberExpression' && keys[i] === 'property') || (p.type === 'Property' && keys[i] === 'key' && !p.shorthand));
   };
-  // The module's own names, wherever in it they are declared, with what each is first given; a Node.js name among them
-  // is the module's own. And each `require` the module makes for itself.
-  const own = new Set<string>();
-  const given = new Map<string, AstNode>();
-  const made = new Set<string>();
-  const reads = new Map<string, number[]>();
-  const declare = (pattern: unknown) => {
+  // The names the module declares, each in the part of it that can read it: a Node.js name declared there is its own.
+  const scopes = new Map<number, Map<string, Binding>>();
+  const declare = (scope: number, pattern: unknown, value: AstNode | null, param: number | null = null) => {
+    const names = scopes.get(scope) ?? new Map<string, Binding>();
+    scopes.set(scope, names);
     const stack = [pattern];
     while (stack.length) {
       const n = stack.pop();
       if (!isNode(n)) continue;
-      if (n.type === 'Identifier') own.add(String(n.name));
-      else if (n.type === 'AssignmentPattern') stack.push(n.left);
+      if (n.type === 'Identifier') {
+        const known = names.get(String(n.name)) ?? { values: [], param };
+        if (value && n === pattern) known.values.push(value);
+        names.set(String(n.name), known);
+      } else if (n.type === 'AssignmentPattern') stack.push(n.left);
       else if (n.type === 'RestElement') stack.push(n.argument);
       else if (n.type === 'Property') stack.push(n.value);
       else if (n.type === 'ArrayPattern') stack.push(...(n.elements as unknown[]));
       else if (n.type === 'ObjectPattern') stack.push(...(n.properties as unknown[]));
     }
   };
+  /** The nearest part of the module around the node at `i` that is one of `type`. */
+  const around = (i: number, type: RegExp) => {
+    let at = parents[i];
+    while (at > 0 && !type.test(nodes[at].type)) at = parents[at];
+    return Math.max(at, 0);
+  };
   nodes.forEach((node, i) => {
-    if (node.type === 'VariableDeclarator') {
-      declare(node.id);
-      if (named(node.id, String((node.id as AstNode).name)) && isNode(node.init)) {
-        const name = String((node.id as AstNode).name);
-        if (!given.has(name)) given.set(name, node.init);
-        if (callsNamed(node.init, CREATE_REQUIRE)) made.add(name);
-      }
-    } else if (/^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(node.type)) (node.params as unknown[]).forEach(declare);
-    else if (node.type === 'Identifier' && !isKey(i) && !(nodes[parents[i]]?.type === 'VariableDeclarator' && keys[i] === 'id')) {
-      const name = String(node.name);
-      const list = reads.get(name);
+    if (node.type === 'VariableDeclarator') declare(around(i, nodes[parents[i]].kind === 'var' ? FUNCTION : BLOCK), node.id, isNode(node.init) ? node.init : null);
+    else if (FUNCTION.test(node.type)) {
+      (node.params as unknown[]).forEach((p, at) => declare(i, p, null, at));
+      if (isNode(node.id)) declare(node.type === 'FunctionDeclaration' ? around(i, BLOCK) : i, node.id, null);
+    } else if (node.type === 'ClassDeclaration') declare(around(i, BLOCK), node.id, null);
+    else if (node.type === 'CatchClause') declare(i, node.param, null);
+  });
+  /** What `name` is where the node at `i` reads it, or undefined for one the module doesn't declare there. */
+  const bindingAt = (i: number, name: string): Binding | undefined => {
+    for (let at = i; at >= 0; at = parents[at]) {
+      const found = scopes.get(at)?.get(name);
+      if (found) return found;
+    }
+    return undefined;
+  };
+  // Every later value a variable is given, and where each is read.
+  const reads = new Map<Binding, number[]>();
+  nodes.forEach((node, i) => {
+    if (node.type !== 'Identifier' || isKey(i) || (nodes[parents[i]]?.type === 'VariableDeclarator' && keys[i] === 'id')) return;
+    const binding = bindingAt(i, String(node.name));
+    if (!binding) return;
+    const by = nodes[parents[i]];
+    if (by?.type === 'AssignmentExpression' && keys[i] === 'left') binding.values.push(by.right as AstNode);
+    else {
+      const list = reads.get(binding);
       if (list) list.push(i);
-      else reads.set(name, [i]);
+      else reads.set(binding, [i]);
     }
   });
   /**
    * Whether a value that says where the code is (the node at `i`) is only asked after: compared, or worked out and then
    * used by nothing, as the bundler leaves a variable nothing reads. `typeof` asks no more.
    */
-  const harmless = (i: number, seen = new Set<string>()): boolean => {
+  const harmless = (i: number, seen = new Set<Binding>()): boolean => {
     let p = parents[i];
     const meta = metaProperty(nodes[i]) !== null;
     while (p >= 0 && callsNamed(nodes[p], PATH_FORM)) p = parents[p];
@@ -167,9 +202,10 @@ export function judgeModule(program: unknown, exported: ReadonlySet<string> = ne
     if (end.type !== 'VariableDeclarator' || !isNode(end.id) || end.id.type !== 'Identifier') return false;
     const name = String(end.id.name);
     if (!SHIM.test(name) || exported.has(name.replace(/\$\d+$/, ''))) return false;
-    if (seen.has(name)) return true;
-    seen.add(name);
-    return (reads.get(name) ?? []).every((r) => harmless(r, seen));
+    const binding = bindingAt(q, name);
+    if (!binding || seen.has(binding)) return !!binding;
+    seen.add(binding);
+    return (reads.get(binding) ?? []).every((at) => harmless(at, seen));
   };
   // What a `typeof __filename` decides between: the name isn't defined in a bundle, and the other way is taken.
   const decided = new Map<string, Set<number>>([['__dirname', new Set()], ['__filename', new Set()]]);
@@ -182,39 +218,60 @@ export function judgeModule(program: unknown, exported: ReadonlySet<string> = ne
     if (at.size) for (let p = parents[i]; p >= 0; p = parents[p]) if (at.has(p)) return true;
     return false;
   };
-  /** Rolldown's own `require` for what it did not bundle, or one the module made for itself. */
-  const isRequire = (callee: unknown): boolean =>
-    isNode(callee) && ((callee.type === 'Identifier' && (/^__require(?:\$\d+)?$/.test(String(callee.name)) || made.has(String(callee.name)))) || callsNamed(callee, CREATE_REQUIRE));
+  /** CommonJS's own `module`, which the bundler gives each module as `(exports, module) => …` and leaves bare. */
+  const isModule = (i: number) => {
+    const binding = bindingAt(i, 'module');
+    return named(nodes[i], 'module') && (!binding || binding.param === 1);
+  };
+  /** Rolldown's own `require` for what it did not bundle, one the module made for itself, or its `module.require`. */
+  const isRequire = (callee: unknown): boolean => {
+    if (!isNode(callee)) return false;
+    const i = at.get(callee)!;
+    if (callee.type === 'Identifier') return /^__require(?:\$\d+)?$/.test(String(callee.name)) || !!bindingAt(i, String(callee.name))?.values.some((v) => callsNamed(v, CREATE_REQUIRE));
+    return callsNamed(callee, CREATE_REQUIRE) || (callee.type === 'MemberExpression' && propertyRead(callee) === 'require' && isModule(at.get(callee.object as AstNode)!));
+  };
+  const at = new Map(nodes.map((node, i) => [node, i]));
   let computed = false;
   let addon = false;
-  /** A load or lookup of `spec` as the module runs. */
+  /** A load or lookup of `spec` as the module runs: of each value it is given, when it is a variable. */
   const load = (spec: unknown) => {
-    const value = isNode(spec) && spec.type === 'Identifier' ? (given.get(String(spec.name)) ?? spec) : spec;
-    const plain = plainString(value);
-    if (plain !== null) loads.push(plain);
-    else {
+    const values = isNode(spec) && spec.type === 'Identifier' ? (bindingAt(at.get(spec)!, String(spec.name))?.values ?? []) : [spec];
+    if (!values.length) computed = true;
+    for (const value of values) {
+      const plain = plainString(value);
+      if (plain !== null) {
+        loads.push(plain);
+        continue;
+      }
       computed = true;
-      if (/^\.{1,2}\//.test(beginning(value))) reasons.add('lookup');
+      const start = beginning(value);
+      if (/^\.{1,2}\//.test(start)) reasons.add('lookup');
+      else if (/^(?:@[^/]+\/)?[^/@]+\//.test(start)) within.push(start);
     }
   };
   nodes.forEach((node, i) => {
     if (node.type === 'CallExpression') {
       const callee = node.callee as AstNode;
       const first = (node.arguments as unknown[])[0];
-      if (callee.type === 'MemberExpression' && named(callee.object, 'process') && !own.has('process') && named(callee.property, 'dlopen')) reasons.add('native');
-      if (isRequire(callee) || metaProperty(callee) === 'resolve' || (callee.type === 'MemberExpression' && isRequire(callee.object) && named(callee.property, 'resolve'))) load(first);
-    } else if (node.type === 'ImportExpression' && plainString(node.source) === null) load(node.source);
+      if (callee.type === 'MemberExpression' && named(callee.object, 'process') && !bindingAt(i, 'process') && propertyRead(callee) === 'dlopen') reasons.add('native');
+      if (isRequire(callee) || metaProperty(callee) === 'resolve' || (callee.type === 'MemberExpression' && isRequire(callee.object) && propertyRead(callee) === 'resolve')) load(first);
+    } else if (node.type === 'ImportExpression') {
+      // One written out whole that leads to a file is one of the server code's own.
+      const plain = plainString(node.source);
+      if (plain === null || !/^(?:[./]|[a-z]:)/i.test(plain)) load(node.source);
+    }
     const text = plainString(node) ?? (node.type === 'TemplateElement' ? (node.value as { raw: string }).raw : '');
     if (text.endsWith('.node')) addon = true;
     const meta = metaProperty(node);
     const name = node.type === 'Identifier' ? String(node.name) : '';
-    if (meta === 'url' || meta === 'dirname' || meta === 'filename') {
+    const placed = meta === 'url' || meta === 'dirname' || meta === 'filename' || (node.type === 'MemberExpression' && /^(?:filename|path|paths)$/.test(propertyRead(node) ?? '') && isModule(at.get(node.object as AstNode)!));
+    if (placed) {
       if (!harmless(i)) reasons.add('files');
-    } else if ((name === '__dirname' || name === '__filename') && !own.has(name) && !isKey(i) && !isDecided(i, name) && !harmless(i)) reasons.add('files');
+    } else if ((name === '__dirname' || name === '__filename') && !bindingAt(i, name) && !isKey(i) && !isDecided(i, name) && !harmless(i)) reasons.add('files');
   });
   // Addons tried one after another by a path put together as it runs (sharp's).
   if (computed && addon) reasons.add('native');
-  return { reasons, loads };
+  return { reasons, loads, within };
 }
 
 const posix = (path: string) => path.replaceAll('\\', '/');
@@ -241,12 +298,17 @@ export function packageOf(id: string, root: string): string | null {
   return null;
 }
 
-/** Where `spec` is found from the file `from`, installed or on disk, or null when it isn't. */
+/**
+ * Where `spec` is found from the file `from`, or null when it isn't there. A package that is, but gives `require` nothing
+ * (one only to be imported), is found at its own folder.
+ */
 function found(spec: string, from: string): string | null {
+  const require = createRequire(from);
   try {
-    return createRequire(from).resolve(spec);
-  } catch {
-    return null;
+    return require.resolve(spec);
+  } catch (e) {
+    if ((e as { code?: string }).code === 'MODULE_NOT_FOUND' || /^\.{1,2}\//.test(spec)) return null;
+    return (require.resolve.paths(spec) ?? []).map((dir) => join(dir, packageNamed(spec))).find((dir) => existsSync(dir)) ?? null;
   }
 }
 
@@ -316,11 +378,9 @@ export function bundlePackages(root: string): { plugin: Plugin; refusal: () => E
           if (path !== null) {
             // The module adapter-node writes once the server code is built isn't there yet.
             if (existsSync(path)) refuse(packageOf(path, root) ?? relative(root, path), 'external');
-          } else if (!/^(?:#|[a-z][a-z0-9+.-]*:)/i.test(spec)) {
-            // One loaded later that isn't installed is done without, or fails, as it does here.
-            const name = packageNamed(spec);
-            if (chunk.imports.includes(spec) || existsSync(join(root, 'node_modules', name))) refuse(name, 'external');
-          }
+          } else if (spec.includes('node_modules/')) refuse(packageOf(`/${spec}`, root) ?? spec, 'external');
+          // One loaded later is judged by the module that loads it, below.
+          else if (chunk.imports.includes(spec) && !/^(?:#|[a-z][a-z0-9+.-]*:)/i.test(spec)) refuse(packageNamed(spec), 'external');
         }
         for (const [id, module] of Object.entries(chunk.modules)) {
           if (id.startsWith('\0') || !module.code) continue;
@@ -335,9 +395,14 @@ export function bundlePackages(root: string): { plugin: Plugin; refusal: () => E
             for (const user of users(id, name)) refuse(user, 'native');
             continue;
           }
-          const { reasons, loads } = judgeModule(this.parse(module.code), new Set(module.renderedExports));
+          const { reasons, loads, within } = judgeModule(this.parse(module.code), new Set(module.renderedExports));
           // The project's own code is its author's to place files for, on this server as on any: only what it loads counts.
           if (name) for (const reason of reasons) refuse(name, reason);
+          for (const start of isAbsolute(file) ? within : []) {
+            const of = packageNamed(start);
+            // Of the package itself, or of another that is installed.
+            if (of === name || found(`${of}/package.json`, file) !== null) refuse(name ?? of, 'lookup');
+          }
           for (const spec of isAbsolute(file) ? loads : []) {
             if (isBuiltin(spec)) continue;
             const at = found(spec, file);

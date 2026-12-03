@@ -128,14 +128,14 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
   const greeter: Record<string, Package> = {
     greeter: cjs(`const { join } = require('path');\nconst words = require('words');\nmodule.exports = (name) => words.hello + ' ' + join('a', name);\n`),
     words: cjs(`exports.hello = require('./words.json').hello;\n`, { 'words.json': '{"hello":"Hello"}' }),
-    lazy: esm(`export const late = () => import('./late.js').then((m) => m.default);\n`, { 'late.js': 'export default 42;\n' })
+    lazy: esm(`export const late = () => Promise.all([import('./late.js'), import('words')]).then(([m, w]) => m.default + w.hello.length);\n`, { 'late.js': 'export default 42;\n' })
   };
   const answer = `import greet from 'greeter';\nimport { late } from 'lazy';\nexport const answer = async () => ({ said: greet('pier'), late: await late() });\n`;
 
   it('starts and answers with nothing installed, where the same server built for npm ci cannot start', async () => {
     const root = project(greeter, answer, ['greeter', 'lazy']);
     expect(await build(root)).toMatchObject({ ok: true });
-    expect(await answered(root)).toEqual({ said: `Hello ${join('a', 'pier')}`, late: 42 });
+    expect(await answered(root)).toEqual({ said: `Hello ${join('a', 'pier')}`, late: 47 });
     rmSync(join(root, 'build'), { recursive: true });
     // Export's own build (no bundlePackages) still leaves them for the host's install.
     expect(await build(root, false)).toMatchObject({ ok: true });
@@ -167,10 +167,26 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
     expect(await refused({ '@sveltejs/p': cjs(`exports.at = () => __dirname;\n`) }, `import p from '@sveltejs/p';\nexport const answer = () => p.at();\n`)).toContain('“@sveltejs/p” finds files');
   });
 
+  it('tells a name a package declares from Node.js’s own, by where it is read', async () => {
+    // A parameter hides the name in its own function alone.
+    expect(await refused({ p: cjs(`exports.run = (process) => process.dlopen('x');\nexports.open = (m, at) => process.dlopen(m, at);\n`) })).toContain('“p” is, or needs, a native addon');
+    expect(await refused({ p: cjs(`exports.run = (__dirname) => __dirname;\nexports.read = () => require('fs').readFileSync(__dirname + '/data.txt');\n`, { 'data.txt': 'x' }) })).toContain('“p” finds files');
+    expect(await refused({ p: esm(`export const read = () => new URL('./data.txt', import.meta['url']);\n`, { 'data.txt': 'x' }) })).toContain('“p” finds files');
+    expect(await refused({ p: cjs(`exports.at = () => require('path').dirname(module.filename);\n`) })).toContain('“p” finds files');
+    expect(await refused({ p: cjs(`exports.load = () => module.require('q');\n`), q: cjs('module.exports = 1;\n') })).toContain('“q” is loaded in a way that leaves it out');
+    // Of every value it is given, and of the package's own name.
+    const plugins = { 'plugins/a.js': 'module.exports = 1;\n' };
+    expect(await refused({ p: cjs(`exports.load = (n) => {\n\tlet target = './missing.js';\n\ttarget = './plugins/' + n;\n\treturn require(target);\n};\n`, plugins) })).toContain('“p” chooses which of its own modules');
+    expect(await refused({ p: cjs(`exports.load = (n) => require('p/plugins/' + n);\n`, plugins) })).toContain('“p” chooses which of its own modules');
+    // A name of the module's is not the parameter of the same name.
+    expect(await serves({ p: cjs(`const name = 'q';\nexports.name = name;\nexports.load = (name) => require(name);\n`), q: cjs('module.exports = 1;\n') }, `import p from 'p';\nexport const answer = () => [p.name, typeof p.load('node:path').join];\n`)).toEqual(['q', 'function']);
+  });
+
   it('refuses a package linked from a folder in the project, by its own name', async () => {
     const root = project({}, `import { read } from 'linked';\nexport const answer = () => read();\n`, ['linked']);
     mkdirSync(join(root, 'packages/linked'), { recursive: true });
     writeFileSync(join(root, 'packages/linked/package.json'), '{"name":"linked","version":"1.0.0","type":"module","exports":"./index.js"}');
+    writeFileSync(join(root, 'packages/linked/data.txt'), 'x');
     writeFileSync(join(root, 'packages/linked/index.js'), `import { readFileSync } from 'node:fs';\nexport const read = () => readFileSync(new URL('./data.txt', import.meta.url), 'utf8');\n`);
     symlinkSync(join(root, 'packages/linked'), join(root, 'node_modules/linked'), 'junction');
     expect((await build(root)).failure?.message).toContain('“linked” finds files by where its own code is');
@@ -187,7 +203,11 @@ describe('a Node.js server built to hold its packages', { timeout: 60_000 }, () 
     expect(await left(`['q']`, { q }, `export const answer = () => import('q');\n`)).toContain('“q” is loaded in a way that leaves it out');
     // By a require, which is no import of the server code's.
     expect(await left(`['q']`, { q, p: cjs(`module.exports = require('q');\n`) }, `import p from 'p';\nexport const answer = () => p;\n`)).toContain('“q” is loaded in a way that leaves it out');
+    // Installed beneath the package that loads it, with nothing for `require`.
+    const nested = esm(`export const late = () => import('r');\n`, { 'node_modules/r/package.json': '{"name":"r","type":"module","exports":{"import":"./r.js"}}', 'node_modules/r/r.js': 'export default 1;\n' });
+    expect(await left(`['r']`, { p: nested }, `import { late } from 'p';\nexport const answer = () => late();\n`)).toContain('“r” is loaded in a way that leaves it out');
     // By where it is on this computer.
+    expect(await left(`[/node_modules.q/]`, { q }, `export const answer = () => import('q');\n`)).toContain('“q” is loaded in a way that leaves it out');
     expect(await left(`[/node_modules.q/]`, { q }, imports)).toContain('“q” is loaded in a way that leaves it out');
     expect(await refused({ q }, `import { createRequire } from 'node:module';\nexport const answer = () => createRequire(import.meta.url)('q');\n`)).toContain('“q” is loaded in a way that leaves it out');
   });
