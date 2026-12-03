@@ -363,7 +363,13 @@ async function recordFound(remote: RemoteFolder, folder: string): Promise<{ reco
   const listing = await remote.list(normalizeFolder(folder)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
   if (!listing) return null;
   for (const name of [PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]) {
-    if (listing.get(name)?.type !== 'file') continue;
+    const entry = listing.get(name);
+    if (!entry) continue;
+    // One in place that isn't a plain file stops the upload, as one that doesn't read does.
+    if (entry.type !== 'file') {
+      if (name === PUBLISH_RECORD) return 'unreadable';
+      continue;
+    }
     const bytes = await remote.read(recordNamed(folder, name)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
     const record = bytes ? parsePublishRecord(bytes) : null;
     if (record && typeof record !== 'string') return { record, name };
@@ -374,7 +380,7 @@ async function recordFound(remote: RemoteFolder, folder: string): Promise<{ reco
 
 /** Whether `found` is this project's claim of the folder for a create: its app's record, in place, naming no files. */
 const ownClaim = (found: Awaited<ReturnType<typeof recordFound>>, owner: string): boolean =>
-  !!found && found !== 'unreadable' && found.name === PUBLISH_RECORD && found.record.owner === owner && found.record.app === true && Object.keys(found.record.files).length === 0;
+  !!found && found !== 'unreadable' && found.name === PUBLISH_RECORD && found.record.owner === owner && found.record.app === true && Object.keys(found.record.files).length === 0 && !found.record.pending;
 
 /** Whether this project's records show the selector keeps the app in the folder for it: then it is never published as cPanel's own setup. */
 async function keptForProject(remote: RemoteFolder, folder: string, owner: string): Promise<boolean> {
@@ -383,15 +389,20 @@ async function keptForProject(remote: RemoteFolder, folder: string, owner: strin
 }
 
 /**
- * Claim the app's folder for this project before the create, where it holds nothing (or only an earlier claim of its
- * own, or a claim's write cut short): a record of its app naming no files shows a later publish that the app found
+ * Claim the app's folder for this project before the create, where it holds nothing (or only a claim's write cut
+ * short): a record of its app naming no files shows a later publish that the app found
  * there is the one Builder asked for, though the create's answer was lost. Written under the record's temporary name
  * and renamed into place, as the upload writes it, so a write cut short is never taken for it.
  */
 async function claimFolder(remote: RemoteFolder, folder: string, owner: string, listing: Map<string, RemoteEntry> | null, log: WebServerLog | undefined): Promise<void> {
   const names = [...(listing?.keys() ?? [])];
-  if (!names.every((n) => n === PUBLISH_RECORD || n === PUBLISH_RECORD_TEMP)) return;
-  if (names.includes(PUBLISH_RECORD)) return;
+  if (!names.every((n) => n === PUBLISH_RECORD_TEMP)) return;
+  // Only a plain file under the temporary name that doesn't read as a record: a claim's write cut short, nobody's upload.
+  if (names.length) {
+    if (listing!.get(PUBLISH_RECORD_TEMP)!.type !== 'file') return;
+    const bytes = await remote.read(recordNamed(folder, PUBLISH_RECORD_TEMP)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+    if (!bytes || typeof parsePublishRecord(bytes) !== 'string') return;
+  }
   const said = log?.stage('write record', 'the app’s folder claimed for this project before the app is created');
   await remote.write(recordNamed(folder, PUBLISH_RECORD_TEMP), Buffer.from(JSON.stringify({ version: 1, owner, app: true, files: {} })));
   await remote.rename(recordNamed(folder, PUBLISH_RECORD_TEMP), recordNamed(folder, PUBLISH_RECORD));

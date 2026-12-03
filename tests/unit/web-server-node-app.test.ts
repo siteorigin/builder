@@ -599,6 +599,24 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     expect(selector.changes('create')).toHaveLength(1);
   });
 
+  it('never claims a folder over another upload’s record under its temporary name, nor takes an upload under way for a claim', async () => {
+    const selector = fakeSelector();
+    const { publish, folder } = await account(selector);
+    mkdirSync(folder, { recursive: true });
+    const theirs = JSON.stringify({ version: 1, owner: 'project-2', files: {}, pending: { phase: 'staging', puts: {} } });
+    writeFileSync(join(folder, '.siteorigin-publish.json.part'), theirs);
+    selector.next.create = { instead: { stdout: '{"result": "Application apps/books already exists"}', code: 1 } };
+    expect(await failure(publish())).toMatchObject({ code: 'failed', step: 'app' });
+    expect(readFileSync(join(folder, '.siteorigin-publish.json.part'), 'utf8')).toBe(theirs);
+    expect(existsSync(join(folder, '.siteorigin-publish.json'))).toBe(false);
+    // This project's own upload under way, its files not yet listed, is kept through a refused create.
+    const ours = JSON.stringify({ version: 1, owner: 'project-1', app: true, files: {}, pending: { phase: 'applying', puts: {} } });
+    writeFileSync(join(folder, '.siteorigin-publish.json'), ours);
+    selector.next.create = { instead: { stdout: '{"result": "Application apps/books already exists"}', code: 1 } };
+    expect(await failure(publish())).toMatchObject({ code: 'failed', step: 'app' });
+    expect(readFileSync(join(folder, '.siteorigin-publish.json'), 'utf8')).toBe(ours);
+  });
+
   it('writes each command and how it went to the log, never the password, the selector’s answers or an app’s secrets', async () => {
     const selector = fakeSelector({ apps: { 'apps/shop': fakeApp({ uri: 'shop', env: { DATABASE_URL: APP_SECRETS[1] } }) } });
     const { publish, log } = await account(selector);
