@@ -43,7 +43,7 @@ import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter,
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
-import { designCalled } from '@generator/index';
+import { defKey, designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
@@ -829,14 +829,21 @@ function registerIpc() {
   handle('packs:installFile', async () => {
     const r = await dialog.showOpenDialog(win!, { title: 'Install a theme', properties: ['openFile'], filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }] });
     if (r.canceled || !r.filePaths[0]) return { ok: false as const, message: '', canceled: true };
-    const cat = installedCatalogue();
-    const reviewed = new Set(cat.packs.filter((p) => p.source === 'bundled').flatMap((p) => p.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []))));
-    const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
     return themeChanges(async () => {
+      // The catalogue as the installs queued before this one left it.
+      const cat = installedCatalogue();
+      const reviewed = new Set(cat.packs.filter((p) => p.source === 'bundled').flatMap((p) => p.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []))));
+      const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
         // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
-        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null)
+        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null),
+        // Each component becomes a file named for its ID: one another installed theme's would share would push that theme out.
+        clashes: (pack) => {
+          const taken = new Map(cat.packs.filter((p) => p.id !== pack.id).flatMap((p) => p.components.map((c) => [defKey(c.id), p.name] as const)));
+          const c = pack.components.find((x) => taken.has(defKey(x.id)));
+          return c ? `The theme was not installed: its component ${c.id} would share a file with one of ${taken.get(defKey(c.id))}'s.` : null;
+        }
       });
       if (done.ok) await reloadPacks();
       return done;

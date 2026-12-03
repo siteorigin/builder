@@ -433,6 +433,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
   for (const def of m.components) {
     if (def.kind !== 'managed' || !def.tree) continue;
     const deps = new Set(def.dependencies ?? []);
+    for (const dep of deps) if (!Object.hasOwn(pack.components, dep)) refuse(`Component ${def.componentId} depends on "${dep}", which the pack does not have.`);
     for (const [id, n] of Object.entries(def.tree.nodes)) {
       if (n.kind !== 'instance') continue;
       // Placing a component installs it with what it names as dependencies, and nothing else.

@@ -7,7 +7,7 @@
 import { promises as fs } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
-import { BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, comparePackVersions } from '@catalogue/pack';
+import { BUNDLED_PACK_IDS, PACK_ID_RE, PACK_MANIFEST, comparePackVersions, type ThemePack } from '@catalogue/pack';
 import { extractEntries, readZipEntries, ZipError } from '../unzip';
 import { LIMITS, loadPackDir, Refused } from './loader';
 import { PACK_SIGNATURE } from './signing';
@@ -18,6 +18,8 @@ export interface InstallOptions {
   allowDowngrade?: boolean;
   /** Why the theme cannot be replaced now (the open project uses it), or null. */
   inUse?: (id: string) => string | null;
+  /** Why the release cannot sit beside the installed themes (a component file another theme's would share), or null. */
+  clashes?: (pack: ThemePack) => string | null;
 }
 
 /** Where an installed release is moved while another takes its place: found again at startup if the app stopped. */
@@ -41,7 +43,7 @@ export type InstallResult = { ok: true; id: string; name: string; version: strin
  * any; an older release than it is refused (pass `allowDowngrade` to install it anyway).
  */
 export async function installPackFile(file: string, userDir: string, reviewed: ReadonlySet<string>, opts: InstallOptions = {}): Promise<InstallResult> {
-  const { installedVersion, allowDowngrade = false, inUse } = opts;
+  const { installedVersion, allowDowngrade = false, inUse, clashes } = opts;
   let entries;
   try {
     entries = await readZipEntries(file);
@@ -70,8 +72,11 @@ export async function installPackFile(file: string, userDir: string, reviewed: R
     }
     const { pack } = loaded;
     // Only the files the (signed) manifest lists are kept: anything else the archive carried goes.
-    const listed = new Set([PACK_MANIFEST, PACK_SIGNATURE, ...Object.keys((JSON.parse(await fs.readFile(join(staged, PACK_MANIFEST), 'utf8')) as { files?: object }).files ?? {})]);
-    for (const rel of await filesUnder(staged)) if (!listed.has(rel)) await fs.rm(join(staged, rel), { force: true });
+    // Compared without case: on a volume that ignores it, the loader read a listed file under its own spelling.
+    const listed = new Set([PACK_MANIFEST, PACK_SIGNATURE, ...Object.keys((JSON.parse(await fs.readFile(join(staged, PACK_MANIFEST), 'utf8')) as { files?: object }).files ?? {})].map((f) => f.toLowerCase()));
+    for (const rel of await filesUnder(staged)) if (!listed.has(rel.toLowerCase())) await fs.rm(join(staged, rel), { force: true });
+    const clash = clashes?.(pack);
+    if (clash) return { ok: false, message: clash };
     const busy = inUse?.(pack.id);
     if (busy) return { ok: false, message: busy };
     const before = installedVersion?.(pack.id);

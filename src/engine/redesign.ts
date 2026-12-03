@@ -12,7 +12,8 @@
  */
 import type { AssetRecord, CollectionDoc, ProjectState, SiteDoc, SiteRedirect } from '@shared/types';
 import { clone } from './install';
-import { defaultLayout } from './collection-layouts';
+import { routeOwners } from '@shared/collections';
+import { defaultLayout, installLayoutComponents } from './collection-layouts';
 
 /** The site settings that say what the site is, not how it looks (SiteDoc): copied to the redesigned site. */
 const CARRIED_SITE_FIELDS = [
@@ -84,6 +85,8 @@ export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried
   for (const [id, c] of collections) {
     const settings: CollectionDoc = clone(c.settings);
     settings.template = defaultLayout(to, settings);
+    // A default layout names the theme's gallery or player without installing it.
+    installLayoutComponents(to, settings.template);
     if (settings.archiveTemplate) delete settings.archiveTemplate;
     to.collections[id] = { settings, entries: clone(c.entries) };
     // A collection synced from an outside source keeps syncing: its source's settings come with it.
@@ -104,10 +107,15 @@ export function carryOver(to: ProjectState, from: ProjectState): RedesignCarried
  */
 function carriedRedirects(to: ProjectState, from: ProjectState): SiteRedirect[] {
   const pageAt = new Map(Object.values(to.pages).map((p) => [p.route.toLowerCase(), p.id]));
+  // Every address the new site answers itself: its pages, collections and entries.
+  const held = to.site.redirects;
+  to.site.redirects = [];
+  const taken = new Set(routeOwners(to).map((o) => o.route.toLowerCase()));
+  to.site.redirects = held;
   const entries = new Set(Object.values(to.collections ?? {}).flatMap((c) => Object.keys(c.entries)));
   const out: SiteRedirect[] = [];
   for (const r of from.site.redirects ?? []) {
-    if (pageAt.has(r.from.toLowerCase())) continue;
+    if (taken.has(r.from.toLowerCase())) continue;
     if (r.archiveOf !== undefined && !Object.hasOwn(to.collections ?? {}, r.archiveOf)) continue;
     if (r.pageId !== undefined) {
       const route = Object.hasOwn(from.pages, r.pageId) ? from.pages[r.pageId].route : undefined;

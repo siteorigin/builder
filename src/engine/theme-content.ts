@@ -77,7 +77,8 @@ export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown
       const r = ref(v);
       if (r?.kind === 'collection') return ctx.collections?.get(r.key) ?? (own(state.collections ?? {}, r.key) ? r.key : '');
       if (r?.kind === 'page') return ctx.pages?.get(r.key) ?? pageByKey(state, r.key) ?? '';
-      if (r?.kind === 'media') return mediaAsset(r.key) ?? '';
+      // A picture as its bare asset ID (image properties take one): none is no picture.
+      if (r?.kind === 'media') return mediaAsset(r.key);
       return text(v);
     }
     if (Array.isArray(v)) return v.map(walk);
@@ -199,7 +200,8 @@ function placeInstance(state: ProjectState, pack: ThemePack, n: PackInstanceNode
     if (v !== undefined) (inst as unknown as Record<string, unknown>)[key] = clone(v);
   }
   // Styles for one item follow it to its new ID.
-  if (inst.itemOverrides) inst.itemOverrides = Object.fromEntries(Object.entries(inst.itemOverrides).flatMap(([id, s]) => (itemIds.has(id) ? [[itemIds.get(id)!, s]] : [])));
+  if (inst.itemOverrides)
+    for (const part of Object.values(inst.itemOverrides)) part.items = Object.fromEntries(Object.entries(part.items ?? {}).flatMap(([id, s]) => (itemIds.has(id) ? [[itemIds.get(id)!, s]] : [])));
   noting?.(def.componentId, Object.fromEntries(Object.keys(given).map((k) => [k, clone(inst.props[k])])));
   if (ctx.owner && ctx.owner.kind !== 'component') fillBusinessDetails(state, ctx.owner, inst, given);
   return inst;

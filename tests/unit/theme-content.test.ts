@@ -245,7 +245,9 @@ describe('redesign (engine/redesign.ts)', () => {
       { from: '/old-gone/', pageId: gone.id },
       { from: '/elsewhere/', to: 'https://example.com/' },
       // The new site has a page here: it answers, not the redirect.
-      { from: '/about/', to: '/' }
+      { from: '/about/', to: '/' },
+      // And its journal's index: the same.
+      { from: '/journal/', to: '/' }
     ];
     old = applyOperations(old, [{ type: 'collection.create', collectionId: 'work', name: 'Work', route: '/work/', kind: 'editorial' }]).state;
     old.collections.work.settings.sourceId = 'feed';

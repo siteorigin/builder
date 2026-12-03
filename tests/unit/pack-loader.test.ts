@@ -218,6 +218,7 @@ describe('loading a theme pack release', () => {
 
   const refusals: Array<[string, (dir: string) => void | Promise<void>, RegExp]> = [
     ['a manifest that is not JSON', (d) => writeFileSync(join(d, 'pack.json'), '{ "id": '), /pack\.json is not valid JSON/],
+    ['a dependency the pack does not have', (d) => edit(d, (m) => (m.components.find((c) => c.kind === 'managed')!.dependencies = ['studio.nope'])), /depends on "studio\.nope", which the pack does not have/],
     ['a newer release format', (d) => edit(d, (m) => (m.format = 3)), /release format 3; this app reads format 2/],
     ['a missing name', (d) => edit(d, (m) => delete (m as Partial<PackManifest>).name), /malformed at name/],
     // Theme content names components by their ID in the pack: a project's definition could be one the project lacks.
@@ -739,6 +740,7 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
     expect(readFileSync(join(themes, 'studio', 'pack.json'), 'utf8')).toBe(readFileSync(join(dir, 'pack.json'), 'utf8'));
     // An older release than the one installed is refused.
     expect(await installPackFile(file, themes, new Set(), { inUse: (id) => (id === 'studio' ? 'In use.' : null) })).toMatchObject({ ok: false, message: 'In use.' });
+    expect(await installPackFile(file, themes, new Set(), { clashes: (p) => (p.id === 'studio' ? 'Shares a file.' : null) })).toMatchObject({ ok: false, message: 'Shares a file.' });
     expect(await installPackFile(file, themes, new Set(), { installedVersion: () => '9.0.0' })).toMatchObject({ ok: false, message: expect.stringMatching(/newer/) });
     // A damaged release leaves the installed one as it was.
     edit(dir, (m) => void (m.files[Object.keys(m.files)[0]].size += 1));
