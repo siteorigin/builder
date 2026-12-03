@@ -7,7 +7,7 @@ export const PUBLISH_STATE_LABELS: Record<PublishStatus['state'], string> = {
   never: 'Never published'
 };
 
-const time = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 /** When the site was last published, as the toolbar's second line says it: the time today, else the date. */
 export function publishedWhen(iso: string, now = new Date()): string {

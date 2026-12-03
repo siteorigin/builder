@@ -594,7 +594,7 @@ function BackupLine({ backup }: { backup: WebServerBackup }) {
 /** When a publish went live, for a line: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
 function publishedOn(iso: string): string {
   const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })} at ${time}`;
 }
 

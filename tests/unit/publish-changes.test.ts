@@ -870,7 +870,7 @@ describe('the toolbar’s main button (#2898)', () => {
     expect(ago(at(2026, 11, 1, 15, 29, 1), now)).toBe('a moment ago');
     // A clock a little behind the host's: still a moment ago.
     expect(ago(at(2026, 11, 1, 15, 30, 59), now)).toBe('a moment ago');
-    const time = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     expect(ago(at(2026, 11, 1, 15, 29, 0), now)).toBe(`today at ${time(new Date(2026, 11, 1, 15, 29))}`);
     expect(ago(at(2026, 11, 1, 9, 5), now)).toBe(`today at ${time(new Date(2026, 11, 1, 9, 5))}`);
     expect(ago(at(2026, 10, 28, 9, 5), now)).toBe(`on Nov 28 at ${time(new Date(2026, 10, 28, 9, 5))}`);
