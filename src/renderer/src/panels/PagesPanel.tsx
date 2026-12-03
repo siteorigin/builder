@@ -714,7 +714,7 @@ export function PagesPanel() {
     const chosen = parseOfferKey(starter);
     const offer = chosen ? pageLayoutsOffered(st).find((o) => o.pack.id === chosen.packId) : undefined;
     const layout = chosen && offer?.items.find((l) => l.id === chosen.id);
-    let base = snap?.revision;
+    let base: number | undefined = snap?.revision;
     if (offer && layout) {
       const { problem, revision } = await prepareSamples(api.project, offer.pack, layout.tree);
       if (problem) toast(`The page’s sample pictures couldn’t be added: ${problem}`, 'info');

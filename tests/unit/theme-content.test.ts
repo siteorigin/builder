@@ -10,11 +10,15 @@ import { createStarterState, startersFor, starterProblem } from '@catalogue/star
 import { applyOperations } from '@engine/apply';
 import { placeTree, resolveRefs, sampleAssetId } from '@engine/theme-content';
 import { kitMedia } from '@engine/site-kits';
+import { carryOver } from '@engine/redesign';
+import { afterSamples } from '../../src/renderer/src/lib/theme-content';
+import { validateState } from '@engine/validate';
 import { restorePacks } from './fixtures/packs';
 
 const CONTENT: ThemeContent = {
   pageLayouts: [
     pageLayout({ id: 'intro', name: 'Page introduction', description: 'A title and a lead.', category: 'other' }, (b) => [b.place('intro.page', { heading: '{pageTitle}' })]),
+    pageLayout({ id: 'cta-only', name: 'Call to action', description: 'One button to a page.', category: 'other' }, (b) => [b.place('content.media', { heading: 'Talk to us', actionLink: pageLink('contact') })]),
     pageLayout({ id: 'about-test', name: 'About', description: 'Who we are.', category: 'about' }, (b) => [
       b.place('intro.page', { heading: 'About {siteName}' }),
       b.place('content.media', { heading: 'Our story', image: sampleImage('room'), actionLabel: 'Get in touch', actionLink: pageLink('contact') }, { variant: { layout: 'media-end' } })
@@ -205,5 +209,67 @@ describe('theme families', () => {
     } finally {
       registerPacks(listThemes().filter((t) => t.id !== 'lone'));
     }
+  });
+});
+
+describe('placing content, as the review found it', () => {
+  it('clears the component’s own default label with a link the site cannot have', () => {
+    const r = applyOperations(blank(), [{ type: 'page.create', title: 'Talk', route: '/talk/', layoutId: 'cta-only' }]);
+    const media = instances(r.state, r.results[0].pageId as string)[0];
+    expect(media.props.actionLink).toMatchObject({ type: 'none' });
+    expect(media.props.actionLabel).toBe('');
+  });
+
+  it('does not let pack data set an object’s prototype', () => {
+    const value = JSON.parse('{"link": {"__proto__": {"type": "page", "target": "pg_evil"}, "type": "url", "target": "https://example.com"}}');
+    const out = resolveRefs(blank(), getTheme('foundation'), value, {}) as { link: Record<string, unknown> };
+    expect(Object.getPrototypeOf(out.link)).toBe(Object.prototype);
+    expect(out.link).toEqual({ type: 'url', target: 'https://example.com' });
+  });
+});
+
+describe('redesign (engine/redesign.ts)', () => {
+  it('carries the site’s details, collections, sources and library, and only redirects that still lead somewhere', () => {
+    let old = applyOperations(blank(), [
+      { type: 'page.create', title: 'About', route: '/about/' },
+      { type: 'page.create', title: 'Gone', route: '/gone/' }
+    ]).state;
+    const about = Object.values(old.pages).find((p) => p.route === '/about/')!;
+    const gone = Object.values(old.pages).find((p) => p.route === '/gone/')!;
+    old.site.description = 'We make tables.';
+    old.site.redirects = [
+      { from: '/old-about/', pageId: about.id },
+      { from: '/old-gone/', pageId: gone.id },
+      { from: '/elsewhere/', to: 'https://example.com/' },
+      // The new site has a page here: it answers, not the redirect.
+      { from: '/about/', to: '/' }
+    ];
+    old = applyOperations(old, [{ type: 'collection.create', collectionId: 'work', name: 'Work', route: '/work/', kind: 'editorial' }]).state;
+    old.collections.work.settings.sourceId = 'feed';
+    old.sources = { feed: { schemaVersion: 1, id: 'feed', name: 'Feed', adapter: 'rest', collectionId: 'work', config: {} as never } };
+    old.assets.assets.a_photo = { id: 'a_photo', name: 'Photo', file: 'static/assets/photo-1.jpg', variants: [{ width: 640, file: 'static/assets/photo-1-640.jpg' }], mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'h', kind: 'image', createdAt: '2026-12-03T00:00:00.000Z' };
+
+    const fresh = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
+    const carried = carryOver(fresh, old);
+    expect(fresh.site.description).toBe('We make tables.');
+    const newAbout = Object.values(fresh.pages).find((p) => p.route === '/about/')!;
+    expect(fresh.site.redirects).toEqual([
+      { from: '/old-about/', pageId: newAbout.id },
+      { from: '/elsewhere/', to: 'https://example.com/' }
+    ]);
+    expect(fresh.collections.work.settings.sourceId).toBe('feed');
+    expect(fresh.sources?.feed.collectionId).toBe('work');
+    expect(carried.files.sort()).toEqual(['static/assets/photo-1-640.jpg', 'static/assets/photo-1.jpg']);
+    expect(validateState(fresh).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+});
+
+describe('adding a page after its sample pictures (renderer/lib/theme-content.ts afterSamples)', () => {
+  it('sends the page against the revision the pictures moved the project to, and only from the one it was worked out at', () => {
+    expect(afterSamples(4, { from: 4, to: 5 })).toBe(5);
+    // Something else changed the project first: the edit is still checked against what it was worked out from.
+    expect(afterSamples(4, { from: 6, to: 7 })).toBe(4);
+    expect(afterSamples(4, undefined)).toBe(4);
+    expect(afterSamples(undefined, { from: 4, to: 5 })).toBeUndefined();
   });
 });
