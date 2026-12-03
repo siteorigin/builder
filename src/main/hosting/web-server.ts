@@ -558,7 +558,7 @@ export async function testWebServer(
     clearTimeout(timer);
     const runs = await probeWebServer(remote, target, { log, timeouts: opts.probeTimeouts });
     if (signal.aborted) throw new WebServerError('cancelled', WEB_SERVER_TEST_CANCELLED, 'folder');
-    const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), secrets: credentialSecrets(target) });
+    const text = hostReportText(runs, { builder: opts.builder ?? 'unknown', at: new Date(), credential: target });
     if (log) logHostReport(log, text);
     return { found, host: { status: runs.report.status, reason: runs.report.reason, text } as WebServerHostReport };
   } catch (e) {

@@ -66,6 +66,8 @@ export interface SftpHost {
   commands: string[];
   /** The folder relative paths are taken from, as a server starts a session in the account's home folder: `/` unless set. */
   home: string;
+  /** Folders REALPATH names by another path, as a link makes them (`/home/books` → `/home2/books`), and what is below them. */
+  links: Record<string, string>;
   /** How many clients are connected now. */
   connections(): number;
   /** Serve a new host key from the next connection on, at the same port; resolves to its fingerprint. */
@@ -176,7 +178,13 @@ export async function startSftpHost(opts: { username?: string; password?: string
               return h;
             };
 
-            sftp.on('REALPATH', (reqid, path) => run(reqid, async () => void sftp.name(reqid, [{ filename: virtual(path), longname: virtual(path), attrs: {} as never }])));
+            /** A path as REALPATH names it: through the first of `links` it is in. */
+            const real = (path: string) => {
+              const at = virtual(path);
+              for (const [from, to] of Object.entries(host.links)) if (at === from || at.startsWith(`${from}/`)) return `${to}${at.slice(from.length)}`;
+              return at;
+            };
+            sftp.on('REALPATH', (reqid, path) => run(reqid, async () => void sftp.name(reqid, [{ filename: real(path), longname: real(path), attrs: {} as never }])));
             sftp.on('STAT', (reqid, path) =>
               run(reqid, async () => {
                 host.requests.push(`STAT ${virtual(path)}`);
@@ -365,6 +373,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
     exec: null,
     commands: [],
     home: '/',
+    links: {},
     connections: () => clients.size,
     async changeHostKey() {
       await stop();

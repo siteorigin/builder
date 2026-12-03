@@ -10,7 +10,8 @@
  * only while it is being typed. Once the target is saved, Site details › Public URL is set to the address given, as an
  * edit that can be undone, so the website is built for where it is served; a save that is refused changes neither. Publishing, the server's identity to accept, a website
  * already in the folder, and the receipt are the shell's (PublishPanel). Test and connect also finds out what the
- * server can run (#3336): the host report it gives goes to the target's card (WebServerHostReport) as it is saved.
+ * server can run (#3336): the host report it gives is kept as the target is saved (WebServerHostReport), and offered
+ * here while the form is shown with the saved target, and on the target's card once where it publishes is settled.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, FolderPlus, Server, ShieldCheck } from 'lucide-react';
@@ -21,7 +22,7 @@ import { Segmented, Spinner } from '../components/ui';
 import { HostMark } from '../components/HostMark';
 import type { HostPanelProps } from './PublishPanel';
 import { Tooltip } from '../components/Tooltip';
-import { rememberHostReport } from './WebServerHostReport';
+import { rememberHostReport, WebServerHostReport } from './WebServerHostReport';
 import './WebServerPanel.css';
 
 /** What the form holds: the password, key and passphrase only until it is saved. */
@@ -342,6 +343,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           {note}
         </p>
       )}
+      {binding && !editing && <WebServerHostReport binding={binding} />}
       {editing && mode === 'static' && (
         <form className="web-server-form" onSubmit={(e) => void save(e)} noValidate data-testid="web-server-form">
           <div className="field">

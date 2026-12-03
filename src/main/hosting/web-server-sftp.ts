@@ -330,6 +330,8 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
             // Its exit status comes with the channel's close, once everything it printed has been read.
             stream.on('close', (code: unknown) => finish(null, code));
             stream.on('error', (x: Error) => finish(closed || gone() ? new ConnectionLost(reasonOf(x, secrets)) : x));
+            // Its error output is a stream of its own, which a server sending more after the end of it can fail: never unheard.
+            stream.stderr.on('error', (x: Error) => finish(closed || gone() ? new ConnectionLost(reasonOf(x, secrets)) : x));
             // Nothing is sent: a shell, or an SFTP server forced in its place, sees the end of its input at once.
             stream.end();
           });

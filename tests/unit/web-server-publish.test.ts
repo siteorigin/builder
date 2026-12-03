@@ -710,8 +710,11 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     if (first.ok || !('identity' in first)) throw new Error('expected the host key to be asked about');
     const saving = c.hostingSetWebServer(at.request({ trustedFingerprint: first.identity.fingerprint }));
     await vi.waitFor(() => expect(host.commands).toHaveLength(1));
+    // Called off at once, not when the probe's own deadline (10 s) gives up on the command.
+    const closing = Date.now();
     await c.close();
     expect(await saving).toMatchObject({ ok: false, code: 'closed' });
+    expect(Date.now() - closing).toBeLessThan(5000);
     expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
     expect(await c.webServerCredentials.values()).toEqual([]);
     // The test file went before the probe began, and the connection with the project.

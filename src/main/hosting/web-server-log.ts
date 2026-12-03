@@ -128,6 +128,8 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
       .join('…');
   };
   return {
+    /** The text with the credential taken out in each form above, and nothing else changed. */
+    redact: (text: string) => redact(redact(text)),
     /** Secrets go before the text is folded or cut, so none is left in part, and once more as folding may join one. */
     clean(text: string, max: number, lines = false): string {
       const folded = redactCut(redact(redact(text.replace(ANSI, '').replace(/\r\n?/g, '\n')).replace(lines ? CONTROL_BUT_NEWLINE : CONTROL, ' ')));
@@ -135,6 +137,9 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
     }
   };
 }
+
+/** Takes `credential` out of text in every form the log takes it out of: for text that goes elsewhere (a host report, #3336). */
+export const credentialRedactor = (credential: Pick<WebServerTarget, 'password' | 'privateKey' | 'passphrase'>): ((text: string) => string) => cleaner(credential).redact;
 
 let operations = 0;
 

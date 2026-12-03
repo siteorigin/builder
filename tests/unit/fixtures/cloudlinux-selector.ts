@@ -6,9 +6,17 @@
  * each version's apps by user. The account is `books`, at /home/books, as fixtures/web-server-node.ts has it. Its apps
  * carry environment variables, which are the account's secrets and must reach no report or log.
  */
+import type { WebServerExistingApp } from '@shared/web-server-app';
 import type { ExecAnswer } from '../sftp-test-server';
+import { EXISTING_APPS } from './web-server-node';
 
 export const ACCOUNT = { username: 'books', home: '/home/books' } as const;
+/** The account as the selector's answer is read for it: its user name, and its home folder as the shell names it. */
+export const READ_AS = { username: ACCOUNT.username, homes: [ACCOUNT.home] };
+
+/** The two commands the probe runs, written out here rather than taken from the code, so a change to either is seen. */
+export const SHELL_COMMAND = `/bin/sh -c 'echo; echo siteorigin-builder-probe; echo "home=$HOME"; if command -v cloudlinux-selector >/dev/null 2>&1; then echo selector=found; else echo selector=missing; fi'`;
+export const SELECTOR_COMMAND = 'cloudlinux-selector get --json --interpreter nodejs';
 
 /** Values of the account's apps' environment variables: in no report, and in no log. */
 export const APP_SECRETS = ['sk_live_books_4242', 'postgres://books:hunter2@db.internal/books'];
@@ -28,8 +36,9 @@ const app = (domain: string, uri: string, mode: string, startup: string, status:
 });
 
 /**
- * Three apps on the account, on Node.js 18 and 22 (fixtures' EXISTING_APPS), with 24 installed and not enabled: as
- * serverFacts() has it. A neighbour's app rides along, as only a hoster's answer would have it: never the account's.
+ * Three apps on the account, on Node.js 18 and 22 (fixtures' EXISTING_APPS, at the releases SELECTOR_APPS names), with
+ * 24 installed and not enabled: as serverFacts() has it. A neighbour's app rides along, as only a hoster's answer would
+ * have it: never the account's, though the neighbour shares its home folder.
  */
 export const SELECTOR_WITH_APPS = JSON.stringify(
   {
@@ -57,7 +66,7 @@ export const SELECTOR_WITH_APPS = JSON.stringify(
               'apps/shop': app('books.example', '/shop', 'production', 'app.cjs', 'started', {})
             }
           },
-          neighbour: { homedir: '/home/neighbour', applications: { 'apps/private': app('neighbour.example', '', 'production', 'app.js', 'started', { TOKEN: 'neighbour-token' }) } }
+          neighbour: { homedir: '/home/books', applications: { 'apps/private': app('neighbour.example', '', 'production', 'app.js', 'started', { TOKEN: 'neighbour-token' }) } }
         }
       },
       '24.5.0': { name_modifier: '', status: 'disabled', base_dir: '/opt/alt/alt-nodejs24', users: {} }
@@ -85,8 +94,11 @@ export const SELECTOR_OFF = JSON.stringify({ selector_enabled: false, result: 's
 /** A failure, in the selector's JSON: its message names a path of the account's. */
 export const SELECTOR_FAILED = JSON.stringify({ result: 'Cannot read /home/books/.cl.selector/selector.json: Permission denied', timestamp: 1764748802 });
 
+/** SELECTOR_WITH_APPS's apps as the probe reads them: EXISTING_APPS, each at the release its version is listed as. */
+export const SELECTOR_APPS: WebServerExistingApp[] = EXISTING_APPS.map((a) => ({ ...a, version: a.version === '18' ? '18.20.8' : '22.18.0' }));
+
 /** How the local SFTP server answers the probe's commands: the shell check with `shell`, the selector with `selector`, anything else refused. */
 export const answers =
   (shell: ExecAnswer | null, selector: ExecAnswer | null = null) =>
   (command: string): ExecAnswer | null =>
-    command.startsWith('/bin/sh -c ') ? shell : command.startsWith('cloudlinux-selector ') ? selector : null;
+    command === SHELL_COMMAND ? shell : command === SELECTOR_COMMAND ? selector : null;

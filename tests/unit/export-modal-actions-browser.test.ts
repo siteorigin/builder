@@ -453,7 +453,7 @@ const HOSTING_BRIDGE = `
         const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
         window.__bind({ id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: 'folder', siteId: request.folder, siteName: request.publicUrl.replace('https://', ''), mode: 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null } });
         // What the server can run (#3336), with the host report to copy.
-        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\n' } };
+        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
       }
     // Its folders (#2660): each browse is answered by window.__browseAnswer(request), held while window.__browseHold is set.
     : key === 'hostingBrowseWebServer' ? async (request) => {
@@ -2558,16 +2558,24 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
     // What Test and connect found the server can run (#3336): its host report, on the saved target's card, copied in
     // one click.
-    const report = page.getByTestId('publish-target').getByTestId('web-server-host-report');
+    const card = page.getByTestId('publish-target');
+    const report = card.getByTestId('web-server-host-report');
     await report.getByRole('button', { name: 'Copy host report' }).click();
-    await expect.poll(() => page.evaluate('window.__copied')).toBe('SiteOrigin Builder host report\nProtocol: SFTP\n');
-    expect(await report.getByRole('button').innerText()).toBe('Copied');
-    expect(await report.getByRole('status').innerText()).toBe('Host report copied.');
-    // Put away while another destination is being chosen, and back once that is called off.
-    await page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes' }).click();
+    await expect.poll(() => page.evaluate('window.__copied')).toBe('SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n');
+    await expect.poll(() => report.getByRole('status').innerText()).toBe('Copied.');
+    // While another destination is being chosen, it is offered with the web server's own controls instead, once.
+    await card.getByRole('button', { name: 'Change where it publishes' }).click();
     await expect.poll(() => report.count()).toBe(0);
-    await page.getByTestId('publish-target').getByRole('button', { name: 'Cancel' }).click();
+    expect(await panel.getByTestId('web-server-host-report').count()).toBe(1);
+    expect(await page.getByTestId('web-server-host-report').count()).toBe(1);
+    await card.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(() => report.count()).toBe(1);
+    // A clipboard that refuses: the report is shown to select and copy by hand, and said so.
+    await page.evaluate("navigator.clipboard.writeText = async () => { throw new Error('denied') }");
+    await report.getByRole('button', { name: 'Copy host report' }).click();
+    await expect.poll(() => report.getByRole('status').innerText()).toBe('Couldn’t copy it. Select the report below and copy it instead.');
+    expect(await report.getByRole('textbox', { name: 'Host report' }).inputValue()).toBe('SiteOrigin Builder host report\nProtocol: SFTP\nFolder: public_html\n');
+    await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
 
     // The server's host key changed since: the publish asks to accept it, by its fingerprint, before publishing again.
     await publishButton().click();

@@ -1,17 +1,21 @@
 /**
- * What Test and connect found the author's own web server can run (#3336), on the card of the target it was found for:
- * the host report, plain text copied in one click, to send if the author asks for help. The web server form hands it
- * here as the target is saved (rememberHostReport), as the form itself is put away then. It is offered while the editor
- * is open, for that target in that project and no other: a target changed or another project opened has none.
+ * What Test and connect found the author's own web server can run (#3336): the host report, plain text copied in one
+ * click, to send if the author asks for help. The web server form hands it here as the target is saved
+ * (rememberHostReport), and it is offered where the saved target is seen: on the target's card once where it
+ * publishes is settled, and in the web server form while the destinations are open. It lasts while the editor is
+ * open, for the target it was found for (the same server, account, folder, way of signing in and server identity) in
+ * the same project, and no other.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Copy } from 'lucide-react';
 import type { HostingBinding } from '@shared/hosting';
 import type { WebServerHostReport as HostReport } from '@shared/web-server-app';
 import { useStore } from '../store';
 import './WebServerPanel.css';
 
-/** The target a host report was found for: the same server, account and folder, and no other. */
-export const hostReportKey = (b: HostingBinding): string => (b.server ? JSON.stringify([b.id, b.server.protocol, b.server.host, b.server.port, b.server.username, b.server.folder]) : '');
+/** The target a host report was found for: any change to the server, who signs in there, or its identity is another. */
+export const hostReportKey = (b: HostingBinding): string =>
+  b.server ? JSON.stringify([b.id, b.server.protocol, b.server.host, b.server.port, b.server.username, b.server.folder, b.server.auth, b.server.trustedFingerprint]) : '';
 
 interface Found {
   key: string;
@@ -38,35 +42,46 @@ export function WebServerHostReport({ binding }: { binding: HostingBinding }) {
   const workspace = useStore((s) => s.snapshot?.workspaceKey);
   const last = useSyncExternalStore(subscribe, kept);
   const report = last && last.key === hostReportKey(binding) && last.workspace === workspace ? last.report : null;
-  /** Whether Copy host report worked, said for three seconds; once it hasn't, the report shows to select and copy by hand. */
+  /** What the latest Copy host report came to: said until the next, and “copied” for three seconds. */
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  /** Shown once copying failed, to select and copy by hand. */
   const [shown, setShown] = useState(false);
+  /** Counts each copy, and each report found: only the latest copy's outcome is said. */
+  const attempt = useRef(0);
   useEffect(() => {
-    if (!copied) return;
+    if (copied !== 'yes') return;
     const timer = setTimeout(() => setCopied(null), 3000);
     return () => clearTimeout(timer);
   }, [copied]);
   // A report found again starts over.
   useEffect(() => {
+    attempt.current++;
     setCopied(null);
     setShown(false);
   }, [report]);
   if (!report) return null;
   const copy = () => {
+    const mine = ++attempt.current;
     setCopied(null);
-    void (navigator.clipboard?.writeText(report.text) ?? Promise.reject(new Error('No clipboard'))).then(
-      () => setCopied('yes'),
-      () => (setCopied('no'), setShown(true))
-    );
+    const failed = () => {
+      if (attempt.current !== mine) return;
+      setCopied('no');
+      setShown(true);
+    };
+    try {
+      void (navigator.clipboard?.writeText(report.text) ?? Promise.reject(new Error('No clipboard'))).then(() => attempt.current === mine && setCopied('yes'), failed);
+    } catch {
+      failed();
+    }
   };
   return (
     <div className="web-server-report" data-testid="web-server-host-report">
       <p className="web-server-report-note">Test and connect also checked what this server can run. The host report says what it found, to send if you ask for help.</p>
       <button type="button" className="btn btn-sm" onClick={copy}>
-        {copied ? (copied === 'yes' ? 'Copied' : 'Could not copy') : 'Copy host report'}
+        <Copy size={13} aria-hidden /> Copy host report
       </button>
-      <span className="sr-only" role="status">
-        {copied === 'yes' ? 'Host report copied.' : copied === 'no' ? 'Could not copy the host report. Select it below and copy it instead.' : ''}
+      <span className="web-server-report-said" role="status">
+        {copied === 'yes' ? 'Copied.' : copied === 'no' ? 'Couldn’t copy it. Select the report below and copy it instead.' : ''}
       </span>
       {shown && <textarea className="input web-server-report-text" readOnly rows={8} value={report.text} aria-label="Host report" spellCheck={false} />}
     </div>
