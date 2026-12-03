@@ -9,6 +9,9 @@ import { applyOperations } from '@engine/apply';
 import type { EndpointFile } from '@shared/endpoints';
 import { receiptOk } from '../../src/main/hosting/binding';
 import { smokeCheck, smokeMessage } from '../../src/main/hosting/smoke';
+import { newRelease, newReleaseKey, releaseAnswer, releaseAsk, type AppRelease } from '../../src/main/hosting/web-server-release';
+import { NODE_APP_RELEASE_HEADER } from '@shared/web-server-app';
+import { appRestartPending } from '@shared/hosting';
 import { fakeLiveSite } from './fixtures/fake-hosting';
 import { publishedState } from '@generator/index';
 import { holdingState } from '@generator/holding';
@@ -371,5 +374,145 @@ describe('a full site whose own code asks for a sign-in (#2815)', () => {
     const smoke = await smokeCheck({ url: 'https://harbour.netlify.app/', live: live(), endpoints: [HELLO], signal: new AbortController().signal, fetch: at.fetch, ...fast });
     expect(smoke.checks[1]).toMatchObject({ kind: 'not-found', result: 'failed', answer: 'HTTP 401' });
     expect(smokeMessage(smoke, false, false, undefined, 'Netlify')).not.toMatch(/private to your Netlify team/);
+  });
+});
+
+/**
+ * A Node.js app on a web server (#3340), checked once it answers as the release just published: Passenger restarts it
+ * at a request some time after it is asked to, and until then the release before answers, which would pass a check of
+ * the site for the new one.
+ */
+describe('checking that a Node.js app runs the release just published', () => {
+  const key = newReleaseKey();
+  const published: AppRelease = { key, release: newRelease() };
+  const before: AppRelease = { key, release: newRelease() };
+  const releaseFast = { budgetMs: 0, releaseBudgetMs: 10_000, backoffMs: [0] } as const;
+  /**
+   * The site, run by an app that answers a release check as the startup file does: `running(n)` is the release it runs
+   * at its nth request of any kind (null: it answers as an app that doesn't know of releases, or `answer` it gives).
+   */
+  const app = (running: (n: number) => AppRelease | null | Response, override: (path: string, n: number) => Response | undefined = () => undefined) => {
+    let n = 0;
+    const at = site((path, k) => override(path, k));
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      n++;
+      const now = running(n);
+      if (now instanceof Response) return now;
+      if (init?.method === 'OPTIONS') {
+        at.requests.push(`OPTIONS ${new URL(String(input)).pathname}`);
+        const asked = new Headers(init.headers).get(NODE_APP_RELEASE_HEADER);
+        const signed = now && asked ? releaseAnswer(now, asked) : null;
+        return new Response(null, { status: 204, headers: signed ? { [NODE_APP_RELEASE_HEADER]: signed } : {} });
+      }
+      return at.fetch(input, init);
+    }) as typeof globalThis.fetch;
+    return { ...at, fetch };
+  };
+  const check = (fetch: typeof globalThis.fetch, extra: Partial<Parameters<typeof smokeCheck>[0]> = {}) =>
+    smokeCheck({ url: 'https://books.example/', live: live(), endpoints: [HELLO], signal: new AbortController().signal, fetch, release: published, ...releaseFast, ...extra } as Parameters<typeof smokeCheck>[0]);
+
+  it('asks the app first, and checks the site as any full site once it answers as the new release at once', async () => {
+    const at = app(() => published);
+    const smoke = await check(at.fetch);
+    expect(smoke).toEqual({
+      status: 'passed',
+      checks: [
+        { kind: 'release', result: 'passed', path: '/venue/' },
+        { kind: 'page', result: 'passed', path: '/venue/' },
+        { kind: 'not-found', result: 'passed', path: expect.stringMatching(/^\/venue\/siteorigin-check-[0-9a-f]{12}\/$/) },
+        { kind: 'redirect', result: 'passed', path: '/venue/old/' },
+        { kind: 'endpoint', result: 'passed', path: '/venue/api/hello' }
+      ]
+    });
+    expect(at.requests[0]).toBe('OPTIONS /venue/');
+  });
+
+  it('asks again while the release before answers, and the app as it restarts, until the new one answers', async () => {
+    // The release before twice, then a restart's gateway error, then the new release.
+    const at = app((n) => (n <= 2 ? before : n === 3 ? new Response('Bad gateway', { status: 502 }) : published));
+    const smoke = await check(at.fetch);
+    expect(smoke.status).toBe('passed');
+    expect(smoke.checks.map((c) => `${c.kind} ${c.result}`)).toEqual(['release passed', 'page passed', 'not-found passed', 'redirect passed', 'endpoint passed']);
+    expect(at.requests.filter((r) => r.startsWith('OPTIONS '))).toHaveLength(3);
+    // The site is asked only once the new release answers.
+    expect(at.requests.indexOf('/venue/')).toBe(at.requests.lastIndexOf('OPTIONS /venue/') + 1);
+  });
+
+  it('fails as an app that hasn’t restarted when the release before answers until its time runs out, keeping what is still to ask', async () => {
+    const at = app(() => before);
+    const smoke = await check(at.fetch, { releaseBudgetMs: 60, backoffMs: [10] });
+    expect(smoke).toEqual({
+      status: 'failed',
+      checks: [{ kind: 'release', result: 'failed', path: '/venue/', answer: 'the previous version' }],
+      asks: { mount: '/venue', page: '/venue/', redirect: { path: '/venue/old/', to: '/venue/contact/' }, endpoint: '/venue/api/hello' }
+    });
+    // Asked again within its time, and nothing else of the site's asked of the release before.
+    expect(at.requests.length).toBeGreaterThan(1);
+    expect(at.requests.every((r) => r === 'OPTIONS /venue/')).toBe(true);
+    expect(smokeMessage(smoke, false, false, undefined, 'your web server')).toBe('The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.');
+    // Kept on the receipt as it is, and said to be waiting on a restart.
+    const receipt = { url: 'https://books.example/', revision: 2, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {}, smoke };
+    expect(receiptOk(receipt)).toBe(true);
+    expect(appRestartPending(receipt as never)).toBe(true);
+    expect(appRestartPending({ ...receipt, kind: 'site' } as never)).toBe(false);
+    expect(appRestartPending({ ...receipt, smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed' }] } } as never)).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, asks: { mount: 'venue' } } })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, asks: { mount: '/venue', page: 'https://elsewhere.example/' } } })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [...smoke.checks, ...smoke.checks] } })).toBe(false);
+
+    // Checked again from what it kept, once the app answers as that release: as the publish would have checked it.
+    const restarted = app(() => published);
+    const again = await smokeCheck({ url: 'https://books.example/', asks: smoke.asks!, release: published, signal: new AbortController().signal, fetch: restarted.fetch, ...releaseFast });
+    const masked = (r: Awaited<ReturnType<typeof smokeCheck>>) => ({ ...r, checks: r.checks.map((c) => (c.kind === 'not-found' ? { ...c, path: c.path?.replace(/siteorigin-check-[0-9a-f]{12}/, 'siteorigin-check-*') } : c)) });
+    const fresh = app(() => published);
+    expect(masked(again)).toEqual(masked(await check(fresh.fetch)));
+    expect(again.status).toBe('passed');
+    expect(restarted.requests.map((r) => r.replace(/siteorigin-check-[0-9a-f]{12}/, '*'))).toEqual(fresh.requests.map((r) => r.replace(/siteorigin-check-[0-9a-f]{12}/, '*')));
+  });
+
+  it('takes no answer but the app’s own to this question: none, one reflected back, one signed with another key, or one asked before', async () => {
+    const other: AppRelease = { key: newReleaseKey(), release: published.release };
+    const replayed = releaseAsk(published);
+    const answers: Array<[string, (asked: string) => Response]> = [
+      ['an app with no release', () => new Response('It works!', { status: 200 })],
+      ['the question reflected back', (asked) => new Response(null, { status: 204, headers: { [NODE_APP_RELEASE_HEADER]: asked } })],
+      ['another key’s', (asked) => new Response(null, { status: 204, headers: { [NODE_APP_RELEASE_HEADER]: releaseAnswer(other, asked) ?? '' } })],
+      ['an answer to another question', () => new Response(null, { status: 204, headers: { [NODE_APP_RELEASE_HEADER]: releaseAnswer(published, replayed.header)! } })]
+    ];
+    for (const [, answer] of answers) {
+      const fetch = (async (_input: string | URL | Request, init?: RequestInit) => answer(new Headers(init?.headers).get(NODE_APP_RELEASE_HEADER) ?? '')) as typeof globalThis.fetch;
+      const smoke = await check(fetch, { releaseBudgetMs: 0 });
+      expect(smoke.status).toBe('failed');
+      expect(smoke.checks).toEqual([{ kind: 'release', result: 'failed', path: '/venue/', answer: expect.stringMatching(/^HTTP (200|204)$/) }]);
+    }
+    expect(smokeMessage((await check((async () => new Response('', { status: 200 })) as typeof globalThis.fetch, { releaseBudgetMs: 0 })))).toBe('The upload finished, but the app didn’t answer as the new version when checked (it answered HTTP 200), so it may not have restarted yet. Restart the app and check again.');
+    // No answer at all: its log says why.
+    const down = await check((async () => Promise.reject(new TypeError('fetch failed'))) as typeof globalThis.fetch, { releaseBudgetMs: 0 });
+    expect(down.checks).toEqual([{ kind: 'release', result: 'failed', path: '/venue/', answer: 'no answer' }]);
+    expect(smokeMessage(down)).toContain('stderr.log');
+  });
+
+  it('asks a question that names neither the key nor the release, and proves it holds the key', () => {
+    const ask = releaseAsk(published);
+    expect(ask.header).not.toContain(published.key);
+    expect(ask.header).not.toContain(published.release);
+    expect(ask.header).toMatch(/^[0-9a-f]{32}\.[0-9a-f]{64}\.[0-9a-f]{64}$/);
+    expect(ask.answer(releaseAnswer(published, ask.header))).toBe('same');
+    expect(ask.answer(releaseAnswer(before, ask.header))).toBe('different');
+    // Without the key's proof, the app gives no answer at all.
+    const [nonce, compare] = ask.header.split('.');
+    expect(releaseAnswer(published, `${nonce}.${compare}.${'0'.repeat(64)}`)).toBeNull();
+    expect(releaseAnswer(published, 'nonsense')).toBeNull();
+    expect(releaseAnswer({ key: newReleaseKey(), release: published.release }, ask.header)).toBeNull();
+  });
+
+  it('is interrupted, saying nothing of the app, when the project closes while it asks', async () => {
+    const stop = new AbortController();
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      stop.abort();
+      if (init?.signal?.aborted) throw new DOMException('aborted', 'AbortError');
+      return new Response(null, { status: 204 });
+    }) as typeof globalThis.fetch;
+    expect(await check(fetch, { signal: stop.signal })).toEqual({ status: 'interrupted', checks: [] });
   });
 });

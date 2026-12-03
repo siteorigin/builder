@@ -102,7 +102,9 @@ export function smokeOk(v: unknown): v is HostingSmoke {
     (v.expect === undefined || v.expect === 'unavailable' || v.expect === 'locked') &&
     (v.asks === undefined || smokeAsksOk(v.asks)) &&
     v.checks.length <= HOSTING_SMOKE_KINDS.length &&
-    v.checks.every((c) => isRecord(c) && HOSTING_SMOKE_KINDS.includes(c.kind as never) && (c.result === 'passed' || c.result === 'failed' || c.result === 'skipped') && smokePathOk(c.path) && smokeAnswerOk(c.answer))
+    v.checks.every((c) => isRecord(c) && HOSTING_SMOKE_KINDS.includes(c.kind as never) && (c.result === 'passed' || c.result === 'failed' || c.result === 'skipped') && smokePathOk(c.path) && smokeAnswerOk(c.answer)) &&
+    // One check of each kind, as a check writes them.
+    new Set(v.checks.map((c) => (c as { kind: unknown }).kind)).size === v.checks.length
   );
 }
 

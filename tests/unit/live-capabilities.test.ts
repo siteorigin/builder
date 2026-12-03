@@ -152,6 +152,8 @@ const HOST_ONLY_METHODS = [
   'project.hostingPublish',
   'project.hostingCancel',
   'project.hostingCheckLive',
+  // Restarting a web server's Node.js app the last publish went to, and checking it again (#3340).
+  'project.hostingRestartApp',
   // Keeping a moved project's targets (#2654).
   'project.publishingFormer',
   'project.publishingAdopt',

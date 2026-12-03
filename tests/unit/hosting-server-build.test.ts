@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
-import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
+import { NODE_APP_RELEASE_FILE, NODE_APP_RELEASE_HEADER, WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
+import { newRelease, newReleaseKey, releaseAsk, releaseFileText, type AppRelease } from '../../src/main/hosting/web-server-release';
 import { serverArtifact } from '../../src/main/hosting/publish';
 import { locateServerBuild, ServerBuildError, unservedBuiltFile, vercelAliases, WEB_SERVER_MANIFEST, WEB_SERVER_STARTUP, windowsHandler, type LocatedServerBuild } from '../../src/main/hosting/server-build';
 import { writeAdapterNodeBuild } from './fixtures/fake-adapter-node';
@@ -263,6 +264,81 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     });
     expect(tcp).toEqual({ page: { status: 200, body: got.page.body }, file: { status: 200, body: got.file.body }, endpoint: { status: 200, body: got.endpoint.body } });
   }, 60_000);
+
+  it('answers a release check for the release named in its folder as it started, and nothing else of the site changes (#3340)', async () => {
+    const { project } = adapterNodeOutput();
+    const app = publishedApart(await locateServerBuild(project, 'web-server'));
+    const host = temp();
+    writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
+    const key = newReleaseKey();
+    const first: AppRelease = { key, release: newRelease() };
+    const name = (r: AppRelease) => write(app, NODE_APP_RELEASE_FILE, releaseFileText({ ...r, deployId: 'ws_0123456789abcdef' }));
+    name(first);
+    /** What the app on `socket` says of `asked`: its signed answer read as releaseAsk reads it, and the response. */
+    const askRelease = async (socket: string, asked: AppRelease, header?: string) => {
+      const ask = releaseAsk(asked);
+      const res = await askSocket(socket, '/venue/', { method: 'OPTIONS', headers: { [NODE_APP_RELEASE_HEADER]: header ?? ask.header } });
+      return { said: ask.answer((res.headers[NODE_APP_RELEASE_HEADER] as string | undefined) ?? null), res };
+    };
+    const socket = loaderSocket(host, 'release-1');
+    const passenger = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
+    const second: AppRelease = { key, release: newRelease() };
+    const got = await answering(passenger, async () => {
+      const page = await whenReady(passenger, () => askSocket(socket, '/venue/'));
+      const same = await askRelease(socket, first);
+      const different = await askRelease(socket, second);
+      // Named again by the next publish while it runs: it still answers for the release it started with.
+      name(second);
+      const stillFirst = await askRelease(socket, first);
+      const stillNotSecond = await askRelease(socket, second);
+      // Without the key's proof, or another key's: the request is anyone's, answered by the site as ever.
+      const unproven = await askRelease(socket, first, `${'0'.repeat(32)}.${'0'.repeat(64)}.${'0'.repeat(64)}`);
+      const otherKey = await askRelease(socket, { key: newReleaseKey(), release: first.release });
+      const plain = await askSocket(socket, '/venue/', { method: 'OPTIONS' });
+      // Asked with a GET: the page, as ever, with no answer.
+      const getAsked = await askSocket(socket, '/venue/', { headers: { [NODE_APP_RELEASE_HEADER]: releaseAsk(first).header } });
+      return { page, same, different, stillFirst, stillNotSecond, unproven, otherKey, plain, getAsked, answered: passenger.said() };
+    });
+    expect(got.page).toMatchObject({ status: 200, body: '<!doctype html><title>Books</title>\n' });
+    expect(got.page.headers[NODE_APP_RELEASE_HEADER]).toBeUndefined();
+    expect(got.same.said).toBe('same');
+    expect(got.different.said).toBe('different');
+    expect(got.stillFirst.said).toBe('same');
+    expect(got.stillNotSecond.said).toBe('different');
+    for (const r of [got.unproven, got.otherKey]) {
+      expect(r.said).toBeNull();
+      expect(r.res.headers[NODE_APP_RELEASE_HEADER]).toBeUndefined();
+      // The site's own answer to anyone's OPTIONS, as without a release file.
+      expect({ status: r.res.status, body: r.res.body }).toEqual({ status: got.plain.status, body: got.plain.body });
+    }
+    // The check's answer is the site's own response with one header more: its status and body are the site's.
+    expect({ status: got.same.res.status, body: got.same.res.body }).toEqual({ status: got.plain.status, body: got.plain.body });
+    expect(got.getAsked).toMatchObject({ status: 200, body: got.page.body });
+    expect(got.getAsked.headers[NODE_APP_RELEASE_HEADER]).toBeUndefined();
+    // Nothing of the key or release is said or logged.
+    expect(got.answered).not.toContain(key);
+
+    // Restarted: it reads the release named now.
+    const restarted = loaderSocket(host, 'release-2');
+    const again = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), restarted], host, hostEnv());
+    const now = await answering(again, async () => {
+      await whenReady(again, () => askSocket(restarted, '/venue/'));
+      return { first: await askRelease(restarted, first), second: await askRelease(restarted, second) };
+    });
+    expect(now.first.said).toBe('different');
+    expect(now.second.said).toBe('same');
+
+    // With no release file, or one that isn't a publish's: it starts and serves the site, answering no check.
+    for (const named of [null, '{"key":"not hex"}\n', 'x'.repeat(2048)]) {
+      rmSync(join(app, NODE_APP_RELEASE_FILE), { force: true });
+      if (named !== null) write(app, NODE_APP_RELEASE_FILE, named);
+      const bare = loaderSocket(host, `bare-${named === null ? 'none' : named.length}`);
+      const started = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), bare], host, hostEnv());
+      const seen = await answering(started, async () => ({ page: await whenReady(started, () => askSocket(bare, '/venue/')), check: await askRelease(bare, second) }));
+      expect(seen.page).toMatchObject({ status: 200, body: got.page.body });
+      expect(seen.check.said).toBeNull();
+    }
+  }, 90_000);
 
   it('stops, saying why, when the server it starts can’t be loaded, whatever it had started and however Node.js takes a failed import', async () => {
     const { project } = adapterNodeOutput();

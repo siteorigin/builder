@@ -287,7 +287,7 @@ try {
 	const named = JSON.parse(readFileSync(join(__dirname, ${JSON.stringify(NODE_APP_RELEASE_FILE)}), 'utf8'));
 	if (/^[0-9a-f]{64}$/.test(named.key) && /^[0-9a-f]{32}$/.test(named.release)) own = named;
 } catch {}
-const mac = (...parts) => createHmac('sha256', Buffer.from(own.key, 'hex')).update(parts.join('\0')).digest('hex');
+const mac = (...parts) => createHmac('sha256', Buffer.from(own.key, 'hex')).update(parts.join('\\0')).digest('hex');
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const answer = (asked) => {
 	const [nonce = '', compare = '', proof = ''] = asked.split('.');
@@ -310,7 +310,7 @@ import('./index.js').then(
 		} catch {}
 	},
 	(error) => {
-		process.stderr.write(String(error instanceof Error ? (error.stack ?? error.message) : error) + '\n', () => process.exit(1));
+		process.stderr.write(String(error instanceof Error ? (error.stack ?? error.message) : error) + '\\n', () => process.exit(1));
 	}
 );
 `;

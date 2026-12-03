@@ -32,6 +32,8 @@ const host = {
   publicEnvReads: [] as string[],
   releaseEndpoints: null as null | (() => void),
   publishes: [] as HostingPublishRequest[],
+  /** Web server apps restarted and checked again (#3340), held as publishes are. */
+  restarts: [] as unknown[],
   settle: null as null | ((r: HostingPublishResult) => void),
   cancels: [] as string[],
   /** What the host says of the target's address (#2641), and the targets it was asked about. */
@@ -70,6 +72,11 @@ vi.stubGlobal('window', {
           host.publishes.push(request);
           host.settle = resolve;
         }),
+      hostingRestartApp: (request: unknown) =>
+        new Promise((resolve) => {
+          host.restarts.push(request);
+          host.settle = resolve;
+        }),
       hostingCancel: async (id: string) => {
         host.cancels.push(id);
         return 'cancelled';
@@ -90,7 +97,7 @@ type Editor = { modal: unknown; publishOpen: false | 'focus' | 'quiet'; hostingR
 type Stop = { at: string; kind: 'blocker' | 'review' };
 const load = (path: string): Promise<any> => import(/* @vite-ignore */ path);
 let store: { getState: () => Editor & Record<string, unknown>; setState: (p: Partial<Editor> | Record<string, unknown>) => void };
-let run: { hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown; heldGone: (bindingId: string | undefined) => Record<string, unknown> | null; settleHeldGone: (report: unknown, deleted: boolean, bindingId: string) => boolean; releaseHeldGone: (bindingId: string) => boolean };
+let run: { startHostingRun: (o: Record<string, unknown>) => Promise<{ kind: string }>; hostingRunBusy: () => boolean; cancelHostingRun: () => void; releaseDialogRun: () => void; keepOutcome: (o: string, x: unknown, provider?: string) => void; keptOutcome: (o: string) => unknown; keptRefusal: (o: string) => unknown; heldGone: (bindingId: string | undefined) => Record<string, unknown> | null; settleHeldGone: (report: unknown, deleted: boolean, bindingId: string) => boolean; releaseHeldGone: (bindingId: string) => boolean };
 let changes: { publishChanges: () => void; publishesInOneClick: (s: unknown) => boolean; openPublishDialog: (f?: string) => void; sayWebsiteChange: (text: string, opening: string) => void; updateLiveSite: (bindingId: string, opening: string) => void; liveUpdateTarget: (s: unknown) => { bindingId: string } | null; boundSite: (s: unknown) => string | null };
 let readiness: {
   publishStops: (f: Record<string, unknown>) => Stop[];
@@ -141,7 +148,7 @@ beforeEach(async () => {
   host.settle?.({ ok: false, code: 'failed', message: 'done', warnings: [] });
   await until(() => !run.hostingRunBusy());
   unsaved.problems = [];
-  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, publicEnv: { ok: true, variables: [] }, publicEnvReads: [], holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
+  Object.assign(host, { binding: BINDING, accounts: null, env: { ok: true, variables: [] }, publicEnv: { ok: true, variables: [] }, publicEnvReads: [], holdBinding: false, releaseBinding: null, routes: [], hook: undefined, holdEndpoints: false, releaseEndpoints: null, publishes: [], restarts: [], settle: null, cancels: [], production: { ok: true, url: 'https://bookshop.netlify.app/' }, productionReads: [] });
 });
 
 describe('the checks Publish changes and the dialog share', () => {
@@ -897,5 +904,48 @@ describe('the toolbar’s main button (#2898)', () => {
     ['a host with changes, a publish running', { state: 'changes', by: 'host', hostTarget: target('changes') }, true, 'Publishing…']
   ])('says what it does next for %s', (_, status, running, expected) => {
     expect(label(status, running)).toBe(expected);
+  });
+});
+
+describe('Restart app and check again (#3340)', () => {
+  const APP: HostingBinding = { ...BINDING, provider: 'web-server', kind: 'app', siteId: 'apps/books', siteName: 'apps/books', mode: 'full' } as HostingBinding;
+  const receipt = { url: 'https://books.example/', deployId: 'ws_0123456789abcdef', revision: 4, publishedAt: '2026-12-04T10:00:00.000Z', kind: 'app', mode: 'full', forms: {} };
+  const restart = () => run.startHostingRun({ source: 'dialog', opening: 'w1', mode: 'full', host: 'Your web server', target: async () => APP, ready: async () => true, published: () => undefined, restart: true });
+
+  it('restarts the app the last publish went to in place of publishing, and shows what its check found as a publish’s outcome', async () => {
+    // The site was set to go out the other way since: the app on the server is restarted all the same.
+    open();
+    const ended = restart();
+    await until(() => host.restarts.length === 1);
+    expect(host.restarts[0]).toEqual({ bindingId: APP.id, id: store.getState().hostingRun!.id });
+    expect(host.publishes).toEqual([]);
+    expect(store.getState().hostingRun).toMatchObject({ busy: true });
+    const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+    const failed = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
+    host.settle!({ ok: false, code: 'smoke-failed', message: still, receipt: failed, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    expect(await ended).toMatchObject({ kind: 'done' });
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', unverified: still, receipt: failed, bindingId: APP.id, firstPublish: false });
+
+    // Again, once it restarts: live, as a publish that passed its check.
+    open();
+    const again = restart();
+    await until(() => host.restarts.length === 2);
+    const passed = { ...receipt, smoke: { status: 'passed', checks: [{ kind: 'release', result: 'passed', path: '/' }] } };
+    host.settle!({ ok: true, receipt: passed, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
+    await again;
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'live', receipt: passed });
+    expect(store.getState().hostingRun?.outcome).not.toHaveProperty('unverified');
+  });
+
+  it('is called off by its ID until the app is asked to restart, as a publish is', async () => {
+    open();
+    const ended = restart();
+    await until(() => host.restarts.length === 1);
+    run.cancelHostingRun();
+    await until(() => host.cancels.length === 1);
+    expect(host.cancels).toEqual([(host.restarts[0] as { id: string }).id]);
+    host.settle!({ ok: false, code: 'cancelled', message: 'Publishing was canceled.', warnings: [] });
+    await ended;
+    expect(store.getState().hostingRun?.outcome).toMatchObject({ kind: 'cancelled' });
   });
 });

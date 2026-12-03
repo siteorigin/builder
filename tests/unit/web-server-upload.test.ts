@@ -10,8 +10,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Client } from 'basic-ftp';
 import type { DeployFile } from '../../src/main/hosting/provider';
-import { appFolderMissingMessage, ConnectionLost, ExistingSiteError, FolderRefused, inParallel, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, testWebServer, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
-import { NODE_APP_RESTART_FILE } from '@shared/web-server-app';
+import { appFolderMissingMessage, ConnectionLost, ExistingSiteError, FolderRefused, inParallel, inspectWebServer, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, restartWebServerApp, testWebServer, uploadToWebServer, WebServerError, type RemoteEntry, type RemoteFolder, type WebServerProgress, type WebServerTarget, type WebServerUploadRequest } from '../../src/main/hosting/web-server';
+import { NODE_APP_RELEASE_FILE, NODE_APP_RESTART_FILE } from '@shared/web-server-app';
+import { newRelease, readReleaseFile } from '../../src/main/hosting/web-server-release';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { ftpsFolder } from '../../src/main/hosting/web-server-ftps';
 import { sftpParallel } from '../../src/main/hosting/web-server-sftp';
@@ -1167,6 +1168,85 @@ describe('a Node.js app’s folder', () => {
     expect(await send(m.remote, appBuild())).toMatchObject({ uploaded: 0, deleted: 0 });
     expect(m.requests.filter((r) => /^(write|mkdir|rename|remove) /.test(r))).toEqual([`write ${restartFile}`]);
     expect(m.files.get(restartFile)!.bytes.toString()).not.toBe(first);
+  });
+
+  it('names the publish’s release in the app’s folder once its record is final, just before the restart, with the key the folder keeps (#3340)', async () => {
+    const m = appFolder();
+    const releaseFile = at(NODE_APP_RELEASE_FILE);
+    const first = { release: newRelease(), deployId: 'ws_00000000000000a1' };
+    const done = await send(m.remote, appBuild(), { release: first });
+    const named = readReleaseFile(m.files.get(releaseFile)!.bytes);
+    expect(named).toEqual({ key: expect.stringMatching(/^[0-9a-f]{64}$/), ...first });
+    expect(done.release).toEqual({ key: named!.key, release: first.release });
+    // After the record names this publish, and before the app is asked to restart.
+    expect(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString())).toMatchObject({ deployId: first.deployId });
+    const wrote = m.requests.indexOf(`write ${releaseFile}`);
+    expect(wrote).toBeGreaterThan(m.requests.lastIndexOf(`rename ${at(PUBLISH_RECORD)}`));
+    expect(m.requests.indexOf(`write ${restartFile}`)).toBe(wrote + 1);
+    // Never Builder's file of the build: its record lists the build alone.
+    expect(Object.keys(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()).files)).not.toContain(NODE_APP_RELEASE_FILE);
+
+    // Again with nothing changed: the record names the new publish, then its release, with the same key.
+    m.requests.splice(0);
+    const second = { release: newRelease(), deployId: 'ws_00000000000000a2' };
+    const again = await send(m.remote, appBuild(), { release: second });
+    expect(again).toMatchObject({ uploaded: 0, deleted: 0, release: { key: named!.key, release: second.release } });
+    expect(readReleaseFile(m.files.get(releaseFile)!.bytes)).toEqual({ key: named!.key, ...second });
+    expect(JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString())).toMatchObject({ deployId: second.deployId });
+    const writes = m.requests.filter((r) => /^(write|rename) /.test(r) && !r.includes(PUBLISH_RECORD));
+    expect(writes).toEqual([`write ${releaseFile}`, `write ${restartFile}`]);
+
+    // A release file that isn't a publish's is replaced, under a key of its own.
+    m.seed(releaseFile, '{"key":"mine"}');
+    const third = await send(m.remote, appBuild(), { release: { release: newRelease(), deployId: 'ws_00000000000000a3' } });
+    expect(third.release?.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(third.release?.key).not.toBe(named!.key);
+    // With nothing to name, as before: only the restart file.
+    m.requests.splice(0);
+    expect((await send(m.remote, appBuild())).release).toBeUndefined();
+    expect(m.requests.filter((r) => r.startsWith('write ') && !r.includes(PUBLISH_RECORD))).toEqual([`write ${restartFile}`]);
+  });
+
+  it('never writes the release through a link, and asks no restart then', async () => {
+    const link = memoryFolder({ links: new Set([at(NODE_APP_RELEASE_FILE)]) });
+    for (const dir of ['apps', APP, at('tmp'), at(NODE_APP_RELEASE_FILE)]) link.dirs.set(dir, dir);
+    const e = (await send(link.remote, appBuild(), { release: { release: newRelease(), deployId: 'ws_00000000000000b1' } }).catch((x: unknown) => x)) as WebServerError;
+    expect(e).toMatchObject({ code: 'failed', step: 'restart', live: true, message: expect.stringContaining(`(${NODE_APP_RELEASE_FILE} in the app’s folder is not a plain file)`) });
+    expect(link.requests.filter((r) => r.startsWith(`write ${at('tmp/')}`))).toEqual([]);
+  });
+
+  it('restarts the app again for the publish waiting on it alone, writing nothing but its restart file (#3340)', async () => {
+    const m = appFolder();
+    const published = { release: newRelease(), deployId: 'ws_00000000000000c1' };
+    const done = await send(m.remote, appBuild(), { release: published });
+    const restartAgain = (deployId: string, remote: RemoteFolder = m.remote) => restartWebServerApp({ target, deployId, signal: new AbortController().signal }, async () => remote);
+    m.requests.splice(0);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const before = m.files.get(restartFile)!.bytes.toString();
+    expect(await restartAgain(published.deployId)).toEqual(done.release);
+    expect(m.requests.filter((r) => /^(write|append|mkdir|rename|remove) /.test(r))).toEqual([`write ${restartFile}`]);
+    expect(m.files.get(restartFile)!.bytes.toString()).not.toBe(before);
+
+    // Not for another publish's, nor once another has named its release or begun its upload there since.
+    const refusals: Array<[string, () => void]> = [
+      ['another publish', () => undefined],
+      ['another release', () => m.seed(at(NODE_APP_RELEASE_FILE), m.files.get(at(NODE_APP_RELEASE_FILE))!.bytes.toString().replace(published.deployId, 'ws_00000000000000c2'))],
+      ['no release', () => m.files.delete(at(NODE_APP_RELEASE_FILE))],
+      ['an upload under way', () => m.seed(at(PUBLISH_RECORD), JSON.stringify({ ...JSON.parse(m.files.get(at(PUBLISH_RECORD))!.bytes.toString()), pending: { phase: 'staging', puts: {} } }))]
+    ];
+    const kept = new Map([...m.files].map(([k, v]) => [k, v.bytes]));
+    for (const [what, change] of refusals) {
+      for (const [k, bytes] of kept) m.seed(k, bytes.toString());
+      change();
+      m.requests.splice(0);
+      const e = (await restartAgain(what === 'another publish' ? 'ws_00000000000000c9' : published.deployId).catch((x: unknown) => x)) as WebServerError;
+      expect(e, what).toMatchObject({ code: 'failed', step: 'folder', message: `The app’s folder ${APP} no longer holds just what this publish put there, so the app wasn’t asked to restart. Publish again to put the website there and restart it.` });
+      expect(m.requests.filter((r) => r.startsWith('write ')), what).toEqual([]);
+    }
+    // Nor an app folder gone since.
+    const gone = memoryFolder();
+    gone.dirs.set('apps', 'apps');
+    expect(await restartAgain(published.deployId, gone.remote).catch((x: unknown) => x)).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
   });
 
   it('asks again on the connection made again when it drops as the app is asked to restart, sending no file twice', async () => {

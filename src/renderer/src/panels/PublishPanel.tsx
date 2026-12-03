@@ -492,11 +492,13 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     [binding, bound, mode, publishable, busy]
   );
 
+  // Restart app and check again (#3340): a run of its own in the publish's place, named and called off as a publish is.
   const restartApp = useCallback(async () => {
     const at = live.current;
     if (busy || holds.current || !at || !binding || !publishable || binding.provider !== 'web-server' || binding.kind !== 'app') return;
-    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider), target: async () => binding, ready: async () => true, published: () => undefined, restart: true, alive: () => mounted.current && live.current === at });
-  }, [binding, mode, publishable, busy]);
+    const accountName = targetAccountName(bound, binding);
+    await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async () => true, published: () => undefined, restart: true, alive: () => mounted.current && live.current === at });
+  }, [binding, bound, mode, publishable, busy]);
 
   const keep = () => keepOutcome(opening, outcome?.kind === 'live' ? outcome : null);
 
