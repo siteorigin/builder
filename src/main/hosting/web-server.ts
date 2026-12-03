@@ -416,6 +416,10 @@ async function appFound(root: ReadonlyMap<string, RemoteEntry> | null, owned: Re
 /** Read `path`, or null when the server won't hand it over; a lost connection still throws. */
 const readOrNull = (remote: RemoteFolder, path: string): Promise<Buffer | null> => remote.read(path).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
 
+/** What a publish to an app whose folder isn't there yet says when what the server can run couldn't be found out (#3341). */
+const unsureFolderMessage =
+  'The app’s folder isn’t there yet, and SiteOrigin Builder couldn’t find out this time whether the server’s Node.js selector can set up the app (it gave no answer Builder could read), so nothing was published. Publish again, or set up the app in cPanel’s Setup Node.js App first.';
+
 /**
  * What a Node.js app's folder the connection can't open is said as (#3339): never the server's raw reply, and never
  * made, as cPanel makes it when it sets the app up. An FTP account limited to one folder sees nothing outside it.
@@ -494,6 +498,7 @@ export async function inspectWebServer(
     // there yet (#3341): one this connection can't open is otherwise said before anything is built.
     if (!root && app && (!plan || listed === 'refused')) {
       looked?.(entriesSaid(root));
+      if (listed !== 'refused' && host && !host.managed && host.unsure) throw new WebServerError('failed', unsureFolderMessage, 'app');
       throw new WebServerError('not-found', (listed !== 'refused' && host && !host.managed && host.why) || appFolderMissingMessage(folder), 'folder');
     }
     const found = await siteFoundIn(remote, folder, root, owner, app);
@@ -867,10 +872,10 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
       // The app as the build needs it, looked at afresh on each connection: what an attempt before did is found, never done again.
       if (request.app && request.nodeApp) say('app');
       const ready = request.app && request.nodeApp ? await prepareNodeApp(remote, target, request.nodeApp, appProgress, log, request.selectorTimeouts) : null;
-      const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true, ready?.hold ?? null);
+      const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true, ready);
       if (request.app) {
         inPlace = true;
-        if (ready) await finishNodeApp(remote, target, ready, log, request.selectorTimeouts);
+        if (ready) await finishNodeApp(remote, target, ready, appProgress, log, request.selectorTimeouts);
         else await restartApp(remote, folder, signal, log);
       }
       return done;
@@ -917,8 +922,10 @@ async function uploadOnce(
   existingSite?: WebServerUploadRequest['existingSite'],
   log?: WebServerLog,
   app = false,
-  hold: string | null = null
+  /** The app as the Node.js selector keeps it for this publish (#3341): its record says so, and the file it starts from until then stays. */
+  managed: { hold: string | null } | null = null
 ): Promise<WebServerUploadResult> {
+  const hold = managed?.hold ?? null;
   const at = (path: string) => remoteOf(folder, path);
   const fail = (step: WebServerStep, message: string, e?: unknown): never => {
     if (e instanceof ConnectionLost) {
@@ -1389,7 +1396,9 @@ async function uploadOnce(
   };
   let recordThere = !!(await listing('.'))?.get(PUBLISH_RECORD);
   const writeRecord = async (next: PublishRecord) => {
-    const bytes = Buffer.from(JSON.stringify({ ...next, ...(recordOwner !== undefined ? { owner: recordOwner } : {}), ...(app ? { app: true } : {}) }));
+    // Marked as this project's app where the selector keeps it, now or (by this project's record) before.
+    const mark = app && (managed !== null || (record.app === true && record.owner === recordOwner));
+    const bytes = Buffer.from(JSON.stringify({ ...next, ...(recordOwner !== undefined ? { owner: recordOwner } : {}), ...(mark ? { app: true } : {}) }));
     await remote.write(at(PUBLISH_RECORD_TEMP), bytes);
     await replace(PUBLISH_RECORD_TEMP, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, recordThere);
     recordThere = true;

@@ -7,7 +7,7 @@
  * lost is found rather than made twice, and every command and how it went is in the log, with no secret in it.
  */
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
@@ -312,6 +312,34 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     expect(selector.apps.get(APP)).toEqual({ ...theirs, version: '24.5.0', startup: WEB_SERVER_STARTUP_FILE });
   });
 
+  it('asks again about an app put in the folder in place of the one agreed to while the connection was down', async () => {
+    const theirs = fakeApp({ version: '20.19.0', startup: 'server.js' });
+    const selector = fakeSelector({ apps: { [APP]: theirs } });
+    const { host, publish } = await account(selector);
+    const seen = ((await failure(publish())) as ExistingSiteError).app!;
+    // Changed to Node.js 24, then, with the connection down, another app set up there on 22 starting from app.cjs.
+    host.exec = (command) => {
+      host.requests.push(`EXEC ${command}`);
+      if (!command.startsWith('cloudlinux-selector set ')) return selector.exec(command);
+      selector.exec(command);
+      selector.apps.set(APP, fakeApp({ version: '22.18.0' }));
+      return 'drop';
+    };
+    expect(await failure(publish({ approved: seen, reconnects: 1 }))).toBeInstanceOf(ExistingSiteError);
+    expect(selector.changes('restart')).toEqual([]);
+  });
+
+  it('knows its own app by a record an upload left under its temporary name or moved aside', async () => {
+    const selector = fakeSelector({ versions: { '22.18.0': 'enabled', '24.5.0': 'disabled' } });
+    const { publish, folder } = await account(selector);
+    await publish();
+    renameSync(join(folder, '.siteorigin-publish.json'), join(folder, '.siteorigin-publish.json.old'));
+    selector.versions['24.5.0'] = 'enabled';
+    await publish({ wanted: { ...nodeAppWanted(APP, 'https://books.example')!, minNode: '24.0.0' } });
+    expect(selector.apps.get(APP)).toMatchObject({ version: '24.5.0' });
+    expect(recordOf(folder)).toMatchObject({ owner: 'project-1', app: true });
+  });
+
   it('keeps the file the app starts from until the selector starts it from the build’s new one, and finishes the change on the next publish without asking', async () => {
     const selector = fakeSelector();
     const { publish, folder } = await account(selector);
@@ -364,9 +392,30 @@ describe('publishing to an app the selector sets up (#3341)', () => {
       'The server’s Node.js selector couldn’t set up the app (it answered with an error: the domain isn’t one of this account’s (exit status 1)), so nothing was published. Check the app’s folder and address, or set up the app in cPanel’s Setup Node.js App first.'
     );
     expect(selector.changes('restart')).toEqual([]);
-    // Nothing of the site sent: only the folder claimed for this project before the create.
-    expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([`OPEN w /home/books/${APP}/.siteorigin-publish.json`]);
+    // Nothing of the site sent: the folder was claimed for this project before the create, and the claim taken back.
+    expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([`OPEN w /home/books/${APP}/.siteorigin-publish.json.part`, `RENAME /home/books/${APP}/.siteorigin-publish.json.part -> /home/books/${APP}/.siteorigin-publish.json`]);
+    expect(existsSync(join(host.root, 'home/books', APP, '.siteorigin-publish.json'))).toBe(false);
     expect(log.join('\n')).not.toContain(APP_SECRETS[1]);
+  });
+
+  it('never goes on with an app listed at the folder after the selector refused to create it, and asks about it on the next publish', async () => {
+    const selector = fakeSelector();
+    const { host, publish, folder } = await account(selector);
+    // Refused, as an app was set up there by hand in the meantime.
+    host.exec = (command) => {
+      host.requests.push(`EXEC ${command}`);
+      if (!command.startsWith('cloudlinux-selector create ')) return selector.exec(command);
+      selector.apps.set(APP, fakeApp({ version: '24.5.0' }));
+      return { stdout: '{"result": "Application apps/books already exists"}', code: 1 };
+    };
+    const e = await failure(publish());
+    expect(e).toMatchObject({ code: 'failed', step: 'app' });
+    expect(e.message).toMatch(/^The server’s Node\.js selector couldn’t set up the app \(it answered with an error: something already has that folder or address/);
+    expect(selector.changes('restart')).toEqual([]);
+    expect(host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r) && !r.includes('.siteorigin-publish'))).toEqual([]);
+    // The claim of an empty folder is no word for it, the app being there all the same.
+    expect(await failure(publish())).toBeInstanceOf(ExistingSiteError);
+    expect(existsSync(join(folder, '.siteorigin-publish.json'))).toBe(false);
   });
 
   it('finds an app whose create answer was lost and carries on with it, never creating a second', async () => {
@@ -416,7 +465,7 @@ describe('publishing to an app the selector sets up (#3341)', () => {
     const e = await failure(other.publish());
     expect(e).toMatchObject({ code: 'failed', step: 'app' });
     expect(e.message).toBe(unconfirmed);
-    expect(other.host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r))).toEqual([`OPEN w /home/books/${APP}/.siteorigin-publish.json`]);
+    expect(other.host.requests.filter((r) => /^(OPEN w|RENAME)/.test(r) && !r.includes('.siteorigin-publish'))).toEqual([]);
     expect(recordOf(other.folder)).toEqual({ version: 1, owner: 'project-1', app: true, files: {} });
     // The next publish looks first, and creates it then.
     expect(await other.publish()).toMatchObject({ uploaded: SITE.length });
@@ -499,10 +548,10 @@ describe('looking at an app the selector sets up, before anything is built (#334
     mkdirSync(folder, { recursive: true });
     chmodSync(folder, 0o000);
     try {
-      expect(await failure(publish())).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
+      expect(await failure(publish())).toMatchObject({ code: 'not-found', step: 'folder', message: appFolderMissingMessage(APP) });
       // Refused is not missing: Test and connect never says the first publish makes it.
-      expect(await failure(testWebServer(target, connectWebServer, new AbortController().signal, { app: true, nodeApp: wanted }))).toMatchObject({ code: 'not-found', message: appFolderMissingMessage(APP) });
-      expect(await failure(inspectWebServer(target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, wanted))).toMatchObject({ code: 'not-found' });
+      expect(await failure(testWebServer(target, connectWebServer, new AbortController().signal, { app: true, nodeApp: wanted }))).toMatchObject({ code: 'not-found', step: 'folder', message: appFolderMissingMessage(APP) });
+      expect(await failure(inspectWebServer(target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, wanted))).toMatchObject({ code: 'not-found', step: 'folder' });
     } finally {
       chmodSync(folder, 0o755);
     }
@@ -520,6 +569,13 @@ describe('looking at an app the selector sets up, before anything is built (#334
     expect(await at.publish({ sure: false })).toMatchObject({ uploaded: SITE.length });
     expect(unread.changes()).toEqual([]);
     expect(existsSync(join(at.folder, NODE_APP_RESTART_FILE))).toBe(true);
+    // Published as cPanel's own setup: no word that the selector keeps the app for this project.
+    expect(recordOf(at.folder)).not.toHaveProperty('app');
+    // With no folder yet, what couldn't be found out is said, not a folder to make in cPanel.
+    const missing = await account(fakeSelector());
+    const missingExec = missing.host.exec!;
+    missing.host.exec = (command) => (command === SELECTOR_COMMAND ? { stdout: 'The selector is busy, try again later\n' } : missingExec(command));
+    expect(await failure(inspectWebServer(missing.target, connectWebServer, new AbortController().signal, 'project-1', undefined, true, missing.wanted))).toMatchObject({ code: 'failed', step: 'app', message: expect.stringMatching(/^The app’s folder isn’t there yet, and SiteOrigin Builder couldn’t find out this time whether/) });
     // Read at publish: set up through the selector.
     const read = fakeSelector();
     const later = await account(read);
