@@ -151,12 +151,11 @@ export interface SelectorAnswer {
  * (or switched off, turned off, not enabled). Read with quoted text and paths taken out, so a folder named so, or
  * another thing of the selector's switched off (its cache), never reads as the selector off.
  */
-const SWITCHED_OFF = /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:(?:is|are|was|were|has been|have been)\s+)?(?:disabled|switched off|turned off|not enabled)\b/i;
-/** Whether `text` says so: its start only, as such a message is short and an answer may be megabytes long. */
+const SWITCHED_OFF = /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:(?:is|are|was|were|has been|have been)\s+(?:disabled|switched off|turned off|not enabled)\b|(?:disabled|switched off|turned off)(?=\s*(?:$|[.!,;:)]|(?:for|on|in|by)\b)))/i;
+/** Whether `text` says so: at its start or end only, as such a message is short and an answer may be megabytes long. */
 const switchedOffSaid = (text: string) =>
   SWITCHED_OFF.test(
-    text
-      .slice(0, 4000)
+    (text.length > 8000 ? `${text.slice(0, 4000)}\n${text.slice(-4000)}` : text)
       .replace(/(["'`])[^"'`\n]*\1/g, ' ')
       .split(/\s+/)
       .filter((word) => !/[/\\]/.test(word))
@@ -173,7 +172,7 @@ const versionName = (v: WebServerNodeVersion) => v.full ?? v.name;
 
 /** An app's folder as the selector names it: below the home folder, or absolute inside it (as any of `homes` spells it). */
 function appRoot(key: string, homes: readonly string[]): string | null {
-  if (UNPRINTABLE.test(key)) return null;
+  if (key.length > 1000 || UNPRINTABLE.test(key)) return null;
   const root = key.trim();
   const inside = root.startsWith('/') ? (homes.map((h) => below(h, root)).find((r) => r !== null) ?? null) : root;
   const r = inside === null ? null : webServerAppRoot(inside);
@@ -189,7 +188,8 @@ function startupFile(v: unknown): string | null {
 
 /** A path an app is mounted at below its domain, without slashes at either end; null when it can't be one. */
 function mountPath(v: unknown): string | null {
-  if (typeof v !== 'string') return null;
+  // Long before it is trimmed, which goes back over a run of slashes from each place in it.
+  if (typeof v !== 'string' || v.length > 1000) return null;
   const path = v.trim().replace(/^\/+|\/+$/g, '');
   return path === '' || (path.length <= 255 && !UNPRINTABLE.test(path) && path.split('/').every((p) => p !== '' && p !== '.' && p !== '..')) ? path : null;
 }
@@ -211,7 +211,7 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
   const json = jsonIn(run.stdout);
   if (!json) {
     // Without JSON, only its words: a selector the host switched off says so.
-    if (switchedOffSaid(`${run.stdout}\n${run.stderr}`)) return switchedOff;
+    if (switchedOffSaid(run.stdout) || switchedOffSaid(run.stderr)) return switchedOff;
     return unread(run.code === 0 ? 'its answer was not JSON' : `it stopped with exit status ${run.code ?? 'unknown'}`);
   }
   const result = typeof json.result === 'string' ? json.result : null;

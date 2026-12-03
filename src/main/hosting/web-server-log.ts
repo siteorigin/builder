@@ -108,22 +108,17 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
     for (const form of [v.replace(/\r\n/g, '\n'), v.replace(/\s+/g, ' ').trim(), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url'), ...inHtml(v)]) if (form !== v) add(form);
   }
   if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
-  /** Escaped forms with their escapes in any mix of cases (%2B beside %2f), as `values` has each in one case only. */
-  const anyCase: RegExp[] = [];
-  const redact = (text: string) =>
-    short.reduce(
-      (t, re) => t.replace(re, '[secret]'),
-      anyCase.reduce((t, re) => t.replace(re, '[secret]'), redactSecrets(text.replace(PRIVATE_KEY, '[private key]'), [...values]))
-    );
+  // An escape in either case is the same character (%2b, %2B), so the text is read with each in capitals: a form with
+  // its escapes in any mix of cases is then the one form, and the text keeps its length.
+  const upperEscapes = (text: string) => text.replace(/%[0-9a-f]{2}/gi, (x) => x.toUpperCase());
+  const redact = (text: string) => short.reduce((t, re) => t.replace(re, '[secret]'), redactSecrets(upperEscapes(text).replace(PRIVATE_KEY, '[private key]'), [...values]));
   // An address may be escaped in either case (%2F, %2f).
   for (const v of [...values])
     for (const form of secretForms(v)) {
       values.add(form);
       values.add(form.replace(/%[0-9A-F]{2}/g, (x) => x.toLowerCase()));
     }
-  for (const v of values)
-    if (/%[0-9A-Fa-f]{2}/.test(v))
-      anyCase.push(new RegExp(v.split(/(%[0-9A-Fa-f]{2})/).map((part, i) => (i % 2 ? `%[${part[1].toLowerCase()}${part[1].toUpperCase()}][${part[2].toLowerCase()}${part[2].toUpperCase()}]` : escapeRe(part))).join(''), 'g'));
+  for (const v of [...values]) values.add(upperEscapes(v));
   /** Words of the app's own may carry a reply already cut short (reasonOf), and with it the start of a secret's other form. */
   const redactCut = (text: string) => {
     const parts = text.split('…');

@@ -119,6 +119,8 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector is disabled for this account', timestamp: 1 }), 1), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran('', 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), READ_AS)).toEqual(off);
     expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector disabled for this account' }), 1), READ_AS)).toEqual(off);
+    // Said on its error output, after a login script's long banner.
+    expect(readSelectorAnswer(ran(`${'Welcome to Books Hosting. '.repeat(400)}\n`, 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), READ_AS)).toEqual(off);
   });
 
   it('never takes another thing switched off, or a folder named so, for the selector off', () => {
@@ -129,6 +131,7 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
     notOff(ran('', 1, { stderr: 'WARNING: certificate checks are disabled\n' }));
     notOff(ran(JSON.stringify({ result: 'Node.js selector cache refresh is disabled' }), 1));
     notOff(ran(JSON.stringify({ result: 'Node.js selector is not disabled' }), 1));
+    notOff(ran(JSON.stringify({ result: 'Node.js selector disabled cache refresh after a permissions error' }), 1));
     notOff(ran(JSON.stringify({ result: 'Cannot read "/var/lib/selector is disabled/config.json"' }), 1));
   });
 
@@ -144,9 +147,11 @@ describe('what CloudLinux’s Node.js selector says (#3336)', () => {
 
   it('reads an answer as long as the most it keeps in time, whatever it holds', () => {
     // As long as SELECTOR_MAX_BYTES allows, and shaped to make a careless pattern go back over it again and again.
-    for (const r of [ran(JSON.stringify({ result: 'x'.repeat(3_000_000) }), 1), ran('x'.repeat(4_000_000), 1), ran(`${'\n'.repeat(2_000_000)}x`, 1), ran(`${' '.repeat(2_000_000)}x`, 1)]) {
+    const slashes = { domain: 'books.example', app_uri: `a${'/'.repeat(2_000_000)}b`, startup_file: 'app.cjs' };
+    const app = JSON.stringify({ result: 'success', available_versions: { '22.18.0': { status: 'enabled', users: { books: { applications: { [`apps/${'/'.repeat(1_000_000)}x`]: slashes, 'apps/shop': slashes } } } } } });
+    for (const r of [ran(JSON.stringify({ result: 'x'.repeat(3_000_000) }), 1), ran('x'.repeat(4_000_000), 1), ran(`${'\n'.repeat(2_000_000)}x`, 1), ran(`${' '.repeat(2_000_000)}x`, 1), ran(app)]) {
       const started = performance.now();
-      expect(readSelectorAnswer(r, READ_AS)).toMatchObject({ selector: 'on', versions: null });
+      expect(readSelectorAnswer(r, READ_AS)).toMatchObject({ selector: 'on' });
       expect(performance.now() - started).toBeLessThan(1000);
     }
   });
@@ -345,6 +350,9 @@ describe('the host report (#3336)', () => {
     expect(hostReportText(probe, { ...at, credential: { password: 'SFTP' } })).toContain('Protocol: SFTP\n');
     expect(hostReportText(probe, { ...at, credential: { password: '22.18.0' } })).not.toContain('22.18.0');
     expect(hostReportText(probe, { ...at, credential: { password: 'production' } })).not.toContain('production');
+    // A password with an escape of its own in it, as the server names it in either case.
+    const escaped: HostProbe = { ...probe, report: webServerNodeReport(serverFacts({ apps: [{ ...shop, path: 'a%2fbcd' }, { ...shop, root: 'apps/upper', path: 'a%2Fbcd' }] })) };
+    expect(hostReportText(escaped, { ...at, credential: { password: 'a%2fbcd' } })).not.toMatch(/a%2fbcd/i);
     const exited: HostProbe = { ...probe, checks: [{ name: 'Shell commands', outcome: 'not found out: the check could not start (exit status 4242)' }] };
     expect(hostReportText(exited, { ...at, credential: { password: '4242' } })).not.toContain('4242');
     // A character that is taken out of the report can't hide a password.
