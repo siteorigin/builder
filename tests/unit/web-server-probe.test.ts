@@ -1,0 +1,342 @@
+/**
+ * What a web server can run (#3336), found out over the SSH session of Test and connect against a local SFTP server
+ * that answers the probe's two commands with recorded output: a host whose CloudLinux Node.js selector runs apps, one
+ * without the selector, one with only old Node.js versions, and accounts whose shell refuses commands. The answer comes
+ * to a verdict in #3335's shape, and goes out as a host report to copy and in the log, with no password, key, app
+ * secret or private path in either. A probe refused or never answered leaves Test and connect passing.
+ */
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { connectWebServer } from '../../src/main/hosting/web-server-connect';
+import { openWebServerLog, type WebServerLog, type WebServerLogWrite } from '../../src/main/hosting/web-server-log';
+import { testWebServer, type RemoteFolder, type RemoteRun, type WebServerTarget } from '../../src/main/hosting/web-server';
+import { folderPlace, hostReportText, logHostReport, probeWebServer, readSelectorAnswer, SELECTOR_CHECK, SHELL_CHECK, softwareOf, type HostProbe } from '../../src/main/hosting/web-server-probe';
+import { createMainLog } from '../../src/main/main-log';
+import { webServerNodeReport, webServerNodeReportOk } from '@shared/web-server-app';
+import { ACCOUNT, answers, APP_SECRETS, SELECTOR_FAILED, SELECTOR_OFF, SELECTOR_ONLY_OLD, SELECTOR_WITH_APPS, shellSays } from './fixtures/cloudlinux-selector';
+import { EXISTING_APPS, NODE_REPORTS, nodeVersion, serverFacts } from './fixtures/web-server-node';
+import { FTPS_HOST_AVAILABLE, startFtpsHost } from './ftps-test-server';
+import { startSftpHost, type ExecAnswer, type SftpHost } from './sftp-test-server';
+
+const closing: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const close of closing.splice(0).reverse()) await close();
+});
+
+const PASSWORD = 'probe-password-for-tests';
+const signal = () => new AbortController().signal;
+/** Short deadlines, so a command that never answers is given up on in a test's time. */
+const QUICK = { shell: 300, folders: 300, selector: 300 };
+
+/** A cPanel account over SFTP: `books`, whose session starts in /home/books (`start`), with its public_html, answering commands as `exec` says. */
+async function account(exec: SftpHost['exec'], opts: { start?: string } = {}) {
+  const host = await startSftpHost({ username: ACCOUNT.username, password: PASSWORD, ident: 'OpenSSH_8.0' });
+  closing.push(() => host.close());
+  host.home = opts.start ?? ACCOUNT.home;
+  mkdirSync(join(host.root, 'home/books/public_html/site'), { recursive: true });
+  host.exec = exec;
+  const target: WebServerTarget = { protocol: 'sftp', host: '127.0.0.1', port: host.port, username: host.username, password: PASSWORD, folder: 'public_html', trustedFingerprint: host.fingerprint };
+  return { host, target };
+}
+
+/** Signed in to `target`, and closed once the test is done. */
+async function connected(target: WebServerTarget): Promise<RemoteFolder> {
+  const remote = await connectWebServer(target, signal());
+  closing.push(() => remote.close());
+  return remote;
+}
+
+/** What the probe of `exec`'s account finds. */
+async function probed(exec: SftpHost['exec'], opts: { start?: string; folder?: string } = {}) {
+  const { host, target } = await account(exec, opts);
+  const at = { ...target, folder: opts.folder ?? target.folder };
+  const remote = await connected(at);
+  return { host, remote, probe: await probeWebServer(remote, at, { timeouts: QUICK }) };
+}
+
+/** A real log file, and what is in it. */
+function logFile() {
+  const dir = mkdtempSync(join(tmpdir(), 'web-server-probe-log-'));
+  closing.push(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'main.log');
+  const log = createMainLog({ file });
+  log.ensure();
+  return { write: ((entry) => log.write('web-server', entry)) as WebServerLogWrite, text: () => readFileSync(file, 'utf8') };
+}
+
+const ran = (stdout: string, code: number | null = 0, extra: Partial<RemoteRun> = {}): RemoteRun => ({ code, stdout, stderr: '', truncated: false, ...extra });
+
+describe('what CloudLinux’s Node.js selector says (#3336)', () => {
+  it('reads its versions and the account’s own apps, and never their environment variables or a neighbour’s apps', () => {
+    const answer = readSelectorAnswer(ran(SELECTOR_WITH_APPS), ACCOUNT);
+    expect(answer).toEqual({ selector: 'on', versions: serverFacts().versions, apps: EXISTING_APPS, appsLeftOut: 0, unread: null });
+    expect(JSON.stringify(answer)).not.toMatch(/neighbour|sk_live|hunter2|passenger|alt-nodejs/);
+  });
+
+  it('takes versions named by their major with their release beside them, after a warning printed first', () => {
+    const answer = readSelectorAnswer(ran(`WARNING: the selector's cache is being rebuilt\n${SELECTOR_ONLY_OLD}`), ACCOUNT);
+    expect(answer).toEqual({ selector: 'on', versions: NODE_REPORTS.onlyOldVersions.facts.versions, apps: [], appsLeftOut: 0, unread: null });
+  });
+
+  it('names a major listed twice by the newest release an app may use', () => {
+    const versions = (listed: Record<string, unknown>) => readSelectorAnswer(ran(JSON.stringify({ result: 'success', available_versions: listed })), ACCOUNT).versions;
+    // An enabled 22 beside a disabled 22.18.0 says nothing of which 22 an app gets.
+    expect(versions({ '22': { status: 'enabled' }, '22.18.0': { status: 'disabled' } })).toEqual([nodeVersion('22', null, true)]);
+    expect(versions({ '22.16.0': { status: 'enabled' }, '22.18.0': { status: 'enabled' } })).toEqual([nodeVersion('22', '22.18.0')]);
+    expect(versions({ '22.18.0': { status: 'enabled' }, '22.16.0': { status: 'enabled' } })).toEqual([nodeVersion('22', '22.18.0')]);
+    expect(versions({ '22.16.0': { status: 'not_installed' }, '22.18.0': { status: 'installing' } })).toEqual([nodeVersion('22', '22.18.0', false)]);
+    expect(versions({ '20.19.0': { status: 'enabled' }, 'nodejs-latest': { status: 'enabled' }, '18': { status: 'removing' } })).toEqual([nodeVersion('18', null, false), nodeVersion('20', '20.19.0')]);
+  });
+
+  it('says a selector the host switched off is off, in JSON or in words', () => {
+    const off = { selector: 'off', versions: null, apps: null, appsLeftOut: 0, unread: null };
+    expect(readSelectorAnswer(ran(SELECTOR_OFF), ACCOUNT)).toEqual(off);
+    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'Node.js selector is disabled for this account', timestamp: 1 }), 1), ACCOUNT)).toEqual(off);
+    expect(readSelectorAnswer(ran('', 1, { stderr: 'ERROR: Node.js Selector is disabled\n' }), ACCOUNT)).toEqual(off);
+  });
+
+  it('leaves what it can’t read unsettled, saying why without a path of the account’s', () => {
+    const failed = readSelectorAnswer(ran(SELECTOR_FAILED, 1), ACCOUNT);
+    expect(failed).toMatchObject({ selector: 'on', versions: null, apps: null, unread: expect.stringContaining('Permission denied') });
+    expect(failed.unread).not.toContain('/home/books');
+    expect(readSelectorAnswer(ran(SELECTOR_WITH_APPS.slice(0, 2000), 0, { truncated: true }), ACCOUNT)).toMatchObject({ versions: null, unread: 'its answer was too long to read' });
+    expect(readSelectorAnswer(ran('Traceback (most recent call last):', 1), ACCOUNT)).toMatchObject({ versions: null, unread: 'it stopped with exit status 1' });
+    expect(readSelectorAnswer(ran(JSON.stringify({ result: 'success' })), ACCOUNT)).toMatchObject({ versions: null, unread: 'its answer listed no versions' });
+  });
+
+  it('leaves out an app whose folder can’t be read, and counts it; what it can’t read of an app is null', () => {
+    const listed = {
+      result: 'success',
+      available_versions: {
+        '22.18.0': {
+          status: 'enabled',
+          users: { books: { applications: { '../etc': {}, '/home/other/app': {}, '': {}, 'apps/odd': { domain: 'not a domain', app_uri: '../up', app_mode: 'staging', startup_file: 'a\u0000.js', app_status: 'crashed' } } } }
+        }
+      }
+    };
+    expect(readSelectorAnswer(ran(JSON.stringify(listed)), ACCOUNT)).toMatchObject({
+      apps: [{ root: 'apps/odd', domain: null, path: null, version: '22', startupFile: null, mode: null, running: null }],
+      appsLeftOut: 3
+    });
+  });
+});
+
+describe('probing a server over SFTP (#3336)', () => {
+  it('finds a host whose Node.js selector runs apps can run the build, from what it recorded', async () => {
+    const { host, probe } = await probed(answers({ stdout: shellSays('found') }, { stdout: SELECTOR_WITH_APPS }));
+    expect(probe.report).toEqual(NODE_REPORTS.available);
+    expect(probe.software).toBe('SSH server OpenSSH_8.0');
+    expect(host.commands).toEqual([SHELL_CHECK, SELECTOR_CHECK]);
+    // Nothing on the server changed: no request but reads.
+    expect(host.requests.filter((r) => !/^(?:REALPATH|STAT|LSTAT|OPENDIR|READDIR)\b/.test(r))).toEqual([]);
+  });
+
+  it('says a host without the selector can’t run Node.js apps, and asks nothing more', async () => {
+    const { host, probe } = await probed(answers({ stdout: shellSays('missing') }));
+    expect(probe.report).toEqual(NODE_REPORTS.noSelector);
+    expect(probe.report).toMatchObject({ status: 'unavailable', reason: 'no-selector' });
+    expect(host.commands).toEqual([SHELL_CHECK]);
+  });
+
+  it('says a host offering only Node.js older than the build needs can’t run it', async () => {
+    const { probe } = await probed(answers({ stdout: shellSays('found') }, { stdout: SELECTOR_ONLY_OLD }));
+    expect(probe.report).toEqual(NODE_REPORTS.onlyOldVersions);
+    expect(probe.report).toMatchObject({ status: 'unavailable', reason: 'old-node' });
+  });
+
+  it('says a host that switched Node.js apps off can’t run the build', async () => {
+    const { probe } = await probed(answers({ stdout: shellSays('found') }, { stdout: SELECTOR_OFF }));
+    expect(probe.report).toEqual(NODE_REPORTS.selectorOff);
+  });
+
+  it.each<[string, ExecAnswer | null]>([
+    ['refuses to run a command at all', null],
+    ['is forced to SFTP (OpenSSH’s internal-sftp)', { stderr: 'This service allows sftp connections only.\n', code: 1 }],
+    ['has no shell on cPanel', { stdout: 'Shell access is not enabled on your account!\n', code: 1 }],
+    ['has the nologin shell', { stdout: 'This account is currently not available.\n', code: 1 }]
+  ])('reports unknown for an account that %s, as commands can’t be run there', async (_, shell) => {
+    const { host, probe } = await probed(answers(shell));
+    expect(probe.report).toEqual(NODE_REPORTS.sftpOnly);
+    expect(probe.checks).toEqual([{ name: 'Shell commands', outcome: 'refused: this account can’t run commands over SSH' }]);
+    expect(host.commands).toEqual([SHELL_CHECK]);
+  });
+
+  it('leaves whether commands run unsettled when the shell itself couldn’t start, or nothing came back', async () => {
+    for (const shell of [{ stderr: '/bin/sh: No such file or directory\n', code: 127 }, { code: null }, 'hang', 'withhold', 'drop'] as ExecAnswer[]) {
+      const started = Date.now();
+      const { probe } = await probed(answers(shell));
+      expect(probe.report).toEqual(NODE_REPORTS.timedOut);
+      expect(Date.now() - started).toBeLessThan(5000);
+    }
+  });
+
+  it('leaves what the selector offers unsettled when it never answers, keeping what the shell found', async () => {
+    const { probe } = await probed(answers({ stdout: shellSays('found') }, 'hang'));
+    expect(probe.report).toEqual(NODE_REPORTS.unreadSelector);
+    expect(probe.checks.at(-1)).toEqual({ name: 'What the selector offers', outcome: 'not found out: no answer in time' });
+  });
+
+  it('finds the connected folder where SFTP starts its session elsewhere than the home folder', async () => {
+    // As OpenSSH's `internal-sftp -d %d/public_html` does: the folder `site` is public_html/site in the home folder.
+    const { probe } = await probed(answers({ stdout: shellSays('missing') }), { start: '/home/books/public_html', folder: 'site' });
+    expect(probe.report.facts).toMatchObject({ home: '/home/books', folder: 'public_html/site' });
+  });
+
+  it('places the connected folder against the home folder on whole path parts', () => {
+    expect(folderPlace('/home/books', '/home/books')).toBe('.');
+    expect(folderPlace('/home/books', '/home/books/public_html')).toBe('public_html');
+    expect(folderPlace('/home/books', '/home/booksellers/public_html')).toBe('/home/booksellers/public_html');
+    expect(folderPlace('/', '/srv/www')).toBe('srv/www');
+    expect(folderPlace('/home/books', 'relative')).toBeNull();
+  });
+
+  it('names an SSH server or FTP server as it named itself, and nothing else of a welcome', () => {
+    expect(softwareOf('sftp', 'OpenSSH_9.6p1')).toBe('SSH server OpenSSH_9.6p1');
+    expect(softwareOf('sftp', 'Example Hosting at 203.0.113.9')).toBeNull();
+    expect(softwareOf('ftps', '---------- Welcome to Pure-FTPd [privsep] [TLS] ----------\nYou are user number 1 of 50 allowed.')).toBe('FTP server Pure-FTPd');
+    expect(softwareOf('ftps', 'ProFTPD 1.3.8b Server (books.example) [203.0.113.9]')).toBe('FTP server ProFTPD 1.3.8b');
+    expect(softwareOf('ftps', 'Books Hosting FTP')).toBeNull();
+    expect(softwareOf('ftps', undefined)).toBeNull();
+  });
+});
+
+describe('the host report (#3336)', () => {
+  const at = { builder: '1.4.0', at: new Date('2026-12-03T09:30:00.250Z') };
+
+  it('names the protocol, server software, verdict, each check, and the Node.js versions and apps found', async () => {
+    const { probe } = await probed(answers({ stdout: shellSays('found') }, { stdout: SELECTOR_WITH_APPS }));
+    expect(hostReportText(probe, at)).toBe(
+      [
+        'SiteOrigin Builder host report',
+        'Builder: 1.4.0',
+        'Made: 2026-12-03T09:30:00Z',
+        'Protocol: SFTP',
+        'Server software: SSH server OpenSSH_8.0',
+        '',
+        'Node.js apps: available. The host offers Node.js 22.18.0.',
+        'The build needs Node.js 22.17.0 or newer.',
+        '',
+        'Checks',
+        '- Sign in, and put a file in the folder and delete it: done',
+        '- Shell commands: run',
+        '- CloudLinux Node.js selector (cloudlinux-selector): found',
+        '- Node.js versions offered: 18.20.8, 22.18.0, 24.5.0 (not enabled)',
+        '- Node.js apps on the account: 3',
+        '  - apps/books: books.example, Node.js 22, startup file app.cjs, production, running',
+        '  - apps/shop: books.example/shop, Node.js 22, startup file app.cjs, production, running',
+        '  - old-api: api.books.example/v1, Node.js 18, startup file server.mjs, development, stopped',
+        '- Home folder: /home/books',
+        '- Connected folder: public_html, in the home folder',
+        ''
+      ].join('\n')
+    );
+  });
+
+  /** The report of `facts`' verdict, without checks. */
+  const verdictOf = (report: (typeof NODE_REPORTS)[keyof typeof NODE_REPORTS]) => hostReportText({ report, software: null, checks: [], appsLeftOut: 0 }, at).split('\n')[6];
+
+  it('says why a host can’t run the build, or why that isn’t known, in plain words', () => {
+    expect(verdictOf(NODE_REPORTS.onlyOldVersions)).toBe('Node.js apps: unavailable. The newest Node.js the host offers is 22.16.0, older than the build needs.');
+    expect(verdictOf(NODE_REPORTS.noSelector)).toBe('Node.js apps: unavailable. The server has no CloudLinux Node.js selector (cloudlinux-selector), which cPanel hosting runs Node.js apps with.');
+    expect(verdictOf(NODE_REPORTS.selectorOff)).toBe('Node.js apps: unavailable. The host has switched Node.js apps off.');
+    expect(verdictOf(NODE_REPORTS.noVersions)).toBe('Node.js apps: unavailable. The Node.js selector offers no Node.js version an app can use.');
+    expect(verdictOf(NODE_REPORTS.ftps)).toBe('Node.js apps: unknown. FTPS can’t run commands, so nothing could be looked at.');
+    expect(verdictOf(NODE_REPORTS.sftpOnly)).toBe('Node.js apps: unknown. This account can’t run commands over SSH, so nothing could be looked at.');
+    expect(verdictOf(NODE_REPORTS.unclearVersion)).toBe('Node.js apps: unknown. The host names its Node.js versions only by their major (20, 22), so whether one is 22.17.0 or newer can’t be told.');
+    expect(verdictOf(NODE_REPORTS.timedOut)).toBe('Node.js apps: unknown. Not everything could be found out: see the checks below.');
+  });
+
+  it('says a folder outside the home folder is outside it, without naming it', async () => {
+    const { probe } = await probed(answers({ stdout: shellSays('missing') }), { folder: '/srv/www' });
+    expect(probe.report.facts.folder).toBe('/srv/www');
+    const text = hostReportText(probe, at);
+    expect(text).toContain('- Connected folder: outside the home folder\n');
+    expect(text).not.toContain('/srv');
+  });
+
+  it('goes to the log whole, in parts on whole lines when it is longer than one entry holds', () => {
+    const outputs: [string, string][] = [];
+    const log = { output: (what: string, text: string) => outputs.push([what, text]) } as unknown as WebServerLog;
+    const long = `${Array.from({ length: 400 }, (_, i) => `  - apps/app-${i}: books.example/app-${i}, Node.js 22, startup file app.cjs, production, running`).join('\n')}\n`;
+    logHostReport(log, long);
+    expect(outputs.length).toBeGreaterThan(1);
+    expect(outputs.map(([what]) => what)).toEqual(outputs.map((_, i) => `host report, part ${i + 1} of ${outputs.length}`));
+    expect(outputs.every(([, part]) => part.length <= 5000)).toBe(true);
+    expect(`${outputs.map(([, part]) => part).join('\n')}\n`).toBe(long);
+    outputs.length = 0;
+    logHostReport(log, 'one\ntwo\n');
+    expect(outputs).toEqual([['host report', 'one\ntwo']]);
+  });
+});
+
+describe('Test and connect, with what the server can run (#3336)', () => {
+  it('gives the host report with the test, and the same report goes to the log, with no secret or private path in either', async () => {
+    // An app named for the password, as a server could echo anything back.
+    const selector = SELECTOR_WITH_APPS.replace('"server.mjs"', JSON.stringify(PASSWORD));
+    const { host, target } = await account(answers({ stdout: shellSays('found') }, { stdout: selector }));
+    const log = logFile();
+    const result = await testWebServer(target, connectWebServer, signal(), { log: openWebServerLog(log.write, 'Test and connect', target), builder: '1.4.0', probeTimeouts: QUICK });
+    expect(result).toMatchObject({ found: [], host: { status: 'available', reason: null } });
+    expect(result.host.text).toContain('- Node.js apps on the account: 3\n');
+    expect(result.host.text).toContain('startup file [secret]');
+    const written = log.text();
+    // Each line of the report, marked as the server's text, in the log.
+    for (const line of result.host.text.trimEnd().split('\n')) if (line) expect(written).toContain(`  | ${line}\n`);
+    for (const text of [result.host.text, written]) for (const secret of [PASSWORD, ...APP_SECRETS, 'neighbour', '/opt/alt', '/home/books/logs', 'API_KEY', 'DATABASE_URL']) expect(text).not.toContain(secret);
+    // The log names the server it is about (#3334); the report, which is sent on, doesn't.
+    expect(result.host.text).not.toMatch(/127\.0\.0\.1|books@|:\d{4,5}\b/);
+    // The selector's own answer is never written: only what the report kept of it.
+    expect(written).not.toContain('available_versions');
+    expect(readdirSync(join(host.root, 'home/books/public_html'))).toEqual(['site']);
+  });
+
+  it('still passes when the probe is held back or refused, saying so in the report', async () => {
+    for (const shell of ['withhold', null] as (ExecAnswer | null)[]) {
+      const { host, target } = await account(answers(shell));
+      const started = Date.now();
+      const result = await testWebServer(target, connectWebServer, signal(), { probeTimeouts: QUICK });
+      expect(Date.now() - started).toBeLessThan(5000);
+      expect(result).toMatchObject({ found: [], host: { status: 'unknown', reason: shell ? 'unsettled' : 'no-commands' } });
+      expect(result.host.text).toContain(shell ? '- Shell commands: not found out: no answer in time' : '- Shell commands: refused');
+      expect(readdirSync(join(host.root, 'home/books/public_html'))).toEqual(['site']);
+      await expect.poll(() => host.connections()).toBe(0);
+    }
+  });
+
+  it('stops when canceled while the probe waits on the server, as Test and connect always has', async () => {
+    const { host, target } = await account(answers('withhold'));
+    const abort = new AbortController();
+    const testing = testWebServer(target, connectWebServer, abort.signal);
+    await expect.poll(() => host.commands.length).toBe(1);
+    abort.abort();
+    await expect(testing).rejects.toMatchObject({ code: 'cancelled' });
+    await expect.poll(() => host.connections()).toBe(0);
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('reports unknown over FTPS, as commands can’t be run there, naming the FTP server', async () => {
+    const host = await startFtpsHost({ welcome: '---------- Welcome to Pure-FTPd [privsep] [TLS] ----------' });
+    closing.push(() => host.close());
+    mkdirSync(join(host.root, 'public_html'));
+    const target: WebServerTarget = { protocol: 'ftps', host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint };
+    const result = await testWebServer(target, connectWebServer, signal());
+    expect(result.host).toMatchObject({ status: 'unknown', reason: 'no-commands' });
+    expect(result.host.text).toContain('Protocol: FTPS\nServer software: FTP server Pure-FTPd\n');
+    expect(result.host.text).toContain('- Shell commands: not run: FTPS can’t run commands\n');
+    expect(result.host.text).not.toContain('Home folder');
+  });
+
+  it('keeps every report it writes to #3335’s shape', async () => {
+    const probes: HostProbe[] = [];
+    for (const [shell, selector] of [
+      [{ stdout: shellSays('found') }, { stdout: SELECTOR_WITH_APPS }],
+      [{ stdout: shellSays('found', 'not a folder') }, { stdout: SELECTOR_ONLY_OLD }],
+      [{ stdout: shellSays('found') }, { stdout: SELECTOR_FAILED, code: 1 }]
+    ] as [ExecAnswer, ExecAnswer][])
+      probes.push((await probed(answers(shell, selector))).probe);
+    for (const p of probes) expect(webServerNodeReportOk(p.report)).toBe(true);
+    expect(probes[1].report.facts).toMatchObject({ home: null, folder: null });
+    expect(probes[2].report).toEqual(webServerNodeReport(serverFacts({ versions: null, apps: null })));
+  });
+});

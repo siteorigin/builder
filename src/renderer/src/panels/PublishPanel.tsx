@@ -29,6 +29,7 @@ import { HostPlan } from '../components/HostPlan';
 import { NetlifyPanel } from './NetlifyPanel';
 import { VercelHost } from './VercelHost';
 import { WebServerPanel } from './WebServerPanel';
+import { WebServerHostReport } from './WebServerHostReport';
 import { ExportNoteLine } from './ExportNoteLine';
 import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
@@ -1272,6 +1273,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <span>When it was last published, {label} wasn’t seen to ask for a password. Open the site in a private window to check that it does.</span>
             </p>
           )}
+          {/* What Test and connect found the author's own web server can run (#3336), to copy and send. */}
+          {!(changing && boundReady) && binding.provider === 'web-server' && <WebServerHostReport binding={binding} />}
           {!(changing && boundReady) && (
             <>
               <PublishEnvSection env={env} disabled={locked || envDisabled || hosting.held} />

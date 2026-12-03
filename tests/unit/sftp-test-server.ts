@@ -17,8 +17,11 @@ import ssh2, { type Connection } from 'ssh2';
 const { Server, utils } = ssh2;
 const { STATUS_CODE } = utils.sftp;
 
-/** How the server answers a command run over SSH: what it prints and its exit status, never at all (`hang`), or by dropping the connection. */
-export type ExecAnswer = { stdout?: string; stderr?: string; code?: number | null } | 'hang' | 'drop';
+/**
+ * How the server answers a command run over SSH: what it prints and its exit status (none with `code: null`); taking it
+ * and never answering (`hang`); never saying whether it takes it (`withhold`); or dropping the connection.
+ */
+export type ExecAnswer = { stdout?: string; stderr?: string; code?: number | null } | 'hang' | 'withhold' | 'drop';
 
 export interface SftpHost {
   port: number;
@@ -63,6 +66,8 @@ export interface SftpHost {
   commands: string[];
   /** The folder relative paths are taken from, as a server starts a session in the account's home folder: `/` unless set. */
   home: string;
+  /** How many clients are connected now. */
+  connections(): number;
   /** Serve a new host key from the next connection on, at the same port; resolves to its fingerprint. */
   changeHostKey(): Promise<string>;
   close(): Promise<void>;
@@ -112,6 +117,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
             const answer = host.exec?.(info.command) ?? null;
             if (!answer) return rejectExec?.();
             if (answer === 'drop') return drop(client);
+            if (answer === 'withhold') return;
             const stream = acceptExec();
             if (answer === 'hang') return;
             if (answer.stdout) stream.write(answer.stdout);
@@ -359,6 +365,7 @@ export async function startSftpHost(opts: { username?: string; password?: string
     exec: null,
     commands: [],
     home: '/',
+    connections: () => clients.size,
     async changeHostKey() {
       await stop();
       hostKey = newHostKey();

@@ -14,6 +14,7 @@
  */
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
 import { hostingDomainName, webServerFolder } from '@shared/hosting';
+import { MIN_SECRET_LENGTH } from '@shared/sources';
 import {
   nodeVersionMeets,
   nodeVersionOk,
@@ -186,9 +187,11 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
   }
   const result = typeof json.result === 'string' ? json.result : null;
   const off = json.selector_enabled === false || (result !== null && result !== 'success' && SWITCHED_OFF.test(result));
-  if (!off && result !== 'success') return unread(result ? `it answered “${oneLine(result)}”` : 'its answer had no result');
+  // Switched off, what it lists is of no use: no app runs.
+  if (off) return switchedOff;
+  if (result !== 'success') return unread(result ? `it answered “${oneLine(result)}”` : 'its answer had no result');
   const listed = objectOf(json.available_versions);
-  if (!listed) return off ? switchedOff : unread('its answer listed no versions');
+  if (!listed) return unread('its answer listed no versions');
 
   /** Each major's releases as listed: the full release (when said) and whether an app may use it. */
   const releases = new Map<string, { full: string | null; enabled: boolean }[]>();
@@ -231,7 +234,7 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
   const versionList = versions.filter(webServerNodeVersionOk).sort((a, b) => Number(a.name) - Number(b.name));
   const appList = [...apps.values()].sort((a, b) => a.root.localeCompare(b.root));
   return {
-    selector: off ? 'off' : 'on',
+    selector: 'on',
     versions: versionList.slice(0, WEB_SERVER_REPORT_VERSIONS),
     apps: appList.slice(0, WEB_SERVER_REPORT_APPS),
     appsLeftOut: appsLeftOut + Math.max(0, appList.length - WEB_SERVER_REPORT_APPS),
@@ -372,7 +375,7 @@ function verdictSaid({ report }: HostProbe): string {
   const offered = (facts.versions ?? []).filter((v) => v.enabled);
   switch (report.reason) {
     case null:
-      return `available. The host offers Node.js ${offered.filter((v) => nodeVersionMeets(versionName(v), minNode) === true).map(versionName).at(-1)}, and the build needs ${minNode} or newer`;
+      return `available. The host offers Node.js ${offered.filter((v) => nodeVersionMeets(versionName(v), minNode) === true).map(versionName).at(-1)}`;
     case 'no-selector':
       return 'unavailable. The server has no CloudLinux Node.js selector (cloudlinux-selector), which cPanel hosting runs Node.js apps with';
     case 'selector-off':
@@ -380,7 +383,7 @@ function verdictSaid({ report }: HostProbe): string {
     case 'no-versions':
       return 'unavailable. The Node.js selector offers no Node.js version an app can use';
     case 'old-node':
-      return `unavailable. The newest Node.js the host offers is ${versionName(offered.at(-1)!)}, and the build needs ${minNode} or newer`;
+      return `unavailable. The newest Node.js the host offers is ${versionName(offered.at(-1)!)}, older than the build needs`;
     case 'no-commands':
       return facts.protocol === 'ftps' ? 'unknown. FTPS can’t run commands, so nothing could be looked at' : 'unknown. This account can’t run commands over SSH, so nothing could be looked at';
     case 'version-unclear':
@@ -393,9 +396,11 @@ function verdictSaid({ report }: HostProbe): string {
 /**
  * The host report (#3336): plain text for the author to copy and send, naming the protocol, the server software, the
  * verdict and why, each check and its outcome, and the Node.js versions and apps found. Never the server's address or
- * user name, a password or key, or a folder of the account's other than the home folder itself and what is below it.
+ * user name, the password, key or passphrase signed in with (`secrets`, which a server could name an app or file for:
+ * one shorter than MIN_SECRET_LENGTH only where it stands alone), or a folder of the account's other than the home
+ * folder itself and what is below it.
  */
-export function hostReportText(probe: HostProbe, made: { builder: string; at: Date }): string {
+export function hostReportText(probe: HostProbe, made: { builder: string; at: Date; secrets?: readonly (string | undefined)[] }): string {
   const { facts, minNode } = probe.report;
   const out = [
     'SiteOrigin Builder host report',
@@ -425,5 +430,10 @@ export function hostReportText(probe: HostProbe, made: { builder: string; at: Da
     out.push(`- Connected folder: ${f === null ? 'not found out' : f === '.' ? 'the home folder itself' : f.startsWith('/') ? 'outside the home folder' : `${f}, in the home folder`}`);
   }
   // Nothing a server named can turn the text around or break a line.
-  return `${out.join('\n').replace(/[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '')}\n`;
+  let text = out.join('\n').replace(/[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '');
+  for (const secret of [...(made.secrets ?? [])].sort((a, b) => (b?.length ?? 0) - (a?.length ?? 0))) {
+    if (!secret) continue;
+    text = secret.length >= MIN_SECRET_LENGTH ? text.split(secret).join('[secret]') : text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'gu'), '[secret]');
+  }
+  return `${text}\n`;
 }

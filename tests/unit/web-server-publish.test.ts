@@ -148,8 +148,12 @@ describe('publishing to the author’s own web server', () => {
     expect(set).toMatchObject({
       ok: true,
       existingSite: false,
-      binding: { provider: 'web-server', kind: 'folder', mode: 'static', siteId: 'public_html', siteName: 'books.example', receipt: null, server: { protocol: 'sftp', host: '127.0.0.1', port: host.port, folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: host.fingerprint } }
+      binding: { provider: 'web-server', kind: 'folder', mode: 'static', siteId: 'public_html', siteName: 'books.example', receipt: null, server: { protocol: 'sftp', host: '127.0.0.1', port: host.port, folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: host.fingerprint } },
+      // What the server can run (#3336): this one runs no commands, and the report to copy says so, naming the app's version.
+      hostReport: { status: 'unknown', reason: 'no-commands', text: expect.stringContaining('Builder: 0.0.0') }
     });
+    expect(set.ok && set.hostReport.text).toContain('This account can’t run commands over SSH');
+    expect(set.ok && set.hostReport.text).not.toContain(PASSWORD);
     if (!set.ok || !set.binding) throw new Error('not bound');
     expect(host.signIns).toHaveLength(1);
     expect(host.requests.filter((r) => r.startsWith('REMOVE /public_html/siteorigin-write-test-'))).toHaveLength(1);
@@ -695,6 +699,24 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
     await c.close();
     expect(await browsing).toMatchObject({ ok: false });
     expect(seen!.aborted).toBe(true);
+  });
+
+  it('calls off Test and connect when the project closes while the server holds back its answer to the probe, saving nothing (#3336)', async () => {
+    const at = await site();
+    const { c, dir, host } = at;
+    // The folder is checked, then the probe's command is never answered, nor even refused.
+    host.exec = () => 'withhold';
+    const first = await c.hostingSetWebServer(at.request());
+    if (first.ok || !('identity' in first)) throw new Error('expected the host key to be asked about');
+    const saving = c.hostingSetWebServer(at.request({ trustedFingerprint: first.identity.fingerprint }));
+    await vi.waitFor(() => expect(host.commands).toHaveLength(1));
+    await c.close();
+    expect(await saving).toMatchObject({ ok: false, code: 'closed' });
+    expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
+    expect(await c.webServerCredentials.values()).toEqual([]);
+    // The test file went before the probe began, and the connection with the project.
+    expect(filesIn(at.served())).toEqual([]);
+    await vi.waitFor(() => expect(host.connections()).toBe(0));
   });
 
   it('calls off Test and connect when the project closes, saving nothing', async () => {

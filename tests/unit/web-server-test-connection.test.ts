@@ -48,12 +48,14 @@ describe.each(protocols)('Test and connect, over $server', ({ protocol, start })
   const targetOf = (host: Host, extra: Partial<WebServerTarget> = {}): WebServerTarget => ({ protocol, host: '127.0.0.1', port: host.port, username: host.username, password: host.password, folder: 'public_html', trustedFingerprint: host.fingerprint, ...extra });
   const test = (host: Host, extra: Partial<WebServerTarget> = {}, opts: Parameters<typeof testWebServer>[3] = {}) => testWebServer(targetOf(host, extra), connectWebServer, new AbortController().signal, opts);
   const failure = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as WebServerError);
+  /** Passed, with what the server can run (#3336): neither server here runs commands, so that is unknown. */
+  const passed = (found: string[] = []) => ({ found, host: expect.objectContaining({ status: 'unknown', reason: 'no-commands', text: expect.stringContaining(`Protocol: ${protocol.toUpperCase()}`) }) });
 
   it('signs in, puts a file in the folder and deletes it again, leaving the folder as it was', async () => {
     const host = await open();
     mkdirSync(served(host), { recursive: true });
     writeFileSync(join(served(host), 'robots.txt'), 'User-agent: *');
-    expect(await test(host)).toEqual({ found: [] });
+    expect(await test(host)).toEqual(passed());
     expect(readdirSync(served(host))).toEqual(['robots.txt']);
     // It did write there: a file under the test's own name, put and deleted.
     if (protocol === 'sftp') {
@@ -69,7 +71,7 @@ describe.each(protocols)('Test and connect, over $server', ({ protocol, start })
 
   it('tests the account’s home folder', async () => {
     const host = await open();
-    expect(await test(host, { folder: '.' })).toEqual({ found: [] });
+    expect(await test(host, { folder: '.' })).toEqual(passed());
     expect(readdirSync(host.root).filter((n) => n.startsWith(WRITE_TEST_PREFIX))).toEqual([]);
   });
 
@@ -122,14 +124,14 @@ describe.each(protocols)('Test and connect, over $server', ({ protocol, start })
   it('makes a folder whose name has spaces and brackets', async () => {
     const host = await open();
     mkdirSync(served(host), { recursive: true });
-    expect(await test(host, { folder: 'public_html/new site [ab]' }, { makeFolder: true })).toEqual({ found: [] });
+    expect(await test(host, { folder: 'public_html/new site [ab]' }, { makeFolder: true })).toEqual(passed());
     expect(readdirSync(served(host))).toEqual(['new site [ab]']);
   });
 
   it('makes a new subfolder when asked, only where its parent is there', async () => {
     const host = await open();
     mkdirSync(served(host), { recursive: true });
-    expect(await test(host, { folder: 'public_html/new-site' }, { makeFolder: true })).toEqual({ found: [] });
+    expect(await test(host, { folder: 'public_html/new-site' }, { makeFolder: true })).toEqual(passed());
     expect(readdirSync(served(host))).toEqual(['new-site']);
     expect(readdirSync(served(host, 'public_html/new-site'))).toEqual([]);
     const e = await failure(test(host, { folder: 'nowhere/new-site' }, { makeFolder: true }));
