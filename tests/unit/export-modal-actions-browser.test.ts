@@ -6636,6 +6636,29 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
       await domain('shop.test-studio.org').waitFor();
 
+      // The domain is made the Public URL while its DNS is looked at: the question warns of it, as saved by then.
+      await page.evaluate("window.__dns = 'made'; window.__holdDns = true");
+      await remove('shop.test-studio.org').click();
+      await expect.poll(() => remove('shop.test-studio.org').innerText()).toBe('Checking DNS…');
+      await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, baseUrl: 'https://shop.test-studio.org' } }); window.__releaseDns()");
+      await question('shop.test-studio.org').waitFor();
+      expect(await question('shop.test-studio.org').innerText()).toContain('This address is set as the website’s Public URL');
+      await question('shop.test-studio.org').getByRole('button', { name: 'Remove domain' }).click();
+      await shopNote.waitFor();
+
+      // Added again, answered only once the project is open again: the note is gone there too.
+      await page.evaluate("window.__addAnswer = async (r) => { await new Promise((done) => (window.__releaseAdd = done)); const d = { name: r.name, status: 'live', records: [], needsManagedDns: false }; window.__domains = [d]; return { ok: true, domain: d }; }");
+      await section().getByRole('textbox', { name: 'Your domain' }).fill('shop.test-studio.org');
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__releaseAdd')).toBe('function');
+      await page.evaluate("window.__setOpening('w4')");
+      await shopNote.waitFor();
+      await page.evaluate('window.__releaseAdd()');
+      await expect.poll(() => shopNote.count()).toBe(0);
+      await page.evaluate("window.__addAnswer = null; window.dispatchEvent(new Event('focus'))");
+      await page.evaluate("(() => { const fold = document.querySelector('.publish-domains-fold'); if (fold && !fold.open) fold.querySelector('summary')?.click(); })()");
+      await domain('shop.test-studio.org').waitFor();
+
       // Another tab of the dialog is shown before the host answered: the question is not asked over it.
       await page.evaluate('window.__holdDns = true');
       const asksBefore = (await domainCalls('removeDomain')).length;

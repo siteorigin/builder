@@ -53,7 +53,9 @@ const PLACE_AT_ONCE = 4;
 const GONE_READS = 3;
 const GONE_PAUSE_MS = 1_000;
 /** How long a removal whose replies were lost is given to ask whether the domain came off, beyond its own time. */
-const LAST_LOOK_MS = 3_000;
+const LAST_LOOK_MS = 3_500;
+/** How often a record is tried for, each time only once the project and the record have been read again. */
+const DELETE_TRIES = 3;
 
 /** A Pages custom domain, as Cloudflare reports it. */
 interface PagesDomain {
@@ -409,9 +411,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   }
 
   /** Whether the project has `name`: only its 404 says it does not. */
-  async function listed(ask: CloudflareClient['call'], token: string, path: string, name: string, signal?: AbortSignal): Promise<boolean> {
+  async function listed(token: string, path: string, name: string, signal?: AbortSignal): Promise<boolean> {
     try {
-      await ask<unknown>(`${path}/domains/${encodeURIComponent(name)}`, { auth: token, signal });
+      await retried<unknown>(`${path}/domains/${encodeURIComponent(name)}`, { auth: token, signal });
       return true;
     } catch (e) {
       if (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)) return false;
@@ -422,7 +424,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   /** Whether the project has `name` again after it was taken off, read a few times: it may be a moment behind. */
   async function attachedAgain(token: string, path: string, name: string, signal?: AbortSignal): Promise<boolean> {
     for (let read = 1; ; read++) {
-      if (!(await listed(retried, token, path, name, signal))) return false;
+      if (!(await listed(token, path, name, signal))) return false;
       if (read >= GONE_READS) return true;
       await sleep(GONE_PAUSE_MS, signal);
     }
@@ -446,8 +448,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     try {
       await detach(token, path, name, signal);
     } catch (e) {
-      // Every reply may have been lost though the domain came off: asked once more, on its own time.
-      if (await listed(call, token, path, name, AbortSignal.timeout(LAST_LOOK_MS)).catch(() => true)) throw e;
+      // Every reply may have been lost though the domain came off: asked after again, on its own time.
+      if (await attachedAgain(token, path, name, AbortSignal.timeout(LAST_LOOK_MS)).catch(() => true)) throw e;
     }
     let at: Awaited<ReturnType<typeof ownDns>>;
     let made: Awaited<ReturnType<typeof madeIn>> = [];
@@ -455,33 +457,32 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       at = await ownDns(token, target.accountId, path, name, signal);
       if (at) made = await madeIn(token, at.zone, at.pagesHost, name, signal);
     } catch (e) {
-      const needs = e instanceof HostingError && e.code === 'auth-rejected' ? ` Checking them takes the ${ZONE_READ_PERMISSION} and ${DNS_EDIT_PERMISSION} permissions for its zone.` : '';
-      return { left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If a CNAME record for ${name} still points at the project’s pages.dev address, delete it in Cloudflare’s DNS settings, or visitors to ${name} get an error.` };
+      const needs = e instanceof HostingError && e.code === 'auth-rejected' ? ` Checking them takes the ${ZONE_READ_PERMISSION} permission, and Zone › DNS › Read or Edit, for its zone.` : '';
+      return { left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it with the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.` };
     }
     if (!at || !made.length) return;
     const { zone, pagesHost } = at;
     const record = `the CNAME record SiteOrigin Builder added for it, pointing at ${pagesHost},`;
     const remedy = `If ${name} is no longer on the project, delete it in Cloudflare’s DNS settings, or visitors get an error.`;
-    try {
-      // Added again meanwhile (from another computer, or the project opened again), it is served through this record.
-      if (await attachedAgain(token, path, name, signal)) return { left: `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}` };
-      // Read again straight before they go: a record repointed since is the author's own now.
-      made = await madeIn(token, zone, pagesHost, name, signal);
-    } catch {
-      return { left: `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say. ${remedy}` };
-    }
-    for (const r of made) {
+    // Only the records matched before are ever deleted, and each is tried for only once the project and the record have
+    // been read again: one repointed, commented on or made anew since is someone else's, and stays.
+    const ids = new Set(made.map((r) => r.id));
+    for (let attempt = 1; ; attempt++) {
       try {
+        // Added again meanwhile (from another computer, or the project opened again), it is served through this record.
+        if (await attachedAgain(token, path, name, signal)) return { left: `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}` };
+        const r = (await madeIn(token, zone, pagesHost, name, signal)).find((x) => ids.has(x.id));
+        if (!r) return;
         if (!RECORD_ID_RE.test(r.id)) throw new HostingError('failed', 'Cloudflare’s reply about the record could not be read.');
-        await retried<unknown>(`/zones/${zone.id}/dns_records/${r.id}`, { auth: token, method: 'DELETE', signal });
+        await call<unknown>(`/zones/${zone.id}/dns_records/${r.id}`, { auth: token, method: 'DELETE', signal });
+        ids.delete(r.id);
+        if (!ids.size) return;
       } catch (e) {
-        // One that is gone was deleted already: by a request whose reply was lost, or by someone else.
-        if (e instanceof CloudflareRefused && e.status === 404 && !tokenRefused(e)) continue;
-        return {
-          left: deniedHere(e)
-            ? `${name} was removed from the project, but ${record} is still in the Cloudflare DNS of ${zone.name}, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s DNS settings: until then, visitors to ${name} get an error.`
-            : `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. ${remedy}`
-        };
+        if (deniedHere(e)) return { left: `${name} was removed from the project, but ${record} is still in the Cloudflare DNS of ${zone.name}, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s DNS settings: until then, visitors to ${name} get an error.` };
+        // Gone already (404), or no answer: the next look at the zone says which, a few times, then the author is told.
+        const unsure = busy(e) || e instanceof CloudflareUnreachable || (e instanceof CloudflareRefused && e.status === 404);
+        const again = unsure && attempt < DELETE_TRIES && (await sleep(GONE_PAUSE_MS * attempt, signal).then(() => true, () => false));
+        if (!again) return { left: `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. ${remedy}` };
       }
     }
   }

@@ -1065,7 +1065,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
           ? `Visitors at https://${d.name} will stop reaching this site.`
           : `Visitors may lose access at ${d.name} if it is already in use.`
     });
-    if (sameDomainAsUrl(saved, d.name)) {
+    // As saved now: the address may have been changed while the DNS was looked at.
+    if (sameDomainAsUrl(useStore.getState().snapshot?.state.site.baseUrl ?? '', d.name)) {
       details.push({ kind: 'risk', text: 'This address is set as the website’s Public URL. After removing it, update the Public URL and publish again.' });
     }
     details.push({ kind: 'keep', text: 'Your website files and local project aren’t changed.' });
