@@ -1091,5 +1091,16 @@ export interface HostingDomainRequest {
 /** What adding or checking a domain came to: the domain as the host has it now. */
 export type HostingDomainResult = { ok: true; domain: HostingDomain } | HostingFailure;
 
-/** What removing a domain came to. */
-export type HostingRemoveDomainResult = { ok: true } | HostingFailure;
+/**
+ * What removing a domain does to its DNS (#3326), read before the author confirms it: `made`, the DNS record SiteOrigin
+ * Builder made for it is there, and goes with the domain; `kept`, there is none (its DNS is kept elsewhere, or the record
+ * at the name is someone else's), so its records stay as they are; `unknown`, the host did not say.
+ */
+export type HostingDomainDns = 'made' | 'kept' | 'unknown';
+export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns } | HostingFailure;
+
+/**
+ * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Builder made for it
+ * is still there, or could not be looked for: which record, why, and what the author does about it.
+ */
+export type HostingRemoveDomainResult = { ok: true; left?: string } | HostingFailure;

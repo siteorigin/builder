@@ -1326,6 +1326,7 @@ function registerIpc() {
   handle('project:hostingDomains', (bindingId: unknown) => controller.hostingDomains(bindingId));
   handle('project:hostingAddDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingAddDomain(request)));
   handle('project:hostingCheckDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingCheckDomain(request)));
+  handle('project:hostingDomainDns', (request: unknown) => controller.hostingDomainDns(request));
   handle('project:hostingRemoveDomain', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingRemoveDomain(request)));
   // Publishing to a Git repository over HTTPS (#2289). A token comes from the editor only to connect, and never goes back.
   // Checking only reads (the host's branches and the project's publications), so a project open read-only can be checked.
