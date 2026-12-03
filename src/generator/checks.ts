@@ -43,6 +43,7 @@ import { itemStylesOf, liveItemStyles, repeatedPartList } from '@shared/item-sty
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
 import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
+import { isMenuSection, menuSection } from './menu-section';
 import { headingInMarkdownOnly, itemHeadingTag, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
@@ -1461,6 +1462,12 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
         if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'embedded content', fix: 'Paste the address or embed code of the content' });
         return;
       }
+      // The Menu / price list is its heading over the items its code groups, so it is read as that code reads them (#2283).
+      if (isMenuSection(def) && !menuSection(def, props, n).groups.some((g) => g.items.length)) {
+        const list = def.properties.items;
+        if (!hidden() && list?.type === 'list') report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), ...listFix(state, n, 'items', list, false, entry) });
+        return;
+      }
       // A Compact video with no player and no caption shows nothing, as does a Compact map or embed with nothing to show
       // and no caption; any other code shows what its own markup says.
       if (isComponent(def, 'block.video') && !plays(props.url) && !plainText(props.caption)) return;
@@ -1794,7 +1801,8 @@ const COMPARE_PLAN_GATES: Record<string, (c: GateContext) => boolean> = Object.f
  * Marked text a Foundation section's markup shows only in some states, where having words is not enough: the
  * screenshot hero's frame title only in its window frame, the comparison's highlight label only over a highlighted
  * plan it shows (its third only while that has a name) and its plans' words as COMPARE_PLAN_GATES says, the bento's
- * featured card only while its placement shows it, and a testimonial's initials only without a portrait.
+ * featured card only while its placement shows it, a testimonial's initials only without a portrait, and the
+ * price list's words only while its placement shows the parts they are in.
  */
 const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolean>> = {
   'hero.screenshot': { frameTitle: ({ variant }) => [undefined, 'window'].includes(variant('frame')) },
@@ -1805,6 +1813,13 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
       return plan === undefined || plan === 'one' || plan === 'two' || (plan === 'three' && thirdPlanShown(c));
     },
     ...COMPARE_PLAN_GATES
+  },
+  // Each item's words are in the part its row is, its name and price in parts of their own there (#2283).
+  'pricing.menu': {
+    heading: (c) => !c.hidden(['heading']),
+    'items.name': (c) => !c.hidden(['item', 'name']),
+    'items.price': (c) => !c.hidden(['item', 'price']),
+    'items.description': (c) => !c.hidden(['item'])
   },
   'block.testimonial': { initials: ({ state, props }) => !shown(props.portrait, state) }
 };
@@ -4425,7 +4440,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed' || asShipped === 'block.audio') return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
-        if (!which) uninspected ||= owner.kind !== 'shell';
+        if (!which && !isMenuSection(def)) uninspected ||= owner.kind !== 'shell';
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
           add({ level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra }, scope);
@@ -4437,6 +4452,15 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           if ((isBinding(layout) ? evaluate(layout, scope) : layout) === 'minimal') return;
           if (shown(props.links, state)) for (const prop of footerColumnHeadings(props.links)) heading(props[prop], 2);
           if (shown(props.contact, state)) heading(props.contactHeading, 2);
+          return;
+        }
+        // The Menu / price list shows its heading at the level its placement chooses, and each category's one below it.
+        if (isMenuSection(def)) {
+          if (codePartsHidden(def, n, ['root'])) return;
+          const menu = menuSection(def, props, n);
+          const at = (partId: string) => (inDef ? {} : { direct: true, partId });
+          heading(menu.heading, levelOf(props.headingLevel), inDef ? {} : { ...at('heading'), levelSource: { kind: 'prop', prop: 'headingLevel' }, levels: [1, 2, 3, 4, 5, 6] });
+          for (const group of menu.groups) heading(group.label, menu.categoryLevel, inDef ? {} : { ...at('category'), levelFromSection: true });
           return;
         }
         if (compare) {
