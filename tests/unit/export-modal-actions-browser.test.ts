@@ -416,7 +416,7 @@ const HOSTING_BRIDGE = `
   };
   const base = new Proxy({}, { get: (_, key) =>
     // Browser sign-in (#2636) switched on for the hosts in window.__signIn; an account connected as window.__methods says.
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false } } } }] })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: window.__webServerTargets ?? { folder: { modes: ['static'], env: false, domains: false } } } }] })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
     : key === 'hostingConnect' ? async (provider, token, replace) => (window.__calls.push(['connect', token, ...(replace ? [replace] : [])]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, connection: { provider, available: true, connected: true, accounts: [], capabilities: { targets: {} } }, accounts: window.__teams, user: 'Sam Example' }))
@@ -451,7 +451,9 @@ const HOSTING_BRIDGE = `
         const answer = window.__setAnswer?.(request);
         if (answer) return answer;
         const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
-        window.__bind({ id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: 'folder', siteId: request.folder, siteName: request.publicUrl.replace('https://', ''), mode: 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null } });
+        // A full site's target is a Node.js app (#3339), named by its folder.
+        const app = request.mode === 'full';
+        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0' } } : {}) });
         // What the server can run (#3336), with the host report to copy.
         return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
       }
@@ -2548,9 +2550,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
-      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' },
-      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 'wrong', trustedFingerprint: key },
-      { protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: key }
+      { mode: 'static', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' },
+      { mode: 'static', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 'wrong', trustedFingerprint: key },
+      { mode: 'static', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: key }
     ]);
     // The website is built for where it is served: Site details › Public URL is set to the address, as an edit.
     expect(await page.evaluate('window.__applied.map((a) => a.operations)')).toEqual([[{ type: 'site.update', baseUrl: 'https://books.example' }]]);
@@ -2693,18 +2695,18 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await folder.and(page.locator(':focus')).waitFor();
     const browses = await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1])');
     expect(browses).toEqual([
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.' },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.', trustedFingerprint: fingerprint },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html/blog', trustedFingerprint: fingerprint },
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint }
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.' },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: '.', trustedFingerprint: fingerprint },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html/blog', trustedFingerprint: fingerprint },
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', auth: 'password', password: 's3cret-password', directory: 'public_html', trustedFingerprint: fingerprint }
     ]);
     await panel.getByLabel('Website address').fill('https://books.example/');
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
     // Saved with the identity accepted while browsing, so the first publish doesn't ask again.
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
-      { protocol: 'ftps', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: fingerprint }
+      { mode: 'static', protocol: 'ftps', host: 'ftp.example.com', username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password', trustedFingerprint: fingerprint }
     ]);
   });
 
@@ -2756,6 +2758,102 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       ['public_html/ftps-test', true],
       ['public_html/ftps-test', true]
     ]);
+  });
+
+  it('sets up a Node.js app for a site with a server: its folder and address, never made, and no subfolder to try it in (#3339)', async () => {
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({
+      state,
+      setup: `window.__binding = null; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.' } : null;`
+    });
+    await chooseDestination(page, 'Web server');
+    const panel = page.getByTestId('web-server-host');
+    // What cPanel's Setup Node.js App must have first: the app, its Node.js and its startup file.
+    expect(await panel.getByTestId('web-server-app-note').innerText()).toMatch(/Setup Node\.js App, with Node\.js \d+\.\d+\.\d+ or newer and its Application startup file set to app\.cjs\./);
+    await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
+    await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    await panel.getByLabel('Website address').fill('https://books.example/');
+    expect(await panel.getByLabel('Folder', { exact: true }).count()).toBe(0);
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('Enter the app’s folder, as cPanel’s Setup Node.js App shows its Application root.');
+    // An app folder the connection can't open is said, and never offered to be made.
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/gone');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('can’t open the app’s folder apps/gone');
+    expect(await panel.getByTestId('web-server-make-folder').count()).toBe(0);
+    // Its browse lists the home's folders with none suggested: public_html is a static site's.
+    await page.evaluate("window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['apps', 'public_html'], truncated: false })");
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await expect.poll(() => panel.getByTestId('web-server-folders').innerText()).toContain('apps');
+    expect(await panel.getByTestId('web-server-browser').innerText()).not.toContain('Suggested');
+    await panel.getByRole('button', { name: 'Close folders' }).click();
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/books/');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    const sent = { mode: 'full', protocol: 'ftps', host: 'ftp.example.com', username: 'books', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' };
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
+      { ...sent, folder: 'apps/gone', appRoot: 'apps/gone' },
+      { ...sent, folder: 'apps/books/', appRoot: 'apps/books' }
+    ]);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1].mode)')).toEqual(['full']);
+    expect(await panel.innerText()).toContain('FTPS to books@ftp.example.com, Node.js app in apps/books');
+  });
+
+  it('opens the Node.js app’s own form when the site gets a server, from the static site’s server and sign-in, and offers no subfolder for an app (#3339)', async () => {
+    const folder = { id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'folder', siteId: 'public_html', siteName: 'books.example', mode: 'static', receipt: null, replaces: null, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'k'.repeat(43) } };
+    await open({
+      setup: `window.__binding = null; window.__bind(${JSON.stringify(folder)}); window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.', canMakeFolder: true } : null;`
+    });
+    const panel = page.getByTestId('web-server-host');
+    await expect.poll(() => panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    // The app's own form: the static site's server and sign-in, and none of its folder or address.
+    await expect.poll(() => panel.getByTestId('web-server-app-note').count()).toBe(1);
+    expect(await panel.getByRole('radio', { name: 'SFTP' }).getAttribute('aria-checked')).toBe('true');
+    expect(await panel.getByLabel('Server', { exact: true }).inputValue()).toBe('ftp.example.com');
+    expect(await panel.getByLabel('User name').inputValue()).toBe('books');
+    expect(await panel.getByLabel('App folder', { exact: true }).inputValue()).toBe('');
+    // Its password is offered for the very same sign-in alone: not on another port.
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
+    await panel.getByLabel('Port').fill('2222');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
+    await panel.getByLabel('Port').fill('');
+    // Nor over FTPS at the same port.
+    await panel.getByRole('radio', { name: 'FTPS' }).click();
+    await panel.getByLabel('Port').fill('22');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
+    await panel.getByRole('radio', { name: 'SFTP' }).click();
+    await panel.getByLabel('Port').fill('');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
+    await panel.getByLabel('Website address').fill('https://app.books.example/');
+    // An app folder the connection can't open is never offered to be made, whatever the answer says.
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/gone');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('can’t open the app’s folder apps/gone');
+    expect(await panel.getByTestId('web-server-make-folder').count()).toBe(0);
+    // At the home folder, Browse never offers the home folder itself as the app's.
+    await page.evaluate("window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['apps', 'public_html'], truncated: false })");
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await expect.poll(() => panel.getByTestId('web-server-folders').innerText()).toContain('apps');
+    expect(await panel.getByRole('button', { name: 'Use the home folder' }).count()).toBe(0);
+    await panel.getByRole('button', { name: 'Close folders' }).click();
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/books');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to app.books.example on Web server');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
+      { mode: 'full', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'apps/gone', appRoot: 'apps/gone', publicUrl: 'https://app.books.example', auth: 'password' },
+      { mode: 'full', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'apps/books', appRoot: 'apps/books', publicUrl: 'https://app.books.example', auth: 'password' }
+    ]);
+    // An app of the author's own there: replaced at the author's word, with no subfolder to try it in.
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate("window.__settlePublish({ ok: false, code: 'existing-site', message: 'The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded.', found: ['package.json'], warnings: [] })");
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
+    expect(await outcome.getByRole('button', { name: 'Try it in a subfolder' }).count()).toBe(0);
+    expect(await outcome.getByRole('button', { name: 'Back up and replace the site' }).getAttribute('class')).toContain('btn-primary');
   });
 
   it('drops a browse’s answer once the server it was asked of changed, and sends no identity accepted for another server (#2660)', async () => {

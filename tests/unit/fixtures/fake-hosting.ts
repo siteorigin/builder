@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { HostingError, type DeployRequest, type HostingProviderAdapter, type HostingServerBuilder, type ServerDeployRequest } from '../../../src/main/hosting/provider';
+import { writeAdapterNodeBuild } from './fake-adapter-node';
 import { hostingDomainName, type HostingCapabilities, type HostingDnsRecord, type HostingDomain, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 
 /** The token the fake host accepts. */
@@ -389,6 +390,14 @@ export function fixtureServerBuilder(opts: { during?: (signal: AbortSignal) => P
       symlinkSync('../../![-]/catchall.func', join(projectDir, out, 'functions/api/hello/__data.json.func'));
       const mount = base ? `/${base}` : '';
       write(`${out}/config.json`, JSON.stringify({ version: 3, routes: [{ handle: 'filesystem' }, { src: `^${mount}/api/hello/?(?:/__data.json)?$`, dest: '/api/hello' }, { src: '/.*', dest: '/![-]/catchall' }] }, null, '\t'));
+    } else if (provider === 'web-server') {
+      // adapter-node's build (#3337): the client files and the prerendered pages each in a folder of their own, under
+      // the site's base path, beside the server that answers everything else.
+      const at = (dir: string) => (base ? `build/${dir}/${base}` : `build/${dir}`);
+      for (const f of filesUnder(join(projectDir, output, 'client')).filter((f) => !f.startsWith('.vite/'))) write(`${at('client')}/${f}`, readFileSync(join(projectDir, output, 'client', f), 'utf8'));
+      for (const f of filesUnder(join(projectDir, output, 'prerendered/pages'))) write(`${at('prerendered')}/${f}`, readFileSync(join(projectDir, output, 'prerendered/pages', f), 'utf8'));
+      writeAdapterNodeBuild(join(projectDir, 'build'), base ? `/${base}` : '');
+      write('build/server/chunks/api.js', chunk);
     } else if (provider === 'netlify') {
       copyServed('build');
       write('.netlify/v1/functions/sveltekit-render.mjs', "import { init } from '../serverless.js';\nexport default init();\nexport const config = { path: '/*', preferStatic: true };\n");

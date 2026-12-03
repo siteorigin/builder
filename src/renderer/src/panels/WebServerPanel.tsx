@@ -12,10 +12,17 @@
  * already in the folder, and the receipt are the shell's (PublishPanel). Test and connect also finds out what the
  * server can run (#3336): the host report it gives is kept as the target is saved (WebServerHostReport), and offered
  * here while the form is shown with the saved target, and on the target's card once where it publishes is settled.
+ *
+ * A site with a server goes to a Node.js app the author already set up in cPanel's Setup Node.js App (#3339): the form
+ * asks for the app's folder (its Application root) and the address it is reached at, says how cPanel must start it,
+ * and never offers to make the folder, which cPanel makes with the app. Each way of publishing keeps its own target; the
+ * other way's server and sign-in fill in a new one's form.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, FolderPlus, Server, ShieldCheck } from 'lucide-react';
-import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerHost, webServerPortField, webServerPortOnProtocol, type HostingBinding, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
+import { WEB_SERVER_DEFAULT_PORTS, WEB_SERVER_PROTOCOL_LABELS, webServerHost, webServerPortField, webServerPortOnProtocol, type WebServerBindingRequest, type WebServerBrowseRequest, type WebServerIdentityShown, type WebServerProtocol } from '@shared/hosting';
+import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
+import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
 import { checkPublicUrl, checkSiteUrl } from '@shared/public-url';
 import { api, applyOps, getState, useStore } from '../store';
 import { Segmented, Spinner } from '../components/ui';
@@ -72,21 +79,27 @@ export function subfolderOf(folder: string, url: string, name = 'new-site'): { f
   return { folder: base === '/' ? `/${name}` : base ? `${base}/${name}` : name, publicUrl: `${url.replace(/\/+$/, '')}/${name}` };
 }
 
-export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWorking, subfolder, subfolderTaken }: HostPanelProps) {
+export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hold, setWorking, subfolder, subfolderTaken }: HostPanelProps) {
   const ids = useId();
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   const siteUrl = useStore((s) => s.snapshot?.state.site.baseUrl ?? '');
-  const server = binding?.server ?? null;
+  // This way of publishing's own target (a static site's folder, or a full site's Node.js app, #3339): never the other way's.
+  const own = bindings[mode] ?? (binding?.mode === mode ? binding : null);
+  const server = own?.server ?? null;
+  // The other way's server and sign-in, which a new target here starts from: the same account usually has both.
+  const kin = server ? null : (bindings[mode === 'full' ? 'static' : 'full']?.server ?? null);
+  const known = server ?? kin;
+  const app = mode === 'full';
   const fresh = (): Draft => ({
-    protocol: server?.protocol ?? 'ftps',
-    host: server?.host ?? '',
+    protocol: known?.protocol ?? 'ftps',
+    host: known?.host ?? '',
     // A default port is left empty, to follow the protocol (#3288).
-    port: server ? webServerPortField(server.protocol, server.port) : '',
-    username: server?.username ?? '',
+    port: known ? webServerPortField(known.protocol, known.port) : '',
+    username: known?.username ?? '',
     // A new target's folder is chosen (Browse…) or typed: none is assumed, as not every host serves from public_html.
     folder: server ? (server.folder === '.' ? '' : server.folder) : '',
     publicUrl: server?.publicUrl ?? (checkPublicUrl(siteUrl).ok ? siteUrl : ''),
-    auth: server?.auth ?? 'password',
+    auth: known?.auth ?? 'password',
     password: '',
     privateKey: '',
     passphrase: ''
@@ -120,14 +133,27 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     mounted.current = true;
     return () => void (mounted.current = false);
   }, []);
-  // A target chosen or changed elsewhere (another window, a folder adopted) is shown as it is now.
-  const boundKey = server ? `${binding!.id}:${server.protocol}:${server.port}:${server.auth}:${server.trustedFingerprint ?? ''}` : '';
+  // A target chosen or changed elsewhere (another window, a folder adopted) is shown as it is now; so is the other way's.
+  const boundKey = `${mode}:${server ? `${own!.id}:${server.protocol}:${server.port}:${server.auth}:${server.trustedFingerprint ?? ''}` : ''}`;
+  /** The way of publishing the form was last shown for. */
+  const shownMode = useRef(mode);
   useEffect(() => {
     closeBrowse();
     setAccepted(null);
     setOffer(null);
     setNewIn(null);
-    if (!server) return setEditing(true);
+    // Another way of publishing (#3339): its own target's form, never what was typed or said for the other way's.
+    const otherWay = shownMode.current !== mode;
+    shownMode.current = mode;
+    if (otherWay) {
+      setChallenge(null);
+      setProblem('');
+      setNote('');
+    }
+    if (!server) {
+      if (otherWay) setDraft(fresh());
+      return setEditing(true);
+    }
     setEditing(false);
     setDraft(fresh());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,7 +161,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   // Asked to try the site in a subfolder first (an old site is in the folder): the form opens on one, to confirm.
   // Taken once, whether the panel was showing when it was asked or opens for it.
   useEffect(() => {
-    if (!subfolder || !server) return;
+    // A Node.js app's folder is the app's own: there is no subfolder to try it in.
+    if (!subfolder || !server || app) return;
     subfolderTaken?.();
     closeBrowse();
     setDraft({ ...fresh(), ...subfolderOf(server.folder, server.publicUrl) });
@@ -185,6 +212,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     setProblem('');
     setBrowse({ status: 'loading', directory });
     const request: WebServerBrowseRequest = {
+      mode,
       protocol: d.protocol,
       host: d.host,
       ...(d.port.trim() ? { port: Number(d.port.trim()) } : {}),
@@ -214,7 +242,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
   };
   // The same user on the same server signing in the same way keeps its password or key, over SFTP or FTPS and at any
   // port (#3294): those change only how Builder connects.
-  const keepsCredential = !!server && draft.auth === server.auth && webServerHost(draft.host) === server.host && draft.username.trim() === server.username;
+  // The other way's is kept for the very same sign-in alone (#3339), as the main process keeps it.
+  const keepsCredential = !!known && draft.auth === known.auth && webServerHost(draft.host) === known.host && draft.username.trim() === known.username && (!!server || (draft.protocol === known.protocol && portOf(draft) === known.port));
 
   /**
    * Test and connect, then save: with `trusted`, the identity the author just accepted for the server it showed; with
@@ -227,24 +256,28 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     setChallenge(null);
     setOffer(null);
     if (!server && !draft.folder.trim()) {
-      setProblem('Choose the folder the website goes in. Browse… lists the folders in your account.');
+      setProblem(app ? 'Enter the app’s folder, as cPanel’s Setup Node.js App shows its Application root. Browse… lists the folders in your account.' : 'Choose the folder the website goes in. Browse… lists the folders in your account.');
       requestAnimationFrame(() => folderRef.current?.focus());
       return;
     }
     // The project the form was saved in: an answer that comes once another is open changes nothing of that one.
     const opening = getState().snapshot?.workspaceKey;
     const url = checkPublicUrl(draft.publicUrl);
-    if (!url.ok || !url.url) return setProblem(url.ok ? 'Enter the address visitors reach the folder at, starting with https://.' : url.message);
+    if (!url.ok || !url.url) return setProblem(url.ok ? `Enter the address visitors reach the ${app ? 'app' : 'folder'} at, starting with https://.` : url.message);
     const port = draft.port.trim() ? Number(draft.port.trim()) : undefined;
     const fingerprint = trusted ?? acceptedNow;
     // A new subfolder of the folder a subfolder was asked for in, on the same server: made when it isn't there.
-    const makeFolder = make || (!!server && newIn !== null && endpointOf(draft) === endpointOf(fresh()) && draft.username.trim() === server.username && parentFolder(draft.folder.trim().replace(/\/+$/, '')) === newIn);
+    // Never an app's: cPanel makes its folder with the app.
+    const makeFolder = !app && (make || (!!server && newIn !== null && endpointOf(draft) === endpointOf(fresh()) && draft.username.trim() === server.username && parentFolder(draft.folder.trim().replace(/\/+$/, '')) === newIn));
     const request: WebServerBindingRequest = {
+      mode,
       protocol: draft.protocol,
       host: draft.host,
       ...(port !== undefined ? { port } : {}),
       username: draft.username.trim(),
       folder: draft.folder,
+      // The app's folder as this connection sees it is the one cPanel names (an FTP account limited to it is #3343's).
+      ...(app ? { appRoot: draft.folder.trim().replace(/\/+$/, '') } : {}),
       publicUrl: url.url,
       auth: draft.auth,
       ...(draft.auth === 'password' ? (draft.password ? { password: draft.password } : {}) : draft.privateKey ? { privateKey: draft.privateKey, ...(draft.passphrase ? { passphrase: draft.passphrase } : {}) } : {}),
@@ -266,7 +299,8 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
         // A server whose identity the author hasn't accepted: nothing was sent to it, and nothing saved.
         if (r.code === 'untrusted-server' && 'identity' in r) return void setChallenge({ endpoint, identity: r.identity, message: r.message, ...(make ? { make: folderKey(draft) } : {}) });
         // The folder isn't there and can be made: asked about, for this account and folder alone.
-        if ('canMakeFolder' in r && getState().snapshot?.workspaceKey === opening) return void setOffer({ endpoint, username: draft.username.trim(), folder: draft.folder.trim(), message: r.message });
+        // Never an app's folder, which cPanel makes: its message is said as any other.
+        if (!app && 'canMakeFolder' in r && getState().snapshot?.workspaceKey === opening) return void setOffer({ endpoint, username: draft.username.trim(), folder: draft.folder.trim(), message: r.message });
         return void setProblem(r.message);
       }
       // What the server can run, for the target saved: shown on its card, whether or not this form is still there.
@@ -279,7 +313,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
         closeBrowse();
       }
       // A website already in the folder is the first publish's to ask about, with what it would replace.
-      const existing = r.existingSite ? ' The folder already holds a website: publishing asks before replacing it, and can try the new site in a subfolder instead.' : '';
+      const existing = r.existingSite ? (app ? ' The app’s folder already holds an app of its own: publishing asks before replacing it.' : ' The folder already holds a website: publishing asks before replacing it, and can try the new site in a subfolder instead.') : '';
       if (existing && mounted.current) setNote(`Connected.${existing}`);
       // The website is built for where it is served: Site details › Public URL follows the address the target was saved
       // with, as an edit. One that can't be made is said; the publish then stops until they match.
@@ -328,7 +362,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           <HostMark provider="web-server" decorative className="host-panel-mark" />
           <span className="web-server-head-text">
             <strong id={`${ids}-title`}>Your own web server</strong>
-            <span>{`${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, folder ${server.folder}`}</span>
+            <span>{`${WEB_SERVER_PROTOCOL_LABELS[server.protocol]} to ${server.username}@${server.host}${server.port === WEB_SERVER_DEFAULT_PORTS[server.protocol] ? '' : `:${server.port}`}, ${app ? `Node.js app in ${own?.app?.root ?? server.folder}` : `folder ${server.folder}`}`}</span>
           </span>
           {server && !editing && (
             <button type="button" className="btn" aria-disabled={off || undefined} onClick={() => !off && (closeBrowse(), setAccepted(null), setChallenge(null), setOffer(null), setNewIn(null), setDraft(fresh()), setEditing(true), setNote(''), requestAnimationFrame(() => hostRef.current?.focus()))}>
@@ -337,14 +371,18 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           )}
         </div>
       )}
-      {mode === 'full' && <p className="web-server-note">A web server takes a static site from SiteOrigin Builder. Choose Static site under Site type to publish there.</p>}
+      {app && !server && (
+        <p className="web-server-note" data-testid="web-server-app-note">
+          A site with a server goes to a Node.js app you set up first in cPanel’s Setup Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer and its Application startup file set to {WEB_SERVER_STARTUP_FILE}. Builder uploads the site into the app’s folder and restarts the app each time you publish.
+        </p>
+      )}
       {note && (
         <p className="web-server-note" role="status" data-testid="web-server-note">
           {note}
         </p>
       )}
-      {binding && !editing && <WebServerHostReport binding={binding} />}
-      {editing && mode === 'static' && (
+      {own && !editing && <WebServerHostReport binding={own} />}
+      {editing && (
         <form className="web-server-form" onSubmit={(e) => void save(e)} noValidate data-testid="web-server-form">
           <div className="field">
             <span className="field-label" id={`${ids}-protocol`}>
@@ -412,20 +450,24 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
           )}
           <span className="field-hint">Kept on this computer, outside your website’s files, for this folder alone. It is never shown again.</span>
           <div className="field">
-            <label htmlFor={`${ids}-folder`}>Folder</label>
+            <label htmlFor={`${ids}-folder`}>{app ? 'App folder' : 'Folder'}</label>
             <div className="web-server-row">
-              <input ref={folderRef} id={`${ids}-folder`} className="input web-server-grow" autoComplete="off" spellCheck={false} placeholder="Choose a folder" value={draft.folder} readOnly={off} onChange={(e) => set('folder', e.target.value)} />
+              <input ref={folderRef} id={`${ids}-folder`} className="input web-server-grow" autoComplete="off" spellCheck={false} placeholder={app ? 'apps/mysite' : 'Choose a folder'} value={draft.folder} readOnly={off} onChange={(e) => set('folder', e.target.value)} />
               <button type="button" className="btn" aria-disabled={off || browse?.status === 'loading' || undefined} aria-expanded={!!browse} aria-controls={`${ids}-browser`} onClick={() => (browse ? closeBrowse() : void openFolder('.'))}>
                 <FolderOpen size={13} aria-hidden /> {browse ? 'Close folders' : 'Browse…'}
               </button>
             </div>
-            <span className="field-hint">Where the website is served from, usually public_html. Browse signs in and lists the folders in your account’s home.</span>
-            {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
+            <span className="field-hint">
+              {app
+                ? `The app’s Application root in cPanel’s Setup Node.js App, inside your home folder. Its Application startup file must be ${WEB_SERVER_STARTUP_FILE}. Browse signs in and lists the folders in your account’s home.`
+                : 'Where the website is served from, usually public_html. Browse signs in and lists the folders in your account’s home.'}
+            </span>
+            {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} app={app} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
           </div>
           <div className="field">
             <label htmlFor={`${ids}-url`}>Website address</label>
             <input id={`${ids}-url`} className="input" type="url" autoComplete="off" spellCheck={false} placeholder="https://example.com" value={draft.publicUrl} readOnly={off} onChange={(e) => set('publicUrl', e.target.value)} />
-            <span className="field-hint">The address visitors reach that folder at. Search and sharing links use it.</span>
+            <span className="field-hint">{app ? 'The address visitors reach the app at: its domain and Application URL in cPanel. Search and sharing links use it.' : 'The address visitors reach that folder at. Search and sharing links use it.'}</span>
           </div>
           <div className="web-server-actions">
             <button type="submit" className="btn btn-primary" aria-disabled={off || browse?.status === 'loading' || undefined} aria-describedby={problem ? `${ids}-problem` : undefined}>
@@ -450,7 +492,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
               close={() => setChallenge(null)}
             />
           )}
-          {offered && (
+          {offered && !app && (
             <div className="web-server-trust" role="alert" data-testid="web-server-make-folder">
               <span id={`${ids}-offer`}>{offered.message}</span>
               <div className="web-server-actions">
@@ -514,11 +556,13 @@ function TrustPrompt({ identity, message, off, trust, close }: { identity: WebSe
  * picks the one shown. At the account's home, public_html (where cPanel serves a website from) is suggested. A server
  * whose identity Builder hasn't seen asks for the author's word first, with the fingerprint to check.
  */
-function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: string; browse: Browse; off: boolean; open(dir: string): void; trust(fingerprint: string): void; choose(dir: string): void; close(): void }) {
+function FolderBrowser({ id, browse, off, app = false, open, trust, choose, close }: { id: string; browse: Browse; off: boolean; /** Choosing a Node.js app's folder (#3339): never the home folder, and public_html is not suggested. */ app?: boolean; open(dir: string): void; trust(fingerprint: string): void; choose(dir: string): void; close(): void }) {
   const dir = browse.directory;
   const up = parentFolder(dir);
   const trail = folderTrail(dir);
-  const suggested = browse.status === 'list' && dir === '.' && browse.folders.includes(SUGGESTED_FOLDER);
+  const suggested = !app && browse.status === 'list' && dir === '.' && browse.folders.includes(SUGGESTED_FOLDER);
+  // An app's folder is one inside the home folder, as cPanel's Setup Node.js App makes it.
+  const choosable = !(app && (dir === '.' || dir === '/'));
   return (
     <div className="web-server-browser" id={id} role="group" aria-label="Folders on the server" data-testid="web-server-browser" aria-busy={browse.status === 'loading' || undefined}>
       {browse.status === 'trust' ? (
@@ -564,9 +608,11 @@ function FolderBrowser({ id, browse, off, open, trust, choose, close }: { id: st
             </>
           )}
           <div className="web-server-actions">
-            <button type="button" className="btn btn-primary" aria-disabled={off || browse.status !== 'list' || undefined} onClick={() => !off && browse.status === 'list' && choose(dir)}>
-              Use {dir === '.' ? 'the home folder' : dir.split('/').filter(Boolean).pop() ?? dir}
-            </button>
+            {choosable && (
+              <button type="button" className="btn btn-primary" aria-disabled={off || browse.status !== 'list' || undefined} onClick={() => !off && browse.status === 'list' && choose(dir)}>
+                Use {dir === '.' ? 'the home folder' : dir.split('/').filter(Boolean).pop() ?? dir}
+              </button>
+            )}
             <button type="button" className="btn" onClick={close}>
               Close
             </button>

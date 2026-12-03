@@ -77,13 +77,13 @@ describe('a full site’s target on a web server', () => {
     expect(refused.filter(([, b]) => bindingOk(b)).map(([what]) => what)).toEqual([]);
   });
 
-  it('isn’t offered yet: a web server still claims a static site alone', () => {
+  it('takes a static site in a folder and a full site in a Node.js app (#3339), and neither in the other', () => {
     expect(HOSTING_PROVIDER_KINDS['web-server']).toEqual(['folder', 'app']);
     expect(hostingKindTakes('web-server', 'folder', 'full')).toBe(false);
     expect(hostingKindTakes('web-server', 'app', 'static')).toBe(false);
     expect(hostingCan(WEB_SERVER_CAPABILITIES, 'folder', 'static')).toBe(true);
     expect(hostingCan(WEB_SERVER_CAPABILITIES, 'folder', 'full')).toBe(false);
-    expect([hostingCan(WEB_SERVER_CAPABILITIES, 'app', 'full'), hostingCan(WEB_SERVER_CAPABILITIES, 'app', 'static')]).toEqual([false, false]);
+    expect([hostingCan(WEB_SERVER_CAPABILITIES, 'app', 'full'), hostingCan(WEB_SERVER_CAPABILITIES, 'app', 'static')]).toEqual([true, false]);
     expect([hostingKindNoun('app'), hostingKindNoun('folder'), hostingKindNoun('pages')]).toEqual(['Node.js app', 'folder', 'pages project']);
   });
 

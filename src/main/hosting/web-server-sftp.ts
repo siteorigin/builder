@@ -7,10 +7,12 @@
 import { createHash } from 'node:crypto';
 import type { Client, ClientChannel, SFTPWrapper } from 'ssh2';
 import { ssh2 } from '../lazy-packages';
-import { CommandRefused, CommandTimedOut, ConnectionLost, credentialSecrets, inParallel, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type RemoteRun, type WebServerConnector, type WebServerIdentity } from './web-server';
+import { CommandRefused, CommandTimedOut, ConnectionLost, credentialSecrets, FolderRefused, inParallel, reasonOf, WebServerError, type RemoteEntry, type RemoteFolder, type RemoteRun, type WebServerConnector, type WebServerIdentity } from './web-server';
 
 /** SFTP's status for a path that isn't there. */
 const NO_SUCH_FILE = 2;
+/** SFTP's status for a request the server refused this account (SSH_FX_PERMISSION_DENIED). */
+const PERMISSION_DENIED = 3;
 /** SFTP's status for a request the server doesn't take. */
 const OP_UNSUPPORTED = 8;
 const CONNECT_TIMEOUT_MS = 20_000;
@@ -243,6 +245,8 @@ function sftpFolder(conn: Client, sftp: SFTPWrapper, gone: () => boolean, secret
         return out;
       } catch (e) {
         if (missing(e)) return null;
+        // Refused: told apart, for a Node.js app's folder the connection can't open (#3339). Its reply is said as before.
+        if ((e as { code?: unknown })?.code === PERMISSION_DENIED) throw Object.assign(new FolderRefused((e as Error).message), { code: PERMISSION_DENIED });
         throw e;
       }
     },

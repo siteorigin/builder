@@ -97,9 +97,10 @@ export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPa
 
 /**
  * The ways of publishing each host's own controls choose a target for: Cloudflare's a Pages project for a static site
- * and a Worker for a full site (#2530); Netlify's and Vercel's a site that takes either way (#2526).
+ * and a Worker for a full site (#2530); Netlify's and Vercel's a site that takes either way (#2526); a web server's a
+ * folder for a static site and a Node.js app for a full site (#3339).
  */
-export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = { cloudflare: ['static', 'full'], netlify: ['static', 'full'], vercel: ['static', 'full'], 'web-server': ['static'] };
+export const HOST_PANEL_MODES: Partial<Record<HostingProviderId, readonly HostingPublishMode[]>> = { cloudflare: ['static', 'full'], netlify: ['static', 'full'], vercel: ['static', 'full'], 'web-server': ['static', 'full'] };
 
 /** No target for either way of publishing. */
 const NO_BINDINGS: HostingBindings = { static: null, full: null };
@@ -1136,6 +1137,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <>
                 <strong id={`${targetId}-existing`}>{outcome.message}</strong>
                 <span className="publish-receipt-actions">
+                  {/* A Node.js app's folder is the app's own (#3339): there is no subfolder to try it in. */}
+                  {binding?.kind !== 'app' && (
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -1153,7 +1156,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                   >
                     Try it in a subfolder
                   </button>
-                  <button type="button" className="btn" aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && onPublish({ replaceSite: true })}>
+                  )}
+                  <button type="button" className={binding?.kind === 'app' ? 'btn btn-primary' : 'btn'} aria-describedby={`${targetId}-existing`} aria-disabled={locked || unavailable || !hosting.publishable || undefined} onClick={() => !(locked || unavailable || !hosting.publishable) && onPublish({ replaceSite: true })}>
                     Back up and replace the site
                   </button>
                 </span>
