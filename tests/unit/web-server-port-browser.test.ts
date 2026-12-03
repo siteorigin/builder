@@ -127,6 +127,8 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
     const password = page.getByLabel('Password', { exact: true });
     const kept = 'Saved: leave empty to keep it';
     expect(await password.getAttribute('placeholder')).toBe(kept);
+    await port.fill('2222');
+    expect(await password.getAttribute('placeholder')).toBe(kept);
     await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
     await port.fill('2121');
     expect(await password.getAttribute('placeholder')).toBe(kept);

@@ -385,6 +385,7 @@ describe('publishing to the author’s own web server', () => {
     expect(await c.hostingSetWebServer(at.request({ password: undefined }))).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: host.fingerprint, changed: false } });
     const back = await c.hostingSetWebServer(at.request({ password: undefined, trustedFingerprint: host.fingerprint }));
     expect(back).toMatchObject({ ok: true, binding: { id: was.id, receipt: { url: 'https://books.example/' }, server: { protocol: 'sftp', port: host.port } } });
+    expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
     // Another user name on the server is not the account the password was kept for: it isn't sent there.
     expect(await c.hostingSetWebServer(at.request({ username: 'someone-else', password: undefined }))).toMatchObject({ ok: false, code: 'invalid' });
   });
@@ -443,6 +444,48 @@ describe('publishing to the author’s own web server', () => {
     expect(await c.hostingSetWebServer(at.request({ protocol: 'ftps', port: ftps.port, password: undefined, trustedFingerprint: ftps.fingerprint }))).toMatchObject({ ok: false, code: 'failed' });
     // It landed: FTPS, with the password it signs in with kept for it.
     expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { id: was.id, server: { protocol: 'ftps' } } });
+    expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('asks again before replacing a website found over SFTP once the target signs in over FTPS (#3294)', async () => {
+    const at = await site();
+    const { c, host, served } = at;
+    writeFileSync(join(served(), 'index.php'), '<?php // WordPress');
+    await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: false, code: 'existing-site' });
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    mkdirSync(join(ftps.root, 'public_html'));
+    const over = { protocol: 'ftps' as const, port: ftps.port, password: undefined };
+    expect(await c.hostingSetWebServer(at.request(over))).toMatchObject({ code: 'untrusted-server' });
+    expect(await c.hostingSetWebServer(at.request({ ...over, trustedFingerprint: ftps.fingerprint }))).toMatchObject({ ok: true });
+    // The FTPS account's folder of that name holds another website: the word given for the one over SFTP isn't taken for it.
+    writeFileSync(join(ftps.root, 'public_html', 'index.html'), '<h1>Another site</h1>');
+    expect(await publish(c, { replaceSite: true })).toMatchObject({ ok: false, code: 'existing-site', found: ['index.html'] });
+    expect(readFileSync(join(ftps.root, 'public_html', 'index.html'), 'utf8')).toBe('<h1>Another site</h1>');
+    // Asked there, it is replaced at the author's word.
+    expect(await publish(c, { replaceSite: true })).toMatchObject({ ok: true, backup: { files: 1 } });
+  });
+
+  it.runIf(FTPS_HOST_AVAILABLE)('puts the password back for SFTP when keeping it for FTPS fails (#3294)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    await trusted(at);
+    expect(await publish(c)).toMatchObject({ ok: true });
+    const ftps = await startFtpsHost({ username: host.username, password: PASSWORD });
+    ftpsHosts.push(ftps);
+    mkdirSync(join(ftps.root, 'public_html'));
+    const over = { protocol: 'ftps' as const, port: ftps.port, password: undefined };
+    expect(await c.hostingSetWebServer(at.request(over))).toMatchObject({ code: 'untrusted-server' });
+    // Kept for FTPS, and then said to have failed (the folder's sync, say).
+    const set = c.webServerCredentials.set.bind(c.webServerCredentials);
+    c.webServerCredentials.set = async (...args) => {
+      c.webServerCredentials.set = set;
+      await set(...args);
+      throw new Error('could not be confirmed');
+    };
+    expect(await c.hostingSetWebServer(at.request({ ...over, trustedFingerprint: ftps.fingerprint }))).toMatchObject({ ok: false, code: 'failed' });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { server: { protocol: 'sftp' } } });
     expect(await publish(c)).toMatchObject({ ok: true, firstPublish: false });
   });
 

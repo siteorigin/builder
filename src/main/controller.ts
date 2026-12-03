@@ -9394,6 +9394,8 @@ export class Controller {
   private hostingDomainWrites = new Set<{ owner: DeployOwner }>();
   /** The projects whose web server target is being kept as it was saved (hostingSetWebServer): no publish starts meanwhile. */
   private webServerSaving = new Set<ProjectSession>();
+  /** Where each web server target last found a website in its folder (#2659): replacing it is agreed to there alone (#3294). */
+  private webServerFound = new Map<string, { s: ProjectSession; endpoint: string }>();
   private settingEnv(s: ProjectSession | null): boolean {
     if (!s) return false;
     const owner = this.deployOwner(s);
@@ -10782,7 +10784,11 @@ export class Controller {
       // A folder on the author's own web server (#2659): signed in to with the credential kept for this target alone.
       let web: WebServerHostAdapter | null = null;
       if (binding.server) {
-        const ready = await this.webServerHostFor(s, binding, r.replaceSite === true);
+        // Replacing the website found in the folder is agreed to for the server it was found on: a target saved to sign
+        // in another way since (#3294) is asked again, as that server's folder may hold another website.
+        const found = this.webServerFound.get(binding.id);
+        const replaceSite = r.replaceSite === true && found?.s === s && found.endpoint === Controller.webServerEndpoint(binding.server);
+        const ready = await this.webServerHostFor(s, binding, replaceSite);
         if ('ok' in ready) return { ...ready, warnings: [] };
         web = ready;
       }
@@ -11177,6 +11183,7 @@ export class Controller {
       this.webServerSeen.set(bound.id, { s, endpoint: Controller.webServerEndpoint(bound.server!), identity: q.identity });
       return { ok: false, code: 'untrusted-server', message: redact(q.message), identity: q.identity, warnings, ...backup };
     }
+    this.webServerFound.set(bound.id, { s, endpoint: Controller.webServerEndpoint(bound.server!) });
     return { ok: false, code: 'existing-site', message: redact(q.message), found: q.found, warnings, ...backup };
   }
 
