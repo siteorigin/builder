@@ -469,7 +469,7 @@ export function hostReportText(probe: HostProbe, made: { builder: string; at: Da
     `Builder: ${made.builder}`,
     `Made: ${made.at.toISOString().replace(/\.\d+Z$/, 'Z')}`,
     `Protocol: ${facts.protocol.toUpperCase()}`,
-    `Server software: ${probe.software ? said(probe.software) : 'not recognised'}`,
+    `Server software: ${probe.software ? said(probe.software) : 'not recognized'}`,
     '',
     `Node.js apps: ${verdictSaid(probe, said)}.`,
     `The build needs Node.js ${minNode} or newer.`,
