@@ -717,7 +717,11 @@ export function LayersPanel() {
     const shown = getState();
     const structure = structureOffered(shown);
     if (picked && inGroup(picked, ref) && structure) return openGroupMenu(el, picked);
+    // A part picked in one item on the page stays that item's: its row is for the part in every item.
+    const on = shown.selection;
+    if (ref.partId && on?.itemPath?.length && selectionKeysOf(on).bare === refKey(ref)) ref = { ...ref, itemPath: on.itemPath };
     setState({ selection: ref });
+    const partSeen = partDeletable(shown, ref);
     const tree = treeFor(st, ref.owner);
     if (!tree) return;
     const node = tree.nodes[ref.instancePath[0] ?? ref.nodeId];
@@ -841,7 +845,7 @@ export function LayersPanel() {
             ? slotItems
             : [],
         // A part of a placed section goes when it shows an optional property (#3356).
-        editable && !fixed ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }] : partDeletable(shown, ref) ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(ref) }] : []
+        editable && !fixed ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }] : partSeen !== null ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(ref, partSeen, true) }] : []
       ])
     ];
     // A row (treeitem) is not a menu button: open at the row and return focus to it, without marking it expanded.

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ComponentDefinition, ElementRef, ImageValue, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
@@ -24,6 +24,7 @@ const bridge = {
   project: {
     apply: (batch: Parameters<ProjectSession['apply']>[0], opts: { label?: string } = {}) => session.apply(batch, { label: opts.label ?? 'Edit', source: 'user' }).then(refresh),
     undo: () => session.undo().then(refresh),
+    snapshot: async () => ({ state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' }),
     saveLocalState: async () => {}
   },
   ai: { stop: async () => {} },
@@ -42,15 +43,15 @@ interface EditorState {
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState>) => void };
-const actions = (await load('../../src/renderer/src/lib/actions')) as { deleteLayers: () => Promise<void>; deletePart: (ref: ElementRef) => Promise<void> };
-const parts = (await load('../../src/renderer/src/lib/part-delete')) as { partDeletable: (s: EditorState, ref: ElementRef) => boolean; partDelete: (s: EditorState, ref: ElementRef) => { why?: string } | null };
+const actions = (await load('../../src/renderer/src/lib/actions')) as { deleteLayers: () => Promise<void>; deletePart: (ref: ElementRef, seen?: string | null) => Promise<void> };
+const remote = (await load('../../src/renderer/src/lib/remote-snapshot')) as { remoteOpening: (joinId: string) => string };
+const parts = (await load('../../src/renderer/src/lib/part-delete')) as { partDeletable: (s: EditorState, ref: ElementRef) => string | null; partDelete: (s: EditorState, ref: ElementRef) => { why?: string } | null };
 
 function refresh<T>(r: T): T {
   store.setState({ snapshot: { state: session.state, revision: session.revision, history: session.historyInfo(), workspaceKey: opening, aiBusy: false, dir: 'project' } as unknown as ProjectSnapshot });
   return r;
 }
 
-const NO_IMAGE: ImageValue = { assetId: null, alt: '' };
 /** A design with an optional text, a button, rows with optional fields, and parts no one property takes away. */
 function cardDesign(): ComponentDefinition {
   const spec: ComponentSpec = {
@@ -66,6 +67,8 @@ function cardDesign(): ComponentDefinition {
       bare: P.str('Tagline', 'Always here'),
       badge: P.str('Badge', 'New'),
       note: P.str('Note', 'Beside the badge'),
+      offer: P.str('Offer', 'Half price'),
+      twice: P.str('Twice', 'Shown twice'),
       cta: P.str('Button label', 'Book'),
       ctaLink: P.link('Button link', { type: 'url', target: 'https://example.com' }),
       items: P.list('Testimonials', 'Testimonial', { quote: P.str('Quote', 'Words', { required: true } as never), role: P.str('Role', 'Owner') }, [
@@ -73,7 +76,7 @@ function cardDesign(): ComponentDefinition {
         { quote: 'Two', role: 'Baker' }
       ])
     },
-    parts: {},
+    parts: { role: { nodeId: 'role', label: 'Subtitle', styleControls: [] }, eyebrow: { nodeId: 'eyebrow', label: 'Kicker', styleControls: [] } },
     build: (b) =>
       b.el('root', 'section', {}, [
         b.el('kicker', 'div', { when: prop('eyebrow') }, [b.text('eyebrow', 'p', prop('eyebrow'))]),
@@ -81,6 +84,10 @@ function cardDesign(): ComponentDefinition {
         b.text('bare', 'p', prop('bare')),
         b.text('badge', 'p', prop('badge'), { when: prop('badge') }),
         b.text('note', 'p', prop('note'), { when: prop('badge') }),
+        b.text('offer', 'p', prop('offer'), { when: prop('offer') }),
+        b.text('soon', 'p', 'Offers soon', { unless: { ref: prop('offer'), ne: '' } as never }),
+        b.text('twice', 'p', prop('twice'), { when: prop('twice') }),
+        b.text('again', 'h3', prop('twice')),
         b.link('cta', prop('ctaLink'), prop('cta'), 'primary', { when: prop('cta') }),
         b.text('fixed', 'p', 'Written in the design'),
         b.repeat('rows', 'items', [b.el('row', 'article', {}, [b.text('quote', 'blockquote', item('quote')), b.text('role', 'span', item('role'), { when: item('role') })])])
@@ -99,7 +106,7 @@ function project(): ProjectState {
     s.components[def.id] = def;
     return def;
   };
-  placed = { cards: makeInstance(cards, { eyebrow: 'Kind words from us' }), quotes: makeInstance(foundation('testimonials.grid'), { heading: 'What they say' }), hero: makeInstance(foundation('hero.centered'), { eyebrow: 'Studio', primaryLabel: 'Book', primaryLink: { type: 'url', target: 'https://example.com' } }) };
+  placed = { cards: makeInstance(cards, { eyebrow: 'Kind words from us' }), quotes: makeInstance(foundation('testimonials.grid'), { heading: 'What they say' }), hero: makeInstance(foundation('hero.centered'), { eyebrow: 'Studio', primaryLabel: 'Book', heading: 'Rooms that work', primaryLink: { type: 'url', target: 'https://example.com' } }) };
   const page = s.pages[s.site.homePageId];
   for (const n of Object.values(placed)) {
     page.nodes[n.id] = n;
@@ -127,10 +134,10 @@ const defOf = (k: keyof typeof placed) => session.state.components[placed[k].def
 const part = (k: keyof typeof placed, nodeId: string, itemIndex?: number): ElementRef => {
   const code = defOf(k).kind === 'code';
   const items = nodeOf(k).props.items as Array<{ id: string }>;
-  return { owner: home(), instancePath: [placed[k].id], nodeId: code ? defOf(k).parts[nodeId].nodeId : nodeId, ...(code ? { partId: nodeId } : {}), ...(itemIndex !== undefined ? { itemPath: [items[itemIndex].id] } : {}) };
+  return { owner: home(), instancePath: [placed[k].id], nodeId: code ? defOf(k).parts[nodeId].nodeId : nodeId, ...(Object.hasOwn(defOf(k).parts, nodeId) ? { partId: nodeId } : {}), ...(itemIndex !== undefined ? { itemPath: [items[itemIndex].id] } : {}) };
 };
 const lastToast = () => store.getState().toasts.at(-1);
-const offered = (ref: ElementRef) => parts.partDeletable(store.getState(), ref);
+const offered = (ref: ElementRef) => parts.partDeletable(store.getState(), ref) !== null;
 /** ⌫ on a selected part. */
 async function backspace(ref: ElementRef) {
   store.setState({ selection: ref });
@@ -140,6 +147,7 @@ async function backspace(ref: ElementRef) {
 async function refused(ref: ElementRef, why: RegExp) {
   expect(offered(ref)).toBe(false);
   const before = session.revision;
+  store.setState({ toasts: [] });
   await backspace(ref);
   expect(session.revision).toBe(before);
   expect(lastToast()?.text).toMatch(why);
@@ -154,8 +162,8 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     // Empty, not reset: the component's own default would come back.
     expect(nodeOf('cards').props.eyebrow).toBe('');
     expect(session.historyInfo().entries).toHaveLength(entries + 1);
-    expect(session.historyInfo().entries.at(-1)?.label).toMatch(/^Delete .+ on Home$/);
-    expect(lastToast()).toMatchObject({ kind: 'info' });
+    expect(session.historyInfo().entries.at(-1)?.label).toBe('Delete Kicker on Home');
+    expect(lastToast()).toMatchObject({ kind: 'info', text: 'Deleted Kicker' });
     expect(store.getState().selection).toEqual({ owner: home(), instancePath: [], nodeId: placed.cards.id });
     expect(offered(ref)).toBe(false);
     await session.undo();
@@ -185,7 +193,7 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     expect(offered(ref)).toBe(true);
     await backspace(ref);
     expect((nodeOf('cards').props.items as Array<{ role: string }>).map((i) => i.role)).toEqual(['Owner', '']);
-    expect(session.historyInfo().entries.at(-1)?.label).toMatch(/^Delete Role of .* in Testimonials/);
+    expect(session.historyInfo().entries.at(-1)?.label).toMatch(/^Delete Subtitle of “Two” in Testimonials/);
     // Without the row it is in, it would be every row's.
     await refused(part('cards', 'role'), /once for each testimonial/);
   });
@@ -198,7 +206,12 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     await refused(part('cards', 'bare'), /part of the component’s design/);
     // The note beside it would go with the badge.
     await refused(part('cards', 'badge'), /part of the component’s design/);
-    await refused(part('quotes', 'grid'), /part of the component’s design/);
+    // Emptied, the first would bring in another paragraph, and the second take a heading's words.
+    await refused(part('cards', 'offer'), /part of the component’s design/);
+    await refused(part('cards', 'twice'), /part of the component’s design/);
+    await refused(part('quotes', 'grid'), /part of the component’s design, so it can’t be deleted here\.$/);
+    // Required whichever quote is meant.
+    await refused(part('quotes', 'quote'), /^Quote is required/);
   });
 
   it('takes a theme’s code component’s part, which has no element in the project', async () => {
@@ -208,6 +221,21 @@ describe('deleting an optional part of a placed section (#3356)', () => {
       await backspace(part(k, id));
       expect(nodeOf(k).props[name]).toBe('');
     }
+  });
+
+  it('refuses a part that changed since its menu opened, and plans again when only something else did', async () => {
+    const ref = part('cards', 'heading');
+    const seen = parts.partDeletable(store.getState(), ref);
+    await session.apply({ operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.cards.id, prop: 'heading', value: 'New words' }] }, { label: 'Edit', source: 'user' });
+    refresh(null);
+    await actions.deletePart(ref, seen);
+    expect(nodeOf('cards').props.heading).toBe('New words');
+    expect(lastToast()?.text).toMatch(/changed before it could be deleted/);
+    // This window is a save behind: another section's edit landed meanwhile.
+    await session.apply({ operations: [{ type: 'instance.setProp', owner: home(), nodeId: placed.hero.id, prop: 'eyebrow', value: 'Other' }] }, { label: 'Edit', source: 'user' });
+    await actions.deletePart(ref);
+    expect(nodeOf('cards').props.heading).toBe('');
+    expect(nodeOf('hero').props.eyebrow).toBe('Other');
   });
 
   it('is held back by a lock, Content mode and a read-only project, saying why', async () => {
@@ -225,6 +253,18 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     await refused(ref, /is locked/);
   });
 
+  it('is offered to a live session’s collaborator and to no other role', async () => {
+    const ref = part('cards', 'heading');
+    const as = (role: string) => store.setState({ remote: { phase: 'admitted', joinId: 'j1', role }, snapshot: { ...store.getState().snapshot!, workspaceKey: remote.remoteOpening('j1') } as ProjectSnapshot } as unknown as Partial<EditorState>);
+    as('collaborator');
+    expect(offered(ref)).toBe(true);
+    for (const role of ['viewer', 'copyEditor']) {
+      as(role);
+      await refused(ref, /Only the host and collaborators/);
+    }
+    store.setState({ remote: { phase: 'idle' } } as unknown as Partial<EditorState>);
+  });
+
   it('changes nothing of a list connected to a collection since its menu opened', async () => {
     const ref = part('cards', 'role', 0);
     expect(offered(ref)).toBe(true);
@@ -240,13 +280,13 @@ describe('deleting an optional part of a placed section (#3356)', () => {
 });
 
 describe('the field a code component’s part shows (codePartField)', () => {
-  const read = (markup: string, extra: Partial<ComponentDefinition> = {}) =>
+  const read = (markup: string, script = 'const a = 1 < 2;', extra: Partial<ComponentDefinition> = {}) =>
     codePartField(
       {
         ...defOf('hero'),
-        properties: { badge: P.str('Badge', 'New'), link: P.link('Link'), image: P.image('Image', NO_IMAGE) },
+        properties: { badge: P.str('Badge', 'New'), link: P.link('Link'), image: P.image('Image') },
         parts: { root: { nodeId: 'root', label: 'Root', styleControls: [] }, badge: { nodeId: 'badge', label: 'Badge', styleControls: [] } },
-        source: `<script>\n\timport SoImage from '../runtime/Image.svelte';\n\tlet { badge, so_o, so_text } = $props();\n\tconst a = 1 < 2;\n</script>\n<section class={so_o?.root}>${markup}</section>\n<style>p > a { color: red }</style>`,
+        source: `<script>\n\timport SoImage from '../runtime/Image.svelte';\n\timport { has } from '../runtime/util.js';\n\tlet { badge, link, image, so_o, so_text } = $props();\n\t${script}\n</script>\n<section class={so_o?.root}>${markup}</section>\n<style>p > a { color: red }</style>`,
         ...extra
       } as ComponentDefinition,
       'badge'
@@ -266,6 +306,25 @@ describe('the field a code component’s part shows (codePartField)', () => {
       expect(read(markup), markup).toEqual({ ...shown, goes: false });
     // An empty picture is still a value.
     expect(read(`{#if image}<SoImage {image} class={so_o?.badge} />{/if}`)).toMatchObject({ goes: false });
+  });
+
+  it('stays when the code reads the field anywhere else, unless only to ask whether there is anything to show', () => {
+    const own = `{#if has(badge)}${p}{/if}`;
+    for (const [markup, script] of [
+      [`${own}<h2>{badge}</h2>`],
+      [`${own}{#if has(link)}<i>x</i>{:else if badge}<a href="/offers">Offers</a>{/if}`],
+      [`${own}<code>{'<!--'}</code>{#if badge}<i>x</i>{/if}<code>{'-->'}</code>`],
+      [`<div class:on={!!badge}><i>x</i></div>${own}`],
+      [`{#if /x&&badge&&y/.test(link)}${p}{/if}`],
+      [own, "const shown = $derived(badge || 'Featured');"],
+      [`{#if hasAny}<b>Fixed words</b>${own}{/if}`, 'const hasAny = $derived(has(badge) || has(link));'],
+      [own, 'const has = (v) => v !== null;'],
+      [`{#if has(badge)}<Frame>${p}</Frame>{/if}`]
+    ] as Array<[string, string?]>)
+      expect(read(markup, script), `${markup} ${script}`).toMatchObject({ goes: false });
+    expect(read(`{#if hasAny}<div>${own}</div>{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({ ...shown, goes: true });
+    expect(read(`<nav aria-label={has(badge) ? badge : 'Tabs'}><i>x</i></nav>${own}`)).toEqual({ ...shown, goes: true });
+    expect(read(`{#if has(badge)}${p}{/if}<i class={so_o?.['badge']}>x</i>`)).toBeNull();
   });
 
   it('is none for a part showing several fields, or markup that can’t be read', () => {

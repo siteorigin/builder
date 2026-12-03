@@ -140,27 +140,48 @@ const deleting = new Set<string>();
 
 /**
  * Delete one part of a placed section (#3356): the optional property it shows is emptied, one change and one Undo, and
- * its section is selected, whose fields still offer it, empty. One that can't be deleted says why. Planned on the
- * project as it is now: a menu left open while its list was connected to a collection, say, changes nothing.
+ * its section is selected, whose fields still offer it, empty. One that can't be deleted says why. `seen`: what a menu
+ * offered to delete (partDeletable); a part that has changed since is refused, to be looked at again. `inLayers`: asked
+ * for from a Layers menu, which holds the focus until it closes and gives it back to the part's row.
  */
-export async function deletePart(ref: ElementRef | null = getState().selection) {
+export async function deletePart(ref: ElementRef | null = getState().selection, seen: string | null = null, inLayers = false) {
   const s = getState();
-  const snap = s.snapshot;
-  const found = partDelete(s, ref);
-  if (!snap || !ref || !found) return;
-  if ('why' in found) return toast(found.why, 'error');
+  let snap = s.snapshot;
+  if (!snap || !ref) return;
   const opening = snap.workspaceKey;
   const key = [opening, refKey(ref)].join('\n');
   if (deleting.has(key)) return;
   deleting.add(key);
-  const name = refLabel(snap.state, ref);
+  const follow = inLayers || focusInLayers();
   const watch = followChange(opening);
+  const here = (k: string | undefined) => k === opening && getState().snapshot?.workspaceKey === opening;
   try {
-    const r = await commitOps([found.op], found.label, undefined, snap.revision);
-    // A reply that arrives after its project closed has nothing left here to select or announce.
-    if (!r?.ok || r.workspaceKey !== opening || getState().snapshot?.workspaceKey !== opening) return;
-    if (watch.still()) setState({ selection: { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] }, layerSet: null });
-    toast(`Deleted ${name}`, 'info', undoAction(r));
+    for (let tries = 0; ; tries++) {
+      const found = partDelete({ ...getState(), snapshot: snap }, ref);
+      if (!found) return;
+      if ('why' in found) return toast(found.why, 'error');
+      const name = refLabel(snap.state, ref);
+      const changed = `${name} changed before it could be deleted. Check it, then delete it again.`;
+      if (seen !== null && found.seen !== seen) return toast(changed, 'error');
+      seen = found.seen;
+      // One that has moved on meanwhile (another save on its way) is planned again on the project's own copy.
+      const r = await commitOps([found.op], found.label, undefined, snap.revision, { replanStale: true });
+      if (r && !r.ok) {
+        const again = tries < 2 ? await api.project.snapshot().catch(() => null) : null;
+        if (!here(opening)) return;
+        if (!again || !here(again.workspaceKey)) return toast(`${name} was not deleted: the project changed while it was. Delete it again.`, 'error');
+        snap = again;
+        continue;
+      }
+      // A reply that arrives after its project closed has nothing left here to select or announce.
+      if (!r || !here(r.workspaceKey)) return;
+      if (watch.still()) {
+        setState({ selection: { owner: ref.owner, instancePath: [], nodeId: ref.instancePath[0] }, layerSet: null });
+        // Focus goes on with the selection: the part's own row is still there, and ⌫ on it would take the section.
+        if (follow) focusSelectedRow();
+      }
+      return toast(`Deleted ${name}`, 'info', undoAction(r));
+    }
   } finally {
     deleting.delete(key);
     watch.stop();
@@ -168,9 +189,9 @@ export async function deletePart(ref: ElementRef | null = getState().selection) 
 }
 
 /**
- * Delete the selection. A part of a placed section is deletePart's. One holding a component placement or slot content (heldContent) asks first whether to take
- * what it holds with it or keep that in its place (#662); anything else goes at once. Either way, one change and one
- * Undo, said with an Undo beside it.
+ * Delete the selection: a part of a placed section by deletePart. One holding a component placement or slot content
+ * (heldContent) asks first whether to take what it holds with it or keep that in its place (#662); anything else goes
+ * at once. Either way, one change and one Undo, said with an Undo beside it.
  */
 export async function deleteSelection() {
   const s = getState();

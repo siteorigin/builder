@@ -21,14 +21,14 @@ await win.evaluate(async (pageId) => {
   const owner = { kind: 'page', id: pageId };
   const r = await window.builder.project.apply({
     operations: [
-      { type: 'node.insert', newNodeId: 'n_hero', owner, componentId: 'hero.centered', props: { eyebrow: 'Interior design studio', heading: 'Rooms that work' } },
+      { type: 'node.insert', newNodeId: 'n_hero', owner, componentId: 'hero.centered', props: { eyebrow: 'Kind words for rooms', heading: 'Rooms that work' } },
       { type: 'node.insert', newNodeId: 'n_quotes', owner, componentId: 'testimonials.grid' }
     ],
     label: 'Fill the page'
   });
   if (!r.ok) throw new Error(r.error?.message);
 }, pageId);
-const eyebrow = frame.getByText('Interior design studio', { exact: true });
+const eyebrow = frame.getByText('Kind words for rooms', { exact: true });
 const heading = frame.getByText('Rooms that work', { exact: true });
 await eyebrow.waitFor();
 /** Click until the selection's chip names the part: the first click takes its section, the next steps in. Never two fast enough to double-click. */
@@ -48,20 +48,38 @@ await win.waitForTimeout(400);
 await win.screenshot({ path: join(SHOTS, 'delete-part-menu.png') });
 await menu.getByRole('menuitem', { name: /^Delete/ }).click();
 await eventually(async () => assert.equal((await props('n_hero')).eyebrow, '', 'the eyebrow is empty'));
-await eventually(async () => assert.equal(await eyebrow.count(), 0, 'and off the page'));
+await eventually(async () => assert.equal(await frame.locator('.hero__eyebrow').count(), 0, 'and its element is off the page'));
 await toastFor('Deleted Eyebrow').waitFor();
 // The section is selected, and its empty field is there to fill in again.
 await eventually(async () => assert.equal(await win.locator('.insp').getByRole('textbox', { name: 'Eyebrow', exact: true }).inputValue({ timeout: 2000 }), '', 'the Inspector offers the empty field'));
 await win.screenshot({ path: join(SHOTS, 'delete-part-after.png') });
 await toastFor('Deleted Eyebrow').getByRole('button', { name: 'Undo' }).click();
 await eyebrow.waitFor();
+assert.equal((await props('n_hero')).eyebrow, 'Kind words for rooms', 'Undo brings the text back');
 
 step('the heading goes with Backspace, and the section stays');
 await pick(heading, 'Heading');
 await win.keyboard.press('Backspace');
 await eventually(async () => assert.equal((await props('n_hero')).heading, '', 'the heading is empty'));
-await eventually(async () => assert.equal(await heading.count(), 0, 'and off the page'));
+await eventually(async () => assert.equal(await frame.locator('.hero__heading').count(), 0, 'and its element is off the page'));
 assert.ok((await snapshot()).pages[pageId].nodes.n_hero, 'the hero stays');
+await toastFor('Deleted Heading').getByRole('button', { name: 'Undo' }).click();
+await heading.waitFor();
+
+step('the Layers row’s menu deletes it, and focus goes on to the section');
+await win.getByRole('button', { name: 'Layers', exact: true }).first().click();
+const row = win.locator('.layers-tree [data-node="n_hero"]');
+await row.waitFor();
+await row.focus();
+await win.keyboard.press('ArrowRight');
+const part = win.locator('.layers-tree .layer-part').filter({ hasText: 'Eyebrow' }).first();
+await part.click({ button: 'right' });
+await menu.getByRole('menuitem', { name: /^Delete/ }).click();
+await eventually(async () => assert.equal((await props('n_hero')).eyebrow, '', 'the eyebrow is empty'));
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-node')), 'n_hero', 'the section’s row has the focus'));
+await toastFor('Deleted Eyebrow').getByRole('button', { name: 'Undo' }).click();
+await eyebrow.waitFor();
+await eventually(async () => assert.equal(await win.locator('.toast').count(), 0, 'no notice is left to take the next Escape'));
 
 step('a quote is required: no Delete, and Backspace says why');
 const quote = frame.locator('.testimonials__quote').nth(1);
@@ -71,6 +89,7 @@ await clickPreview(win, quote, { button: 'right' });
 await menu.getByRole('menuitem', { name: 'Inspect' }).waitFor();
 assert.equal(await menu.getByRole('menuitem', { name: /^Delete/ }).count(), 0, 'its menu offers no Delete');
 await win.keyboard.press('Escape');
+await menu.waitFor({ state: 'hidden' });
 await win.keyboard.press('Backspace');
 await toastFor('Quote is required').waitFor();
 assert.equal(await quote.textContent(), words, 'the quote stays');

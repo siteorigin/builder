@@ -1137,8 +1137,8 @@ function lockMenu(state: ProjectState, selection: ElementRef | null): MenuItem[]
 
 /** Delete for a part of a placed section that shows an optional property (#3356), as the canvas's menu offers it. */
 function useDeletePartItems(selection: ElementRef): MenuItem[] {
-  const offered = useStore((s) => partDeletable(s, selection));
-  return offered ? [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(selection) }] : [];
+  const seen = useStore((s) => partDeletable(s, selection));
+  return seen !== null ? [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(selection, seen) }] : [];
 }
 
 function groupedItems(plan: ReturnType<typeof planLayers>, title: string, own: MenuItem[], batch: MenuItem[]): MenuItem[] {

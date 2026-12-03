@@ -912,6 +912,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/delete-nested-content.mjs', kind: 'e2e', step: 'an empty Section is deleted at once, with no question' },
       { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'the eyebrow goes from its menu' },
       { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'the heading goes with Backspace, and the section stays' },
+      { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'the Layers row’s menu deletes it, and focus goes on to the section' },
       { test: 'tests/e2e/delete-part.mjs', kind: 'e2e', step: 'a quote is required: no Delete, and Backspace says why' },
       { test: 'tests/unit/part-delete.test.ts', kind: 'unit' },
       { test: 'tests/e2e/copy-paste.mjs', kind: 'e2e', step: 'an element just inserted from the Insert panel answers ⌘C and Backspace, with focus still on its tile (#898)' },
@@ -919,7 +920,7 @@ export const INTERACTIONS: Interaction[] = [
     ],
     gaps: [
       { missing: 'Duplicate in the Layers, canvas and Inspector menus is never chosen by an e2e script', owner: 'layers' },
-      { missing: 'Delete in the Layers and Inspector menus is never chosen by an e2e script, nor in the canvas menu for a whole element', owner: 'layers' }
+      { missing: 'Delete in the Inspector menu is never chosen by an e2e script, nor in the canvas or Layers menu for a whole element', owner: 'layers' }
     ]
   },
   {

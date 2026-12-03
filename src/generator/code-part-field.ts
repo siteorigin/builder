@@ -11,7 +11,7 @@ import { braceEnd, codePartImage, tagAttrs, type TagAttr } from './checks';
 /**
  * The field a part shows: a property (`{ $prop }`), an object property's field (`{ $prop, field }`) or a field of the
  * items it repeats over (`{ $item }`). `goes`: while the field is empty the code renders neither the part nor anything
- * put there instead, and nothing else depends on the field having a value.
+ * put there instead, and the code reads the field nowhere else, so nothing else changes with it.
  */
 export interface CodePartField {
   binding: Exclude<Binding, { $entry: string }>;
@@ -37,7 +37,7 @@ const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr
 
 /** The markup as a tree, its scripts, styles and comments left out; null when it can't be read. */
 function readMarkup(source: string): Markup | null {
-  const s = source.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  const s = source;
   const make = (kind: Markup['kind'], name: string, raw: string, parent: Markup | null, attrs: Markup['attrs'] = null): Markup => {
     const m: Markup = { kind, name, attrs, raw, branches: false, parent, children: [] };
     parent?.children.push(m);
@@ -57,13 +57,23 @@ function readMarkup(source: string): Markup | null {
       else if (inner.startsWith(':')) {
         if (at.kind !== 'block') return null;
         at.branches = true;
+        make('text', 'expr', inner, at);
       } else if (close) {
         if (at.kind !== 'block' || at.name !== close[1]) return null;
         at = at.parent!;
-      } else make('text', '', inner, at);
+      } else make('text', 'expr', inner, at);
       continue;
     }
     if (s[i] === '<') {
+      // Told here, not ahead of the markup: a string in an expression may hold `<!--` or `<script`.
+      const skip = /^<(?:!--|(script|style)\b)/.exec(s.slice(i, i + 10));
+      if (skip) {
+        const end = skip[1] ? new RegExp(`</${skip[1]}\\s*>`).exec(s.slice(i)) : /-->/.exec(s.slice(i));
+        if (!end) return null;
+        if (skip[1] === 'script') make('text', 'script', s.slice(s.indexOf('>', i) + 1, i + end.index), root);
+        i += end.index + end[0].length;
+        continue;
+      }
       const close = /^<\/([\w:.-]+)\s*>/.exec(s.slice(i, i + 120));
       if (close) {
         if (at.kind !== 'tag' || at.name !== close[1]) return null;
@@ -116,7 +126,8 @@ function conjuncts(cond: string): string[] {
       for (i++; i < cond.length && cond[i] !== c; i++) if (cond[i] === '\\') i++;
     } else if ('([{'.includes(c)) depth++;
     else if (')]}'.includes(c)) depth--;
-    // `a && b || c` holds with c alone, and a choice (`a ? b : c`) is no list.
+    // `a && b || c` holds with c alone, and a choice (`a ? b : c`) is no list. A `/` may open a regular expression.
+    else if (c === '/' || c === ',' && !depth) return [cond.trim()];
     else if (!depth && (cond.startsWith('||', i) || (c === '?' && cond[i + 1] !== '.' && cond[i - 1] !== '?'))) return [cond.trim()];
     else if (!depth && cond.startsWith('&&', i)) {
       out.push(cond.slice(from, i).trim());
@@ -153,6 +164,8 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
     const marked = m.attrs?.get('data-so-part');
     return marked ? 'text' in marked && marked.text === partId : hook.test(m.attrs ? (exprOf(m, 'class') ?? '') : m.raw);
   };
+  // A part's class taken any other way (`so_o?.['role']`, `so_o` handed on whole) may be on an element not told here.
+  if (nodes.some((m) => m.kind !== 'root' && m.name !== 'script' && /\bso_o\b(?!\?\.[A-Za-z_$])/.test(m.raw))) return null;
   const tags = nodes.filter((m) => m.kind === 'tag' && isPart(m));
   if (!tags.length || tags.some((t) => !t.attrs)) return null;
   const list = repeatedPartList(def, partId);
@@ -191,14 +204,17 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   if (seen.size !== 1) return null;
   const binding = [...seen.values()][0];
   const pictured = seen.has('image');
+  // `has` is the Builder's own only where the code takes it from there, and gives the name to nothing else.
+  const script = nodes.filter((m) => m.name === 'script').map((m) => m.raw).join('\n').replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '$1');
+  const given = /import\s*\{([^}]*)\}\s*from\s*(['"])(?:\.\.|#lib\/siteorigin)\/runtime\/util\.js\2/.exec(script)?.[1].split(',').some((n) => n.trim() === 'has') && !/\b(?:const|let|var|function)\s+has\b/.test(script);
   /** Whether a condition's part is the field having a value, as `names` has it. */
   const tests = (c: string, name: string) => {
-    const read = c.replace(/\?\./g, '.').replace(/\s+/g, '');
+    const asked = c.replace(/\?\./g, '.').replace(/\s+/g, '');
     // A picture or rich text with nothing in it is still a value: only `has` tells, or what it holds.
-    if (read === `has(${name})` || (pictured && read === `${name}.src`)) return true;
+    if ((given && asked === `has(${name})`) || (pictured && asked === `${name}.src`)) return true;
     const schema = '$item' in binding ? (list ? def.properties[list] : undefined) : def.properties[binding.$prop];
     const leaf = schema?.type === 'list' && '$item' in binding ? schema.fields[binding.$item] : schema?.type === 'object' && '$prop' in binding && binding.field ? schema.fields[binding.field] : schema;
-    return leaf?.type === 'string' && (read === name || read === `!!${name}` || read === `${name}.trim()`);
+    return leaf?.type === 'string' && (asked === name || asked === `!!${name}` || asked === `${name}.trim()`);
   };
   /** The block the part alone is in, shown only while its field has a value. */
   const gate = (tag: Markup): Markup | null => {
@@ -207,12 +223,74 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
       if (up.kind === 'block' && up.name === 'if') {
         if (up.branches) return null;
         if (conjuncts(up.raw).some((c) => tests(c, names.get(tag)!))) return up;
-      } else if (up.kind !== 'tag') return null;
+        // A component may put more around what it is given than the part.
+      } else if (up.kind !== 'tag' || COMPONENT.test(up.name)) return null;
     }
     return null;
   };
-  const gates = new Set(tags.map(gate));
-  // Something else shown only while the field has a value would go with the part.
-  const shared = nodes.some((m) => m.kind === 'block' && m.name === 'if' && !gates.has(m) && ![...gates].some((g) => g && all(g).includes(m)) && [...new Set(names.values())].some((name) => conjuncts(m.raw).some((c) => tests(c, name))));
-  return { binding, goes: !gates.has(null) && !shared };
+  const gates = tags.map(gate);
+  if (gates.includes(null)) return { binding, goes: false };
+  if ('$item' in binding && !tags.every((t) => ofItem(t, names.get(t)!.slice(0, names.get(t)!.indexOf('.'))))) return { binding, goes: false };
+  return { binding, goes: !readElsewhere(nodes, gates as Markup[], script, [...new Set(names.values())], '$item' in binding ? (list ?? null) : null) };
+}
+
+const COMPONENT = /^[A-Z]|[.:]/;
+const escaped = (name: string) => name.replace(/\$/g, '\\$');
+
+/** Whether the part is drawn once per item, for the item it names: in one `{#each}` alone, by the class of that item's own part. */
+function ofItem(tag: Markup, item: string): boolean {
+  const around: Markup[] = [];
+  for (let m = tag.parent; m; m = m.parent) if (m.kind === 'block' && m.name === 'each') around.push(m);
+  if (around.length !== 1 || !new RegExp(`\\bas\\s+${escaped(item)}\\b(?!\\s*[:=])`).test(around[0].raw)) return false;
+  return [...(exprOf(tag, 'class') ?? '').matchAll(/\bso_oi\?\.\[([^\]]*)\]/g)].every((m) => m[1].replace(/\s+/g, '') === `${item}.id`);
+}
+
+/**
+ * Whether the code reads the field anywhere but in the part's own blocks: what else it shows, works out or decides
+ * would change with the part. What only asks whether there is anything to show (`has(a) || has(b)`, named or not) may
+ * decide a block around the part that holds nothing of its own.
+ */
+function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: string[], list: string | null): boolean {
+  const inside = new Set(gates.flatMap(all));
+  const at = script.indexOf('$props()');
+  const from = script.lastIndexOf('let', at);
+  if (at < 0 || from < 0 || script.indexOf('$props()', at + 1) >= 0) return true;
+  let rest = script.slice(0, from) + script.slice(at + '$props()'.length);
+  const reads = (text: string) => {
+    const t = text.replace(/\bso_oi?\?\.(?:\[[^\]]*\]\?\.)?[\w$]+/g, '').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+    return names.some((name) => {
+      const [top, field] = name.split('.').map(escaped);
+      const bare = `(?<![\\w$]|(?<!\\.\\.)\\.)`;
+      if (field === undefined) return new RegExp(`${bare}\\$?${top}(?![\\w$])`).test(t);
+      // The object itself, handed on whole, or the field by any name an item goes by.
+      if (list === null) return new RegExp(`${bare}${top}(?![\\w$])(?!\\s*\\??\\.\\s*(?!${field}(?![\\w$]))[\\w$])`).test(t);
+      return new RegExp(`(?<![\\w$])${field}(?![\\w$])`).test(t) || new RegExp(`${bare}(?<!\\bas\\s+)${top}(?![\\w$])(?!\\s*\\??\\.|\\s*\\)?\\s*=>)`).test(t);
+    });
+  };
+  /** The names the script works out from presence alone, and those of them the field is asked about in. */
+  const asking = new Set<string>();
+  const derived = new Set<string>();
+  /** Whether all it asks is whether some of what it names has a value. */
+  const presence = (expr: string) => !expr.replace(/\bhas\(\s*[\w$.?]+\s*\)/g, '').replace(/[\w$]+/g, (n) => (asking.has(n) ? '' : n)).replace(/\|\||[()\s]/g, '');
+  const readsAny = (text: string) => reads(text) || [...derived].some((d) => new RegExp(`(?<![\\w$.])${escaped(d)}(?![\\w$])`).test(text));
+  for (const m of script.matchAll(/\bconst\s+([\w$]+)\s*=\s*\$derived\(([^;\n]*)\)\s*;?[ \t]*$/gm)) {
+    if (!presence(m[2])) continue;
+    asking.add(m[1]);
+    if (!readsAny(m[2])) continue;
+    derived.add(m[1]);
+    rest = rest.replace(m[0], '');
+  }
+  if (readsAny(rest)) return true;
+  /** Whether a block holds nothing of its own: only tags around other blocks. */
+  const holds = (m: Markup): boolean => m.children.every((c) => (c.kind === 'block' ? c.name === 'if' || c.name === 'each' : c.kind === 'tag' && !COMPONENT.test(c.name) && c.children.length > 0 && holds(c)));
+  return nodes.some((m) => {
+    if (inside.has(m) || m.name === 'script') return false;
+    if (m.kind === 'block') return readsAny(m.raw) && !(m.name === 'if' && !m.branches && presence(m.raw) && gates.every((g) => all(m).includes(g)) && holds(m));
+    if (m.kind === 'text') return m.name === 'expr' && readsAny(m.raw);
+    if (m.kind !== 'tag') return false;
+    if (!m.attrs) return readsAny(m.raw);
+    // An element's name for assistive technology has what it says without the field written beside it.
+    const exprs = [...m.attrs].flatMap(([name, a]) => ('expr' in a && !/^aria-label/.test(name) ? [a.expr] : []));
+    return exprs.some(readsAny) || (list !== null && COMPONENT.test(m.name) && exprs.some((e) => new RegExp(`(?<![\\w$.])${escaped(list)}(?![\\w$.])`).test(e)));
+  });
 }

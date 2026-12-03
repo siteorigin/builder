@@ -84,8 +84,8 @@ export type ListEdit =
   | { kind: 'remove'; itemId: string }
   | { kind: 'move'; itemId: string; index: number }
   | { kind: 'field'; itemId: string; field: string }
-  /** One field emptied, its part deleted from the page (lib/part-delete). */
-  | { kind: 'clear'; itemId: string; field: string };
+  /** One field emptied, its part (`name`) deleted from the page (lib/part-delete). */
+  | { kind: 'clear'; itemId: string; field: string; name: string };
 
 const TITLE_MAX = 32;
 
@@ -135,7 +135,7 @@ export function listEditLabel(state: ProjectState, owner: OwnerRef, nodeId: stri
     }
     case 'field':
     case 'clear':
-      what = `${op.kind === 'clear' ? 'Delete' : 'Edit'} ${schema.fields[op.field]?.label ?? op.field} of ${nameAt(at)} in ${list}`;
+      what = `${op.kind === 'clear' ? `Delete ${op.name}` : `Edit ${schema.fields[op.field]?.label ?? op.field}`} of ${nameAt(at)} in ${list}`;
       break;
   }
   // Made on a design for every placement: the design it was made in (the one being edited, or the placed one's own).
