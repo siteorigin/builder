@@ -453,9 +453,9 @@ export function Toolbar() {
         { separator: true }
       ]
     : [];
-  // This project's own actions, under its full name, which the trigger may have had to shorten.
+  // This project's own actions. Home is the way back to the site from anywhere in the editor (#3313).
   projectRows.current = [
-    { heading: projectName },
+    { label: 'Home', icon: <House />, onSelect: () => selectPage(state.site.homePageId) },
     { label: 'Show project folder', icon: <FolderSearch />, onSelect: () => void api.projects.reveal() },
     { label: 'Duplicate project…', icon: <Copy />, onSelect: () => sendCommand('duplicate-project') },
     { label: 'Version history…', icon: <History />, onSelect: () => setState({ modal: { kind: 'history' } }) },
@@ -473,9 +473,10 @@ export function Toolbar() {
     ...pageMenuItems(state, shown ? (shownPage?.id ?? null) : !previewed && !definitionMode && !layoutName ? pageId : null, (id) => selectPage(id)),
     ...(addsPages ? [{ separator: true }, { label: 'Add page…', icon: <FilePlus />, disabled: !!snap.readOnly, hint: snap.readOnly ? 'Read-only' : undefined, onSelect: openAddPage }] : [])
   ];
-  // In a narrow window the project's name gives way (Toolbar.css), and the App menu carries the project's actions.
+  // In a narrow window the project's name gives way (Toolbar.css), and the App menu carries the project's actions,
+  // under its name, so they read as the project's and not the app's.
   // Read again while the menu is open, so one open when the Project menu goes takes its rows on.
-  appMenuRows.current = !remoteShell && !projectDrawn ? [...appRows.current, { separator: true }, ...projectRows.current] : appRows.current;
+  appMenuRows.current = !remoteShell && !projectDrawn ? [...appRows.current, { separator: true }, { heading: projectName }, ...projectRows.current] : appRows.current;
   // The place in front, with the glyph that says what it is: the home page, a component, a layout, an entry, SEO.
   const placeGlyph = seo ? (
     <SearchCheck aria-hidden="true" />
@@ -528,7 +529,7 @@ export function Toolbar() {
                 </span>
               </Tooltip>
             ) : (
-              <Tooltip label={named} state="Project folder, versions and Close project">
+              <Tooltip label={named} state="Home page, project folder, versions and Close project">
                 <button className="toolbar-project" {...menu.triggerProps('project')} onClick={(e) => menu.openAt(e.currentTarget, () => projectRows.current, projectName)}>
                   <strong className="site ellipsis">{projectName}</strong>
                   {/* A working copy shows its site's name too, so two copies of different sites never read alike. */}

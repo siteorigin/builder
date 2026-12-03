@@ -351,17 +351,67 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
 
   it('reads App › Project › Page, each its own menu with its own items, and no Settings gear (#2888)', async () => {
     expect(await mark().getAttribute('aria-label')).toBe('App');
+    // The project's full name, which the trigger may shorten, is in its tooltip.
+    expect(await hoverTip(page, projectMenu())).toEqual({ name: 'Test Studio', keys: [], state: 'Home page, project folder, versions and Close project' });
     expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts']);
     await closeMenu();
-    expect(await openMenu(projectMenu())).toEqual(['Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
-    // Headed with the project's full name, which the trigger may shorten.
-    expect(await page.locator('[role="menu"]').innerText()).toContain('Test Studio');
+    expect(await openMenu(projectMenu())).toEqual(['Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    // It opens on Home with its house (#3313), not on the name its trigger shows.
+    expect(await page.locator('[role="menu"] .menu-label').count()).toBe(0);
+    expect(await page.locator('[role="menu"] [role^="menuitem"]').first().locator('.lucide-house').count()).toBe(1);
     await closeMenu();
     expect(await openMenu(pageMenu())).toEqual([...pages, 'Add page…']);
     expect(await page.locator('[role="menu"] [role="menuitemradio"][aria-checked="true"] .grow').innerText()).toBe(home);
     await closeMenu();
     expect(await page.getByRole('button', { name: 'Settings', exact: true }).count()).toBe(0);
     expect(await page.locator('.toolbar-settings').count()).toBe(0);
+  });
+
+  it('goes to the home page from Home in the Project menu, wherever the author is (#3313)', async () => {
+    const homeId = state.site.homePageId;
+    const other = state.site.pageOrder.find((id) => id !== homeId)!;
+    const [definitionId] = Object.keys(state.components);
+    const post = { collectionId: 'posts', entryId: 'en_one' };
+    const at = () =>
+      page.evaluate(() => {
+        const s = (globalThis as unknown as { __store: { getState: () => Record<string, unknown> } }).__store.getState();
+        return { pageId: s.pageId, definitionMode: s.definitionMode, templateMode: s.templateMode, workspace: s.workspace, postView: s.postView, mode: s.mode };
+      });
+    // As the editor's own controls change it, so a workspace in front is held as it is in the app.
+    const go = (patch: Record<string, unknown>) => page.evaluate((p) => (globalThis as unknown as { storeSet: (p: unknown) => void }).storeSet(p), patch);
+    const row = () => page.locator('[role="menu"] [role="menuitem"]').filter({ has: page.locator('.lucide-house') });
+    const clear = { leftTab: 'layers', postView: 'write', post: null, mode: 'edit', pageId: other, definitionMode: null, templateMode: null };
+    for (const [where, patch] of [
+      ['another page', {}],
+      ['a component edited everywhere', { definitionMode: { definitionId, returnPageId: other } }],
+      ['an entry layout', { templateMode: post }],
+      ['an index layout', { templateMode: { collectionId: 'posts', entryId: null, archive: true } }],
+      ['the SEO view', { leftTab: 'seo' }],
+      ['Site settings', { leftTab: 'site' }],
+      ['Content', { leftTab: 'posts' }],
+      ['the post writer', { leftTab: 'posts', post }],
+      ['Preview', { mode: 'preview' }]
+    ] as [string, Record<string, unknown>][]) {
+      await go(clear);
+      await go(patch);
+      await projectMenu().click();
+      await row().click();
+      // Preview goes on previewing, on the home page, as choosing it in the Page menu does.
+      expect(await at(), where).toEqual({ pageId: homeId, definitionMode: null, templateMode: null, workspace: null, postView: 'write', mode: where === 'Preview' ? 'preview' : 'edit' });
+      expect(await place(), where).toBe(home);
+      expect(await homeGlyphs(), where).toBe(1);
+    }
+    // The home page can change while the menu is open: the row goes to the one the site has now.
+    await go(clear);
+    await projectMenu().click();
+    await row().waitFor();
+    await page.evaluate((id) => {
+      const store = (globalThis as unknown as { __store: { getState: () => { snapshot: { state: typeof state } }; setState: (p: unknown) => void } }).__store;
+      const { snapshot } = store.getState();
+      store.setState({ pageId: snapshot.state.site.homePageId, snapshot: { ...snapshot, revision: 2, state: { ...snapshot.state, site: { ...snapshot.state.site, homePageId: id } } } });
+    }, other);
+    await row().click();
+    expect((await at()).pageId).toBe(other);
   });
 
   it('opens App settings, Version history and Save version from their menus', async () => {
@@ -462,7 +512,10 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
 
   it('carries the project’s actions in the App menu while a narrow window lets the Project menu go', async () => {
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    expect(await openMenu(mark())).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    // Under the project's name, so they don't read as the app's.
+    expect(await page.locator('[role="menu"] .menu-label').allInnerTexts()).toEqual([expect.stringContaining('Test Studio')]);
+    expect(await page.locator('[role="menu"] .menu-label + [role="menuitem"]').innerText()).toBe('Home');
   });
 
   it('locks the design from the Project menu, saying what that means, and shows it locked (#2897)', async () => {
@@ -539,6 +592,6 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     await openMenu(mark());
     expect(await menuRows()).not.toContain('Version history…');
     await page.addStyleTag({ content: '.toolbar-crumbs > :is(.toolbar-project, .sep) { display: none; }' });
-    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
+    await expect.poll(menuRows).toEqual(['All projects', 'New project…', 'Open project…', 'Join live session…', 'App settings…', 'Keyboard shortcuts', 'Home', 'Show project folder', 'Duplicate project…', 'Version history…', 'Save version…', 'Lock design (Content mode)', 'Close project']);
   });
 });
