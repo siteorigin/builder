@@ -19,7 +19,7 @@ import type { Collection, CollectionFieldSchema, CollectionTaxonomy, EntryDoc, L
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { archiveRouteOwner, assignedTermIds, isSyncedCollection, orderedEntries, pagesPrefix, routeOwners, termIdFor } from '@shared/collections';
-import { addressSlug, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
+import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
 import { DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import { isCalendarDate } from '@shared/dates';
 import { CURRENCY_CODES } from '@shared/page-structured-data';
@@ -802,7 +802,7 @@ export function planRecordImport(
       if (made === undefined) {
         const stem = addressSlug(title ?? '') || 'entry';
         made = stem;
-        for (let n = 2; !free(made) && n <= MAX_NUMBERED; n++) made = numberedSlug(stem, n);
+        for (let n = 2; (!free(made) || isDeviceName(made)) && n <= MAX_NUMBERED; n++) made = numberedSlug(stem, n);
         // Every numbered slug is held (a project whose addresses overlap another collection's archive): said, never looped on.
         if (!free(made)) return void problem(titleAt, `every slug made from its title is already an address of the site: give it a slug of its own`);
         planned.add(lower(made));

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
 import { addressSlug, normalizeRoute, numberedSlug, readablePath, routeUrl, slugify, suggestRoute, validateRoute } from '@shared/routes';
 
 describe('slugify', () => {
@@ -215,5 +217,28 @@ describe('addresses in any script (#36)', () => {
     expect(readablePath('/a%3Fb%23c/')).toBe('/a%3Fb%23c/');
     expect(readablePath(encodeURI(routeUrl('/お/')))).toBe(routeUrl('/お/'));
     expect(readablePath('/%E3%81/')).toBe('/%E3%81/');
+  });
+});
+
+describe('names Windows keeps for devices', () => {
+  // A page at /nul/ stopped the whole website's build on Windows: Vite's bundler can't write
+  // .svelte-kit/output/server/entries/pages/nul/_page.svelte.js there ("The system cannot find the path specified").
+  it('are no part of an address, at any depth and in any case, while words that only start with one are', () => {
+    for (const route of ['/nul/', '/con/', '/aux/', '/prn/', '/com1/', '/lpt9/', '/services/con/', '/a/b/c/nul/', '/NUL/'])
+      expect(validateRoute(route), route).toMatch(/Windows keeps the name for a device/);
+    for (const route of ['/console/', '/cafe-con-leche/', '/con-site/', '/aux-1/', '/null/', '/com/', '/com10/']) expect(validateRoute(route), route).toBe(null);
+  });
+
+  it('are stepped around when a page’s address is made from its title, at the top level or inside a page', () => {
+    expect(suggestRoute('Nul', () => false)).toEqual({ route: '/nul-page/', base: '/nul-page/', reserved: '/nul/' });
+    expect(suggestRoute('Con', () => false, 'page', '/services/')).toEqual({ route: '/services/con-page/', base: '/services/con-page/', reserved: '/services/con/' });
+    expect(suggestRoute('Console', () => false, 'page', '/services/')).toEqual({ route: '/services/console/', base: '/services/console/' });
+  });
+
+  it('give a new page another address, and are refused as one asked for', () => {
+    const s = createStarterState('business', 'Harbour Lane', false);
+    const made = applyOperations(s, [{ type: 'page.create', title: 'Nul' }]).state;
+    expect(Object.values(made.pages).map((p) => p.route)).toContain('/nul-page/');
+    expect(() => applyOperations(s, [{ type: 'page.create', title: 'Nul', route: '/nul/' }])).toThrow(/Windows keeps the name for a device/);
   });
 });

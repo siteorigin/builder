@@ -110,6 +110,10 @@ describe('collections', () => {
     const two = apply(r.state, [{ type: 'entry.create', collectionId: 'posts', title: 'Again' }]);
     expect(two.results[0].entryId).not.toBe(entryId);
     expect(Object.keys(two.state.collections.posts.entries)).toHaveLength(2);
+    // A title that is a name Windows keeps for a device gets a numbered slug, as one another entry holds would.
+    const aux = apply(r.state, [{ type: 'entry.create', collectionId: 'posts', title: 'Aux' }]);
+    expect(aux.results[0]).toMatchObject({ slug: 'aux-2', route: '/blog/aux-2/' });
+    expect(() => apply(r.state, [{ type: 'entry.create', collectionId: 'posts', title: 'Null', slug: 'nul' }])).toThrow(/is not a slug/);
     // IDs are unique across the project, not only within a collection.
     const other = run(r.state, { type: 'collection.create', collectionId: 'projects' });
     expect(() => apply(other, [{ type: 'entry.create', collectionId: 'projects', entryId, title: 'Copy' }])).toThrow(/already exists/);
