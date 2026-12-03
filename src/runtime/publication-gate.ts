@@ -11,8 +11,9 @@
  * Kept apart from the worker so it can be tested without a dev server.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 /** The watcher's file events: these wait while a batch is held. */
 const FILE_EVENTS = new Set(['add', 'change', 'unlink', 'addDir', 'unlinkDir', 'all']);
@@ -27,17 +28,23 @@ export const GATE_LIMITS = {
   /** How long the updates of a batch's files are gathered before the page is reloaded instead. */
   collectMs: 3000,
   /** How often a new hold looks again whether the batch before it has reached the page. */
-  pollMs: 10
+  pollMs: 10,
+  /** How long the watcher's own report of a file the gate reported for it at release is taken for a repeat. */
+  lateMs: 10000,
+  /** A released file larger than this is left for the watcher to report: the gate would read it whole to know it again. */
+  readBytes: 1 << 20
 };
 
 type Emit = (event: string | symbol, ...args: unknown[]) => boolean;
+/** What the gate reads of chokidar's watcher (Vite's): the entries of each folder it watches, by absolute path. */
+type Watched = { _watched?: Map<string, { has(item: string): boolean }> };
 type Send = (...args: unknown[]) => void;
 type Payload = { type?: unknown; updates?: unknown; path?: unknown; triggeredBy?: unknown };
 type Update = { type: string; path: string; acceptedPath: string; timestamp: number; isWithinCircularImport?: boolean };
 
 /** What the gate uses of a Vite dev server. */
 export type GateServer = {
-  watcher: { emit: Emit };
+  watcher: { emit: Emit } & Watched;
   environments: Record<string, { hot: { send: Send } } | undefined>;
 };
 type Hmr = (environment: never) => Promise<void>;
@@ -111,8 +118,16 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
   let buffer: Array<[string | symbol, ...unknown[]]> = [];
   /** Paths the waiting events name. */
   const seen = new Set<string>();
+  /** The last of the waiting events for each path (add, change or unlink). */
+  const lastEvent = new Map<string, string>();
   /** Files a released batch changed that the watcher has not reported yet. */
   const expected = new Set<string>();
+  /**
+   * Files a release handed to Vite (see release), with what the watcher reports of them (`change` or `unlink`), what they
+   * held then and until when: the watcher's own report of the same file, a moment later, is a repeat while the file
+   * still holds the same bytes (or is still gone).
+   */
+  const reported = new Map<string, { event: 'change' | 'unlink'; content: string; until: number }>();
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * The waiting events may not be a whole batch: a hold ran out with the batch maybe still landing. The page is then
@@ -214,6 +229,7 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
     }
     expected.clear();
     seen.clear();
+    lastEvent.clear();
     const reload = partial;
     partial = false;
     const due = events.filter(([event]) => typeof event === 'string' && UPDATE_EVENTS.has(event)).length;
@@ -259,6 +275,33 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
     if (!holds.size) maybeSettle();
   }
 
+  /**
+   * What `abs` holds, to tell the watcher's late report of a file from a later change to it: the file it is (a file put
+   * in its place is another, whatever it holds) and a hash of its bytes, `missing` when it is not there, or null when that cannot be told cheaply (it cannot be read, is not a file, or is
+   * larger than GATE_LIMITS.readBytes): such a file is left to the watcher.
+   */
+  function contentOf(abs: string): string | null {
+    try {
+      const st = statSync(abs);
+      if (!st.isFile() || st.size > GATE_LIMITS.readBytes) return null;
+      return `${st.ino}:${createHash('sha256').update(readFileSync(abs)).digest('hex')}`;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : null;
+    }
+  }
+
+  /**
+   * Whether the watcher already knows `abs` as a file of a folder it watches: its change (or removal) is then reported as
+   * the watcher would report it. A file it does not know yet is new to it, and waits for the watcher (see release).
+   */
+  function known(abs: string): boolean {
+    try {
+      return server?.watcher._watched?.get(dirname(abs))?.has(basename(abs)) === true;
+    } catch {
+      return false;
+    }
+  }
+
   function release(id: string, files: string[]) {
     const timer = holds.get(id);
     if (timer === undefined) {
@@ -268,12 +311,50 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
     }
     clearTimeout(timer);
     holds.delete(id);
+    const now = Date.now();
+    for (const [abs, r] of reported) if (r.until <= now) reported.delete(abs);
     for (const rel of files) {
       if (typeof rel !== 'string' || !rel) continue;
       const abs = join(opts.root, ...rel.split('/'));
-      if (!opts.ignored(abs) && !seen.has(abs)) expected.add(abs);
+      if (opts.ignored(abs)) continue;
+      // The editor says which files it changed: one the watcher knows is reported for it now, as it would report it,
+      // rather than waited for (the watcher tells of a change some tens of milliseconds after it, or never). A file new
+      // to it waits for its report, as an added file is told apart only by the watcher (and an added route file has
+      // SvelteKit read every route again); so does one whose bytes cannot be told cheaply.
+      const already = seen.has(abs);
+      const content = known(abs) ? contentOf(abs) : null;
+      if (content === null) {
+        if (!already) expected.add(abs);
+        continue;
+      }
+      const event = content === 'missing' ? 'unlink' : 'change';
+      // Reported here unless the watcher already told of it as it now is: a change it told of during the hold, of a file
+      // the save then removed, is followed by the removal (and a removal by the file made again).
+      const told = lastEvent.get(abs);
+      if (!already || (told !== undefined && (told === 'unlink') !== (event === 'unlink'))) {
+        buffer.push([event, abs], ['all', event, abs]);
+        seen.add(abs);
+        lastEvent.set(abs, event);
+      }
+      // Whether reported here or by the watcher during the hold, its report of this very change, when it comes (later
+      // than one it made during the hold, perhaps of the save before), is a repeat.
+      reported.set(abs, { event, content, until: now + GATE_LIMITS.lateMs });
     }
     maybeSettle();
+  }
+
+  /**
+   * The watcher's report of a file a release handed to Vite, as the same event, with the file holding the same bytes as
+   * then (or still gone): Vite would only work it out again. Anything else (an added file the release took for a change,
+   * other bytes since, or long since) is news.
+   */
+  function repeat(event: string, path: unknown): boolean {
+    if (typeof path !== 'string') return false;
+    const r = reported.get(path);
+    if (!r) return false;
+    if (r.until > Date.now() && event === r.event && contentOf(path) === r.content) return true;
+    reported.delete(path);
+    return false;
   }
 
   return {
@@ -315,12 +396,15 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
           count('watchEvents');
           if (typeof args[0] === 'string' && TEMP_FILE.test(args[0])) count('tmpEvents');
         }
+        // Already reported at its release: Vite never works on the same change twice.
+        if (typeof event === 'string' && (UPDATE_EVENTS.has(event) ? repeat(event, args[0]) : event === 'all' && typeof args[0] === 'string' && UPDATE_EVENTS.has(args[0]) && repeat(args[0], args[1]))) return true;
         if (typeof event === 'string' && FILE_EVENTS.has(event) && closed()) {
           buffer.push([event, ...args]);
           // 'all' names the event first, then the path.
           const path = event === 'all' ? args[1] : args[0];
           if (typeof path === 'string') {
             seen.add(path);
+            if (UPDATE_EVENTS.has(event)) lastEvent.set(path, event);
             if (expected.delete(path) && !expected.size) maybeSettle();
           }
           return true;
@@ -391,6 +475,8 @@ export function createPublicationGate(opts: { root: string; ignored: (path: stri
       for (const timer of holds.values()) clearTimeout(timer);
       holds.clear();
       expected.clear();
+      reported.clear();
+      lastEvent.clear();
       if (settleTimer) clearTimeout(settleTimer);
       settleTimer = null;
       if (collecting) sendUpdates();
