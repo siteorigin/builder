@@ -689,6 +689,32 @@ function checkMetrics(m: Collector, trace: Trace, name: (metric: string) => stri
   m.count(name('snapshotBuilds'), snapshots.length);
 }
 
+/**
+ * What the preview's server did with the saves between two main-process marks (src/runtime/publication-gate.ts,
+ * worker.ts, dev-plugin.ts; counted there and added to the main process's counters): the watcher's file events and those
+ * of the editor's temporary files among them, a released batch waiting out a file the watcher never reported
+ * (`settleTimeouts`) or reloading the page because its updates were not all gathered in time (`collectTimeouts`), the
+ * updates and full reloads the page was sent, the project files hashed to see whether they were edited outside the app,
+ * and the holds' wait for the page to show the save before (`catchUp`, its time, and `catchUpCapped`, those that waited
+ * it out). A build that never counted the watcher's events is missing them, never reported as none.
+ */
+const PREVIEW_COUNTS = [
+  ['previewWatchEvents', 'preview.watchEvents'],
+  ['previewTmpEvents', 'preview.tmpEvents'],
+  ['previewSettleTimeouts', 'preview.settleTimeouts'],
+  ['previewCollectTimeouts', 'preview.collectTimeouts'],
+  ['previewUpdates', 'preview.updates'],
+  ['previewFullReloads', 'preview.fullReloads'],
+  ['previewOutsideHashes', 'preview.outsideHashes'],
+  ['previewCatchUpCapped', 'preview.catchUpCapped']
+] as const;
+function previewCounts(m: Collector, name: (metric: string) => string, from: PerfRecord | undefined, to: PerfRecord | undefined) {
+  if (!from || !to) return;
+  if (to.c?.['preview.watchEvents'] === undefined) return void m.need(`${name('previewWatchEvents')} (the preview never counted its watcher's events)`, undefined);
+  for (const [metric, c] of PREVIEW_COUNTS) m.count(name(metric), counter(to, c) - counter(from, c));
+  m.ms(name('previewCatchUp'), counter(to, 'preview.catchUpMs') - counter(from, 'preview.catchUpMs'));
+}
+
 /** The metrics of an edit bracketed as `scenario`, each named `<scenario>.<metric>`. */
 function measureEdit(trace: Trace, scenario: string): Collector {
   const m = new Collector();
@@ -713,7 +739,10 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.span(name('persist'), inApply('session.persist'));
   const publish = inApply('session.publish');
   m.span(name('publish'), publish);
-  m.since(name('hmrRelease'), req, inApply('runtime.release'));
+  // The save's wait for the preview to hold its updates (the page's catch-up with the save before included).
+  m.span(name('holdWait'), inApply('runtime.hold'));
+  const release = inApply('runtime.release');
+  m.since(name('hmrRelease'), req, release);
   const changed = m.need('session.changed', trace.first('session.changed', atRevision(target), at));
   m.since(name('changed'), req, changed);
   const snapshotSent = m.need('controller.snapshotSent', trace.first('controller.snapshotSent', atRevision(target), at));
@@ -730,6 +759,16 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.since(name('previewPublished'), req, m.need('runtime.published', trace.first('runtime.published', atRevision(target), at)));
   const shown = m.need('canvas.revisionApplied', trace.first('canvas.revisionApplied', atRevision(target), at));
   m.since(name('previewApplied'), req, shown);
+  // The save's files on their way to the page, stretch by stretch: the watcher reporting them to the publication gate,
+  // which hands them to Vite (releaseToHanded); Vite working out their update, sent to the page (handedToSent); the
+  // revision sent after it (sentToPublished); the page fetching and applying it (publishedToApplied).
+  const handed = m.need('runtime.gateHanded', trace.first('runtime.gateHanded', inProc('main'), release?.t ?? Infinity));
+  const gateSent = m.need('runtime.gateSent', trace.first('runtime.gateSent', inProc('main'), handed?.t ?? Infinity));
+  const published = trace.first('runtime.published', atRevision(target), at);
+  m.since(name('releaseToHanded'), release, handed);
+  m.since(name('handedToSent'), handed, gateSent);
+  m.since(name('sentToPublished'), gateSent, published);
+  m.since(name('publishedToApplied'), published, shown);
   m.count(name('durableWrites'), delta(applied, 'fs.durableWrites'));
   m.count(name('fsyncs'), delta(applied, 'fs.fsyncs'));
   m.count(name('fileWrites'), delta(applied, 'fs.writes'));
@@ -747,6 +786,7 @@ function measureEdit(trace: Trace, scenario: string): Collector {
   m.count(name('publishStats'), delta(publish, 'files.stats'));
   const endMain = m.need('scenario.end (main)', trace.first('scenario.end', forScenario(scenario, 'main')));
   const endRenderer = m.need('scenario.end (renderer)', trace.first('scenario.end', forScenario(scenario, 'renderer')));
+  previewCounts(m, name, m.need('scenario.start (main)', trace.first('scenario.start', forScenario(scenario, 'main'))), endMain);
   checkMetrics(m, trace, name, at, until, endMain);
   // Garbage collection (history blobs, unused assets): the sweeps the edit waited on before it was acknowledged, and
   // every sweep until the scenario ends, so a sweep moved later is still seen, never taken for one that was dropped.
@@ -904,6 +944,23 @@ export const edits: Scenario = {
     rendererWork(m, (metric) => `edits.${metric}`, startRenderer, outRenderer);
     m.ms('edits.mainStallMax', stallMax(trace, startMain, outMain));
     m.count('edits.watchFired', trace.all('controller.watchFired', inProc('main'), from, to).length);
+    // Each save's wait for the preview to hold its updates, the page's catch-up with the save before included, and the
+    // holds the preview never answered in time; then the preview's own counts over the edits.
+    const holds = trace.all('runtime.hold', inProc('main'), from, to);
+    if (startMain && outMain && holds.length !== EDITS) m.need(`${EDITS} runtime.hold (there were ${holds.length})`, undefined);
+    else if (holds.length) {
+      m.ms('edits.holdWait', median(holds.map((h) => h.ms ?? NaN)));
+      m.ms('edits.holdWaitTotal', holds.reduce((n, h) => n + (h.ms ?? NaN), 0));
+      m.count('edits.holdTimeouts', holds.filter((h) => h.attrs?.acked === false).length);
+    }
+    previewCounts(m, (metric) => `edits.${metric}`, startMain, outMain);
+    // The last edit, from being sent to the canvas showing it, and how many of the edits' revisions the canvas showed.
+    if (typeof target === 'number') {
+      const lastSent = trace.all('edit.requested', inProc('renderer'), startRenderer?.t ?? Infinity, outRenderer?.t ?? -Infinity).at(-1);
+      m.since('edits.lastApplied', lastSent, m.need('canvas.revisionApplied (the last edit)', trace.first('canvas.revisionApplied', atRevision(target), lastSent?.t ?? Infinity)));
+      const shown = new Set(trace.all('canvas.revisionApplied', (r) => typeof r.attrs?.revision === 'number' && r.attrs.revision > target - EDITS && r.attrs.revision <= target, from, to).map((r) => r.attrs!.revision));
+      m.count('edits.revisionsShown', shown.size);
+    }
     // The change made outside the app, from the watch going off for it (when the system tells of a change is its own
     // affair) to the editor and the canvas being sent and showing it.
     const outRev = typeof target === 'number' ? target + 1 : NaN;

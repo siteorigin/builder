@@ -32,12 +32,18 @@ function generatedHashes(dir: string): Record<string, string> {
   }
 }
 
+/** The benchmark's counters (scripts/perf/README.md), given only while marks are on. */
+type DevCount = (name: 'outsideHashes' | 'outsideHashedBytes', by?: number) => void;
+
 /** Does the project file differ from what the editor generated for it? */
-function editedOutside(dir: string, rel: string): boolean {
+function editedOutside(dir: string, rel: string, count?: DevCount): boolean {
   const expected = generatedHashes(dir)[rel];
   if (!expected) return false;
   try {
-    return createHash('sha256').update(readFileSync(join(dir, ...rel.split('/')))).digest('hex') !== expected;
+    const bytes = readFileSync(join(dir, ...rel.split('/')));
+    count?.('outsideHashes');
+    count?.('outsideHashedBytes', bytes.length);
+    return createHash('sha256').update(bytes).digest('hex') !== expected;
   } catch {
     return false;
   }
@@ -172,7 +178,7 @@ function previewLanguage(meta: string | null): { lang: string; dir: 'ltr' | 'rtl
   }
 }
 
-export function devPlugin(dir: string) {
+export function devPlugin(dir: string, count?: DevCount) {
   const devRoot = join(dir, '.siteorigin', 'cache', 'dev');
   const isolatedRoot = join(devRoot, ISOLATED_DIR);
   const VIRTUAL = 'virtual:siteorigin-bridge';
@@ -357,7 +363,7 @@ export function devPlugin(dir: string) {
       // Only a file really inside the cache (no link out of it) is ever served in place of the project's.
       if (!realFileInside(devRoot, variant) || !realFileInside(dir, variant)) return null;
       // A generated file edited outside the app is shown as edited, not as the editor's instrumented copy.
-      if (editedOutside(dir, rel)) return null;
+      if (editedOutside(dir, rel, count)) return null;
       return readFileSync(variant, 'utf8');
     }
   };

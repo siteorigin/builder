@@ -1,6 +1,6 @@
 import { AsyncResource } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,20 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('publication gate', () => {
+  it('counts, for the benchmark, the watcher’s events, temporary files’ among them, a file waited out and what the page was sent', async () => {
+    const counts: Record<string, number> = {};
+    const gate = createPublicationGate({ root: ROOT, ignored, count: (name, by = 1) => void (counts[name] = (counts[name] ?? 0) + by) });
+    const vite = fakeVite(gate);
+    gate.hold('1');
+    vite.watcher.emit('add', abs('src/lib/.0123456789ab.tmp'));
+    vite.watcher.emit('unlink', abs('src/lib/.0123456789ab.tmp'));
+    vite.watcher.emit('change', abs('src/lib/A.svelte'));
+    // B.svelte is never reported: the batch waits it out.
+    gate.release('1', ['src/lib/A.svelte', 'src/lib/B.svelte']);
+    await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs + 50);
+    expect(counts).toEqual({ watchEvents: 3, tmpEvents: 2, settleTimeouts: 1, updates: 1 });
+  });
+
   it('passes each file straight through when no batch is held', async () => {
     const gate = createPublicationGate({ root: ROOT, ignored });
     const vite = fakeVite(gate);
@@ -243,6 +257,167 @@ describe('publication gate', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  describe('files the watcher already knows', () => {
+    let root: string;
+    const file = (rel: string) => join(root, ...rel.split('/'));
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), 'so-gate-'));
+      mkdirSync(join(root, 'src', 'lib'), { recursive: true });
+      writeFileSync(file('src/lib/A.svelte'), '<p>a</p>');
+      writeFileSync(file('src/lib/Gone.svelte'), '<p>gone</p>');
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+    /** A Vite whose watcher knows the files of src/lib it was started with, as chokidar keeps them. */
+    function knowing(gate: ReturnType<typeof createPublicationGate>) {
+      const vite = fakeVite(gate);
+      const names = new Set(['A.svelte', 'Gone.svelte']);
+      (vite.watcher as unknown as { _watched: Map<string, { has(item: string): boolean }> })._watched = new Map([[join(root, 'src', 'lib'), { has: (item: string) => names.has(item) }]]);
+      const told: string[] = [];
+      vite.watcher.on('all', (event: string, path: string) => told.push(`${event} ${relative(root, path).split(sep).join('/')}`));
+      return { ...vite, told };
+    }
+
+    it('reports a change the editor made at its release, as the watcher would, without waiting for the watcher', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      const ran = vi.fn();
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      rmSync(file('src/lib/Gone.svelte'));
+      gate.release('1', ['src/lib/A.svelte', 'src/lib/Gone.svelte']);
+      gate.afterBatch(ran);
+      // Vite's work on each file (5 ms here), never a wait for the watcher.
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.told).toEqual(['change src/lib/A.svelte', 'unlink src/lib/Gone.svelte']);
+      expect(vite.messages()).toEqual([[file('src/lib/A.svelte'), file('src/lib/Gone.svelte')]]);
+      expect(ran).toHaveBeenCalledOnce();
+    });
+
+    it('takes the watcher’s own report of the same change, coming later, for a repeat, during a hold or not', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      rmSync(file('src/lib/Gone.svelte'));
+      gate.release('1', ['src/lib/A.svelte', 'src/lib/Gone.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      vite.watcher.emit('all', 'change', file('src/lib/A.svelte'));
+      gate.hold('2');
+      vite.watcher.emit('unlink', file('src/lib/Gone.svelte'));
+      vite.watcher.emit('all', 'unlink', file('src/lib/Gone.svelte'));
+      gate.release('2', []);
+      await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs + 20);
+      expect(vite.told).toEqual(['change src/lib/A.svelte', 'unlink src/lib/Gone.svelte']);
+      expect(vite.messages()).toHaveLength(1);
+    });
+
+    it('passes on a change made after the one it reported, and one long after', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      gate.release('1', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      // Saved again outside the app: the file is not as the gate reported it.
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited outside the app</p>');
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toHaveLength(2);
+      // The same file, untouched, reported long after the release: news, never taken for a repeat.
+      gate.hold('2');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited again</p>');
+      gate.release('2', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(GATE_LIMITS.lateMs + 10);
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toHaveLength(4);
+    });
+
+    it('passes on an add the release took for a change, and a later report of a file the watcher reported during the hold', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      gate.release('1', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      // The watcher calls it added (a file it had only just come to know): SvelteKit and Vite hear of the add.
+      vite.watcher.emit('add', file('src/lib/A.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.told).toEqual(['change src/lib/A.svelte']);
+      expect(vite.messages()).toHaveLength(2);
+      // Reported by the watcher while the next save is held (late, for the save before), then again for this save.
+      gate.hold('2');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited twice</p>');
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      gate.release('2', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toHaveLength(3);
+    });
+
+    it('follows a change the watcher told of during the hold with the removal the save made after it', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      vite.watcher.emit('all', 'change', file('src/lib/A.svelte'));
+      rmSync(file('src/lib/A.svelte'));
+      gate.release('1', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.told).toEqual(['change src/lib/A.svelte', 'unlink src/lib/A.svelte']);
+      // The watcher's own report of the removal is then a repeat.
+      vite.watcher.emit('unlink', file('src/lib/A.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toHaveLength(1);
+    });
+
+    it('passes on a file put in place of one it reported, though it holds the same bytes', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      gate.release('1', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      // Written beside it and renamed over it, as an editor saves: another file, the same bytes.
+      writeFileSync(file('src/lib/A.svelte.saving'), '<p>a, edited</p>');
+      renameSync(file('src/lib/A.svelte.saving'), file('src/lib/A.svelte'));
+      vite.watcher.emit('change', file('src/lib/A.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toHaveLength(2);
+    });
+
+    it('leaves a file it cannot read to the watcher', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      // A folder where the file was: not a file whose bytes can be told.
+      rmSync(file('src/lib/A.svelte'));
+      mkdirSync(file('src/lib/A.svelte'));
+      gate.release('1', ['src/lib/A.svelte']);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs);
+      expect(vite.messages()).toHaveLength(1);
+    });
+
+    it('waits for the watcher to report a file new to it, and reports it added only when it never does', async () => {
+      const gate = createPublicationGate({ root, ignored: () => false });
+      const vite = knowing(gate);
+      gate.hold('1');
+      writeFileSync(file('src/lib/A.svelte'), '<p>a, edited</p>');
+      writeFileSync(file('src/lib/New.svelte'), '<p>new</p>');
+      gate.release('1', ['src/lib/A.svelte', 'src/lib/New.svelte']);
+      await vi.advanceTimersByTimeAsync(GATE_LIMITS.settleMs / 2);
+      expect(vite.messages()).toEqual([]);
+      vite.watcher.emit('add', file('src/lib/New.svelte'));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(vite.messages()).toEqual([[file('src/lib/A.svelte'), file('src/lib/New.svelte')]]);
+    });
   });
 
   it('sends the revision of a batch that changed nothing watched, released while the one before is gathered', async () => {
