@@ -6158,7 +6158,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => text('shop.test-studio.org')).toMatch(/^Add these records in test-studio\.org’s DNS settings: its DNS is managed by a\.example, b\.example and c\.example\. If they’re/);
       expect(await text('shop.test-studio.org')).not.toContain('registered');
       expect(await page.evaluate('window.__dnsAsked[0]')).toEqual(['_cf-custom-hostname.shop.test-studio.org', 'shop.test-studio.org']);
-      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-dns-help').count()).toBe(0);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-dns-help').isVisible()).toBe(false);
       // The zone the nameservers gave is what the names are entered under.
       const hint = () => domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText();
       expect(await hint()).toBe('If your DNS provider shows .test-studio.org beside Name/Host, enter only the part before it.');
@@ -6182,6 +6182,34 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(www).toContain('Add that record at Namecheap, where test-studio.org’s DNS is managed.');
       await choices.getByRole('radio', { name: 'Move DNS to Netlify' }).click();
       expect(await choices.getByTestId('publish-domain-choice-move').innerText()).toContain('At your registrar, change test-studio.org’s nameservers');
+    });
+
+    it('asks who runs the DNS only while the instructions show, and keeps focus on the row when a later answer takes the help link away (#3330)', async () => {
+      await open({ setup: `${DOMAINS} ${NAMECHEAP} window.__domains = [{ name: 'test-studio.org', status: 'waiting-dns', records: [{ type: 'ALIAS', name: 'test-studio.org', value: 'apex-loadbalancer.netlify.com', or: [{ type: 'A', name: 'test-studio.org', value: '75.2.60.5' }] }], needsManagedDns: false }];` });
+      await openDomains();
+      const row = domain('test-studio.org');
+      const help = row.getByRole('button', { name: 'Namecheap DNS help' });
+      await help.focus();
+      await page.evaluate('window.__dnsManager = () => null');
+      await page.evaluate("window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => help.count()).toBe(0);
+      expect(await page.evaluate("document.activeElement.getAttribute('data-testid')")).toBe('publish-domain-toggle');
+      // Folded away, a check asks nothing of DNS.
+      await row.getByTestId('publish-domain-toggle').click();
+      expect(await row.getByTestId('publish-domain-toggle').getAttribute('aria-expanded')).toBe('false');
+      const asked = await page.evaluate<number>('window.__dnsAsked.length');
+      const reads = (await domainCalls('domains')).length;
+      await choose('test-studio.org', 'Check now');
+      await expect.poll(async () => (await domainCalls('domains')).length).toBeGreaterThan(reads);
+      await expect.poll(() => checkNumber()).toBeGreaterThan(1);
+      expect(await page.evaluate('window.__dnsAsked.length')).toBe(asked);
+    });
+
+    it('never suggests @ for a CNAME at a zone’s own name (#3330)', async () => {
+      await open({ setup: `${DOMAINS} window.__dnsManager = () => ({ zone: 'www.test-studio.org', companies: [], nameservers: ['a.example'] }); window.__domains = [{ name: 'www.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.test-studio.org', value: 'test-studio.netlify.app' }], needsManagedDns: false }];` });
+      await openDomains();
+      await expect.poll(() => text('www.test-studio.org')).toContain('in www.test-studio.org’s DNS settings');
+      expect(await domain('www.test-studio.org').getByTestId('publish-domain-hint').count()).toBe(0);
     });
 
     it('offers both ways on when the host refuses a domain until it manages its DNS', async () => {
