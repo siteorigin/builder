@@ -682,7 +682,9 @@ describe('signed releases (packs/signing.ts) and installing from a file (packs/i
   async function commercial(root: string): Promise<string> {
     const dir = await release(root);
     edit(dir, (m) => {
-      asCode(m, 0, '<p>Hello</p>\n');
+      // Code that takes every property its manifest declares, as reused code must.
+      const props = Object.keys(m.components[0].properties);
+      asCode(m, 0, `<script>\n  let { ${props.join(', ')} } = $props();\n</script>\n<p>{${props[0] ?? "'Hello'"}}</p>\n`);
       m.license = COMMERCIAL_THEME_LICENSE;
       for (const c of m.components) c.license = COMMERCIAL_THEME_LICENSE;
     });

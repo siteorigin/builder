@@ -246,7 +246,7 @@ describe('redesign (engine/redesign.ts)', () => {
     ];
     old = applyOperations(old, [{ type: 'collection.create', collectionId: 'work', name: 'Work', route: '/work/', kind: 'editorial' }]).state;
     old.collections.work.settings.sourceId = 'feed';
-    old.sources = { feed: { schemaVersion: 1, id: 'feed', name: 'Feed', adapter: 'rest', collectionId: 'work', config: {} as never } };
+    old.sources = { feed: { schemaVersion: 1, id: 'feed', name: 'Feed', adapter: 'rest', collectionId: 'work', config: { url: 'https://example.com/feed.json' } as never } };
     old.assets.assets.a_photo = { id: 'a_photo', name: 'Photo', file: 'static/assets/photo-1.jpg', variants: [{ width: 640, file: 'static/assets/photo-1-640.jpg' }], mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'h', kind: 'image', createdAt: '2026-12-03T00:00:00.000Z' };
 
     const fresh = createStarterState('mini', 'Kowhai Studio', false, 'foundation');
