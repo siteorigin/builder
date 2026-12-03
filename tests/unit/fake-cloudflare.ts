@@ -160,6 +160,8 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     completions: new Map<string, Record<string, { hash: string; size: number }>>(),
     requests: [] as FakeRequest[],
     hook: null as null | ((req: FakeRequest) => Response | undefined | Promise<Response | undefined>),
+    /** Cloudflare's own answer to `req`, for a hook that lets a request take effect and then loses its reply. */
+    answer: null as unknown as (req: FakeRequest) => Promise<Response>,
     fetch: null as unknown as typeof fetch
   };
 
@@ -583,5 +585,6 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     return refusal(404, 7003, `No route for ${req.method} ${path}`);
   }
 
+  cf.answer = answer;
   return cf;
 }

@@ -638,6 +638,29 @@ export const webServerAccountId = (f: Pick<WebServerFolder, 'protocol' | 'host' 
 /** A web server folder's target as the author sees it named: the address visitors reach it at. */
 export const webServerSiteName = (f: Pick<WebServerFolder, 'publicUrl'>): string => f.publicUrl.replace(/^https:\/\//, '');
 
+/** The kinds of record that send a name to an address, and so are replaced by the one a domain needs (#3327). */
+export type HostingReplacedDnsType = 'A' | 'AAAA' | 'CNAME';
+
+/** A DNS record SiteOrigin Builder replaced, as it was: enough to make it again. */
+export interface HostingReplacedDnsRecord {
+  type: HostingReplacedDnsType;
+  /** Exactly what it held: an IPv4 or IPv6 address, or a host name. */
+  content: string;
+  proxied: boolean;
+  /** In seconds; 1 is the host's automatic TTL. */
+  ttl: number;
+}
+
+/** The records at a domain's name that adding it replaced (#3327), and the zone they were in. */
+export interface HostingReplacedDns {
+  zoneId: string;
+  records: HostingReplacedDnsRecord[];
+}
+
+/** The most records at one name that are replaced and kept, and the most domains a target keeps them for. */
+export const HOSTING_REPLACED_RECORDS_MAX = 20;
+export const HOSTING_REPLACED_DOMAINS_MAX = 50;
+
 /** A project's deployment target and its last receipt, as kept in `.siteorigin/deploy.json`. */
 export interface HostingBinding extends HostingTarget {
   /** Opaque and random; a new one each time the target changes, so a publish never records onto another target. */
@@ -662,6 +685,12 @@ export interface HostingBinding extends HostingTarget {
    * folder as the connection sees it, and the address it is mounted at. Only such a target has one.
    */
   app?: WebServerNodeApp;
+  /**
+   * The records each of the author's own domains replaced when it was added (#3327), by domain: only a Cloudflare
+   * Pages project's, and only until the domain is removed, when they can be put back. Builder keeps no other list of
+   * domains, so they go with the target.
+   */
+  replacedDns?: Record<string, HostingReplacedDns>;
 }
 
 /**
@@ -1103,8 +1132,48 @@ export interface HostingDomainRequest {
   name: string;
 }
 
-/** What adding or checking a domain came to: the domain as the host has it now. */
-export type HostingDomainResult = { ok: true; domain: HostingDomain } | HostingFailure;
+/**
+ * Add a domain (#2645). `replace`: the `confirm` of the HostingDomainConflictFailure the author agreed to (#3327), so
+ * the records it listed, and only those, are replaced by the one the host needs.
+ */
+export interface HostingAddDomainRequest extends HostingDomainRequest {
+  replace?: string;
+}
+
+/** Remove a domain (#2645). `restore`: put back the records adding it replaced (#3327), when the target kept them. */
+export interface HostingRemoveDomainRequest extends HostingDomainRequest {
+  restore?: boolean;
+}
+
+/** A DNS record at a domain's name that sends visitors elsewhere, as the author is shown it (#3327). */
+export interface HostingDnsRecordInWay {
+  type: HostingReplacedDnsType;
+  /** What it points at: an address, or a host name. */
+  value: string;
+  /** Whether the host proxies it (Cloudflare's orange cloud). */
+  proxied: boolean;
+}
+
+/**
+ * The domain's name already has records in the host's DNS that send it elsewhere (#3327): nothing was changed. The
+ * author replaces them with the one the host needs by adding it again with `confirm` as the request's `replace`, or
+ * leaves them. `confirm` is opaque, and stands for these records alone: any changed since is asked about again.
+ */
+export interface HostingDomainConflictFailure {
+  ok: false;
+  code: 'dns-conflict';
+  message: string;
+  /** The zone the records are in, as the host names it. */
+  zone: string;
+  records: HostingDnsRecordInWay[];
+  confirm: string;
+}
+
+/**
+ * What adding or checking a domain came to: the domain as the host has it now. `note`: something the author has to
+ * know that nothing else will say (records replaced that could not be kept to put back).
+ */
+export type HostingDomainResult = { ok: true; domain: HostingDomain; note?: string } | HostingFailure | HostingDomainConflictFailure;
 
 /**
  * What removing a domain does to its DNS (#3326), read before the author confirms it: `made`, the DNS record SiteOrigin
@@ -1112,7 +1181,8 @@ export type HostingDomainResult = { ok: true; domain: HostingDomain } | HostingF
  * at the name is someone else's), so its records stay as they are; `unknown`, the host did not say.
  */
 export type HostingDomainDns = 'made' | 'kept' | 'unknown';
-export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns } | HostingFailure;
+/** `restore`: the records adding the domain replaced (#3327), which removing it can put back. */
+export type HostingDomainDnsResult = { ok: true; dns: HostingDomainDns; restore?: HostingDnsRecordInWay[] } | HostingFailure;
 
 /**
  * What removing a domain came to. `left`: the domain is off the target, but the DNS record SiteOrigin Builder made for it

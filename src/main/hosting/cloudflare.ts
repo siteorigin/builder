@@ -620,10 +620,10 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     removeEnv: workers.removeEnv,
     checkTarget,
     // Each by the kind of target: a Worker's domains are its own, a Pages project's its own.
-    addDomain: (token, target, name, signal) => domainsOf(target).addDomain(token, target, name, signal),
+    addDomain: (token, target, name, signal, replace) => (target.kind === 'worker' ? workers.addDomain(token, target, name, signal) : domains.addDomain(token, target, name, signal, replace)),
     listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
     getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
-    removeDomain: (token, target, name, signal) => domainsOf(target).removeDomain(token, target, name, signal),
+    removeDomain: (token, target, name, signal, restore) => (target.kind === 'worker' ? workers.removeDomain(token, target, name, signal) : domains.removeDomain(token, target, name, signal, restore)),
     // Only a Pages project's: Cloudflare makes and removes a Worker's record itself.
     domainDns: async (token, target, name, signal) => (target.kind === 'worker' ? 'kept' : domains.domainDns(token, target, name, signal)),
     // Signing in through the browser, and renewing and revoking a sign-in (cloudflare-oauth.ts, #2632): each only
