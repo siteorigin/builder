@@ -505,7 +505,7 @@ export async function inspectWebServer(
     looked?.(`${entriesSaid(root)}, ${foundSaid(found)}`);
     if (!plan) return { found, ...(host && !host.managed && host.unsure ? { managed: 'unsure' as const } : {}) };
     // An app in the folder is published to only as this project's, or at the author's word.
-    const asked = plan.do === 'keep' && !(owner !== undefined && nodeApp && (await ownApp(remote, folder, owner, plan.app, nodeApp)));
+    const asked = plan.do === 'keep' && !(owner !== undefined && nodeApp && host?.managed && (await ownApp(remote, folder, owner, plan.app, nodeApp, { major: host.version.name, claims: true })));
     return { found, managed: true, ...(asked && plan.do === 'keep' ? { change: { message: appChangeMessage(plan.app, plan.changes), app: plan.seen } } : {}) };
   } catch (e) {
     log?.stopped(signal.aborted ? 'canceled' : e);

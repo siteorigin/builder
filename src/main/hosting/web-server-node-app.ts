@@ -19,6 +19,7 @@
  * success, or a failure in a few words of the app's own. Whatever a command was answered, what the selector lists
  * afterwards is what happened: a create whose answer was lost is found by the next look, never made twice.
  */
+import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { NODE_SERVER_MIN_VERSION } from '@shared/deploy-target';
 import { nodeVersionMeets, WEB_SERVER_STARTUP_FILE, webServerAppAddress, type WebServerExistingApp, type WebServerNodeVersion } from '@shared/web-server-app';
@@ -37,6 +38,7 @@ import {
   PUBLISH_RECORD_TEMP,
   reasonOf,
   WebServerError,
+  type RemoteEntry,
   type RemoteFolder,
   type RemoteRun,
   type WebServerTarget
@@ -85,13 +87,20 @@ export interface NodeAppSetup {
  * publish's own changes leave it is still the one the author's word or this project's record was for.
  */
 export interface NodeAppProgress {
-  created: boolean;
+  /** The Node.js major the publish asked the selector to create the app on; null before it asks. */
+  created: string | null;
+  /** The selector refused the create: no app found at the folder afterwards is Builder's, nor is the folder's claim any word for one. */
+  refused: boolean;
   going: WebServerExistingApp | null;
   /** What the publish asked the selector to change of `going`, done or not: all it may have become. */
   sent: { version: string | null; startupFile: boolean; address: boolean };
 }
 
-export const nodeAppProgress = (): NodeAppProgress => ({ created: false, going: null, sent: { version: null, startupFile: false, address: false } });
+export const nodeAppProgress = (): NodeAppProgress => ({ created: null, refused: false, going: null, sent: { version: null, startupFile: false, address: false } });
+
+/** Whether `app` is just as Builder creates the app `wanted` names on Node.js `major`. */
+const asCreated = (app: WebServerExistingApp, wanted: NodeAppWanted, major: string | null): boolean =>
+  major !== null && app.version?.split('.')[0] === major && app.startupFile === wanted.startupFile && app.domain?.toLowerCase() === wanted.domain && app.path === wanted.path && app.mode === 'production';
 
 /** Whether Builder sets up the app at this host itself, and if so what the selector offers and lists there. */
 export type NodeAppHost =
@@ -304,10 +313,10 @@ async function appsNow(remote: RemoteFolder, target: Pick<WebServerTarget, 'user
 
 /**
  * Make the app's folder where it isn't there yet, a part at a time from the home folder (or where the session starts),
- * as cPanel makes it: whether it holds nothing (made now, or empty). An app's folder the server refuses this account,
- * or one it won't make, stops the publish before the selector is asked anything.
+ * as cPanel makes it: what it holds, or null when it was made now. An app's folder the server refuses this account, or
+ * one it won't make, stops the publish before the selector is asked anything.
  */
-async function makeAppFolder(remote: RemoteFolder, target: WebServerTarget, root: string, log: WebServerLog | undefined): Promise<boolean> {
+async function makeAppFolder(remote: RemoteFolder, target: WebServerTarget, root: string, log: WebServerLog | undefined): Promise<Map<string, RemoteEntry> | null> {
   const at = normalizeFolder(target.folder);
   // The part of the folder's path above the app's folder: the home folder, or nothing where it is named below where a session starts.
   const base = at === root ? '' : at.slice(0, -root.length - 1);
@@ -320,10 +329,10 @@ async function makeAppFolder(remote: RemoteFolder, target: WebServerTarget, root
     const listing = await remote.list(path).catch((e: unknown) => {
       if (!(e instanceof FolderRefused)) return Promise.reject(e);
       if (last) throw new WebServerError('not-found', appFolderMissingMessage(at), 'folder');
-      return new Map();
+      return new Map<string, RemoteEntry>();
     });
     if (listing) {
-      if (last) return listing.size === 0;
+      if (last) return listing;
       continue;
     }
     const made = log?.stage('make the app’s folder', path);
@@ -337,26 +346,61 @@ async function makeAppFolder(remote: RemoteFolder, target: WebServerTarget, root
     });
     made?.();
   }
-  return true;
+  return null;
 }
 
 /** A record's name in the app's folder. */
 const recordNamed = (folder: string, name: string): string => (normalizeFolder(folder) === '.' ? name : posix.join(normalizeFolder(folder), name));
 
+type PublishRecord = Exclude<ReturnType<typeof parsePublishRecord>, string>;
+
 /**
- * Claim the app's empty folder for this project before the create: a record of its app naming no files shows a later
- * publish that the app found there is the one Builder asked for, though the create's answer was lost. Written under
- * the record's temporary name and renamed into place, as the upload writes it, so a write cut short is never taken for it.
+ * The record in the app's folder as the upload takes it: the one in place, else (none in place) the one under its
+ * temporary name or moved aside by an upload that stopped between the two. 'unreadable' for one in place that doesn't
+ * read, which stops the upload; null for none.
  */
-async function claimFolder(remote: RemoteFolder, folder: string, owner: string, log: WebServerLog | undefined): Promise<void> {
+async function recordFound(remote: RemoteFolder, folder: string): Promise<{ record: PublishRecord; name: string } | 'unreadable' | null> {
+  const listing = await remote.list(normalizeFolder(folder)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+  if (!listing) return null;
+  for (const name of [PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]) {
+    if (listing.get(name)?.type !== 'file') continue;
+    const bytes = await remote.read(recordNamed(folder, name)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+    const record = bytes ? parsePublishRecord(bytes) : null;
+    if (record && typeof record !== 'string') return { record, name };
+    if (name === PUBLISH_RECORD) return 'unreadable';
+  }
+  return null;
+}
+
+/** Whether `found` is this project's claim of the folder for a create: its app's record, in place, naming no files. */
+const ownClaim = (found: Awaited<ReturnType<typeof recordFound>>, owner: string): boolean =>
+  !!found && found !== 'unreadable' && found.name === PUBLISH_RECORD && found.record.owner === owner && found.record.app === true && Object.keys(found.record.files).length === 0;
+
+/** Whether this project's records show the selector keeps the app in the folder for it: then it is never published as cPanel's own setup. */
+async function keptForProject(remote: RemoteFolder, folder: string, owner: string): Promise<boolean> {
+  const found = await recordFound(remote, folder);
+  return !!found && (found === 'unreadable' || (found.record.owner === owner && found.record.app === true));
+}
+
+/**
+ * Claim the app's folder for this project before the create, where it holds nothing (or only an earlier claim of its
+ * own, or a claim's write cut short): a record of its app naming no files shows a later publish that the app found
+ * there is the one Builder asked for, though the create's answer was lost. Written under the record's temporary name
+ * and renamed into place, as the upload writes it, so a write cut short is never taken for it.
+ */
+async function claimFolder(remote: RemoteFolder, folder: string, owner: string, listing: Map<string, RemoteEntry> | null, log: WebServerLog | undefined): Promise<void> {
+  const names = [...(listing?.keys() ?? [])];
+  if (!names.every((n) => n === PUBLISH_RECORD || n === PUBLISH_RECORD_TEMP)) return;
+  if (names.includes(PUBLISH_RECORD)) return;
   const said = log?.stage('write record', 'the app’s folder claimed for this project before the app is created');
   await remote.write(recordNamed(folder, PUBLISH_RECORD_TEMP), Buffer.from(JSON.stringify({ version: 1, owner, app: true, files: {} })));
   await remote.rename(recordNamed(folder, PUBLISH_RECORD_TEMP), recordNamed(folder, PUBLISH_RECORD));
   said?.();
 }
 
-/** Take back the claim of a folder whose app the selector refused to create: an app set up there later isn't Builder's. */
-async function unclaimFolder(remote: RemoteFolder, folder: string, log: WebServerLog | undefined): Promise<void> {
+/** Take back this project's claim of a folder whose app the selector refused to create: an app set up there since isn't Builder's. */
+async function unclaimFolder(remote: RemoteFolder, folder: string, owner: string, log: WebServerLog | undefined): Promise<void> {
+  if (!ownClaim(await recordFound(remote, folder), owner)) return;
   const said = log?.stage('delete record', 'the app wasn’t created, so the folder isn’t claimed for this project');
   await remote.remove(recordNamed(folder, PUBLISH_RECORD)).then(
     () => said?.(),
@@ -366,21 +410,20 @@ async function unclaimFolder(remote: RemoteFolder, folder: string, log: WebServe
 
 /**
  * Whether this project's record in the app's folder shows the app is its own: written by a publish of this project's
- * app through the selector, and holding the file the app starts from, or (listing no files yet, as the folder was
- * claimed for a create) the app just as Builder creates it. Read as the upload reads it: in place, else under its
- * temporary name or moved aside by an upload that stopped between the two.
+ * app through the selector, with the app starting from the very file (by its contents) that publish put there; or,
+ * where claims count, the folder claimed for a create and the app just as Builder creates it, on Node.js `major` (the
+ * newest the host offers that the build runs on). The record is read as the upload reads it (recordFound).
  */
-export async function ownApp(remote: RemoteFolder, folder: string, owner: string, app: WebServerExistingApp, wanted: NodeAppWanted): Promise<boolean> {
+export async function ownApp(remote: RemoteFolder, folder: string, owner: string, app: WebServerExistingApp, wanted: NodeAppWanted, opts: { major: string | null; claims: boolean }): Promise<boolean> {
   if (app.startupFile === null) return false;
-  for (const name of [PUBLISH_RECORD, PUBLISH_RECORD_TEMP, PUBLISH_RECORD_ASIDE]) {
-    const bytes = await remote.read(recordNamed(folder, name)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
-    const record = bytes ? parsePublishRecord(bytes) : null;
-    if (!record || typeof record === 'string') continue;
-    if (record.owner !== owner || record.app !== true) return false;
-    if (Object.hasOwn(record.files, app.startupFile)) return true;
-    return Object.keys(record.files).length === 0 && app.startupFile === wanted.startupFile && app.domain?.toLowerCase() === wanted.domain && app.path === wanted.path && app.mode === 'production';
+  const found = await recordFound(remote, folder);
+  if (!found || found === 'unreadable' || found.record.owner !== owner || found.record.app !== true) return false;
+  const entry = found.record.files[app.startupFile];
+  if (entry) {
+    const bytes = await remote.read(recordNamed(folder, app.startupFile)).catch((e: unknown) => (e instanceof ConnectionLost ? Promise.reject(e) : null));
+    return !!bytes && bytes.length === entry.size && createHash('sha256').update(bytes).digest('hex') === entry.sha256;
   }
-  return false;
+  return opts.claims && ownClaim(found, owner) && asCreated(app, wanted, opts.major);
 }
 
 /** The app set up for the upload: the changes left to make once its files are in place. */
@@ -415,7 +458,8 @@ export async function prepareNodeApp(
   const probe = await probeWebServer(remote, target, { log, timeouts, lost: 'throw' });
   let host = nodeAppHost(probe, target.folder, wanted);
   if (!host.managed) {
-    if (!setup.sure && !progress.created && !progress.going) return null;
+    // Where it couldn't be found out before the build either, cPanel's own setup: never for an app the selector already keeps for this project.
+    if (!setup.sure && progress.created === null && !progress.going && !(await keptForProject(remote, target.folder, setup.owner))) return null;
     const why = host.why ?? notManaged(probe);
     throw new WebServerError('failed', `SiteOrigin Builder couldn’t set up the app this time: ${why} So nothing was published. Publish again.`, 'app');
   }
@@ -425,23 +469,25 @@ export async function prepareNodeApp(
     if (plan.do === 'create') {
       // Asked for once in a publish: one the selector still doesn't list, on this connection or the next, is looked for again by the next publish.
       if (progress.created) throw new WebServerError('failed', createUnconfirmed, 'app');
-      const claimed = await makeAppFolder(remote, target, wanted.root, log);
-      if (claimed) await claimFolder(remote, target.folder, setup.owner, log);
-      progress.created = true;
+      await claimFolder(remote, target.folder, setup.owner, await makeAppFolder(remote, target, wanted.root, log), log);
+      progress.created = plan.version;
       const reply = await runChange(remote, createCommand(wanted, plan.version), 'create the app', log, changeMs);
       if (reply.ok) return { root: wanted.root, after: null, homes: host.homes, hold: null };
+      if (reply.sure) {
+        // Refused: whatever the selector lists there now isn't the app Builder asked for, nor is the folder's claim any word for one.
+        progress.refused = true;
+        await unclaimFolder(remote, target.folder, setup.owner, log);
+        throw new WebServerError('failed', createFailed(reply.why), 'app');
+      }
+      // With no answer, the app listed there now may be the one asked for: gone on with only as created.
       const apps = await appsNow(remote, target, host.homes, log, timeouts.selector ?? PROBE_TIMEOUTS.selector);
-      if (!apps) throw new WebServerError('failed', createUnconfirmed, 'app');
-      const listed = apps.some((a) => a.root === wanted.root);
-      // Refused: whatever is listed there now isn't the app Builder asked for, so the folder's claim is no word for it.
-      if (reply.sure && claimed) await unclaimFolder(remote, target.folder, log);
-      // Refused, an app listed there now is one put there since it was looked at; with no answer, it may be the one asked for.
-      if (reply.sure || !listed) throw new WebServerError('failed', reply.sure ? createFailed(reply.why) : createUnconfirmed, 'app');
+      if (!apps?.some((a) => a.root === wanted.root)) throw new WebServerError('failed', createUnconfirmed, 'app');
       host = { ...host, apps };
       continue;
     }
     const { app, changes } = plan;
-    const ours = (progress.created && !changes) || carried(progress, app, wanted) || setup.approved === plan.seen || (await ownApp(remote, target.folder, setup.owner, app, wanted));
+    const made = progress.created !== null && !progress.refused && asCreated(app, wanted, progress.created);
+    const ours = made || carried(progress, app, wanted) || setup.approved === plan.seen || (await ownApp(remote, target.folder, setup.owner, app, wanted, { major: host.version.name, claims: !progress.refused }));
     if (!ours) throw new ExistingSiteError(appChangeMessage(app, changes), [app.root], plan.seen);
     progress.going ??= app;
     // An app whose folder has gone has it made again, as cPanel would: nothing of anyone's is in it.
@@ -453,8 +499,8 @@ export async function prepareNodeApp(
       const reply = await runChange(remote, setCommand(wanted.root, version), `change the app to Node.js ${changes.version}`, log, changeMs);
       if (!reply.ok) {
         const now = (await appsNow(remote, target, host.homes, log, timeouts.selector ?? PROBE_TIMEOUTS.selector))?.find((a) => a.root === wanted.root);
-        // Changed all the same (its answer was lost), else nothing has been uploaded yet.
-        if (!now?.version || nodeVersionMeets(now.version, wanted.minNode) !== true)
+        // Changed all the same (its answer was lost): the app gone on with, on the version asked for and otherwise as it was. Else nothing has been uploaded yet.
+        if (!now || now.version === app.version || !carried(progress, now, wanted))
           throw new WebServerError('failed', `The server’s Node.js selector couldn’t change the app to Node.js ${changes.version} (${reply.why}), so nothing was published. Publish again, or change the app’s Node.js version in cPanel’s Setup Node.js App.`, 'app');
       }
     }
