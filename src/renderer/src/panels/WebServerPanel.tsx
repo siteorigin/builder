@@ -13,10 +13,11 @@
  * server can run (#3336): the host report it gives is kept as the target is saved (WebServerHostReport), and offered
  * here while the form is shown with the saved target, and on the target's card once where it publishes is settled.
  *
- * A site with a server goes to a Node.js app the author already set up in cPanel's Setup Node.js App (#3339): the form
- * asks for the app's folder (its Application root) and the address it is reached at, says how cPanel must start it,
- * and never offers to make the folder, which cPanel makes with the app. Each way of publishing keeps its own target; the
- * other way's server and sign-in fill in a new one's form.
+ * A site with a server goes to a Node.js app the author set up in cPanel's Setup Node.js App (#3339), or one the first
+ * publish sets up over SSH where the server's Node.js selector can (#3341): the form asks for the app's folder (its
+ * Application root) and the address it is reached at, says how cPanel must start it, and never offers to make the
+ * folder, which cPanel or the first publish makes with the app. Each way of publishing keeps its own target; the other
+ * way's server and sign-in fill in a new one's form.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUp, CircleAlert, Folder, FolderOpen, FolderPlus, Server, ShieldCheck } from 'lucide-react';
@@ -373,7 +374,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
       )}
       {app && !server && (
         <p className="web-server-note" data-testid="web-server-app-note">
-          A site with a server goes to a Node.js app you set up first in cPanel’s Setup Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer and its Application startup file set to {WEB_SERVER_STARTUP_FILE}. Builder uploads the site into the app’s folder and restarts the app each time you publish.
+          A site with a server goes to a Node.js app. Where your account can run commands over SFTP and has CloudLinux’s Node.js selector, Builder sets up the app the first time you publish. Otherwise, set it up first in cPanel’s Setup Node.js App, with Node.js {NODE_SERVER_MIN_VERSION} or newer and its Application startup file set to {WEB_SERVER_STARTUP_FILE}. Builder uploads the site into the app’s folder and restarts the app each time you publish.
         </p>
       )}
       {note && (
@@ -459,7 +460,7 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
             </div>
             <span className="field-hint">
               {app
-                ? `The app’s Application root in cPanel’s Setup Node.js App, inside your home folder. Its Application startup file must be ${WEB_SERVER_STARTUP_FILE}. Browse signs in and lists the folders in your account’s home.`
+                ? `The app’s Application root in cPanel’s Setup Node.js App, inside your home folder, or a new folder for Builder to set the app up in. Its Application startup file must be ${WEB_SERVER_STARTUP_FILE}. Browse signs in and lists the folders in your account’s home.`
                 : 'Where the website is served from, usually public_html. Browse signs in and lists the folders in your account’s home.'}
             </span>
             {browse && <FolderBrowser id={`${ids}-browser`} browse={browse} off={off} app={app} open={(dir) => void openFolder(dir)} trust={(fp) => void openFolder(browse.directory, fp)} choose={chooseFolder} close={closeBrowse} />}
