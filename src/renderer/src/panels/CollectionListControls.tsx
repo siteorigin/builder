@@ -13,7 +13,7 @@ import type { Collection, ElementRef, GraphNode, InstanceNode, ListConnection, L
 import { isCollectionLoop } from '@shared/types';
 import { CURRENT_COLLECTION, ENTRY_ORDER_FIELD, QUERY_OPERATORS, TODAY, TODAY_OPERATORS, normalizeCollectionQuery, queryEntries, type CollectionQuery, type QueryClause, type QueryOperator } from '@shared/collection-query';
 import { fieldFitProblem, normalizeConnection, rowFieldSchemas } from '@shared/collection-rows';
-import { requiredGap } from '@shared/required';
+import { requiredGap, requiredKindFits } from '@shared/required';
 import { isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { connectionProblem, loopCollection, loopProblem, queryCollectionOf } from '@engine/collection-sources';
 import { collectionBrowse } from '@shared/collection-browse';
@@ -425,7 +425,7 @@ function connectionFor(first: ProjectState['collections'][string], schema: ListP
   const fields = rowFieldSchemas(first);
   const pick = (target: ListProp['fields'][string], name: string): string | undefined => {
     // A field an item needs comes from one every entry has.
-    const fits = Object.entries(fields).filter(([, s]) => !fieldFitProblem(s, target) && !(target.required && requiredGap(s, target)));
+    const fits = Object.entries(fields).filter(([, s]) => !fieldFitProblem(s, target) && !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target))));
     // A field named like the item field first ("role" from field.role), then a title or picture for a name or a portrait.
     return (
       fits.find(([f]) => f === `field.${name}` || f === name)?.[0] ??
@@ -525,7 +525,8 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
             >
               <option value="">{target.required ? 'Choose a field' : 'None (its default)'}</option>
               {sources
-                .filter(([, s]) => !fieldFitProblem(s, target))
+                // The one chosen stays listed, so a connection that no longer fits still says what it reads.
+                .filter(([f, s]) => f === connection.fields[name] || (!fieldFitProblem(s, target) && !(target.required && (!requiredKindFits(s.type, target.type) || requiredGap(s, target)))))
                 .map(([f, s]) => (
                   <option key={f} value={f}>
                     {s.label}

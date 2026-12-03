@@ -31,7 +31,7 @@ export function editorFaq(): ComponentDefinition {
       b.el('root', 'section', { name: 'Section' }, [
         b.text('heading', prop('headingLevel'), prop('heading'), { name: 'Heading', when: prop('heading') }),
         b.el('list', 'div', { name: 'Questions' }, [
-          b.repeat('questions', 'items', [b.el('item', 'details', { name: 'Question' }, [b.el('summary', 'summary', { name: 'Summary' }, [b.text('question', 'span', item('question'), { name: 'Question text' })]), b.text('answer', 'p', item('answer'), { name: 'Answer' })])])
+          b.repeat('questions', 'items', [b.el('item', 'details', { name: 'Question' }, [b.el('summary', 'summary', { name: 'Summary' }, [b.text('question', 'span', item('question'), { name: 'Question text' })]), b.rich('answer', item('answer'), { name: 'Answer' })])])
         ])
       ])
   });

@@ -115,6 +115,7 @@ export function quietFocus(el: HTMLElement, options?: FocusOptions) {
 }
 
 type Side = 'top' | 'right' | 'bottom' | 'left';
+type Align = 'start' | 'center' | 'end';
 
 /** What the tooltip reads and passes on from the control it wraps. */
 type ControlProps = {
@@ -151,6 +152,7 @@ export function Tooltip({
   keys: hint,
   state,
   side = 'bottom',
+  align = 'center',
   offset = 6,
   skip,
   silent,
@@ -162,6 +164,8 @@ export function Tooltip({
   keys?: string;
   state?: string;
   side?: Side;
+  /** Along that side: `start` for a control taller than the bubble whose grip is at its top (a pane's seam). */
+  align?: Align;
   /** From the control's edge: past a band the control sits in (the rail). */
   offset?: number;
   /** Asked as it would open: true keeps it shut. */
@@ -174,7 +178,7 @@ export function Tooltip({
 }) {
   return (
     <TooltipProvider>
-      <Shown label={label} shortcut={shortcut} hint={hint} state={state} side={side} offset={offset} skip={skip} silent={silent} clipped={clipped}>
+      <Shown label={label} shortcut={shortcut} hint={hint} state={state} side={side} align={align} offset={offset} skip={skip} silent={silent} clipped={clipped}>
         {children}
       </Shown>
     </TooltipProvider>
@@ -187,6 +191,7 @@ function Shown({
   hint,
   state,
   side,
+  align,
   offset,
   skip,
   silent,
@@ -198,6 +203,7 @@ function Shown({
   hint?: string;
   state?: string;
   side: Side;
+  align: Align;
   offset: number;
   skip?: (control: HTMLElement) => boolean;
   silent?: boolean;
@@ -299,8 +305,8 @@ function Shown({
     setShown(false);
   };
 
-  /** Nothing to say, or nothing more than the control shows. */
-  const vetoed = (el: HTMLElement | null) => empty || (!!el && !!skip?.(el));
+  /** Nothing to say, or nothing more than the control shows (a `clipped` name that fits, with nothing else to say). */
+  const vetoed = (el: HTMLElement | null) => empty || (!!el && (!!skip?.(el) || (clipped && !state && !keys && !isClipped(el))));
 
   const own = children.props;
   // Only a button with something to say is kept focusable when unavailable; any other control keeps its native `disabled`.
@@ -317,6 +323,13 @@ function Shown({
     // A control's own description (the eye's, which says what pressing it does) is kept, as its own describedby is.
     ...(state && !(own as Record<string, unknown>)['aria-description'] && { 'aria-description': state })
   } as Partial<ControlProps>);
+
+  /** The name on show: a `clipped` control's only while it is cut short. */
+  const name = label && (!clipped || cut) ? label : undefined;
+  /** No name on show: the state is the main line, beside the keys, rather than a muted line under keys alone. Its first
+   *  line leads in full ink; any further lines (a second thing to know, a key to learn) stay muted under it. */
+  const lead = !name && !!state;
+  const [first, ...more] = lead ? state.split('\n') : [];
 
   return (
     <Tip.Root open={shownNow && !empty} onOpenChange={change}>
@@ -346,8 +359,9 @@ function Shown({
           queueMicrotask(() => (closing.current = false));
         }}
         onPointerEnter={(e) => {
-          // Nothing to say: the pointer's arrival changes nothing, and the tooltip another control holds stays.
-          if (e.pointerType === 'touch' || empty) return;
+          // Nothing to say (or nothing more than the control shows): the pointer's arrival changes nothing, and the
+          // tooltip another control holds stays.
+          if (e.pointerType === 'touch' || vetoed(e.currentTarget)) return;
           // The pointer is on another control now: the last one's tooltip gives way at once, whatever Radix makes of
           // the path the pointer took (it waits to see whether the pointer is on its way into that tooltip).
           for (const other of [...open]) if (other !== me) other.close();
@@ -371,6 +385,7 @@ function Shown({
         <Tip.Content
           className="tip"
           side={side}
+          align={align}
           sideOffset={offset}
           collisionPadding={8}
           aria-hidden
@@ -382,9 +397,24 @@ function Shown({
           onMouseDown={stop}
           onKeyDown={stop}
         >
-          {(label || keys) && (!clipped || cut || keys) && (
+          {(name || lead || keys) && (
             <span className="tip-main">
-              {label && (!clipped || cut) && <span className="tip-name">{label}</span>}
+              {name ? (
+                <span className="tip-name">{name}</span>
+              ) : (
+                lead && (
+                  <span className="tip-state tip-lead">
+                    {first}
+                    {more.length > 0 && (
+                      // A real break, so the lines stay lines in the text as well as on screen.
+                      <>
+                        <br />
+                        <span className="tip-more">{more.join('\n')}</span>
+                      </>
+                    )}
+                  </span>
+                )
+              )}
               {keys && (
                 <span className="tip-keys">
                   {keys.keys.map((k, i) => (
@@ -397,7 +427,7 @@ function Shown({
               )}
             </span>
           )}
-          {state && <span className="tip-state">{state}</span>}
+          {state && !lead && <span className="tip-state">{state}</span>}
         </Tip.Content>
       </Tip.Portal>
     </Tip.Root>

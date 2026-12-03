@@ -200,7 +200,10 @@ export function openSiteSettings(field?: SiteDetailsField | null, opts: { group?
       const fold = box.querySelector<HTMLElement>('.section-head');
       const head = fold ?? box;
       el = control ? find(box) : head;
-      if ((!el || !el.getClientRects().length) && control && frames >= CONTROL_FRAMES && (!fold || fold.getAttribute('aria-expanded') === 'true')) el = head;
+      // A section whose body is still loading its code (API endpoints, the first time; panels/Deferred.tsx) is waited
+      // for, the control asked for coming with it.
+      const loading = !!box.querySelector('.dialog-loading[role="status"]');
+      if ((!el || !el.getClientRects().length) && control && frames >= CONTROL_FRAMES && !loading && (!fold || fold.getAttribute('aria-expanded') === 'true')) el = head;
     } else if (!section && box && control) el = find(box);
     if (el && el.getClientRects().length) {
       el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });

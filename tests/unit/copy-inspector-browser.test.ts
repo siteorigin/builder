@@ -199,10 +199,15 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     // Each item's fields, where Find and replace's Open and a double-click on the page look for them.
     for (const item of items) {
       const row = panel.locator(`[data-field="items"] #list-item-${item.id}`);
-      expect(await row.locator('[data-field="question"]').getByLabel(/^Question/).inputValue()).toBe(item.question);
+      expect(await row.locator('[data-field="question"]').getByLabel(/^Heading/).inputValue()).toBe(item.question);
       expect(await row.locator('[data-field="answer"]').count()).toBe(1);
     }
-    for (const gone of [/^Add/, /^Remove/, /Move/, /Duplicate/]) expect(await panel.getByRole('button', { name: gone }).count(), gone.source).toBe(0);
+    // The section's own list, apart from the bulleted lists a drawer's text may hold, whose tools are the formatting toolbar's.
+    expect(await panel.locator('[data-field="items"] [id^="list-item-"]').evaluateAll((rows) => rows.map((e) => (e as unknown as { id: string }).id))).toEqual(items.map((i) => `list-item-${i.id}`));
+    expect(await panel.locator('[data-field="answer"] .rich-tools').count()).toBe(items.length);
+    const own = panel.locator('button:not(.rich-tools button)');
+    for (const gone of [/^Add/, /^Remove/, /Move/, /Duplicate/]) expect(await own.and(panel.getByRole('button', { name: gone })).count(), gone.source).toBe(0);
+    for (const gone of [/link/i, /heading/i, /quote/i]) expect(await panel.locator('.rich-tools').getByRole('button', { name: gone }).count(), gone.source).toBe(0);
   });
 
   it('never offers a picture where a section has none: adding one changes the layout', async () => {

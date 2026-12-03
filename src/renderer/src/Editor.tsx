@@ -36,15 +36,20 @@ import { dismissTooltip, Tooltip } from './components/Tooltip';
 import { usePublishingRecovery } from './lib/publishing-recovery';
 import { Chat } from './panels/Chat';
 import { SettingsModal } from './panels/SettingsModal';
-import { ExportModal } from './panels/ExportModal';
+// Dialogs whose code loads the first time they show (panels/Deferred.tsx). Each one's stylesheet is imported here, where
+// the dialog itself was, so it keeps its place in the editor's stylesheet: the cascade is the same before and after
+// the dialog's code loads.
+import { CodeWorkspace, ExportModal, NewCodeComponentModal, PageSourceModal, SourceDialog, SourceModal } from './panels/Deferred';
+import './panels/FindReplace.css';
+import './panels/ExportModal.css';
 import { CommandMenu } from './panels/CommandMenu';
 import { LEFT_TABS, offeredTabs } from './panels/LeftTabs';
 import { RightRail } from './panels/RightRail';
 import { shownDockView } from './lib/right-rail';
 import { Rail } from './panels/Rail';
 import { FindReplaceModal } from './panels/FindReplace';
-import { SourceModal, PageSourceModal, NewCodeComponentModal } from './panels/SourceModal';
-import { CodeWorkspace } from './panels/CodeWorkspace';
+import './panels/PropSchemaEditor.css';
+import './panels/CodeWorkspace.css';
 import { CreateComponentModal, DeletePageModal, DuplicateComponentModal, EditDefinitionModal, HistoryModal, MakeUniqueModal, NewComponentModal, RenameComponentModal, RenameSavedModal, SetHomeModal, SwapComponentModal } from './panels/Dialogs';
 import { RemovalReviewModal } from './panels/RemovalReview';
 import { RepeatAsListModal } from './panels/RepeatAsList';
@@ -52,7 +57,7 @@ import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
 import { ImportReviewModal } from './panels/ImportReview';
 import { PostImportReviewModal } from './panels/PostImportReview';
 import { RecordImportDialog } from './panels/RecordImportDialog';
-import { SourceDialog } from './panels/SourceDialog';
+import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
@@ -436,7 +441,10 @@ function Seam({ side, width, max, at, restore }: { side: SeamSide; width: number
   return (
     // The AI column's seam is drawn as the right panel's is: on its left edge, facing the canvas.
     <div className={`seam ${side === 'ai' ? 'right ai' : side}${collapsed ? ' collapsed' : ''}`} style={side === 'left' ? { left: at } : { right: at }}>
-      <Tooltip state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more. From the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
+      {/* To the side, over the canvas, level with its grip at the top and clear of the grip's button: the seam runs the
+          pane's whole height, so a bubble above or below it would stand off the window, and one at its middle far from
+          the grip. */}
+      <Tooltip side={side === 'left' ? 'right' : 'left'} align="start" offset={18} state={collapsed ? 'Hidden. Press Enter to show it.' : 'Drag to resize. Double-click for the default width, or right-click for more.\nFrom the keyboard: arrow keys resize, Enter hides and shows, Shift+F10 for width options.'}>
         <div
           ref={splitter}
           className={`resizer${lit ? ' dragging' : ''}`}

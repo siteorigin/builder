@@ -481,7 +481,10 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
               if (/<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(h)) return null;
               const aside = emptyReport();
               const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...written, wordpress: { footnotes: [] } }, aside);
-              return text.some((b) => 'assetId' in b) ? null : text;
+              // A player, a frame or a form it can't bring goes there too, which says so; a shortcode removed is named here.
+              if (aside.embeds.length || aside.forms || text.some((b) => 'assetId' in b)) return null;
+              for (const n of aside.shortcodes) if (!report.shortcodes.includes(n) && report.shortcodes.length < 20) report.shortcodes.push(n);
+              return text;
             }
           };
           for (const p of parts) {

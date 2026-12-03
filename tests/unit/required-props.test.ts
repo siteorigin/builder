@@ -577,7 +577,7 @@ describe('required properties in a design inspection', () => {
 describe('required properties in Foundation', () => {
   it('marks what its sections cannot render without, and every starter fills them', () => {
     const index = new Map(catalogueIndex('foundation').map((e) => [e.componentId, e.props]));
-    expect(index.get('faq.list')!.items).toMatch(/question:required string, answer:required string/);
+    expect(index.get('faq.list')!.items).toMatch(/question:required string, answer:required richtext/);
     expect(index.get('testimonials.grid')!.items).toMatch(/quote:required string/);
     expect(index.get('team.grid')!.people).toMatch(/name:required string/);
     for (const kind of ['business', 'blank'] as const)
@@ -589,8 +589,9 @@ describe('required properties in Foundation', () => {
     const put = applyOperations(s, [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'faq.list' }]);
     const nodeId = put.results[0].nodeId as string;
     const items = (put.state.pages[s.site.homePageId].nodes[nodeId] as InstanceNode).props.items as Array<{ id: string }>;
-    expect(() => applyOperations(put.state, [{ type: 'instance.setProp', owner: home(s), nodeId, prop: 'items', itemId: items[0].id, field: 'question', value: '' }])).toThrow(/Questions → Question 1 → Question is required/);
-    expect(() => applyOperations(put.state, [{ type: 'instance.setProp', owner: home(s), nodeId, prop: 'items', itemId: items[1].id, field: 'answer', value: ' ' }])).toThrow(/Questions → Question 2 → Answer is required/);
+    expect(() => applyOperations(put.state, [{ type: 'instance.setProp', owner: home(s), nodeId, prop: 'items', itemId: items[0].id, field: 'question', value: '' }])).toThrow(/Items → Item 1 → Heading is required/);
+    expect(() => applyOperations(put.state, [{ type: 'instance.setProp', owner: home(s), nodeId, prop: 'items', itemId: items[1].id, field: 'answer', value: ' ' }])).toThrow(/Items → Item 2 → Content is required/);
+    expect(() => applyOperations(put.state, [{ type: 'instance.setProp', owner: home(s), nodeId, prop: 'items', itemId: items[1].id, field: 'answer', value: [] }])).toThrow(/Items → Item 2 → Content is required/);
   });
 
   it.each([

@@ -18,6 +18,7 @@ import { getTheme } from '@catalogue/index';
 import { developerModeRefusal } from '@engine/developer-mode';
 import { repeatedPartList } from '@shared/item-styles';
 import type { EditOperation } from '@shared/ops';
+import type { RichText } from '@shared/richtext';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -383,14 +384,14 @@ describe('a theme section set up on a page (#2148)', () => {
   it('keeps a list’s items, in order, and refuses one item styled on its own', () => {
     const { s: get, page, placed } = sections();
     const nodeId = placed['faq.list'];
-    const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From ten.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
+    const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From **ten**.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: string }>;
+    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: RichText }>;
     expect(new Set(items.map((i) => i.id)).size).toBe(2);
     expect(items.map((i) => [i.question, i.answer])).toEqual([
-      ['Do you open on Sundays?', 'From ten.'],
-      ['Is there parking?', 'Behind the hall.']
+      ['Do you open on Sundays?', [{ type: 'p', spans: [{ text: 'From ' }, { text: 'ten', strong: true }, { text: '.' }] }]],
+      ['Is there parking?', [{ type: 'p', spans: [{ text: 'Behind the hall.' }] }]]
     ]);
     const part = Object.keys(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId].parts).find((p) => p !== 'root' && repeatedPartList(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId], p) === 'items');
     expect(part).toBeDefined();

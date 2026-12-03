@@ -58,7 +58,7 @@ const ENTRY = [
   '  read: (sel) => { const [css, attr] = sel.split("@"); const el = document.querySelector(css); return !el ? null : attr ? el.getAttribute(attr) : (el.getAttribute("data-tone") ?? el.textContent); },',
   // Shows a panel, and reads what it shows in that same commit, before any effect or later render.
   '  showing: (patch, read) => { flushSync(() => useStore.setState(patch)); return read.map((sel) => window.so.read(sel)); },',
-  "  starters: () => [...document.querySelectorAll('#chat .suggestion')].map((el) => el.textContent.trim()),",
+  "  starters: () => [...document.querySelectorAll('#chat .suggestion-text')].map((el) => el.textContent.trim()),",
   // Presses a starter, and says what the composer then holds and how far its next message reaches.
   "  pressStarter: (i) => { const before = useStore.getState().chatContextEnabled.scope; flushSync(() => document.querySelectorAll('#chat .suggestion')[i].click()); return { draft: document.querySelector('#chat textarea').value, before, scope: useStore.getState().chatContextEnabled.scope }; },",
   // The writer's bar buttons, read as it is shown in the same turn, before React draws it again (as a script that shows

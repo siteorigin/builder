@@ -41,6 +41,7 @@ import { isImeComposing } from '../lib/ime';
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
+import { perfOn, perfWork } from '../lib/perf';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
 import { wordCountLabel } from '../lib/word-count';
@@ -653,7 +654,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           if (o.kind === 'applied') agreed.current = body;
           return draftOutcome(o);
         },
-        onChange: (s) => setStatus(s)
+        // Every key tells the draft is unsaved: only a change of what it says draws the writer again.
+        onChange: (s) => setStatus((was) => (was.dirty === s.dirty && was.saving === s.saving && was.problem === s.problem ? was : s))
       }),
     [] // eslint-disable-line react-hooks/exhaustive-deps
   );
@@ -816,7 +818,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const tag = block?.tagName.toLowerCase() ?? 'p';
     // Chromium calls anything set at 600 or heavier bold, so a plain heading would light Bold: in one, only a bold mark does.
     const bold = document.queryCommandState('bold') && (!/^h[1-6]$/.test(tag) || boldMarkAtCaret(el));
-    setPressed({ bold, italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '', link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()), indent: canIndentItem(el), outdent: canOutdentItem(el) });
+    const now = { bold, italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '', link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()), indent: canIndentItem(el), outdent: canOutdentItem(el) };
+    // The caret moves with every key: the toolbar is drawn again only when what it shows changes.
+    setPressed((was) => ((Object.keys(now) as Array<keyof typeof now>).every((k) => was[k] === now[k]) ? was : now));
   };
   const showPressedRef = useRef(showPressed);
   showPressedRef.current = showPressed;
@@ -2156,7 +2160,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             aria-label={structured ? undefined : `${noun} text`}
             aria-labelledby={structured ? `${groupId}-text` : undefined}
             spellCheck
-            onInput={() => draft.input()}
+            onInput={perfOn ? () => perfWork('post.keystroke', () => draft.input()) : () => draft.input()}
             onCompositionStart={() => draft.compositionStart()}
             onCompositionEnd={() => draft.compositionEnd()}
             // Coming back to the text starts an undo step of its own; leaving it saves.
