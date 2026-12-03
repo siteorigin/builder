@@ -520,7 +520,8 @@ const redFile = cachedAs(redPic);
 assert.ok(redFile, 'the thumbnail is kept in the editor’s cache, under .siteorigin/cache/thumbs');
 // Nothing of the thumbnails' window is ever shown or focused.
 const windows = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ editor: w.webContents.getURL().startsWith('app://'), visible: w.isVisible(), focused: w.isFocused() })));
-assert.ok(windows.length === 2, `the thumbnails have a window of their own (${JSON.stringify(windows)})`);
+// The editor is one window; the thumbnails draw in another of their own (kept-page pictures may hold a third, #3353).
+assert.ok(windows.filter((w) => w.editor).length === 1 && windows.some((w) => !w.editor), `the thumbnails have a window of their own (${JSON.stringify(windows)})`);
 assert.ok(windows.every((w) => !w.visible && (w.editor || !w.focused)), `no window is shown, and the thumbnails' never takes focus (${JSON.stringify(windows)})`);
 await styleCard('background', '#0000ff', 'Make the card blue');
 await eventually(async () => assert.notEqual(await picture('Exhibitor card blue'), redPic, 'the thumbnail is drawn again after a style change'), 90000);
