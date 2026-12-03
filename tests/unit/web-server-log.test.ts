@@ -258,5 +258,12 @@ describe('the log of a web server’s operations (#3334)', () => {
     accented.note('cut at correct-horse%2f%c… and at correct-horse%2F%c…');
     expect(log.text()).toContain('cut at [secret]… and at [secret]…');
     for (const leak of ['%2F,', 'AB-secret', 'ab-secret', 'correct-horse']) expect(log.text()).not.toContain(leak);
+    // Escaped twice over, and found again where it overlaps itself.
+    const twice = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'horse+pond/42', folder: '.' })!;
+    twice.note('mounted at horse%252Bpond%252F42');
+    const overlapping = openWebServerLog(log.write, 'host report', { protocol: 'ftps', host: 'host.example', username: 'a', password: 'borderborder', folder: '.' })!;
+    overlapping.note('refused xx borderborderborder yy');
+    expect(log.text()).toContain('mounted at [secret]\n');
+    expect(log.text()).toContain('refused xx [secret] yy\n');
   });
 });

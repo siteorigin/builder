@@ -113,28 +113,22 @@ function cleaner(credential: Pick<WebServerTarget, 'password' | 'privateKey' | '
   if (credential.privateKey) add(privateKeyLines(credential.privateKey).join(''));
   // As an address or a JSON body would carry each.
   for (const v of [...values]) for (const form of secretForms(v)) values.add(form);
-  const forms = [...values].flatMap((v) => [...new Set([v, upperEscapes(v)])]);
+  const forms = [...new Set([...values].flatMap((v) => secretForms(v)).flatMap((v) => [v, upperEscapes(v)]))];
   const redact = (input: string) => {
     const text = input.replace(PRIVATE_KEY, '[private key]');
     const upper = upperEscapes(text);
-    const found: [number, number][] = [];
+    // How far a find starting at each place reaches, every find counted where finds overlap.
+    const reach = new Int32Array(text.length + 1);
     for (const within of new Set([text, upper])) {
-      for (const f of forms) for (let at = within.indexOf(f); at !== -1; at = within.indexOf(f, at + f.length)) found.push([at, at + f.length]);
-      for (const re of short) for (const m of within.matchAll(re)) found.push([m.index, m.index + m[0].length]);
+      for (const f of forms) for (let at = within.indexOf(f); at !== -1; at = within.indexOf(f, at + 1)) reach[at] = Math.max(reach[at], at + f.length);
+      for (const re of short) for (const m of within.matchAll(re)) reach[m.index] = Math.max(reach[m.index], m.index + m[0].length);
     }
-    if (!found.length) return text;
     // Where finds overlap they are one secret, gone whole.
-    found.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
     let out = '';
     let shown = 0;
-    let [start, end] = found[0];
-    for (const [s, e] of [...found.slice(1), [Infinity, Infinity] as [number, number]]) {
-      if (s < end) end = Math.max(end, e);
-      else {
-        out += `${text.slice(shown, start)}${REDACTED}`;
-        shown = end;
-        [start, end] = [s, e];
-      }
+    for (let i = 0, start = 0, end = 0; i <= text.length; i++) {
+      if (i === end && end > start) [out, shown] = [`${out}${text.slice(shown, start)}${REDACTED}`, end];
+      if (reach[i] > Math.max(i, end)) [start, end] = [i < end ? start : i, reach[i]];
     }
     return out + text.slice(shown);
   };

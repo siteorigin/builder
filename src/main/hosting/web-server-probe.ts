@@ -152,7 +152,7 @@ export interface SelectorAnswer {
  * another thing of the selector's switched off (its cache), never reads as the selector off.
  */
 const SWITCHED_OFF =
-  /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:(?:is|are|was|were|has been|have been)\s+(?:disabled|switched off|turned off|not enabled)\b|(?:disabled|switched off|turned off|not enabled)(?=[ \t]*(?:$|[.!,;:()[\]\-–—]|(?:for|on|in|by|at)\b)))/im;
+  /\b(?:node\.?js(?: selector| apps?)?|selector)\s+(?:(?:is|are|was|were|has\s+been|have\s+been)\s+(?:disabled|switched\s+off|turned\s+off|not\s+enabled)\b|(?:disabled|switched\s+off|turned\s+off|not\s+enabled)(?=[ \t]*(?:$|[.!,;:()[\]]|(?:for|on|in|by|at)\b)|[ \t]+[-–—]))/im;
 /** Whether `sample` says so, outside quotes and paths, line by line. */
 const saysOff = (sample: string) =>
   SWITCHED_OFF.test(
@@ -163,7 +163,7 @@ const saysOff = (sample: string) =>
       .join('\n')
   );
 /** Whether `text` says so: at its start or its end, each on its own, as such a message is short and an answer may be megabytes long. */
-const switchedOffSaid = (text: string) => (text.length > 8000 ? saysOff(text.slice(0, 4000)) || saysOff(text.slice(-4000)) : saysOff(text));
+const switchedOffSaid = (text: string) => (text.length > 8000 ? saysOff(text.slice(0, text.lastIndexOf('\n', 4000) + 1)) || saysOff(text.slice(-4000)) : saysOff(text));
 
 /** The statuses the selector gives a version, as CloudLinux documents them: only `enabled` is one an app may use. */
 const STATUSES = new Set(['enabled', 'disabled', 'not_installed', 'installing', 'removing']);
