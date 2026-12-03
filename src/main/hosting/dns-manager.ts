@@ -64,16 +64,10 @@ function managerOf(zone: string, said: readonly string[]): DnsManager | null {
   if (servers.some((s) => s === own || s.endsWith(`.${own}`))) return null;
   const known = servers.map((s) => KNOWN.find((k) => k.is?.test(s) || k.under?.some((d) => s.endsWith(`.${d}`))));
   if (known[0] && known.every((k) => k === known[0])) return { zone, companies: known[0].companies, nameservers: [] };
-  // As registered, so a company's own name is said (dns.co.uk for ns1.dns.co.uk), once for one spread over several
-  // endings (clusterdns.com, clusterdns.net). More than two would name no one.
-  const byName = new Map<string, string>();
-  for (const s of [...servers].sort()) {
-    const domain = registrableDomain(s) ?? tldts().getDomain(s);
-    if (!domain) return null;
-    const name = domain.slice(0, domain.indexOf('.'));
-    if (!byName.has(name)) byName.set(name, domain);
-  }
-  return byName.size <= 2 ? { zone, companies: [], nameservers: [...byName.values()].sort() } : null;
+  // As registered (dns.co.uk for ns1.dns.co.uk), and every one of them: clusterdns.com and clusterdns.net may be two
+  // companies. More than four would name no one.
+  const domains = [...new Set(servers.map((s) => registrableDomain(s) ?? tldts().getDomain(s)))].sort();
+  return domains.length <= 4 && domains.every((d): d is string => !!d) ? { zone, companies: [], nameservers: domains } : null;
 }
 
 /** DNS has no such record there, or no such name: a definite answer, unlike a lookup that failed. */

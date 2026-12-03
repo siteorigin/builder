@@ -42,7 +42,7 @@ describe('who runs a domain’s DNS', () => {
     expect(await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.clusterdns.example', 'ns2.clusterdns.example'] }))).toEqual({ zone: 'example.com', companies: [], nameservers: ['clusterdns.example'] });
     expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.dns.co.uk'] })))?.nameservers).toEqual(['dns.co.uk']);
     expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.provider.uk.com'] })))?.nameservers).toEqual(['provider.uk.com']);
-    expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.clusterdns.com', 'ns2.clusterdns.net', 'ns3.clusterdns.org'] })))?.nameservers).toEqual(['clusterdns.com']);
+    expect((await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns1.clusterdns.com', 'ns2.clusterdns.net', 'ns3.clusterdns.org'] })))?.nameservers).toEqual(['clusterdns.com', 'clusterdns.net', 'clusterdns.org']);
     // Two companies' nameservers: both domains, and neither company picked.
     expect(await dnsManagerOf(['example.com'], fakeDns({ 'example.com': ['ns01.domaincontrol.com', 'ns1.clusterdns.example'] }))).toEqual({ zone: 'example.com', companies: [], nameservers: ['clusterdns.example', 'domaincontrol.com'] });
   });
