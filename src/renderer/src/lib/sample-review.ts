@@ -12,6 +12,7 @@ import { expiredHeaderNotices } from '@generator/checks';
 import { todayDate } from '@shared/dates';
 import { sampleContactMatches, type ContentField, type SampleContactGroup } from './find-content';
 import { breadcrumb, treeFor } from './model';
+import { walkTimed } from './perf-walks';
 
 /** "Contact", "Contact and the shared footer": where a sample detail is, by page or shared part, in reading order. */
 export function placesOf(fields: ContentField[]): string {
@@ -55,7 +56,7 @@ export function sampleGroups(state: ProjectState): SampleContactGroup[] {
   let groups = groupsByState.get(state);
   if (!groups) {
     try {
-      groups = sampleContactMatches(state);
+      groups = walkTimed('sampleContacts', () => sampleContactMatches(state));
     } catch {
       groups = [];
     }
@@ -75,7 +76,7 @@ let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: re
  */
 export function healthDiagnostics(state: ProjectState | undefined, diagnostics: readonly Diagnostic[] | undefined, kept: readonly string[], today = todayDate()): Diagnostic[] {
   if (last.state === state && last.diagnostics === diagnostics && last.kept === kept && last.today === today) return last.out;
-  const ended = state ? expiredHeaderNotices(state, today) : NONE;
+  const ended = state ? walkTimed('headerNotices', () => expiredHeaderNotices(state, today)) : NONE;
   const samples = state ? sampleDiagnostics(sampleGroups(state), kept) : NONE;
   const out = samples.length || ended.length ? [...(diagnostics ?? NONE), ...ended, ...samples] : ((diagnostics as Diagnostic[] | undefined) ?? NONE);
   last = { state, diagnostics, kept, today, out };

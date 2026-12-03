@@ -26,6 +26,7 @@ import { collectionHasBody, entryRoute, findEntry, hasArchivePages, hasDetailPag
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 import { patchIdentity, type IdentityPatch } from '@shared/site-identity';
+import { walkCount } from './perf-walks';
 
 /** A collection entry, as the owner of its title, excerpt and text: `id` is the entry's. */
 export interface EntryOwner {
@@ -944,6 +945,8 @@ export function sampleContactMatches(state: ProjectState): SampleContactGroup[] 
   const reach = { header: pagesShowing(state, 'header').length, footer: pagesShowing(state, 'footer').length };
   // The pages and shared parts only, where the starters put their sample details; entries are left to Find.
   const fields = pageFields(live).map((f) => (f.owner.kind === 'shell' && f.sharedPages !== undefined && (f.owner.id === 'header' || f.owner.id === 'footer') ? { ...f, sharedPages: reach[f.owner.id] } : f));
+  // The fields read for the scan, for the performance harness: work that follows the project's size.
+  walkCount('walk.sampleContactFields', fields.length);
   const groups: SampleContactGroup[] = [];
   for (const sample of SAMPLE_CONTACT_VALUES) {
     const matches: ContentMatch[] = [];
