@@ -57,7 +57,9 @@ function onlyShows(tree: NodeTree, id: string, b: Own): boolean {
 function readsField(node: GraphNode, b: Own): boolean {
   const { children: _children, ...own } = node as GraphNode & { children?: unknown };
   void _children;
-  const within = (v: unknown): boolean => same(v, b) || (!!v && typeof v === 'object' && Object.values(v).some(within));
+  // A whole object read is a read of each of its fields, and the other way round.
+  const whole = (v: unknown) => isBinding(v) && '$prop' in v && '$prop' in b && v.$prop === b.$prop && (v.field === undefined || b.field === undefined);
+  const within = (v: unknown): boolean => same(v, b) || whole(v) || (!!v && typeof v === 'object' && Object.values(v).some(within));
   return within(own);
 }
 
@@ -81,6 +83,8 @@ function designField(def: ComponentDefinition, nodeId: string): { binding: Own; 
   const goes = (b: Own): boolean => {
     const schema = '$item' in b ? own((own(def.properties, listPropFor(def, nodeId) ?? '') as { fields?: Record<string, PropSchema> } | undefined)?.fields, b.$item) : propBindingSchema(def.properties, b);
     if (!schema || !(schema.type in EMPTY)) return false;
+    // One property of the whole section shown once per item goes from every item at once.
+    if ('$prop' in b && listPropFor(def, nodeId) !== undefined) return false;
     // The outermost element left out with it: a container gated on it too goes with what it holds.
     let gone: string | undefined;
     for (let id: string | undefined = nodeId; id && own(tree.nodes, id)?.kind !== 'repeat' && id !== tree.rootIds[0] && onlyShows(tree, id, b); id = findParent(tree, id)?.parentId ?? undefined) if (hides(tree.nodes[id], b, EMPTY[schema.type])) gone = id;
@@ -150,6 +154,8 @@ function partDeleteIn(state: ProjectState, ref: ElementRef): PartDelete | null {
   const last = schema.required && schema.type === 'object' && '$prop' in binding && binding.field !== undefined && isEmptyPropValue(schema, { ...(shownValue(schema, held) as object), [binding.field]: empty });
   if (leaf.required || last) return { why: required(leaf) };
   if (!found.goes) return design;
+  // The link is what gives a card everything it shows of its page.
+  if (item && '$item' in binding && schema.type === 'list' && schema.pageTeaser?.link === binding.$item && teaserPage(state, schema.pageTeaser, item)) return { why: `${name} also gives this card what it shows of the linked page, so it can’t be deleted here. Change the link in the Inspector.` };
   if (item && '$item' in binding && schema.type === 'list' && followsPageField(state, schema, item, binding.$item))
     return { why: isEmptyPropValue(leaf, value) ? `${name} comes from the linked page. Change it in that page’s settings.` : `${name} shows the linked page’s own while it is empty, so it can’t be deleted here.` };
   // Spaces alone can still show the part, so a text is empty only with nothing in it.

@@ -1763,6 +1763,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
             const pref: ElementRef = { owner, instancePath: [id], nodeId: p.nodeId, partId: pid };
             const psel = selectedPart !== null && selectedPart === refKey(pref);
             const partNode = def?.tree?.nodes[p.nodeId];
+            // The part picked in one item on the page stays that item's when its own row is chosen again.
+            const picked = (): ElementRef => ({ ...pref, ...(psel && getState().selection?.itemPath?.length ? { itemPath: getState().selection!.itemPath } : {}) });
             // A part hidden in this preview by this placement's settings, or by the placement or a layer above it.
             const pvis = rowVisibility(state, tree, n, size, pid);
             // A part hidden at every size shows the closed eye alone, as a layer does; at some sizes, the eye and their names.
@@ -1782,7 +1784,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
                 onClick={(e) => {
                   // A Shift or Cmd/Ctrl pick of a part says why it can't join layers selected, rather than replacing them.
                   if (e.shiftKey || additive(e)) return void pickRow(e.shiftKey ? 'range' : 'toggle', { ...pref });
-                  showLayer({ ...pref });
+                  showLayer(picked());
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowLeft') (e.preventDefault(), showLayer(freshRef()), rowFor(id)?.focus());
@@ -1791,7 +1793,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
                     // Space toggles, as on any row: a selected part lets go; Enter selects it.
                     if (e.key === ' ' && !psel) pickRow('toggle', { ...pref });
                     else if (e.key === ' ') setState({ selection: null });
-                    else showLayer({ ...pref });
+                    else showLayer(picked());
                   }
                   if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') (e.preventDefault(), onMenu((e.target as HTMLElement).closest<HTMLElement>('.actions button') ?? e.currentTarget, pref, false));
                 }}

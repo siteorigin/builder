@@ -68,6 +68,7 @@ function cardDesign(): ComponentDefinition {
       badge: P.str('Badge', 'New'),
       note: P.str('Note', 'Beside the badge'),
       offer: P.str('Offer', 'Half price'),
+      stamp: P.str('Stamp', 'Verified'),
       twice: P.str('Twice', 'Shown twice'),
       cta: P.str('Button label', 'Book'),
       ctaLink: P.link('Button link', { type: 'url', target: 'https://example.com' }),
@@ -90,13 +91,13 @@ function cardDesign(): ComponentDefinition {
         b.text('again', 'h3', prop('twice')),
         b.link('cta', prop('ctaLink'), prop('cta'), 'primary', { when: prop('cta') }),
         b.text('fixed', 'p', 'Written in the design'),
-        b.repeat('rows', 'items', [b.el('row', 'article', {}, [b.text('quote', 'blockquote', item('quote')), b.text('role', 'span', item('role'), { when: item('role') })])])
+        b.repeat('rows', 'items', [b.el('row', 'article', {}, [b.text('quote', 'blockquote', item('quote')), b.text('role', 'span', item('role'), { when: item('role') }), b.text('stamp', 'em', prop('stamp'), { when: prop('stamp') })])])
       ])
   };
   return { ...FOUNDATION_AUTHOR.managed(spec), owner: 'project' as const };
 }
 
-let placed: Record<'cards' | 'quotes' | 'hero', InstanceNode>;
+let placed: Record<'cards' | 'quotes' | 'hero' | 'pages', InstanceNode>;
 function project(): ProjectState {
   const s = createStarterState('blank', 'Parts', false);
   const cards = cardDesign();
@@ -106,7 +107,9 @@ function project(): ProjectState {
     s.components[def.id] = def;
     return def;
   };
-  placed = { cards: makeInstance(cards, { eyebrow: 'Kind words from us' }), quotes: makeInstance(foundation('testimonials.grid'), { heading: 'What they say' }), hero: makeInstance(foundation('hero.centered'), { eyebrow: 'Studio', primaryLabel: 'Book', heading: 'Rooms that work', primaryLink: { type: 'url', target: 'https://example.com' } }) };
+  const pages = foundation('content.pages');
+  const card = { id: 'card-1', pageLink: { type: 'page', target: s.site.homePageId }, title: 'Home', description: 'Own words', image: { assetId: null, alt: '' }, group: '' };
+  placed = { pages: makeInstance(pages, { items: [card, { ...card, id: 'card-2', pageLink: { type: 'url', target: 'https://example.com' } }] }), cards: makeInstance(cards, { eyebrow: 'Kind words from us' }), quotes: makeInstance(foundation('testimonials.grid'), { heading: 'What they say' }), hero: makeInstance(foundation('hero.centered'), { eyebrow: 'Studio', primaryLabel: 'Book', heading: 'Rooms that work', primaryLink: { type: 'url', target: 'https://example.com' } }) };
   const page = s.pages[s.site.homePageId];
   for (const n of Object.values(placed)) {
     page.nodes[n.id] = n;
@@ -210,6 +213,8 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     await refused(part('cards', 'offer'), /part of the component’s design/);
     await refused(part('cards', 'twice'), /part of the component’s design/);
     await refused(part('quotes', 'grid'), /part of the component’s design, so it can’t be deleted here\.$/);
+    // One property of the section, shown in every row: it would go from all of them.
+    await refused(part('cards', 'stamp', 0), /part of the component’s design/);
     // Required whichever quote is meant.
     await refused(part('quotes', 'quote'), /^Quote is required/);
   });
@@ -236,6 +241,14 @@ describe('deleting an optional part of a placed section (#3356)', () => {
     await actions.deletePart(ref);
     expect(nodeOf('cards').props.heading).toBe('');
     expect(nodeOf('hero').props.eyebrow).toBe('Other');
+  });
+
+  it('leaves a card’s picture and words that follow its linked page, whatever that page has for them now', async () => {
+    const ref = part('pages', 'cardImage', 0);
+    // The home page has no sharing image yet, and the card would show one it is given later.
+    await refused(ref, /linked page/);
+    // A card linked to an address follows no page: its field is only its own.
+    await refused(part('pages', 'cardImage', 1), /already empty/);
   });
 
   it('is held back by a lock, Content mode and a read-only project, saying why', async () => {
@@ -319,12 +332,18 @@ describe('the field a code component’s part shows (codePartField)', () => {
       [own, "const shown = $derived(badge || 'Featured');"],
       [`{#if hasAny}<b>Fixed words</b>${own}{/if}`, 'const hasAny = $derived(has(badge) || has(link));'],
       [own, 'const has = (v) => v !== null;'],
-      [`{#if has(badge)}<Frame>${p}</Frame>{/if}`]
+      [`{#if has(badge)}<Frame>${p}</Frame>{/if}`],
+      [`{#if has(badge) || has(link)}${own}{#if true}<a href="/book">Book</a>{/if}{/if}`],
+      [`${own}<div class:badge><i>x</i></div>`],
+      [own + "<i>{`'${badge}'`}</i>"],
+      [`{#each [1, 2] as n (n)}${own}{/each}`]
     ] as Array<[string, string?]>)
       expect(read(markup, script), `${markup} ${script}`).toMatchObject({ goes: false });
     expect(read(`{#if hasAny}<div>${own}</div>{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({ ...shown, goes: true });
     expect(read(`<nav aria-label={has(badge) ? badge : 'Tabs'}><i>x</i></nav>${own}`)).toEqual({ ...shown, goes: true });
+    expect(read(`{#if hasAny}${own}{#if has(link)}<a href="/x">Book</a>{/if}{/if}`, 'const hasAny = $derived(has(badge) || has(link));')).toEqual({ ...shown, goes: true });
     expect(read(`{#if has(badge)}${p}{/if}<i class={so_o?.['badge']}>x</i>`)).toBeNull();
+    for (const also of [`<i data-so-part={which}>x</i>`, `<i data-so-part={'badge'}>Always here</i>`]) expect(read(own + also), also).toBeNull();
   });
 
   it('is none for a part showing several fields, or markup that can’t be read', () => {

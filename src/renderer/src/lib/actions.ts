@@ -155,21 +155,29 @@ export async function deletePart(ref: ElementRef | null = getState().selection, 
   const follow = inLayers || focusInLayers();
   const watch = followChange(opening);
   const here = (k: string | undefined) => k === opening && getState().snapshot?.workspaceKey === opening;
+  // Followed from its first send until it lands or is given up, its plans again included: saving and leaving wait for it.
+  let done: ((o: ApplyOutcome) => void) | null = null;
+  const giveUp = (message: string) => {
+    done?.({ ok: false, message });
+    done = null;
+    toast(message, 'error');
+  };
   try {
     for (let tries = 0; ; tries++) {
       const found = partDelete({ ...getState(), snapshot: snap }, ref);
       if (!found) return;
-      if ('why' in found) return toast(found.why, 'error');
+      if ('why' in found) return giveUp(found.why);
       const name = refLabel(snap.state, ref);
       const changed = `${name} changed before it could be deleted. Check it, then delete it again.`;
-      if (seen !== null && found.seen !== seen) return toast(changed, 'error');
+      if (seen !== null && found.seen !== seen) return giveUp(changed);
       seen = found.seen;
       // One that has moved on meanwhile (another save on its way) is planned again on the project's own copy.
+      if (!done) trackApply(new Promise<ApplyOutcome>((d) => (done = d)));
       const r = await commitOps([found.op], found.label, undefined, snap.revision, { replanStale: true });
       if (r && !r.ok) {
         const again = tries < 2 ? await api.project.snapshot().catch(() => null) : null;
         if (!here(opening)) return;
-        if (!again || !here(again.workspaceKey)) return toast(`${name} was not deleted: the project changed while it was. Delete it again.`, 'error');
+        if (!again || !here(again.workspaceKey)) return giveUp(`${name} was not deleted: the project changed while it was. Delete it again.`);
         snap = again;
         continue;
       }
@@ -183,6 +191,7 @@ export async function deletePart(ref: ElementRef | null = getState().selection, 
       return toast(`Deleted ${name}`, 'info', undoAction(r));
     }
   } finally {
+    (done as ((o: ApplyOutcome) => void) | null)?.({ ok: true });
     deleting.delete(key);
     watch.stop();
   }

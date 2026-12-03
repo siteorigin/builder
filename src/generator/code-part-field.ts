@@ -162,8 +162,11 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   const nodes = all(root);
   const isPart = (m: Markup) => {
     const marked = m.attrs?.get('data-so-part');
-    return marked ? 'text' in marked && marked.text === partId : hook.test(m.attrs ? (exprOf(m, 'class') ?? '') : m.raw);
+    const named = marked && ('text' in marked ? marked.text : 'expr' in marked ? /^\s*(['"`])([\w$]*)\1\s*$/.exec(marked.expr)?.[2] : undefined);
+    return marked ? named === partId : hook.test(m.attrs ? (exprOf(m, 'class') ?? '') : m.raw);
   };
+  // A marker worked out as the page runs may name any part.
+  if (nodes.some((m) => m.kind === 'tag' && /\bdata-so-part=\{(?!\s*(['"`])[\w$]*\1\s*\})/.test(m.raw))) return null;
   // A part's class taken any other way (`so_o?.['role']`, `so_o` handed on whole) may be on an element not told here.
   if (nodes.some((m) => m.kind !== 'root' && m.name !== 'script' && /\bso_o\b(?!\?\.[A-Za-z_$])/.test(m.raw))) return null;
   const tags = nodes.filter((m) => m.kind === 'tag' && isPart(m));
@@ -230,6 +233,8 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
   };
   const gates = tags.map(gate);
   if (gates.includes(null)) return { binding, goes: false };
+  // One property of the whole section shown once per item goes from every item at once.
+  if (!('$item' in binding) && tags.some((t) => inEach(t).length)) return { binding, goes: false };
   if ('$item' in binding && !tags.every((t) => ofItem(t, names.get(t)!.slice(0, names.get(t)!.indexOf('.'))))) return { binding, goes: false };
   return { binding, goes: !readElsewhere(nodes, gates as Markup[], script, [...new Set(names.values())], '$item' in binding ? (list ?? null) : null) };
 }
@@ -237,10 +242,16 @@ function readPart(def: ComponentDefinition, source: string, partId: string): Cod
 const COMPONENT = /^[A-Z]|[.:]/;
 const escaped = (name: string) => name.replace(/\$/g, '\\$');
 
-/** Whether the part is drawn once per item, for the item it names: in one `{#each}` alone, by the class of that item's own part. */
-function ofItem(tag: Markup, item: string): boolean {
+/** The `{#each}` blocks a tag is in. */
+function inEach(tag: Markup): Markup[] {
   const around: Markup[] = [];
   for (let m = tag.parent; m; m = m.parent) if (m.kind === 'block' && m.name === 'each') around.push(m);
+  return around;
+}
+
+/** Whether the part is drawn once per item, for the item it names: in one `{#each}` alone, by the class of that item's own part. */
+function ofItem(tag: Markup, item: string): boolean {
+  const around = inEach(tag);
   if (around.length !== 1 || !new RegExp(`\\bas\\s+${escaped(item)}\\b(?!\\s*[:=])`).test(around[0].raw)) return false;
   return [...(exprOf(tag, 'class') ?? '').matchAll(/\bso_oi\?\.\[([^\]]*)\]/g)].every((m) => m[1].replace(/\s+/g, '') === `${item}.id`);
 }
@@ -255,9 +266,14 @@ function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: 
   const at = script.indexOf('$props()');
   const from = script.lastIndexOf('let', at);
   if (at < 0 || from < 0 || script.indexOf('$props()', at + 1) >= 0) return true;
+  // Each property by its own name: one taken by another name, or a name given to another property, is not told apart.
+  const taken = script.slice(from, at);
+  if (list === null && names.some((n) => !new RegExp(`[{,]\\s*${escaped(n.split('.')[0])}\\s*[=,}]`).test(taken) || new RegExp(`:\\s*${escaped(n.split('.')[0])}(?![\\w$])`).test(taken))) return true;
   let rest = script.slice(0, from) + script.slice(at + '$props()'.length);
   const reads = (text: string) => {
-    const t = text.replace(/\bso_oi?\?\.(?:\[[^\]]*\]\?\.)?[\w$]+/g, '').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+    const t = text.replace(/\bso_oi?\?\.(?:\[[^\]]*\]\?\.)?[\w$]+/g, '').replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, (q) => (q.includes('${') ? q : "''"));
+    // `items[0]['role']` reads the field as `.role` does.
+    if (names.some((n) => new RegExp(`\\[\\s*['"\`]${escaped(n.split('.').pop()!)}['"\`]\\s*\\]`).test(text))) return true;
     return names.some((name) => {
       const [top, field] = name.split('.').map(escaped);
       const bare = `(?<![\\w$]|(?<!\\.\\.)\\.)`;
@@ -268,29 +284,43 @@ function readElsewhere(nodes: Markup[], gates: Markup[], script: string, names: 
     });
   };
   /** The names the script works out from presence alone, and those of them the field is asked about in. */
-  const asking = new Set<string>();
+  const asking = new Map<string, Set<string>>();
   const derived = new Set<string>();
   /** Whether all it asks is whether some of what it names has a value. */
   const presence = (expr: string) => !expr.replace(/\bhas\(\s*[\w$.?]+\s*\)/g, '').replace(/[\w$]+/g, (n) => (asking.has(n) ? '' : n)).replace(/\|\||[()\s]/g, '');
+  /** What a condition of presence alone asks about, by the properties' own names. */
+  const asks = (expr: string) => new Set([...expr.matchAll(/\bhas\(\s*([\w$.?]+)\s*\)|[\w$]+/g)].flatMap((m) => (m[1] ? [m[1]] : [...(asking.get(m[0]) ?? [])])));
   const readsAny = (text: string) => reads(text) || [...derived].some((d) => new RegExp(`(?<![\\w$.])${escaped(d)}(?![\\w$])`).test(text));
   for (const m of script.matchAll(/\bconst\s+([\w$]+)\s*=\s*\$derived\(([^;\n]*)\)\s*;?[ \t]*$/gm)) {
     if (!presence(m[2])) continue;
-    asking.add(m[1]);
+    asking.set(m[1], asks(m[2]));
     if (!readsAny(m[2])) continue;
     derived.add(m[1]);
     rest = rest.replace(m[0], '');
   }
   if (readsAny(rest)) return true;
-  /** Whether a block holds nothing of its own: only tags around other blocks. */
-  const holds = (m: Markup): boolean => m.children.every((c) => (c.kind === 'block' ? c.name === 'if' || c.name === 'each' : c.kind === 'tag' && !COMPONENT.test(c.name) && c.children.length > 0 && holds(c)));
+  /**
+   * Whether a block shown while any of `asked` has a value holds nothing that shows without one of them: only tags
+   * around blocks that each ask for one.
+   */
+  const holds = (m: Markup, asked: Set<string>): boolean =>
+    m.children.every((c) => {
+      if (inside.has(c)) return true;
+      if (c.kind === 'tag') return !COMPONENT.test(c.name) && c.children.length > 0 && holds(c, asked);
+      if (c.kind !== 'block' || c.branches) return false;
+      if (c.name === 'each') return asked.has(/^[\w$]+/.exec(c.raw)?.[0] ?? '');
+      return c.name === 'if' && conjuncts(c.raw).some((q) => presence(q) && [...asks(q)].every((n) => asked.has(n)));
+    });
   return nodes.some((m) => {
     if (inside.has(m) || m.name === 'script') return false;
-    if (m.kind === 'block') return readsAny(m.raw) && !(m.name === 'if' && !m.branches && presence(m.raw) && gates.every((g) => all(m).includes(g)) && holds(m));
+    if (m.kind === 'block') return readsAny(m.raw) && !(m.name === 'if' && !m.branches && presence(m.raw) && gates.every((g) => all(m).includes(g)) && holds(m, asks(m.raw)));
     if (m.kind === 'text') return m.name === 'expr' && readsAny(m.raw);
     if (m.kind !== 'tag') return false;
     if (!m.attrs) return readsAny(m.raw);
-    // An element's name for assistive technology has what it says without the field written beside it.
-    const exprs = [...m.attrs].flatMap(([name, a]) => ('expr' in a && !/^aria-label/.test(name) ? [a.expr] : []));
+    // An element's accessible name may have what it says without the field written beside it (`has(a) ? a : 'Tabs'`).
+    const named = (e: string) => names.some((n) => ["'", 'undefined'].some((rest) => e.replace(/\s+/g, '').startsWith(`has(${n})?${n}:${rest}`)));
+    // `class:badge` is `class:badge={badge}`.
+    const exprs = [...m.attrs].flatMap(([name, a]) => ('expr' in a ? (name === 'aria-label' && named(a.expr) ? [] : [a.expr]) : 'bare' in a && name.includes(':') ? [name.slice(name.indexOf(':') + 1)] : []));
     return exprs.some(readsAny) || (list !== null && COMPONENT.test(m.name) && exprs.some((e) => new RegExp(`(?<![\\w$.])${escaped(list)}(?![\\w$.])`).test(e)));
   });
 }
