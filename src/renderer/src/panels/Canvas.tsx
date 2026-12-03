@@ -17,7 +17,7 @@ import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { isContainerScope, refKey, sameRef } from '@shared/types';
 import { aiActivity, api, commitDraft, errorText, getOverlay, getState, markDraft, openRunThread, questionShownInChat, saveLocal, setOverlay, setState, setViewport, stepHistory, toast, useOverlay, useStore, type Rect } from '../store';
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
-import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../lib/bridge';
+import { PROTOCOL, acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../lib/bridge';
 import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, measuredRects, pointedAt, rectList, sameRects, slotBoxes, spaceSizes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
 import { blocksFromDom, richDom } from '../lib/richtext';
 import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
@@ -32,6 +32,7 @@ import { aimKey, assetAim, descKey, imageDropTargets, imageInsertOps, resolveIma
 import { askFrame, followed, followReport, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { inlineLinkProblem } from '../lib/link-problems';
 import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
+import { setStylePreviewSink } from '../lib/style-preview';
 import { ARRIVAL_MS, arrivalShown, takeArrival } from '../lib/arrival';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
@@ -219,6 +220,8 @@ export function Canvas() {
   useLayoutEffect(measureScrollView);
   const [session, setSession] = useState(() => newSessionId());
   const [ready, setReady] = useState(false);
+  /** The frame document's port for styles shown before their save (lib/style-preview), from its last ready. */
+  const stylePort = useRef<MessagePort | null>(null);
   /** Whether the picture kept of the first page stands in for it now (#1766), for the frame's messages to read. */
   const keptShownRef = useRef(false);
   /**
@@ -1266,6 +1269,16 @@ export function Canvas() {
           frameTextFocus.active = false;
           endInlineEdit();
           post('mode', { mode: !studio && studioPending.current ? 'edit' : getState().mode, canvas: true });
+          // Each document gets its own way for a style shown before its save (lib/style-preview).
+          stylePort.current?.close();
+          stylePort.current = null;
+          if (!studio && frameRef.current?.contentWindow && origin) {
+            // A port's messages pass straight between the editor and the frame, where a window message between them
+            // waits for the main process, which a save keeps busy.
+            const channel = new MessageChannel();
+            frameRef.current.contentWindow.postMessage({ protocolVersion: PROTOCOL, sessionId: session, navigationId: '', revision: 0, type: 'stylePort', payload: {} }, origin, [channel.port2]);
+            stylePort.current = channel.port1;
+          }
           // A new page load knows nothing of the last one's forms or sends.
           setForms([]);
           setLastSend(null);
@@ -2146,6 +2159,37 @@ export function Canvas() {
       visitorStep = null;
     };
   });
+  // A style chosen in the Inspector, shown on the page before its save (lib/style-preview): only on the page being edited
+  // in this canvas, never in Preview or Component Studio.
+  useEffect(() => {
+    setStylePreviewSink({
+      show: (id, seq, ref, decls, media) => {
+        const s = getState();
+        if (!ready || s.mode !== 'edit' || s.definitionMode) return false;
+        const desc = descFor(ref);
+        if (!desc) return false;
+        sendStyle({ id, seq, desc, decls, media });
+        return true;
+      },
+      handoff: (id, seq, revision) => sendStyle({ id, seq, handoff: revision }),
+      clear: (id, seq) => sendStyle({ id, seq, clear: true })
+    });
+    return () => setStylePreviewSink(null);
+  });
+  useEffect(
+    () => () => {
+      stylePort.current?.close();
+      stylePort.current = null;
+    },
+    []
+  );
+  /** A style preview's message, on the frame's own port when it has one (see openFramePort). */
+  function sendStyle(payload: Record<string, unknown>) {
+    // Stamped with the page the editor knows the frame to show, so a pick reaching a page it has since left shows nothing.
+    const stamped = { ...payload, navigationId: viewNow()?.navigationId ?? '' };
+    if (stylePort.current) stylePort.current.postMessage(stamped);
+    else post('stylePreview', stamped);
+  }
   useEffect(() => {
     frameVisit = (path, fullReload = false) => {
       if (path === null) {

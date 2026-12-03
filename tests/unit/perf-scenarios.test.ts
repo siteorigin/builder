@@ -18,6 +18,7 @@ import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
 import { pictureName } from '../../src/main/sources/sync';
 import { keptEdits, KEPT_EDITS } from '../../scripts/perf/scenarios';
 import { publishSite, publishAgain, publishStatus, PUBLISH_STATUS_FOCUSES } from '../../scripts/perf/scenarios';
+import { measureInspectorPreview, partStyle, PREVIEW_PARTS, STYLE_PICKS, TYPED_PREVIEW_HEADING, TYPE_KEY_MS } from '../../scripts/perf/scenarios';
 
 let seq = 0;
 const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({ kind: 'mark', name, t, proc: 'main', pid: 1, seq: ++seq, ...extra });
@@ -3401,5 +3402,71 @@ describe('publishStatus metrics', () => {
   it('fail when a focus did not read the state once, or a read did not look at the files', () => {
     expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES - 1), facts).missing.length).toBeGreaterThan(0);
     expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES, false), facts).missing.length).toBeGreaterThan(0);
+  });
+});
+
+describe('inspectorPreview metrics', () => {
+  const key = (t: number, i: number, c: Record<string, number> = {}) => r('inspectorPreview.input', t, { attrs: { part: 'type', kind: 'key', i }, c });
+  const tab = (t: number, c: Record<string, number> = {}) => r('inspectorPreview.input', t, { attrs: { part: 'type', kind: 'tab', i: 0 }, c });
+  const pick = (part: string, t: number) => r('inspectorPreview.input', t, { attrs: { part, kind: 'style', prop: part === 'colour' ? 'color' : 'textStyle' } });
+  const frame = (part: string, t: number, shows: number) => r('inspectorPreview.frame', t, { attrs: { part, shows } });
+  const done = (part: string, t: number, revision: number) => r('inspectorPreview.part', t, { attrs: { part, revision } });
+  const shown = (t: number, revision: number) => r('canvas.revisionApplied', t, { attrs: { revision } });
+  const bounds = (from: number, to: number) => [r('scenario.start', from, { attrs: { scenario: 'inspectorPreview' } }), r('scenario.end', to, { attrs: { scenario: 'inspectorPreview' } })];
+  const typing = (lag: number) => [
+    // Three keys 100 ms apart, then Tab; the save lands 600 ms after Tab.
+    key(1000, 1, { 'react.commits': 10, 'canvas.renders': 4, 'store.selectorRuns': 100 }),
+    key(1100, 2),
+    key(1200, 3),
+    tab(1300, { 'react.commits': 19, 'canvas.renders': 7, 'store.selectorRuns': 400 }),
+    m('controller.snapshotSent', 1150, { attrs: { revision: 9, bytes: 10 } }),
+    shown(1900, 11),
+    done('type', 2000, 11),
+    frame('type', 1000 + lag, 1),
+    // A frame showing two keys at once answers both: the second key's own and the first key's later one.
+    frame('type', 1200 + lag, 3)
+  ];
+  const styles = [pick('colour', 3000), frame('colour', 3400, 1), shown(3500, 12), done('colour', 3600, 12), pick('textStyle', 4000), frame('textStyle', 4020, 0), frame('textStyle', 4700, 1), shown(4700, 13), done('textStyle', 4800, 13)];
+
+  it('time each key and each style change to the frame first drawn with it, and to the save shown', () => {
+    const got = measureInspectorPreview(new Trace([...bounds(500, 5000), ...typing(30), ...styles]));
+    expect(got.missing).toEqual([]);
+    const v = (name: string) => got.metrics[`inspectorPreview.${name}`]?.value;
+    // Key 1 at 1000 shown at 1030; key 2 at 1100 first shown at 1230 (the frame showing 3); key 3 at 1200 shown at 1230.
+    expect([v('typeFirstShown'), v('typeKeyShown'), v('typeLastKeyShown'), v('typeSaved')]).toEqual([30, 30, 30, 600]);
+    expect([v('typeCommitsPerKey'), v('typeCanvasRendersPerKey'), v('typeSelectorRunsPerKey'), v('typeSnapshotsSent')]).toEqual([3, 1, 100, 1]);
+    // The colour first drawn 400 ms after it was chosen; the text style only at 700, the frame at 20 showing what it was.
+    expect([v('colourShown'), v('colourSaved'), v('textStyleShown'), v('textStyleSaved')]).toEqual([400, 500, 700, 700]);
+  });
+
+  it('take the median key, so one slow key does not decide it', () => {
+    const got = measureInspectorPreview(new Trace([...bounds(500, 5000), ...typing(30).filter((x) => x.name !== 'inspectorPreview.frame'), frame('type', 1020, 1), frame('type', 1130, 2), frame('type', 1500, 3), ...styles]));
+    const v = (name: string) => got.metrics[`inspectorPreview.${name}`]?.value;
+    expect([v('typeFirstShown'), v('typeKeyShown'), v('typeLastKeyShown')]).toEqual([20, 30, 300]);
+  });
+
+  it('name what is missing instead of timing a preview that showed less', () => {
+    // A key the frame never showed (typing shown only once the field was left would be this).
+    const unshown = measureInspectorPreview(new Trace([...bounds(500, 5000), ...typing(30).filter((x) => !(x.name === 'inspectorPreview.frame' && x.attrs?.shows === 3)), ...styles]));
+    expect(unshown.missing).toEqual(['inspectorPreview.frame showing key 2', 'inspectorPreview.frame showing key 3']);
+    expect(unshown.metrics['inspectorPreview.typeKeyShown']).toBeUndefined();
+    // A style the frame drew only as it was, and a save the canvas never showed.
+    const unstyled = measureInspectorPreview(new Trace([...bounds(500, 5000), ...typing(30), ...styles.filter((x) => !(x.name === 'inspectorPreview.frame' && x.attrs?.part === 'textStyle' && x.attrs.shows === 1) && !(x.name === 'canvas.revisionApplied' && x.attrs?.revision === 12))]));
+    expect(unstyled.missing).toEqual(['canvas.revisionApplied (the colour)', 'inspectorPreview.frame showing the textStyle']);
+    expect(measureInspectorPreview(new Trace(typing(30))).missing).toEqual(['scenario.start (renderer)', 'scenario.end (renderer)']);
+  });
+
+  it('read the part’s site style from a page document', () => {
+    const doc = { tree: { nodes: { n_hero: { id: 'n_hero', overrides: { heading: { base: { color: { token: 'color.accent' } } } } } } } };
+    expect(partStyle(doc, 'n_hero', 'heading', 'color')).toBe('color.accent');
+    expect(partStyle(doc, 'n_hero', 'heading', 'textStyle')).toBeUndefined();
+    expect(partStyle(doc, 'n_other', 'heading', 'color')).toBeUndefined();
+  });
+
+  it('runs after open', () => {
+    expect(chainFor(['inspectorPreview']).map((s) => s.name)).toEqual(['launch', 'open', 'inspectorPreview']);
+    expect(PREVIEW_PARTS).toEqual(['type', 'colour', 'textStyle']);
+    expect(STYLE_PICKS.map((p) => p.option)).toEqual(['token:color.accent', 'token:text.h3']);
+    expect(TYPED_PREVIEW_HEADING.length * TYPE_KEY_MS).toBeLessThan(5000);
   });
 });

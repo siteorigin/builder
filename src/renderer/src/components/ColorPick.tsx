@@ -83,6 +83,7 @@ export function ColorChip({ color, className = '' }: { color: string; className?
 export function ColorPick({
   value,
   onPick,
+  onPreview,
   follows,
   onFollowed,
   onOwn,
@@ -98,6 +99,8 @@ export function ColorPick({
   value: string;
   /** Receives the CSS to save. May return a promise that resolves to null or false (or rejects) when the save did not happen. Without it the swatch is a read-only chip. */
   onPick?: (next: string) => unknown;
+  /** A colour picked, told at once, before `onPick` (which waits for the save before it): the canvas can show it now. */
+  onPreview?: (next: string) => void;
   /** The name of the colour this one follows: shown with a link mark, and not edited here. */
   follows?: string | null;
   /** For a colour that follows another: go to the one it follows. */
@@ -157,6 +160,7 @@ export function ColorPick({
     const text = typeof next === 'string' ? next : ((alphaOnly && colorWithAlpha(base, alpha!)) || colorFromPicker(base, toHex6(hsvToRgb(next)), last === undefined ? rgba : undefined, alpha));
     if (text === base) return;
     setDraft(text);
+    onPreview?.(text);
     const mine = { text };
     inflight.current.push(mine);
     clearTimeout(timer.current);
