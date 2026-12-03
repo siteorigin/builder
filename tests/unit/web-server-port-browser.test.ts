@@ -1,6 +1,7 @@
 /**
  * The real web server form in a real browser (#3288): a saved SFTP server on port 22, opened with Change and switched to
- * FTPS, reads port 21 rather than keeping SSH's 22, while a port the author chose stays as typed.
+ * FTPS, reads port 21 rather than keeping SSH's 22, while a port the author chose stays as typed; and its saved password
+ * stays saved through that change (#3294).
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -119,5 +120,17 @@ describe.skipIf(!browserInstalled)('the web server form’s Port follows the pro
     expect(await shown(port)).toEqual({ value: '2222', placeholder: '22' });
     await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
     expect(await shown(port)).toEqual({ value: '2222', placeholder: '21' });
+  });
+
+  it('keeps the saved password through a change of protocol or port, but not for another user (#3294)', async () => {
+    const port = await change({ protocol: 'sftp', port: 22 });
+    const password = page.getByLabel('Password', { exact: true });
+    const kept = 'Saved: leave empty to keep it';
+    expect(await password.getAttribute('placeholder')).toBe(kept);
+    await page.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    await port.fill('2121');
+    expect(await password.getAttribute('placeholder')).toBe(kept);
+    await page.getByLabel('User name', { exact: true }).fill('someone-else');
+    expect(await password.getAttribute('placeholder')).toBe('');
   });
 });

@@ -902,7 +902,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   // there is nothing to publish to yet, while it can't be published to (connect, replace a token), and while a
   // destination's controls are at work or waiting on the author.
   const [changing, setChanging] = useState(false);
-  const boundKey = binding ? `${binding.provider}:${binding.id}` : '';
+  // A web server's target is the same one over another protocol, port or way of signing in (#3294): saving that is
+  // choosing it again, so the picker folds as for a new target.
+  const boundKey = binding ? `${binding.provider}:${binding.id}${binding.server ? `:${binding.server.protocol}:${binding.server.port}:${binding.server.auth}` : ''}` : '';
   const lastBound = useRef(boundKey);
   const targetRef = useRef<HTMLElement>(null);
   // A site that serves something else, asked about beside the sites it was chosen from: focus goes to the question, and

@@ -9392,6 +9392,8 @@ export class Controller {
   private envConfirmOpenings = new WeakMap<object, string>();
   /** The domains being added, checked or removed at a host (#2645), held the same way. */
   private hostingDomainWrites = new Set<{ owner: DeployOwner }>();
+  /** The projects whose web server target is being kept as it was saved (hostingSetWebServer): no publish starts meanwhile. */
+  private webServerSaving = new Set<ProjectSession>();
   private settingEnv(s: ProjectSession | null): boolean {
     if (!s) return false;
     const owner = this.deployOwner(s);
@@ -10295,62 +10297,74 @@ export class Controller {
     }
     if (signal.aborted || this.closing || this.session !== s) return closed;
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
-    const next: HostingBinding = {
-      id,
-      ...target,
-      // A web server has no hosting connection: its credential is kept for the target itself (web-server-credentials.ts).
-      // The binding still names a connection of its own, which no token is ever kept under.
-      connectionId: same ? was!.connectionId : `hc_${randomBytes(12).toString('hex')}`,
-      replaces: null,
-      receipt: same ? was!.receipt : null,
-      // The identity it just signed in with.
-      server: { ...server, trustedFingerprint: fingerprint }
-    };
-    // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
-    // as it was when the same target was saved with a new password, or now signs in to the account another way (it is
-    // kept for the account it signs in to, which names the protocol and port).
-    const credentialChanged = !same || !!given || was!.accountId !== target.accountId;
-    const previous = same && credentialChanged ? await this.webServerCredentials.resolve(id, wasOwner!).catch(() => null) : null;
-    if (credentialChanged) {
-      try {
-        await this.webServerCredentials.set(id, credOwner, credential);
-      } catch (e) {
-        return { ok: false, code: 'failed', message: (e as Error).message };
+    // No publish starts while the credential and the target change together (#3294): the credential is kept for how the
+    // target signs in, so a publish started in between could find none for the target it read.
+    this.webServerSaving.add(s);
+    try {
+      const next: HostingBinding = {
+        id,
+        ...target,
+        // A web server has no hosting connection: its credential is kept for the target itself (web-server-credentials.ts).
+        // The binding still names a connection of its own, which no token is ever kept under.
+        connectionId: same ? was!.connectionId : `hc_${randomBytes(12).toString('hex')}`,
+        replaces: null,
+        receipt: same ? was!.receipt : null,
+        // The identity it just signed in with.
+        server: { ...server, trustedFingerprint: fingerprint }
+      };
+      // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
+      // as it was when the same target was saved with a new password, or now signs in to the account another way (it is
+      // kept for the account it signs in to, which names the protocol and port).
+      const credentialChanged = !same || !!given || was!.accountId !== target.accountId;
+      const previous = same && credentialChanged ? await this.webServerCredentials.resolve(id, wasOwner!).catch(() => null) : null;
+      if (credentialChanged) {
+        try {
+          await this.webServerCredentials.set(id, credOwner, credential);
+        } catch (e) {
+          return { ok: false, code: 'failed', message: (e as Error).message };
+        }
       }
+      let busy = false;
+      let failed = false;
+      let calledOff = false;
+      /** What is written: `next`, with the receipt of a publish that finished while the server was tested. */
+      let written = next;
+      const wrote = await this.writeFence(s)(async () => {
+        if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
+        const all = await readDeployBindingsToReplace(s.dir, owner);
+        // Called off (the project closing, its editor gone) while the credential was kept or the target read: nothing is saved.
+        if (signal.aborted || this.closing || this.session !== s) return void (calledOff = true);
+        // Changed meanwhile: chosen again from what it is now. So is an identity accepted for it at a publish while the
+        // server was tested: the save signed in with the one before.
+        if ((all.static?.id ?? null) !== (before.static?.id ?? null)) return void (busy = true);
+        if ((all.static?.server?.trustedFingerprint ?? null) !== (before.static?.server?.trustedFingerprint ?? null)) return void (busy = true);
+        if (same && all.static) written = { ...next, receipt: all.static.receipt };
+        await writeDeployBindings(s.dir, owner, { ...all, static: written });
+      }).catch(() => ((failed = true), false));
+      if (!wrote || busy || calledOff) {
+        if (!same) {
+          // Only when the target written is not this one: a write that landed but could not be confirmed keeps its credential.
+          const landed = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
+          if (landed !== undefined && landed?.id !== id) await this.webServerCredentials.forget(id, owner).catch(() => undefined);
+        } else if (credentialChanged) {
+          // Put back as it was, unless the write landed for the account the target now signs in to (#3294): the
+          // credential is kept for that account, and one put back for the account before would be found by no publish.
+          const landed = was!.accountId !== target.accountId ? await readDeployBinding(s.dir, owner, 'static').catch(() => undefined) : undefined;
+          if (landed?.id !== id || landed.accountId !== target.accountId) await (previous ? this.webServerCredentials.set(id, wasOwner!, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
+        }
+        if (calledOff || signal.aborted || this.closing) return closed;
+        if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
+        return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
+      }
+      // The web server target it replaces lets go of its credential.
+      if (was && was.id !== id) await this.webServerCredentials.forget(was.id, owner).catch(() => undefined);
+      this.webServerSeen.delete(id);
+      if (browsed) this.webServerBrowseTrust.delete(endpoint);
+      await this.refreshPublishing(s);
+      return { ok: true, binding: written, existingSite: found.length > 0 };
+    } finally {
+      this.webServerSaving.delete(s);
     }
-    let busy = false;
-    let failed = false;
-    let calledOff = false;
-    /** What is written: `next`, with the receipt of a publish that finished while the server was tested. */
-    let written = next;
-    const wrote = await this.writeFence(s)(async () => {
-      if (this.hostingRun || this.settingEnv(s)) return void (busy = true);
-      const all = await readDeployBindingsToReplace(s.dir, owner);
-      // Called off (the project closing, its editor gone) while the credential was kept or the target read: nothing is saved.
-      if (signal.aborted || this.closing || this.session !== s) return void (calledOff = true);
-      // Changed meanwhile: chosen again from what it is now. So is an identity accepted for it at a publish while the
-      // server was tested: the save signed in with the one before.
-      if ((all.static?.id ?? null) !== (before.static?.id ?? null)) return void (busy = true);
-      if ((all.static?.server?.trustedFingerprint ?? null) !== (before.static?.server?.trustedFingerprint ?? null)) return void (busy = true);
-      if (same && all.static) written = { ...next, receipt: all.static.receipt };
-      await writeDeployBindings(s.dir, owner, { ...all, static: written });
-    }).catch(() => ((failed = true), false));
-    if (!wrote || busy || calledOff) {
-      if (!same) {
-        // Only when the target written is not this one: a write that landed but could not be confirmed keeps its credential.
-        const landed = await readDeployBinding(s.dir, owner, 'static').catch(() => undefined);
-        if (landed !== undefined && landed?.id !== id) await this.webServerCredentials.forget(id, owner).catch(() => undefined);
-      } else if (credentialChanged) await (previous ? this.webServerCredentials.set(id, wasOwner!, previous) : this.webServerCredentials.forget(id, owner)).catch(() => undefined);
-      if (calledOff || signal.aborted || this.closing) return closed;
-      if (busy) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
-      return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
-    }
-    // The web server target it replaces lets go of its credential.
-    if (was && was.id !== id) await this.webServerCredentials.forget(was.id, owner).catch(() => undefined);
-    this.webServerSeen.delete(id);
-    if (browsed) this.webServerBrowseTrust.delete(endpoint);
-    await this.refreshPublishing(s);
-    return { ok: true, binding: written, existingSite: found.length > 0 };
   }
 
   /**
@@ -10694,6 +10708,7 @@ export class Controller {
     const hostProtected = r.hostProtected === true;
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
+    if (s && this.webServerSaving.has(s)) return fail('busy', 'The web server is being saved. Publish once it is done.');
     if (this.settingEnv(s)) return fail('busy', 'A variable or a domain is being changed at the host. Publish once it is done.');
     if (!s || this.closing) return fail('closed', 'No project open.');
     // Registered before anything is waited for, so calling it off, or the project closing, stops it at any point.

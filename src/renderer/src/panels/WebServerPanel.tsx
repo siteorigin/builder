@@ -118,7 +118,7 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     return () => void (mounted.current = false);
   }, []);
   // A target chosen or changed elsewhere (another window, a folder adopted) is shown as it is now.
-  const boundKey = server ? `${binding!.id}:${server.trustedFingerprint ?? ''}` : '';
+  const boundKey = server ? `${binding!.id}:${server.protocol}:${server.port}:${server.auth}:${server.trustedFingerprint ?? ''}` : '';
   useEffect(() => {
     closeBrowse();
     setAccepted(null);
@@ -209,7 +209,9 @@ export function WebServerPanel({ binding, mode, disabled, refresh, hold, setWork
     setDraft((d) => ({ ...d, folder: directory }));
     requestAnimationFrame(() => folderRef.current?.focus());
   };
-  const keepsCredential = !!server && draft.auth === server.auth && draft.protocol === server.protocol && draft.host.trim().toLowerCase() === server.host && (draft.port.trim() || String(WEB_SERVER_DEFAULT_PORTS[draft.protocol])) === String(server.port) && draft.username === server.username;
+  // The same user on the same server signing in the same way keeps its password or key, over SFTP or FTPS and at any
+  // port (#3294): those change only how Builder connects.
+  const keepsCredential = !!server && draft.auth === server.auth && draft.host.trim().toLowerCase() === server.host && draft.username === server.username;
 
   /**
    * Test and connect, then save: with `trusted`, the identity the author just accepted for the server it showed; with
