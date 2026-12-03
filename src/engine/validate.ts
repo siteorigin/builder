@@ -1209,9 +1209,9 @@ export function websiteFormProblems(state: ProjectState): Diagnostic[] {
   );
 }
 
-/** A form whose Cloudflare Turnstile site key can't be one: visitors can't send it, on a page or in a shared part. */
+/** A form whose Cloudflare Turnstile site key can't be one: visitors can't send it. */
 export function turnstileKeyDiagnostic(state: ProjectState, owner: OwnerRef, label: string, node: GraphNode): Diagnostic | undefined {
-  const def = owner.kind === 'component' || node.kind !== 'instance' ? undefined : state.components[node.definitionId];
+  const def = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
   if (!def || node.kind !== 'instance') return undefined;
   const problem = turnstileProblem(def, node.props);
   return problem ? { severity: 'warning', code: 'FORM_TURNSTILE_KEY', message: `${label}: the ${formNoun(def)}'s Cloudflare Turnstile site key is not one, so visitors cannot send the form. ${problem}`, owner, nodeId: node.id } : undefined;

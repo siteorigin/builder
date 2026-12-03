@@ -75,14 +75,14 @@ describe.each(forms)('the site key of %s', (_id, def) => {
 
 describe('a site key that is not one', () => {
   it('is caught, a secret key above all', () => {
-    for (const key of ['', ' ', KEY, '1x00000000000000000000AA', ` ${KEY} `, 'x'.repeat(32)]) expect(turnstileKeyProblem(key)).toBeUndefined();
+    for (const key of ['', ' ', 'x', KEY, '1x00000000000000000000AA', ` ${KEY} `, 'x'.repeat(32)]) expect(turnstileKeyProblem(key)).toBeUndefined();
     // Cloudflare's own test secret, and the shortest text too long to be a site key.
     for (const key of ['1x0000000000000000000000000000000AA', 'x'.repeat(33)]) expect(turnstileKeyProblem(key)).toMatch(/secret key, take it out/);
     for (const key of ['https://example.com', '<div data-sitekey="x">', 'two words here']) expect(turnstileKeyProblem(key)).toMatch(/not a Turnstile site key/);
   });
 
-  it('is refused before it is saved when it is as long as a secret', () => {
-    const { s, node, owner } = withForm(ON);
+  it.each(['contact.form', 'block.signup'])('is refused before it is saved when it is as long as a secret (%s)', (componentId) => {
+    const { s, node, owner } = withForm(ON, componentId);
     const set = (value: string) => run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'turnstileSiteKey', value });
     expect(() => set('1x0000000000000000000000000000000AA')).toThrow(/longer than 32 characters/);
     expect(() => set('x'.repeat(32))).not.toThrow();
@@ -100,6 +100,11 @@ describe('a site key that is not one', () => {
     // Kept while the form sends elsewhere, where it does nothing, it is no problem.
     const netlify = run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'provider', value: 'netlify' });
     expect(validateState(netlify).filter((d) => d.code === 'FORM_TURNSTILE_KEY')).toEqual([]);
+    // Inside a component of the project's own, it is reported there.
+    const { [node.definitionId]: form } = s.components;
+    const wrapped = structuredClone(s);
+    wrapped.components.band = { ...structuredClone(form), kind: 'managed', source: undefined, id: 'band', componentId: 'band', name: 'Band', owner: 'project', provenance: undefined, properties: {}, tree: { rootIds: [node.id], nodes: { [node.id]: structuredClone(node) } } } as unknown as ComponentDefinition;
+    expect(validateState(wrapped).filter((d) => d.code === 'FORM_TURNSTILE_KEY').map((d) => d.owner)).toContainEqual({ kind: 'component', id: 'band' });
     // A corrected key clears it, and the form is ready to send.
     const right = run(s, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'turnstileSiteKey', value: KEY });
     expect(validateState(right).filter((d) => d.code === 'FORM_TURNSTILE_KEY')).toEqual([]);
@@ -217,6 +222,7 @@ describe('the website', () => {
     expect(wrap('')).toBe(false);
     // Values spread from elsewhere may hold one.
     expect(wrap('{...settings}')).toBe(true);
+    expect(wrap("heading={2 > 1 ? 'A' : 'B'} {...settings}")).toBe(true);
   });
 
   it('counts a form whose code shows the check with a key of its own', () => {
@@ -229,7 +235,7 @@ describe('the website', () => {
       return showsTurnstile(state);
     };
     expect(place(`<script>\n\timport SoTurnstile from '../runtime/Turnstile.svelte';\n</script>\n\n<SoTurnstile siteKey="${KEY}" />\n`)).toBe(true);
-    expect(place('<p>Nothing here</p>\n')).toBe(false);
+    expect(place("<script>\n\tconst title = 'Turnstile';\n</script>\n\n<p>{title}</p>\n")).toBe(false);
   });
 
   it('counts a form a visitor opens, and the key kept while a form sends elsewhere', () => {

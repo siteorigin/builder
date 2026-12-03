@@ -281,9 +281,12 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     await tab.evaluate('Date.now = window.slept;');
     await pass('contact', 'oldest');
     await tab.evaluate(`(() => { const now = Date.now; Date.now = () => now() + 300000; })()`);
-    // Woken, the page asks for a new one before the visitor sends.
+    // Woken, the page asks for a new one before the visitor sends: opened again from the back-forward cache, or in view again.
     await tab.evaluate(`dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))`);
     await expect.poll(() => resets('contact')).toBe(3);
+    await pass('contact', 'again');
+    await tab.evaluate(`(() => { const now = Date.now; Date.now = () => now() + 300000; document.dispatchEvent(new Event('visibilitychange')); })()`);
+    await expect.poll(() => resets('contact')).toBe(4);
     await button('contact').click();
     await settle();
     expect(posts).toEqual([]);
@@ -296,15 +299,17 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     loads = false;
     await open({ contact: CONTACT });
     await expect.poll(() => box('contact').innerText()).toContain(words.formCheckFailed);
+    // Read as it comes only once a send was turned away.
+    const heard = box('contact').locator('[aria-live="polite"]');
+    expect(await heard.count()).toBe(0);
     await send('contact');
     await settle();
+    expect(await heard.count()).toBe(1);
     expect(posts).toEqual([]);
     loads = true;
     await tab.getByRole('button', { name: words.formCheckRetry }).click();
     await expect.poll(widgets).toEqual(['contact']);
     expect(asked).toHaveLength(2);
-    // Turned away since, the visitor hears what changes after.
-    expect(await box('contact').locator('[aria-live="polite"]').count()).toBe(1);
     // An error in the widget says so too, until Turnstile's own retry gives a token; one it had is not sent.
     await pass('contact', 'before-error');
     await answer('contact', `if (w.options['error-callback']('300030') !== true) throw new Error('left to Turnstile');`);
@@ -383,6 +388,11 @@ describe.skipIf(!browserInstalled)('Turnstile’s check on the published website
     expect(asked).toHaveLength(1);
     expect(await tab.evaluate(`document.activeElement === document.querySelector('#contact [data-so-check]')`)).toBe(true);
     await pass('contact', 'token-c1');
+    // Woken with an old token and the choice withdrawn by then, the page asks Cloudflare for no other.
+    await tab.evaluate(`(() => { window.slept = Date.now; Date.now = () => window.slept() + 300000; document.dispatchEvent(new Event('visibilitychange')); document.documentElement.removeAttribute('data-so-consent-choice'); })()`);
+    await settle();
+    expect(await resets('contact')).toBe(0);
+    await tab.evaluate(`Date.now = window.slept; document.documentElement.setAttribute('data-so-consent-choice', 'accept');`);
     // Remembered on the next page, and withdrawn there: the page reloads without it and asks nothing of Cloudflare.
     await tab.reload({ waitUntil: 'load' });
     await expect.poll(widgets).toEqual(['contact', 'signup']);

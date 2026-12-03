@@ -351,7 +351,7 @@ function showsCheck(def: ComponentDefinition, props?: Record<string, unknown>): 
 }
 
 /** A component placed in code with whatever values another one holds: one of them may be a site key. */
-const SPREADS_IN_CODE = /<[A-Z][\w.]*\b[^>]*\{\s*\.\.\./;
+const SPREADS_IN_CODE = /<[A-Z][\w.]*\s[^<]*\{\s*\.\.\./;
 
 /**
  * Forms a visitor can open count as the rest: in any state the page can come to. So does one placed in code with values
@@ -363,7 +363,7 @@ function siteShowsCheck(state: ProjectState): boolean {
     if (showsCheck(def, props)) return true;
     const source = def.kind === 'code' && typeof def.source === 'string' ? def.source : '';
     if (asksTurnstile(def)) return false;
-    return NAMES_TURNSTILE.test(source) || (SPREADS_IN_CODE.test(source) && forms.some((f) => source.includes(f)));
+    return source.includes(`/runtime/${TURNSTILE_WIDGET_FILE}`) || (SPREADS_IN_CODE.test(source) && forms.some((f) => source.includes(f)));
   };
   return siteShowsCode(state, shows, { throughCode: true, everyState: true });
 }

@@ -324,7 +324,7 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
     if (clashes.some((c) => c.forms.some((f) => f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId))) return 'open';
     return clashes.some((c) => note.message.includes(`“${c.name}”`)) ? null : 'fixed';
   }
-  const unsent = forms.some(({ destination: f }) => f?.kind === 'form' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId);
+  const unsent = forms.some(({ destination: f }) => f?.kind === 'form' && f.setting === 'connection' && f.owner.kind === owner.kind && f.owner.id === owner.id && f.nodeId === nodeId);
   // A form whose service can't work where the site is published (hostFormNotes): open while it still sends to Netlify
   // Forms, the one service that works on Netlify alone, or while the service chosen instead isn't connected yet.
   if (dest.setting === 'service') {
