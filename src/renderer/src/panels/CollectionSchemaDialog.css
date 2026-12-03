@@ -1,55 +1,107 @@
 @layer components {
   /* ---------- A collection's settings (CollectionSchemaDialog.tsx) ----------
-     Headed parts divided by hairlines. Each custom field is a card: a head line (its label, kind, the name layouts
-     read it by, and its move and remove buttons), then labelled settings in a grid, so short ones share a row. */
-  .cs { display: flex; flex-direction: column; gap: 22px; }
+     Headed parts divided by hairlines: what it holds, its fields, its groupings, then its pages and what search engines
+     are told. Each custom field is a raised card, as the Settings dialog's groups are: closed, it is one line (its
+     label, kind and the name layouts read it by, then its move buttons); open, its settings follow under a hairline, in
+     one order for every kind (label and hint, then what the kind takes), with Remove at the foot. */
+  .cs { display: flex; flex-direction: column; gap: 24px; }
+  /* The body's scrollbar sits in a reserved gutter, slim and inset as Settings' is, so the content's right edge lines
+     up with Close whether or not it scrolls, and a field brought into view by focus clears the fixed head and foot. */
+  .modal-body:has(> .cs) { padding-right: 8px; scrollbar-gutter: stable; scroll-padding-block: 16px; }
+  .modal-body:has(> .cs)::-webkit-scrollbar { width: 10px; }
+  .modal-body:has(> .cs)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 99px; background: var(--border-control) content-box; }
+  .modal-body:has(> .cs)::-webkit-scrollbar-thumb:hover { background-color: var(--text-3); }
   .cs-part { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .cs-part + .cs-part { padding-top: 18px; border-top: 1px solid var(--border); }
-  .cs-part > h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
-  .cs-note { margin: -6px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+  .cs-part + .cs-part { padding-top: 20px; border-top: 1px solid var(--border); }
+  /* A part's title steps up from a field's name, as a Site settings card's does. */
+  .cs-part > h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--text); }
+  .cs-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+  .cs-part > h3 + .cs-note { margin-top: -6px; }
+  /* A setting that only applies while the one above it is on sits under it, inset. */
+  .cs-sub { padding-left: 20px; }
   .cs-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
   .cs-facts { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
-  .cs-facts > legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .cs-facts > legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .cs-currency { max-width: 8ch; text-transform: uppercase; }
   .cs-add { align-self: flex-start; }
-  .cs-error { margin: 0; max-width: 46ch; }
+  /* A select whose choices are short holds the half-width column the dialog's other single controls hold. */
+  .cs-half { max-width: calc(50% - 6px); }
+  /* A refusal takes the footer's free width, beside Reload, so it reads as a sentence rather than a narrow column. */
+  .cs-error { flex: 1 1 0; min-width: 0; max-width: 72ch; margin: 0 auto 0 0; }
+  .modal-foot:has(> .cs-error) > .grow { display: none; }
 
-  .cs-fields, .cs-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-  .cs-field { display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 12px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
-  .cs-field-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; }
-  .cs-field-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
-  .cs-field-key { flex: none; font-size: 12px; color: var(--text-3); white-space: nowrap; }
-  .cs-field-key code { font-size: 11.5px; color: var(--text-2); }
-  .cs-field-head .icon-btn:first-of-type { margin-left: 4px; }
-  .cs-field-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  /* Four columns: the label and the hint take two each, short settings (kind, smallest, largest) one, so a field
-     with nothing else to set is a single row. */
+  /* The fields: one card each, closed to a line until it is opened. */
+  .cs-fields { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .cs-field { min-width: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--shadow-sm); }
+  /* The first card, brought into view by focus, brings the column head above it into view too. */
+  .cs-field:first-child { scroll-margin-top: 28px; }
+  /* An open card stands a little apart from the closed lines around it. */
+  .cs-field[data-open]:not(:first-child) { margin-top: 4px; }
+  .cs-field[data-open]:not(:last-child) { margin-bottom: 4px; }
+  .cs-field-head { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 6px 4px 4px; }
+  /* The fold is the whole line up to the move buttons, in columns that line up down the list and under the list's
+     head: chevron, name (the most room), kind with what it is set to, then the name layouts read it by. */
+  .cs-fields-head, .cs-field-toggle { grid-template-columns: 14px minmax(0, 1.35fr) minmax(0, 1.25fr) minmax(0, 0.6fr); column-gap: 10px; }
+  /* The head's columns start where the rows' do: past each card's edge, head padding and the fold's own padding, and
+     short of the two move buttons. */
+  .cs-fields-head { display: grid; margin-bottom: -4px; padding: 0 calc(1px + 6px + 4px + 50px + 8px) 0 calc(1px + 4px + 6px); font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .cs-field-toggle { display: grid; flex: 1; align-items: center; min-width: 0; min-height: 32px; padding: 6px 8px 6px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-size: 13px; text-align: left; cursor: default; }
+  .cs-field-toggle:hover { background: var(--hover); }
+  /* A long name takes a second line rather than losing its end; past two, it ends in an ellipsis. */
+  .cs-field-title { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 18px; font-weight: 600; overflow-wrap: anywhere; }
+  .cs-field-kind { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cs-field-kind > .badge { flex: none; }
+  .cs-field-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
+  /* A long layout name wraps in its column rather than losing its end: it is what a layout is written against. */
+  .cs-field-key { min-width: 0; font-size: 12px; color: var(--text-3); overflow-wrap: anywhere; }
+  .cs-field-key code { font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
+  /* Open, the card's own settings say what the summary said. */
+  .cs-field[data-open] .cs-field-sum { visibility: hidden; }
+  .cs-field-tools { display: inline-flex; flex: none; gap: 2px; }
+  .cs-field-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 12px 14px; border-top: 1px solid var(--border); }
+  .cs-field-settings { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  /* Four columns: label and hint take two each on the first row; what the kind takes (its kind while new, smallest,
+     largest) one each on the row under them, and the collection a reference names two. */
   .cs-field-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; align-items: start; }
-  .cs-field-grid > .field:first-child, .cs-field-grid > .cs-hint, .cs-field-grid > .cs-wide { grid-column: span 2; min-width: 0; }
-  /* A hint that does not fit beside the label takes the whole row: it is a sentence. */
-  .cs-field-grid > .cs-hint:not(:nth-child(2)) { grid-column: 1 / -1; }
+  .cs-field-settings > .cs-field-grid:first-child > .field, .cs-field-grid > .cs-wide { grid-column: span 2; min-width: 0; }
+  /* The foot: whether the field is on the index cards at the left, when it can be, and Remove at the right, in the
+     same place in every card. */
+  .cs-field-foot { display: flex; align-items: center; gap: 12px; margin: -2px -4px -4px 0; }
+  .cs-field-foot > .cs-remove { margin-left: auto; }
+  .cs-check-why { margin-left: -4px; color: var(--text-3); }
+  /* A neutral hover keeps the red label above 4.5:1, as the property editor's Remove does. */
+  .cs-remove:hover:not(:disabled) { background: var(--hover); }
+  .cs-feed-note { margin: 0; font-size: 12px; }
   .cs-fact { margin: 0; font-size: 12px; color: var(--text-2); }
   .cs-check { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 24px; font-size: 12px; color: var(--text); }
   .cs-check:has(input:disabled) { color: var(--disabled-ink); }
 
-  /* A choice's options: one row each, the option, whether it is the default, and its remove button. */
-  .cs-options { display: flex; flex-direction: column; gap: 6px; max-width: 460px; }
-  .cs-option { display: grid; grid-template-columns: minmax(0, 1fr) 56px 24px; gap: 8px; align-items: center; }
+  /* A choice's options: one row each, the option (as wide as the label above it), whether it is the default, and its
+     remove button. */
+  .cs-options { display: flex; flex-direction: column; gap: 6px; }
+  .cs-option { display: grid; grid-template-columns: calc(50% - 6px) 56px 30px; gap: 4px; align-items: center; }
   .cs-option-cols { font-size: 12px; font-weight: 500; color: var(--text-2); }
-  .cs-option-cols > :nth-child(2) { text-align: center; font-size: 11px; color: var(--text-3); }
+  .cs-option-cols > :nth-child(2) { text-align: center; }
   .cs-option-default { display: flex; justify-content: center; }
-  .cs-add-inline { align-self: flex-start; margin-left: -9px; }
+  /* An Add inside a field is a quiet line whose glyph starts at the edge of the inputs above it. */
+  .cs-add-inline { align-self: flex-start; margin-left: -12px; }
 
-  /* A list field's rows (ListCells): what a row is called, then each field a row fills in, nested in the field's card. */
+  /* A list field's rows (ListCells): what a row is called, then each field a row fills in, as rows under hairlines
+     inside the field's card (not cards of their own), the label as wide as the field's label above. */
   .cs-list { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .cs-cells-head { font-size: 12px; font-weight: 600; color: var(--text-2); }
-  .cs-cells { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .cs-cell { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel); min-width: 0; }
-  .cs-cell-head { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
-  .cs-cell-head > .cs-field-key { align-self: center; padding-top: 18px; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .cs-cell-tools { display: inline-flex; gap: 2px; margin-bottom: 3px; }
+  .cs-cells-head { margin: 4px 0 -6px; padding-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .cs-cells { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .cs-cell { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 0; border-top: 1px solid var(--border); }
+  .cs-cell:last-child { padding-bottom: 2px; }
+  .cs-cell-head { display: grid; grid-template-columns: calc(50% - 6px) 7.5rem minmax(0, 1fr) 84px; gap: 12px; align-items: start; }
+  .cs-cell-kind { display: flex; align-items: center; gap: 8px; min-width: 0; height: 30px; }
+  /* Remove stands apart from the move buttons, so a slip on Move down does not take the field away. */
+  .cs-cell-tools { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; height: 30px; }
+  .cs-cell-remove { margin-left: 12px; }
 
-  .cs-group { display: flex; align-items: flex-end; gap: 8px; max-width: 460px; }
-  .cs-group > .field { flex: 1; min-width: 0; }
-  .cs-group > .icon-btn { margin-bottom: 3px; }
+  /* The groupings: one row each, its name as wide as a field's label, then its remove button. */
+  .cs-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .cs-group { display: grid; grid-template-columns: calc(50% - 6px) auto; gap: 4px; align-items: center; justify-items: start; }
+  .cs-group > .input { width: 100%; }
+  .cs-group-error { grid-column: 1 / -1; margin: 0; }
 }

@@ -1,19 +1,23 @@
 /**
- * A collection's settings (#675): what it is called and holds, the pages the website has for it, and the custom fields
- * and groupings its entries fill in. Everything changed is saved together, as one step to undo, when the dialog's Save
- * is pressed; the engine's refusal (an address taken, a field a layout shows) is said inside the dialog, which stays
- * open with what was typed.
+ * A collection's settings (#675): what it is called and holds, the custom fields and groupings its entries fill in,
+ * then the pages the website has for it and what search engines are told. Everything changed is saved together, as one
+ * step to undo, when the dialog's Save is pressed; the engine's refusal (an address taken, a field a layout shows) is
+ * said inside the dialog, which stays open with what was typed.
  *
- * Every control in a field's card has a visible label; fields move up and down with buttons (their order is the order
- * an entry's form shows them in), and a refusal stays said in the footer until the settings are reloaded.
+ * The fields are a list of rows that open (a fold each, as the component property editor's are): closed, a row says
+ * the field's label, kind and the name layouts read it by; open, it holds the field's settings, every control with a
+ * visible label, and its Remove. Fields move up and down with buttons on the row (their order is the order an entry's
+ * form shows them in). A field just added opens, and so does one a refusal is about; a refusal stays said in the
+ * footer until the settings are reloaded.
  */
-import { useId, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, Info, Plus, Trash2 } from 'lucide-react';
 import { COLLECTION_FIELD_TYPES, MAX_LIST_FIELD_CELLS, type Collection, type CollectionFieldSchema, type CollectionKind, type EntryStructuredType, type EnumProp, type ListFieldCellSchema, type ListFieldSchema, type RssContent } from '@shared/types';
 import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
+import { DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
 import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFeedNote, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleChoices, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
@@ -42,6 +46,10 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
   /** The collection changed since the draft was made: Save waits for the author to look at it again. */
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The field rows open for editing, by key: closed, a row is its label, kind and name. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  /** A Save was refused for something in the draft: what it is about is marked where it is, until it is put right. */
+  const [checked, setChecked] = useState(false);
   /** How many rows were added, for each one's key while its name is not settled. */
   const added = useRef(0);
   const uid = useId();
@@ -66,6 +74,20 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-move="${CSS.escape(`${rowKey}:${dir}`)}"]`)?.focus());
   };
   const setField = (i: number, row: FieldRow) => set(draftFieldEdit(draft, i, row));
+  const keyOf = (f: FieldRow) => f.key ?? f.name;
+  const toggle = (rowKey: string) =>
+    setOpen((o) => {
+      const next = new Set(o);
+      if (!next.delete(rowKey)) next.add(rowKey);
+      return next;
+    });
+  /** Remove field `i`; focus goes to its neighbour's row, or to Add a field when it was the last. */
+  const removeField = (i: number) => {
+    const rest = draft.fields.filter((_, j) => j !== i);
+    const near = rest[i] ?? rest[i - 1];
+    set({ fields: rest });
+    requestAnimationFrame(() => (near ? document.querySelector<HTMLElement>(`[data-row="${CSS.escape(keyOf(near))}"] .cs-field-toggle`) : document.getElementById(`${uid}-add-field`))?.focus());
+  };
   const collections = Object.values(state.collections)
     .map((c) => c.settings)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -82,9 +104,11 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     // The Reload button goes with the refusal: editing resumes at the name.
     requestAnimationFrame(() => document.getElementById(`${uid}-name`)?.focus());
   };
+  /** Whether the collection's settings are still as the draft was made from (its entries and the rest of the project aside). */
+  const sameSettings = (latest: Collection | undefined) => !!latest && JSON.stringify(latest.settings) === JSON.stringify(base.collection.settings);
   const changedMeanwhile = () => {
     setStale(true);
-    setError(`The project changed while these settings were open, so they can’t be saved over it. Reload them and make your changes again; what you changed here is discarded.`);
+    setError(`${base.collection.settings.name}’s settings were changed elsewhere while these were open, so they can’t be saved over them. Reloading shows the new settings and discards what you changed here.`);
     // Save is disabled under the focus that pressed it: Reload, the way on, takes it.
     requestAnimationFrame(() => document.getElementById(`${uid}-reload`)?.focus());
   };
@@ -92,10 +116,38 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
   const save = async () => {
     const now = getState().snapshot;
     if (!now || now.workspaceKey !== opening || !Object.hasOwn(now.state.collections, collectionId)) return onClose();
-    if (now.revision !== base.revision) return changedMeanwhile();
-    const c = base.collection;
-    const settled = settleDraft(c, draft);
-    if (typeof settled === 'string') return setError(settled);
+    // A change elsewhere in the project (an entry added, a page edited) leaves what this draft was made from as it was:
+    // the draft is saved on top of it. Only a change to the collection's own settings (a term added, a field) asks for
+    // a reload, so nothing changed meanwhile is ever written over.
+    let at = base;
+    if (now.revision !== base.revision) {
+      const latest = now.state.collections[collectionId];
+      if (!sameSettings(latest)) return changedMeanwhile();
+      at = { collection: latest, revision: now.revision };
+      setBase(at);
+    }
+    const c = at.collection;
+    // A name cleared would be kept as it was without a word: it is refused, marked and focused, as a field's label is.
+    const settled = draft.name.trim() ? settleDraft(c, draft) : 'The collection needs a name.';
+    if (typeof settled === 'string') {
+      // What it refuses is in a field or a grouping: the rows it can be about open and are marked, and the first takes
+      // focus, so the cause is in sight and the next keystrokes put it right.
+      const about = draft.fields.filter((f) => !f.schema.label.trim() || (f.schema.type === 'list' && cellProblems(f).size)).map(keyOf);
+      if (about.length) setOpen((o) => new Set([...o, ...about]));
+      setChecked(true);
+      requestAnimationFrame(() => {
+        // The row comes into view from its head, so what the refusal is about (the field's name, kind and layout name)
+        // is on screen with the control; then the control takes focus where it is.
+        const el = document.querySelector<HTMLElement>('.cs [aria-invalid="true"]');
+        el?.closest('.cs-field, .cs-group')?.scrollIntoView({ block: 'nearest' });
+        el?.focus({ preventScroll: true });
+        // A card taller than the body (a list field's sub-field) can leave the control out of sight: it comes first.
+        const body = el?.closest('.modal-body')?.getBoundingClientRect();
+        const at = el?.getBoundingClientRect();
+        if (body && at && (at.top < body.top || at.bottom > body.bottom)) el?.scrollIntoView({ block: 'nearest' });
+      });
+      return setError(settled);
+    }
     const op = schemaUpdateOp(c, settled);
     if (!op) return onClose();
     const losses = schemaLosses(c, settled);
@@ -113,44 +165,52 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
       // Another project opened while the question was open: nothing of this draft is its.
       const after = getState().snapshot;
       if (!after || after.workspaceKey !== opening) return onClose();
-      // Changed while the question was open: what it said may no longer be all that goes.
-      if (after.revision !== base.revision) return changedMeanwhile();
+      // Changed while the question was open: what it said may no longer be all that goes. A change elsewhere is saved on
+      // top of, as above, while what it asked about is still all that goes.
+      if (after.revision !== at.revision) {
+        const latest = after.state.collections[collectionId];
+        if (!latest || !sameSettings(latest) || schemaLosses(latest, settled).join() !== losses.join()) return changedMeanwhile();
+        at = { collection: latest, revision: after.revision };
+        setBase(at);
+      }
     }
     setBusy(true);
     let refused: string | null = null;
-    // Only at the revision the draft was made at: a change made meanwhile is never written over.
+    // Only at the revision the draft was checked against: a change made meanwhile is never written over.
     const r = await claimRefusals(
       (e) => ((refused = e.message), true),
-      () => commitOps([op], `Change ${c.settings.name} settings`, undefined, base.revision)
+      () => commitOps([op], `Change ${c.settings.name} settings`, undefined, at.revision)
     );
     setBusy(false);
     if (r?.ok) return onClose();
     if (refused) setError(refused);
-    else if (getState().snapshot?.revision !== base.revision) changedMeanwhile();
+    else if (getState().snapshot?.revision !== at.revision && !sameSettings(getState().snapshot?.state.collections[collectionId])) changedMeanwhile();
     else setError('The settings could not be saved.');
   };
 
   const addField = (type: CollectionFieldType) => {
     const label = FIELD_TYPE_LABELS[type];
     const key = `new-${++added.current}`;
-    // The new field's label takes focus, so the next keystrokes name it.
-    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-row="${key}"] input`)?.select());
+    // The new field opens, and its label takes focus, so the next keystrokes name it.
+    setOpen((o) => new Set(o).add(key));
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-row="${key}"] .cs-field-body input`)?.select());
     set({
       fields: [...draft.fields, newFieldRow(type, label, collectionId, key)]
     });
   };
-  const addGrouping = () =>
-    set({
-      taxonomies: [
-        ...draft.taxonomies,
-        {
-          id: '',
-          label: 'Grouping',
-          added: true,
-          key: `new-${++added.current}`
-        }
-      ]
-    });
+  const addGrouping = () => {
+    const key = `new-${++added.current}`;
+    // The new grouping's name takes focus, so the next keystrokes name it.
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-group="${key}"] input`)?.select());
+    set({ taxonomies: [...draft.taxonomies, { id: '', label: 'Grouping', added: true, key }] });
+  };
+  /** Remove grouping `i`; focus goes to its neighbour's name, or to Add a grouping when it was the last. */
+  const removeGrouping = (i: number) => {
+    const rest = draft.taxonomies.filter((_, j) => j !== i);
+    const near = rest[i] ?? rest[i - 1];
+    set({ taxonomies: rest });
+    requestAnimationFrame(() => (near ? document.querySelector<HTMLElement>(`[data-group="${CSS.escape(near.key ?? near.id)}"] input`) : document.getElementById(`${uid}-add-group`))?.focus());
+  };
 
   return (
     <Modal
@@ -186,7 +246,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
         <section className="cs-part" aria-labelledby={`${uid}-what`}>
           <h3 id={`${uid}-what`}>What it holds</h3>
           <div className="cs-row">
-            <Field label="Name" controlId={`${uid}-name`}>
+            <Field label="Name" controlId={`${uid}-name`} error={checked && !draft.name.trim() ? 'A collection needs a name.' : undefined}>
               <input id={`${uid}-name`} className="input" maxLength={80} value={draft.name} onChange={(e) => set({ name: e.target.value })} />
             </Field>
             <Field label="One entry is called" controlId={`${uid}-singular`} hint={`Shown as “New ${entryNounLower({ settings: { ...collection.settings, singularName: draft.singularName } })}”.`}>
@@ -203,120 +263,95 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
               { value: 'structured', label: 'Records' }
             ]}
           />
-          <SwitchRow checked={draft.hasBody} onChange={(hasBody) => set({ hasBody })} label="Entries have text of their own" hint="Turning it off needs every entry’s text cleared first." />
+          <SwitchRow checked={draft.hasBody} onChange={(hasBody) => set({ hasBody })} label="Entries have text of their own" hint={draft.hasBody ? 'Each entry has text of its own besides its fields. Turning it off needs every entry’s text cleared first.' : 'Entries are made of their fields only.'} />
         </section>
-        <section className="cs-part" aria-labelledby={`${uid}-pages`}>
-          <h3 id={`${uid}-pages`}>Pages</h3>
-          <SwitchRow checked={draft.detail} onChange={(detail) => set({ detail, archive: detail && draft.archive })} label="A page for each entry" hint="Off, the entries are records other pages show, with no address of their own." />
-          {draft.detail && (
-            <>
-              <SwitchRow checked={draft.archive} onChange={(archive) => set({ archive })} label="A page listing them all" hint="At the address below, with a page for each term of its groupings." />
-              <Field label="Address" controlId={`${uid}-route`} hint={`Each entry’s address starts with it, such as ${draft.route.replace(/\/?$/, '/')}an-entry/.`}>
-                <input id={`${uid}-route`} className="input" maxLength={200} spellCheck={false} value={draft.route} onChange={(e) => set({ route: e.target.value })} />
-              </Field>
-              <CollectionLanguage collection={collection} draft={draft} set={set} uid={uid} />
-              {/* Records such as staff or listings stay out of the blog's feed unless the author puts them in. */}
-              <SwitchRow
-                checked={draftInFeed(draft)}
-                onChange={(on) => set(draftFeedChoice(on))}
-                label="Listed in the RSS feed"
-                hint={draft.rss === undefined ? (draft.kind === 'structured' ? 'Records are left out unless this is turned on.' : 'Each published entry is listed in the site’s rss.xml.') : `Chosen for this collection, whatever its kind. Left to its kind, ${draft.kind === 'structured' ? 'records' : 'articles'} are ${draftKindFeeds(draft) ? 'listed' : 'left out'}.`}
-              />
-              {draft.rss !== undefined && (
-                <button type="button" className="btn btn-sm cs-add" onClick={() => set({ rss: undefined })}>
-                  Leave it to the kind
-                </button>
-              )}
-              {/* The feed's file is made only once the site has a full address to give its entries (#3139). */}
-              {snap && draftFeedNote(draft, snap.state.site) && (
-                <p className="cs-note" data-feed-inactive="">
-                  {draftFeedNote(draft, snap.state.site)}
-                </p>
-              )}
-              {/* Readers who read posts in their feed reader get the whole article; others a summary that leads to the page. */}
-              {draftInFeed(draft) && draft.hasBody && (
-                <ChoiceField<RssContent>
-                  label="Feed items carry"
-                  hint={draft.rssContent === 'full' ? 'Each item holds the whole article, its links and pictures at their full addresses, so it can be read in a feed reader.' : 'Each item holds the entry’s summary, and readers open its page to read on.'}
-                  value={draft.rssContent}
-                  onChange={(rssContent) => set({ rssContent })}
-                  options={[
-                    { value: 'summary', label: 'A summary' },
-                    { value: 'full', label: 'The full article' }
-                  ]}
-                />
-              )}
-            </>
-          )}
-        </section>
-        {draft.detail && <SearchEngineSettings collection={collection} draft={draft} set={set} />}
         <section className="cs-part" aria-labelledby={`${uid}-fields`}>
           <h3 id={`${uid}-fields`}>Fields</h3>
-          <p className="cs-note">{draft.fields.length ? 'Each entry fills these in, in this order, and a hint is shown under its field. A saved field keeps its kind: to change it, remove the field and add another.' : 'No custom fields yet. Add one for each thing every entry states, such as a role or a price.'}</p>
-          {hasCards && (
-            <SwitchRow
-              checked={!!cards}
-              onChange={(on) => set(draftChooseCards(draft, on))}
-              label="Choose the facts on index cards"
-              hint={
-                (cards
-                  ? `${cards.length} of at most ${RECORD_CARD_FACTS} chosen: tick “Show on index cards” on single-line text, number, choice, date or reference fields. A card leaves out one with nothing to show, and no other field takes its place; with none ticked, cards show no facts.`
-                  : `Off, each card shows the first ${RECORD_CARD_FACTS} facts its record has to show, in field order, so cards can differ.`) +
-                (collection.settings.archiveTemplate ? ' The index has its own design: this applies to the ready-made cards only.' : '')
-              }
-            />
+          <p className="cs-note">{draft.fields.length ? 'Each entry fills these in, in this order. A saved field keeps its kind: to change it, remove the field and add another.' : 'No custom fields yet. Add one for each thing every entry states, such as a role or a price.'}</p>
+          {draft.fields.length > 0 && (
+            // One head over the rows' columns, as a choice's options have, instead of the same words on every row.
+            <div className="cs-fields-head" aria-hidden="true">
+              <span />
+              <span>Field</span>
+              <span>Kind</span>
+              <span>Name in layouts</span>
+            </div>
           )}
           {draft.fields.length > 0 && (
             <ol className="cs-fields">
               {draft.fields.map((f, i) => {
-                const rowKey = f.key ?? f.name;
+                const rowKey = keyOf(f);
                 const name = f.schema.label || f.name || 'this field';
+                const isOpen = open.has(rowKey);
+                const bodyId = `${uid}-field-${i}`;
+                const summary = fieldSummary(f, collections, hasCards && !!cards?.includes(rowKey));
                 return (
-                  <li key={rowKey} className="cs-field" data-field={f.name || undefined} data-row={rowKey}>
+                  <li key={rowKey} className="cs-field" data-field={f.name || undefined} data-row={rowKey} data-open={isOpen ? '' : undefined}>
                     <div className="cs-field-head">
-                      <span className="cs-field-title">{f.schema.label || 'Untitled field'}</span>
-                      {!f.added && <span className="badge">{FIELD_TYPE_LABELS[f.schema.type]}</span>}
-                      {f.added ? (
-                        <span className="badge accent">New</span>
-                      ) : (
-                        <span className="cs-field-key">
-                          Name in layouts: <code>{f.name}</code>
+                      <button type="button" className="cs-field-toggle" aria-expanded={isOpen} aria-controls={isOpen ? bodyId : undefined} onClick={() => toggle(rowKey)}>
+                        <DisclosureMark />
+                        <span className="cs-field-title">
+                          {f.schema.label || 'Untitled field'}
                         </span>
-                      )}
-                      <span className="grow" />
-                      <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
-                        <button className="icon-btn sm" aria-label={`Move ${name} up`} disabled={i === 0} data-move={`${rowKey}:up`} onClick={() => move(i, -1)}>
-                          <ArrowUp />
-                        </button>
-                      </Tooltip>
-                      <Tooltip label="Move down" state={i === draft.fields.length - 1 ? 'It is the last field' : undefined}>
-                        <button className="icon-btn sm" aria-label={`Move ${name} down`} disabled={i === draft.fields.length - 1} data-move={`${rowKey}:down`} onClick={() => move(i, 1)}>
-                          <ArrowDown />
-                        </button>
-                      </Tooltip>
-                      <Tooltip label="Remove field">
-                        <button className="icon-btn sm" aria-label={`Remove ${name}`} onClick={() => set({ fields: draft.fields.filter((_, j) => j !== i) })}>
-                          <Trash2 />
-                        </button>
-                      </Tooltip>
+                        <span className="cs-field-kind">
+                          <span className="badge">{FIELD_TYPE_LABELS[f.schema.type]}</span>
+                          {summary && <span className="cs-field-sum">{summary}</span>}
+                        </span>
+                        {f.added ? (
+                          <span className="cs-field-key">Named when saved</span>
+                        ) : (
+                          <span className="cs-field-key">
+                            <span className="sr-only">Name in layouts: </span>
+                            <code>{f.name}</code>
+                          </span>
+                        )}
+                      </button>
+                      <span className="cs-field-tools">
+                        <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
+                          <button type="button" className="icon-btn sm" aria-label={`Move ${name} up`} disabled={i === 0} data-move={`${rowKey}:up`} onClick={() => move(i, -1)}>
+                            <ArrowUp />
+                          </button>
+                        </Tooltip>
+                        <Tooltip label="Move down" state={i === draft.fields.length - 1 ? 'It is the last field' : undefined}>
+                          <button type="button" className="icon-btn sm" aria-label={`Move ${name} down`} disabled={i === draft.fields.length - 1} data-move={`${rowKey}:down`} onClick={() => move(i, 1)}>
+                            <ArrowDown />
+                          </button>
+                        </Tooltip>
+                      </span>
                     </div>
-                    <FieldSettings
-                      row={f}
-                      collectionId={collectionId}
-                      collections={collections}
-                      onChange={(row) => setField(i, row)}
-                      card={
-                        hasCards && cards && isFactField(f.schema)
-                          ? { shown: cards.includes(rowKey), full: cards.length >= RECORD_CARD_FACTS, onChange: (on) => set(draftCardChoice(draft, rowKey, on)) }
-                          : undefined
-                      }
-                    />
+                    {isOpen && (
+                      <div className="cs-field-body" id={bodyId}>
+                        <FieldSettings
+                          row={f}
+                          labelError={checked && !f.schema.label.trim() ? 'A field needs a label.' : undefined}
+                          collectionId={collectionId}
+                          collections={collections}
+                          onChange={(row) => setField(i, row)}
+                        />
+                        <div className="cs-field-foot">
+                          {hasCards && cards && isFactField(f.schema) && (
+                            <label className="cs-check">
+                              <input type="checkbox" aria-label={`Show on index cards: ${f.schema.label || 'Untitled field'}`} aria-describedby={!cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS ? `${bodyId}-full` : undefined} checked={cards.includes(rowKey)} disabled={!cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS} onChange={(e) => set(draftCardChoice(draft, rowKey, e.target.checked))} /> Show on index cards
+                              {!cards.includes(rowKey) && cards.length >= RECORD_CARD_FACTS && (
+                                <span className="cs-check-why" id={`${bodyId}-full`}>
+                                  · A card shows {RECORD_CARD_FACTS} at most: untick another field first
+                                </span>
+                              )}
+                            </label>
+                          )}
+                          <button type="button" className="btn btn-sm btn-ghost btn-danger cs-remove" aria-label={`Remove field ${name}`} onClick={() => removeField(i)}>
+                            <Trash2 aria-hidden="true" /> Remove field
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </li>
                 );
               })}
             </ol>
           )}
           <button
+            id={`${uid}-add-field`}
             className="btn btn-sm cs-add"
             {...addMenu.triggerProps()}
             onClick={(e) =>
@@ -337,41 +372,114 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
           {draft.taxonomies.length > 0 && (
             <ul className="cs-groups" aria-label="Groupings">
               {draft.taxonomies.map((t, i) => (
-                <li key={t.key ?? t.id} className="cs-group">
-                  <Field label="Grouping name" controlId={`${uid}-group-${i}`}>
-                    <input
-                      id={`${uid}-group-${i}`}
-                      className="input"
-                      maxLength={60}
-                      value={t.label}
-                      onChange={(e) =>
-                        set({
-                          taxonomies: draft.taxonomies.map((x, j) => (j === i ? { ...x, label: e.target.value } : x))
-                        })
-                      }
-                    />
-                  </Field>
+                <li key={t.key ?? t.id} className="cs-group" data-group={t.key ?? t.id}>
+                  <input
+                    className="input"
+                    aria-label={`Name of grouping ${i + 1}`}
+                    aria-invalid={checked && !t.label.trim() ? true : undefined}
+                    aria-describedby={checked && !t.label.trim() ? `${uid}-group-${i}-error` : undefined}
+                    maxLength={60}
+                    value={t.label}
+                    onChange={(e) =>
+                      set({
+                        taxonomies: draft.taxonomies.map((x, j) => (j === i ? { ...x, label: e.target.value } : x))
+                      })
+                    }
+                  />
                   <Tooltip label="Remove grouping">
-                    <button
-                      className="icon-btn sm"
-                      aria-label={`Remove ${t.label || t.id}`}
-                      onClick={() =>
-                        set({
-                          taxonomies: draft.taxonomies.filter((_, j) => j !== i)
-                        })
-                      }
-                    >
+                    <button type="button" className="icon-btn sm" aria-label={`Remove ${t.label || t.id || `grouping ${i + 1}`}`} onClick={() => removeGrouping(i)}>
                       <Trash2 />
                     </button>
                   </Tooltip>
+                  {checked && !t.label.trim() && (
+                    <p className="field-error cs-group-error" id={`${uid}-group-${i}-error`}>
+                      A grouping needs a name.
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
           )}
-          <button className="btn btn-sm cs-add" onClick={addGrouping}>
+          <button type="button" id={`${uid}-add-group`} className="btn btn-sm cs-add" onClick={addGrouping}>
             <Plus aria-hidden="true" /> Add a grouping
           </button>
         </section>
+        <section className="cs-part" aria-labelledby={`${uid}-pages`}>
+          <h3 id={`${uid}-pages`}>Pages</h3>
+          {/* Off and on again keeps the listing as it was: Save turns it off with the entries' pages (schemaUpdateOp). */}
+          <SwitchRow checked={draft.detail} onChange={(detail) => set({ detail })} label="A page for each entry" hint={draft.detail ? 'Each entry has a page at its own address.' : `Off, entries have no address of their own: other pages show them.${draft.archive ? ' Saving also removes the page listing them.' : ''}`} />
+          {draft.detail && (
+            <>
+              <CollectionLanguage
+                collection={collection}
+                draft={draft}
+                set={set}
+                uid={uid}
+                listing={
+                  <>
+                    <SwitchRow checked={draft.archive} onChange={(archive) => set({ archive })} label="A page listing them all" hint={`At ${normalizePrefix(draft.route) || '/'}, with a page for each term of its groupings.`} />
+                    {hasCards && (
+                      <div className="cs-sub">
+                        <SwitchRow
+                          checked={!!cards}
+                          onChange={(on) => set(draftChooseCards(draft, on))}
+                          label="Choose the facts on index cards"
+                          hint={
+                            (cards
+                              ? `${cards.length} of ${RECORD_CARD_FACTS} chosen, with “Show on index cards” in a field’s settings, under Fields. A card leaves out a fact its entry doesn’t have.`
+                              : `Off, each card shows the first ${RECORD_CARD_FACTS} facts its record has to show, in field order, so cards can differ.`) +
+                            (collection.settings.archiveTemplate ? ' The index has its own design: this applies to the ready-made cards only.' : '')
+                          }
+                        />
+                      </div>
+                    )}
+                  </>
+                }
+                address={
+                  <Field label="Address" controlId={`${uid}-route`} hint={`Each entry’s address starts with it, such as ${draft.route.replace(/\/?$/, '/')}an-entry/.`}>
+                    <input id={`${uid}-route`} className="input" maxLength={200} spellCheck={false} value={draft.route} onChange={(e) => set({ route: e.target.value })} />
+                  </Field>
+                }
+              />
+              {/* Records such as staff or listings stay out of the blog's feed unless the author puts them in: left to the kind,
+                  or chosen for this collection either way. */}
+              <ChoiceField<'kind' | 'on' | 'off'>
+                label="In the RSS feed"
+                hint={draft.rss === undefined ? (draftKindFeeds(draft) ? `${draft.kind === 'structured' ? 'Records' : 'Articles'} are listed in the site’s rss.xml unless you leave them out here.` : `${draft.kind === 'structured' ? 'Records' : 'Articles'} are left out of the site’s rss.xml unless you list them here.`) : draft.rss ? 'Each published entry is listed in the site’s rss.xml, whatever its kind.' : 'Left out of the site’s rss.xml, whatever its kind.'}
+                value={draft.rss === undefined ? 'kind' : draft.rss ? 'on' : 'off'}
+                onChange={(v) => set(v === 'kind' ? { rss: undefined } : draftFeedChoice(v === 'on'))}
+                options={[
+                  { value: 'kind', label: `As ${draft.kind === 'structured' ? 'records' : 'articles'} are` },
+                  { value: 'on', label: 'Listed' },
+                  { value: 'off', label: 'Left out' }
+                ]}
+              />
+              {/* Readers who read posts in their feed reader get the whole article; others a summary that leads to the page. */}
+              {draftInFeed(draft) && draft.hasBody && (
+                <div className="cs-sub">
+                  <ChoiceField<RssContent>
+                    label="Feed items carry"
+                    hint={draft.rssContent === 'full' ? `Each item holds the whole ${draft.kind === 'structured' ? 'entry' : 'article'}, its links and pictures at their full addresses, so it can be read in a feed reader.` : 'Each item holds the entry’s summary, and readers open its page to read on.'}
+                    value={draft.rssContent}
+                    onChange={(rssContent) => set({ rssContent })}
+                    options={[
+                      { value: 'summary', label: 'A summary' },
+                      { value: 'full', label: draft.kind === 'structured' ? 'The full text' : 'The full article' }
+                    ]}
+                  />
+                </div>
+              )}
+              {/* The feed's file is made only once the site has a full address to give its entries (#3139). */}
+              {snap && draftFeedNote(draft, snap.state.site) && (
+                <p className="scope-note info cs-feed-note" data-feed-inactive="">
+                  <Info aria-hidden="true" />
+                  <span>{draftFeedNote(draft, snap.state.site)}</span>
+                </p>
+              )}
+            </>
+          )}
+        </section>
+        {draft.detail && <SearchEngineSettings collection={collection} draft={draft} set={set} />}
       </div>
     </Modal>
   );
@@ -393,8 +501,8 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
   return (
     <section className="cs-part" aria-labelledby={`${uid}-seo`}>
       <h3 id={`${uid}-seo`}>Search engines</h3>
-      <Field label="Each entry’s page is about" controlId={`${uid}-type`} hint={type === 'WebPage' ? 'Search engines are told only that it is a web page.' : `Search engines are told it is ${typePhrase(type)}, named by its title. An entry can be set to another type in its search settings.`}>
-        <select id={`${uid}-type`} className="select" value={draft.entryType} onChange={(e) => set({ entryType: e.target.value as EntryStructuredType | '' })}>
+      <Field label="Each entry’s page is about" controlId={`${uid}-type`} hint={type === 'WebPage' ? 'Search engines are told only that it is a web page.' : `Search engines are told it is ${typePhrase(type)}, named by its title${type === 'Product' && !draft.currency.trim() ? ', once an entry has a price and the currency is set below' : ''}. An entry can be set to another type in its search settings.`}>
+        <select id={`${uid}-type`} className="select cs-half" value={draft.entryType} onChange={(e) => set({ entryType: e.target.value as EntryStructuredType | '' })}>
           <option value="">{`As its kind says (${ENTRY_STRUCTURED_TYPE_LABELS[kindType]})`}</option>
           {ENTRY_STRUCTURED_TYPES.map((t) => (
             <option key={t} value={t}>
@@ -428,7 +536,7 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
       ))}
       {priced && (
         <Field label="Prices are in" controlId={`${uid}-currency`} hint="A three-letter currency code, such as USD, EUR or ZAR.">
-          <input id={`${uid}-currency`} className="input cs-currency" maxLength={3} spellCheck={false} autoCapitalize="characters" value={draft.currency} onChange={(e) => set({ currency: e.target.value })} />
+          <input id={`${uid}-currency`} className="input cs-currency" placeholder="USD" maxLength={3} spellCheck={false} autoCapitalize="characters" value={draft.currency} onChange={(e) => set({ currency: e.target.value })} />
         </Field>
       )}
       {offered && (
@@ -443,28 +551,51 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
   );
 }
 
+/**
+ * What a closed field row says after its kind: what the kind is set to (a range, how many options, the collection it
+ * names, how many fields a row holds), and whether it is on the index cards. Nothing when there is nothing to add.
+ */
+function fieldSummary(row: FieldRow, collections: Array<{ id: string; name: string }>, onCards: boolean): string {
+  const s = row.schema;
+  const parts: string[] = [];
+  const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  if (s.type === 'string' && s.multiline) parts.push('Several lines');
+  if (s.type === 'number' && (s.min !== undefined || s.max !== undefined)) parts.push(s.min !== undefined && s.max !== undefined ? `${s.min} to ${s.max}` : s.min !== undefined ? `From ${s.min}` : `Up to ${s.max}`);
+  if (s.type === 'enum') parts.push(count(s.options.length, 'option'));
+  if (s.type === 'reference') {
+    const name = collections.find((c) => c.id === s.collection)?.name;
+    if (name) parts.push(s.multiple ? `Several of ${name}` : name);
+  }
+  if (s.type === 'list') parts.push(count(rowCells(row).length, 'field'));
+  if (onCards) parts.push('On index cards');
+  return parts.join(' · ');
+}
+
 /** One field's settings: its label (its name follows it until saved), kind, and what that kind takes, each labelled. */
 function FieldSettings({
   row,
   collectionId,
   collections,
   onChange,
-  card
+  labelError
 }: {
   row: FieldRow;
   collectionId: string;
   collections: Array<{ id: string; name: string }>;
   onChange: (row: FieldRow) => void;
-  /** Whether the field is on the records' index cards, while the collection chooses them and the field can be there. */
-  card?: { shown: boolean; full: boolean; onChange: (shown: boolean) => void };
+  /** Why a refused Save was refused, when it is this field's label. */
+  labelError?: string;
 }) {
   const uid = useId();
   const s = row.schema;
   const put = (schema: CollectionFieldSchema) => onChange({ ...row, schema });
+  // Label and hint always share the first row; what the kind takes (its kind while new, a range, the collection it
+  // names) has a row of its own under them, so every field reads the same way down the list.
+  const kindSettings = row.added || s.type === 'number' || s.type === 'reference';
   return (
-    <div className="cs-field-body">
+    <div className="cs-field-settings">
       <div className="cs-field-grid">
-        <Field label="Label" controlId={`${uid}-label`}>
+        <Field label="Label" controlId={`${uid}-label`} error={labelError}>
           <input
             id={`${uid}-label`}
             className="input"
@@ -481,93 +612,89 @@ function FieldSettings({
             }}
           />
         </Field>
-        {row.added && (
-          <Field label="Kind" controlId={`${uid}-kind`}>
-            <select id={`${uid}-kind`} className="select" value={s.type} onChange={(e) => onChange(retypeRow(row, e.target.value as CollectionFieldType, collectionId))}>
-              {COLLECTION_FIELD_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {FIELD_TYPE_LABELS[t]}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-        {s.type === 'number' &&
-          (['min', 'max'] as const).map((k) => (
-            <Field key={k} label={k === 'min' ? 'Smallest' : 'Largest'} controlId={`${uid}-${k}`}>
-              <input
-                id={`${uid}-${k}`}
-                className="input"
-                type="number"
-                placeholder="Any"
-                value={s[k] ?? ''}
-                onChange={(e) => {
-                  const v = e.target.value === '' ? undefined : Number(e.target.value);
-                  put({ ...s, [k]: Number.isFinite(v) ? v : undefined });
-                }}
-              />
-            </Field>
-          ))}
-        {s.type === 'reference' && (
-          <div className="cs-wide">
-            <Field label="Names entries of" controlId={`${uid}-ref`}>
-            <select id={`${uid}-ref`} className="select" value={s.collection} onChange={(e) => put({ ...s, collection: e.target.value })}>
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            </Field>
-          </div>
-        )}
-        <div className="cs-hint">
-          <Field label="Hint (optional)" controlId={`${uid}-hint`}>
-            <input
-              id={`${uid}-hint`}
-              className="input"
-              maxLength={300}
-              value={s.description ?? ''}
-              onChange={(e) =>
-                put({
-                  ...s,
-                  description: e.target.value || undefined
-                } as CollectionFieldSchema)
-              }
-            />
-          </Field>
-        </div>
+        <Field label="Hint (optional)" controlId={`${uid}-hint`}>
+          <input
+            id={`${uid}-hint`}
+            className="input"
+            maxLength={300}
+            placeholder="Shown under the field"
+            value={s.description ?? ''}
+            onChange={(e) =>
+              put({
+                ...s,
+                description: e.target.value || undefined
+              } as CollectionFieldSchema)
+            }
+          />
+        </Field>
       </div>
+      {kindSettings && (
+        <div className="cs-field-grid">
+          {row.added && (
+            <Field label="Kind" controlId={`${uid}-kind`}>
+              <select id={`${uid}-kind`} className="select" value={s.type} onChange={(e) => onChange(retypeRow(row, e.target.value as CollectionFieldType, collectionId))}>
+                {COLLECTION_FIELD_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {FIELD_TYPE_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {s.type === 'number' &&
+            (['min', 'max'] as const).map((k) => (
+              <Field key={k} label={k === 'min' ? 'Smallest' : 'Largest'} controlId={`${uid}-${k}`}>
+                <input
+                  id={`${uid}-${k}`}
+                  className="input"
+                  type="number"
+                  placeholder="Any"
+                  value={s[k] ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value === '' ? undefined : Number(e.target.value);
+                    put({ ...s, [k]: Number.isFinite(v) ? v : undefined });
+                  }}
+                />
+              </Field>
+            ))}
+          {s.type === 'reference' && (
+            <div className="cs-wide">
+              {/* A saved reference keeps whether it names one entry or several: said under the collection it names. */}
+              <Field label="Links to entries of" controlId={`${uid}-ref`} hint={row.added ? undefined : `${s.multiple ? 'Several entries' : 'One entry'} at a time, as set when the field was added.`}>
+                <select id={`${uid}-ref`} className="select" value={s.collection} onChange={(e) => put({ ...s, collection: e.target.value })}>
+                  {collections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          )}
+        </div>
+      )}
       {s.type === 'string' && (
         <label className="cs-check">
           <input type="checkbox" checked={!!s.multiline} onChange={(e) => put({ ...s, multiline: e.target.checked || undefined })} /> Several lines
         </label>
       )}
-      {card && (
+      {s.type === 'reference' && row.added && (
         <label className="cs-check">
-          <input type="checkbox" aria-label={`Show on index cards: ${s.label || 'Untitled field'}`} checked={card.shown} disabled={!card.shown && card.full} onChange={(e) => card.onChange(e.target.checked)} /> Show on index cards
+          <input
+            type="checkbox"
+            checked={!!s.multiple}
+            onChange={(e) =>
+              put({
+                ...s,
+                multiple: e.target.checked || undefined,
+                default: e.target.checked ? [] : ''
+              })
+            }
+          />{' '}
+          Can name several entries
         </label>
       )}
-      {s.type === 'reference' &&
-        (row.added ? (
-          <label className="cs-check">
-            <input
-              type="checkbox"
-              checked={!!s.multiple}
-              onChange={(e) =>
-                put({
-                  ...s,
-                  multiple: e.target.checked || undefined,
-                  default: e.target.checked ? [] : ''
-                })
-              }
-            />{' '}
-            Can name several entries
-          </label>
-        ) : (
-          <p className="cs-fact">{s.multiple ? 'Names several entries.' : 'Names one entry.'} Kept as it is once saved.</p>
-        ))}
-      {s.type === 'enum' && <EnumOptions schema={s} onChange={put} />}
+      {s.type === 'enum' && <EnumOptions schema={s} onChange={put} owner={s.label.trim() || 'this field'} />}
       {s.type === 'list' && <ListCells row={row} onChange={onChange} />}
     </div>
   );
@@ -576,6 +703,7 @@ function FieldSettings({
 /** A choice's options: one row each, the option, whether it is the default, and its remove button. */
 function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; onChange: (schema: EnumProp) => void; /** Which field the options are of, said to assistive technology when several fields have them. */ owner?: string }) {
   const uid = useId();
+  const optionInput = (value: string) => document.querySelector<HTMLInputElement>(`[data-option="${CSS.escape(`${uid}:${value}`)}"] input`);
   return (
     <div className="cs-options" role="group" aria-labelledby={`${uid}-opts`}>
       <div className="cs-option cs-option-cols">
@@ -584,7 +712,7 @@ function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; on
         <span />
       </div>
       {s.options.map((o, i) => (
-        <div key={o.value} className="cs-option">
+        <div key={o.value} className="cs-option" data-option={`${uid}:${o.value}`}>
           <input
             className="input"
             aria-label={`Option ${i + 1}${owner ? ` of ${owner}` : ''}`}
@@ -598,7 +726,7 @@ function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; on
             }
           />
           <span className="cs-option-default">
-            <input type="radio" name={`${uid}-default`} aria-label={`${o.label || `Option ${i + 1}`}${owner ? ` is the default of ${owner}` : ''}`} aria-describedby={`${uid}-default`} checked={s.default === o.value} onChange={() => put({ ...s, default: o.value })} />
+            <input type="radio" name={`${uid}-default`} aria-label={`Default${owner ? ` of ${owner}` : ''}: ${o.label || `option ${i + 1}`}`} checked={s.default === o.value} onChange={() => put({ ...s, default: o.value })} />
           </span>
           <Tooltip label="Remove option" state={s.options.length <= 1 ? 'Keep at least one option' : undefined}>
             <button
@@ -607,6 +735,9 @@ function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; on
               disabled={s.options.length <= 1}
               onClick={() => {
                 const options = s.options.filter((_, j) => j !== i);
+                // Focus goes to its neighbour's option, so the keyboard keeps its place in the list.
+                const near = options[i] ?? options[i - 1];
+                requestAnimationFrame(() => optionInput(near.value)?.focus());
                 put({
                   ...s,
                   options,
@@ -619,7 +750,7 @@ function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; on
           </Tooltip>
         </div>
       ))}
-      {s.options.length <= 1 && <p className="cs-fact">A list needs at least one option.</p>}
+      {s.options.length <= 1 && <p className="cs-fact">A choice needs at least one option.</p>}
       <button
         className="btn btn-sm btn-ghost cs-add-inline"
         onClick={() => {
@@ -627,6 +758,8 @@ function EnumOptions({ schema: s, onChange: put, owner }: { schema: EnumProp; on
           const taken = new Set(s.options.map((o) => o.value));
           let n = s.options.length + 1;
           while (taken.has(`~${n}`)) n++;
+          // The new option's words take focus, so the next keystrokes name it.
+          requestAnimationFrame(() => optionInput(`~${n}`)?.select());
           put({
             ...s,
             options: [...s.options, { value: `~${n}`, label: `Option ${n}` }]
@@ -706,9 +839,15 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
           </select>
         </Field>
       </div>
-      <div className="cs-cells-head" id={`${uid}-cells`}>
-        Fields in each row
+      {/* One head over the columns, as a choice's options have, instead of a label on every row. */}
+      <div className="cs-cell-head cs-cells-head" aria-hidden="true">
+        <span>Fields in each row</span>
+        <span>Kind</span>
+        <span>Name in layouts</span>
       </div>
+      <span hidden id={`${uid}-cells`}>
+        Fields in each row
+      </span>
       {problems.get('') && (
         <p className="field-error" role="alert">
           {problems.get('')}
@@ -724,11 +863,11 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
           return (
             <li key={key} className="cs-cell" data-cell={`${uid}:${key}`}>
               <div className="cs-cell-head">
-                <Field label="Label" controlId={`${id}-label`} error={problems.get(key)}>
+                <Field controlId={`${id}-label`} error={problems.get(key)}>
                   <input id={`${id}-label`} className="input" aria-label={`Label of field ${i + 1} in ${listName}`} maxLength={80} value={cell.label} onChange={(e) => put({ ...cell, label: e.target.value } as ListFieldCellSchema)} onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && e.preventDefault()} />
                 </Field>
                 {c.added ? (
-                  <Field label="Kind" controlId={`${id}-kind`}>
+                  <Field controlId={`${id}-kind`}>
                     <select id={`${id}-kind`} className="select" aria-label={`Kind of ${name}`} value={cell.type} onChange={(e) => put(retypeCell(cell, e.target.value as ListCellType))}>
                       {ADDABLE_CELL_TYPES.map((t) => (
                         <option key={t} value={t}>
@@ -738,10 +877,20 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
                     </select>
                   </Field>
                 ) : (
-                  <span className="cs-field-key">
-                    {FIELD_TYPE_LABELS[cell.type]} · <code>{c.name}</code>
+                  <span className="cs-cell-kind">
+                    <span className="badge">{FIELD_TYPE_LABELS[cell.type]}</span>
                   </span>
                 )}
+                <span className="cs-cell-kind cs-field-key">
+                  {c.added ? (
+                    'Named when saved'
+                  ) : (
+                    <>
+                      <span className="sr-only">Name in layouts: </span>
+                      <code>{c.name}</code>
+                    </>
+                  )}
+                </span>
                 <span className="cs-cell-tools">
                   <Tooltip label="Move up" state={i === 0 ? 'It is the first field' : undefined}>
                     <button type="button" className="icon-btn sm" aria-label={`Move ${name} up in ${listName}`} disabled={i === 0} data-cell-move={`${uid}:${key}:up`} onClick={() => move(i, -1)}>
@@ -754,7 +903,7 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
                     </button>
                   </Tooltip>
                   <Tooltip label="Remove field" state={cells.length <= 1 ? 'Keep at least one field' : undefined}>
-                    <button type="button" className="icon-btn sm" aria-label={`Remove ${name} from ${listName}`} disabled={cells.length <= 1} onClick={() => remove(i)}>
+                    <button type="button" className="icon-btn sm cs-cell-remove" aria-label={`Remove ${name} from ${listName}`} disabled={cells.length <= 1} onClick={() => remove(i)}>
                       <Trash2 />
                     </button>
                   </Tooltip>
@@ -772,7 +921,7 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
       </ol>
       {cells.length <= 1 && <p className="cs-fact">A list needs at least one field.</p>}
       {cells.length < MAX_LIST_FIELD_CELLS && (
-        <button type="button" className="btn btn-sm cs-add" onClick={add}>
+        <button type="button" className="btn btn-sm btn-ghost cs-add-inline" onClick={add}>
           <Plus aria-hidden="true" /> Add a field to {listName}
         </button>
       )}
@@ -782,11 +931,19 @@ function ListCells({ row, onChange }: { row: FieldRow; onChange: (row: FieldRow)
 
 /**
  * The language a collection's pages are in, and its versions in other languages (#2126): its own language, or the one
- * its address gives it; linked with the collections it is a translation of, or a collection to link it with.
+ * its address gives it; linked with the collections it is a translation of, or a collection to link it with. The
+ * language shares a row with the address it follows from, and the listing page's settings come between them and the
+ * collection's other languages.
  */
-function CollectionLanguage({ collection, draft, set, uid }: { collection: Collection; draft: SchemaDraft; set: (patch: Partial<SchemaDraft>) => void; uid: string }) {
+function CollectionLanguage({ collection, draft, set, uid, address, listing }: { collection: Collection; draft: SchemaDraft; set: (patch: Partial<SchemaDraft>) => void; uid: string; address: ReactNode; listing: ReactNode }) {
   const state = useStore((s) => s.snapshot?.state);
-  if (!state) return null;
+  if (!state)
+    return (
+      <>
+        {address}
+        {listing}
+      </>
+    );
   const own = collection.settings;
   const group = translationGroup(own);
   const peers = group ? collectionTranslationMembers(state, group).filter((c) => c.settings.id !== own.id) : [];
@@ -800,14 +957,18 @@ function CollectionLanguage({ collection, draft, set, uid }: { collection: Colle
     .sort((a, b) => a.settings.name.localeCompare(b.settings.name));
   return (
     <>
-      <Field label="Language" controlId={`${uid}-language`} hint={typed ? `Its pages are in ${languageName(typed)}. Empty, they are in ${languageName(inherited)}, ${where}.` : `Empty, its pages are in ${languageName(inherited)}, ${where}. A code such as “ar” or “en-AU” sets one of its own.`}>
-        <input id={`${uid}-language`} className="input" maxLength={20} spellCheck={false} placeholder={inherited} value={draft.language} onChange={(e) => set({ language: e.target.value })} />
-      </Field>
+      <div className="cs-row">
+        {address}
+        <Field label="Language" controlId={`${uid}-language`} hint={typed ? `Its pages are in ${languageName(typed)}. Empty, they are in ${languageName(inherited)}, ${where}.` : `Empty, its pages are in ${languageName(inherited)}, ${where}. A code such as “ar” or “en-AU” sets one of its own.`}>
+          <input id={`${uid}-language`} className="input" maxLength={20} spellCheck={false} placeholder={inherited} value={draft.language} onChange={(e) => set({ language: e.target.value })} />
+        </Field>
+      </div>
+      {listing}
       {peers.length ? (
         <SwitchRow checked={!draft.unlink} onChange={(on) => set({ unlink: !on })} label={`Linked with ${peers.map(named).join(', ')}`} hint="Its index names each version for search engines, and the language switcher leads between them. Off, it is unlinked." />
       ) : (
         <Field label="Translation of" controlId={`${uid}-translation`} hint="The same collection in another language: each index names the other for search engines, and the language switcher leads between them.">
-          <select id={`${uid}-translation`} className="select" value={draft.linkTo} onChange={(e) => set({ linkTo: e.target.value })}>
+          <select id={`${uid}-translation`} className="select cs-half" value={draft.linkTo} onChange={(e) => set({ linkTo: e.target.value })}>
             <option value="">None</option>
             {candidates.map((c) => (
               <option key={c.settings.id} value={c.settings.id}>
