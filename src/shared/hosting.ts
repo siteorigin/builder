@@ -164,7 +164,7 @@ export const HOSTING_KIND_MODES: Record<HostingTargetKind, readonly HostingPubli
   worker: ['full'],
   // A web server's folder takes the built files alone: Apache runs no Node.js server code.
   folder: ['static'],
-  // A Node.js app runs the site's server code (shared/web-server-app.ts). The app can't publish to one yet: web-server-host.ts claims none.
+  // A Node.js app runs the site's server code (shared/web-server-app.ts), as cPanel's Setup Node.js App sets one up (#3339).
   app: ['full']
 };
 
@@ -830,11 +830,19 @@ export interface WebServerBackup {
  * server, user and folder as now, the credential kept for it stays.
  */
 export interface WebServerBindingRequest {
+  /**
+   * The way of publishing the target is for (#3339): a static site's folder (`folder`), or a full site's Node.js app
+   * (`app`), already set up in cPanel's Setup Node.js App.
+   */
+  mode: HostingPublishMode;
   protocol: WebServerProtocol;
   host: string;
   port?: number;
   username: string;
+  /** The folder the website goes in, as the connection sees it: a full site's is its app's folder. */
   folder: string;
+  /** A full site's: its app's folder as cPanel names it (Application root), below the account's home folder (WebServerNodeApp.root). */
+  appRoot?: string;
   publicUrl: string;
   auth: 'password' | 'key';
   password?: string;
@@ -849,7 +857,8 @@ export interface WebServerBindingRequest {
   /**
    * Make the folder when it isn't there and its parent is (#3161): set for a subfolder the author was asked to choose
    * beside a website already in the folder, and when the author says to make one that was refused as missing (#3293).
-   * Otherwise a folder that isn't there is refused (`not-found`, with `canMakeFolder` when it can be made).
+   * Otherwise a folder that isn't there is refused (`not-found`, with `canMakeFolder` when it can be made). Never a
+   * full site's: cPanel makes an app's folder as it sets the app up.
    */
   makeFolder?: true;
 }
@@ -868,6 +877,8 @@ export type WebServerBindingResult = { ok: true; binding: HostingBinding; existi
  * (`.`, the account's home, when left out), and the identity the author accepted when the server asked.
  */
 export interface WebServerBrowseRequest {
+  /** The way of publishing whose target's password or key is used when none is given; a static site's when left out. */
+  mode?: HostingPublishMode;
   protocol: WebServerProtocol;
   host: string;
   port?: number;

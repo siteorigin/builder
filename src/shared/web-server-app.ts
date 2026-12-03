@@ -41,6 +41,12 @@ export const NODE_SERVER_SERVED_DIRS: readonly string[] = ['client', 'prerendere
 export const NODE_SERVER_RESERVED: readonly string[] = ['public', 'tmp', 'node_modules', '.htaccess', 'stderr.log'];
 
 /**
+ * The file in an app's folder whose new modification time tells Passenger (and LiteSpeed's lsnode.js) to restart the app
+ * at its next request, so it runs the files just published (#3339). Never part of a build, nor of Builder's record.
+ */
+export const NODE_APP_RESTART_FILE = 'tmp/restart.txt';
+
+/**
  * `input` as a startup file, or null when it is not one: a `.cjs` file in the app's folder or below it, in plain letters,
  * never where visitors are served files or the host keeps its own. Only `.cjs` is CommonJS whatever the package.json
  * beside it says, and older Passenger releases load nothing else.

@@ -1,8 +1,10 @@
 /**
  * Publishing to a folder on the author's own web server (#2659) as the app publishes to any host: an adapter
  * (provider.ts) made for one publish, from the target's folder and the credential kept for it, whose deployFiles hands
- * the built website to the SFTP/FTPS uploader (web-server.ts). A web server has no API: no accounts or sites to list,
- * no deployments to read back, and the address visitors reach is the Public URL the author gave for the folder.
+ * the built website to the SFTP/FTPS uploader (web-server.ts). A full site goes to a Node.js app already set up in
+ * cPanel's Setup Node.js App (#3339): deployServer uploads its build (adapter-node's, laid out as the app's own folder:
+ * node-server-layout.ts) the same way, then asks the app to restart. A web server has no API: no accounts or sites to
+ * list, no deployments to read back, and the address visitors reach is the Public URL the author gave for the folder.
  *
  * What only a web server asks of the author is kept on the adapter for the caller to say: an identity to accept (its
  * SSH host key, or an FTPS certificate that does not verify), or a website already in the folder that Builder didn't
@@ -11,14 +13,14 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { HostingCapabilities, WebServerBackup, WebServerFolder, WebServerIdentityShown } from '@shared/hosting';
-import { HostingError, type HostingProviderAdapter } from './provider';
+import { HostingError, type DeployFile, type DeployRequest, type HostingProviderAdapter } from './provider';
 import { credentialSecrets, ExistingSiteError, existingSiteMessage, inspectWebServer, normalizeFolder, uploadToWebServer, WebServerError, type WebServerConnector, type WebServerTarget } from './web-server';
 import { writeWebServerBackup } from './web-server-backup';
 import type { WebServerLog } from './web-server-log';
 import type { WebServerCredential } from './web-server-credentials';
 
-/** What a web server takes: a static site, in a folder. */
-export const WEB_SERVER_CAPABILITIES: HostingCapabilities = { targets: { folder: { modes: ['static'], env: false, domains: false } } };
+/** What a web server takes: a static site, in a folder; a full site, in a Node.js app the author set up in cPanel (#3339). */
+export const WEB_SERVER_CAPABILITIES: HostingCapabilities = { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } } };
 
 /** What a publish to a web server says when it stopped while files were going into place. */
 export const WEB_SERVER_OUTCOME_UNKNOWN = 'Publishing stopped while files were going into place, so the server may have part of the new version. Publish again to finish it: the upload picks up where it stopped.';
@@ -65,6 +67,11 @@ export interface WebServerHostOptions {
   owner: string;
   /** The publish's log: the check before building and the upload are both in it. */
   log?: WebServerLog;
+  /**
+   * The folder is a Node.js app's (a full site's target, #3339): never made, looked at for an app of the author's own
+   * there, and the app asked to restart once a full site's build is in place. Only such a target takes one.
+   */
+  app?: boolean;
 }
 
 /** The identity a server showed, with only what is shown to the author. */
@@ -97,9 +104,9 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
     async inspect(signal) {
       host.question = null;
       try {
-        const { found } = await inspectWebServer(target, opts.connect, signal, opts.owner, opts.log);
+        const { found } = await inspectWebServer(target, opts.connect, signal, opts.owner, opts.log, opts.app === true);
         if (found.length && !opts.replaceSite) {
-          const e = new ExistingSiteError(existingSiteMessage(normalizeFolder(target.folder), found), found);
+          const e = new ExistingSiteError(existingSiteMessage(normalizeFolder(target.folder), found, opts.app === true), found);
           asked(e);
           return host.question;
         }
@@ -110,34 +117,49 @@ export function createWebServerHost(opts: WebServerHostOptions): WebServerHostAd
         return e instanceof HostingError ? e : new HostingError('failed', 'The web server could not be reached.');
       }
     },
-    async deployFiles(_token, request) {
-      host.question = null;
-      try {
-        await uploadToWebServer(
-          {
-            target,
-            files: request.files,
-            signal: request.signal,
-            ...(opts.log ? { log: opts.log } : {}),
-            onProgress: (p) => {
-              if (p.step === 'upload' && p.total > 0) request.onProgress?.(p.done, p.total);
-            },
-            existingSite: {
-              owner: opts.owner,
-              replace: opts.replaceSite,
-              backup: async (files) => {
-                host.backup = await writeWebServerBackup(opts.backupRoot, opts.server.host, files, new Date(), host.backup ?? undefined);
-              }
-            }
-          },
-          opts.connect
-        );
-      } catch (e) {
-        throw asked(e);
-      }
-      // The site is the folder's contents, served at the address the author gave: each publish is named afresh.
-      return { deployId: `ws_${randomBytes(8).toString('hex')}`, url: opts.server.publicUrl };
+    deployFiles(_token, request) {
+      // A static site's files go in a folder; a Node.js app's folder takes a full site's build alone.
+      if (opts.app) return Promise.reject(new HostingError('unsupported-target', 'A Node.js app takes a site with a server, so nothing was published.'));
+      return upload(request, request.files, false);
+    },
+    deployServer(_token, request) {
+      if (!opts.app || request.kind !== 'app') return Promise.reject(new HostingError('unsupported-target', 'A web server folder takes a static site, so nothing was published.'));
+      // The password check is not built for a web server: never put live without it (the controller stops it first).
+      if (request.passwordGate) return Promise.reject(new HostingError('unsupported-target', 'SiteOrigin Builder can’t check a password on a web server yet, so nothing was published.'));
+      // Its parts are in the app's own folder (node-server-layout.ts), so every file goes where its path says.
+      const { assets, server, config } = request.artifact;
+      return upload(request, [...assets.files, ...server.files, ...config.files], true);
     }
   };
+  /** The files to the folder as the uploader sends them, and for an app, the app asked to restart once they are in place. */
+  async function upload(request: Omit<DeployRequest, 'files'>, files: readonly DeployFile[], app: boolean) {
+    host.question = null;
+    try {
+      await uploadToWebServer(
+        {
+          target,
+          files,
+          signal: request.signal,
+          ...(opts.log ? { log: opts.log } : {}),
+          onProgress: (p) => {
+            if (p.step === 'upload' && p.total > 0) request.onProgress?.(p.done, p.total);
+          },
+          existingSite: {
+            owner: opts.owner,
+            replace: opts.replaceSite,
+            backup: async (backedUp) => {
+              host.backup = await writeWebServerBackup(opts.backupRoot, opts.server.host, backedUp, new Date(), host.backup ?? undefined);
+            }
+          },
+          ...(app ? { app: true as const } : {})
+        },
+        opts.connect
+      );
+    } catch (e) {
+      throw asked(e);
+    }
+    // The site is the folder's contents, served at the address the author gave: each publish is named afresh.
+    return { deployId: `ws_${randomBytes(8).toString('hex')}`, url: opts.server.publicUrl };
+  }
   return host;
 }
