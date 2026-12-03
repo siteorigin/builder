@@ -26,7 +26,7 @@ const SQUARESPACE = company('Squarespace', 'https://support.squarespace.com/hc/e
  * nameserver domain several companies use is listed with each of them, or left out (nsone.net) and said as it is.
  */
 const KNOWN: { under?: string[]; is?: RegExp; companies: DnsCompany[] }[] = [
-  { under: ['ns.cloudflare.com'], companies: [company('Cloudflare', 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/')] },
+  { under: ['ns.cloudflare.com', 'foundationdns.com', 'foundationdns.net', 'foundationdns.org'], companies: [company('Cloudflare', 'https://developers.cloudflare.com/dns/manage-dns-records/how-to/create-dns-records/')] },
   { under: ['domaincontrol.com'], companies: [company('GoDaddy', 'https://www.godaddy.com/en/help/manage-dns-records-680')] },
   { under: ['registrar-servers.com', 'namecheaphosting.com'], companies: [company('Namecheap', 'https://www.namecheap.com/support/knowledgebase/article.aspx/434/2237/how-do-i-set-up-host-records-for-a-domain')] },
   { under: ['squarespacedns.com'], companies: [SQUARESPACE] },
@@ -64,20 +64,29 @@ function managerOf(zone: string, said: readonly string[]): DnsManager | null {
   if (servers.some((s) => s === own || s.endsWith(`.${own}`))) return null;
   const known = servers.map((s) => KNOWN.find((k) => k.is?.test(s) || k.under?.some((d) => s.endsWith(`.${d}`))));
   if (known[0] && known.every((k) => k === known[0])) return { zone, companies: known[0].companies, nameservers: [] };
-  // As registered, so a company's own name is said (dns.co.uk for ns1.dns.co.uk). More than two would name no one.
-  const domains = [...new Set(servers.map((s) => tldts().getDomain(s)))].sort();
-  return domains.length <= 2 && domains.every((d): d is string => !!d) ? { zone, companies: [], nameservers: domains } : null;
+  // As registered, so a company's own name is said (dns.co.uk for ns1.dns.co.uk), once for one spread over several
+  // endings (clusterdns.com, clusterdns.net). More than two would name no one.
+  const byName = new Map<string, string>();
+  for (const s of [...servers].sort()) {
+    const domain = registrableDomain(s) ?? tldts().getDomain(s);
+    if (!domain) return null;
+    const name = domain.slice(0, domain.indexOf('.'));
+    if (!byName.has(name)) byName.set(name, domain);
+  }
+  return byName.size <= 2 ? { zone, companies: [], nameservers: [...byName.values()].sort() } : null;
 }
 
 /** DNS has no such record there, or no such name: a definite answer, unlike a lookup that failed. */
 const none = (e: unknown) => ['ENODATA', 'ENOTFOUND'].includes(String((e as { code?: unknown } | null)?.code));
 
 /** The nearest zone at or above `name`, up to the domain as registered, and who runs it. */
-async function lookUp(name: string, dns: DnsQuestions): Promise<DnsManager | null> {
+async function lookUp(name: string, dns: DnsQuestions, over: () => boolean): Promise<DnsManager | null> {
   const top = registrableDomain(name);
   if (!top) return null;
   for (let at = name; at === top || at.endsWith(`.${top}`); at = at.slice(at.indexOf('.') + 1)) {
     const [ns, cname] = await Promise.allSettled([dns.ns(at), dns.cname(at)]);
+    // Called off: nothing more is asked.
+    if (over()) return null;
     // A failure says nothing of this name, and its parent's company could be the wrong one.
     if (cname.status === 'rejected' && !none(cname.reason)) return null;
     // At a CNAME the nameservers can be its target's. A name with one is no zone, so its parent is asked.
@@ -98,15 +107,17 @@ function publicDns(): DnsQuestions {
  * or the names are kept in different zones.
  */
 export async function dnsManagerOf(names: readonly string[], dns: DnsQuestions = publicDns(), withinMs = LOOKUP_MS): Promise<DnsManager | null> {
+  let over = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
+      over = true;
       resolve(null);
       dns.cancel();
     }, withinMs);
   });
   try {
-    const all = Promise.all([...new Set(names)].map((n) => lookUp(n, dns))).then((found) => (found[0] && found.every((f) => f?.zone === found[0]!.zone) ? found[0] : null));
+    const all = Promise.all([...new Set(names)].map((n) => lookUp(n, dns, () => over))).then((found) => (found[0] && found.every((f) => f?.zone === found[0]!.zone) ? found[0] : null));
     return await Promise.race([all, late]);
   } catch {
     return null;

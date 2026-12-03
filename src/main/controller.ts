@@ -11936,7 +11936,7 @@ export class Controller {
       if (!this.session || this.closing || !Array.isArray(names) || !names.length || names.length > 8) return null;
       if (!names.every((n): n is string => typeof n === 'string' && recordName(n) && n.includes('.'))) return null;
       const secrets = await this.hostingSecretValues();
-      if (names.some((n) => holdsSecretValue(n, secrets))) return null;
+      if (!this.session || this.closing || names.some((n) => holdsSecretValue(n, secrets))) return null;
       return await this.hostingDns.managerOf(names);
     } catch {
       return null;

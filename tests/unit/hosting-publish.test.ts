@@ -3718,12 +3718,17 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     c.hostingDns = { managerOf: async (names) => (asked.push(names), manager) };
     expect(await c.hostingDnsManager(['www.books.example', '_acme-challenge.books.example'])).toEqual(manager);
     for (const names of [undefined, 'www.books.example', [], ['books'], ['https://books.example/'], [42], Array(9).fill('books.example')]) expect(await c.hostingDnsManager(names)).toBeNull();
+    // A token a DNS name can hold, saved as another connection's.
+    await c.hostingCredentials.connect('vercel', 'Other team', { kind: 'token', token: 'harbourkey7781harbourkey7781' });
+    expect(await c.hostingDnsManager(['harbourkey7781harbourkey7781.books.example'])).toBeNull();
     expect(asked).toEqual([['www.books.example', '_acme-challenge.books.example']]);
     c.hostingDns = { managerOf: async () => Promise.reject(new Error('DNS is down.')) };
     expect(await c.hostingDnsManager(['www.books.example'])).toBeNull();
     // A lookup still out holds up neither an add nor the list.
-    c.hostingDns = { managerOf: () => new Promise(() => {}) };
+    let started = false;
+    c.hostingDns = { managerOf: () => ((started = true), new Promise(() => {})) };
     void c.hostingDnsManager(['www.books.example']);
+    await vi.waitFor(() => expect(started).toBe(true));
     expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: true });
     expect(await c.hostingDomains(binding.id)).toMatchObject({ ok: true, domains: [{ name: 'www.books.example' }] });
   });
