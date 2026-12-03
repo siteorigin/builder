@@ -233,7 +233,7 @@ describe('pricing.menu (#2283)', () => {
     { id: 'c', category: ' starters ', name: 'Olives', price: '', description: '', tags: '' },
     { id: 'd', category: '', name: 'Gift card', price: '$50', description: '', tags: '' },
     { id: 'e', category: 'mains', name: 'Roast', price: '$22', description: '', tags: '45 min، حلال' },
-    { id: 'f', category: 'Desserts', name: ' ', price: '', description: '', tags: '' }
+    { id: 'f', category: 'Desserts', name: ' ', price: '', description: '', tags: ' ،, ' }
   ];
   const text = (s: string) => s.replace(/<[^>]+>/g, '').trim();
   /** Each group as the page shows it: its heading, then its items' names. */
@@ -251,14 +251,17 @@ describe('pricing.menu (#2283)', () => {
       { label: 'Mains', names: ['Pie', 'Roast'] }
     ]);
     expect(out).toContain('>With bread</p>');
+    // Each price shows as written, isolated from the text around it.
+    expect([...out.matchAll(/<p class="menu__price\b[^>]*><bdi>([^<]*)<\/bdi>/g)].map((m) => m[1])).toEqual(['$50', '$9', '$18', '$22']);
+    expect(authoredHtml('pricing.menu', { items: ROWS })).toMatch(/<span class="menu__leader\b[^>]*aria-hidden="true"/);
     // An item without a price shows neither it nor the dots leading to it.
     expect(out.match(/menu__leader/g)).toHaveLength(4);
-    expect([...out.matchAll(/<li class="menu__badge\b[^>]*>([^<]*)<\/li>/g)].map((m) => m[1])).toEqual(['Vegan', 'GF', '45 min', 'حلال']);
+    expect([...out.matchAll(/<li class="menu__badge\b[^>]*><bdi>([^<]*)<\/bdi><\/li>/g)].map((m) => m[1])).toEqual(['Vegan', 'GF', '45 min', 'حلال']);
   });
 
   it('puts the category headings one level below its own', () => {
-    expect(authoredHtml('pricing.menu', { headingLevel: 'h3', items: ROWS })).toMatch(/<h3[^>]*>[\s\S]*<h4[^>]*>Starters<\/h4>/);
-    expect(authoredHtml('pricing.menu', { headingLevel: 'h6', items: ROWS })).toMatch(/<h6[^>]*>Starters<\/h6>/);
+    for (const [own, category] of [['h1', 'h2'], ['h2', 'h3'], ['h3', 'h4'], ['h4', 'h5'], ['h5', 'h6'], ['h6', 'h6']])
+      expect(authoredHtml('pricing.menu', { headingLevel: own, items: ROWS }), own).toMatch(new RegExp(`<${own}[^>]*>[\\s\\S]*<${category}[^>]*>Starters</${category}>`));
   });
 
   it('is read by the Markdown, search and checks exactly as its code groups it', () => {
@@ -267,6 +270,7 @@ describe('pricing.menu (#2283)', () => {
     const read = menuSection(def, { items: ROWS }, node);
     expect(read.groups.map((g) => ({ label: g.label, names: g.items.map((i) => i.name) }))).toEqual(groups(authoredHtml('pricing.menu', { items: ROWS })));
     expect(read.groups.flatMap((g) => g.items.flatMap((i) => i.badges))).toEqual(['Vegan', 'GF', '45 min', 'حلال']);
+    expect(read.groups.flatMap((g) => g.items.map((i) => [i.price, i.description]))).toEqual([['$50', ''], ['$9', 'With bread'], ['', ''], ['$18', ''], ['$22', '']]);
     expect(read.categoryLevel).toBe(3);
   });
 

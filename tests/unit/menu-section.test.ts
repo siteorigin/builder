@@ -5,7 +5,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
-import { headingOutline } from '@generator/checks';
+import { emptySections, headingOutline } from '@generator/checks';
 import { buildSearchIndex } from '@generator/search';
 
 const ITEMS = [
@@ -31,14 +31,36 @@ const markdown = (s: ProjectState) => generateProject(s).get('static/index.html.
 describe('the Menu / price list outside its code (#2283)', () => {
   it('is written in the Markdown copy as its categories, each a heading over its items', () => {
     const md = markdown(withMenu().state);
+    expect(md).toContain('Our menu');
     expect(md).toContain('- **Gift card** $50');
+    const depth = (words: string) => new RegExp(`(#+) ${words}\\n`).exec(md)![1].length;
+    expect(depth('Starters')).toBe(depth('Our menu') + 1);
     expect(md).toMatch(/\n#+ Starters\n\n- \*\*Soup\*\* \$9\n {2}With bread\n {2}Vegan, GF\n- \*\*Olives\*\*\n\n#+ Mains\n\n- \*\*Pie\*\* \$18\n\nAsk about allergies/);
     expect(md.indexOf('Gift card')).toBeLessThan(md.indexOf('Starters'));
   });
 
-  it('gives the site’s search every word it shows', () => {
-    const text = buildSearchIndex(withMenu().state).find((e) => e.route === '/')!.text.split('\n');
-    expect(text).toEqual(expect.arrayContaining(['Our menu', 'Starters', 'Soup', '$9', 'With bread', 'Vegan', 'GF', 'Ask about allergies']));
+  it('keeps an introduction, and words that look like Markdown literal', () => {
+    const md = markdown(withMenu({ eyebrow: 'Eat', lead: 'All day', items: [{ ...ITEMS[0], description: '# Nut warning' }] }).state);
+    expect(md).toMatch(/Eat\n\n#+ Our menu\n\nAll day/);
+    expect(md).toContain('  \\# Nut warning');
+  });
+
+  const searched = (s: ProjectState) => buildSearchIndex(s).find((e) => e.route === '/')!.text.split('\n');
+
+  it('gives the site’s search every word it shows, in the order the page shows them', () => {
+    expect(searched(withMenu().state)).toEqual(['Our menu', 'Gift card', '$50', 'Starters', 'Soup', '$9', 'With bread', 'Vegan', 'GF', 'Olives', 'Mains', 'Pie', '$18', 'Ask about allergies']);
+  });
+
+  it('keeps what its placement hides out of the search, and counts a list of nothing shown as empty', () => {
+    const { state, owner, node } = withMenu();
+    expect(searched(hide(state, owner, node.id, 'price'))).not.toContain('$9');
+    expect(searched(hide(state, owner, node.id, 'item'))).not.toContain('Soup');
+    const empty = (s: ProjectState) => emptySections(s, s.pages[owner.id]).length;
+    expect(empty(state)).toBe(0);
+    expect(empty(hide(state, owner, node.id, 'item'))).toBe(1);
+    // A row with no words, which only a collection can give it: an item's name is required.
+    node.props.items = [{ id: 'a', category: 'Mains', name: ' ', price: '', description: '', tags: ',' }];
+    expect(empty(state)).toBe(1);
   });
 
   it('lists its heading and its categories in the page’s outline, one level below it', () => {

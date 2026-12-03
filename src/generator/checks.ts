@@ -1463,7 +1463,7 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
         return;
       }
       // The Menu / price list is its heading over the items its code groups, so it is read as that code reads them (#2283).
-      if (isMenuSection(def) && !menuSection(def, props, n).groups.length) {
+      if (isMenuSection(def) && !menuSection(def, props, n).groups.some((g) => g.items.length)) {
         const list = def.properties.items;
         if (!hidden() && list?.type === 'list') report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), ...listFix(state, n, 'items', list, false, entry) });
         return;
@@ -1801,7 +1801,8 @@ const COMPARE_PLAN_GATES: Record<string, (c: GateContext) => boolean> = Object.f
  * Marked text a Foundation section's markup shows only in some states, where having words is not enough: the
  * screenshot hero's frame title only in its window frame, the comparison's highlight label only over a highlighted
  * plan it shows (its third only while that has a name) and its plans' words as COMPARE_PLAN_GATES says, the bento's
- * featured card only while its placement shows it, and a testimonial's initials only without a portrait.
+ * featured card only while its placement shows it, a testimonial's initials only without a portrait, and the
+ * price list's words only while its placement shows the parts they are in.
  */
 const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolean>> = {
   'hero.screenshot': { frameTitle: ({ variant }) => [undefined, 'window'].includes(variant('frame')) },
@@ -1812,6 +1813,13 @@ const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolea
       return plan === undefined || plan === 'one' || plan === 'two' || (plan === 'three' && thirdPlanShown(c));
     },
     ...COMPARE_PLAN_GATES
+  },
+  // Each item's words are in the part its row is, its name and price in parts of their own there (#2283).
+  'pricing.menu': {
+    heading: (c) => !c.hidden(['heading']),
+    'items.name': (c) => !c.hidden(['item', 'name']),
+    'items.price': (c) => !c.hidden(['item', 'price']),
+    'items.description': (c) => !c.hidden(['item'])
   },
   'block.testimonial': { initials: ({ state, props }) => !shown(props.portrait, state) }
 };

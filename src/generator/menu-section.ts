@@ -27,7 +27,7 @@ export interface MenuSection {
   heading: string;
   /** The level of its categories' headings, one below its own. */
   categoryLevel: number;
-  /** Its categories as their headings are read: '' too while the placement hides those headings. */
+  /** Its categories as their headings are read: '' too while the placement hides those headings. One whose items it hides has none. */
   groups: MenuGroup[];
 }
 
@@ -52,17 +52,18 @@ export function menuSection(def: ComponentDefinition, props: Readonly<Record<str
     if (!r || typeof r !== 'object') continue;
     const row = r as Record<string, unknown>;
     const [name, price, description, tags] = ['name', 'price', 'description', 'tags'].map((k) => field(row, k));
-    if (!name && !price && !description && !tags) continue;
+    const badges = tags.split(/[,،，、]/).map(words).filter(Boolean);
+    if (!name && !price && !description && !badges.length) continue;
     const label = field(row, 'category');
     const key = label.toLowerCase();
     let group = key ? named.get(key) : plain;
     if (!group) named.set(key, (group = { label: noCategories ? '' : label, items: [] }));
-    const badges = tags.split(/[,،，、]/).map(words).filter(Boolean);
-    group.items.push(noItems ? { name: '', price: '', description: '', badges: [] } : { name: noNames ? '' : name, price: noPrices ? '' : price, description, badges });
+    const item = { name: noNames ? '' : name, price: noPrices ? '' : price, description, badges };
+    if (!noItems && (item.name || item.price || description || badges.length)) group.items.push(item);
   }
   return {
     heading: hidden('heading') ? '' : words(props.heading),
     categoryLevel: Number(itemHeadingFor(props.headingLevel)[1]),
-    groups: [plain, ...named.values()].filter((g) => g.items.length)
+    groups: [plain, ...named.values()].filter((g) => g.label || g.items.length)
   };
 }

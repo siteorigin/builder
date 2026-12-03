@@ -498,7 +498,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
       addPlain(group.label, categoryLevel);
       const rows = group.items.map((it) => {
         const name = inline(it.name);
-        return [[name && `**${name}**`, inline(it.price)].filter(Boolean).join(' '), inline(it.description), inline(it.badges.join(', '))].filter(Boolean).join('\n  ');
+        return [[name && `**${name}**`, inline(it.price)].filter(Boolean).join(' '), inline(it.description), inline(it.badges.join(', '))].filter(Boolean).map(escapeLineStart).join('\n  ');
       });
       const list = rows.filter(Boolean).map((row) => `- ${row}`);
       add(list.join('\n'));

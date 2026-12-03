@@ -216,7 +216,8 @@ function shownWords(state: ProjectState, page: PageDoc, hidden: Set<string>): { 
       if (def.componentId === 'pricing.compare') add(extras, reportId, comparisonWords(state, def, props, n));
       else if (isMenuSection(def)) {
         const { heading, groups } = menuSection(def, props, n);
-        add(extras, reportId, [props.eyebrow, heading, props.lead, ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]), props.note]);
+        // Before the words its canvas marks, which come in the items' own order: the page shows them by category.
+        add(outlined, reportId, [props.eyebrow, heading, props.lead, ...groups.flatMap((g) => [g.label, ...g.items.flatMap((it) => [it.name, it.price, it.description, ...it.badges])]), props.note]);
       } else if (shippedCode(state, def) === 'data.table') add(extras, reportId, tableWords(props.table));
     }
   });
