@@ -612,6 +612,7 @@ export function remoteApi(joinId: string): RemoteApi {
       // The host's preview is the host's: this computer has none to check a page on before the canvas opens it (#1529),
       // so the page is opened unchecked, and one the host's preview did not have yet is loaded again on its next reload.
       previewRouteReady: async () => null,
+      warmPreviewRoute: async () => undefined,
       savedComponents: async () => [],
       savedComponentThumb: async () => null,
       componentThumb: async () => ({ state: 'unavailable' as const }),

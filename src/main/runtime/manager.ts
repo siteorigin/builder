@@ -1135,6 +1135,11 @@ export class DevServer {
     this.proc?.postMessage({ type: 'revision', revision, ticket });
   }
 
+  /** Compile the modules of the page at `route` ahead of it being opened (worker.ts warmRoute); nothing until ready. */
+  warmRoute(route: string) {
+    if (this.status.state === 'ready') this.proc?.postMessage({ type: 'warmRoute', route });
+  }
+
   /**
    * Ask the preview to hold its hot updates while a batch of files lands, so the page takes the batch as one update
    * (src/runtime/publication-gate.ts). Resolves once the preview holds them, or has not said so in time, with the call

@@ -3491,6 +3491,16 @@ export class Controller {
     }
   }
 
+  /**
+   * Compile the modules of the page at `route` in the running preview ahead of it being opened (src/runtime/worker.ts
+   * warmRoute): what the canvas's check and the page's load then ask for is already transformed. Nothing of the page
+   * runs, and Vite keeps each result only until its file changes, as a request's.
+   */
+  warmPreviewRoute(route: string): void {
+    if (!route.startsWith('/') || route.startsWith('//') || route.length > 2048) return;
+    this.dev?.warmRoute(route);
+  }
+
   /** Tell the running preview server of a revision, numbered so its publication can be told apart (previewPublished). */
   private notifyPreview(revision: number) {
     if (this.dev) this.dev.notifyRevision(revision, ++this.noticeTicket);

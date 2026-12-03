@@ -63,6 +63,7 @@ const api: BuilderApi = {
     apply: invoke('project:apply'),
     saveWhileAsking: invoke('project:saveWhileAsking'),
     previewRouteReady: invoke('project:previewRouteReady'),
+    warmPreviewRoute: invoke('project:warmPreviewRoute'),
     keepPage: invoke('project:keepPage'),
     keepPlace: invoke('project:keepPlace'),
     copy: invoke('project:copy'),
