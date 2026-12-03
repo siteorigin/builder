@@ -79,7 +79,16 @@ const PROFILE_LOCKS = new Set(['SingletonLock', 'SingletonCookie', 'SingletonSoc
 function restore(from: string, to: string, keep: string[] = []) {
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(to)) if (!keep.includes(name)) rmSync(join(to, name), { recursive: true, force: true });
-  for (const name of readdirSync(from)) if (!keep.includes(name) && !PROFILE_LOCKS.has(name)) copy(join(from, name), join(to, name));
+  for (const name of readdirSync(from)) if (!keep.includes(name) && !PROFILE_LOCKS.has(name)) copyPresent(join(from, name), join(to, name));
+}
+
+/** Copy `from` to `to`, unless it is gone since its folder was read. */
+function copyPresent(from: string, to: string) {
+  try {
+    copy(from, to);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || lstatSync(from, { throwIfNoEntry: false })) throw e;
+  }
 }
 
 /**

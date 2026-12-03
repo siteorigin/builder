@@ -15,6 +15,7 @@ import { pageSwitch } from '../../scripts/perf/scenarios';
 import { welcomeReopens, WELCOME_REOPENS, WELCOME_REOPEN_CLOSES, WELCOME_REOPEN_READINGS, WELCOME_RSS_AFTER_MS } from '../../scripts/perf/scenarios';
 import { SYNC_PHOTO_COUNT, syncPhotoName } from '../../scripts/perf/photos';
 import { pictureName } from '../../src/main/sources/sync';
+import { publishSite, publishAgain, publishStatus, PUBLISH_STATUS_FOCUSES } from '../../scripts/perf/scenarios';
 
 let seq = 0;
 const m = (name: string, t: number, extra: Partial<PerfRecord> = {}): PerfRecord => ({ kind: 'mark', name, t, proc: 'main', pid: 1, seq: ++seq, ...extra });
@@ -3097,5 +3098,106 @@ describe('posts metrics', () => {
   });
   it('find the posts whose words hold the find, newest first', () => {
     expect(postsFound(POSTS_COUNT, POSTS_FIND)).toEqual(['en_fx0129', 'en_fx0128', 'en_fx0127', 'en_fx0126', 'en_fx0125', 'en_fx0124', 'en_fx0123', 'en_fx0122', 'en_fx0121', 'en_fx0120', 'en_fx0012']);
+  });
+});
+
+describe('publish metrics', () => {
+  /** One publish's records from `at`, for the scenario `name`; the publish runs 1000 ms from its span's start. */
+  const one = (name: string, at: number, upload: boolean) => [
+    r('scenario.start', at, { attrs: { scenario: name } }),
+    m('scenario.start', at, { attrs: { scenario: name } }),
+    span('export.stage', at + 100, 90),
+    span('export.build', at + 700, 450),
+    span('hosting.list', at + 900, 150, { attrs: { files: 800 } }),
+    span('main.stall', at + 880, 70),
+    span('hosting.unchanged', at + 905, 3, { attrs: { upToDate: !upload } }),
+    ...(upload ? [span('hosting.upload', at + 950, 40)] : []),
+    span('controller.hostingPublish', at + 1010, 1000, {
+      dc: { 'deploy.filesRead': 800, 'deploy.bytesRead': 9_000_000, 'deploy.bytesHashed': 18_000_000, 'deploy.bytesSearched': 12_000_000, ...(upload ? { 'deploy.uploadReads': 800, 'deploy.uploadBytes': 9_000_000 } : {}) }
+    }),
+    m('publish.output', at + 1500, { attrs: { scenario: name, files: 800, bytes: 9_000_000, uploads: upload ? 800 : 0 } }),
+    m('scenario.end', at + 3000, { attrs: { scenario: name } })
+  ];
+  const trace = (drop: (x: PerfRecord) => boolean = () => false) => new Trace([...one('publish', 10_000, true), ...one('publishAgain', 20_000, false)].filter((x) => !drop(x)));
+  const show = (got: ReturnType<Scenario['measure']>) => Object.fromEntries(Object.entries(got.metrics).map(([k, v]) => [k, `${v.value} ${v.unit}`]));
+
+  it('follow the publish scenarios after open, in order', () => {
+    expect(chainFor(['publishStatus']).map((s) => s.name)).toEqual(['launch', 'open', 'publish', 'publishAgain', 'publishStatus']);
+    expect(chainFor(['publishAgain']).map((s) => s.name)).toEqual(['launch', 'open', 'publish', 'publishAgain']);
+  });
+
+  it('time each phase of a publish, from the span of the whole publish, and count what its listing read', () => {
+    const got = publishSite.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(show(got)).toEqual({
+      'publish.total': '1000 ms',
+      'publish.stage': '90 ms',
+      'publish.build': '450 ms',
+      // From the build's end (700) to the listing starting (750).
+      'publish.verify': '50 ms',
+      'publish.list': '150 ms',
+      'publish.unchanged': '3 ms',
+      'publish.upload': '40 ms',
+      'publish.filesListed': '800 count',
+      'publish.filesRead': '800 count',
+      'publish.bytesRead': '9000000 bytes',
+      'publish.bytesHashed': '18000000 bytes',
+      'publish.bytesSearched': '12000000 bytes',
+      'publish.uploadReads': '800 count',
+      'publish.uploadBytes': '9000000 bytes',
+      'publish.pagesChecked': '0 count',
+      'publish.outputFiles': '800 count',
+      'publish.outputBytes': '9000000 bytes',
+      'publish.mainStallMax': '70 ms',
+      'publish.listStallMax': '70 ms'
+    });
+  });
+
+  it('take the second publish’s records for publishAgain, which uploads nothing', () => {
+    const got = publishAgain.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['publishAgain.upload']).toBeUndefined();
+    expect(got.metrics['publishAgain.uploadReads'].value).toBe(0);
+    expect(got.metrics['publishAgain.bytesSearched'].value).toBe(12_000_000);
+  });
+
+  it('name a phase that is missing instead of reporting the publish without it', () => {
+    for (const name of ['hosting.list', 'hosting.unchanged', 'export.build', 'hosting.upload']) expect(publishSite.measure(trace((x) => x.name === name && x.t < 20_000), facts).missing).toEqual([name]);
+    expect(publishAgain.measure(trace((x) => x.name === 'hosting.list' && x.t > 20_000), facts).missing).toEqual(['hosting.list']);
+    const without = publishSite.measure(trace((x) => x.name === 'controller.hostingPublish' && x.t < 20_000), facts);
+    expect(without.missing).toEqual(expect.arrayContaining(['controller.hostingPublish', 'hosting.list']));
+    expect(without.metrics['publish.total']).toBeUndefined();
+  });
+});
+
+describe('publishStatus metrics', () => {
+  const reads = (n: number, at: number) =>
+    Array.from({ length: n }, (_, i) => [
+      span('publishing.authored', at + i * 1000 + 30, 20 + i, { attrs: { asked: true }, dc: { 'publishing.filesListed': 2000, 'files.stats': 6, 'publishing.filesHashed': i === 0 ? 2 : 0, 'publishing.bytesHashed': i === 0 ? 4000 : 0 } }),
+      span('publishing.read', at + i * 1000 + 40, 30 + i, { dc: { 'publishing.filesListed': 2000, 'files.stats': 6, 'publishing.filesHashed': i === 0 ? 2 : 0, 'publishing.bytesHashed': i === 0 ? 4000 : 0 } })
+    ]).flat();
+  const trace = (n = PUBLISH_STATUS_FOCUSES, asked = true) =>
+    new Trace([
+      span('publishing.read', 500, 30),
+      m('scenario.start', 1000, { attrs: { scenario: 'publishStatus' }, c: { 'files.stats': 100, 'files.read': 3 } }),
+      r('scenario.start', 1000, { attrs: { scenario: 'publishStatus' } }),
+      ...reads(n, 1100).map((x) => (x.name === 'publishing.authored' ? { ...x, attrs: { asked } } : x)),
+      m('scenario.end', 20_000, { attrs: { scenario: 'publishStatus' }, c: { 'files.stats': 400, 'files.read': 3 } })
+    ]);
+
+  it('report what each read of the publishing state looked at, per focus', () => {
+    const got = publishStatus.measure(trace(), facts);
+    expect(got.missing).toEqual([]);
+    expect(got.metrics['publishStatus.read'].value).toBe(34.5);
+    expect(got.metrics['publishStatus.authored'].value).toBe(24.5);
+    expect(got.metrics['publishStatus.filesListedPerRead'].value).toBe(2000);
+    expect(got.metrics['publishStatus.statsPerRead'].value).toBe(6);
+    expect(got.metrics['publishStatus.filesHashedPerRead'].value).toBe(0.2);
+    expect(got.metrics['publishStatus.stats'].value).toBe(300);
+  });
+
+  it('fail when a focus did not read the state once, or a read did not look at the files', () => {
+    expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES - 1), facts).missing.length).toBeGreaterThan(0);
+    expect(publishStatus.measure(trace(PUBLISH_STATUS_FOCUSES, false), facts).missing.length).toBeGreaterThan(0);
   });
 });
