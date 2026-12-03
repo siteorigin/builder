@@ -329,8 +329,9 @@ describe('a selection made while the AI column shows (#3357)', () => {
     }
   );
 
-  it('retargets the AI’s next message at each new selection, never recording the AI column as put away', () => {
-    setState({ aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' } });
+  it('retargets the AI’s next message at each new selection while a run streams, never recording the AI column as put away', () => {
+    // A run is streaming: what it was sent with went with it (Chat's send); a pick aims only the next message.
+    setState({ snapshot: { ...snapshot, aiBusy: true }, aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' } });
     const changes: boolean[] = [];
     const off = subscribe((s, prev) => void (s.aiOpen !== prev.aiOpen && changes.push(aiOpenAsked())));
     try {
