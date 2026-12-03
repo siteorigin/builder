@@ -185,14 +185,15 @@ export async function readSamples(cache: SampleCache, key: string, sources: Read
 }
 
 /**
- * Whether an import made every copy a photo gets, so later projects may be given it: the WebP and AVIF ones at its
- * full width, the last of each set. A set the encoder could not make is left out whole, and a worker that failed made
+ * Whether an import made every copy a photo gets, so later projects may be given it: the WebP (unless it is one) and
+ * AVIF ones at its full width, the last of each set. A set the encoder could not make is left out whole, and a worker that failed made
  * none; such an import is not kept. (A photo whose AVIF set is left out for being no smaller is never kept either:
- * none of the starter's are.)
+ * none of the theme samples are.)
  */
 function complete(record: AssetRecord): boolean {
   const full = (ext: string) => !!record.variants?.some((v) => v.width === record.width && v.file.endsWith(ext));
-  return typeof record.width === 'number' && full('.webp') && full('.avif');
+  // A WebP's own copies are its WebP set, the picture itself serving its full width: it has no full-width WebP copy.
+  return typeof record.width === 'number' && (record.mime === 'image/webp' || full('.webp')) && full('.avif');
 }
 
 /** Keep these imports as the entry for `key`, written whole or not at all, in place of any other build's. */

@@ -80,7 +80,8 @@ function studio(id = 'studio', reuse = false, change: (c: ComponentDefinition) =
   // Foundation itself, never the default theme standing in for it when another load has replaced the registry.
   const foundation = findTheme('foundation');
   if (!foundation) throw new Error('Foundation is not registered.');
-  const author = createPack(metaOf(foundation, { id, name: 'Studio', version: '1.0.0', license: 'MIT', devOnly: undefined, fonts: [builtinFont('Lora')] }));
+  // Without Foundation's content, which shows sample pictures a release built here does not carry.
+  const author = createPack(metaOf(foundation, { id, name: 'Studio', version: '1.0.0', license: 'MIT', devOnly: undefined, fonts: [builtinFont('Lora')], pageLayouts: undefined, patterns: undefined, siteKits: undefined, collectionLayouts: undefined, defaults: undefined }));
   return author.define(foundation.components.map((c) => author.adopt(change(c.kind === 'code' && !reuse ? asManaged(c) : c))));
 }
 /** Copy a release the app ships (Foundation, or the development fixture) into `root`, as it is committed. */

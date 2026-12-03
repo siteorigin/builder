@@ -1,5 +1,5 @@
 /**
- * Theme licences and the theme store. A bought theme comes with a licence key, kept in `userData/theme-licenses.json`
+ * Theme licenses and the theme store. A bought theme comes with a license key, kept in `userData/theme-licenses.json`
  * (mode 0600, never the OS keychain), which updates and downloads of that theme are asked for with. Nothing checks a
  * key to let an installed theme work: a signed release installed from a file works offline, for good (no phone-home,
  * no DRM); the key only fetches releases.
@@ -11,9 +11,9 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
-/** One licence the person added. */
+/** One license the person added. */
 export interface ThemeLicense {
-  /** Names the licence to the editor, which never sees the key itself. */
+  /** Names the license to the editor, which never sees the key itself. */
   id: string;
   /** As the store issued it; shown only as its last characters. */
   key: string;
@@ -47,14 +47,14 @@ async function write(userData: string, data: LicenseFile): Promise<void> {
   await fs.rename(tmp, join(userData, FILE));
 }
 
-/** The licences, each key shown by its last four characters only, named by an ID of its own. */
+/** The licenses, each key shown by its last four characters only, named by an ID of its own. */
 export async function listLicenses(userData: string): Promise<Array<{ id: string; hint: string; themeId?: string; addedAt: string }>> {
   return (await read(userData)).licenses.map((l) => ({ id: l.id, hint: `…${l.key.slice(-4)}`, ...(l.themeId ? { themeId: l.themeId } : {}), addedAt: l.addedAt }));
 }
 
 export async function addLicense(userData: string, key: string): Promise<{ ok: true } | { ok: false; message: string }> {
   const k = key.trim();
-  if (!KEY_RE.test(k)) return { ok: false, message: 'That is not a licence key. Copy the whole key from the email the theme came with.' };
+  if (!KEY_RE.test(k)) return { ok: false, message: 'That is not a license key. Copy the whole key from the email the theme came with.' };
   const data = await read(userData);
   if (data.licenses.some((l) => l.key === k)) return { ok: true };
   data.licenses.push({ id: randomBytes(8).toString('hex'), key: k, addedAt: new Date().toISOString() });
@@ -62,7 +62,7 @@ export async function addLicense(userData: string, key: string): Promise<{ ok: t
   return { ok: true };
 }
 
-/** Remove the licence `id` names, as listLicenses gives it. */
+/** Remove the license `id` names, as listLicenses gives it. */
 export async function removeLicense(userData: string, id: string): Promise<void> {
   const data = await read(userData);
   const next = data.licenses.filter((l) => l.id !== id);
@@ -82,7 +82,7 @@ export interface StoreTheme {
 
 /** SiteOrigin's theme store, as the editor uses it. */
 export interface ThemeStore {
-  /** The themes on sale, and which the person's licences own. */
+  /** The themes on sale, and which the person's licenses own. */
   catalogue(keys: readonly string[]): Promise<{ ok: true; themes: StoreTheme[] } | { ok: false; message: string }>;
   /** Download the latest signed release of an owned theme to `dest` (a .sopack file). */
   download(themeId: string, key: string, dest: string): Promise<{ ok: true; version: string } | { ok: false; message: string }>;

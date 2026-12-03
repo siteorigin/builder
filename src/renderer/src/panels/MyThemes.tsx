@@ -1,6 +1,6 @@
 /**
  * Settings → Themes: the themes this copy of SiteOrigin Builder has (the ones it ships, and any installed from a
- * .sopack file), with what each brings, installing and removing themes, and the licence keys bought themes came with.
+ * .sopack file), with what each brings, installing and removing themes, and the license keys bought themes came with.
  * The store itself opens later (main/packs/licenses.ts ThemeStore).
  */
 import { useEffect, useState } from 'react';
@@ -23,9 +23,11 @@ function ThemeRow({ theme, inUse, onRemove }: { theme: ThemePack; inUse: boolean
   const shot = usePackPreview(kit?.preview ? theme.id : undefined, kit?.preview);
   return (
     <li className="my-theme">
-      <span className="my-theme-shot" aria-hidden="true">
-        {shot ? <img src={shot} alt="" draggable={false} /> : null}
-      </span>
+      {shot ? (
+        <span className="my-theme-shot" aria-hidden="true">
+          <img src={shot} alt="" draggable={false} />
+        </span>
+      ) : null}
       <span className="my-theme-text">
         <strong>{theme.name}</strong> <span className="muted">{theme.version}</span>
         {theme.source === 'bundled' ? <span className="chip">Comes with SiteOrigin Builder</span> : theme.signed ? <span className="chip">Signed by SiteOrigin</span> : <span className="chip">Installed</span>}
@@ -89,8 +91,8 @@ export function MyThemes() {
         </button>
       </section>
       <section>
-        <h3 className="settings-h">Licence keys</h3>
-        <p className="note">A theme bought from SiteOrigin comes with a licence key, used to download its updates. Keys are kept in this computer’s app data, readable only by you.</p>
+        <h3 className="settings-h">License keys</h3>
+        <p className="note">A theme bought from SiteOrigin comes with a license key, used to download its updates. Keys are kept in this computer’s app data, readable only by you.</p>
         {licenses.length > 0 && (
           <ul className="my-license-list">
             {licenses.map((l) => (
@@ -104,7 +106,7 @@ export function MyThemes() {
           </ul>
         )}
         <div className="my-license-add">
-          <input className="input" aria-label="Licence key" placeholder="Paste a licence key" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addKey()} />
+          <input className="input" aria-label="License key" placeholder="Paste a license key" value={key} onChange={(e) => setKey(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addKey()} />
           <button type="button" className="btn" onClick={() => void addKey()} disabled={!key.trim()}>
             Add key
           </button>

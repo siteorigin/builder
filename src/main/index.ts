@@ -825,7 +825,7 @@ function registerIpc() {
   });
   handle('app:quit', () => app.quit(), { anytime: true });
   handle('packs:preview', (packId: unknown, file: unknown) => packPreview(packId, file));
-  // My themes: install a theme from its .sopack file, remove one, and keep the licence keys bought themes came with.
+  // My themes: install a theme from its .sopack file, remove one, and keep the license keys bought themes came with.
   handle('packs:installFile', async () => {
     const r = await dialog.showOpenDialog(win!, { title: 'Install a theme', properties: ['openFile'], filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }] });
     if (r.canceled || !r.filePaths[0]) return { ok: false as const, message: '', canceled: true };
@@ -853,7 +853,7 @@ function registerIpc() {
     });
   });
   handle('packs:licenses', () => listLicenses(app.getPath('userData')));
-  handle('packs:addLicense', (key: unknown) => (typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a licence key.' }));
+  handle('packs:addLicense', (key: unknown) => (typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a license key.' }));
   handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
   handle('packs:store', async () => OFFLINE_STORE.catalogue([]));
   handle('app:getSettings', async () => (await loadSettings()).settings);

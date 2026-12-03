@@ -113,7 +113,8 @@ function starterPages(starter: StarterId, themeId: string): PageSketch[] {
 function starterBlurb(s: StarterOption): string {
   if (s.id === 'blank') return 'One empty Home page with your header and footer.';
   if (s.id === 'showcase') return 'Every component the theme ships, on a page for each kind.';
-  return s.pages?.length ? `${s.pages.join(', ')}. ${s.description}` : s.description;
+  // The sketch above names the kit's pages: the words say what it is for.
+  return s.description;
 }
 
 /**

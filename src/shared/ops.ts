@@ -675,7 +675,7 @@ export const OPERATION_SCHEMAS = {
     })
     .describe('Insert one of a theme\'s patterns: one or more sections arranged and filled for a purpose, as ordinary editable content.'),
   'theme.applyVariation': z
-    .object({ type: z.literal('theme.applyVariation'), variationId: z.string().max(80).describe("One of the theme's style variations: a ready-made set of colours, fonts and spacing for the same design.") })
+    .object({ type: z.literal('theme.applyVariation'), variationId: z.string().max(80).describe("One of the theme's style variations: a ready-made set of colors, fonts and spacing for the same design.") })
     .describe("Apply one of the theme's style variations to the site's styles. The site's own overrides of the tokens it sets are replaced."),
   'node.remove': z.object({ type: z.literal('node.remove'), owner, nodeId: z.string() }),
   'node.removeKeepContent': z

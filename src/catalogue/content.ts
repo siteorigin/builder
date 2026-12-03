@@ -93,9 +93,9 @@ export interface PackMedia {
   alt: string;
   width: number;
   height: number;
-  /** SPDX identifier, or `LicenseRef-…`, of the picture's licence, which must allow publishing it in websites. */
+  /** SPDX identifier, or `LicenseRef-…`, of the picture's license, which must allow publishing it in websites. */
   license: string;
-  /** Who made it, where the licence asks for credit. */
+  /** Who made it, where the license asks for credit. */
   attribution?: string;
 }
 

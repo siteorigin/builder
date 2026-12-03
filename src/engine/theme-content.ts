@@ -66,8 +66,9 @@ export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown
     const m = CONTENT_REF_RE.exec(s);
     return m ? { kind: m[1], key: m[2] } : null;
   };
+  // The loader refuses content naming a picture its pack lacks; one built without (a test's) shows none.
   const mediaAsset = (id: string): string | null => {
-    if (!pack.media?.some((m) => m.id === id)) fail(`${pack.name} has no sample picture "${id}".`);
+    if (!pack.media?.some((m) => m.id === id)) return null;
     const asset = sampleAssetId(pack.id, id);
     return ctx.withMedia !== false && own(state.assets.assets, asset) ? asset : null;
   };
@@ -85,10 +86,10 @@ export function resolveRefs(state: ProjectState, pack: ThemePack, value: unknown
     // A sample picture: its asset when pictures are wanted, with the theme's description unless the content gives one.
     if (typeof o.assetId === 'string' && ref(o.assetId)?.kind === 'media') {
       const id = ref(o.assetId)!.key;
-      const media = pack.media?.find((m) => m.id === id) ?? fail(`${pack.name} has no sample picture "${id}".`);
+      const media = pack.media?.find((m) => m.id === id);
       const out: Record<string, unknown> = {};
       for (const [k, x] of Object.entries(o)) if (k !== '__proto__') out[k] = k === 'assetId' ? mediaAsset(id) : walk(x);
-      if (typeof out.alt !== 'string' || !out.alt) out.alt = media.alt;
+      if ((typeof out.alt !== 'string' || !out.alt) && media) out.alt = media.alt;
       return out as unknown as ImageValue;
     }
     const out: Record<string, unknown> = {};
@@ -297,6 +298,9 @@ export function contentMedia(value: unknown): string[] {
 /** Apply a style variation: its token values become the site's, over the theme's. */
 export function applyVariation(state: ProjectState, pack: ThemePack, variationId: string): void {
   const v = findVariation(pack, variationId);
+  // A variation is a whole look, not a change to the last one: every token any of the theme's variations sets goes back
+  // to the theme's own value first, so one variation after another never leaves the first one's colours behind.
+  for (const other of pack.styleVariations ?? []) for (const id of Object.keys(other.tokens)) delete state.tokens.overrides[id];
   for (const [id, value] of Object.entries(v.tokens)) {
     if (!pack.tokens.some((t) => t.id === id)) continue;
     state.tokens.overrides[id] = clone(value);

@@ -11,6 +11,7 @@ import { validateOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ElementNode, ElementRef, InstanceNode, ProjectState, TextNode } from '@shared/types';
 import { canonicalStyleValue, flattenStates, partStyleControls, placementStyleControls, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
+import { sampleAssetId } from '@engine/theme-content';
 import { FOUNDATION_AUTHOR, projectDesign } from './fixtures/packs';
 import { prop } from '@catalogue/dsl';
 import { applyOperations, assetUsages } from '@engine/apply';
@@ -503,7 +504,10 @@ describe('a stored background image, checked on load', () => {
   it('reports a missing or non-image asset and a broken shape once, where it is, and never asks for a description', () => {
     const s = studio();
     const band = home(s).nodes.n_band;
-    band.styles = { base: { backgroundImage: { assetId: 'a_hero', scrim: 'rgba(0, 0, 0, 0.5)' } } };
+    // One of the theme's sample photos, under the ID a new project gives it.
+    const sample = sampleAssetId('foundation', 'hero');
+    s.assets.assets[sample] = { ...structuredClone(HERO), id: sample };
+    band.styles = { base: { backgroundImage: { assetId: sample, scrim: 'rgba(0, 0, 0, 0.5)' } } };
     const clean = validateState(s);
     // A starter photo as a background is still sample content (#1640), named once at its element; nothing else is wrong.
     expect(clean.filter((d) => d.nodeId === 'n_band' && !isSampleFinding(d))).toEqual([]);

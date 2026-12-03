@@ -17,7 +17,7 @@ in the private [`siteorigin/builder-themes`](https://github.com/siteorigin/build
 | Site kits | A complete website: pages, shared header and footer, collections with entries, a style variation | New project |
 | Style variations | A partial set of token values: another look for the same design | Site styles; `theme.applyVariation` |
 | Collection layouts | Entry and archive layouts for collections | New collections (`defaults.entryLayout`) |
-| Media | Sample pictures with their licences | Placed by kits, layouts and patterns when sample pictures are wanted |
+| Media | Sample pictures with their licenses | Placed by kits, layouts and patterns when sample pictures are wanted |
 
 Content names components by their ID in the theme (`componentId`), stores only the values it changes, and refers to
 what exists only once it is placed through placeholders: `@page:<key>`, `@media:<id>`, `@collection:<key>`,
@@ -47,10 +47,10 @@ theme's site still draws.
 - A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is
   unpacked into a staging folder, loaded as the app loads installed themes, and only then put in place.
 - A release SiteOrigin signed carries `pack.sig`, an Ed25519 signature over `pack.json` (which lists every file's
-  hash). A signed release may bring Svelte code of its own and the commercial licence
+  hash). A signed release may bring Svelte code of its own and the commercial license
   `LicenseRef-SiteOrigin-Commercial-1.0`; an unsigned installed release brings data only. Trusted public keys are in
   `src/main/packs/signing.ts`; the private key stays outside every repository. `npm run pack:sopack` signs and
   packages a built release.
-- Licence keys of bought themes are kept in `userData/theme-licenses.json` (mode 0600). They only fetch releases:
+- License keys of bought themes are kept in `userData/theme-licenses.json` (mode 0600). They only fetch releases:
   an installed theme works offline for good. The store (`ThemeStore` in `src/main/packs/licenses.ts`) is a stub until
   SiteOrigin's entitlement service is live.

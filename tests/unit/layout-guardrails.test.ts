@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, ProjectState, ResponsiveStyles, StyleProps, TextNode } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { STARTERS, createStarterState } from '@catalogue/starters';
+import { createStarterState, startersFor } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
@@ -569,7 +569,7 @@ describe('the guardrails as diagnostics', () => {
 
   it('find nothing in any starter of any theme, or in any of a theme’s components placed on a page', () => {
     for (const theme of listThemes())
-      for (const starter of STARTERS) {
+      for (const starter of startersFor(theme.id)) {
         const s = createStarterState(starter.id, 'Site', false, theme.id);
         expect(guardrails(s), `${theme.id} ${starter.id}`).toEqual([]);
         if (starter.id !== 'business') continue;

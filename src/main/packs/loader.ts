@@ -50,16 +50,16 @@ export const LIMITS = {
   packBytes: 256 * 1024 * 1024
 };
 
-/** Licences that allow the components and fonts to be copied into, and published with, a person's website. */
+/** Licenses that allow the components and fonts to be copied into, and published with, a person's website. */
 /**
- * SiteOrigin's licence for a sold theme: its code may be published in the websites a licence holder makes with it
+ * SiteOrigin's license for a sold theme: its code may be published in the websites a license holder makes with it
  * (that is what it is for) but not redistributed as a theme. Only a release SiteOrigin signed may carry it.
  */
 export const COMMERCIAL_THEME_LICENSE = 'LicenseRef-SiteOrigin-Commercial-1.0';
 const licenseAllowed = (license: string, signed: boolean) => COMPONENT_LICENSES.has(license) || (signed && license === COMMERCIAL_THEME_LICENSE);
 const COMPONENT_LICENSES = new Set(['MIT-0', 'GPL-3.0-or-later', 'GPL-3.0-only', 'GPL-2.0-or-later', 'LGPL-3.0-or-later', 'MPL-2.0', 'Apache-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause', 'ISC', 'CC0-1.0', 'Unlicense']);
 const FONT_LICENSES = new Set(['OFL-1.1', 'Apache-2.0', 'MIT', 'CC0-1.0', 'Unlicense', 'UFL-1.0']);
-/** Licences that let a sample picture be published in the websites made with it (`LicenseRef-…` for a named grant). */
+/** Licenses that let a sample picture be published in the websites made with it (`LicenseRef-…` for a named grant). */
 const MEDIA_LICENSE = /^(CC0-1\.0|CC-BY-4\.0|CC-BY-SA-4\.0|MIT-0|Unlicense|LicenseRef-[A-Za-z0-9.-]{1,60})$/;
 
 export class Refused extends Error {}

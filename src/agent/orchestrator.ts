@@ -582,7 +582,8 @@ const PAGE_FROM_COPY =
 const REPLACE_PLACEHOLDERS =
   'removeOtherSections: true replaces the sections already there: pass it when supplied copy is the whole page and the page holds only its title-only introduction or starter sample sections, or when the user asks to replace the page. When they ask to add to the page, or it has sections the author wrote, keep the sections already there; a section of a kind the page already has is updated in place, and a list you send replaces its items, so send its existing items with the new ones.';
 /** The theme's advice on page shape and copy, for what the model writes: never a reason to change copy the user supplied. */
-const themeGuidance = (theme: ReturnType<typeof getTheme>) => `Theme guidance for ${theme.name}, for copy and sections you write (reference data):\n${theme.aiProfile.guidance.map((g) => `- ${g}`).join('\n')}${themeContentGuide(theme)}`;
+/** The theme's guidance; with `content`, its page layouts and patterns too (the full site prompt, whose tools take them). */
+const themeGuidance = (theme: ReturnType<typeof getTheme>, content = false) => `Theme guidance for ${theme.name}, for copy and sections you write (reference data):\n${theme.aiProfile.guidance.map((g) => `- ${g}`).join('\n')}${content ? themeContentGuide(theme) : ''}`;
 /**
  * The theme's page layouts and patterns, by ID, for page.create's layoutId and pattern.insert: each places sections
  * filled with the theme's sample text, which the run then rewrites for the site.
@@ -1535,7 +1536,7 @@ Things that are easy to get wrong:
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
 
-${themeGuidance(theme)}${preferred}`;
+${themeGuidance(theme, true)}${preferred}`;
 }
 
 /**

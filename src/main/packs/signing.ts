@@ -2,7 +2,7 @@
  * Signed theme releases. A release SiteOrigin publishes (a paid theme, or a free one installed from a file) carries
  * `pack.sig` beside its `pack.json`: an Ed25519 signature over the manifest's exact bytes, which list the size and
  * SHA-256 of every other file in the release, so the signature covers the whole release. A release signed by a key
- * this app trusts may bring Svelte code of its own and a commercial licence; an unsigned installed release brings data
+ * this app trusts may bring Svelte code of its own and a commercial license; an unsigned installed release brings data
  * only, as before (loader.ts).
  *
  * The private key never lives in a repository: `scripts/packs/sign-pack.ts` reads it from a file named on the command

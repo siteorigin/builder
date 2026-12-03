@@ -30,7 +30,10 @@ const CONTENT: ThemeContent = {
       b.place('cta.banner', { heading: 'Ready when you are', primaryLabel: 'Book', primaryLink: pageLink('home') })
     ])
   ],
-  styleVariations: [styleVariation({ id: 'ink', name: 'Ink', description: 'Dark accents.', tokens: { 'color.brand': '#112233' } })],
+  styleVariations: [
+    styleVariation({ id: 'ink', name: 'Ink', description: 'Dark accents.', tokens: { 'color.brand': '#112233' } }),
+    styleVariation({ id: 'paper', name: 'Paper', description: 'A pale ground.', tokens: { 'color.surface': '#fafaf5' } })
+  ],
   media: [{ id: 'room', file: 'media/room.webp', name: 'A room', alt: 'A bright room with a long table', width: 1600, height: 1067, license: 'CC0-1.0' }],
   siteKits: [
     siteKit(
@@ -271,5 +274,18 @@ describe('adding a page after its sample pictures (renderer/lib/theme-content.ts
     expect(afterSamples(4, { from: 6, to: 7 })).toBe(4);
     expect(afterSamples(4, undefined)).toBe(4);
     expect(afterSamples(undefined, { from: 4, to: 5 })).toBeUndefined();
+  });
+});
+
+describe('style variations, one after another', () => {
+  it('puts back what the last variation set before applying the next, and keeps the site’s other choices', () => {
+    let s = blank();
+    s.tokens.overrides['space.section'] = '6rem';
+    s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'ink' }]).state;
+    expect(s.tokens.overrides['color.brand']).toBe('#112233');
+    s = applyOperations(s, [{ type: 'theme.applyVariation', variationId: 'paper' }]).state;
+    expect(s.tokens.overrides['color.surface']).toBe('#fafaf5');
+    expect(Object.hasOwn(s.tokens.overrides, 'color.brand')).toBe(false);
+    expect(s.tokens.overrides['space.section']).toBe('6rem');
   });
 });
