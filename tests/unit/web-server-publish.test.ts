@@ -759,7 +759,12 @@ describe('publishing a site with a server to a Node.js app on the author’s own
   async function appSite() {
     const at = await site();
     const builder = fixtureServerBuilder();
-    const live = fakeLiveSite();
+    // Each request the check of the live site makes, with whether the app had been asked to restart by then.
+    const restartedAtCheck: boolean[] = [];
+    const live = fakeLiveSite((path) => {
+      restartedAtCheck.push(existsSync(join(at.host.root, APP, NODE_APP_RESTART_FILE)));
+      return path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    });
     at.c.hostingServerBuilder = builder;
     at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
     expect((await at.c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
@@ -769,7 +774,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     mkdirSync(join(at.host.root, APP, 'node_modules'));
     writeFileSync(join(at.host.root, APP, 'node_modules', 'kept.js'), 'cPanel’s');
     const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, publicUrl: 'https://books.example', trustedFingerprint: at.host.fingerprint, ...extra });
-    return { ...at, builder, live, app };
+    return { ...at, builder, live, restartedAtCheck, app };
   }
   /** Publish the site with a server to its target, as the editor confirms it. */
   const publishFull = async (c: Opened['c'], extra: { replaceSite?: true } = {}) => {
@@ -827,8 +832,13 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     // The app asked to restart after the record of the files was final, then the site checked at its address.
     const order = host.requests.filter((rq) => rq.includes(`/${APP}/.siteorigin-publish.json`) || rq.includes(`/${APP}/${NODE_APP_RESTART_FILE}`)).map((rq) => rq.replace(/ \/.*\//, ' '));
     expect(order.lastIndexOf(`OPEN w ${NODE_APP_RESTART_FILE.split('/').pop()}`)).toBe(order.length - 1);
-    expect(live.requests[0]).toBe('/');
+    expect(live.calls[0].url).toBe('https://books.example/');
+    expect(at.restartedAtCheck.length).toBeGreaterThan(0);
+    expect(at.restartedAtCheck.every(Boolean)).toBe(true);
     expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { receipt: { deployId: r.receipt.deployId, smoke: { status: 'passed' } } } });
+    // The static site's target saved again leaves the app's, and the receipt of what is live there, as they were.
+    expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, binding: { kind: 'folder' } });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { id: saved.binding!.id, receipt: { deployId: r.receipt.deployId } } });
 
     // Again, with nothing changed: no file sent again, and the app still asked to restart.
     const restarted = statSync(join(root, NODE_APP_RESTART_FILE)).mtimeMs;
@@ -838,6 +848,36 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const opened = host.requests.slice(before).filter((rq) => rq.startsWith('OPEN w '));
     expect(opened.filter((rq) => !rq.includes('.siteorigin-publish.json'))).toEqual([`OPEN w /${APP}/${NODE_APP_RESTART_FILE}`]);
     expect(statSync(join(root, NODE_APP_RESTART_FILE)).mtimeMs).toBeGreaterThan(restarted);
+  });
+
+  it('signs in to the app with the static site’s password for the very same sign-in alone, and keeps it for the app too', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    await trusted(at);
+    const signIns = host.signIns.length;
+    // Another port on the same server is another service: the static site's password is never sent to it.
+    expect(await c.hostingSetWebServer({ ...at.app({ port: host.port + 1 }), password: undefined })).toMatchObject({ ok: false, code: 'invalid', message: 'Enter the password to sign in with.' });
+    expect(await c.hostingSetWebServer({ ...at.app({ protocol: 'ftps', port: host.port }), password: undefined })).toMatchObject({ ok: false, code: 'invalid', message: 'Enter the password to sign in with.' });
+    const browse = { mode: 'full' as const, protocol: 'sftp' as const, host: '127.0.0.1', username: host.username, auth: 'password' as const, directory: '.' };
+    expect(await c.hostingBrowseWebServer({ ...browse, port: host.port + 1 })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(host.signIns.length).toBe(signIns);
+    // The very same sign-in: browsed and saved with it, with the identity accepted there.
+    expect(await c.hostingBrowseWebServer({ ...browse, port: host.port })).toMatchObject({ ok: true, folders: expect.arrayContaining(['apps', 'public_html']) });
+    const set = await c.hostingSetWebServer({ ...at.app({ trustedFingerprint: undefined }), password: undefined });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    expect(set.binding.server?.trustedFingerprint).toBe(host.fingerprint);
+    // The app's target found without a password of its own (as in a copy of the project): saved again with the static
+    // site's, it is kept for the app's target too.
+    const resolve = c.webServerCredentials.resolve.bind(c.webServerCredentials);
+    c.webServerCredentials.resolve = async (id, owner) => (id === set.binding!.id ? null : resolve(id, owner));
+    const kept = vi.spyOn(c.webServerCredentials, 'set');
+    try {
+      expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: true, binding: { id: set.binding.id } });
+      expect(kept.mock.calls.map(([id]) => id)).toEqual([set.binding.id]);
+    } finally {
+      kept.mockRestore();
+      c.webServerCredentials.resolve = resolve;
+    }
   });
 
   it('asks before replacing an app of the author’s own in the folder, and leaves its other files there', async () => {

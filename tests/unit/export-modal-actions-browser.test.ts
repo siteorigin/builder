@@ -453,7 +453,7 @@ const HOSTING_BRIDGE = `
         const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
         // A full site's target is a Node.js app (#3339), named by its folder.
         const app = request.mode === 'full';
-        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.12.0' } } : {}) });
+        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0' } } : {}) });
         // What the server can run (#3336), with the host report to copy.
         return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
       }
@@ -2799,6 +2799,54 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     ]);
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "browse").map((c) => c[1].mode)')).toEqual(['full']);
     expect(await panel.innerText()).toContain('FTPS to books@ftp.example.com, Node.js app in apps/books');
+  });
+
+  it('opens the Node.js app’s own form when the site gets a server, from the static site’s server and sign-in, and offers no subfolder for an app (#3339)', async () => {
+    const folder = { id: 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'folder', siteId: 'public_html', siteName: 'books.example', mode: 'static', receipt: null, replaces: null, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'public_html', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'k'.repeat(43) } };
+    await open({
+      setup: `window.__binding = null; window.__bind(${JSON.stringify(folder)}); window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.folder === 'apps/gone' ? { ok: false, code: 'not-found', message: 'SiteOrigin Builder can’t open the app’s folder apps/gone with this connection.', canMakeFolder: true } : null;`
+    });
+    const panel = page.getByTestId('web-server-host');
+    await expect.poll(() => panel.innerText()).toContain('SFTP to books@ftp.example.com, folder public_html');
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    // The app's own form: the static site's server and sign-in, and none of its folder or address.
+    await expect.poll(() => panel.getByTestId('web-server-app-note').count()).toBe(1);
+    expect(await panel.getByRole('radio', { name: 'SFTP' }).getAttribute('aria-checked')).toBe('true');
+    expect(await panel.getByLabel('Server', { exact: true }).inputValue()).toBe('ftp.example.com');
+    expect(await panel.getByLabel('User name').inputValue()).toBe('books');
+    expect(await panel.getByLabel('App folder', { exact: true }).inputValue()).toBe('');
+    // Its password is offered for the very same sign-in alone: not on another port.
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('Saved: leave empty to keep it');
+    await panel.getByLabel('Port').fill('2222');
+    expect(await panel.locator('input[type="password"]').getAttribute('placeholder')).toBe('');
+    await panel.getByLabel('Port').fill('');
+    await panel.getByLabel('Website address').fill('https://app.books.example/');
+    // An app folder the connection can't open is never offered to be made, whatever the answer says.
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/gone');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('can’t open the app’s folder apps/gone');
+    expect(await panel.getByTestId('web-server-make-folder').count()).toBe(0);
+    // At the home folder, Browse never offers the home folder itself as the app's.
+    await page.evaluate("window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['apps', 'public_html'], truncated: false })");
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await expect.poll(() => panel.getByTestId('web-server-folders').innerText()).toContain('apps');
+    expect(await panel.getByRole('button', { name: 'Use the home folder' }).count()).toBe(0);
+    await panel.getByRole('button', { name: 'Close folders' }).click();
+    await panel.getByLabel('App folder', { exact: true }).fill('apps/books');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to app.books.example on Web server');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
+      { mode: 'full', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'apps/gone', appRoot: 'apps/gone', publicUrl: 'https://app.books.example', auth: 'password' },
+      { mode: 'full', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'apps/books', appRoot: 'apps/books', publicUrl: 'https://app.books.example', auth: 'password' }
+    ]);
+    // An app of the author's own there: replaced at the author's word, with no subfolder to try it in.
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate("window.__settlePublish({ ok: false, code: 'existing-site', message: 'The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded.', found: ['package.json'], warnings: [] })");
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
+    expect(await outcome.getByRole('button', { name: 'Try it in a subfolder' }).count()).toBe(0);
+    expect(await outcome.getByRole('button', { name: 'Back up and replace the site' }).getAttribute('class')).toContain('btn-primary');
   });
 
   it('drops a browse’s answer once the server it was asked of changed, and sends no identity accepted for another server (#2660)', async () => {

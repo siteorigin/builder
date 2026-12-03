@@ -299,7 +299,8 @@ export function WebServerPanel({ binding, bindings, mode, disabled, refresh, hol
         // A server whose identity the author hasn't accepted: nothing was sent to it, and nothing saved.
         if (r.code === 'untrusted-server' && 'identity' in r) return void setChallenge({ endpoint, identity: r.identity, message: r.message, ...(make ? { make: folderKey(draft) } : {}) });
         // The folder isn't there and can be made: asked about, for this account and folder alone.
-        if ('canMakeFolder' in r && getState().snapshot?.workspaceKey === opening) return void setOffer({ endpoint, username: draft.username.trim(), folder: draft.folder.trim(), message: r.message });
+        // Never an app's folder, which cPanel makes: its message is said as any other.
+        if (!app && 'canMakeFolder' in r && getState().snapshot?.workspaceKey === opening) return void setOffer({ endpoint, username: draft.username.trim(), folder: draft.folder.trim(), message: r.message });
         return void setProblem(r.message);
       }
       // What the server can run, for the target saved: shown on its card, whether or not this form is still there.
