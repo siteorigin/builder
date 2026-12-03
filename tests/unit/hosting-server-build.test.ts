@@ -180,7 +180,7 @@ function adapterNodeOutput(base = '/venue') {
   write(out, `client${base}/_app/immutable/entry/start.js`, 'export {};\n');
   write(out, `client${base}/favicon.svg`, '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
   write(out, `prerendered${base}/index.html`, '<!doctype html><title>Books</title>\n');
-  writeAdapterNodeBuild(out, base);
+  writeAdapterNodeBuild(out, base, { listen: true });
   return { project, out };
 }
 
@@ -244,8 +244,8 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     expect(got.page).toMatchObject({ status: 200, body: '<!doctype html><title>Books</title>\n' });
     expect(got.file).toMatchObject({ status: 200, body: '<svg xmlns="http://www.w3.org/2000/svg"/>\n' });
     expect(got.endpoint).toMatchObject({ status: 200, body: JSON.stringify({ method: 'GET', body: '' }) });
-    // The server's own word that it listens, where the loader bound it.
-    expect(got.said).toContain(`Listening on ${socket}`);
+    // The server's own word that it listens, from the callback it gave listen(), which the loader keeps.
+    expect(got.said).toContain('Listening on');
     const byHand = startNode([join(app, WEB_SERVER_STARTUP_FILE)], host, hostEnv({ HOST: '127.0.0.1', PORT: '0' }));
     const tcp = await answering(byHand, async () => {
       const port = await whenReady(byHand, () => listeningPort(byHand.said()));

@@ -9,9 +9,6 @@
  * adapter's does. The site's own server answers `<base>/api/echo` with the method and body it was sent (saying it may
  * be cached, as an endpoint can), and 404 at any other address, and records that it started
  * (`globalThis.__siteServerStarted`) and each request it answered (`globalThis.__siteServerAnswered`).
- *
- * `index.js` starts that handler as the adapter's does: one listen() on SOCKET_PATH, or on HOST (every address) and
- * PORT (3000), saying where once it listens, after awaiting at its top level, so only import() can load it.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -22,9 +19,11 @@ const filesIn = (dir: string): string[] =>
 
 /**
  * `bypass`: a handler that serves the files on disk itself instead of through the settings module's tables, as a server
- * built otherwise would.
+ * built otherwise would. `listen`: `index.js` starts the server as the adapter's does, rather than only giving its
+ * handler: one listen() on SOCKET_PATH, or on HOST (every address) and PORT (3000), saying where as the adapter says it,
+ * after awaiting at its top level, so only import() can load it.
  */
-export function writeAdapterNodeBuild(out: string, base: string, opts: { bypass?: boolean } = {}): void {
+export function writeAdapterNodeBuild(out: string, base: string, opts: { bypass?: boolean; listen?: boolean } = {}): void {
   const mount = base.split('/').filter(Boolean);
   // Each file's size and hash, as the adapter measures them.
   const measured = (root: string, file: string) => {
@@ -105,9 +104,8 @@ export const handler = async (req, res) => {
 `
   );
   // What `node index.js` starts: the same handler, through the same settings module.
-  writeFileSync(
-    join(out, 'server', 'adapter-index.js'),
-    `import { createServer } from 'node:http';
+  const listens = `import { createServer } from 'node:http';
+import { format } from 'node:url';
 import { handler } from './handler.js';
 
 export const path = process.env.SOCKET_PATH || false;
@@ -117,11 +115,11 @@ await Promise.resolve();
 const server = createServer(handler);
 server.listen({ path, host, port }, () => {
 	const at = server.address();
-	console.log('Listening on ' + (path || (at && typeof at === 'object' ? 'http://' + host + ':' + at.port : at)));
+	console.log('Listening on ' + (path || (at && typeof at === 'object' ? format({ protocol: 'http:', hostname: at.address, port: at.port }) : format({ protocol: 'http:', hostname: host, port: String(port) }))));
 });
 export { handler, server };
-`
-  );
+`;
+  writeFileSync(join(out, 'server', 'adapter-index.js'), opts.listen ? listens : `import { handler } from './handler.js';\nexport { handler };\n`);
   writeFileSync(join(out, 'index.js'), `export * from './server/adapter-index.js';\n`);
   writeFileSync(join(out, 'handler.js'), `export * from './server/handler.js';\n`);
 }
