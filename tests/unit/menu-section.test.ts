@@ -32,17 +32,19 @@ describe('the Menu / price list outside its code (#2283)', () => {
   it('is written in the Markdown copy as its categories, each a heading over its items', () => {
     const md = markdown(withMenu().state);
     expect(md).toContain('Our menu');
-    expect(md).toContain('- **Gift card** $50');
+    expect(md).toContain('- **Gift card** — $50');
     const depth = (words: string) => new RegExp(`(#+) ${words}\\n`).exec(md)![1].length;
     expect(depth('Starters')).toBe(depth('Our menu') + 1);
-    expect(md).toMatch(/\n#+ Starters\n\n- \*\*Soup\*\* \$9\n {2}With bread\n {2}Vegan, GF\n- \*\*Olives\*\*\n\n#+ Mains\n\n- \*\*Pie\*\* \$18\n\nAsk about allergies/);
+    expect(md).toMatch(/\n#+ Starters\n\n- \*\*Soup\*\* — \$9 With bread \(Vegan, GF\)\n- \*\*Olives\*\*\n\n#+ Mains\n\n- \*\*Pie\*\* — \$18\n\nAsk about allergies/);
     expect(md.indexOf('Gift card')).toBeLessThan(md.indexOf('Starters'));
   });
 
   it('keeps an introduction, and words that look like Markdown literal', () => {
-    const md = markdown(withMenu({ eyebrow: 'Eat', lead: 'All day', items: [{ ...ITEMS[0], description: '# Nut warning' }] }).state);
+    const { state, owner, node } = withMenu({ eyebrow: 'Eat', lead: 'All day', items: [{ ...ITEMS[0], price: '', description: '# Nut warning' }] });
+    // With its name hidden, the description starts the item's line.
+    const md = markdown(hide(state, owner, node.id, 'name'));
     expect(md).toMatch(/Eat\n\n#+ Our menu\n\nAll day/);
-    expect(md).toContain('  \\# Nut warning');
+    expect(md).toContain('- \\# Nut warning (Vegan, GF)');
   });
 
   const searched = (s: ProjectState) => buildSearchIndex(s).find((e) => e.route === '/')!.text.split('\n');
