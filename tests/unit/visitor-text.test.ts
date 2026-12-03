@@ -228,7 +228,8 @@ describe('the generated wording', () => {
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' }, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
     const consent = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings', 'consentClose'];
     // The cart's and the storefront's words go only to a site that sells from a Shopify store, which this one does not.
-    const all = (drop: string[], banner = false) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k) && (banner || !consent.includes(k)) && !/^(cart|store)/.test(k));
+    // Nor do the words of a form's Turnstile check, to a site without one.
+    const all = (drop: string[], banner = false) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k) && (banner || !consent.includes(k)) && !/^(cart|store|formCheck)/.test(k));
     // No Light/Dark switch, language selector or consent banner on this site, so their words go nowhere, English or not.
     expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle', 'languages']), ur: all(['themeToggle', 'languages']) });
     s = apply(s, { type: 'token.setColorScheme', mode: 'toggle' });

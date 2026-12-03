@@ -1082,8 +1082,8 @@ describe('contact form', () => {
     expect(src).toContain("_gotcha");
     expect(src).toMatch(/<input [^>]*type="checkbox" name=\{honeypot\} tabindex="-1"/);
     expect(src).toMatch(/<input [^>]*type="text" name=\{honeypot\} tabindex="-1"/);
-    // Sending is refused until the form is ready and while a message is on its way.
-    expect(src).toMatch(/type="submit" disabled=\{!ready\} aria-disabled=\{status === 'sending' \? 'true' : undefined\}/);
+    // Sending is refused until the form is ready (and live, with Turnstile's check) and while a message is on its way.
+    expect(src).toMatch(/type="submit" disabled=\{!ready \|\| unchecked\} aria-disabled=\{status === 'sending' \? 'true' : undefined\}/);
     expect(src).toContain("if (!ready || status === 'sending') return;");
     expect(src).toContain('HTMLFormElement.prototype.reset.call(form)');
     // The live regions sit outside the form, which is aria-busy while sending: the confirmation and the failure

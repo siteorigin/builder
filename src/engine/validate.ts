@@ -62,7 +62,7 @@ import { STOREFRONT_PAGES } from '@shared/storefront/routes';
 import { isShopifyConnection, shopifyBindingProblem, shopifyConnectionProblem, type ShopifyBinding } from '@shared/shopify/connection';
 import { definitionShopifyBindings, placeKey, treeShopifyBindings, unresolvedBindingMessage, unresolvedShopifyBindings } from './shopify-bindings';
 import { verificationProblems } from '@shared/site-verification';
-import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
+import { formConnectionProblem, formNoun, isFormDefinition, readsFormServices, turnstileProblem, formFieldTitles, formFieldsAsSent, formKeyClashes, formRefusesClashes, formRefusesUnchoosable, formUnchoosable, namesFormFields, offersFormChoices } from '@shared/form-contract';
 import { FORM_FIELDS_PROP, takesChoiceSources, withChoiceSources } from '@shared/form-choice-sources';
 
 export interface Diagnostic {
@@ -738,6 +738,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     const props = Object.fromEntries(Object.entries(def.properties).map(([k, sch]) => [k, k in n.props ? n.props[k] : sch.default]));
     const unconnected = formConnectionDiagnostic(state, owner, label, n);
     if (unconnected) out.push(unconnected);
+    const siteKey = turnstileKeyDiagnostic(state, owner, label, n);
+    if (siteKey) out.push(siteKey);
     // A list bound from outside is only known where it is placed.
     if (namesFormFields(def) && !isBinding(props.fields)) {
       // A question connected to a collection offers what its query finds now.
@@ -1202,7 +1204,17 @@ export function websiteTrees(live: ProjectState): Array<{ owner: OwnerRef; tree:
  */
 export function websiteFormProblems(state: ProjectState): Diagnostic[] {
   const live = publishedState(state);
-  return websiteTrees(live).flatMap(({ owner, tree, label }) => Object.values(tree?.nodes ?? {}).flatMap((n) => formConnectionDiagnostic(live, owner, label, n) ?? []));
+  return websiteTrees(live).flatMap(({ owner, tree, label }) =>
+    Object.values(tree?.nodes ?? {}).flatMap((n) => [formConnectionDiagnostic(live, owner, label, n), turnstileKeyDiagnostic(live, owner, label, n)].filter((d) => !!d))
+  );
+}
+
+/** A form whose Cloudflare Turnstile site key can't be one: visitors can't send it. */
+export function turnstileKeyDiagnostic(state: ProjectState, owner: OwnerRef, label: string, node: GraphNode): Diagnostic | undefined {
+  const def = node.kind === 'instance' ? state.components[node.definitionId] : undefined;
+  if (!def || node.kind !== 'instance') return undefined;
+  const problem = turnstileProblem(def, node.props);
+  return problem ? { severity: 'warning', code: 'FORM_TURNSTILE_KEY', message: `${label}: the ${formNoun(def)}'s Cloudflare Turnstile site key is not one, so visitors cannot send the form. ${problem}`, owner, nodeId: node.id } : undefined;
 }
 
 /** A code component's text or web address property the published website uses that points at this computer (#3042). */
@@ -1296,7 +1308,7 @@ function localLinkHost(value: unknown): string | null {
 
 /** The website's forms visitors cannot send (websiteFormProblems) as export notes, each leading to its form's settings. */
 export function websiteFormNotes(state: ProjectState): ExportNote[] {
-  return websiteFormProblems(state).flatMap((d): ExportNote[] => (d.owner && d.nodeId ? [{ message: d.message, destination: { kind: 'form', owner: d.owner as OwnerRef, nodeId: d.nodeId, setting: 'connection' } }] : []));
+  return websiteFormProblems(state).flatMap((d): ExportNote[] => (d.owner && d.nodeId ? [{ message: d.message, destination: { kind: 'form', owner: d.owner as OwnerRef, nodeId: d.nodeId, setting: d.code === 'FORM_TURNSTILE_KEY' ? 'turnstile' : 'connection' } }] : []));
 }
 
 /**

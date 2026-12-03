@@ -119,6 +119,23 @@ describe('the handover section of an exported README', () => {
     expect(text).not.toContain('abc123');
   });
 
+  it('says which forms send after Cloudflare Turnstile’s check, and whose account the widget is in (#2625)', () => {
+    const s = handoverSite();
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    expect(projectHandover(s, trees(s))).not.toContain('Turnstile');
+    const set = (nodeId: string) => apply(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'turnstileSiteKey', value: '0x4AAAAAAADnPIDROrmt1Wwj' }]);
+    const text = projectHandover(set('n_form2'), trees(set('n_form2')));
+    expect(text).toMatch(/Home[^\n]*Web3Forms \(an access key is set\), after Cloudflare Turnstile’s check/);
+    expect(text).toMatch(/Cloudflare account that made it, with the hostnames it works on/);
+    expect(text).not.toContain('0x4AAAAAAADnPIDROrmt1Wwj');
+    // A form endpoint's line says it too.
+    const at = (prop: string, value: string) => ({ type: 'instance.setProp' as const, owner, nodeId: 'n_form', prop, value });
+    const endpoint = apply(s, [at('provider', 'endpoint'), at('endpoint', 'https://formspree.io/f/abc123'), at('turnstileSiteKey', '0x4AAAAAAADnPIDROrmt1Wwj')]);
+    expect(projectHandover(endpoint, trees(endpoint))).toMatch(/a form endpoint at [^\n]*formspree\.io[^\n]*, after Cloudflare Turnstile’s check/);
+    // Netlify Forms doesn't take one: the key kept on that form does nothing.
+    expect(projectHandover(set('n_form'), trees(set('n_form')))).not.toContain('Turnstile');
+  });
+
   it('names the host the site publishes to, beside the host the folder’s own rules are written for (#2642)', () => {
     const s = createStarterState('business', 'Plain', false);
     expect(projectHandover(s, trees(s))).toContain('- Redirect and caching rules are written for Cloudflare Pages, Netlify, Vercel and Apache or LiteSpeed (cPanel hosting)\n');

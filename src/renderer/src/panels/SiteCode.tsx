@@ -8,19 +8,22 @@ import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
 import { setState } from '../store';
 
-/** What the Integrations section's closed heading says: how many are added, and whether visitors are asked first. */
-export function integrationsScope(site: SiteDoc): string | undefined {
+/**
+ * What the Integrations section's closed heading says: how many are added, and whether visitors are asked first.
+ * `turnstile`: a form on the website shows Cloudflare Turnstile's check, which waits for consent too.
+ */
+export function integrationsScope(site: SiteDoc, turnstile = false): string | undefined {
   // Named while one or two are added, so the closed heading says which; counted past that.
   const names = addedIntegrations(site).map((id) => INTEGRATIONS.find((i) => i.id === id)?.name ?? id);
   const added = names.length > 2 ? `${names.length} added` : names.join(' and ');
   // Consent is said as what visitors meet: a banner only once something waits for it.
-  const consent = asksConsent(site) ? (waitingFor(site).length ? 'asks for consent' : 'consent on, nothing waiting') : '';
+  const consent = asksConsent(site) ? (waitingFor(site, turnstile).length ? 'asks for consent' : 'consent on, nothing waiting') : '';
   return [added, consent].filter(Boolean).join(', ') || undefined;
 }
 
-/** What waits for a visitor's consent on a site that asks: the integrations that run, then what the head code holds back. */
-function waitingFor(site: SiteDoc): string[] {
-  const names = usableIntegrations(site).map(({ integration }) => integration.name);
+/** What waits for a visitor's consent on a site that asks: the integrations that run, the forms' Turnstile check, then what the head code holds back. */
+function waitingFor(site: SiteDoc, turnstile: boolean): string[] {
+  const names = [...usableIntegrations(site).map(({ integration }) => integration.name), ...(turnstile ? ['Cloudflare Turnstile in your forms'] : [])];
   return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'your head code’s scripts and outside resources'] : names;
 }
 
@@ -168,10 +171,10 @@ const typedSettings = ({ fields }: Integration, typed: Record<string, string>) =
  * Site settings' Integrations section: services the website works with, each added from what it needs (its site ID,
  * domain or token, and any address of the author's own) and removed with one button (shared/integrations.ts). A new
  * one's settings stay in its form until Add saves them, so putting it back (Cancel, or Escape) adds nothing; an added
- * one's settings save one by one as they are changed, as other settings do. `onChange` gives null when the change is
- * refused.
+ * one's settings save one by one as they are changed, as other settings do. `turnstile`: a form on the website shows
+ * Turnstile's check. `onChange` gives null when the change is refused.
  */
-export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange: (patch: Record<string, unknown>) => unknown }) {
+export function IntegrationFields({ site, turnstile = false, onChange }: { site: SiteDoc; turnstile?: boolean; onChange: (patch: Record<string, unknown>) => unknown }) {
   const added = addedIntegrations(site);
   // The integration being added, and what is typed for it, by setting.
   const [adding, setAdding] = useState<string | null>(null);
@@ -183,7 +186,7 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
   const [problems, setProblems] = useState<Record<string, DraftProblem | null>>({});
   const stopAdding = () => (setAdding(null), setTyped({}), setAddProblem(null));
   const asks = asksConsent(site);
-  const waiting = waitingFor(site);
+  const waiting = waitingFor(site, turnstile);
   return (
     <>
       <SwitchRow
@@ -192,7 +195,7 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
         onChange={(v) => onChange({ privacyConsent: v })}
         label="Ask visitors for consent"
         hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : 'Turn on to ask each visitor before analytics load.'}
-        info="Integrations, and the head code’s scripts and outside resources, wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
+        info="Integrations, the forms’ Cloudflare Turnstile checks, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}
       <div className="site-integrations">

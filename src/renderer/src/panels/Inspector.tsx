@@ -75,7 +75,7 @@ import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import { codePartImage, type UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
-import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
+import { TURNSTILE_PROP, formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
 import { CHOICE_SOURCE_TYPES, takesChoiceSources } from '@shared/form-choice-sources';
 import { FormChoiceSource } from './FormChoiceSource';
 import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
@@ -195,6 +195,16 @@ function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (rout
       {service.setup}
       {service.files && <span className="field-hint-note">{service.files}</span>}
       {service.projectEndpoints && pick && !isBinding(value) && <FormEndpointPicks value={value} onPick={pick} />}
+    </>
+  );
+}
+
+/** Under a form's Turnstile site key: where its secret key goes, and what is wrong with the one entered. */
+function turnstileHint({ setup, problem }: NonNullable<FormServiceSetup['turnstile']>): ReactNode {
+  return (
+    <>
+      {problem && <span className="field-warning">{problem}</span>}
+      {setup}
     </>
   );
 }
@@ -1758,7 +1768,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
-                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
+                  hint={hostWarning && key === 'provider' ? <span className="field-warning">{hostWarning}</span> : service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : service?.turnstile && key === TURNSTILE_PROP ? turnstileHint(service.turnstile) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}

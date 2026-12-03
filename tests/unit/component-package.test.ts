@@ -963,17 +963,20 @@ describe('component packages: export and import (#371)', () => {
     const s = await blank('Forms');
     const owner = home(s);
     const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
-    const form = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://forms.example.com/f/abc', accessKey: 'secret-key' } }] }, { label: 'Form' }));
+    const form = ok(await s.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form', props: { provider: 'endpoint', endpoint: 'https://forms.example.com/f/abc', accessKey: 'secret-key', turnstileSiteKey: '0x4AAAAAAADnPIDROrmt1Wwj' } }] }, { label: 'Form' }));
     expect(form.ok, form.error?.message).toBe(true);
     const defId = ok(await s.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Contact band' }] }, { label: 'Create' })).results![0].definitionId as string;
     const { path } = await exportTo(s, defId);
     expect(readFileSync(path, 'utf8')).toContain('https://forms.example.com/f/abc');
+    expect(readFileSync(path, 'utf8')).toContain('0x4AAAAAAADnPIDROrmt1Wwj');
     const dest = await blank('Dest');
     const r = ok(await importInto(dest, path, { codeAllowed: false }));
     const landed = dest.state.components[r.results!.at(-1)!.definitionId as string];
     const text = JSON.stringify(landed);
     expect(text).not.toContain('https://forms.example.com/f/abc');
     expect(text).not.toContain('secret-key');
+    // Nor the author's own Turnstile widget, whose secret key is in the author's service.
+    expect(text).not.toContain('0x4AAAAAAADnPIDROrmt1Wwj');
 
     // Passed down through another component's property, however deep, it is emptied all the same.
     const inner = landedInner(s, defId);

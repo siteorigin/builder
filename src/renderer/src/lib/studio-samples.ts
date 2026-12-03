@@ -6,7 +6,7 @@
 import type { ComponentDefinition, ListItem, ListProp, ObjectProp, PropSchema, ScalarPropSchema, StringProp } from '@shared/types';
 import { isImageBlock, isListBlock, mapRuns, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 import { MAX_RICH_BLOCKS, MAX_RICH_CHARS } from '@engine/values';
-import { FORM_SERVICES, namesFormFields, readsFormServices } from '@shared/form-contract';
+import { FORM_SERVICES, TURNSTILE_PROP, namesFormFields, readsFormServices } from '@shared/form-contract';
 
 /** What the studio fills the component with: its starting content, long copy, or nothing in the fields that can be empty. */
 export type StudioSample = 'defaults' | 'long' | 'empty';
@@ -171,7 +171,7 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
   const formKey = namesFormFields(def) ? 'name' : undefined;
   // Settings read as data however they are written: what a form service needs (a Netlify form name, an access key),
   // and the collection, category, tag and pinned entry an entry feed lists.
-  const dataProps = new Set<string>(readsFormServices(def) ? Object.values(FORM_SERVICES).map((s) => s.prop) : []);
+  const dataProps = new Set<string>(readsFormServices(def) ? [...Object.values(FORM_SERVICES).map((s) => s.prop), TURNSTILE_PROP] : []);
   if (Object.values(def.properties).some((s) => s.type === 'list' && s.feed === 'entries')) for (const p of ['collection', 'category', 'tag', 'entry']) dataProps.add(p);
   for (const [name, schema] of Object.entries(def.properties) as Array<[string, PropSchema]>) {
     let v: unknown;
