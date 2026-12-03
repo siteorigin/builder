@@ -11,6 +11,7 @@ import type { Component } from 'svelte';
 import { chromium, type Browser } from 'playwright';
 import type { ComponentDefinition, GraphNode, InstanceNode, ListItem, ListProp, PageDoc, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
+import { richTextToPlain, toRichText, type RichText } from '@shared/richtext';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
@@ -1168,13 +1169,13 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const [faqPage, ...more] = ofType(head, 'FAQPage');
     expect(more).toEqual([]);
     const faq = firstOf(s, contact, 'faq.list');
-    const items = faq.props.items as Array<{ question: string; answer: string }>;
+    const items = faq.props.items as Array<{ question: string; answer: RichText }>;
     expect(faqPage).toMatchObject({ '@type': ['WebPage', 'FAQPage'], '@id': `${page}#webpage` });
-    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
+    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: richTextToPlain(i.answer) } })));
     // Each question and answer is one the page shows, in the order it shows them.
     const text = shownText(body);
     let at = 0;
-    for (const i of items) for (const words of [i.question, i.answer]) {
+    for (const i of items) for (const words of [i.question, richTextToPlain(i.answer)]) {
       const found = text.indexOf(words, at);
       expect(found, words).toBeGreaterThanOrEqual(at);
       at = found;
@@ -1208,10 +1209,34 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const s = publishedRelease();
     s.site.baseUrl = 'https://studio.example';
     const contact = byTitle(s, 'Contact');
-    const items = firstOf(s, contact, 'faq.list').props.items as Array<{ question: string; answer: string }>;
+    const items = firstOf(s, contact, 'faq.list').props.items as Array<{ question: string; answer: RichText }>;
     const [faqPage] = ofType((await renderPage(s, contact)).head, 'FAQPage');
     expect(faqPage).toMatchObject({ '@type': ['WebPage', 'FAQPage'], '@id': `https://studio.example${contact.route}#webpage` });
-    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
+    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: richTextToPlain(i.answer) } })));
+  });
+
+  it('shows the shipped theme’s formatted drawers, says them to search engines as plain words, and keeps their form in the Markdown (#2178)', async () => {
+    const s = publishedRelease();
+    s.site.baseUrl = 'https://studio.example';
+    const contact = byTitle(s, 'Contact');
+    const faq = firstOf(s, contact, 'faq.list');
+    const set = (prop: string, value: unknown) => ({ type: 'instance.setProp', owner: pageOwner(s, contact.id), nodeId: faq.id, prop, value }) as EditOperation;
+    const answer = 'Bring **these**\n\n- Apron\n- Clay\n\nDownload the [syllabus](https://files.example/pottery.pdf)';
+    const t = applyOperations(s, [set('items', [{ id: 'w1', question: 'Week 1', answer }])]).state;
+    const { head, body } = await renderPage(t, byTitle(t, 'Contact'));
+    const drawer = /<details[\s\S]*?<\/details>/.exec(body)![0].replace(/<!--[\s\S]*?-->/g, '');
+    expect(drawer).toContain('<strong>these</strong>');
+    expect(drawer).toMatch(/<ul[^>]*>\s*<li[^>]*>Apron<\/li>\s*<li[^>]*>Clay<\/li>\s*<\/ul>/);
+    expect(drawer).toMatch(/<a [^>]*href="https:\/\/files\.example\/pottery\.pdf"[^>]*>syllabus<\/a>/);
+    const [faqPage] = ofType(head, 'FAQPage');
+    expect(faqPage.mainEntity).toEqual([{ '@type': 'Question', name: 'Week 1', acceptedAnswer: { '@type': 'Answer', text: 'Bring these Apron Clay Download the syllabus' } }]);
+    // Left out of the structured data, the drawer still reads as formatted in the page's Markdown copy.
+    const off = applyOperations(t, [set('structuredData', false), { type: 'site.update', markdownMirrors: true } as EditOperation]).state;
+    const shown = await renderPage(off, byTitle(off, 'Contact'));
+    expect(ofType(shown.head, 'FAQPage')).toEqual([]);
+    expect(shown.body).toContain('<strong>these</strong>');
+    const markdown = generateProject(off).get(`static${contact.route}index.html.md`)!;
+    for (const line of ['Bring **these**', '- Apron', '- Clay', '[syllabus](https://files.example/pottery.pdf)']) expect(markdown).toContain(line);
   });
 
   it('says nothing of an FAQ whose placement leaves it out of the structured data, still showing its drawers (#1943)', async () => {
@@ -1223,7 +1248,7 @@ describe('structured data on a page with contact details and an FAQ', () => {
       // The release's code, read through its outline, or a design built in the editor, read from its own tree.
       expect(def.kind, label).toBe(label === 'shipped' ? 'code' : 'managed');
       expect(def.properties.structuredData, label).toMatchObject({ type: 'boolean', default: true });
-      const items = faq.props.items as Array<{ question: string; answer: string }>;
+      const items = faq.props.items as Array<{ question: string; answer: RichText }>;
       // A new placement stores the default, on; one without the value takes the property's default.
       expect(faq.props.structuredData, label).toBe(true);
       expect(ofType((await renderPage(s, contact)).head, 'FAQPage'), label).toHaveLength(1);
@@ -1234,7 +1259,7 @@ describe('structured data on a page with contact details and an FAQ', () => {
       expect(ofType(head, 'FAQPage'), label).toEqual([]);
       expect(head, label).not.toContain('"Question"');
       expect(shownText(body), label).toContain(items[0].question);
-      expect(shownText(body), label).toContain(items[0].answer);
+      expect(shownText(body), label).toContain(richTextToPlain(items[0].answer));
     }
   });
 
@@ -1242,15 +1267,15 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const s = publishedRelease();
     const contact = byTitle(s, 'Contact');
     const faq = firstOf(s, contact, 'faq.list');
-    const items = faq.props.items as Array<{ question: string; answer: string }>;
+    const items = faq.props.items as Array<{ question: string; answer: RichText }>;
     const result = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'faq.list', index: 0 } as EditOperation]);
     const t = result.state;
     const syllabus = t.pages[contact.id].nodes[result.results[0].nodeId as string] as InstanceNode;
-    syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: 'Wedging, throwing and trimming.' }] };
+    syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: toRichText('Wedging, **throwing** and trimming.') }] };
     const { head, body } = await renderPage(t, t.pages[contact.id] as PageDoc);
     expect(shownText(body)).toContain('Week 1: Clay bodies');
     const [faqPage] = ofType(head, 'FAQPage');
-    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
+    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: richTextToPlain(i.answer) } })));
   });
 
   it('leaves out what the shipped theme’s FAQ and Contact details hide, and what a design around them hides', () => {
@@ -1259,7 +1284,7 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const faq = firstOf(s, contact, 'faq.list');
     const details = firstOf(s, contact, 'contact.details');
     const items = faq.props.items as ListItem[];
-    const pairs = (list: ListItem[]) => list.map((i) => ({ question: i.question, answer: i.answer }));
+    const pairs = (list: ListItem[]) => list.map((i) => ({ question: i.question, answer: richTextToPlain(i.answer as RichText) }));
     const facts = { email: ['hello@example.com'], telephone: ['+1 555 0134'], address: ['12 Harbor Lane, Millbrook'] };
     expect(structuredContent(s, contact)).toEqual({ faq: pairs(items), businesses: [facts] });
     // One question hidden at every size by its own item styles, and a contact method by the placement's part.
@@ -1385,9 +1410,9 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const s = published();
     const contact = byTitle(s, 'Contact');
     const faq = firstOf(s, contact, 'faq.list');
-    const items = faq.props.items as Array<{ id: string; question: string; answer: string }>;
-    items[0].answer = 'Yes </script><script>alert(1)</script> & “quoted”\nacross lines';
-    items[1].answer = '   ';
+    const items = faq.props.items as Array<{ id: string; question: string; answer: RichText }>;
+    items[0].answer = [{ type: 'p', spans: [{ text: 'Yes </script><script>alert(1)</script> & “quoted”\nacross lines' }] }];
+    items[1].answer = [{ type: 'p', spans: [{ text: '   ' }] }];
     // A second FAQ inside a section's slot on the same page, and a third hidden at every size.
     const r = applyOperations(s, [{ type: 'node.insert', owner: pageOwner(s, contact.id), parentId: null, index: 0, componentId: 'layout.section' }]);
     let t = r.state;
@@ -1403,8 +1428,8 @@ describe('structured data on a page with contact details and an FAQ', () => {
     expect(head.match(/<script/g)).toHaveLength(1);
     const [faqPage] = ofType(head, 'FAQPage');
     const entries = faqPage.mainEntity as Array<{ name: string; acceptedAnswer: { text: string } }>;
-    const innerItems = inner.props.items as Array<{ question: string; answer: string }>;
-    const outerItems = (byTitle(t, 'Contact').nodes[faq.id] as InstanceNode).props.items as Array<{ question: string; answer: string }>;
+    const innerItems = inner.props.items as Array<{ question: string; answer: RichText }>;
+    const outerItems = (byTitle(t, 'Contact').nodes[faq.id] as InstanceNode).props.items as Array<{ question: string; answer: RichText }>;
     expect(entries.map((e) => e.name)).toEqual([...innerItems.map((i) => i.question), outerItems[0].question, ...outerItems.slice(2).map((i) => i.question)]);
     expect(entries[innerItems.length].acceptedAnswer.text).toBe('Yes </script><script>alert(1)</script> & “quoted” across lines');
     // With no public address there is nothing to hang the graph's entities off: the page carries no structured data,

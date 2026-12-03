@@ -283,7 +283,7 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
       ]
     });
     expect(text(questions.props.body as RichText)).toEqual(['h3:Questions']);
-    expect(faq.props).toMatchObject({ items: [{ question: 'Do you deliver?', answer: 'Within five miles.' }], structuredData: false });
+    expect(faq.props).toMatchObject({ items: [{ question: 'Do you deliver?', answer: [{ type: 'p', spans: [{ text: 'Within five miles.' }] }] }], structuredData: false });
     expect(testimonials.props).toMatchObject({ items: [{ quote: 'Best rye in town.', name: 'Ada', role: 'Neighbour', portrait: { assetId: expect.stringMatching(/^a_el/), alt: 'Ada' } }, { quote: 'Worth the queue.', name: 'Ben', role: '' }] });
     // Each tab's text kept whole, its link to the imported page.
     const tabItems = tabs.props.tabs as Array<{ label: string; copy: RichText }>;

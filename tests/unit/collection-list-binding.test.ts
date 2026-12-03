@@ -226,6 +226,13 @@ describe('an entry page showing a list field through a section', () => {
     const p = placed('faq.list');
     const s = run(p.s, bind(p.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'answer' } }), { type: 'node.setBinding', owner: SERVICES, nodeId: p.id, field: 'when', binding: { $entry: 'field.facts' } });
     expect(errors(s)).toEqual([]);
+    // Text every row fills stands for the drawer's required rich text: each row's is a paragraph of its words (#2178).
+    expect(items(s, p.id, 'en_paint').map((i) => i.answer)).toEqual([[{ type: 'p', spans: [{ text: 'Yes' }] }], [{ type: 'p', spans: [{ text: 'Two days' }] }]]);
+    // Text a row may leave empty does not.
+    const loose = run(studio(), { type: 'collection.update', collectionId: 'services', fields: { facts: { ...FACTS, fields: { ...FACTS.fields, answer: { type: 'string', label: 'Answer' } } } } } as unknown as EditOperation);
+    const q = placed('faq.list', loose);
+    expect(refusal(q.s, bind(q.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'answer' } }))).toMatch(/“Content” is required, but “Answer” can be empty/);
+    expect(refusal(q.s, bind(q.id, 'items', { $entry: 'field.facts', fields: { question: 'name', answer: 'years' } }))).toMatch(/“Content” of “Items” is filled from a cell of “Facts” that cannot fill it/);
     const files = generateProject(publishedState(s));
     const paint = await serverHtml(files, 'entry-list-binding-', 'src/routes/services/painting/+page.svelte');
     const HEADING = 'What clients ask before we start';

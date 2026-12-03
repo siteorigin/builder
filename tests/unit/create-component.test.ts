@@ -18,6 +18,7 @@ import { getTheme } from '@catalogue/index';
 import { developerModeRefusal } from '@engine/developer-mode';
 import { repeatedPartList } from '@shared/item-styles';
 import type { EditOperation } from '@shared/ops';
+import { richTextToPlain, type RichText } from '@shared/richtext';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -386,9 +387,9 @@ describe('a theme section set up on a page (#2148)', () => {
     const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From ten.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: string }>;
+    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: RichText }>;
     expect(new Set(items.map((i) => i.id)).size).toBe(2);
-    expect(items.map((i) => [i.question, i.answer])).toEqual([
+    expect(items.map((i) => [i.question, richTextToPlain(i.answer)])).toEqual([
       ['Do you open on Sundays?', 'From ten.'],
       ['Is there parking?', 'Behind the hall.']
     ]);

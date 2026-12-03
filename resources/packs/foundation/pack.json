@@ -2368,6 +2368,36 @@
 				}
 			},
 			{
+				"id": "faq-syllabus",
+				"componentId": "faq.list",
+				"keywords": [
+					"accordion",
+					"syllabus",
+					"curriculum",
+					"course",
+					"itinerary",
+					"schedule",
+					"specifications"
+				],
+				"description": "An accordion that is not questions and answers: a course outline, an itinerary or specifications",
+				"props": {
+					"eyebrow": "Course outline",
+					"heading": "What you will learn",
+					"lead": "",
+					"items": [
+						{
+							"question": "Week 1: Hand building",
+							"answer": "You make **pinch pots and coils**.\n\n- Preparing clay\n- Joining with slip"
+						},
+						{
+							"question": "Week 2: The wheel",
+							"answer": "Centering first, then your first bowls."
+						}
+					],
+					"structuredData": false
+				}
+			},
+			{
 				"id": "pages-portfolio",
 				"componentId": "content.pages",
 				"keywords": [
@@ -9728,7 +9758,7 @@
 			"componentId": "faq.list",
 			"contractVersion": 1,
 			"name": "FAQ",
-			"description": "Frequently asked questions with accessible expandable answers, the heading beside the list on wide screens.",
+			"description": "Expandable rows, each a heading that opens to formatted text: frequently asked questions, a syllabus, an itinerary or specifications. The section heading sits beside the rows on wide screens.",
 			"category": "conversion",
 			"tags": [
 				"faq",
@@ -9736,7 +9766,11 @@
 				"answers",
 				"accordion",
 				"help",
-				"support"
+				"support",
+				"syllabus",
+				"curriculum",
+				"itinerary",
+				"specifications"
 			],
 			"icon": "circle-question-mark",
 			"properties": {
@@ -9792,21 +9826,30 @@
 				},
 				"items": {
 					"type": "list",
-					"label": "Questions",
-					"itemLabel": "Question",
+					"label": "Items",
+					"itemLabel": "Item",
 					"fields": {
 						"question": {
 							"type": "string",
-							"label": "Question",
+							"label": "Heading",
 							"default": "Question?",
 							"required": true,
 							"sampleDefault": true
 						},
 						"answer": {
-							"type": "string",
-							"label": "Answer",
-							"default": "Answer.",
-							"multiline": true,
+							"type": "richtext",
+							"label": "Content",
+							"default": [
+								{
+									"type": "p",
+									"spans": [
+										{
+											"text": "Answer."
+										}
+									]
+								}
+							],
+							"codeForm": "blocks",
 							"required": true,
 							"sampleDefault": true
 						}
@@ -9815,27 +9858,72 @@
 						{
 							"id": "item-1",
 							"question": "What happens at a consultation visit?",
-							"answer": "After a free first call, we spend two hours in your home, looking at the space and how you use it. Within the week you get a written summary and guidance on budget, for a fixed $350."
+							"answer": [
+								{
+									"type": "p",
+									"spans": [
+										{
+											"text": "After a free first call, we spend two hours in your home, looking at the space and how you use it. Within the week you get a written summary and guidance on budget, for a fixed $350."
+										}
+									]
+								}
+							]
 						},
 						{
 							"id": "item-2",
 							"question": "How long does a typical project take?",
-							"answer": "Most design projects take six to ten weeks from the first meeting to final drawings. We agree a schedule with you at the start."
+							"answer": [
+								{
+									"type": "p",
+									"spans": [
+										{
+											"text": "Most design projects take six to ten weeks from the first meeting to final drawings. We agree a schedule with you at the start."
+										}
+									]
+								}
+							]
 						},
 						{
 							"id": "item-3",
 							"question": "How are your fees calculated?",
-							"answer": "We quote a fixed fee for each stage once we understand the scope, so you always know the cost before work begins."
+							"answer": [
+								{
+									"type": "p",
+									"spans": [
+										{
+											"text": "We quote a fixed fee for each stage once we understand the scope, so you always know the cost before work begins."
+										}
+									]
+								}
+							]
 						},
 						{
 							"id": "item-4",
 							"question": "Do you work outside the local area?",
-							"answer": "Yes. We regularly work across the region and can arrange remote consultations for early planning."
+							"answer": [
+								{
+									"type": "p",
+									"spans": [
+										{
+											"text": "Yes. We regularly work across the region and can arrange remote consultations for early planning."
+										}
+									]
+								}
+							]
 						},
 						{
 							"id": "item-5",
 							"question": "Can you recommend builders?",
-							"answer": "We work with a small group of trusted contractors and are happy to introduce them, or to work with your own builder."
+							"answer": [
+								{
+									"type": "p",
+									"spans": [
+										{
+											"text": "We work with a small group of trusted contractors and are happy to introduce them, or to work with your own builder."
+										}
+									]
+								}
+							]
 						}
 					],
 					"max": 30,
@@ -9846,7 +9934,7 @@
 					"type": "boolean",
 					"label": "Include in FAQ structured data",
 					"default": true,
-					"description": "Tells search engines these are questions and answers. Turn it off when the drawers hold something else, such as a syllabus, an itinerary or specifications."
+					"description": "Tells search engines the items are questions and answers. Turn it off when they hold something else, such as a syllabus, an itinerary or specifications."
 				}
 			},
 			"parts": {
@@ -9868,7 +9956,7 @@
 				},
 				"item": {
 					"nodeId": "item",
-					"label": "Question",
+					"label": "Item",
 					"styleControls": [
 						"background",
 						"border",
@@ -9878,7 +9966,7 @@
 				},
 				"question": {
 					"nodeId": "question",
-					"label": "Question text",
+					"label": "Item heading",
 					"styleControls": [
 						"textStyle",
 						"color"
@@ -9887,7 +9975,7 @@
 				},
 				"answer": {
 					"nodeId": "answer",
-					"label": "Answer",
+					"label": "Item content",
 					"styleControls": [
 						"textStyle",
 						"color"
@@ -9930,12 +10018,31 @@
 							}
 						]
 					}
+				},
+				{
+					"description": "A pottery school's course outline, week by week",
+					"props": {
+						"eyebrow": "Course outline",
+						"heading": "What you will make in six weeks",
+						"lead": "",
+						"structuredData": false,
+						"items": [
+							{
+								"question": "Weeks 1 and 2: Hand building",
+								"answer": "You start with **pinch pots and coils**, and finish with a lidded jar.\n\n- Wedging and preparing clay\n- Joining with slip\n- Smoothing and burnishing"
+							},
+							{
+								"question": "Weeks 3 to 6: Throwing on the wheel",
+								"answer": "Centering first, then cylinders and bowls. You choose two pieces for the [kiln](/kiln/)."
+							}
+						]
+					}
 				}
 			],
 			"id": "foundation.faq.list",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * FAQ: questions that open to their answers, under a heading that sits beside them from desktop up. Each question\n\t * is a native disclosure, so it opens with the keyboard and reads correctly without any script.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport SoIcon from '../runtime/Icon.svelte';\n\n\tlet {\n\t\teyebrow = 'Questions',\n\t\theading = 'What clients ask before we start',\n\t\theadingLevel = 'h2',\n\t\tlead = 'If yours is not here, email the studio and we will reply within two working days.',\n\t\titems,\n\t\tstructuredData = true,\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['faq', 'so-section', `faq--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"faq__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"faq__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"faq__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['faq__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"faq__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(items)}\n\t\t\t<div class=\"faq__list\">\n\t\t\t\t{#each items as item (item.id)}\n\t\t\t\t\t<details class={['faq__item', so_o?.item, so_oi?.[item.id]?.item]}>\n\t\t\t\t\t\t<summary class=\"faq__summary\">\n\t\t\t\t\t\t\t<span data-so-text={so_text?.('items.question', item.id)} class={['faq__question', so_o?.question, so_oi?.[item.id]?.question]}>{item.question}</span>\n\t\t\t\t\t\t\t<span class=\"faq__mark\" aria-hidden=\"true\"><SoIcon name=\"plus\" class=\"faq__icon\" /></span>\n\t\t\t\t\t\t</summary>\n\t\t\t\t\t\t<p data-so-text={so_text?.('items.answer', item.id)} class={['faq__answer', so_o?.answer, so_oi?.[item.id]?.answer]}>{item.answer}</p>\n\t\t\t\t\t</details>\n\t\t\t\t{/each}\n\t\t\t</div>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.faq {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.faq:where(.faq--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.faq:where(.faq--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.faq__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t/* The eyebrow sits on the heading; the lead takes a step of its own. */\n\t.faq__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.faq__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.faq--tone-inverse) .faq__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.faq__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.faq__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.faq--tone-inverse) .faq__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t/* Rows under one hairline, each ruled off below: rows, not boxes. */\n\t.faq__list {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tborder-block-start: 1px solid color-mix(in srgb, currentColor 14%, transparent);\n\t}\n\t.faq__item {\n\t\tborder-block-end: 1px solid color-mix(in srgb, currentColor 14%, transparent);\n\t}\n\t.faq__summary {\n\t\tdisplay: flex;\n\t\talign-items: start;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-lg);\n\t\tpadding-block: var(--so-space-lg);\n\t\tcursor: pointer;\n\t\tlist-style: none;\n\t}\n\t.faq__summary::-webkit-details-marker {\n\t\tdisplay: none;\n\t}\n\t.faq__question {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t}\n\t/* One line of the question tall, so the mark sits level with its first line however the question wraps. */\n\t.faq__mark {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tflex-shrink: 0;\n\t\theight: 1lh;\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t}\n\t:where(.faq__mark) :global(.faq__icon) {\n\t\tfont-size: 1rem;\n\t\tcolor: var(--so-color-muted);\n\t\ttransition: color 150ms cubic-bezier(0.2, 0, 0, 1), rotate 150ms cubic-bezier(0.2, 0, 0, 1);\n\t}\n\t:where(.faq--tone-inverse .faq__mark) :global(.faq__icon) {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t:where(.faq__item[open] .faq__mark) :global(.faq__icon) {\n\t\trotate: 45deg;\n\t}\n\t@media (hover: hover) {\n\t\t:where(.faq__summary:hover .faq__mark) :global(.faq__icon) {\n\t\t\tcolor: var(--so-color-text);\n\t\t}\n\t\t:where(.faq--tone-inverse .faq__summary:hover .faq__mark) :global(.faq__icon) {\n\t\t\tcolor: var(--so-color-accent);\n\t\t}\n\t}\n\t@media (prefers-reduced-motion: reduce) {\n\t\t:where(.faq__mark) :global(.faq__icon) {\n\t\t\ttransition: none;\n\t\t}\n\t}\n\t/* An open row pulls its answer up by closing the question's bottom padding by the same amount, and starts the\n\t   answer below the focus ring (3px offset + 2px line), so the ring never crosses the answer's first line. */\n\t.faq__item[open] > .faq__summary {\n\t\tpadding-block-end: max(0px, calc(var(--so-space-lg) - var(--so-space-md) - 5px));\n\t}\n\t.faq__answer {\n\t\tmargin-block: calc(var(--so-space-md) * -1) var(--so-space-lg);\n\t\tmax-width: 30em;\n\t\tcolor: var(--so-color-muted);\n\t\twhite-space: pre-line;\n\t}\n\t.faq__item[open] > .faq__answer {\n\t\tmargin-block-start: 5px;\n\t}\n\t:where(.faq--tone-inverse) .faq__answer {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t/* From desktop the heading takes a third, beside the questions. */\n\t@media (min-width: 1024px) {\n\t\t.faq__inner {\n\t\t\tflex-direction: row;\n\t\t\talign-items: start;\n\t\t\tgap: var(--so-space-3xl);\n\t\t}\n\t\t.faq__intro {\n\t\t\tflex: 1 1 0;\n\t\t\tmin-width: 0;\n\t\t}\n\t\t.faq__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.faq__list {\n\t\t\tflex: 2 1 0;\n\t\t\tmin-width: 0;\n\t\t}\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * FAQ: rows that open to their formatted text (questions and answers, a syllabus, an itinerary), under a heading\n\t * that sits beside them from desktop up. Each row is a native disclosure, so it opens with the keyboard and reads\n\t * correctly without any script.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport SoIcon from '../runtime/Icon.svelte';\n\timport SoRichText from '../runtime/RichText.svelte';\n\n\tlet {\n\t\teyebrow = 'Questions',\n\t\theading = 'What clients ask before we start',\n\t\theadingLevel = 'h2',\n\t\tlead = 'If yours is not here, email the studio and we will reply within two working days.',\n\t\titems,\n\t\tstructuredData = true,\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['faq', 'so-section', `faq--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"faq__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"faq__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"faq__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['faq__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"faq__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(items)}\n\t\t\t<div class=\"faq__list\">\n\t\t\t\t{#each items as item (item.id)}\n\t\t\t\t\t<details class={['faq__item', so_o?.item, so_oi?.[item.id]?.item]}>\n\t\t\t\t\t\t<summary class=\"faq__summary\">\n\t\t\t\t\t\t\t<span data-so-text={so_text?.('items.question', item.id)} class={['faq__question', so_o?.question, so_oi?.[item.id]?.question]}>{item.question}</span>\n\t\t\t\t\t\t\t<span class=\"faq__mark\" aria-hidden=\"true\"><SoIcon name=\"plus\" class=\"faq__icon\" /></span>\n\t\t\t\t\t\t</summary>\n\t\t\t\t\t\t<div class={['faq__answer', so_o?.answer, so_oi?.[item.id]?.answer]}>\n\t\t\t\t\t\t\t<SoRichText data-so-text={so_text?.('items.answer', item.id)} value={item.answer} />\n\t\t\t\t\t\t</div>\n\t\t\t\t\t</details>\n\t\t\t\t{/each}\n\t\t\t</div>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.faq {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.faq:where(.faq--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.faq:where(.faq--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.faq__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t/* The eyebrow sits on the heading; the lead takes a step of its own. */\n\t.faq__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.faq__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.faq--tone-inverse) .faq__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.faq__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.faq__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.faq--tone-inverse) .faq__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t/* Rows under one hairline, each ruled off below: rows, not boxes. */\n\t.faq__list {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tborder-block-start: 1px solid color-mix(in srgb, currentColor 14%, transparent);\n\t}\n\t.faq__item {\n\t\tborder-block-end: 1px solid color-mix(in srgb, currentColor 14%, transparent);\n\t}\n\t.faq__summary {\n\t\tdisplay: flex;\n\t\talign-items: start;\n\t\tjustify-content: space-between;\n\t\tgap: var(--so-space-lg);\n\t\tpadding-block: var(--so-space-lg);\n\t\tcursor: pointer;\n\t\tlist-style: none;\n\t}\n\t.faq__summary::-webkit-details-marker {\n\t\tdisplay: none;\n\t}\n\t.faq__question {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t}\n\t/* One line of the question tall, so the mark sits level with its first line however the question wraps. */\n\t.faq__mark {\n\t\tdisplay: flex;\n\t\talign-items: center;\n\t\tflex-shrink: 0;\n\t\theight: 1lh;\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t}\n\t:where(.faq__mark) :global(.faq__icon) {\n\t\tfont-size: 1rem;\n\t\tcolor: var(--so-color-muted);\n\t\ttransition: color 150ms cubic-bezier(0.2, 0, 0, 1), rotate 150ms cubic-bezier(0.2, 0, 0, 1);\n\t}\n\t:where(.faq--tone-inverse .faq__mark) :global(.faq__icon) {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\t:where(.faq__item[open] .faq__mark) :global(.faq__icon) {\n\t\trotate: 45deg;\n\t}\n\t@media (hover: hover) {\n\t\t:where(.faq__summary:hover .faq__mark) :global(.faq__icon) {\n\t\t\tcolor: var(--so-color-text);\n\t\t}\n\t\t:where(.faq--tone-inverse .faq__summary:hover .faq__mark) :global(.faq__icon) {\n\t\t\tcolor: var(--so-color-accent);\n\t\t}\n\t}\n\t@media (prefers-reduced-motion: reduce) {\n\t\t:where(.faq__mark) :global(.faq__icon) {\n\t\t\ttransition: none;\n\t\t}\n\t}\n\t/* An open row pulls its answer up by closing the question's bottom padding by the same amount, and starts the\n\t   answer below the focus ring (3px offset + 2px line), so the ring never crosses the answer's first line. */\n\t.faq__item[open] > .faq__summary {\n\t\tpadding-block-end: max(0px, calc(var(--so-space-lg) - var(--so-space-md) - 5px));\n\t}\n\t.faq__answer {\n\t\tmargin-block: calc(var(--so-space-md) * -1) var(--so-space-lg);\n\t\tmax-width: 30em;\n\t\tcolor: var(--so-color-muted);\n\t}\n\t.faq__item[open] > .faq__answer {\n\t\tmargin-block-start: 5px;\n\t}\n\t:where(.faq--tone-inverse) .faq__answer {\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t/* From desktop the heading takes a third, beside the questions. */\n\t@media (min-width: 1024px) {\n\t\t.faq__inner {\n\t\t\tflex-direction: row;\n\t\t\talign-items: start;\n\t\t\tgap: var(--so-space-3xl);\n\t\t}\n\t\t.faq__intro {\n\t\t\tflex: 1 1 0;\n\t\t\tmin-width: 0;\n\t\t}\n\t\t.faq__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.faq__list {\n\t\t\tflex: 2 1 0;\n\t\t\tmin-width: 0;\n\t\t}\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation",
 				"packVersion": "0.1.0",
@@ -18515,28 +18622,28 @@
 			"sha256": "1f80e2abd6b64f9b95f123414a22dd78539bdd5b9b49120d701d357df9785366"
 		},
 		"previews/features.grid--layout-four-columns.webp": {
-			"size": 5382,
-			"sha256": "61ca5454c96e7227fa46760e92c5ce03119ea54b140cb1fe874149fe82cd926a"
+			"size": 5392,
+			"sha256": "92fa8ce2dc04ec4868e556ffb7bae06e8145efd3c9eb3f832f74ca52c608804a"
 		},
 		"previews/features.grid--layout-sticky-split.webp": {
-			"size": 4318,
-			"sha256": "be815fc7aebf61fb27f3091c2056ba42bf33b9671c41cd23e2a57d72d81836bb"
+			"size": 4346,
+			"sha256": "675a2da8815cadff08a05c936a6d758cfc4f8abee0af4090da3be13f75d6c077"
 		},
 		"previews/features.grid--layout-two-columns.webp": {
-			"size": 4286,
-			"sha256": "4871583a5852f6ac36c05e1d82c552fb77243c9ac2589b12dc93d6b862c74cc1"
+			"size": 4292,
+			"sha256": "9990e147a189f0b242544d29f24e56fd5bc37dafa306a809e22fae3e630708ba"
 		},
 		"previews/features.grid--tone-inverse.webp": {
-			"size": 5292,
-			"sha256": "ed9e4f37026fd1a453f7fd09b9ec5e215d3d447e674291842d2ccd2f040f172e"
+			"size": 5276,
+			"sha256": "9a9b5b1dfc4a1b4c429c1d198048cf1bdbec1cc413dd43b4f1c103bcf1d48412"
 		},
 		"previews/features.grid--tone-muted.webp": {
-			"size": 5104,
-			"sha256": "38e4113031a7aa246d56ead4fbfe033731de5b0f4b8396fa059ca0ae3abd7c65"
+			"size": 5110,
+			"sha256": "6f678714d3aeaebc8a673959429da38835f62d222def9aa289ab176e339d5de1"
 		},
 		"previews/features.grid.webp": {
-			"size": 5090,
-			"sha256": "4275a95146ce2d4a8ad4c59dd8c18dd2434b1685c9a27ecaafcae841a831c28b"
+			"size": 5098,
+			"sha256": "ee6a1b330d0043cdce01c8e1ae2a14e683a1e5593f880a39b66fb0efe5bd949d"
 		},
 		"previews/hero.centered--layout-start.webp": {
 			"size": 7370,

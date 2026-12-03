@@ -539,6 +539,20 @@ describe('last review regressions', () => {
     expect(refusal(r.state, { type: 'instance.setListSource', owner: home(s), nodeId: id, prop: 'people', source: { query: { collectionId: 'team' }, fields: { name: 'field.years' } } })).toMatch(/can show as nothing/);
   });
 
+  it('fills a required rich text field from text every entry has, and refuses text one may leave empty (#2178)', () => {
+    const { s } = withTeam(studio());
+    const r = applyOperations(s, [
+      { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role' }, location: { type: 'string', label: 'Location' }, senior: { type: 'boolean', label: 'Senior' } } },
+      { type: 'node.insert', owner: home(s), parentId: null, componentId: 'faq.list' }
+    ] as EditOperation[]);
+    const nodeId = r.results[1].nodeId as string;
+    const source = (answer: string): EditOperation => ({ type: 'instance.setListSource', owner: home(s), nodeId, prop: 'items', source: { query: { collectionId: 'team' }, fields: { question: 'title', answer } } }) as EditOperation;
+    expect(refusal(r.state, source('field.role'))).toMatch(/“Content” is required, but “Role” can be empty/);
+    const shown = applyOperations(r.state, [source('title')]).state;
+    expect(validateState(shown).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(generateProject(shown).get('src/routes/+page.svelte')).toContain('Ana Ruiz');
+  });
+
   it('refuses an archive layout given whole whose list repeats nothing', () => {
     const s = studio();
     expect(refusal(s, { type: 'collection.update', collectionId: 'projects', archiveTemplate: { rootIds: ['r1'], nodes: { r1: { id: 'r1', kind: 'repeat', children: [] } } } })).toMatch(/repeats nothing/);

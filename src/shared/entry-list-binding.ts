@@ -8,12 +8,12 @@
  * What fits is what fits a list connected to a collection (shared/collection-rows.ts), and a recording a recording:
  * text from text, a choice or a number, rich text from text or a choice, a choice from a choice offering none of its
  * options, and a number, yes/no, picture or link from its own kind. An item field an item must have is filled from a
- * cell of its own kind that every row fills.
+ * cell of its own kind (or, for rich text, of text) that every row fills.
  */
 import type { Collection, ListFieldCellSchema, ListFieldSchema, ListItem, ListProp, PropSchema, ScalarPropSchema } from './types';
 import { asType, fieldFitProblem } from './collection-rows';
 import { listFieldProp } from './list-field';
-import { guaranteesValue } from './required';
+import { guaranteesValue, requiredKindFits } from './required';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && typeof rec === 'object' && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -38,7 +38,7 @@ export function cellFitProblem(cell: ListFieldCellSchema, target: ScalarPropSche
 
 /** Why a cell cannot fill a required item field: it is of another kind, or a row may leave it empty. Null when it can. */
 function requiredCellProblem(cell: ListFieldCellSchema, target: ScalarPropSchema): string | null {
-  if (cell.type !== target.type) return `“${target.label}” is required, but “${cell.label}” is ${cell.type === 'string' ? 'text' : `a ${cell.type}`}, which can show as nothing`;
+  if (!requiredKindFits(cell.type, target.type)) return `“${target.label}” is required, but “${cell.label}” is ${cell.type === 'string' ? 'text' : `a ${cell.type}`}, which can show as nothing`;
   return guaranteesValue(cell) ? null : `“${target.label}” is required, but “${cell.label}” can be empty: make it required in the collection's settings`;
 }
 
@@ -169,7 +169,8 @@ export function listBindingItems(field: ListFieldSchema, to: PropSchema, map: Re
 
 /**
  * The list a binding hands `to` through `map`, as a list property: the field's own, with each item field it fills
- * named as `to` names it and of the cell's kind. What a check of a binding's required fields reads it as.
+ * named as `to` names it and of the cell's kind, but for text that fills rich text, which the items hold as rich text
+ * (listBindingItems). What a check of a binding's required fields reads it as.
  */
 export function mappedListProp(field: ListFieldSchema, to: PropSchema | undefined, map: Record<string, string>): ListProp {
   const cells = cellsOf(field);
@@ -177,7 +178,10 @@ export function mappedListProp(field: ListFieldSchema, to: PropSchema | undefine
   const fields: Record<string, ScalarPropSchema> = {};
   for (const [name, source] of Object.entries(map)) {
     const cell = own(cells, source);
-    if (cell && Object.hasOwn(items, name)) fields[name] = cell;
+    const target = own(items, name);
+    if (!cell || !target) continue;
+    const { label, required } = cell;
+    fields[name] = cell.type === 'string' && target.type === 'richtext' ? { type: 'richtext', label, default: [], ...(required ? { required } : {}) } : cell;
   }
   return { ...listFieldProp(field), fields };
 }

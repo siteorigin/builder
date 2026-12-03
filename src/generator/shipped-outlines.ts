@@ -209,7 +209,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
   'faq.list': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
-      b.el('md-list', 'div', {}, [b.repeat('md-items', 'items', [b.el('item', 'details', {}, [b.el('md-summary', 'summary', {}, [b.text('question', 'span', item('question'))]), b.text('answer', 'p', item('answer'))])])])
+      b.el('md-list', 'div', {}, [b.repeat('md-items', 'items', [b.el('item', 'details', {}, [b.el('md-summary', 'summary', {}, [b.text('question', 'span', item('question'))]), rich(b, 'answer', item('answer'))])])])
     ]),
   // A card shows only with a page to go to and a title.
   'content.pages': (b) =>

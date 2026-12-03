@@ -14,7 +14,7 @@ import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { ENTRY_CONTENT_FIELDS, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryRowsBindingProblem, isEntryDateField, isLinkedForm } from '@shared/entry-fields';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, bindingProblem, bindingSlots } from './schema';
-import { requiredGap } from '@shared/required';
+import { requiredGap, requiredKindFits } from '@shared/required';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
 import { RECORD_CARD_FACTS, chosenCardFields, isFactField, termNamed } from '@shared/entry-feed';
 import { resolveArchivePreset } from '@shared/archive-presets';
@@ -177,8 +177,8 @@ export function connectionProblem(state: ProjectState, owner: OwnerRef, node: In
   for (const [field, source] of Object.entries(connection.fields)) {
     const target = schema.fields[field];
     const from = rowFieldSchema(collection, source)!;
-    // Of its own kind too: a number shown as text (a reading time of none) can be blank.
-    const gap = target.required ? (from.type !== target.type ? `“${target.label}” is required, but “${from.label}” is a ${from.type}, which can show as nothing` : requiredGap(from, target)) : null;
+    // Of a kind that shows as its own too (requiredKindFits): a number shown as text (a reading time of none) can be blank.
+    const gap = target.required ? (!requiredKindFits(from.type, target.type) ? `“${target.label}” is required, but “${from.label}” is a ${from.type}, which can show as nothing` : requiredGap(from, target)) : null;
     if (gap) return `fills “${target.label}” of “${schema.label}”, but ${gap}: fill it from a field every entry has, such as the title.`;
   }
   return null;

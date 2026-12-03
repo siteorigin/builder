@@ -675,14 +675,11 @@ export interface SectionReader<L> {
   /** HTML as plain text, on one line. */
   plain: (html: string) => string;
   /** HTML as a section's rich text (#2491), its links read as `link` reads them; null when it holds what a section can't. */
-  rich?: (html: string) => RichText | null;
+  rich: (html: string) => RichText | null;
 }
 
 /** The most items a section of each list takes in the site's own design: a widget with more fills more sections. */
 const SECTION_ITEMS = { features: 12, rows: 6, faq: 30, testimonials: 12, plans: 6 };
-
-/** Whether HTML holds a link, a picture (a gallery's too) or a footnote, which a section's plain words would lose. */
-const linksOrPictures = (html: string) => /<a\s|<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(html);
 
 const chunks = <T>(items: T[], size: number): T[][] => {
   const out: T[][] = [];
@@ -749,14 +746,14 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       }));
     case 'accordion': {
       // Tabs as tabs (#2491): each with its label, its text kept whole.
-      if (w.tabs && r.rich && w.items.length >= 2 && w.items.length <= 6 && w.items.every((p) => p.title)) {
-        const copies = w.items.map((p) => r.rich!(p.html));
+      if (w.tabs && w.items.length >= 2 && w.items.length <= 6 && w.items.every((p) => p.title)) {
+        const copies = w.items.map((p) => r.rich(p.html));
         if (copies.every((c): c is RichText => !!c && c.length > 0)) return [{ componentId: 'tabs.showcase', props: { heading: w.title, tabs: w.items.map((p, i) => ({ label: p.title, copy: copies[i] })) } }];
       }
-      // A question needs its answer, and an answer its question, as the site's list of them shows them; an answer's links
-      // and pictures, which its plain words would lose, keep it in the page's text.
-      const items = w.items.map((p) => ({ question: p.title, answer: r.plain(p.html) }));
-      if (items.some((p) => !p.question || !p.answer) || w.items.some((p) => linksOrPictures(p.html))) return null;
+      // A question needs its answer, and an answer its question, as the site's list of them shows them, each answer with
+      // its formatting and links; one with a picture, or anything else a section can't hold, keeps it all in the page's text.
+      const items = w.items.map((p) => ({ question: p.title, answer: r.rich(p.html) ?? [] }));
+      if (items.some((p) => !p.question || !p.answer.length)) return null;
       return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({ componentId: 'faq.list', props: { heading: i ? '' : w.title, items: list, structuredData: false } }));
     }
     case 'testimonials': {
