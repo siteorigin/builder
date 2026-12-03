@@ -427,8 +427,10 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     if (!m[2] && req.method === 'GET') return page(zone.records.filter((r) => !query.get('name') || r.name === query.get('name')), query, true);
     if (cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
     type Posted = { type: string; name: string; content: string; proxied?: boolean; ttl?: number; comment?: string };
-    const made = (b: Posted) => ({ id: `rec-${++recordIds}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true, ttl: typeof b.ttl === 'number' ? b.ttl : 1, ...(b.comment ? { comment: b.comment } : {}) });
-    const clash = (records: FakeZone['records'], b: Posted) => records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME'));
+    // Never one a test gave its records: a delete by ID finds only the record it means.
+    const made = (b: Posted) => ({ id: `made-${++recordIds}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true, ttl: typeof b.ttl === 'number' ? b.ttl : 1, ...(b.comment ? { comment: b.comment } : {}) });
+    // A CNAME has its name to itself, and so do NS records (a delegation) beside any other type.
+    const clash = (records: FakeZone['records'], b: Posted) => records.some((r) => r.name === b.name && (r.type === 'CNAME' || b.type === 'CNAME' || (r.type === 'NS') !== (b.type === 'NS')));
     // A batch is applied whole or not at all, its deletes first and its posts last (Cloudflare's batch-record-changes).
     if (m[2] === 'batch' && req.method === 'POST') {
       const b = (req.json ?? {}) as { deletes?: { id: string }[]; posts?: Posted[]; patches?: unknown[]; puts?: unknown[] };

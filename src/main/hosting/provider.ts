@@ -208,9 +208,10 @@ export interface HostingProviderAdapter {
    * A host where the adapter makes the domain's record itself (a Cloudflare Pages project's zone, #3327) throws
    * HostingDnsConflict when the name has records that send it elsewhere, before anything changes. `replace` is asked
    * about the records it finds then, every one: when it agrees, they are replaced by the domain's own record, all at
-   * once or not at all, and the report says what they were (`replaced`), so removing the domain can put them back.
+   * once or not at all, and the report says what they were (`replaced`), so removing the domain can put them back. A
+   * `replace` that throws stops the add there, with nothing changed.
    */
-  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean): Promise<HostingDomain & { replaced?: HostingReplacedDns }>;
+  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>): Promise<HostingDomain & { replaced?: HostingReplacedDns }>;
   /** Every one of the author's domains on the target: never the host's own address (`*.netlify.app`). */
   listDomains?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingDomain[]>;
   /** One domain on the target, as the host has it now; `not-found` when the target has no such domain. */
@@ -221,9 +222,10 @@ export interface HostingProviderAdapter {
    * for, is a removal that says so (`left`, the words the author is told), never a failure.
    *
    * `restore`: the records adding it replaced (#3327), put back in place of the adapter's own, all at once, while the
-   * name has no other. Ones that could not be put back are said in `left`, each as it was.
+   * name has no other. Ones that could not be put back are said in `left`, each as it was. `listed`: the target has the
+   * domain again (added back meanwhile), so it is still the target's, and so is what adding it replaced.
    */
-  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns): Promise<{ left: string } | void>;
+  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns): Promise<{ left: string; listed?: true } | void>;
   /**
    * What removing `name` would do to its DNS (#3326), changing nothing: for a host where the adapter makes DNS records
    * itself and removes them with the domain. `unknown` when the host does not say.

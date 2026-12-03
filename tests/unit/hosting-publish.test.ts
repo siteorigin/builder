@@ -3691,18 +3691,18 @@ describe('the author’s own domains on the target, from the Publish dialog (#26
     const { c, host, binding } = await bound();
     const asking = { bindingId: binding.id, name: 'www.books.example' };
     // A host where the app makes no records of its own leaves DNS as it is.
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'kept', confirm: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'kept' });
     expect(await c.hostingDomainDns({ bindingId: binding.id, name: 'https://books.example/' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingDomainDns({ ...asking, bindingId: `hb_${'0'.repeat(24)}` })).toMatchObject({ ok: false, code: 'not-bound' });
 
     const asked: unknown[] = [];
     host.adapter.domainDns = async (_token, target, name) => (asked.push([target.siteId, name]), 'made');
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'made', confirm: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'made' });
     expect(asked).toEqual([[binding.siteId, 'www.books.example']]);
     host.adapter.domainDns = async () => {
       throw new Error('The host broke.');
     };
-    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'unknown', confirm: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: 'unknown' });
 
     // The domain came off, so it is a removal, with what it left.
     host.adapter.removeDomain = async (token) => ({ left: `The record is still there, says ${token}.` });
@@ -4138,12 +4138,13 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toMatchObject({ ok: true });
     const dns = await c.hostingDomainDns(asking);
     if (!dns.ok) throw new Error('no answer');
-    expect(await c.hostingRemoveDomain({ ...asking, restore: false, confirm: dns.confirm })).toEqual({ ok: true });
+    // Remove only: sent with the question's confirmation and no `restore`, nothing is put back.
+    expect(await c.hostingRemoveDomain({ ...asking, confirm: dns.confirm })).toEqual({ ok: true });
     expect(records()).toEqual([]);
     expect(await kept()).toBeUndefined();
     // Nothing kept for a domain added without replacing anything: its question offers nothing to put back.
     expect(await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' })).toMatchObject({ ok: true });
-    expect(await c.hostingDomainDns({ bindingId: binding.id, name: 'www.books.example' })).toEqual({ ok: true, dns: 'made', confirm: expect.any(String) });
+    expect(await c.hostingDomainDns({ bindingId: binding.id, name: 'www.books.example' })).toEqual({ ok: true, dns: 'made' });
     expect(await c.hostingRemoveDomain({ bindingId: binding.id, name: 'www.books.example' })).toEqual({ ok: true });
   });
 
@@ -4158,10 +4159,92 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(again).not.toMatchObject({ confirm: offer.confirm });
     expect(dnsWrites()).toEqual([]);
     expect(attached()).toEqual([]);
+
+    // Its settings alone changed since: the TTL, or the proxy.
+    for (const change of [() => (zone.records[1].ttl = 600), () => (zone.records[1].proxied = false)]) {
+      const asked = await c.hostingAddDomain(asking);
+      if (asked.ok || asked.code !== 'dns-conflict') throw new Error('no offer');
+      change();
+      expect(await c.hostingAddDomain({ ...asking, replace: asked.confirm })).toMatchObject({ ok: false, code: 'dns-conflict' });
+      expect(dnsWrites()).toEqual([]);
+      expect(attached()).toEqual([]);
+    }
+  });
+
+  it('asks again when records were kept after a removal read its target, before it held other changes off', async () => {
+    const { c, binding, records, attached, kept } = await pages();
+    const asking = { bindingId: binding.id, name: 'shop.books.example' };
+    const offer = await c.hostingAddDomain(asking);
+    if (offer.ok || offer.code !== 'dns-conflict') throw new Error('no offer');
+    const early = await c.hostingDomainDns(asking);
+    expect(early).not.toHaveProperty('confirm');
+    // The add finishes, and keeps the records, just after the removal has read the target and before it is under way.
+    const inner = c as unknown as { hostingDomainTarget: (id: unknown) => Promise<unknown> };
+    const read = inner.hostingDomainTarget.bind(c);
+    let first = true;
+    vi.spyOn(inner, 'hostingDomainTarget').mockImplementation(async (id) => {
+      const at = await read(id);
+      if (first) {
+        first = false;
+        expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toMatchObject({ ok: true });
+      }
+      return at;
+    });
+    expect(await c.hostingRemoveDomain(asking)).toEqual({ ok: false, code: 'failed', message: 'The DNS records adding shop.books.example replaced were kept since you were asked. Remove it again to choose whether to put them back.' });
+    expect(attached()).toEqual(['shop.books.example']);
+    expect(records()).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+    expect(await kept()).toEqual({ 'shop.books.example': expect.objectContaining({ records: KEPT }) });
+  });
+
+  it('keeps what a domain replaced while the project lists it again, and never a value holding a saved secret', async () => {
+    const { c, binding, kept } = await pages();
+    const asking = { bindingId: binding.id, name: 'shop.books.example' };
+    const offer = await c.hostingAddDomain(asking);
+    if (offer.ok || offer.code !== 'dns-conflict') throw new Error('no offer');
+    expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toMatchObject({ ok: true });
+    const adapter = c.hostingProviders.cloudflare!;
+    const dns = await c.hostingDomainDns(asking);
+    if (!dns.ok) throw new Error('no answer');
+    // Added back meanwhile, from elsewhere: still the project's, and so is what adding it replaced.
+    vi.spyOn(adapter, 'removeDomain').mockResolvedValueOnce({ left: 'The project lists shop.books.example again.', listed: true });
+    expect(await c.hostingRemoveDomain({ ...asking, restore: true, confirm: dns.confirm })).toEqual({ ok: true, left: 'The project lists shop.books.example again.' });
+    expect(await kept()).toEqual({ 'shop.books.example': expect.objectContaining({ records: KEPT }) });
+
+    // Cloudflare says it deleted a record holding a saved token: told, without it, and nothing kept.
+    const add = adapter.addDomain!.bind(adapter);
+    vi.spyOn(adapter, 'addDomain').mockImplementationOnce(async (...args) => ({ ...(await add(...args)), replaced: { zoneId: 'zone1'.padEnd(32, '0'), records: [{ type: 'CNAME', content: `${CF_TOKEN}.example`, proxied: false, ttl: 1 }] } }));
+    const www = await c.hostingAddDomain({ bindingId: binding.id, name: 'www.books.example' });
+    expect(www).toEqual({
+      ok: true,
+      domain: expect.objectContaining({ name: 'www.books.example' }),
+      note: 'Adding www.books.example replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep it with this project, so removing www.books.example can’t put it back.'
+    });
+    expect(await kept()).not.toHaveProperty('www.books.example');
+  });
+
+  it('replaces nothing it could not keep with the project, before anything changes', async () => {
+    const { c, dir, binding, records, dnsWrites, attached } = await pages();
+    const asking = { bindingId: binding.id, name: 'shop.books.example' };
+    const offer = await c.hostingAddDomain(asking);
+    if (offer.ok || offer.code !== 'dns-conflict') throw new Error('no offer');
+    // As many domains' records kept as the project keeps.
+    const file = join(dir, DEPLOY_STATE_FILE);
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    stored.bindings.static.replacedDns = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`d${i}.books.example`, { zoneId: 'zone1'.padEnd(32, '0'), records: [{ type: 'A', content: '192.0.2.1', proxied: false, ttl: 1 }] }]));
+    writeFileSync(file, `${JSON.stringify(stored, null, 2)}\n`);
+    expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toEqual({
+      ok: false,
+      code: 'failed',
+      message: 'The DNS records in the way of shop.books.example were not replaced: this project already keeps as many replaced DNS records as it can, to put back when their domains are removed. Remove them in Cloudflare’s DNS settings, then add the domain again.'
+    });
+    expect(dnsWrites()).toEqual([]);
+    expect(attached()).toEqual([]);
+    expect(records()).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')).bindings.static.replacedDns)).toHaveLength(50);
   });
 
   it('changes one domain at a time, and asks again about records kept since a removal was asked about', async () => {
-    const { c, cf, binding, records, kept } = await pages();
+    const { c, cf, dir, binding, records, kept } = await pages();
     const asking = { bindingId: binding.id, name: 'shop.books.example' };
     const offer = await c.hostingAddDomain(asking);
     if (offer.ok || offer.code !== 'dns-conflict') throw new Error('no offer');
@@ -4196,8 +4279,17 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     const now = await c.hostingDomainDns(asking);
     if (!now.ok) throw new Error('no answer');
     expect(now.restore).toEqual(SHOWN);
-    expect(await c.hostingRemoveDomain({ ...asking, restore: true, confirm: now.confirm })).toEqual({ ok: true });
-    expect(records()).toEqual(['A 192.0.2.10 false 300', 'AAAA 2001:db8::1 true 1']);
+    // What is kept changed since the question (a record's TTL): the answer stands for what was asked about, and no other.
+    const file = join(dir, DEPLOY_STATE_FILE);
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    stored.bindings.static.replacedDns['shop.books.example'].records[0].ttl = 600;
+    writeFileSync(file, `${JSON.stringify(stored, null, 2)}\n`);
+    expect(await c.hostingRemoveDomain({ ...asking, restore: true, confirm: now.confirm })).toMatchObject({ ok: false, code: 'failed' });
+    expect(records()).toEqual([`CNAME ${PAGES_DEV} true 1`]);
+    const last = await c.hostingDomainDns(asking);
+    if (!last.ok) throw new Error('no answer');
+    expect(await c.hostingRemoveDomain({ ...asking, restore: true, confirm: last.confirm })).toEqual({ ok: true });
+    expect(records()).toEqual(['A 192.0.2.10 false 600', 'AAAA 2001:db8::1 true 1']);
   });
 
   it('says the records it replaced when they could not be kept with the project', async () => {

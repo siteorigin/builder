@@ -33,6 +33,9 @@ const removalListeners = new Map<string, Set<(succeeded: boolean) => void>>();
 /** One removal's note: each its own object, so a later one is told from an earlier one that says the same. */
 interface LeftRecord {
   text: string;
+  /** It tells of records adding the domain replaced that could not be kept (#3327): nothing else holds them, so a
+   *  removal adds to it rather than forgetting it. */
+  replaced?: true;
 }
 // What each removal left in DNS (#3326), by target (its binding's ID) and domain: kept here, as the domain's row is gone,
 // and the dialog may be closed or the project opened again by the time it is known. It stays until the author dismisses
@@ -45,10 +48,10 @@ const subscribeLeft = (changed: () => void) => {
   return () => void leftListeners.delete(changed);
 };
 /** Keep (or with '', forget) what removing `name` from the target left in DNS. */
-function keepLeft(bindingId: string, name: string, left: string) {
+function keepLeft(bindingId: string, name: string, left: string, replaced?: boolean) {
   const { [name]: was, ...rest } = recordsLeft.get(bindingId) ?? NONE_LEFT;
   if (!left && was === undefined) return;
-  const now = left ? { ...rest, [name]: { text: left } } : rest;
+  const now = left ? { ...rest, [name]: replaced ? { text: left, replaced: true as const } : { text: left } } : rest;
   if (Object.keys(now).length) recordsLeft.set(bindingId, now);
   else recordsLeft.delete(bindingId);
   leftListeners.forEach((changed) => changed());
@@ -449,8 +452,11 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
       try {
         const r: HostingDomainResult = await api.project.hostingAddDomain({ bindingId, name, ...(replace ? { replace } : {}) }).catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be added. Try again.` }));
         // Its record is in use again, whatever the dialog shows by now; a note from a removal since this add began stays.
-        // Records it replaced that could not be kept (#3327) are said the same way: nothing else would tell of them.
-        if (r.ok && (r.note || recordsLeft.get(bindingId)?.[name] === noteBefore)) keepLeft(bindingId, r.domain.name, r.note ?? '');
+        // Records it replaced that could not be kept (#3327) are said the same way, after any such note: nothing else
+        // would tell of them.
+        const noteNow = recordsLeft.get(bindingId)?.[name];
+        if (r.ok && r.note) keepLeft(bindingId, r.domain.name, noteNow && noteNow !== noteBefore ? `${noteNow.text} ${r.note}` : r.note, true);
+        else if (r.ok && noteNow === noteBefore) keepLeft(bindingId, r.domain.name, '');
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [r.domain.name]: _gone, ...rest }) => rest);
@@ -508,8 +514,10 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
           .hostingRemoveDomain({ bindingId, name, ...(choice?.restore ? { restore: true } : {}), ...(choice?.confirm ? { confirm: choice.confirm } : {}) })
           .catch(() => ({ ok: false as const, code: 'failed' as const, message: `${name} could not be removed. Try again.` }));
         removedOk = r.ok;
-        // Kept whatever the dialog shows by now: nothing else would tell the author of it.
-        if (r.ok) keepLeft(bindingId, name, r.left ?? '');
+        // Kept whatever the dialog shows by now: nothing else would tell the author of it. Nor of records adding it
+        // replaced that could not be kept (#3327): what the removal left is said before them.
+        const was = recordsLeft.get(bindingId)?.[name];
+        if (r.ok) keepLeft(bindingId, name, was?.replaced ? [r.left, was.text].filter(Boolean).join(' ') : (r.left ?? ''), was?.replaced);
         if (scope.current !== at || e !== epoch.current) return false;
         if (r.ok) {
           setNotes(({ [name]: _gone, ...rest }) => rest);
@@ -1505,7 +1513,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     const currentList = domainsRef.current ?? [];
     if (scopeRef.current !== at || !writableRef.current || busyRef.current || disabledRef.current || !currentList.some((x) => x.name === d.name)) return;
     const removedIndex = currentList.findIndex((x) => x.name === d.name);
-    const ok = await state.remove(d.name, binding.provider === 'cloudflare' && binding.kind === 'pages' ? { restore: offered && answer === true, confirm } : undefined);
+    const ok = await state.remove(d.name, offered ? { restore: answer === true, confirm } : undefined);
     if (!ok || scopeRef.current !== at) return;
     refocus({ name: d.name, index: removedIndex });
   };
@@ -1544,6 +1552,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     // have typed another address meanwhile).
     if (scopeRef.current !== at || !writableRef.current || busyRef.current || disabledRef.current || failureRef.current?.conflict?.confirm !== confirm) return;
     if (await state.add(asked.name, confirm)) showAdded(asked.name);
+    // Refused: the Replace button went as the add began, so the field it was offered under takes the focus.
+    else if (scopeRef.current === at && (!document.activeElement || document.activeElement === document.body)) inputRef.current?.focus();
   };
   const offerFor = (d: HostingDomain) => {
     if (d.status !== 'live') return null;
@@ -1693,8 +1703,8 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
           </p>
         )}
         {conflictRefusal && (
-          <div className="publish-domain-conflict" role="alert" id={`${ids}-refusal`} data-testid="publish-domain-failure" data-code={conflictRefusal.code}>
-            <p className="publish-env-failure">
+          <div className="publish-domain-conflict" data-testid="publish-domain-failure" data-code={conflictRefusal.code}>
+            <p className="publish-env-failure" role="alert" id={`${ids}-refusal`}>
               <CircleAlert size={13} aria-hidden /> {conflictRefusal.message}
             </p>
             <ul className="publish-domain-conflict-records" data-testid="publish-domain-conflict-records" aria-label={`DNS records of ${conflictRefusal.name}`}>

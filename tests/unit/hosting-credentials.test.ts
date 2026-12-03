@@ -33,7 +33,7 @@ vi.mock('../../src/main/project/fsutil', async (original) => {
 });
 
 const { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
-const { DEPLOY_STATE_FILE, readDeployBinding, readDeployBindings, writeDeployBinding, writeDeployBindings } = await import('../../src/main/hosting/binding');
+const { DEPLOY_STATE_FILE, deployBindingsFit, readDeployBinding, readDeployBindings, writeDeployBinding, writeDeployBindings } = await import('../../src/main/hosting/binding');
 const { isPrivateFileName } = await import('../../src/main/project/private-files');
 const { snapshotPlace } = await import('../../src/main/project/snapshot-inventory');
 type HostingRenewal = import('../../src/main/hosting/credentials').HostingRenewal;
@@ -726,6 +726,16 @@ describe('the project’s deployment target', () => {
     await writeDeployBinding(dir, owner, pages);
     await expect(writeDeployBinding(dir, owner, { ...pages, replacedDns: most })).rejects.toThrow(/too much to keep/);
     expect(await readDeployBinding(dir, owner, 'static')).toEqual(pages);
+    // Asked before a change the app would then have to keep: the same answer as the write.
+    expect(deployBindingsFit(owner, { static: { ...pages, replacedDns: most }, full: null })).toBe(false);
+    expect(deployBindingsFit(owner, { static: { ...pages, replacedDns: kept }, full: null })).toBe(true);
+    expect(deployBindingsFit(owner, { static: { ...pages, replacedDns: { 'shop.example.com': { zoneId, records: [{ ...record, ttl: 29 }] } } }, full: null })).toBe(false);
+
+    // Edited on disk into what the app would not write: never read as a target.
+    await writeDeployBinding(dir, owner, { ...pages, replacedDns: kept });
+    const file = join(dir, DEPLOY_STATE_FILE);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('"ttl": 300', '"ttl": 29'));
+    await expect(readDeployBinding(dir, owner, 'static')).rejects.toThrow();
   });
 
   it('is never read or written through a link out of the project', async () => {

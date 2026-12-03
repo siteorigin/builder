@@ -328,7 +328,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     return new HostingDnsConflict(message, name, zone, records as DnsRecordInWay[]);
   }
 
-  async function addDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean): Promise<HostingDomain & { replaced?: HostingReplacedDns }> {
+  async function addDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>): Promise<HostingDomain & { replaced?: HostingReplacedDns }> {
     const path = pathOf(target, name);
     const doing = 'add custom domains to Cloudflare Pages projects';
     const pagesHost = await pagesDev(token, path, signal);
@@ -337,9 +337,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     // the author agrees to these very ones, and a token that may not read them says so before the domain is attached.
     const zone = where.zone;
     const at = zone ? await recordsAt(token, zone, name, signal) : [];
-    const routed = at.some((r) => routes(r, pagesHost));
+    let routed = at.some((r) => routes(r, pagesHost));
     const conflict = zone ? inWay(token, name, zone, at.filter((r) => !routes(r, pagesHost))) : null;
-    if (conflict && !replace?.(conflict)) throw conflict;
+    if (conflict && !(await replace?.(conflict))) throw conflict;
     let replacing = conflict?.records ?? [];
 
     let domain: PagesDomain | null = null;
@@ -380,15 +380,21 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     if (zone && replacing.length) {
       // Looked at again just before they go: one changed while the domain was being attached (edited where it is, or
       // another added) is asked about again, never replaced unseen.
+      let rs: ZoneRecord[] = [];
       let now: HostingDnsConflict | null;
       try {
-        now = inWay(token, name, zone, (await recordsAt(token, zone, name, signal)).filter((r) => !routes(r, pagesHost)));
+        rs = await recordsAt(token, zone, name, signal);
+        now = inWay(token, name, zone, rs.filter((r) => !routes(r, pagesHost)));
       } catch (e) {
         if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
         const off = await undo();
         throw new HostingError(e instanceof HostingError ? e.code : 'failed', `${e instanceof Error ? e.message : 'The DNS records could not be read again.'} Nothing in its DNS was changed.${attached && !off ? ` ${name} stays attached to the project: remove it, or add it again.` : ''}`);
       }
-      if (!now || !sameRecords(now.records, replacing)) {
+      if (!now && rs.some((r) => routes(r, pagesHost))) {
+        // Sent to the project meanwhile (by hand, in Cloudflare): nothing is left to replace, and the domain it serves stays.
+        replacing = [];
+        routed = true;
+      } else if (!now || !sameRecords(now.records, replacing)) {
         const off = await undo();
         if (now) throw now;
         // What was in the way has gone meanwhile: the domain is added as for a free name, from the start.
@@ -410,20 +416,28 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         // However it failed, the record may be there: made before the reply was lost, or by another add of the same
         // domain. Only a read that says it is not lets the domain this call attached be taken off again: one that could
         // not tell leaves it, as another add may have it. A change made whole or not at all is made once its CNAME is
-        // there and what it replaced is gone.
+        // there and what it replaced is gone, and was not made while every record it replaces is still there: anything
+        // else (the CNAME deleted since by someone, say) can't tell. Called off as records were being replaced, they are
+        // looked for once more on their own short time, so the author is never left without what they were.
+        const late = e instanceof Stopped || !!signal?.aborted;
         const made: boolean | null =
-          !(e instanceof Stopped) && !signal?.aborted
-            ? await recordsAt(token, zone, name, signal).then(
-                (rs) => (routed || rs.some((r) => routes(r, pagesHost))) && !rs.some((r) => gone.has(r.id)),
+          !late || replacing.length
+            ? await recordsAt(token, zone, name, late ? AbortSignal.timeout(LAST_LOOK_MS) : signal).then(
+                (rs) => {
+                  const still = rs.filter((r) => gone.has(r.id)).length;
+                  if ((routed || rs.some((r) => routes(r, pagesHost))) && !still) return true;
+                  return still === gone.size ? false : null;
+                },
                 () => null
               )
             : null;
-        if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+        if (late && !replacing.length) throw new HostingError('cancelled', 'Canceled.');
         if (made !== true) {
-          const detached = attached && made === false && !routed ? await undo() : false;
+          const detached = !late && attached && made === false && !routed ? await undo() : false;
           const left = attached && !detached ? ` ${name} stays attached to the project: add the CNAME record to ${pagesHost} in Cloudflare’s DNS settings, or remove the domain.` : '';
           // Never left unsaid: the records it was replacing, as they were, if the change was made after all.
           const were = replacing.length ? (made === false ? ' Its DNS records were left as they were.' : ` If its DNS records were replaced after all, they were ${keptSaid(replacing)}.`) : '';
+          if (late) throw new HostingError('failed', `Cloudflare took too long to answer while replacing the DNS records of ${name}.${were}${left}`);
           if (deniedHere(e)) throw new HostingError('auth-rejected', dnsEdit(zone.name) + left + were);
           const err = hostingErrorOf(e, replacing.length ? `replace the DNS records of ${name}` : `add the DNS record of ${name}`, `Cloudflare could not find the zone ${zone.name}. Try again.`);
           throw new HostingError(err.code, err.message + left + were);
@@ -432,7 +446,14 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
     if (!zone || !replacing.length) return report(token, domain, where, pagesHost);
     // What was replaced, as Cloudflare says it deleted them where it says so: an edit just before the change is kept too.
-    const deleted = isObject(reply) && Array.isArray(reply.deletes) ? reply.deletes.filter(isObject).map((r) => inWayOf(token, recordOf(token, r))) : [];
+    // Only one that says all of it: a record missing its proxy setting or TTL is kept as it was read.
+    const deleted =
+      isObject(reply) && Array.isArray(reply.deletes)
+        ? reply.deletes
+            .filter(isObject)
+            .filter((r) => typeof r.proxied === 'boolean' && typeof r.ttl === 'number')
+            .map((r) => inWayOf(token, recordOf(token, r)))
+        : [];
     replacing = replacing.map((r) => deleted.find((d) => d?.id === r.id) ?? r);
     return { ...report(token, domain, where, pagesHost), replaced: { zoneId: zone.id, records: replacing.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl })) } };
   }
@@ -541,10 +562,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
   }
 
-  /** Whether every record of `kept` is at the name again, as it was. */
-  const putBack = (rs: ZoneRecord[], kept: readonly HostingReplacedDnsRecord[]) => kept.every((k) => rs.some((r) => r.type === k.type && (k.type === 'CNAME' ? r.content === k.content : r.raw === k.content)));
+  /** Whether `k` is at the name again: Cloudflare takes no second record of the same type and value, whatever its settings. */
+  const isBack = (rs: ZoneRecord[], k: HostingReplacedDnsRecord) => rs.some((r) => r.type === k.type && (k.type === 'CNAME' ? r.content === k.content : r.raw === k.content));
+  /** Whether every record of `kept` is at the name again. */
+  const putBack = (rs: ZoneRecord[], kept: readonly HostingReplacedDnsRecord[]) => kept.every((k) => isBack(rs, k));
 
-  async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns): Promise<{ left: string } | void> {
+  async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns): Promise<{ left: string; listed?: true } | void> {
     const path = pathOf(target, name);
     // Detached first: a domain still attached is never left without its record. One the project does not have goes on
     // too, as a detach whose reply was lost is answered that way when it is asked again.
@@ -558,7 +581,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     // What the author is told of the records adding it replaced (#3327), when they are not put back or may not be: each
     // as it was, so they can be made again by hand.
     const them = kept?.length === 1 ? 'it' : 'them';
-    const notBack = (why: string) => (kept ? ` The DNS records it replaced were not put back${why}: ${keptSaid(kept)}. Add ${them} again in Cloudflare’s DNS settings to send visitors there again.` : '');
+    const notBack = (why: string, which = kept) =>
+      which?.length ? ` ${kept && which.length < kept.length ? 'Some of the' : 'The'} DNS records it replaced were not put back${why}: ${keptSaid(which)}. Add ${which.length === 1 ? 'it' : 'them'} again in Cloudflare’s DNS settings to send visitors there again.` : '';
     const maybeBack = kept ? ` Cloudflare did not say whether the DNS records it replaced were put back: ${keptSaid(kept)}. If ${kept.length === 1 ? 'it is' : 'they are'} not in Cloudflare’s DNS settings, add ${them} again there.` : '';
     let at: Awaited<ReturnType<typeof ownDns>>;
     let made: Awaited<ReturnType<typeof madeIn>> = [];
@@ -585,7 +609,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     // became of the try before it.
     const id = made[0]?.id ?? null;
     let again = false;
-    let taken = false;
+    let taken: HostingReplacedDnsRecord[] | null = null;
     let refused = false;
     let mine = id !== null;
     for (let attempt = 1; ; attempt++) {
@@ -596,7 +620,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         if (restoring) {
           if (!mine && putBack(rs, restoring)) return;
           if (!mine && rs.length) {
-            taken = true;
+            // Someone's records at the name: nothing is put over them, and only those not there already are said.
+            taken = restoring.filter((k) => !isBack(rs, k));
             break;
           }
         } else if (!mine) return done;
@@ -633,10 +658,19 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       }
       if (!(await sleep(pause, signal).then(() => true, () => false))) break;
     }
-    if (taken) return { left: `${name} was removed from the project.${notBack(`, as the Cloudflare DNS of ${zone.name} has other records for ${name} now`)}` };
-    if (restoring && refused)
+    if (taken) return { left: `${name} was removed from the project.${notBack(`, as the Cloudflare DNS of ${zone.name} has other records for ${name} now`, taken)}` };
+    if (restoring && refused) {
+      // A try before whose reply was lost may have put them back after all, and this refusal was of the same ones again.
+      const back = await recordsAt(token, zone, name, signal).then(
+        (rs) => !rs.some((r) => r.id === id && isMade(r, pagesHost)) && putBack(rs, restoring),
+        () => false
+      );
+      if (back) return;
       return { left: mine ? `${name} was removed from the project, but Cloudflare refused to put back the DNS records it replaced, so ${record} is still in the Cloudflare DNS of ${zone.name}. ${remedy}${notBack('')}` : `${name} was removed from the project.${notBack(', as Cloudflare refused them')}` };
-    if (again) return { left: mine ? `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}${notBack('')}` : `The project lists ${name} again, so nothing was changed in its DNS.${notBack('')}` };
+    }
+    // Still the project's (#3327): what adding it replaced stays kept, for when it is removed again.
+    const stillKept = kept ? ` The DNS records it replaced were not put back: removing ${name} again offers to.` : '';
+    if (again) return { left: mine ? `The project lists ${name} again, so ${record} was kept in the Cloudflare DNS of ${zone.name}. ${remedy}${stillKept}` : `The project lists ${name} again, so nothing was changed in its DNS.${stillKept}`, listed: true };
     return { left: mine ? `${name} was removed from the project, but ${record} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. ${remedy}${maybeBack}` : `${name} was removed from the project.${maybeBack}` };
   }
 

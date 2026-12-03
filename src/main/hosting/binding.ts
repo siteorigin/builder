@@ -330,6 +330,28 @@ export async function readDeployBindingsToReplace(dir: string, owner: DeployOwne
 
 /** Keep `bindings` as the project's targets, for `owner`: the file is removed when there are none. */
 export async function writeDeployBindings(dir: string, owner: DeployOwner, bindings: HostingBindings): Promise<void> {
+  const text = deployBindingsText(owner, bindings);
+  if (text === null) return fs.rm(deployPath(dir), { force: true });
+  const path = deployPath(dir);
+  await fs.mkdir(dirname(path), { recursive: true });
+  await atomicWrite(path, text);
+}
+
+/**
+ * Whether `bindings` could be written for `owner` as they are, and read back (#3327): asked before a change at a host
+ * that the app then has to keep, so it is never made when it could not be.
+ */
+export function deployBindingsFit(owner: DeployOwner, bindings: HostingBindings): boolean {
+  try {
+    deployBindingsText(owner, bindings);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The file `writeDeployBindings` writes, or null for none (no target); throws when it is not one the app writes. */
+function deployBindingsText(owner: DeployOwner, bindings: HostingBindings): string | null {
   const kept: Stored['bindings'] = {};
   for (const m of HOSTING_PUBLISH_MODES) {
     const b = bindings[m];
@@ -337,15 +359,13 @@ export async function writeDeployBindings(dir: string, owner: DeployOwner, bindi
     if (!bindingOk(b)) throw new DeployBindingError('That is not a deployment target the app writes.');
     kept[m] = plain(b);
   }
-  if (!Object.keys(kept).length) return fs.rm(deployPath(dir), { force: true });
+  if (!Object.keys(kept).length) return null;
   if (!bindingsOk(kept) || !ownerOk(owner)) throw new DeployBindingError('That is not a deployment target the app writes.');
-  const path = deployPath(dir);
-  await fs.mkdir(dirname(path), { recursive: true });
   const stored: Stored = { owner: { projectId: owner.projectId, dir: owner.dir }, bindings: kept };
   const text = `${JSON.stringify(stored, null, 2)}\n`;
   // Never one larger than is read back: the targets would be lost with it.
   if (Buffer.byteLength(text) > MAX_BYTES) throw new DeployBindingError('Where this project publishes to holds too much to keep.');
-  await atomicWrite(path, text);
+  return text;
 }
 
 /** The file's path in the project at `dir`, or throws when a link on the way leads out of it. */
