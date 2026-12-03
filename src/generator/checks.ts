@@ -2607,7 +2607,7 @@ export function codePartImage(def: ComponentDefinition, partId: string): Binding
 }
 
 /** The end of a `{...}` expression that opens at `from` (just past its end), past nested braces, strings and comments; -1 if it never closes. */
-function braceEnd(s: string, from: number): number {
+export function braceEnd(s: string, from: number): number {
   let depth = 0;
   for (let i = from; i < s.length; i++) {
     const c = s[i];
@@ -2624,13 +2624,13 @@ function braceEnd(s: string, from: number): number {
 }
 
 /** An attribute of a markup tag: a bare one, a plain string (`text`), or an expression (`expr`, a string with one in it too). */
-type TagAttr = { bare: true } | { text: string } | { expr: string };
+export type TagAttr = { bare: true } | { text: string } | { expr: string };
 
 /**
  * A tag's attributes, from just past its name, by name, with where the tag ends and whether it closes itself; null for
  * a spread, an attribute named twice, or a tag that never ends.
  */
-function tagAttrs(s: string, from: number): { attrs: Map<string, TagAttr>; end: number; selfClosing: boolean } | null {
+export function tagAttrs(s: string, from: number): { attrs: Map<string, TagAttr>; end: number; selfClosing: boolean } | null {
   const attrs = new Map<string, TagAttr>();
   const set = (name: string, value: TagAttr) => !attrs.has(name) && !!attrs.set(name, value);
   let i = from;

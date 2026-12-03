@@ -15,7 +15,8 @@ import { Tooltip } from '../components/Tooltip';
 import { editWithAiOffered, structureOffered } from '../lib/remote-session';
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
-import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
+import { partDeletable } from '../lib/part-delete';
+import { askAiAbout, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy, treeLocks } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
@@ -839,7 +840,8 @@ export function LayersPanel() {
           : structure && isDefRoot
             ? slotItems
             : [],
-        editable && !fixed ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }] : []
+        // A part of a placed section goes when it shows an optional property (#3356).
+        editable && !fixed ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deleteSelection() }] : partDeletable(shown, ref) ? [{ label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: () => void deletePart(ref) }] : []
       ])
     ];
     // A row (treeitem) is not a menu button: open at the row and return focus to it, without marking it expanded.

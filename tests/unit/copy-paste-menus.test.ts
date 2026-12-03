@@ -488,7 +488,8 @@ describe('which controls let ⌘C and ⌘V through to the editor', () => {
     clipKeys.claimForInsert(tile, inserted);
     expect(takes(tile, inserted)).toEqual([true, true]);
     expect(clipKeys.deleteKeyIsEditors(tile, body, inserted, true)).toBe(false);
-    expect(clipKeys.deleteKeyIsEditors(body, body, inserted, true)).toBe(true);
+    // Nor from anywhere else (#3356): a part deleted from a section leaves that section selected.
+    expect(clipKeys.deleteKeyIsEditors(body, body, inserted, true)).toBe(false);
     // The claim widens nothing else: the Inspector's heading and the Pages list still take no Delete.
     for (const control of [inside('.insp-head'), inside('.pages-list'), switcher]) expect(clipKeys.deleteKeyIsEditors(control, body, inserted)).toBe(false);
     expect(takes(otherTile, inserted)).toEqual([false, false]);

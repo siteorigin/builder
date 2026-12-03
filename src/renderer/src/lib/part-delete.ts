@@ -1,0 +1,164 @@
+/**
+ * Deleting one part of a placed section (#3356): a part that shows an optional property goes when that property is
+ * emptied, as the component's own design has it, so Delete empties it. A part bound to a required property, one whose
+ * content comes from elsewhere, and one the design shows whatever its property holds can't be deleted: each says why.
+ */
+import type { EditOperation } from '@shared/ops';
+import { conditionHolds, conditionRef, isBinding, type Binding, type ComponentDefinition, type ElementRef, type GraphNode, type InstanceNode, type ListItem, type NodeTree, type ProjectState, type PropSchema } from '@shared/types';
+import { isEmptyPropValue, shownValue } from '@shared/required';
+import { propBindingSchema } from '@shared/bindings';
+import { inheritedValue } from '@shared/page-teasers';
+import { codePartField } from '@generator/code-part-field';
+import { childLists, findParent } from '@engine/tree';
+import { placedItemIndex } from '@engine/install';
+import type { ProjectSnapshot } from '@shared/api';
+import { listPropFor, refLabel, resolveRef } from './model';
+import { editLabel } from './edit-label';
+import { listEditLabel } from './list-editor';
+import { contentMode } from './content-mode';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
+import { selectionLock, structuralLockWhy } from './locks';
+import { structureOffered } from './remote-session';
+import type { State } from '../store';
+
+type Own = Exclude<Binding, { $entry: string }>;
+/** What Delete does to a part: the one operation that empties its property, or why it does nothing. */
+export type PartDelete = { op: Extract<EditOperation, { type: 'instance.setProp' }>; label: string } | { why: string };
+
+/** The empty value Delete gives each kind of property a part shows. Any other kind has none. */
+const EMPTY: Partial<Record<PropSchema['type'], unknown>> = { string: '', richtext: [], image: { assetId: null, alt: '' }, link: { type: 'none', target: '' } };
+
+const own = <T>(map: Record<string, T> | undefined, key: string): T | undefined => (map && Object.hasOwn(map, key) ? map[key] : undefined);
+const same = (a: unknown, b: Own): boolean => isBinding(a) && !('$entry' in a) && ('$item' in a ? '$item' in b && a.$item === b.$item : '$prop' in b && a.$prop === b.$prop && a.field === b.field);
+
+/** The properties an element of a design shows as its content: a button's label before its link. */
+function contentOf(node: GraphNode | undefined): unknown[] {
+  if (node?.kind === 'text') return [node.text];
+  if (node?.kind === 'image') return [node.image];
+  return node?.kind === 'link' ? [node.label, node.link] : [];
+}
+
+/** Whether emptying what `b` reads (to `empty`) leaves an element out by its own conditions. */
+function hides(node: GraphNode, b: Own, empty: unknown): boolean {
+  const fails = (c: GraphNode['when'], when: boolean) => !!c && same(conditionRef(c), b) && conditionHolds(c, empty, () => false) !== when;
+  return fails(node.when, true) || fails(node.unless, false);
+}
+
+/** Whether everything in `id` is there for what `b` reads: its content, the containers around it and what only decorates it. */
+function onlyShows(tree: NodeTree, id: string, b: Own): boolean {
+  const node = own(tree.nodes, id);
+  if (!node) return true;
+  if (node.kind === 'icon' || node.kind === 'divider') return true;
+  if (node.kind !== 'element') return contentOf(node).some((c) => same(c, b));
+  return node.children.every((c) => onlyShows(tree, c, b));
+}
+
+/** Every binding an element and what it holds show as content. */
+function boundIn(tree: NodeTree, id: string): Own[] {
+  const node = own(tree.nodes, id);
+  if (!node) return [];
+  const mine = contentOf(node).filter((c): c is Own => isBinding(c) && !('$entry' in c));
+  return [...mine, ...childLists(node).flatMap((l) => l.ids.flatMap((c) => boundIn(tree, c)))];
+}
+
+/**
+ * What a part of a managed design shows, and whether the design leaves it out while that is empty: by a condition of
+ * its own, or of a container holding nothing else. Null for a part that shows no property of its own.
+ */
+function designField(def: ComponentDefinition, nodeId: string): { binding: Own; goes: boolean } | null {
+  const tree = def.tree;
+  const node = tree && own(tree.nodes, nodeId);
+  if (!tree || !node) return null;
+  const shown = boundIn(tree, nodeId);
+  const goes = (b: Own): boolean => {
+    const schema = '$item' in b ? own((own(def.properties, listPropFor(def, nodeId) ?? '') as { fields?: Record<string, PropSchema> } | undefined)?.fields, b.$item) : propBindingSchema(def.properties, b);
+    if (!schema || !(schema.type in EMPTY)) return false;
+    let gone: string | undefined;
+    for (let id: string | undefined = nodeId; id && !gone && own(tree.nodes, id)?.kind !== 'repeat' && (id === tree.rootIds[0] ? false : onlyShows(tree, id, b)); id = findParent(tree, id)?.parentId ?? undefined) if (hides(tree.nodes[id], b, EMPTY[schema.type])) gone = id;
+    if (!gone) return false;
+    const inside = new Set<string>();
+    const add = (id: string) => void (inside.add(id), childLists(tree.nodes[id]).forEach((l) => l.ids.forEach(add)));
+    add(gone);
+    // Something else the design shows only while it has a value would go with it. Another list's field of the same name
+    // is another field.
+    const elsewhere = (n: GraphNode) => '$item' in b && listPropFor(def, n.id) !== listPropFor(def, nodeId);
+    return Object.values(tree.nodes).every((n) => inside.has(n.id) || elsewhere(n) || !hides(n, b, EMPTY[schema.type]) || onlyShows(tree, n.id, b));
+  };
+  const gone = shown.find(goes);
+  if (gone) return { binding: gone, goes: true };
+  // A layout part holding several things is the design's; one thing is what it shows.
+  const first = node.kind === 'element' ? (shown.every((b) => same(b, shown[0])) ? shown[0] : undefined) : shown[0];
+  return first ? { binding: first, goes: false } : null;
+}
+
+/** What Delete does to the part `ref` names in `state`, whoever asks. Null when it is no part of a placed component. */
+function partDeleteIn(state: ProjectState, ref: ElementRef): PartDelete | null {
+  if (!ref.instancePath.length || ref.slot !== undefined) return null;
+  const name = refLabel(state, ref);
+  const design = { why: `${name} is part of the component’s design, so it can’t be deleted here. Edit the component everywhere to change it.` };
+  if (ref.owner.kind === 'component' || ref.instancePath.length > 1) return design;
+  const { def, instance: inst } = resolveRef(state, ref);
+  if (!def || !inst) return null;
+  const found = def.kind === 'code' ? (ref.partId ? codePartField(def, ref.partId) : null) : designField(def, ref.nodeId);
+  if (!found) return design;
+  const { binding } = found;
+  const props = (inst.props ?? {}) as Record<string, unknown>;
+  const prop = '$item' in binding ? listPropFor(def, ref.nodeId) : binding.$prop;
+  const schema = prop === undefined ? undefined : own(def.properties, prop);
+  if (prop === undefined || !schema) return design;
+  const op = { type: 'instance.setProp' as const, owner: ref.owner, nodeId: inst.id, prop };
+  const held = Object.hasOwn(props, prop) ? props[prop] : schema.default;
+  let leaf: PropSchema | undefined;
+  let value: unknown;
+  let target: { itemId?: string; field?: string } = {};
+  let item: ListItem | undefined;
+  if ('$item' in binding) {
+    if (schema.type !== 'list') return design;
+    if (schema.feed || Object.hasOwn(inst.listSources ?? {}, prop)) return { why: `${name} comes from an entry the list shows. Change it in that entry, under Content.` };
+    const itemId = ref.itemPath?.[ref.itemPath.length - 1];
+    leaf = own(schema.fields, binding.$item);
+    if (leaf && itemId === undefined) return { why: `${name} shows once for each ${schema.itemLabel.toLowerCase()}. Select one on the page to delete it there.` };
+    item = itemId !== undefined && Array.isArray(held) ? (held as ListItem[])[placedItemIndex(held as ListItem[], ref.owner, inst.id, itemId)] : undefined;
+    if (!leaf || !item) return design;
+    value = Object.hasOwn(item, binding.$item) ? item[binding.$item] : leaf.default;
+    target = { itemId, field: binding.$item };
+  } else {
+    leaf = propBindingSchema(def.properties, binding);
+    value = binding.field === undefined ? held : (shownValue(schema, held) as Record<string, unknown> | undefined)?.[binding.field];
+    if (binding.field !== undefined) target = { field: binding.field };
+  }
+  if (isBinding(held) || isBinding(value)) return { why: `${name} is filled in from somewhere else, so it can’t be deleted here. Change it where it comes from.` };
+  if (!leaf || !Object.hasOwn(EMPTY, leaf.type)) return design;
+  const empty = EMPTY[leaf.type];
+  // An object that must hold something, with nothing else in it, is required as its last field.
+  const last = schema.required && schema.type === 'object' && '$prop' in binding && binding.field !== undefined && isEmptyPropValue(schema, { ...(shownValue(schema, held) as object), [binding.field]: empty });
+  if (leaf.required || last) return { why: `${leaf.label} is required, so it can’t be deleted. Edit it instead.` };
+  if (!found.goes) return design;
+  if (item && '$item' in binding && schema.type === 'list' && inheritedValue(state, schema, { ...item, [binding.$item]: empty }, binding.$item) !== undefined)
+    return { why: isEmptyPropValue(leaf, value) ? `${name} comes from the linked page. Change it in that page’s settings.` : `${name} would show the linked page’s own while it is empty, so it can’t be deleted here.` };
+  if (isEmptyPropValue(leaf, value)) return { why: `${name} is already empty.` };
+  const label = editLabel(state, 'Delete', ref);
+  return { op: { ...op, ...target, value: structuredClone(empty) }, label: target.itemId !== undefined ? listEditLabel(state, ref.owner, inst.id, prop, { kind: 'clear', itemId: target.itemId, field: target.field! }, label) : label };
+}
+
+/**
+ * What Delete does to the part `ref` names now (see partDeleteIn), or why whoever is editing can't: the project is
+ * read-only, Content mode protects its design, or the section is locked. Null when `ref` is no part of a placed component.
+ */
+export function partDelete(s: Pick<State, 'remote' | 'snapshot' | 'definitionMode'>, ref: ElementRef | null): PartDelete | null {
+  const snap = s.snapshot as ProjectSnapshot | null;
+  if (!snap || !ref || s.definitionMode) return null;
+  const found = partDeleteIn(snap.state, ref);
+  if (!found) return null;
+  if (snap.readOnly) return { why: snap.readOnly.reason };
+  if (!structureOffered(s)) return { why: 'Only the host and collaborators can delete parts of a section.' };
+  if (contentMode(snap)) return { why: `${refLabel(snap.state, ref)} can’t be deleted. ${CONTENT_MODE_UNLOCK}` };
+  if (selectionLock(snap.state, ref)) return { why: structuralLockWhy(snap.state, ref)! };
+  return found;
+}
+
+/** Whether a menu offers Delete for the part `ref` names. */
+export function partDeletable(s: Parameters<typeof partDelete>[0], ref: ElementRef | null): boolean {
+  const found = partDelete(s, ref);
+  return !!found && 'op' in found;
+}
