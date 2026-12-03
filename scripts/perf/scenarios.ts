@@ -11,7 +11,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { _electron as electron } from 'playwright';
 import type { CDPSession, ElectronApplication, FrameLocator, Locator, Page } from 'playwright';
@@ -6710,6 +6710,190 @@ export const history: Scenario = {
 };
 
 // ---------------------------------------------------------------------------
+// versions
+// ---------------------------------------------------------------------------
+
+/** How many versions of each kind `versions` saves (untimed, an edit before each) before its timed ones. */
+export const VERSIONS_SAVED_BEFORE = 8;
+/** The windows `versions` times, in the order it makes them. */
+export const VERSIONS_WINDOWS = ['save', 'saveGit', 'reopen'] as const;
+export type VersionsWindow = (typeof VERSIONS_WINDOWS)[number];
+/** Longer than the versions Git worker is left idle before it is stopped (src/main/git/client.ts, 30 s). */
+const GIT_WORKER_IDLE_MS = 32_000;
+/** The counters each window reports, from the main process's marks at its edges. */
+const VERSIONS_COUNTERS: Array<[metric: string, counter: string, unit: 'count' | 'bytes']> = [
+  ['filesHashed', 'snapshot.filesHashed', 'count'],
+  ['bytesHashed', 'snapshot.bytesHashed', 'bytes'],
+  ['snapshotStats', 'snapshot.stats', 'count'],
+  ['mediaReads', 'media.reads', 'count'],
+  ['mediaReadBytes', 'media.readBytes', 'bytes'],
+  ['gitSourceFiles', 'versions.gitSourceFiles', 'count'],
+  ['gitSourceBytes', 'versions.gitSourceBytes', 'bytes'],
+  ['gitStats', 'versions.gitStats', 'count'],
+  ['objectStats', 'versions.objectStats', 'count'],
+  ['durableWrites', 'fs.durableWrites', 'count']
+];
+const atVersionsPhase = (window: string, edge: 'start' | 'end', proc: 'main' | 'renderer') => (r: PerfRecord) => r.proc === proc && r.attrs?.scenario === 'versions' && r.attrs?.window === window && r.attrs?.edge === edge;
+
+/** Bytes of every file under a folder (links not followed). */
+function bytesUnder(dir: string): number {
+  let n = 0;
+  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true })) if (e.isFile()) n += statSync(join(e.parentPath, e.name)).size;
+  return n;
+}
+
+/**
+ * Saved versions on a project with many of them and a library of large photos: what saving one costs in the plain
+ * store (the default) and in the project's Git history, and what opening the project costs its versions store. Not
+ * timed: the library's 20 photos of 12 megapixels added, then 8 versions saved in the plain store and 8 with Git
+ * snapshots on, the home hero's Heading changed before each, so the stores grow as a person's do; before each timed
+ * save one photo is rewritten in place with other bytes of the same size and left to settle, so a save that reused
+ * what it knew of that file without reading it would record bytes the file no longer holds. Timed: `save` (Save
+ * version, plain), `saveGit` (Save version with Git snapshots on, once the Git worker has been idle long enough to
+ * stop, as an occasional save finds it), and `reopen` (the project, closed untimed, opened again from Welcome, to
+ * the canvas). Checks: every version saved; each timed one holds every photo as it is on disk (the Git one with its object
+ * in the repository); after the reopen, the list is whole and the history's size is the repository's on disk.
+ */
+export const versionsScenario: Scenario = {
+  name: 'versions',
+  after: 'open',
+  deadlineMs: 10 * 60_000,
+  description: `Saved versions with a library of 20 large photos: ${VERSIONS_SAVED_BEFORE} saved in the plain store and ${VERSIONS_SAVED_BEFORE} in Git (untimed, an edit before each), then a plain Save version, a Git Save version once the Git worker has stopped, and the project reopened from Welcome once closed, each timed.`,
+  async run(ctx) {
+    const { win, projectDir, fixture } = ctx;
+    const scenario = 'versions';
+    const at = (rel: string) => join(projectDir, ...rel.split('/'));
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    const blobOid = (b: Buffer) => createHash('sha1').update(`blob ${b.length}\0`).update(b).digest('hex');
+    const first = await snapshotOf(win);
+    expect(first, 'no project is open');
+    const key = first.workspaceKey ?? '';
+    const apply = async (operations: unknown[], label: string) => {
+      const r = await win.evaluate(
+        async ([ops, l]) => {
+          const x = await (globalThis as unknown as EditorPage).builder.project.apply({ operations: ops as never }, { label: l });
+          return x.ok ? { revision: x.revision } : { error: x.error?.message ?? 'no reason given' };
+        },
+        [operations, label] as const
+      );
+      if ('error' in r) throw new PredicateError(`${label} was refused: ${r.error}`);
+      return r.revision as number;
+    };
+    const heading = (value: string) => apply([{ type: 'instance.setProp', owner: { kind: 'page', id: fixture.homePageId }, nodeId: fixture.heroId, prop: 'heading', value }], 'Benchmark versions edit');
+    const save = async (name: string) => {
+      const r = await win.evaluate(([n, k]) => (globalThis as unknown as EditorPage).builder.project.saveVersion(n, k), [name, key] as const);
+      expect(r.ok && r.id, `the version “${name}” could not be saved: ${r.message ?? 'no reason given'}`);
+      return r.id;
+    };
+    const setGit = (on: boolean) => win.evaluate((v) => (globalThis as unknown as EditorPage).builder.app.setSettings({ gitSnapshots: v } as never), on);
+    const rows = () => (JSON.parse(readFileSync(join(projectDir, '.siteorigin', 'versions', 'versions.json'), 'utf8')) as { versions: Array<{ id: string; name: string; media: Record<string, string | null>; git?: { commit: string } }> }).versions;
+    // A photo rewritten in place (the same file, the same size, other bytes), then left as long as a person's are.
+    const rewrite = async (file: string) => {
+      const bytes = readFileSync(at(file));
+      for (let i = bytes.length - 64; i < bytes.length - 2; i++) bytes[i] ^= 0x5a;
+      writeFileSync(at(file), bytes);
+      await sleep(FILES_SETTLE_MS);
+    };
+    /** The timed version `id` holds every library photo as it is on disk now; a Git one has each photo's object. */
+    const holdsLibrary = (id: string, git: boolean, photos: string[]) => {
+      const row = rows().find((v) => v.id === id);
+      expect(row, `the version ${id} is not in the list`);
+      expect(!!row.git === git, git ? 'the version was not saved to Git' : 'the version was saved to Git with Git snapshots off');
+      for (const file of photos) {
+        const bytes = readFileSync(at(file));
+        expect(row.media[file] === sha(bytes), `the version holds ${file} as ${row.media[file]}, not as it is on disk`);
+        if (git) {
+          const oid = blobOid(bytes);
+          expect(existsSync(join(projectDir, '.siteorigin', 'versions.git', 'objects', oid.slice(0, 2), oid.slice(2))), `the version history has no object of ${file} as it is on disk`);
+        }
+      }
+    };
+
+    // Not timed: the library's photos where an import stores them, added as one change and left to settle.
+    const library = await libraryPhotos();
+    const records = library.photos.map((p, n) => {
+      mkdirSync(dirname(at(p.file)), { recursive: true });
+      writeFileSync(at(p.file), p.bytes);
+      const [w, h] = p.turned ? [PHOTO_HEIGHT, PHOTO_WIDTH] : [PHOTO_WIDTH, PHOTO_HEIGHT];
+      return { id: libraryPhotoId(n + 1), name: p.name, file: p.file, mime: 'image/jpeg', bytes: p.bytes.length, width: w, height: h, hash: sha(p.bytes), kind: 'image', createdAt: PHOTO_READS_ADDED_AT };
+    });
+    await apply(records.map((asset) => ({ type: 'asset.add', asset })), 'Benchmark library photos');
+    const photos = library.photos.map((p) => p.file);
+    await sleep(FILES_SETTLE_MS);
+    await setGit(false);
+    for (let i = 1; i <= VERSIONS_SAVED_BEFORE; i++) {
+      await heading(`Plain version heading ${i}`);
+      await save(`Benchmark plain ${i}`);
+    }
+    await heading(`Plain version heading timed`);
+    await rewrite(photos[0]);
+    await settledAgain(ctx);
+
+    await ctx.mark('scenario.start', { scenario });
+    await ctx.mark('versions.window', { scenario, window: 'save', edge: 'start' });
+    const plain = await save('Benchmark plain timed');
+    await ctx.mark('versions.window', { scenario, window: 'save', edge: 'end' });
+    holdsLibrary(plain, false, photos);
+
+    // Not timed: Git snapshots on, and versions saved in Git.
+    await setGit(true);
+    for (let i = 1; i <= VERSIONS_SAVED_BEFORE; i++) {
+      await heading(`Git version heading ${i}`);
+      await save(`Benchmark Git ${i}`);
+    }
+    // The heading the fixture opens with again, which the reopen looks for.
+    await heading(fixture.heading);
+    await rewrite(photos[1]);
+    await settledAgain(ctx);
+    await sleep(GIT_WORKER_IDLE_MS);
+    await ctx.mark('versions.window', { scenario, window: 'saveGit', edge: 'start' });
+    const git = await save('Benchmark Git timed');
+    await ctx.mark('versions.window', { scenario, window: 'saveGit', edge: 'end' });
+    holdsLibrary(git, true, photos);
+    const listed = rows().length;
+    await sleep(ctx.settleMs);
+
+    // Not timed: the project closed, back to Welcome.
+    const closed = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.projects.close());
+    expect(closed.ok, 'the project did not close');
+    await win.locator('.welcome').waitFor({ timeout: 60_000 });
+    await sleep(ctx.settleMs);
+    await ctx.mark('versions.window', { scenario, window: 'reopen', edge: 'start' });
+    await openFromWelcome(ctx);
+    await ctx.mark('versions.window', { scenario, window: 'reopen', edge: 'end' });
+    const reopened = await snapshotOf(win);
+    expect(reopened && reopened.dir === projectDir && !reopened.readOnly, 'the project did not open again, writable');
+    const info = reopened.versions;
+    expect(info && !info.problem, `the saved versions could not be read after the reopen: ${info?.problem ?? 'none listed'}`);
+    expect(info.list.length === listed, `the reopened project lists ${info.list.length} versions, not ${listed}`);
+    const history = bytesUnder(join(projectDir, '.siteorigin', 'versions.git'));
+    expect(info.historyBytes === history, `the reopened project says its version history takes ${info.historyBytes} bytes, not the ${history} it takes on disk`);
+    await ctx.mark('scenario.end', { scenario });
+    await ctx.waitTrace((t) => !!t.first('scenario.end', forScenario(scenario, 'renderer')) && !!t.first('scenario.end', forScenario(scenario, 'main')));
+  },
+  measure(trace) {
+    const m = new Collector();
+    for (const w of VERSIONS_WINDOWS) {
+      const from = m.need(`versions.window ${w} start (renderer)`, trace.first('versions.window', atVersionsPhase(w, 'start', 'renderer')));
+      const to = m.need(`versions.window ${w} end (renderer)`, trace.first('versions.window', atVersionsPhase(w, 'end', 'renderer')));
+      const fromMain = m.need(`versions.window ${w} start (main)`, trace.first('versions.window', atVersionsPhase(w, 'start', 'main')));
+      const toMain = m.need(`versions.window ${w} end (main)`, trace.first('versions.window', atVersionsPhase(w, 'end', 'main')));
+      m.since(`versions.${w}.ms`, from, to);
+      if (fromMain && toMain) for (const [metric, name, unit] of VERSIONS_COUNTERS) m.count(`versions.${w}.${metric}`, counter(toMain, name) - counter(fromMain, name), unit);
+      m.ms(`versions.${w}.mainStallMax`, stallMax(trace, fromMain, toMain));
+      if (w === 'reopen') m.span('versions.reopen.load', m.need('versions.load (reopen)', trace.first('versions.load', inProc('main'), fromMain?.t ?? Infinity, toMain?.t)));
+      if (w === 'saveGit') {
+        const within = (name: string) => m.need(`${name} (saveGit)`, trace.first(name, inProc('main'), fromMain?.t ?? Infinity, toMain?.t));
+        m.span('versions.saveGit.capture', within('versions.capture'));
+        m.span('versions.saveGit.gitWrite', within('versions.gitWrite'));
+        m.span('versions.saveGit.measureGit', within('versions.measureGit'));
+      }
+    }
+    return m;
+  }
+};
+
+// ---------------------------------------------------------------------------
 // ai
 // ---------------------------------------------------------------------------
 
@@ -8452,7 +8636,7 @@ export const sourceSync: Scenario = {
 /** The scenarios that show every panel, Insert among them, before `thumbs` could run in the same launch. */
 const PANEL_TOURS = ['firstShow', 'panels', 'panelsInUse'] as const;
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, posts, assets, importPhotos, importOriginals, importHeic, history, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, posts, assets, importPhotos, importOriginals, importHeic, history, versionsScenario, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, welcomeReopens, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS
