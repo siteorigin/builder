@@ -28,7 +28,7 @@ Definition of done for a change: typecheck green, unit tests covering the change
 ## Rules
 
 - No AI attribution anywhere: no `Co-Authored-By` trailers, no "generated with" lines in commits or docs.
-- Never use the OS keychain or Electron `safeStorage`. API keys live in `userData/api-keys.json` with mode 0600.
+- No OS keychain or Electron `safeStorage` by default, and never a keychain prompt the user didn't ask for. Saved credentials live in `userData` files with mode 0600 (API keys in `api-keys.json`). Keychain encryption is only ever an opt-in the user turns on in Settings (#3200), and headless and automated launches never touch it.
 - Live AI provider calls are expensive. Default model is OpenAI `gpt-6.2-sol`; prefer the fake-adapter tests in `tests/unit/agent.test.ts` and keep live runs to a handful.
 - Exported sites must stay free of Builder lock-in: editor instrumentation lives only in `.siteorigin/cache/dev`, never in `src/`.
 - Temporary output goes in `.tmp/` (gitignored), never the repo root.

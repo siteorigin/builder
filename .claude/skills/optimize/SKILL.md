@@ -255,7 +255,7 @@ A win bought by weakening one of these is not a win. Revert it and record the pr
 - **`applyOperations` is pure.** The previous state is never mutated.
 - **No Builder lock-in.** Editor instrumentation lives only in `.siteorigin/cache/dev`, never in an exported site's `src/`, and nothing editor-only goes in the export template.
 - **Byte-identical output.** Generated files and exports for the same project do not change unless the issue says they may.
-- **Pre-release rules.** No migrations, shims or compatibility paths. Never the OS keychain or `safeStorage`.
+- **Pre-release rules.** No migrations, shims or compatibility paths. No OS keychain or `safeStorage` by default or on headless launches (only as the user's opt-in).
 - A cache needs a sound invalidation rule you can state in one sentence and test. A stale result presented as fresh (a compile error missed, a measurement of a page that has not received the edit) is a bug, not a speed-up.
 
 ## What has worked before
