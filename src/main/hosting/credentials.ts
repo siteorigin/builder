@@ -231,15 +231,14 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
   const lateRenewal = (c: CloudflareStored, late: Promise<HostingRenewal>) => {
     const doubt = { refreshToken: c.auth.refreshToken, since: now() };
     inDoubt.set(c.id, doubt);
-    const settleLate = (to: CloudflareAuth | null | undefined) =>
-      holdQuit(
-        locked(async () => {
-          if (to !== undefined) pending.set(c.id, { from: c.auth, to });
-          await load();
-        })
-      )
-        .catch(() => undefined)
-        .finally(() => inDoubt.get(c.id) === doubt && inDoubt.delete(c.id));
+    const settleLate = (to: CloudflareAuth | null | undefined) => {
+      const kept = locked(async () => {
+        if (to !== undefined) pending.set(c.id, { from: c.auth, to });
+        await load();
+      });
+      // The app quits only once a rotated sign-in is written; a renewal that brought nothing holds up no one.
+      return (to === undefined ? kept : holdQuit(kept)).catch(() => undefined).finally(() => inDoubt.get(c.id) === doubt && inDoubt.delete(c.id));
+    };
     late.then(
       (r) => settleLate(renewedAuth(c, r) ?? undefined),
       (e) => settleLate(e instanceof HostingRenewalRefused ? null : undefined)
