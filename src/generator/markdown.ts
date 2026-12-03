@@ -492,7 +492,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   const menu = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode) => {
     const { heading, categoryLevel, groups } = menuSection(def, props, n);
     addPlain(props.eyebrow);
-    addPlain(heading, TAG_LEVEL[String(props.headingLevel)]);
+    addPlain(heading, TAG_LEVEL[String(props.headingLevel)] ?? 2);
     addPlain(props.lead);
     for (const group of groups) {
       addPlain(group.label, categoryLevel);
