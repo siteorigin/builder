@@ -78,8 +78,7 @@
   .settings-status.choice { flex-wrap: wrap; row-gap: 10px; }
   .settings-status.choice .settings-status-text { flex: 1 1 calc(100% - 44px); }
   .settings-status.choice .settings-status-actions { flex-wrap: wrap; margin-left: 44px; }
-  .settings-status.ready .settings-status-icon { background: var(--text); color: var(--raised); box-shadow: none; }
-  .settings-status.ready .settings-status-icon > svg { stroke-width: 3; width: 15px; height: 15px; }
+  .settings-status.ready .settings-status-icon { background: var(--green-soft); color: var(--green); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent); }
   .settings-status.problem { background: var(--red-soft); }
   .settings-status.problem .settings-status-icon { background: var(--raised); color: var(--red); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 35%, transparent); }
   .settings-status.problem .settings-status-detail { color: var(--text); }
