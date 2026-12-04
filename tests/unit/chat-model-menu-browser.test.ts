@@ -1,6 +1,7 @@
 /**
- * The model button on the chat composer opens a menu in place (#954): choosing a model there switches the provider and
- * model for the next message at once, without Settings, and a provider that is not set up opens Settings at its setup.
+ * The model button on the chat composer opens a menu in place (#954): choosing a model there switches this chat's
+ * provider and model at once, without Settings and without changing the default model (#3393), and a provider that is
+ * not set up opens Settings at its setup.
  * The real Chat panel and store run in a real browser over a fake preload bridge that records what it is asked.
  */
 import { existsSync } from 'node:fs';
@@ -130,8 +131,8 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
   };
   const calls = (path: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
   const modal = () => page.evaluate('so.modal()');
-  const menu = () => page.getByRole('menu', { name: 'Model for your next message' });
-  const modelButton = (name: string) => page.getByRole('button', { name: `Next message: ${name}. Change AI provider or model`, exact: true });
+  const menu = () => page.getByRole('menu', { name: 'Model for this chat' });
+  const modelButton = (name: string) => page.getByRole('button', { name: `This chat: ${name}. Change this chat’s model`, exact: true });
 
   beforeEach(() => {
     errors = [];
@@ -141,50 +142,50 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(errors).toEqual([]);
   });
 
-  it('switches provider and model from the menu in two clicks, and sends nothing until the switch is saved', async () => {
+  it('switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)', async () => {
     await mount([hosted('openai', true), hosted('anthropic', true), local(true)], 'openai');
     const button = modelButton('GPT A, OpenAI');
     expect(await button.getAttribute('aria-haspopup')).toBe('menu');
     await button.click();
     await menu().waitFor();
-    expect(await page.getByRole('menuitemradio', { name: 'GPT A, OpenAI', exact: true }).getAttribute('aria-checked')).toBe('true');
+    // The menu says a pick is this chat's alone, and names the default.
+    await menu().getByText('Your pick changes this chat only.', { exact: true }).waitFor();
+    expect(await page.getByRole('menuitemradio', { name: 'GPT A, OpenAI, the default for new chats', exact: true }).getAttribute('aria-checked')).toBe('true');
     // The local server's models are asked as the menu opens, and listed when they come.
     await page.getByRole('menuitemradio', { name: 'first-model, Local model', exact: true }).waitFor();
     await page.getByRole('menuitemradio', { name: 'Claude A, Anthropic', exact: true }).click();
-    expect(await calls('app.setSettings')).toEqual([[{ ai: { provider: 'anthropic', models: { anthropic: 'claude-a' } } }]]);
     expect(await modal()).toBeNull();
     expect(await menu().count()).toBe(0);
 
-    // Sent before the choice is saved, the message would still name OpenAI: it waits, and the draft stays.
-    const box = page.getByRole('textbox', { name: 'Message', exact: true });
-    expect(await page.getByRole('button', { name: 'Send', exact: true }).isDisabled()).toBe(true);
-    await box.press('Enter');
-    expect(await calls('ai.send')).toEqual([]);
-    expect(await box.inputValue()).toBe('Which pages need images?');
-
-    await page.evaluate('bridge.release()');
+    // The chat sends to its pick at once; Settings are not written and the default stays OpenAI.
     await modelButton('Claude A, Anthropic').waitFor();
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
     await box.press('Enter');
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
     expect((await calls('ai.send'))[0][3]).toEqual({ provider: 'anthropic', model: 'claude-a' });
+    expect(await calls('app.setSettings')).toEqual([]);
+    expect(await page.evaluate('so.provider()')).toBe('openai');
   });
 
-  it('goes by what main holds when a model change could not be saved', async () => {
+  it('makes this chat’s model the default, and goes by what main holds when that could not be saved', async () => {
     await mount([hosted('openai', true), hosted('anthropic', true), local(true)], 'openai');
-    await page.evaluate('bridge.fail = true');
     await modelButton('GPT A, OpenAI').click();
     await page.getByRole('menuitemradio', { name: 'Claude A, Anthropic', exact: true }).click();
+    await page.evaluate('bridge.fail = true');
+    await modelButton('Claude A, Anthropic').click();
+    await page.getByRole('menuitem', { name: /^Make Claude A the default/ }).click();
+    expect(await calls('app.setSettings')).toEqual([[{ ai: { provider: 'anthropic', models: { anthropic: 'claude-a' } } }]]);
     await page.evaluate('bridge.release()');
-    await expect.poll(() => page.evaluate('so.toasts()')).toEqual(['The model could not be changed: The settings file could not be written.']);
-    // The next message names what main would send it to, so it is not refused as moved.
-    await modelButton('Claude A, Anthropic').waitFor();
+    await expect.poll(() => page.evaluate('so.toasts()')).toEqual(['The default model could not be changed: The settings file could not be written.']);
+    // Main took the change before its write failed, so the default is what it holds.
     expect(await page.evaluate('so.provider()')).toBe('anthropic');
+    await modelButton('Claude A, Anthropic').waitFor();
   });
 
   it('lists the local models once Local model becomes set up while the menu is open', async () => {
     await mount([hosted('openai', true), local(false)], 'openai');
     await modelButton('GPT A, OpenAI').click();
-    await page.getByRole('menuitem', { name: 'Set up for Local model', exact: true }).waitFor();
+    await page.getByRole('menuitem', { name: 'Local model, Not set up: Set up', exact: true }).waitFor();
     await page.evaluate((list) => (globalThis as unknown as { so: { providers(l: unknown): void } }).so.providers(list), [hosted('openai', true), local(true)]);
     await page.getByRole('menuitemradio', { name: 'first-model, Local model', exact: true }).waitFor();
   });
@@ -203,17 +204,18 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await mount([hosted('openai', true), hosted('anthropic', false), local(true)], 'openai');
     await page.evaluate("bridge.localModels = { ok: false, models: [], message: 'No server' }");
     await modelButton('GPT A, OpenAI').click();
-    await page.getByRole('menuitem', { name: 'Set up for Local model', exact: true }).waitFor();
-    await page.getByRole('menuitem', { name: 'Add key for Anthropic', exact: true }).click();
+    // One row each under Needs setup, with the reason and the step Settings' Providers list uses.
+    await page.getByRole('menuitem', { name: 'Local model, Can’t list models: Set up', exact: true }).waitFor();
+    await page.getByRole('menuitem', { name: 'Anthropic, No key: Add key', exact: true }).click();
     expect(await modal()).toEqual({ kind: 'settings', tab: 'ai', provider: 'anthropic' });
     expect(await calls('app.setSettings')).toEqual([]);
   });
 
-  it('ends with Manage providers and keys, which opens the AI assistant settings', async () => {
+  it('ends with Default model and providers, which opens the AI assistant settings', async () => {
     await mount([hosted('openai', true), hosted('anthropic', false), local(true)], 'openai');
     await modelButton('GPT A, OpenAI').click();
     const items = menu().locator('[role^="menuitem"]');
-    await expect.poll(async () => (await items.last().innerText()).trim()).toBe('Manage providers and keys…');
+    await expect.poll(async () => (await items.last().innerText()).trim()).toBe('Default model and providers…');
     await items.last().click();
     expect(await modal()).toEqual({ kind: 'settings', tab: 'ai' });
   });
@@ -222,20 +224,22 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     const alternatives = [hosted('openai', false), hosted('anthropic', false), local(true)];
     await mount(alternatives, 'openai');
     await page.getByRole('heading', { name: 'Connect an AI provider', exact: true }).waitFor();
-    expect(await page.getByRole('button', { name: 'Use a connected model', exact: true }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Choose another model', exact: true }).count()).toBe(0);
     const connected: ProviderStatus[] = [...alternatives.slice(0, 2), { ...local(true), check: { ok: true } }];
     await page.evaluate(`so.providers(${JSON.stringify(connected)})`);
-    await page.getByRole('heading', { name: 'Choose a connected model', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Choose another model', exact: true }).waitFor();
   });
 
-  it('switches to a provider that is set up from the chat, while the one in use has no key', async () => {
+  it('switches this chat to a provider that is set up, while the default has no key', async () => {
     await mount([hosted('openai', false), hosted('anthropic', true), local(false)], 'openai');
-    // Another provider is connected, so the empty chat leads with switching to it (#3077), and it opens the model menu.
-    await page.getByRole('heading', { name: 'Choose a connected model' }).waitFor();
-    await page.getByRole('button', { name: 'Use a connected model', exact: true }).click();
+    // Another provider is set up, so the empty chat leads with switching to it (#3077), and it opens the model menu.
+    await page.getByRole('heading', { name: 'Choose another model' }).waitFor();
+    await page.getByRole('button', { name: 'Choose another model', exact: true }).click();
     await page.getByRole('menuitemradio', { name: 'Claude A, Anthropic', exact: true }).click();
-    await page.evaluate('bridge.release()');
-    await expect.poll(() => page.evaluate('so.provider()')).toBe('anthropic');
+    // The chat can send now; changing the default model is left to Settings.
+    await modelButton('Claude A, Anthropic').waitFor();
+    expect(await calls('app.setSettings')).toEqual([]);
+    expect(await page.evaluate('so.provider()')).toBe('openai');
   });
 
   it('hints by Send at the key the Enter choice leaves to be learned, as the setting changes', async () => {

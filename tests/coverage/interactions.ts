@@ -2698,6 +2698,20 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'assistant.chat-model',
+    area: 'assistant',
+    intent: 'Try another model in one chat, and make it the default if I like it',
+    start: 'A project open, two providers set up',
+    routes: ['chat:Model', 'item:Chat:Make * the default', 'dialog:App settings › AI assistant › Default model'],
+    outcome: 'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it as the model new chats start with',
+    scenario: 'Blank starter · fake bridge',
+    proof: [
+      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)' },
+      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'makes this chat’s model the default, and goes by what main holds when that could not be saved' },
+      { test: 'tests/unit/settings-provider-activation-browser.test.ts', kind: 'unit', step: 'leaves a default that is set up alone, and changes it only from the Default model menu' }
+    ]
+  },
+  {
     id: 'assistant.component',
     area: 'assistant',
     intent: 'Ask the assistant to change a component’s design everywhere',
@@ -3040,7 +3054,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'settings',
     intent: 'Connect an AI provider with my API key',
     start: 'A project open, Settings closed',
-    routes: ['toolbar:App menu', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:App settings…', 'item:Chat:Manage providers and keys…', 'dialog:App settings › AI assistant › API key'],
+    routes: ['toolbar:App menu', 'key:,', 'command:settings', 'command:settings-ai', 'item:Toolbar:App settings…', 'item:Chat:Default model and providers…', 'dialog:App settings › AI assistant › API key'],
     outcome: 'The key is stored in a user-only local file, never in the OS keychain, which is not asked for anything unless encryption is turned on (settings.credential-protection); once typed, it never comes back in an observation, a screenshot or a run record; App settings… is in the App menu at every width',
     scenario: 'Business starter · none',
     proof: [
@@ -3052,7 +3066,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/layout.mjs', kind: 'e2e', step: 'a zoomed-in interface combines Zoom and Preview colors, and App settings stay in the App menu' },
       { test: 'tests/unit/toolbar-place-browser.test.ts', kind: 'unit', step: 'opens App settings, Version history and Save version from their menus' },
       { test: 'tests/unit/local-key-storage.test.ts', kind: 'unit' },
-      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'ends with Manage providers and keys, which opens the AI assistant settings' }
+      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'ends with Default model and providers, which opens the AI assistant settings' }
     ],
     gaps: [{ missing: 'Settings… from the command menu is never chosen by a test', owner: 'settings' }]
   },
