@@ -212,10 +212,10 @@ describe('signing in to Netlify through the browser', () => {
     // Telling is the status's alone: nothing was started.
     expect(svc.starts).toEqual([]);
 
-    // Switched off, as it ships: neither the sign-in nor its notice is offered, and asking says to paste a token.
+    // Switched off: neither the sign-in nor its notice is offered, and asking says to paste a token.
     const off = new Controller(() => null);
     controllers.push(off);
-    off.hostingProviders = { netlify: createNetlifyAdapter({ fetch: (url, init) => fakeServices().fetch(url, init) }) };
+    off.hostingProviders = { netlify: createNetlifyAdapter({ fetch: (url, init) => fakeServices().fetch(url, init), oauth: { ...NETLIFY_OAUTH, enabled: false } }) };
     const shown = ((await off.hostingStatus()) as unknown as { connections: Array<Record<string, unknown>> }).connections.find((x) => x.provider === 'netlify')!;
     expect(shown.browserSignIn).toBeUndefined();
     expect(shown.browserSignInNotice).toBeUndefined();
@@ -513,9 +513,9 @@ describe('the sign-in Worker’s address', () => {
     expect(signInWorkerOrigin(raw)).toBe(origin);
   });
 
-  it('ships switched off, and offers nothing without a usable Worker', () => {
-    expect(NETLIFY_OAUTH.enabled).toBe(false);
-    expect(createNetlifyAdapter().signIn).toBeUndefined();
+  it('ships switched on, and offers nothing switched off or without a usable Worker', () => {
+    expect(NETLIFY_OAUTH.enabled).toBe(true);
+    expect(createNetlifyAdapter().signIn).toMatchObject({ ports: NETLIFY_OAUTH.ports, callbackPath: '/oauth/netlify/callback' });
     expect(createNetlifyOAuth({ enabled: true, workerUrl: '', ports: [45895] })).toEqual({});
     expect(createNetlifyOAuth({ enabled: true, workerUrl: 'http://signin.example.com', ports: [45895] })).toEqual({});
     expect(createNetlifyOAuth({ enabled: false, workerUrl: WORKER, ports: [45895] })).toEqual({});

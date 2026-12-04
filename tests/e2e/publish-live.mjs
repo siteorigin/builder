@@ -10,6 +10,10 @@
 // and Cloudflare's sign-in must be switched on in the build. The Cloudflare token is then used only to delete what was
 // made, so the app publishes with nothing but what the sign-in granted.
 //
+// SITEORIGIN_LIVE_NETLIFY_SIGNIN=1 does the same for Netlify (#3397): one sign-in, which has no scopes, serves both
+// sites, and the Netlify token (of the same account) only deletes what was made. The app cannot revoke a Netlify
+// sign-in: afterwards, remove SiteOrigin Builder from the account's authorized applications in Netlify.
+//
 // A host without a token is skipped. SITEORIGIN_LIVE_<HOST>_ACCOUNT picks the account (Vercel team ID, Netlify account
 // ID, Cloudflare account ID) when a token reaches several; otherwise the first the app lists is used. Use a test
 // account: the Cloudflare token needs Pages and Workers write access, and its account a workers.dev subdomain.
@@ -26,7 +30,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { createProject, desktopCursor, desktopIntents, launch, scratch, step, withTimeout } from './harness.mjs';
-import { LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, deleteTarget, liveHosts, redactor, targetName } from './live-hosts.mjs';
+import { LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, deleteTarget, liveHosts, netlifyReaches, redactor, signsIn, targetName } from './live-hosts.mjs';
 
 const { run: hosts, skipped } = liveHosts(process.env);
 const redact = redactor(hosts.map((h) => h.token));
@@ -42,9 +46,6 @@ if (hosts.length && (process.env.DEBUG || process.env.PWDEBUG)) {
 }
 
 for (const h of skipped) console.log(`${h.label}: skipped, no ${h.tokenVar} in the environment.`);
-
-/** Whether Cloudflare connects through the app's browser sign-in rather than with the token (#2637). */
-const SIGN_IN = process.env.SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN === '1';
 
 /** The variable the full site's endpoint reads, and where it answers. */
 const VARIABLE = 'LIVE_PUBLISH_VALUE';
@@ -158,21 +159,26 @@ async function recover(win, host, record, code) {
 }
 
 /**
- * Sign in to Cloudflare through the app for `features`, upgrading `connectionId` when given: the authorize page the app
- * hands the desktop is opened in this computer's browser for a person to approve. Its address is never printed.
+ * Sign in to `host` through the app, with what `request` asks for (Cloudflare's features, and a connection to upgrade;
+ * nothing for Netlify): the authorize page the app hands the desktop is opened in this computer's browser for a person
+ * to approve. Its address is never printed.
  */
-async function signIn(app, win, features, connectionId) {
+async function signIn(app, win, host, request = {}) {
   const mark = await desktopCursor(app);
-  const result = call(win, 'sign-in', 'hostingSignIn', 'cloudflare', { features, ...(connectionId ? { connectionId } : {}) });
+  const result = call(win, 'sign-in', 'hostingSignIn', host.provider, request);
   let opened = null;
   for (let i = 0; i < 60 && !opened; i++) {
-    const intents = (await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external' && x.target.startsWith('https://dash.cloudflare.com/oauth2/auth'));
+    const intents = (await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external' && x.target.startsWith(host.authorizeUrl));
     opened = intents[0]?.target ?? null;
     if (!opened) await new Promise((r) => setTimeout(r, 500));
   }
-  if (!opened) fail('sign-in', 'the app opened no Cloudflare authorize page');
+  if (!opened) {
+    // The app's own answer says why: the sign-in switched off, its service out of reach, every port busy.
+    const ended = await withTimeout(result, 5_000, 'The sign-in').catch(() => null);
+    fail('sign-in', ended && !ended.ok ? `${ended.code}: ${ended.message}` : `the app opened no ${host.label} authorize page`);
+  }
   const asked = new URL(opened).searchParams.get('scope');
-  console.log(`Cloudflare: approve the sign-in in your browser now (asking for: ${asked})`);
+  console.log(`${host.label}: approve the sign-in in your browser now${asked ? ` (asking for: ${asked})` : ''}`);
   execFile('open', [opened]);
   const done = await result;
   if (!done.ok) fail('sign-in', `${done.code}: ${done.message}`);
@@ -258,7 +264,8 @@ async function publishTo(win, host, accountId, mode, expect) {
 }
 
 async function runHost(host) {
-  step(`${host.label}: a fixture project, connected with the token`);
+  const browser = signsIn(host, process.env);
+  step(`${host.label}: a fixture project, connected ${browser ? 'through the browser' : 'with the token'}`);
   const { WORK, cleanup } = scratch(`publish-live-${host.provider}`);
   // The app is given none of the tokens: each reaches it only through the call that connects its host.
   const blank = Object.fromEntries(LIVE_HOSTS.flatMap((h) => [[h.tokenVar, ''], [h.accountVar, '']]));
@@ -280,13 +287,16 @@ async function runHost(host) {
       fail('project', 'the fixture project could not be made');
     }
     const fixture = await makeFixture(win, run);
-    const browser = SIGN_IN && host.provider === 'cloudflare';
-    if (browser) step(`${host.label}: sign in through the browser for a static site (Pages alone)`);
-    const connected = browser ? await signIn(app, win, ['pages']) : await call(win, 'connect', 'hostingConnect', host.provider, host.token);
+    // Cloudflare's sign-in has scopes, asked for as each site needs them; Netlify's has none.
+    const scoped = browser && host.provider === 'cloudflare';
+    if (browser) step(`${host.label}: sign in through the browser${scoped ? ' for a static site (Pages alone)' : ''}`);
+    const connected = browser ? await signIn(app, win, host, scoped ? { features: ['pages'] } : {}) : await call(win, 'connect', 'hostingConnect', host.provider, host.token);
     if (!connected.ok) fail('connect', `${connected.code}: ${connected.message}`);
     const accounts = connected.accounts;
     const account = host.account ? accounts.find((a) => a.id === host.account) : accounts[0];
     if (!account) fail('connect', host.account ? `the token does not reach the account named in ${host.accountVar}` : 'the token reaches no account');
+    // Asked before anything is made: what was signed in to must be deletable with the token.
+    if (browser && host.provider === 'netlify' && !(await netlifyReaches(host.token, account.id))) fail('connect', `the token in ${host.tokenVar} does not reach the team signed in to (${account.id}), so nothing made there could be deleted`);
     console.log(`${host.label}: publishing in account ${account.name} (${account.id})${accounts.length > 1 && !host.account ? `, the first of ${accounts.length}: name another in ${host.accountVar}` : ''}`);
     const caps = connected.connection.capabilities.targets;
 
@@ -300,9 +310,9 @@ async function runHost(host) {
       }
       if (mode === 'static') await apply(win, 'static', [{ type: 'site.update', deployTarget: 'static' }]);
       else {
-        if (browser) {
+        if (scoped) {
           step(`${host.label}: sign in again, asking the same connection for Workers too`);
-          const upgraded = await signIn(app, win, ['workers'], connected.connectionId);
+          const upgraded = await signIn(app, win, host, { features: ['workers'], connectionId: connected.connectionId });
           if (!connected.connectionId || upgraded.connectionId !== connected.connectionId) failures.push(`${host.label}: the upgrade did not keep the connection it replaced`);
         }
         await addEndpoint(win);

@@ -12,9 +12,8 @@
  * endpoint for an app to revoke its own token). So nothing is renewed or revoked here.
  *
  * The Worker's address is configuration (signInWorkerUrl): SITEORIGIN_SIGNIN_URL when it is set, such as
- * http://127.0.0.1:8788 for `npm run signin:dev`, else the production Worker, https://oauth.siteorigin.com (#2627). Sign-in
- * stays switched off (NETLIFY_OAUTH.enabled) until it has been checked live (#2637): until then the app connects to
- * Netlify with a pasted personal access token.
+ * http://127.0.0.1:8788 for `npm run signin:dev`, else the production Worker, https://oauth.siteorigin.com (#2627).
+ * Sign-in is switched on (NETLIFY_OAUTH.enabled, #3397), with a pasted personal access token as the other way to connect.
  *
  * Nothing the Worker or Netlify says of a failure is repeated, and no request or reply is logged.
  */
@@ -86,12 +85,9 @@ export function signInWorkerUrl(env: Record<string, string | undefined> = proces
   return signInWorkerOrigin(SIGNIN_PRODUCTION_URL) ?? '';
 }
 
-/**
- * The app's Netlify sign-in: switched off until it has been checked live (#2637). The ports are a few of the app's
- * own, apart from Cloudflare's registered ones.
- */
+/** The app's Netlify sign-in: switched on (#3397). The ports are a few of the app's own, apart from Cloudflare's. */
 export const NETLIFY_OAUTH: NetlifyOAuthConfig = {
-  enabled: false,
+  enabled: true,
   workerUrl: signInWorkerUrl(),
   ports: [45895, 45896, 45897, 45898, 45899]
 };
