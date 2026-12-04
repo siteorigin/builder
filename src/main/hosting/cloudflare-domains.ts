@@ -332,7 +332,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   function zonesNamed(t: Tokens, token: string, name: string, signal?: AbortSignal): Promise<{ zone: Zone; active: boolean }[]> {
     const key = `${token}\n${name}`;
     let found = t.zones.get(key);
-    if (!found) t.zones.set(key, (found = readZones(token, name, signal)));
+    if (!found) {
+      t.zones.set(key, (found = readZones(token, name, signal)));
+      // Only an answer is kept: a read that failed is made again when it is next needed.
+      const failed = found;
+      failed.catch(() => t.zones.get(key) === failed && t.zones.delete(key));
+    }
     return found;
   }
 
@@ -382,7 +387,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         const cut = (await records(token, zone, 'type=NS', signal))
           .filter((r) => r.type === 'NS' && r.name !== zone.name && (name === r.name || name.endsWith(`.${r.name}`)))
           .sort((a, b) => a.name.length - b.name.length)[0];
-        return cut ? { zone: null, apex: cut.name === name } : { zone, apex: false };
+        // A zone not active yet that the walk passed on the way (the name's own, or one between) still says whether it is an apex.
+        return cut ? { zone: null, apex: nearest !== found && nearest ? nearest.zone.name === name : cut.name === name } : { zone, apex: false };
       } catch (e) {
         if (strict || (e instanceof HostingError && e.code === 'cancelled')) throw e;
         return { zone: null, apex: false };
@@ -395,10 +401,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   /**
    * Where `name`'s DNS is kept (zoneOf): as the project's token finds it, or failing that the first of the other
    * connections' tokens to find it (#3352). When `strict`, what kept it from being found is said once none has found it:
-   * the project's token's failure first, then another's that may pass (no answer, a busy Cloudflare), as the zone may be
-   * one it reaches. Another connection's refusal says nothing: it may not read zones, or be refused outright.
+   * the project's token's failure first, then, when `sure`, another's that may pass (no answer, a busy Cloudflare), as
+   * the zone may be one it reaches: a removal says it could not check, where an add gives the record to add by hand.
+   * Another connection's refusal says nothing: it may not read zones, or be refused outright.
    */
-  async function locate(t: Tokens, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Zone | null; apex: boolean | null }> {
+  async function locate(t: Tokens, name: string, strict: boolean, signal?: AbortSignal, sure = false): Promise<{ zone: Zone | null; apex: boolean | null }> {
     const cancelled = (e: unknown) => e instanceof HostingError && e.code === 'cancelled';
     let failed: unknown = null;
     let unsure: unknown = null;
@@ -423,7 +430,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       }
     }
     if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
-    if (failed || unsure) throw failed ?? unsure;
+    if (failed || (sure && unsure)) throw failed ?? unsure;
     return { zone: null, apex };
   }
 
@@ -646,16 +653,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       try {
         // Made once: one that got no answer is looked for before anything is said. Records in the way go in the same
         // change as the CNAME: Cloudflare makes all of it or none, so a refused CNAME leaves them where they were.
-        // With the first token that may change the zone's DNS: the one that found it, the project's, or another connection's.
-        reply = await changed(
-          t,
-          zone,
-          async (auth) =>
-            replacing.length
-              ? (await call<unknown>(`/zones/${zone.id}/dns_records/batch`, { auth, method: 'POST', json: { deletes: replacing.map((r) => ({ id: r.id })), posts: routed ? [] : [record] }, signal })).result
-              : await call<unknown>(`/zones/${zone.id}/dns_records`, { auth, method: 'POST', json: record, signal }),
-          signal
-        );
+        // Records being replaced go with the token that read them, alone: they are deleted by ID, and one edited in place
+        // while another token was looked for would go unseen. The CNAME on its own goes with the first token that may
+        // add it (#3352): the one that found the zone, the project's, or another connection's.
+        reply = replacing.length
+          ? (await call<unknown>(`/zones/${zone.id}/dns_records/batch`, { auth: zone.token, method: 'POST', json: { deletes: replacing.map((r) => ({ id: r.id })), posts: routed ? [] : [record] }, signal })).result
+          : await changed(t, zone, (auth) => call<unknown>(`/zones/${zone.id}/dns_records`, { auth, method: 'POST', json: record, signal }), signal);
         if (!routed) added = { zone: zone.name, account: zone.account };
       } catch (e) {
         // However it failed, the record may be there: made before the reply was lost, or by another add of the same
@@ -783,7 +786,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
 
   /** The zone on Cloudflare that keeps `name`'s DNS, found as adding it finds one (#3352), and the project's address, or null when its DNS is elsewhere. */
   async function ownDns(t: Tokens, path: string, name: string, signal?: AbortSignal) {
-    const { zone } = await locate(t, name, true, signal);
+    // Sure, as what the app made there may only be found through a connection that did not answer.
+    const { zone } = await locate(t, name, true, signal, true);
     return zone ? { zone, pagesHost: await pagesDev(t.own, path, signal) } : null;
   }
 

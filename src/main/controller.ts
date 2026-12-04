@@ -12077,16 +12077,20 @@ export class Controller {
     if (this.session !== s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
     const secrets = [...new Set([...access.secrets, ...(await this.hostingSecretValues())])];
     // The host's other connections (#3352), for a domain whose DNS is kept in an account this one's token does not
-    // reach: their tokens are read once, only when the adapter asks, all at once (a sign-in's renewal takes its own
-    // time), and each is kept out of what the host's answers carry, as a sign-in's may be renewed meanwhile. One that
-    // can't be used now is left out; the adapter stops waiting for them when its call is.
+    // reach: their tokens are read once, only when the adapter asks, one at a time (the store renews a sign-in under its
+    // own lock, and other callers wait their turn between them), and each is kept out of what the host's answers carry,
+    // as a sign-in's may be renewed meanwhile. One that can't be used now is left out; the adapter stops waiting for
+    // them when its call is.
     let others: Promise<string[]> | null = null;
     const dns: HostingDnsTokens = () =>
       (others ??= (async () => {
-        const connections = (await this.hostingCredentials.list().catch(() => [])).filter((c) => c.provider === binding.provider && c.id !== binding.connectionId);
-        const got = await Promise.all(connections.map((c) => this.hostingCredentials.access(c.id, { provider: binding.provider }).catch(() => null)));
-        const out = got.flatMap((a) => (a?.ok ? [a.token] : []));
-        for (const token of out) if (!secrets.includes(token)) secrets.push(token);
+        const out: string[] = [];
+        for (const c of (await this.hostingCredentials.list().catch(() => [])).filter((c) => c.provider === binding.provider && c.id !== binding.connectionId)) {
+          const got = await this.hostingCredentials.access(c.id, { provider: binding.provider }).catch(() => null);
+          if (!got?.ok) continue;
+          out.push(got.token);
+          if (!secrets.includes(got.token)) secrets.push(got.token);
+        }
         return out;
       })());
     return { s, binding, target: { accountId: binding.accountId, kind: binding.kind, siteId: binding.siteId }, adapter: access.adapter, token: access.token, secrets, dns };
