@@ -33,18 +33,15 @@ const ENTRY = [
 ].join('\n');
 
 /**
- * The preload bridge on macOS, every other call answering nothing, and Electron's window controls overlay there: the
- * title bar area starts the lights' 16px inset past the last button (`overlay.end`), at the window's zoom.
+ * The preload bridge on macOS, every other call answering nothing, and Electron's window controls overlay there, as it
+ * reports itself: the title bar area starts at `overlay.x` (CSS pixels, the lights' 16px inset past the last button)
+ * and runs to the window's right edge; `x` 0 is a window that has not reported it yet. `__zoom` is the window's zoom.
  */
-const bridge = (end: number | null) => `
+const bridge = (x: number, visible: boolean) => `
   const overlay = new EventTarget();
-  overlay.visible = ${end !== null};
-  overlay.end = ${end ?? 0};
-  overlay.getTitlebarAreaRect = () => {
-    if (!overlay.visible || !overlay.end) return { x: 0, y: 0, width: 0, height: 0 };
-    const x = (overlay.end + 16) / window.__zoom;
-    return { x, y: 0, width: innerWidth - x, height: 48 / window.__zoom };
-  };
+  overlay.visible = ${visible};
+  overlay.x = ${x};
+  overlay.getTitlebarAreaRect = () => (overlay.visible && overlay.x ? { x: overlay.x, y: 0, width: innerWidth - overlay.x, height: 48 } : { x: 0, y: 0, width: 0, height: 0 });
   Object.defineProperty(navigator, 'windowControlsOverlay', { value: overlay, configurable: true });
   window.__zoom = 1;
   const any = (path) => new Proxy(function () {}, {
@@ -89,7 +86,10 @@ describe.skipIf(!browserInstalled)('the top bar clears macOS’s traffic lights 
     expect(errors).toEqual([]);
   });
 
-  /** The editor at `width`, with the window reporting its traffic lights ending at `end` (null: no overlay yet). */
+  /**
+   * The editor at `width`, with the window reporting its traffic lights ending at `end` at 100% zoom (null: not
+   * reported yet, the overlay hidden as a window that has not shown says it is).
+   */
   async function open(width: number, end: number | null): Promise<Page> {
     errors = [];
     const context = await browser.newContext({ viewport: { width, height: 800 }, reducedMotion: 'reduce' });
@@ -102,7 +102,7 @@ describe.skipIf(!browserInstalled)('the top bar clears macOS’s traffic lights 
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="toolbar"></div><div id="skeleton"></div><script>${bridge(end)}window.__project = ${project};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="toolbar"></div><div id="skeleton"></div><script>${bridge(end === null ? 0 : end + 16, end !== null)}window.__project = ${project};</script><script src="/app.js"></script>`
       });
     });
     await p.goto(`${SITE}/`);
@@ -111,36 +111,68 @@ describe.skipIf(!browserInstalled)('the top bar clears macOS’s traffic lights 
     return p;
   }
 
-  /** Where the Builder mark starts in the toolbar and in the loading outline, and each one's tier. */
+  /** Where the Builder mark starts in the toolbar and in the loading outline, each one's tier, and the room `--chrome-start` keeps. */
   const bar = (p: Page) =>
     p.evaluate(`(() => ({
       mark: Math.round(document.querySelector('.toolbar-mark').getBoundingClientRect().left),
       outline: Math.round(document.querySelector('.sk-toolbar-start .sk-icon').getBoundingClientRect().left),
       tier: document.querySelector('.toolbar').getAttribute('data-tier'),
-      outlineTier: document.querySelector('.sk-toolbar').getAttribute('data-tier')
+      outlineTier: document.querySelector('.sk-toolbar').getAttribute('data-tier'),
+      room: getComputedStyle(document.documentElement).getPropertyValue('--chrome-start')
     }))()`);
+  /** What each bar's start column asks for (--start-need), and its floor when the bar wraps (overflow). */
+  const sizing = (p: Page) =>
+    p.evaluate(`(() => {
+      const need = (sel) => getComputedStyle(document.querySelector(sel)).getPropertyValue('--start-need').trim();
+      const floor = (sel) => getComputedStyle(document.querySelector(sel)).minWidth;
+      return { need: [need('.toolbar'), need('.sk-toolbar')], floor: [floor('.toolbar-start'), floor('.sk-toolbar-start')] };
+    })()`);
   const report = (p: Page, js: string) => p.evaluate(`${js}; navigator.windowControlsOverlay.dispatchEvent(new Event('geometrychange'))`);
+  /** A start column's --start-need with the lights ending at `end`: the identity's 536px and the lights' room. */
+  const need = (end: number) => expect.stringMatching(new RegExp(`^(${536 + end}px|calc\\(536px \\+ ${end}px\\))$`));
+  const at = (mark: number, tier: string) => ({ mark, outline: mark, tier, outlineTier: tier, room: `${mark - 12}px` });
 
   it('keeps 12px from macOS 26’s wider lights, and moves the tiers with them', async () => {
-    // 1165px: full with the lights ending at 68px (from 1160px), compact with macOS 26's (from 1170px).
+    // 1165px: full with the lights ending at 68px (from 1160px), compact with lights 10px wider (from 1170px).
     const p = await open(1165, 78);
-    expect(await bar(p)).toEqual({ mark: 90, outline: 90, tier: 'compact', outlineTier: 'compact' });
+    expect(await bar(p)).toEqual(at(90, 'compact'));
+    // Each bar's start column asks for the wider lights' room, wrapped too.
+    await p.setViewportSize({ width: 1089, height: 800 });
+    await expect.poll(() => bar(p)).toEqual(at(90, 'overflow'));
+    expect(await sizing(p)).toEqual({ need: [need(78), need(78)], floor: ['min(100%, 340px)', 'min(100%, 340px)'] });
+    await p.setViewportSize({ width: 1090, height: 800 });
+    await expect.poll(() => bar(p)).toEqual(at(90, 'compact'));
+  });
+
+  it('measures the lights as macOS 26 reports them, at the window’s zoom', async () => {
+    // Electron on macOS 26.3.1: the title bar area from 92px at 100%, so the lights end at 76px.
+    const p = await open(1280, 76);
+    expect(await bar(p)).toEqual(at(88, 'full'));
+    // At 125% it reports 73 CSS pixels, of which the lights' inset is 12.8: they end at 61.
+    await report(p, 'window.__zoom = 1.25; navigator.windowControlsOverlay.x = 73');
+    expect(await bar(p)).toEqual(at(73, 'full'));
+    // Back at 100%, and a window resize (not a geometry event) is enough to measure again.
+    await p.evaluate('window.__zoom = 1; navigator.windowControlsOverlay.x = 92');
+    await p.setViewportSize({ width: 1279, height: 800 });
+    await expect.poll(() => bar(p)).toEqual(at(88, 'full'));
   });
 
   it('keeps the lights’ usual room until the window reports them, then follows them', async () => {
     const p = await open(1165, null);
-    expect(await bar(p)).toEqual({ mark: 80, outline: 80, tier: 'full', outlineTier: 'full' });
-    await report(p, 'navigator.windowControlsOverlay.visible = true; navigator.windowControlsOverlay.end = 78');
-    expect(await bar(p)).toEqual({ mark: 90, outline: 90, tier: 'compact', outlineTier: 'compact' });
-    // Full screen hides the overlay: the bar holds still, and stays where it was when the window comes back.
+    expect(await bar(p)).toEqual(at(80, 'full'));
+    await report(p, 'navigator.windowControlsOverlay.visible = true; navigator.windowControlsOverlay.x = 94');
+    expect(await bar(p)).toEqual(at(90, 'compact'));
+    // Full screen hides the overlay: the bar holds still.
     await report(p, 'navigator.windowControlsOverlay.visible = false');
-    expect(await bar(p)).toEqual({ mark: 90, outline: 90, tier: 'compact', outlineTier: 'compact' });
-    await report(p, 'navigator.windowControlsOverlay.visible = true');
-    expect(await bar(p)).toEqual({ mark: 90, outline: 90, tier: 'compact', outlineTier: 'compact' });
+    expect(await bar(p)).toEqual(at(90, 'compact'));
+    // And follows whatever the window reports when it comes back.
+    await report(p, 'navigator.windowControlsOverlay.visible = true; navigator.windowControlsOverlay.x = 84');
+    expect(await bar(p)).toEqual(at(80, 'full'));
   });
 
   it('keeps the lights’ earlier room on macOS before 26', async () => {
     const p = await open(1165, 68);
-    expect(await bar(p)).toEqual({ mark: 80, outline: 80, tier: 'full', outlineTier: 'full' });
+    expect(await bar(p)).toEqual(at(80, 'full'));
+    expect(await sizing(p)).toEqual({ need: [need(68), need(68)], floor: ['0px', '0px'] });
   });
 });

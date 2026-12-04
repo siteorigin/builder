@@ -189,6 +189,16 @@ describe('the traffic lights’ room on macOS (#3384)', () => {
     expect(trafficLightsEnd(rect(true, 0, 0), TRAFFIC_LIGHTS.x, 1)).toBeNull();
     // Starting at the window's left edge: the lights are at the right, in a right-to-left system.
     expect(trafficLightsEnd(rect(true, 0, 1186), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    // Each on its own: hidden though it still has a place, a place with no width, and one no further in than the inset.
+    expect(trafficLightsEnd(rect(false, 92, 1188), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    expect(trafficLightsEnd(rect(true, 92, 0), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    expect(trafficLightsEnd(rect(true, 16, 1264), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+  });
+
+  it('takes the inset it is given, and a zoom that makes no sense as none', () => {
+    const rect = { visible: true, getTitlebarAreaRect: () => ({ x: 92, width: 1188 }) } as never;
+    expect(trafficLightsEnd(rect, 12, 1)).toBe(80);
+    expect(trafficLightsEnd(rect, TRAFFIC_LIGHTS.x, 0)).toBe(76);
   });
 
   it('gives the toolbar the lights’ room, so wider lights move every tier’s threshold with them', () => {
@@ -202,5 +212,10 @@ describe('the traffic lights’ room on macOS (#3384)', () => {
     expect(toolbarTier(1080, MAC_TOOLBAR_CHROME)).toBe('compact');
     expect(toolbarTier(1089, wide)).toBe('overflow');
     expect(toolbarTier(1090, wide)).toBe('compact');
+    // Lights that take fewer CSS pixels (zoomed in) give the toolbar more room, never less than the usual 68px's.
+    const zoomed = toolbarChromeFor('darwin', 0, 61);
+    expect(zoomed).toEqual({ start: 63, end: 0, fullStart: 23 });
+    expect(toolbarTier(1072, zoomed)).toBe('overflow');
+    expect(toolbarTier(1073, zoomed)).toBe('compact');
   });
 });
