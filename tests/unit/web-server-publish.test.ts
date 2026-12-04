@@ -52,14 +52,15 @@ const { DEPLOY_STATE_FILE, readDeployBinding, writeDeployBinding } = await impor
 const { canonicalDir } = await import('../../src/runtime/policy');
 const { WEB_SERVER_CREDENTIALS_FILE } = await import('../../src/main/hosting/web-server-credentials');
 const { fakeLiveSite, fixtureServerBuilder } = await import('./fixtures/fake-hosting');
-const { fakeSelector } = await import('./fixtures/cloudlinux-selector');
+const { answers, fakeSelector, shellSays, SELECTOR_WITH_APPS } = await import('./fixtures/cloudlinux-selector');
 const { appFolderMissingMessage } = await import('../../src/main/hosting/web-server');
-const { NODE_APP_RELEASE_FILE, NODE_APP_RELEASE_HEADER, NODE_APP_RESTART_FILE, WEB_SERVER_STARTUP_FILE } = await import('@shared/web-server-app');
+const { NODE_APP_RELEASE_FILE, NODE_APP_RELEASE_HEADER, NODE_APP_RESTART_FILE, WEB_SERVER_APP_SETUP_NEEDED, WEB_SERVER_STARTUP_FILE, webServerAppSetupKey, webServerNodeUnavailableMessage } = await import('@shared/web-server-app');
 const { readReleaseFile, releaseAnswer } = await import('../../src/main/hosting/web-server-release');
 type AppRelease = import('../../src/main/hosting/web-server-release').AppRelease;
 const { appRestartPending } = await import('@shared/hosting');
 const { NODE_SERVER_MIN_VERSION } = await import('@shared/deploy-target');
 type WebServerBindingRequest = import('@shared/hosting').WebServerBindingRequest;
+type HostingBinding = import('@shared/hosting').HostingBinding;
 
 const PASSWORD = 'sftp-password-for-tests';
 const dirs: string[] = [];
@@ -799,6 +800,17 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, publicUrl: 'https://books.example', trustedFingerprint: at.host.fingerprint, ...extra });
     return { ...at, builder, live, restartedAtCheck, runtime, app };
   }
+  /**
+   * The author's word that the app is set up in cPanel (#3343), as the target's card gives it: the local SFTP server runs
+   * no commands, so Builder can't see its Node.js apps, and the author sets the app up.
+   */
+  const confirmApp = async (c: Opened['c']) => {
+    const now = await c.hostingBinding('full');
+    if (!now.ok || !now.binding) throw new Error('not bound');
+    const r = await c.hostingConfirmWebServerApp(now.binding.id, webServerAppSetupKey(now.binding));
+    if (!r.ok) throw new Error(r.message);
+    return r.binding!;
+  };
   /** Publish the site with a server to its target, as the editor confirms it. */
   const publishFull = async (c: Opened['c'], extra: { replaceSite?: true } = {}) => {
     const now = await c.hostingBinding('full');
@@ -837,6 +849,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
     const r = await publishFull(c);
     expect(r).toMatchObject({ ok: true, firstPublish: true, receipt: { url: 'https://books.example/', kind: 'app', mode: 'full', smoke: { status: 'passed' } } });
     if (!r.ok) throw new Error(r.message);
@@ -898,6 +911,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok || !saved.binding) throw new Error('not bound');
+    await confirmApp(c);
     const first = await publishFull(c);
     if (!first.ok) throw new Error(first.message);
     const before = runtime.running;
@@ -947,6 +961,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok || !saved.binding) throw new Error('not bound');
+    await confirmApp(c);
     let answer = () => undefined as void;
     runtime.hold = new Promise<void>((resolve) => (answer = resolve));
     const publishing = publishFull(c);
@@ -969,6 +984,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok || !saved.binding) throw new Error('not bound');
+    await confirmApp(c);
     runtime.stuck = true;
     const r = await publishFull(c);
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { smoke: { checks: [{ kind: 'release', answer: 'HTTP 200' }] } } });
@@ -1004,6 +1020,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
     // Where cPanel keeps the app's tmp folder, a file.
     writeFileSync(join(host.root, APP, 'tmp'), 'not a folder');
     const r = await publishFull(c);
@@ -1067,6 +1084,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     expect(saved).toMatchObject({ ok: true, existingSite: true });
+    await confirmApp(c);
     const stopped = await publishFull(c);
     expect(stopped).toMatchObject({ ok: false, code: 'existing-site', found: ['package.json'] });
     expect(readFileSync(join(root, 'package.json'), 'utf8')).toBe('{"name":"my-api"}');
@@ -1161,5 +1179,230 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const refused = await at.c.hostingSetWebServer(at.app());
     expect(refused).toMatchObject({ ok: false, code: 'invalid', message: expect.stringMatching(/^books\.example is already the address of another app on the server, in the folder apps\/old /) });
     expect(at.selector.changes()).toEqual([]);
+  });
+
+  it('shows the Setup Node.js App step where Builder can’t run commands, and publishes once the author says that very app is set up (#3343)', async () => {
+    const at = await appSite();
+    const { c, host, builder } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    // The server runs no commands for this account: what it can run is unknown, so the author sets the app up.
+    expect(host.commands.length).toBeGreaterThan(0);
+    expect(saved.hostReport).toMatchObject({ status: 'unknown', reason: 'no-commands' });
+    expect(saved.binding.app).toEqual({ root: APP, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION, manualSetup: { confirmed: false }, nodeUnavailable: null });
+
+    // Not until they say so: nothing is signed in to or built, however Publish is pressed.
+    const asked = host.requests.length;
+    for (const extra of [{}, { replaceSite: true as const }]) expect(await publishFull(c, extra)).toMatchObject({ ok: false, code: 'invalid', message: WEB_SERVER_APP_SETUP_NEEDED });
+    expect(await c.hostingPublish({ bindingId: saved.binding.id, mode: 'full', force: true })).toMatchObject({ ok: false, code: 'invalid', message: WEB_SERVER_APP_SETUP_NEEDED });
+    expect(builder.calls).toEqual([]);
+    expect(host.requests.length).toBe(asked);
+
+    // Said for another app (the values shown for another port, address or folder), or another target: not taken.
+    for (const shown of [{ port: host.port + 1 }, { publicUrl: 'https://books.example/shop' }, { folder: 'apps/other' }])
+      expect(await c.hostingConfirmWebServerApp(saved.binding.id, webServerAppSetupKey({ ...saved.binding, server: { ...saved.binding.server!, ...shown } }))).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingConfirmWebServerApp(`hb_${'f'.repeat(24)}`, webServerAppSetupKey(saved.binding))).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingConfirmWebServerApp(saved.binding.id, 42)).toMatchObject({ ok: false, code: 'invalid' });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { app: { manualSetup: { confirmed: false } } } });
+
+    // Their word for the very app shown: kept, and the next publish goes ahead.
+    expect(await confirmApp(c)).toMatchObject({ id: saved.binding.id, app: { manualSetup: { confirmed: true } } });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { app: { manualSetup: { confirmed: true } } } });
+    expect(await publishFull(c)).toMatchObject({ ok: true, receipt: { smoke: { status: 'passed' } } });
+
+    // The same app saved again (a new password, nothing else): their word holds.
+    expect(await c.hostingSetWebServer(at.app())).toMatchObject({ ok: true, binding: { id: saved.binding.id, app: { manualSetup: { confirmed: true } } } });
+    // Another app's folder, as cPanel names it: set up again, and asked again.
+    mkdirSync(join(host.root, 'apps/other'), { recursive: true });
+    const other = await c.hostingSetWebServer({ ...at.app({ folder: 'apps/other', appRoot: 'apps/other' }), password: undefined });
+    expect(other).toMatchObject({ ok: true, binding: { app: { root: 'apps/other', manualSetup: { confirmed: false } } } });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'invalid', message: WEB_SERVER_APP_SETUP_NEEDED });
+  });
+
+  it('asks again for an app reached another way under the same target, and never takes a word given for the way before (#3343)', async () => {
+    const at = await appSite();
+    const { c, dir, host } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    // The target as saved for another port of the same server, with the author's word: the same site, so the same ID.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(dir) };
+    const before = { ...saved.binding, accountId: `sftp://${host.username}@127.0.0.1:${host.port + 1}`, server: { ...saved.binding.server!, port: host.port + 1 }, app: { ...saved.binding.app!, manualSetup: { confirmed: true } } };
+    await writeDeployBinding(dir, owner, before);
+    const moved = await c.hostingSetWebServer(at.app());
+    expect(moved).toMatchObject({ ok: true, binding: { id: saved.binding.id, server: { port: host.port }, app: { manualSetup: { confirmed: false } } } });
+    // The card shown for the port before, its word given late: not taken for this one.
+    expect(await c.hostingConfirmWebServerApp(saved.binding.id, webServerAppSetupKey(before))).toMatchObject({ ok: false, code: 'not-bound' });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { app: { manualSetup: { confirmed: false } } } });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'invalid', message: WEB_SERVER_APP_SETUP_NEEDED });
+  });
+
+  it('asks again for the app once the server shows another identity and the author trusts it (#3343)', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
+    // Another server behind the same name, as far as Builder can tell: its app is not known to be set up.
+    const next = await host.changeHostKey();
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'untrusted-server', identity: { fingerprint: next, changed: true } });
+    expect(await c.hostingTrustServer(saved.binding.id, next)).toMatchObject({ ok: true, binding: { server: { trustedFingerprint: next }, app: { manualSetup: { confirmed: false } } } });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'invalid', message: WEB_SERVER_APP_SETUP_NEEDED });
+    await confirmApp(c);
+    expect(await publishFull(c)).toMatchObject({ ok: true });
+  });
+
+  it('says to check the Setup Node.js App step when no app answers at the site’s address after publishing (#3343)', async () => {
+    const at = await appSite();
+    const { c } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
+    // No app at the address: Passenger has none to start there, and the server says so, to the question of which
+    // release it runs (#3340) too.
+    const gone = fakeLiveSite((path) => (path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('Service Unavailable', { status: 503, headers: { 'content-type': 'text/html' } })));
+    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
+    const r = await publishFull(c);
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { smoke: { status: 'failed' } } });
+    const said = (r as { message: string }).message;
+    expect(said).toMatch(/^The home page didn’t load \(HTTP 503\) when it was checked, so the Node\.js app isn’t answering at that address\. Check the Setup Node\.js App step/);
+    // The toolbar says the same, from the receipt, until the next publish.
+    expect(c.snapshot()!.publishStatus?.hostTarget).toMatchObject({ checkFailed: said });
+    // Their word stands: once the app answers, publishing again checks it without asking.
+    c.hostingSmoke = { fetch: at.live.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
+    expect(await publishFull(c)).toMatchObject({ ok: true, receipt: { smoke: { status: 'passed' } } });
+    // Published again with the app gone since: said the same way.
+    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
+    const again = await publishFull(c);
+    expect(again).toMatchObject({ ok: false, code: 'smoke-failed' });
+    expect((again as { message: string }).message).toMatch(/^The home page didn’t load \(HTTP 503\) when it was checked, so the Node\.js app isn’t answering at that address\./);
+  });
+
+  it('says a failed check of an app Builder found it can run as any other (#3343)', async () => {
+    // The server runs Node.js apps, and says so: Builder sets the app up itself (#3341), not the author by hand.
+    const at = await selectorSite();
+    const { c } = at;
+    const saved = await c.hostingSetWebServer(at.app());
+    expect(saved).toMatchObject({ ok: true, hostReport: { status: 'available' }, binding: { app: { manualSetup: null } } });
+    const gone = fakeLiveSite((path) => (path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('Service Unavailable', { status: 503, headers: { 'content-type': 'text/html' } })));
+    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
+    const r = await publishFull(c);
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed' });
+    expect((r as { message: string }).message).not.toContain('Setup Node.js App');
+  });
+
+  it('refuses a site with a server on a server that runs no Node.js apps, with why, while its static site still publishes (#3343)', async () => {
+    const at = await site();
+    const { c, host } = at;
+    // SSH runs commands for this account, and CloudLinux's Node.js selector isn't there.
+    host.exec = answers({ stdout: shellSays('missing') });
+    const folder = await saved(at);
+    expect(folder).toMatchObject({ ok: true, binding: { kind: 'folder' }, hostReport: { status: 'unavailable', reason: 'no-selector' } });
+    expect(await publish(c)).toMatchObject({ ok: true });
+
+    expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
+    c.hostingServerBuilder = fixtureServerBuilder();
+    const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, trustedFingerprint: host.fingerprint, password: undefined, ...extra });
+    const refused = { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('no-selector'), hostReport: { status: 'unavailable', reason: 'no-selector', text: expect.stringContaining('cloudlinux-selector') } };
+    // No app's folder, as there is no Setup Node.js App to make one: said as that, not as a folder to check. The report
+    // says where Test and connect stopped.
+    expect(await c.hostingSetWebServer(app())).toEqual({ ...refused, hostReport: { ...refused.hostReport, text: expect.stringMatching(/\nChecks\n- Sign in: done\n- The app’s folder: not found, so Test and connect stopped there\n[^]*cloudlinux-selector/) } });
+    mkdirSync(join(host.root, APP), { recursive: true });
+    expect(await c.hostingSetWebServer(app())).toEqual(refused);
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: null });
+    expect(await c.hostingBinding('static')).toMatchObject({ ok: true, binding: { kind: 'folder' } });
+  });
+
+  it('stops publishing to an app saved before its server was found to run no Node.js apps, until it is saved where it can run (#3343)', async () => {
+    const at = await appSite();
+    const { c, host, builder } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
+    // The host has since turned Node.js apps off: Test and connect finds them so, over SSH, and refuses.
+    host.exec = answers({ stdout: shellSays('missing') });
+    expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('no-selector') });
+    // The target saved before keeps why, and nothing more is published to it.
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { id: saved.binding.id, app: { nodeUnavailable: 'no-selector', manualSetup: { confirmed: true } } } });
+    const refused = { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('no-selector') };
+    for (const extra of [{}, { replaceSite: true as const }]) expect(await publishFull(c, extra)).toMatchObject(refused);
+    expect(await c.hostingPublish({ bindingId: saved.binding.id, mode: 'full', force: true })).toMatchObject(refused);
+    expect(builder.calls).toEqual([]);
+    // Saved again where Builder can't see what the server runs (no commands): no longer said to run none, but the
+    // author's word that the app is set up is asked for again, there being none when it was last found.
+    host.exec = null;
+    expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: true, binding: { id: saved.binding.id, app: { nodeUnavailable: null, manualSetup: { confirmed: false } } } });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'invalid', message: WEB_SERVER_APP_SETUP_NEEDED });
+    await confirmApp(c);
+    expect(await publishFull(c)).toMatchObject({ ok: true });
+  });
+
+  it('starts no publish of the site with a server while Test and connect tests its web server, and uploads nothing to an app found meanwhile to have none (#3343)', async () => {
+    const at = await appSite();
+    const { c, dir, host, builder } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
+    // Test and connect started, then Publish while it signs in: the publish waits for what the test finds.
+    const connect = c.webServerConnect;
+    let during: unknown = null;
+    c.webServerConnect = async (target, signal) => {
+      c.webServerConnect = connect;
+      during = await publishFull(c);
+      return connect(target, signal);
+    };
+    host.exec = answers({ stdout: shellSays('missing') });
+    expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: false, code: 'unsupported-target' });
+    expect(during).toMatchObject({ ok: false, code: 'busy' });
+    expect(builder.calls).toEqual([]);
+    // Found to run none while the site builds (kept by another window of it, say): nothing is sent there.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(dir) };
+    const ready = { ...saved.binding, app: { ...saved.binding.app!, manualSetup: { confirmed: true }, nodeUnavailable: null } };
+    await writeDeployBinding(dir, owner, ready);
+    c.hostingServerBuilder = fixtureServerBuilder({ during: () => writeDeployBinding(dir, owner, { ...ready, app: { ...ready.app, nodeUnavailable: 'selector-off' } }) });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage('selector-off') });
+    expect(existsSync(join(host.root, APP, 'prerendered'))).toBe(false);
+    expect(existsSync(join(host.root, APP, NODE_APP_RESTART_FILE))).toBe(false);
+  });
+
+  it('keeps what a static site’s test found the account runs on its full site’s app, until a test finds otherwise (#3343)', async () => {
+    const at = await appSite();
+    const { c, host } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok) throw new Error(saved.message);
+    await confirmApp(c);
+    // The static site's folder tested on the same account: Node.js apps are found unavailable there.
+    host.exec = answers({ stdout: shellSays('missing') });
+    expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, binding: { kind: 'folder' }, hostReport: { status: 'unavailable', reason: 'no-selector' } });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { id: saved.binding.id, app: { nodeUnavailable: 'no-selector' } } });
+    expect(await publishFull(c)).toMatchObject({ ok: false, code: 'unsupported-target' });
+    // A test that can't tell (no commands) leaves it as it was.
+    host.exec = null;
+    expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, hostReport: { status: 'unknown' } });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { app: { nodeUnavailable: 'no-selector' } } });
+    // One that finds them running clears it, and the app the author set up publishes again.
+    host.exec = answers({ stdout: shellSays('found') }, { stdout: SELECTOR_WITH_APPS });
+    const found = await c.hostingSetWebServer({ ...at.request(), password: undefined });
+    expect(found).toMatchObject({ ok: true, hostReport: { status: 'available' } });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { app: { nodeUnavailable: null, manualSetup: { confirmed: true } } } });
+    expect(await publishFull(c)).toMatchObject({ ok: true });
+    // The same user's FTPS on that server is the same cPanel account, and takes what SFTP found; an SFTP service at
+    // another port of the same name may be another machine, and doesn't.
+    const owner = { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(at.dir) };
+    const full = (await c.hostingBinding('full')) as { binding: HostingBinding };
+    host.exec = answers({ stdout: shellSays('missing') });
+    for (const [other, carried] of [[{ protocol: 'ftps' as const, port: 21 }, 'no-selector'], [{ port: host.port + 1 }, null]] as const) {
+      const server = { ...full.binding.server!, ...other, ...(other.protocol === 'ftps' ? { trustedFingerprint: null } : {}) };
+      const elsewhere = { ...full.binding, accountId: `${server.protocol}://${server.username}@${server.host}:${server.port}`, server, app: { ...full.binding.app!, nodeUnavailable: null } };
+      await writeDeployBinding(at.dir, owner, elsewhere);
+      expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, hostReport: { status: 'unavailable' } });
+      expect(await c.hostingBinding('full'), JSON.stringify(other)).toMatchObject({ ok: true, binding: { app: { nodeUnavailable: carried } } });
+    }
   });
 });

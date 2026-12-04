@@ -2726,6 +2726,12 @@ export interface BuilderApi {
      */
     hostingTrustServer(bindingId: string, fingerprint: string): Promise<HostingBindingResult>;
     /**
+     * The author's word that the Node.js app of the open project's full site target on a web server (`bindingId`) is set
+     * up in cPanel's Setup Node.js App (#3343), with the values shown for `setup` (webServerAppSetupKey of the target as
+     * shown): the next publish goes ahead. A target changed since it was shown answers `not-bound`.
+     */
+    hostingConfirmWebServerApp(bindingId: string, setup: string): Promise<HostingBindingResult>;
+    /**
      * Where the open project published to from the folder it was in before (#2654): moved, renamed or copied outside
      * the app. Null when there is nothing to offer. Nothing is used until the author confirms it (publishingAdopt).
      */

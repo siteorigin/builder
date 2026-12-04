@@ -10,21 +10,32 @@ import { Tooltip } from './Tooltip';
 export function CopyText({ text, what, className = '', compact = false }: { text: string; what: string; className?: string; compact?: boolean }) {
   const [copied, setCopied] = useState<boolean | 'failed'>(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+  /** Counts each copy and each new text: a copy's outcome is said only while it is the latest, and the text unchanged. */
+  const attempt = useRef(0);
+  useEffect(
+    () => () => {
+      attempt.current++;
+      if (timer.current) clearTimeout(timer.current);
+    },
+    []
+  );
   // A new text is not the copied one.
-  useEffect(() => setCopied(false), [text]);
+  useEffect(() => {
+    attempt.current++;
+    if (timer.current) clearTimeout(timer.current);
+    setCopied(false);
+  }, [text]);
   const copy = () => {
+    const mine = ++attempt.current;
+    const said = (outcome: true | 'failed', ms: number) => {
+      if (attempt.current !== mine) return;
+      setCopied(outcome);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), ms);
+    };
     void navigator.clipboard?.writeText(text).then(
-      () => {
-        setCopied(true);
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), 2400);
-      },
-      () => {
-        setCopied('failed');
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), 4000);
-      }
+      () => said(true, 2400),
+      () => said('failed', 4000)
     );
   };
   const words = copied === true ? 'Copied' : copied ? 'Couldn’t copy' : 'Copy';

@@ -1310,6 +1310,7 @@ function registerIpc() {
   // Its folders, to choose one (#2660): read-only on the server, but signed in with the password the editor gives.
   handle('project:hostingBrowseWebServer', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingBrowseWebServer(request)));
   handle('project:hostingTrustServer', (bindingId: unknown, fingerprint: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingTrustServer(bindingId, fingerprint)));
+  handle('project:hostingConfirmWebServerApp', (bindingId: unknown, setup: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingConfirmWebServerApp(bindingId, setup)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
   // A web server's Node.js app that didn't answer as the release published (#3340): restarted, and checked again.

@@ -455,9 +455,9 @@ const HOSTING_BRIDGE = `
         const port = request.port ?? (request.protocol === 'sftp' ? 22 : 21);
         // A full site's target is a Node.js app (#3339), named by its folder.
         const app = request.mode === 'full';
-        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0' } } : {}) });
+        window.__bind({ id: app ? 'hb_5a5a5a5a5a5a5a5a5a5a5a5a' : 'hb_5e5e5e5e5e5e5e5e5e5e5e5e', provider: 'web-server', accountId: request.protocol + '://' + request.username + '@' + request.host + ':' + port, kind: app ? 'app' : 'folder', siteId: app ? request.appRoot : request.folder, siteName: request.publicUrl.replace('https://', ''), mode: app ? 'full' : 'static', receipt: null, replaces: null, server: { protocol: request.protocol, host: request.host, port, username: request.username, folder: app && request.folder.endsWith('/') ? request.folder.slice(0, -1) : request.folder, publicUrl: request.publicUrl, auth: request.auth, trustedFingerprint: request.trustedFingerprint ?? null }, ...(app ? { app: { root: request.appRoot, startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: false }, nodeUnavailable: null } } : {}) });
         // What the server can run (#3336), with the host report to copy.
-        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
+        return { ok: true, binding: window.__binding, existingSite: !!window.__existingSite, hostReport: window.__hostReport ?? { status: 'unknown', reason: 'no-commands', text: 'SiteOrigin Builder host report\\nProtocol: ' + request.protocol.toUpperCase() + '\\nFolder: ' + request.folder + '\\n' } };
       }
     // Its folders (#2660): each browse is answered by window.__browseAnswer(request), held while window.__browseHold is set.
     : key === 'hostingBrowseWebServer' ? async (request) => {
@@ -466,11 +466,24 @@ const HOSTING_BRIDGE = `
         window.__browsesAnswered = (window.__browsesAnswered ?? 0) + 1;
         return window.__browseAnswer(request);
       }
+    // The author's word that the app is set up in cPanel (#3343): kept for the target it was shown for. Held while
+    // window.__confirmHold is set, until window.__settleConfirm(answer?); refused with window.__confirmAnswer.
+    : key === 'hostingConfirmWebServerApp' ? async (id, setup) => {
+        window.__calls.push(['confirmApp', id, setup]);
+        const held = window.__confirmHold ? await new Promise((r) => (window.__settleConfirm = r)) : undefined;
+        const answer = held ?? window.__confirmAnswer;
+        if (answer) return answer;
+        window.__binding = { ...window.__binding, app: { ...window.__binding.app, manualSetup: { confirmed: true } } };
+        return { ok: true, binding: window.__binding };
+      }
     : key === 'hostingTrustServer' ? async (id, fingerprint) => {
         window.__calls.push(['trust', id, fingerprint]);
         // Held by window.__trustHold until window.__settleTrust() is called.
         if (window.__trustHold) await new Promise((r) => (window.__settleTrust = r));
-        window.__binding = { ...window.__binding, server: { ...window.__binding.server, trustedFingerprint: fingerprint } };
+        // A changed identity of a server whose Node.js app the author said is set up asks for their word again (#3343).
+        const was = window.__binding.server.trustedFingerprint;
+        const app = window.__binding.app;
+        window.__binding = { ...window.__binding, server: { ...window.__binding.server, trustedFingerprint: fingerprint }, ...(app && app.manualSetup && app.manualSetup.confirmed && was && was !== fingerprint ? { app: { ...app, manualSetup: { confirmed: false } } } : {}) };
         return { ok: true, binding: window.__binding };
       }
     // A full site's variables (#2526): window.__env as the host and .env have them. A read held by window.__envHold
@@ -2374,6 +2387,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   const banner = () => page.locator('.export-progress').innerText();
   /** Publish, Publish again or Publishing…: not Change where it publishes, the card's last line (#2866). */
   const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: /^Publish/ });
+  /** The fields of cPanel's Setup Node.js App a guide gives values for (#3343), each as [its name, the value shown]. */
+  const fields = async (at: Locator) => {
+    const rows = at.getByTestId('web-server-app-field');
+    const values = await rows.locator('.web-server-app-value > code, .web-server-app-value > .faint').allInnerTexts();
+    return (await rows.locator('dt').allInnerTexts()).map((name, i) => [name, values[i]]);
+  };
+  /** Those of an app at the root of books.example, in apps/books. */
+  const ROOT_APP_FIELDS = [
+    ['Node.js version', '22.17.0 or newer'],
+    ['Application mode', 'Production'],
+    ['Application root', 'apps/books'],
+    ['Application URL', 'books.example'],
+    ['Application URL path', 'Empty'],
+    ['Application startup file', 'app.cjs']
+  ];
   /** The publish asked for last: its ID is what its stages and Cancel publish carry. */
   const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[]; force?: boolean }>('window.__publishes.at(-1)');
   /** Opens the fold of notes under a live receipt, named by its summary: whether it opened. */
@@ -2872,8 +2900,46 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await panel.getByTestId('web-server-browser').innerText()).not.toContain('Suggested');
     await panel.getByRole('button', { name: 'Close folders' }).click();
     await panel.getByLabel('App folder', { exact: true }).fill('apps/books/');
+    // The Setup Node.js App step (#3343), with this site's values as typed: an app at the root of its domain.
+    const draft = panel.getByTestId('web-server-app-setup-draft');
+    await expect.poll(() => fields(draft)).toEqual(ROOT_APP_FIELDS);
+    await draft.getByRole('button', { name: 'Copy Application root' }).click();
+    await expect.poll(() => page.evaluate('window.__copied')).toBe('apps/books');
+    expect(await draft.getByRole('button', { name: 'Copy Application URL path' }).count()).toBe(0);
     await panel.getByRole('button', { name: 'Test and connect' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example on Web server');
+    // Saved where Builder can't run commands: the card shows the step until the author says it is done, and Publish waits.
+    const card = page.getByTestId('publish-target');
+    const setup = card.getByTestId('web-server-app-setup');
+    await expect.poll(() => fields(setup)).toEqual(ROOT_APP_FIELDS);
+    expect(await card.innerText()).toContain('Set up its Node.js app in cPanel first, with the values below.');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Described by the step it waits for, and pressed anyway: nothing is published.
+    const describedBy = (await publishButton().getAttribute('aria-describedby'))!.split(' ');
+    expect(await page.evaluate<string>(`${JSON.stringify(describedBy)}.map((id) => document.getElementById(id)?.textContent ?? '').join(' ')`)).toContain('Set up the Node.js app in cPanel first.');
+    await publishButton().dispatchEvent('click');
+    // A word the main process refuses (the app changed since it was shown): said, and the step stays.
+    await page.evaluate("window.__confirmAnswer = { ok: false, code: 'not-bound', message: 'The web server’s Node.js app has changed since its values were shown. Check them, then confirm again.' }");
+    const confirm = setup.getByRole('button', { name: /^(?:I’ve set up the app|Saving…)$/ });
+    await confirm.click();
+    await expect.poll(() => setup.getByRole('alert').innerText()).toContain('has changed since its values were shown');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    // Kept, once it is saved: held meanwhile, as the target is while it changes.
+    await page.evaluate('window.__confirmAnswer = undefined; window.__confirmHold = true');
+    await confirm.focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => confirm.innerText()).toContain('Saving…');
+    await confirm.dispatchEvent('click');
+    await page.evaluate('window.__confirmHold = false; window.__settleConfirm()');
+    await expect.poll(() => card.getByTestId('web-server-app-setup').count()).toBe(0);
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+    // Two words asked for, one at a time: the refused one, then the one kept.
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "confirmApp").map((c) => [c[1], JSON.parse(c[2])])')).toEqual(Array(2).fill(['hb_5a5a5a5a5a5a5a5a5a5a5a5a', ['ftps', 'ftp.example.com', 21, 'books', null, 'apps/books', 'https://books.example', 'apps/books', 'app.cjs', '22.17.0']]));
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe(null);
+    // The button that said it is gone: focus goes on to Publish.
+    await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("publish-go")')).toBe(true);
+    // The values stay at hand, folded.
+    expect(await card.getByTestId('web-server-app-values').getAttribute('open')).toBe(null);
     const sent = { mode: 'full', protocol: 'ftps', host: 'ftp.example.com', username: 'books', publicUrl: 'https://books.example', auth: 'password', password: 's3cret-password' };
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => c[1])')).toEqual([
       { ...sent, folder: 'apps/gone', appRoot: 'apps/gone' },
@@ -2929,6 +2995,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       { mode: 'full', protocol: 'sftp', host: 'ftp.example.com', username: 'books', folder: 'apps/books', appRoot: 'apps/books', publicUrl: 'https://app.books.example', auth: 'password' }
     ]);
     // An app of the author's own there: replaced at the author's word, with no subfolder to try it in.
+    await page.getByTestId('web-server-app-setup').getByRole('button', { name: 'I’ve set up the app' }).click();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe(null);
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
     await page.evaluate("window.__settlePublish({ ok: false, code: 'existing-site', message: 'The app’s folder apps/books on the server already holds an app of its own (package.json), so nothing was uploaded.', found: ['package.json'], warnings: [] })");
@@ -2936,6 +3004,171 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('existing-site');
     expect(await outcome.getByRole('button', { name: 'Try it in a subfolder' }).count()).toBe(0);
     expect(await outcome.getByRole('button', { name: 'Back up and replace the site' }).getAttribute('class')).toContain('btn-primary');
+  });
+
+  it('gives the Setup Node.js App values for an app under a path that an FTP account limited to its folder reaches, and says why a server can’t run one (#3343)', async () => {
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({
+      state,
+      setup: `window.__binding = null; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__setAnswer = (r) => r.username === 'nonode' ? { ok: false, code: 'unsupported-target', message: 'A site with a server can’t be published to this server: it has no Setup Node.js App (CloudLinux’s Node.js selector) to run a Node.js app.', hostReport: { status: 'unavailable', reason: 'no-selector', text: 'SiteOrigin Builder host report' } } : null;`
+    });
+    await chooseDestination(page, 'Web server');
+    const panel = page.getByTestId('web-server-host');
+    await panel.getByLabel('Server', { exact: true }).fill('ftp.example.com');
+    await panel.getByLabel('User name').fill('shop@books.example');
+    await panel.locator('input[type="password"]').fill('s3cret-password');
+    // The account sees the app's folder as its home: Browse offers it, once cPanel's name for it is given apart.
+    await panel.getByLabel('Application root in cPanel (if different)').fill('apps/shop');
+    await page.evaluate("window.__browseAnswer = (r) => ({ ok: true, directory: r.directory, folders: ['tmp'], truncated: false })");
+    await panel.getByRole('button', { name: 'Browse…' }).click();
+    await panel.getByRole('button', { name: 'Use the home folder' }).click();
+    expect(await panel.getByLabel('App folder', { exact: true }).inputValue()).toBe('.');
+    await panel.getByLabel('Website address').fill('https://books.example/shop/');
+    const draft = panel.getByTestId('web-server-app-setup-draft');
+    await expect.poll(() => fields(draft)).toEqual([
+      ['Node.js version', '22.17.0 or newer'],
+      ['Application mode', 'Production'],
+      ['Application root', 'apps/shop'],
+      ['Application URL', 'books.example'],
+      ['Application URL path', 'shop'],
+      ['Application startup file', 'app.cjs']
+    ]);
+    for (const [what, copied] of [['Application URL path', 'shop'], ['Application startup file', 'app.cjs'], ['Node.js version', '22.17.0'], ['Application mode', 'Production']]) {
+      await draft.getByRole('button', { name: `Copy ${what}` }).click();
+      await expect.poll(() => page.evaluate('window.__copied')).toBe(copied);
+      await expect.poll(() => draft.getByRole('status').allInnerTexts()).toContain(`${what} copied.`);
+    }
+    // A copy that lands once the value has changed is not said to have copied the value now shown.
+    await page.evaluate('window.__writes = []; navigator.clipboard.writeText = () => new Promise((resolve) => window.__writes.push(resolve))');
+    await draft.getByRole('button', { name: 'Copy Application URL path' }).click();
+    await expect.poll(() => page.evaluate('window.__writes.length')).toBe(1);
+    await panel.getByLabel('Website address').fill('https://books.example/store/');
+    await expect.poll(() => fields(draft)).toContainEqual(['Application URL path', 'store']);
+    await page.evaluate('window.__writes[0]()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+    expect(await draft.getByRole('status').allInnerTexts()).not.toContain('Application URL path copied.');
+    // Two copies of the same value, answered out of order: the later one's answer is what is said.
+    await page.evaluate('window.__writes = []; navigator.clipboard.writeText = () => new Promise((resolve, reject) => window.__writes.push({ resolve, reject }))');
+    for (let i = 0; i < 2; i++) await draft.getByRole('button', { name: 'Copy Application root' }).click();
+    await expect.poll(() => page.evaluate('window.__writes.length')).toBe(2);
+    await page.evaluate('window.__writes[1].resolve()');
+    await expect.poll(() => draft.getByRole('status').allInnerTexts()).toContain('Application root copied.');
+    await page.evaluate("window.__writes[0].reject(new Error('late'))");
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+    expect(await draft.getByRole('status').allInnerTexts()).toContain('Application root copied.');
+    expect(await draft.getByRole('status').allInnerTexts()).not.toContain('Application root couldn’t be copied.');
+    await page.evaluate('navigator.clipboard.writeText = async (text) => void (window.__copied = text)');
+    await panel.getByLabel('Website address').fill('https://books.example/shop/');
+    // A server found over SFTP to run no Node.js apps: said in plain words in place of the step, while the form names
+    // that account, and nowhere else.
+    await panel.getByRole('radio', { name: 'SFTP', exact: true }).click();
+    await panel.getByLabel('User name').fill('nonode');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').innerText()).toMatch(/it has no Setup Node\.js App.*Test and connect checks it again\.$/);
+    expect(await panel.getByRole('alert').allInnerTexts()).toEqual([expect.stringContaining('it has no Setup Node.js App')]);
+    expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(0);
+    // The same account over FTPS is the same cPanel account; an SFTP service at another port may be another machine.
+    await panel.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(1);
+    await panel.getByRole('radio', { name: 'SFTP', exact: true }).click();
+    await panel.getByLabel('Port', { exact: true }).fill('2222');
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
+    await panel.getByLabel('Port', { exact: true }).fill('');
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').count()).toBe(1);
+    await panel.getByLabel('User name').fill('shop@books.example');
+    await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
+    expect(await panel.innerText()).not.toContain('it has no Setup Node.js App');
+    // Saved for that account where a test can't tell what it runs: still said, once the form is opened again.
+    await panel.getByLabel('User name').fill('nonode');
+    await page.evaluate('window.__setAnswer = null');
+    await panel.getByRole('button', { name: 'Test and connect' }).click();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example/shop on Web server');
+    // The web server's form again: from the card, unless the destinations are still open.
+    const reopen = async () => {
+      const where = page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes', exact: true });
+      if (await where.count()) await where.click();
+      await panel.getByRole('button', { name: 'Change', exact: true }).click();
+    };
+    await reopen();
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').innerText()).toMatch(/it has no Setup Node\.js App.*Save changes checks it again\.$/);
+    // A test that finds Node.js apps running there, through SFTP at another port: said no more there, nor over FTPS,
+    // which the latest test of that account answers for; at the first port, which may be another machine, still said.
+    await page.evaluate("window.__hostReport = { status: 'available', reason: null, text: 'SiteOrigin Builder host report' }");
+    await panel.getByLabel('Port', { exact: true }).fill('2222');
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(3);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer")[2][1].port')).toBe(2222);
+    await expect.poll(() => panel.innerText()).toContain('SFTP to nonode@ftp.example.com:2222, Node.js app in apps/shop');
+    await reopen();
+    await expect.poll(() => panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
+    expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    await panel.getByRole('radio', { name: 'FTPS', exact: true }).click();
+    await expect.poll(() => panel.getByLabel('Port', { exact: true }).inputValue()).not.toBe('22');
+    expect(await panel.getByTestId('web-server-app-unavailable').count()).toBe(0);
+    expect(await panel.getByTestId('web-server-app-setup-draft').count()).toBe(1);
+    await panel.getByRole('radio', { name: 'SFTP', exact: true }).click();
+    await panel.getByLabel('Port', { exact: true }).fill('22');
+    await expect.poll(() => panel.getByTestId('web-server-app-unavailable').count()).toBe(1);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].protocol, c[1].username, c[1].folder, c[1].appRoot])')).toEqual([
+      ['sftp', 'nonode', '.', 'apps/shop'],
+      ['sftp', 'nonode', '.', 'apps/shop'],
+      // The saved home folder, as the form shows it again: empty.
+      ['sftp', 'nonode', '', 'apps/shop']
+    ]);
+  });
+
+  it('opens the Setup Node.js App step again once no app answered after publishing, and says why a saved app’s server can’t run it (#3343)', async () => {
+    const server = { protocol: 'ftps', host: 'ftp.example.com', port: 21, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null };
+    const smoke = { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'HTTP 503' }, { kind: 'not-found', result: 'passed' }] };
+    const receipt = { url: 'https://books.example/', revision: 1, publishedAt: '2026-12-03T00:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {}, smoke };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', accountId: 'ftps://books@ftp.example.com:21', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt, replaces: null, server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: true }, nodeUnavailable: null } };
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({ state, setup: `window.__binding = ${JSON.stringify(app)}; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } };` });
+    const card = page.getByTestId('publish-target');
+    const values = card.getByTestId('web-server-app-values');
+    await expect.poll(() => values.getAttribute('open')).toBe('');
+    expect(await values.innerText()).toContain('Check the Setup Node.js App step');
+    expect(await values.innerText()).toContain('The last publish found no app answering at https://books.example.');
+    expect(await fields(values)).toEqual(ROOT_APP_FIELDS);
+    expect(await publishButton().getAttribute('aria-disabled')).toBe(null);
+  });
+
+  it('publishes nothing on trusting a changed identity of a server whose Node.js app the author set up: the step is asked for again (#3343)', async () => {
+    const was = 'SHA256:' + 'k'.repeat(43);
+    const next = 'SHA256:' + 'n'.repeat(43);
+    const server = { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: was };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt: null, replaces: null, server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: { confirmed: true }, nodeUnavailable: null } };
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({ state, setup: `window.__binding = ${JSON.stringify(app)}; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } };` });
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 shows another host key.', identity: { kind: 'host-key', fingerprint: '${next}', changed: true }, warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    await outcome.getByRole('button', { name: 'Trust the new identity and publish' }).click();
+    // Trusted, and then the step, not a publish the main process would refuse.
+    await expect.poll(() => page.getByTestId('publish-target').getByTestId('web-server-app-setup').count()).toBe(1);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "trust")')).toEqual([['trust', app.id, next]]);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+  });
+
+  it('says why a saved Node.js app’s server can’t run it, and publishes nothing there (#3343)', async () => {
+    const server = { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'k'.repeat(43) };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt: null, replaces: null, server, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0', manualSetup: null, nodeUnavailable: 'selector-off' } };
+    const state = blank();
+    state.site.deployTarget = 'node';
+    await open({ state, setup: `window.__binding = ${JSON.stringify(app)}; window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } };` });
+    const card = page.getByTestId('publish-target');
+    await expect.poll(() => card.getByTestId('web-server-app-unavailable').innerText()).toContain('your host has turned Node.js apps off there');
+    expect(await card.innerText()).toContain('This server runs no Node.js apps, so the site with a server can’t be published there.');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    expect(await card.getByTestId('web-server-app-setup').count()).toBe(0);
   });
 
   it('drops a browse’s answer once the server it was asked of changed, and sends no identity accepted for another server (#2660)', async () => {

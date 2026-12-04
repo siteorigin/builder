@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Copy } from 'lucide-react';
 import type { HostingBinding } from '@shared/hosting';
-import type { WebServerHostReport as HostReport } from '@shared/web-server-app';
+import { webServerSameNodeAccount, type WebServerHostReport as HostReport, type WebServerNodeAccount, type WebServerNodeUnavailable } from '@shared/web-server-app';
 import { useStore } from '../store';
 import './WebServerPanel.css';
 
@@ -32,9 +32,42 @@ const subscribe = (listener: () => void) => {
 };
 const kept = () => found;
 
+/**
+ * What host reports found of the Node.js apps behind each way in to an account, latest last, by the project they were
+ * found from (#3343): why they are unavailable, or null where a report found them running.
+ */
+let nodeApps: readonly { account: WebServerNodeAccount; workspace: string | undefined; unavailable: WebServerNodeUnavailable | null }[] = [];
+const nodeAppsNow = () => nodeApps;
+const sameWayIn = (a: WebServerNodeAccount, b: WebServerNodeAccount) => a.protocol === b.protocol && a.host === b.host && a.port === b.port && a.username === b.username;
+
+/**
+ * Keep what `report` found of the Node.js apps behind `account`, a way in to an account, from the project at
+ * `workspace`, in place of what an earlier report found through it. One that can't tell (FTPS, which runs no commands)
+ * leaves it as it was.
+ */
+export function rememberNodeApps(account: WebServerNodeAccount, workspace: string | undefined, report: HostReport): void {
+  if (report.status === 'unknown') return;
+  const way = { protocol: account.protocol, host: account.host, port: account.port, username: account.username };
+  nodeApps = [...nodeApps.filter((u) => u.workspace !== workspace || !sameWayIn(u.account, way)), { account: way, workspace, unavailable: report.status === 'unavailable' ? report.reason : null }];
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Why the Node.js apps of the account `account` reaches are unavailable, as the latest host report from the open project
+ * that reached that account (webServerSameNodeAccount, as the main process takes it) found it; null when none did.
+ */
+export function useNodeAppsUnavailable(account: WebServerNodeAccount | null): WebServerNodeUnavailable | null {
+  const workspace = useStore((s) => s.snapshot?.workspaceKey);
+  const known = useSyncExternalStore(subscribe, nodeAppsNow);
+  if (!account) return null;
+  for (let i = known.length - 1; i >= 0; i--) if (known[i].workspace === workspace && webServerSameNodeAccount(known[i].account, account)) return known[i].unavailable;
+  return null;
+}
+
 /** Keep the host report Test and connect found for `binding`, saved in the project at `workspace`. */
 export function rememberHostReport(binding: HostingBinding, workspace: string | undefined, report: HostReport): void {
   found = { key: hostReportKey(binding), workspace, report };
+  if (binding.server) rememberNodeApps(binding.server, workspace, report);
   for (const listener of listeners) listener();
 }
 

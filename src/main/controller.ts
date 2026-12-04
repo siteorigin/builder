@@ -41,7 +41,7 @@ import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
 import { otherHostsFiles, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { NODE_SERVER_MIN_VERSION, publishDeployTarget, runsOnNode } from '@shared/deploy-target';
-import { WEB_SERVER_STARTUP_FILE, webServerAppAddress, webServerAppRoot, type WebServerNodeApp } from '@shared/web-server-app';
+import { WEB_SERVER_APP_SETUP_NEEDED, WEB_SERVER_STARTUP_FILE, webServerAppAddress, webServerAppAwaitsSetup, webServerAppNotAnswering, webServerAppNotAnsweringMessage, webServerAppRoot, webServerAppSetupKey, webServerNodeUnavailableMessage, webServerSameNodeAccount, type WebServerNodeApp } from '@shared/web-server-app';
 import { ownServerHook } from './project/server-hook';
 import type { BuildFailureContext } from './build-failure';
 import { zipDirectory } from './zip';
@@ -54,7 +54,7 @@ import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck, PageCheckCookie } from './page-check';
 import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
-import { answersUnavailable, CLOUDFLARE_PASSWORD_COST, holdingMode, holdingNoindex, holdingServerOf, HOST_PASSWORD_EXPORT_NOTE, isPasswordHost, passwordDeliveryStop, passwordLeftToHost, passwordProtected, passwordPublishStop, sitePassword, SITE_VISIBILITY_LABELS } from '@shared/site-visibility';
+import { answersUnavailable, CLOUDFLARE_PASSWORD_COST, holdingMode, holdingNoindex, holdingServerOf, HOST_PASSWORD_EXPORT_NOTE, isPasswordHost, passwordDeliveryStop, passwordLeftToHost, passwordProtected, passwordPublishStop, sitePassword, SITE_VISIBILITY_LABELS, type PasswordHost } from '@shared/site-visibility';
 import { answerMaintenanceOnNode, answerMaintenanceOnWorker, builtAppDir, MaintenanceBuildError, unansweredMaintenance } from './maintenance';
 import { firstScriptFile, PASSWORD_CONFIG_FILE, PasswordBuildError, protectNodeServer, SESSION_COOKIE, SESSION_SECONDS, sessionValue, unlockedAddress } from './password-gate';
 import { PAGES_GATE_FILE, PAGES_SERVER_FILES, protectPagesSite, protectWorkerSite, rewriteRule } from './password-gate-worker';
@@ -90,7 +90,7 @@ import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFi
 import { smokeAsks, smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
 import { publicUrl, siteMount } from '@shared/public-url';
-import { credentialSecrets, listWebServerFolders, MissingFolderError, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
+import { credentialSecrets, listWebServerFolders, MissingFolderError, NodeAppsUnavailableError, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
 import { openWebServerLog, type WebServerLog, type WebServerLogWrite } from './hosting/web-server-log';
@@ -9554,6 +9554,11 @@ export class Controller {
   /** The projects whose web server target is being kept as it was saved (hostingSetWebServer): no publish starts meanwhile. */
   private webServerSaving = new Set<ProjectSession>();
   /**
+   * The projects testing a web server for the site with a server, by how many tests (#3343): no full site's publish starts
+   * meanwhile, as a test can find the account runs no Node.js apps, which stops that publish before it sends anything.
+   */
+  private webServerTestingFull = new Map<ProjectSession, number>();
+  /**
    * Where each web server target last found a website in its folder (#2659): replacing it is agreed to there alone
    * (#3294). `app`: the Node.js app in the folder as it was found, when the question was whether to change it (#3341).
    */
@@ -10438,7 +10443,8 @@ export class Controller {
     if (full && !webServerAppAddress(address)) return invalid('Enter the address the app is reached at as cPanel’s Setup Node.js App shows it: https://, its domain and the path it is mounted at, with no port.');
     const server: WebServerFolder = { protocol, host, port, username, folder, publicUrl: address, auth, trustedFingerprint: null };
     // What a full site's target keeps of its app: Builder's build always starts from the same file, and needs the same Node.js.
-    const nodeApp: WebServerNodeApp | null = appRoot ? { root: appRoot, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION } : null;
+    // Who sets it up is what Test and connect finds the server can run (#3343).
+    const nodeApp: WebServerNodeApp | null = appRoot ? { root: appRoot, startupFile: WEB_SERVER_STARTUP_FILE, minNode: NODE_SERVER_MIN_VERSION, manualSetup: null, nodeUnavailable: null } : null;
     const target = { provider: 'web-server' as const, accountId: webServerAccountId(server), kind: nodeApp ? ('app' as const) : ('folder' as const), siteId: nodeApp?.root ?? folder, siteName: webServerSiteName(server), mode };
     if (!opaqueOk(target.accountId) || !opaqueOk(target.siteId) || !opaqueOk(target.siteName)) return invalid('The server’s address, user name or folder is too long.');
     let secrets: string[];
@@ -10489,32 +10495,46 @@ export class Controller {
     if (signal.aborted || this.closing || this.session !== s) return closed;
     let found: string[];
     let hostReport: WebServerHostReport;
+    // Until what it found is kept (#3343): a full site's publish started meanwhile could go to a server found to run no apps.
+    if (full) this.webServerTestingFull.set(s, (this.webServerTestingFull.get(s) ?? 0) + 1);
     try {
-      ({ found, host: hostReport } = await testWebServer(tested, this.webServerConnect, signal, {
-        owner: s.state.manifest.projectId,
-        makeFolder: !full && r.makeFolder === true,
-        app: full,
-        // An app's folder that isn't there yet is the first publish's to make, where the server can set the app up (#3341).
-        ...(nodeApp ? { nodeApp: nodeAppWanted(nodeApp.root, address) ?? undefined } : {}),
-        log: openWebServerLog(this.webServerLog, 'Test and connect', tested),
-        builder: app.getVersion()
-      }));
-    } catch (e) {
-      if (signal.aborted || this.closing || this.session !== s) return closed;
-      if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
-        const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
-        // What the server shows now is what may be accepted; an identity accepted before for it no longer holds.
-        this.webServerBrowseShown.set(endpoint, { s, fingerprint: identity.fingerprint });
-        if (this.webServerBrowseTrust.get(endpoint)?.fingerprint !== identity.fingerprint) this.webServerBrowseTrust.delete(endpoint);
-        return { ok: false, code: 'untrusted-server', message: reasonOf(e, testSecrets), identity };
+      try {
+        ({ found, host: hostReport } = await testWebServer(tested, this.webServerConnect, signal, {
+          owner: s.state.manifest.projectId,
+          makeFolder: !full && r.makeFolder === true,
+          app: full,
+          // An app's folder that isn't there yet is the first publish's to make, where the server can set the app up (#3341).
+          ...(nodeApp ? { nodeApp: nodeAppWanted(nodeApp.root, address) ?? undefined } : {}),
+          log: openWebServerLog(this.webServerLog, 'Test and connect', tested),
+          builder: app.getVersion()
+        }));
+      } catch (e) {
+        if (signal.aborted || this.closing || this.session !== s) return closed;
+        // No app's folder, on a server found to run no Node.js apps: said as that, which is why there is none (#3343).
+        if (e instanceof NodeAppsUnavailableError) return await this.webServerNodeRefused(s, owner, server, e.host, signal);
+        if (e instanceof WebServerError && e.code === 'untrusted-server' && e.identity) {
+          const identity: WebServerIdentityShown = { kind: e.identity.kind, fingerprint: e.identity.fingerprint, changed: e.identity.changed, ...(e.identity.reason ? { reason: e.identity.reason.slice(0, 80) } : {}) };
+          // What the server shows now is what may be accepted; an identity accepted before for it no longer holds.
+          this.webServerBrowseShown.set(endpoint, { s, fingerprint: identity.fingerprint });
+          if (this.webServerBrowseTrust.get(endpoint)?.fingerprint !== identity.fingerprint) this.webServerBrowseTrust.delete(endpoint);
+          return { ok: false, code: 'untrusted-server', message: reasonOf(e, testSecrets), identity };
+        }
+        // A message of the app's own, with the server's reply last and already cut short: room for a long folder's name too.
+        const message = reasonOf(e, testSecrets, 2500);
+        if (e instanceof MissingFolderError) return { ok: false, code: 'not-found', message, canMakeFolder: true };
+        if (e instanceof HostingError) return { ok: false, code: e.code, message };
+        return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
       }
-      // A message of the app's own, with the server's reply last and already cut short: room for a long folder's name too.
-      const message = reasonOf(e, testSecrets, 2500);
-      if (e instanceof MissingFolderError) return { ok: false, code: 'not-found', message, canMakeFolder: true };
-      if (e instanceof HostingError) return { ok: false, code: e.code, message };
-      return { ok: false, code: 'failed', message: 'The web server could not be reached.' };
+      if (signal.aborted || this.closing || this.session !== s) return closed;
+      // A site with a server never goes to a server found to run no Node.js apps (#3343): said with why.
+      if (full && hostReport.status === 'unavailable') return await this.webServerNodeRefused(s, owner, server, hostReport, signal);
+    } finally {
+      if (full) {
+        const left = (this.webServerTestingFull.get(s) ?? 0) - 1;
+        if (left > 0) this.webServerTestingFull.set(s, left);
+        else this.webServerTestingFull.delete(s);
+      }
     }
-    if (signal.aborted || this.closing || this.session !== s) return closed;
     if (this.hostingRun || this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the change being made at the host, to finish, then choose the site.' };
     // No publish starts while the credential and the target change together (#3294): the credential is kept for how the
     // target signs in, so a publish started in between could find none for the target it read.
@@ -10530,7 +10550,8 @@ export class Controller {
         receipt: same ? was!.receipt : null,
         // The identity it just signed in with.
         server: { ...server, trustedFingerprint: fingerprint },
-        ...(nodeApp ? { app: nodeApp } : {})
+        // Set up by the author in cPanel where Builder can't see the server's Node.js apps (#3343), until they say it is.
+        ...(nodeApp ? { app: { ...nodeApp, manualSetup: hostReport.status === 'available' ? null : { confirmed: false } } } : {})
       };
       // The credential first, so the target is never kept without one; taken back when the target can't be, or put back
       // as it was when the same target was saved with a new password, or now signs in to the account another way (it is
@@ -10580,7 +10601,12 @@ export class Controller {
         if ((all[mode]?.id ?? null) !== (before[mode]?.id ?? null)) return void (busy = true);
         if ((all[mode]?.server?.trustedFingerprint ?? null) !== (before[mode]?.server?.trustedFingerprint ?? null)) return void (busy = true);
         if (same && all[mode]) written = { ...next, receipt: all[mode]!.receipt };
-        await writeDeployBindings(s.dir, owner, { ...all, [mode]: written });
+        // The author's word that the app is set up holds for the very same app, reached the same way (#3343).
+        const prior = same ? all[mode] : null;
+        // Not once its server was found to run no Node.js apps: a test that can't tell since asks for their word again.
+        if (written.app?.manualSetup && prior?.app?.manualSetup?.confirmed && !prior.app.nodeUnavailable && webServerAppSetupKey(prior) === webServerAppSetupKey(written)) written = { ...written, app: { ...written.app, manualSetup: { confirmed: true } } };
+        // What a static site's test found its server runs is the full site's target's too, on the same account.
+        await writeDeployBindings(s.dir, owner, { ...all, [mode]: written, ...(mode === 'static' ? { full: Controller.nodeAppsFound(all.full, server, hostReport) } : {}) });
       }).catch(() => ((failed = true), false));
       if (!wrote || busy || calledOff) {
         if (!same) {
@@ -10601,6 +10627,38 @@ export class Controller {
     } finally {
       this.webServerSaving.delete(s);
     }
+  }
+
+  /**
+   * A site with a server refused for a server Test and connect found to run no Node.js apps (#3343): said with why, and
+   * with the host report. The full site's target already on the same account (the same user on the same server, over
+   * SFTP or FTPS) keeps why, so nothing more is published to it until it is saved again where it can run.
+   */
+  private async webServerNodeRefused(s: ProjectSession, owner: DeployOwner, server: WebServerFolder, hostReport: WebServerHostReport & { status: 'unavailable' }, signal: AbortSignal): Promise<WebServerBindingResult> {
+    let changed = false;
+    // Kept while a publish runs too: its receipt is written back onto the target as it is then, keeping this.
+    await this.writeFence(s)(async () => {
+      const all = await readDeployBindingsToReplace(s.dir, owner);
+      // Called off (the project closing, its editor gone) meanwhile: nothing is kept.
+      if (signal.aborted || this.closing || this.session !== s) return;
+      const full = Controller.nodeAppsFound(all.full, server, hostReport);
+      if (full === all.full) return;
+      await writeDeployBindings(s.dir, owner, { ...all, full });
+      changed = true;
+    }).catch(() => false);
+    if (changed) await this.refreshPublishing(s);
+    return { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage(hostReport.reason), hostReport };
+  }
+
+  /**
+   * The full site's target `full` with what a test of `server` found of the account's Node.js apps (#3343): that they
+   * are unavailable, and why, or that they run after all. The very same `full` when it is no Node.js app on the same
+   * account (webServerSameNodeAccount), when the test couldn't tell, or nothing changes.
+   */
+  private static nodeAppsFound(full: HostingBinding | null, server: WebServerFolder, report: WebServerHostReport): HostingBinding | null {
+    if (report.status === 'unknown' || full?.provider !== 'web-server' || !full.server || !full.app || !webServerSameNodeAccount(full.server, server)) return full;
+    const nodeUnavailable = report.status === 'unavailable' ? report.reason : null;
+    return full.app.nodeUnavailable === nodeUnavailable ? full : { ...full, app: { ...full.app, nodeUnavailable } };
   }
 
   /**
@@ -10731,11 +10789,43 @@ export class Controller {
       // Still the very server it was shown for: a target whose server changed meanwhile (on disk, under the same ID) asks again.
       if (!mode || !now?.server || Controller.webServerEndpoint(now.server) !== seen.endpoint) return;
       next = { ...now, server: { ...now.server, trustedFingerprint: fingerprint } };
+      // An identity accepted before that changed may be another server behind the same name (#3343): the Node.js app
+      // the author set up in cPanel is asked about again for it.
+      if (next.app?.manualSetup?.confirmed && now.server.trustedFingerprint !== null && now.server.trustedFingerprint !== fingerprint) next = { ...next, app: { ...next.app, manualSetup: { confirmed: false } } };
       await writeDeployBindings(s.dir, owner, { ...all, [mode]: next });
     }).catch(() => ((failed = true), false));
     if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
     if (!next) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     this.webServerSeen.delete(bindingId);
+    await this.refreshPublishing(s);
+    return { ok: true, binding: next };
+  }
+
+  /**
+   * The author's word that the Node.js app of the open project's full site target on a web server is set up in cPanel's
+   * Setup Node.js App (#3343), with the values that were shown for `setup` (webServerAppSetupKey): kept with the target,
+   * and the next publish goes ahead. Given for a target that has changed since (another server, identity, folder,
+   * address or app, on disk under the same ID), it is not taken.
+   */
+  async hostingConfirmWebServerApp(bindingId: unknown, setup: unknown): Promise<HostingBindingResult> {
+    const s = this.session;
+    const blocked = await this.remoteBlocked(s);
+    if (blocked || !s) return blocked as HostingFailure;
+    if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId) || typeof setup !== 'string') return { ok: false, code: 'invalid', message: 'That is not a Node.js app to confirm.' };
+    if (this.hostingRun || this.webServerSaving.has(s)) return { ok: false, code: 'busy', message: 'Wait for the publish, or the web server being saved, to finish.' };
+    const owner = this.deployOwner(s);
+    let next: HostingBinding | null = null;
+    let failed = false;
+    const wrote = await this.writeFence(s)(async () => {
+      const all = await readDeployBindingsToReplace(s.dir, owner);
+      const now = all.full;
+      // Still the very app the values were shown for, set up by the author.
+      if (!now || now.id !== bindingId || !now.app?.manualSetup || webServerAppSetupKey(now) !== setup) return;
+      next = now.app.manualSetup.confirmed ? now : { ...now, app: { ...now.app, manualSetup: { confirmed: true } } };
+      if (next !== now) await writeDeployBindings(s.dir, owner, { ...all, full: next });
+    }).catch(() => ((failed = true), false));
+    if (!wrote) return failed ? { ok: false, code: 'failed', message: 'Where the project publishes to could not be saved.' } : { ok: false, code: 'read-only', message: READ_ONLY };
+    if (!next) return { ok: false, code: 'not-bound', message: 'The web server’s Node.js app has changed since its values were shown. Check them, then confirm again.' };
     await this.refreshPublishing(s);
     return { ok: true, binding: next };
   }
@@ -10958,6 +11048,7 @@ export class Controller {
     if (this.hostingRun) return fail('busy', 'A publish is already under way.');
     const s = this.session;
     if (s && this.webServerSaving.has(s)) return fail('busy', 'The web server is being saved. Publish once it is done.');
+    if (s && mode === 'full' && this.webServerTestingFull.has(s)) return fail('busy', 'The web server is being tested for the site with a server. Publish once it is done.');
     if (this.settingEnv(s)) return fail('busy', 'A variable or a domain is being changed at the host. Publish once it is done.');
     if (!s || this.closing) return fail('closed', 'No project open.');
     // Registered before anything is waited for, so calling it off, or the project closing, stops it at any point.
@@ -11008,6 +11099,10 @@ export class Controller {
       if (locked) return fail('unsupported-target', locked);
       // A target chosen for the other way of publishing is never published to this way: the author chooses one again.
       if (binding.mode !== mode) return fail('unsupported-target', `The site this project publishes to was chosen for a ${binding.mode === 'full' ? 'site with a server' : 'static site'}. Choose a site for the ${mode === 'full' ? 'site with a server' : 'static site'}, then publish again.`);
+      // A web server's Node.js app (#3343): never one whose server was found since to run no Node.js apps, nor one the
+      // author sets up in cPanel before they say it is set up. Nothing is signed in to or built.
+      if (binding.app?.nodeUnavailable) return fail('unsupported-target', webServerNodeUnavailableMessage(binding.app.nodeUnavailable, binding.app.minNode));
+      if (webServerAppAwaitsSetup(binding)) return fail('invalid', WEB_SERVER_APP_SETUP_NEEDED);
       run.provider = binding.provider;
       // Every secret saved as the publish starts, before a renewal can replace any: one retired since is still searched for.
       try {
@@ -11185,7 +11280,10 @@ export class Controller {
             // Marked before the checks below, which are the last things waited for before anything is sent.
             notSent = await this.publishSending(s, publishSlot('host', bound.mode), bound.id);
             if (!(await s.stillOwner())) return { ok: false, code: 'read-only', message: s.readOnly?.reason ?? READ_ONLY };
-            if (!sameTarget(await readDeployBinding(s.dir, owner, bound.mode).catch(() => null))) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
+            const now = await readDeployBinding(s.dir, owner, bound.mode).catch(() => null);
+            if (!sameTarget(now)) return { ok: false, code: 'not-bound', message: 'The site this project publishes to changed while it was built, so nothing was uploaded. Publish again.' };
+            // Its server found since to run no Node.js apps (#3343): nothing is sent to it.
+            if (now?.app?.nodeUnavailable) return { ok: false, code: 'unsupported-target', message: webServerNodeUnavailableMessage(now.app.nodeUnavailable, now.app.minNode) };
             // Still serving what it served before the build: one published or rolled back meanwhile is asked about.
             const changed = await liveGuard();
             if (changed) {
@@ -11301,7 +11399,7 @@ export class Controller {
           }
           outcome.result =
             smoke?.status === 'failed'
-              ? { ok: false, code: 'smoke-failed', upToDate: true, message: smokeMessage(smoke, false, false, undefined, HOSTING_PROVIDER_LABELS[bound.provider]), receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+              ? { ok: false, code: 'smoke-failed', upToDate: true, message: Controller.smokeSaid(bound, smoke, false, false, undefined), receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
               : { ok: true, upToDate: true, receipt: kept, receiptSaved, firstPublish: false, form: websiteForm(live), formTests: [], warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state) };
           return { ok: true, message: '', warnings: [] };
         }
@@ -11365,7 +11463,7 @@ export class Controller {
         const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests };
         outcome.result =
           smoke && smoke.status !== 'passed'
-            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke, unavailable, locked, behindHost, HOSTING_PROVIDER_LABELS[bound.provider]), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            ? { ok: false, code: 'smoke-failed', message: Controller.smokeSaid(bound, smoke, unavailable, locked, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
             : { ok: true, receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...(shownCheck ? { browserCheck: shownCheck } : {}), ...this.laterEdits(s, state), ...(web?.backup ? { backup: web.backup } : {}) };
         return { ok: true, message: '', warnings: [] };
       };
@@ -11460,6 +11558,16 @@ export class Controller {
     return own
       ? `This website is built for ${own} (Site details › Public URL), but the web server folder is reached at ${server.publicUrl}, so nothing was published. Make them the same, then publish again.`
       : `This website has no Public URL (Site details), and the web server folder is reached at ${server.publicUrl}, so nothing was published. Set the Public URL to it, then publish again.`;
+  }
+
+  /**
+   * What a full site's check at its host found (#2524, smokeMessage); for a Node.js app the author set up in cPanel that
+   * didn't answer there, the step to check (#3343).
+   */
+  private static smokeSaid(b: Pick<HostingBinding, 'provider' | 'app'>, smoke: HostingSmoke, unavailable: boolean, locked: boolean, hostProtected: PasswordHost | undefined): string {
+    // A site in Maintenance or behind its password is checked for that instead, and said as that.
+    if (!unavailable && !locked && !hostProtected && b.app?.manualSetup && webServerAppNotAnswering(smoke)) return webServerAppNotAnsweringMessage(smoke);
+    return smokeMessage(smoke, unavailable, locked, hostProtected, HOSTING_PROVIDER_LABELS[b.provider]);
   }
 
   /** What a web server asked of the author, said for the publish (#2659): an identity to accept is kept to accept by its fingerprint. */
@@ -12356,7 +12464,7 @@ export class Controller {
       // A check that couldn't be recorded is said, as a publish's is: the project shows the one before until the next.
       const unrecorded = receiptSaved ? [] : [{ message: 'The project could not record this check, so it still shows the one before until the app is checked again or published to.' }];
       const kept = { receipt: checked, receiptSaved, firstPublish: false, form: null, formTests: [], warnings: unrecorded.map((n) => n.message), notes: unrecorded };
-      return smoke.status === 'passed' ? { ok: true, ...kept } : { ok: false, code: 'smoke-failed', message: smokeMessage(checked.smoke!, expect === 'unavailable', false, undefined, HOSTING_PROVIDER_LABELS[bound.provider]), ...kept };
+      return smoke.status === 'passed' ? { ok: true, ...kept } : { ok: false, code: 'smoke-failed', message: Controller.smokeSaid(bound, checked.smoke!, expect === 'unavailable', false, undefined), ...kept };
     } catch (e) {
       return fail('failed', `The app could not be restarted: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -13684,7 +13792,7 @@ export class Controller {
         url: host.receipt?.url ?? null,
         last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
         // A Node.js app still to be restarted (#3340) is said too, though the project was closed before its check said so.
-        ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt)) ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
+        ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt)) ? { checkFailed: Controller.smokeSaid(host, host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined) } : {})
       },
       git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
     };

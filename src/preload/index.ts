@@ -163,6 +163,7 @@ const api: BuilderApi = {
     hostingSetWebServer: invoke('project:hostingSetWebServer'),
     hostingBrowseWebServer: invoke('project:hostingBrowseWebServer'),
     hostingTrustServer: invoke('project:hostingTrustServer'),
+    hostingConfirmWebServerApp: invoke('project:hostingConfirmWebServerApp'),
     hostingPublish: invoke('project:hostingPublish'),
     hostingCancel: invoke('project:hostingCancel'),
     hostingRestartApp: invoke('project:hostingRestartApp'),
