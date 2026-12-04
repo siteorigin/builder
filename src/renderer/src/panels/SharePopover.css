@@ -109,7 +109,7 @@
   .live-room .share-locked { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 12px; color: var(--text-2); }
   .live-room .share-locked svg { width: 12px; height: 12px; }
   .live-room .share-link { display: flex; gap: 6px; }
-  .live-room .share-link .input { flex: 1 1 auto; min-width: 0; height: 28px; font-family: var(--mono); font-size: 12px; text-overflow: ellipsis; }
+  .live-room .share-link .input { flex: 1 1 auto; min-width: 0; font-family: var(--mono); font-size: 12px; text-overflow: ellipsis; }
   /* Wide enough for Copied, so the field never jumps as it changes. */
   .live-room .share-copy { flex: none; min-width: 92px; }
   .live-room .share-copy.copied:not(.btn-primary) svg { color: var(--green); }

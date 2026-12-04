@@ -276,7 +276,7 @@ export function EndpointsPanel() {
               <option value="ts">TypeScript</option>
               <option value="js">JavaScript</option>
             </select>
-            <button type="submit" className="btn btn-sm" disabled={creating}>
+            <button type="submit" className="btn" disabled={creating}>
               {creating ? 'Adding…' : 'Add endpoint'}
             </button>
           </div>

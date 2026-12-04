@@ -13,6 +13,7 @@ import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@engine/apply';
 import { run } from './fixtures/seo-site';
+import { appCss, controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://posts-bulk.test';
@@ -163,6 +164,10 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     expect(await page.getByRole('listbox').getAttribute('aria-multiselectable')).toBe('true');
     await row('Three').click({ modifiers: ['Shift'] });
     await expect.poll(selected).toEqual(['en_one', 'en_two', 'en_three']);
+    // Actions and Clear share one height (#3389).
+    const styles = await page.addStyleTag({ content: appCss('panels/PostsPanel.css') });
+    expect(await controlHeights(page.locator('.posts-picked'))).toEqual([26, 26]);
+    await styles.evaluate((el) => (el as unknown as { remove: () => void }).remove());
     await row('Five').click({ modifiers: ['Meta'] });
     await row('Two').click({ modifiers: ['Meta'] });
     await expect.poll(selected).toEqual(['en_one', 'en_three', 'en_five']);

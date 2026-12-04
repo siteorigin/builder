@@ -12,6 +12,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { AssetRecord, ProjectState } from '@shared/types';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://remote-guest-posts.test';
@@ -198,6 +199,13 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
         return b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth;
       });
     expect(fits).toBe(true);
+  });
+
+  it.each([null, 'collaborator'] as const)('draws every button of the writer’s bar at one height (#3389), for %s', async (role) => {
+    await load(role, 'en_draft1');
+    const heights = await controlHeights(bar());
+    expect(heights.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(heights)).toEqual(new Set([26]));
   });
 
   it('offers the host everything as before', async () => {

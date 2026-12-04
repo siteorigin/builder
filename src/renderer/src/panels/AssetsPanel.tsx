@@ -2345,14 +2345,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         <h3>Assets</h3>
         {browsing && section === 'fonts' && (
           <Tooltip side="right" label="Font library" state="Open-license fonts that come with SiteOrigin Builder, or any from Fontsource">
-            <button className="icon-btn asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
+            <button className="icon-btn md asset-lib" onClick={() => setFontLibrary(true)} disabled={importing} aria-label="Font library">
               <BookType />
             </button>
           </Tooltip>
         )}
         {browsing && section === 'images' && (
           <Tooltip side="right" label="Import from URL" state="Copy images from the web into this project by their address">
-            <button className="icon-btn asset-lib" onClick={openUrlImport} disabled={importing} aria-label="Import from URL">
+            <button className="icon-btn md asset-lib" onClick={openUrlImport} disabled={importing} aria-label="Import from URL">
               <Link />
             </button>
           </Tooltip>

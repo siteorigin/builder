@@ -396,7 +396,7 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                   <RowActions label={`Actions for ${schema.label}`}>
                   <Tooltip label="Move up">
                     <button
-                      className="icon-btn sm"
+                      className="icon-btn md"
                       aria-disabled={!up || undefined}
                       aria-describedby={i > 0 && !up ? levelNote : undefined}
                       aria-label={`Move ${schema.label} up`}
@@ -407,7 +407,7 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                   </Tooltip>
                   <Tooltip label="Move down">
                     <button
-                      className="icon-btn sm"
+                      className="icon-btn md"
                       aria-disabled={!down || undefined}
                       aria-describedby={i < entries.length - 1 && !down ? levelNote : undefined}
                       aria-label={`Move ${schema.label} down`}
@@ -418,7 +418,7 @@ export function PropertiesSection({ def, level }: { def: ComponentDefinition; le
                   </Tooltip>
                   <Tooltip label="Remove">
                     <button
-                      className="icon-btn sm"
+                      className="icon-btn md"
                       aria-disabled={uses.length > 0}
                       aria-describedby={uses.length ? shownNote : undefined}
                       aria-label={`Remove ${schema.label}`}
@@ -675,7 +675,7 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
                 />
               </div>
               <Tooltip label="Remove" state="Its options go with it">
-                <button className="icon-btn sm" aria-label={`Remove ${a.label}`} onClick={() => void removeChoice(axis, a.label)}>
+                <button className="icon-btn" aria-label={`Remove ${a.label}`} onClick={() => void removeChoice(axis, a.label)}>
                   <Trash2 />
                 </button>
               </Tooltip>
@@ -702,12 +702,12 @@ export function VariantsSection({ def, level, onStyle }: { def: ComponentDefinit
                     {styled && <span className="contract-meta">Has its own styles</span>}
                   </div>
                   <Tooltip label={styling ? 'Styling this option' : 'Style this option'}>
-                    <button className="icon-btn sm" aria-pressed={styling} aria-label={`Style ${o.label}`} onClick={() => onStyle(styling ? null : { axis, variant: option })}>
+                    <button className="icon-btn md" aria-pressed={styling} aria-label={`Style ${o.label}`} onClick={() => onStyle(styling ? null : { axis, variant: option })}>
                       <Paintbrush />
                     </button>
                   </Tooltip>
                   <Tooltip label="Remove">
-                    <button className="icon-btn sm" aria-label={`Remove ${o.label}`} onClick={() => void remove(axis, option, o.label)}>
+                    <button className="icon-btn md" aria-label={`Remove ${o.label}`} onClick={() => void remove(axis, option, o.label)}>
                       <Trash2 />
                     </button>
                   </Tooltip>

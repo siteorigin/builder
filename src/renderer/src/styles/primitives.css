@@ -47,6 +47,9 @@
   .icon-btn svg { width: 16px; height: 16px; }
   .icon-btn.sm { width: 24px; height: 24px; }
   .icon-btn.sm svg { width: 14px; height: 14px; }
+  /* 26px, for a row of .btn-sm buttons or .input.sm fields: a row's buttons and fields share one height (#2986). */
+  .icon-btn.md { width: 26px; height: 26px; }
+  .icon-btn.md svg { width: 14px; height: 14px; }
 
   /* ---------- Action cards (shared by Welcome and Export) ---------- */
   /* Cards are identified by their icon and text, so they take a soft hairline and lift, not a hard outline. */

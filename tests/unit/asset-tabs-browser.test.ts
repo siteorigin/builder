@@ -11,6 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { sortAssets } from '@shared/asset-order';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://asset-tabs.test';
@@ -292,4 +293,19 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await close();
     }
   });
+
+  // #3389: the head's icon button beside Add is as tall as it, at wide and narrow widths.
+  for (const [width, narrow] of [[320, false], [232, true]] as const) {
+    it(`draws the head’s buttons at one height in a ${width}px sidebar`, async () => {
+      const { page, close } = await open(width, narrow);
+      try {
+        const head = page.locator('.panel-head.asset-head');
+        expect(await controlHeights(head)).toEqual([26, 26]);
+        await page.locator('#asset-section-tab-fonts').click();
+        expect(await controlHeights(head)).toEqual([26, 26]);
+      } finally {
+        await close();
+      }
+    });
+  }
 });

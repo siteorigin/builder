@@ -74,7 +74,7 @@ function Pairs({ label, addLabel, hint, rows, onChange, namePlaceholder, valuePl
           <input className="input" aria-label={`${label} ${i + 1} name`} placeholder={namePlaceholder} value={r.name} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
           <input className="input" aria-label={`${label} ${i + 1} value`} placeholder={valuePlaceholder} value={r.value} onChange={(e) => onChange(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
           <Tooltip label="Remove">
-            <button type="button" className="icon-btn sm" aria-label={`Remove ${label.toLowerCase()} ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <button type="button" className="icon-btn" aria-label={`Remove ${label.toLowerCase()} ${i + 1}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
               <Trash2 />
             </button>
           </Tooltip>
@@ -193,7 +193,7 @@ function SecretRow({ id, name, saved, link, variables, known, opening, onSaved }
                 </option>
               ))}
             </select>
-            <button type="button" className="btn btn-sm" disabled={busy || !chosen || !known} onClick={() => void linkTo()}>
+            <button type="button" className="btn" disabled={busy || !chosen || !known} onClick={() => void linkTo()}>
               Use its value
             </button>
           </div>

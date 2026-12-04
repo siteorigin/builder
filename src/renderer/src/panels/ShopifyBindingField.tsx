@@ -79,7 +79,7 @@ export function ShopifyBindingField({ schema, value, onChange, state, label, id,
         {(bound || damaged) && !schema.required && (
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn"
             aria-label={`Clear ${label}`}
             disabled={locked}
             onClick={() => {

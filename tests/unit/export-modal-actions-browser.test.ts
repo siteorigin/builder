@@ -15,6 +15,7 @@ import { SCHEMA_VERSION, type HandoverPublication, type ProjectState } from '@sh
 import { publicationIds, publicationPlan } from '@generator/checks';
 import { HOST_MARK_PATHS } from '@shared/host-marks';
 import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, NETLIFY_TOKEN_URL } from '@shared/hosting';
+import { controlHeights } from './control-heights';
 
 const DEFAULT_WIDTHS = [{ label: 'Desktop', width: 1440 }, { label: 'Phone', width: 390 }];
 const browserInstalled = existsSync(chromium.executablePath());
@@ -658,8 +659,8 @@ const chooseDestination = async (page: Page, name: string) => {
   await destinationOption(page, name, false).click();
 };
 /**
- * Every row of boxed controls showing in the Publish dialog shares one height (#2986): buttons, fields and selects that
- * sit side by side (overlapping vertically, wrapped or not) match. The violations are returned so
+ * Every row of boxed controls showing in the Publish dialog shares one height (#2986): buttons, icon buttons, fields and
+ * selects that sit side by side (overlapping vertically, wrapped or not) match. The violations are returned so
  * a failure names the controls.
  */
 const uneven = (page: Page) =>
@@ -667,7 +668,7 @@ const uneven = (page: Page) =>
     const root = document.querySelector('[role="dialog"][aria-modal="true"]');
     if (!root) return ['no dialog'];
     const rect = (el) => el.getBoundingClientRect();
-    const controls = [...root.querySelectorAll('button.btn, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select')].filter((el) => {
+    const controls = [...root.querySelectorAll('button.btn, button.icon-btn, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select')].filter((el) => {
       const r = rect(el);
       return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.classList.contains('btn-ghost');
     });
@@ -1743,6 +1744,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // The earlier edition is listed with what it holds, and the home page is chosen to start with.
     const rows = page.locator('.client-review-editions > ul > li');
     await expect.poll(() => rows.count()).toBe(1);
+    // Save as one file and Delete share one height (#3389).
+    expect(await controlHeights(rows.first())).toEqual([26, 26]);
     expect(await rows.first().innerText()).toContain('1 page · 1 of 2 pictures taken');
     // The picture it is missing is named, with its width and why, before it is saved (#1849).
     expect(await rows.first().getByRole('list', { name: 'The picture not taken' }).innerText()).toBe('Home (/) at Phone · 390 px: Some fonts failed to load: Inter.');

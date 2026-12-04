@@ -632,7 +632,7 @@ function RoomView({ live, at }: { live: LiveRoomState; at: number }) {
           <label className="sr-only" htmlFor={linkId}>
             Invite link
           </label>
-          <input id={linkId} className="input" readOnly value={live.inviteUrl} onFocus={(e) => e.currentTarget.select()} />
+          <input id={linkId} className="input sm" readOnly value={live.inviteUrl} onFocus={(e) => e.currentTarget.select()} />
           {/* With nobody in or waiting, sending the link is the one thing to do: Copy is the primary action then. */}
           <button
             type="button"

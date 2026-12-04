@@ -12,7 +12,7 @@
   .cq-clause { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .cq-clause + .cq-clause { padding-top: 2px; }
   .cq-and { font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text-3); }
-  .cq-clause-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px; gap: 6px; align-items: center; }
+  .cq-clause-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 26px; gap: 6px; align-items: center; }
   .cq-caption { font-size: 11px; font-weight: 500; color: var(--text-3); margin-bottom: -3px; }
   .cq-options { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 2px 0; }
   .cq-add { align-self: flex-start; margin-left: -9px; }

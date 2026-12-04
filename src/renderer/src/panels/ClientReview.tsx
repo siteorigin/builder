@@ -448,7 +448,7 @@ export function ClientReview({ state, workspaceKey, blocked, readOnly, otherBusy
                         Save as one file
                       </button>
                       <Tooltip label="Delete edition" state={readOnly ? 'This project is read-only.' : undefined}>
-                        <button type="button" className="icon-btn sm" aria-disabled={anyBusy || readOnly || undefined} aria-label={`Delete: ${editionName(m)}`} onClick={() => void remove(m)}>
+                        <button type="button" className="icon-btn md" aria-disabled={anyBusy || readOnly || undefined} aria-label={`Delete: ${editionName(m)}`} onClick={() => void remove(m)}>
                           <Trash2 aria-hidden />
                         </button>
                       </Tooltip>

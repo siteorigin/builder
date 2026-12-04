@@ -21,6 +21,7 @@ import { allTrees, getTree } from '@engine/tree';
 // The panels reach the page through the bundle alone: imported here too, so a change to one runs this file.
 import '../../src/renderer/src/panels/SiteSettingsSections.tsx?raw';
 import '../../src/renderer/src/panels/ShopifySettings.tsx?raw';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://site-shopify.test';
@@ -232,6 +233,8 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     await answer('project.shopifyRemap', { ok: true, revision: 3 });
     await button('Choose again').click();
     expect(await page.getByRole('textbox', { name: 'Search the store’s products' }).inputValue()).toBe('deep orange soy candle');
+    // Search is as tall as its field (#3389).
+    expect(await controlHeights(page.locator('.shopify-remap .shopify-actions'))).toEqual([30, 30]);
     await button('Search').click();
     await expect.poll(() => button('Beeswax Candle').count()).toBe(1);
     await button('More').click();
