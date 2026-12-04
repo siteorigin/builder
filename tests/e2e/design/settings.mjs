@@ -223,7 +223,7 @@ await shot('openai-replacing', '#settings-api-key', LIGHT);
 await win.locator('.modal button', { hasText: 'Cancel' }).click();
 await win.locator('.settings-key-saved').waitFor();
 
-await testAnswers({ ok: true, message: 'Connected. gpt-6.2-sol responded.' });
+await testAnswers({ ok: true, message: 'Connected. gpt-6.2-sol is available.', checked: 'model' });
 await testButton.click();
 await statusSays('Connection test passed');
 await pause(250);

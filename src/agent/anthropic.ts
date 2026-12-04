@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { TokenUsage } from '@shared/api';
 import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolCall } from './types';
 import { classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
+import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
 import { modelInfo, modelSees } from './models';
 
@@ -195,13 +196,15 @@ function safeParse(s: string): unknown {
   }
 }
 
-export async function testAnthropic(apiKey: string, model: string, opts: AdapterOptions = {}): Promise<{ ok: boolean; message: string }> {
+/** Looks the model up, which costs nothing and so says nothing about the account's credit. */
+export async function testAnthropic(apiKey: string, model: string, opts: AdapterOptions = {}): Promise<ProviderTestResult> {
   try {
     const c = client(apiKey, 30_000, opts);
     await c.models.retrieve(model);
-    return { ok: true, message: `Connected. ${model} is available.` };
+    return { ok: true, message: `Connected. ${model} is available.`, checked: 'model' };
   } catch (e) {
     const err = classifyHttpError(e);
+    if (err.billing) return { ok: false, message: err.message, billing: true };
     return { ok: false, message: err.code === 'invalid_request' ? `The model ${model} is not available to this key.` : err.message };
   }
 }

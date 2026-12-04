@@ -194,6 +194,25 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
   });
 
+  it('claims only what a lookup showed, and sends an account with no credit to billing (#3388)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', true), local()], 'anthropic', 'anthropic');
+    const status = page.locator('.settings-status');
+    await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a is available.', checked: 'model' }");
+    await status.getByRole('button', { name: 'Test connection' }).click();
+    await status.filter({ hasText: 'The key is valid. Builder can’t see your credit until the first message.' }).waitFor();
+    expect(await status.textContent()).not.toContain('responded');
+
+    await page.evaluate("bridge.test = { ok: false, message: 'The provider account has no remaining credit or quota.', billing: true }");
+    await status.getByRole('button', { name: 'Test connection' }).click();
+    await status.filter({ hasText: 'Check this account’s billing' }).waitFor();
+    await status.getByRole('button', { name: 'Open billing' }).click();
+    const opened = await page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1]));
+    expect(opened).toEqual(['https://platform.claude.com/settings/billing']);
+    await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a answered.', checked: 'chat' }");
+    await status.getByRole('button', { name: 'Test again' }).click();
+    await status.filter({ hasText: 'responded.' }).waitFor();
+  });
+
   it('saves a key that failed its test without switching Chat to it, and still offers Use', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);

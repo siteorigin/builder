@@ -1337,7 +1337,7 @@ export interface ChatMessage {
      * The request failed because of the AI setup, not the request: fixed in AI settings (`settings`), or with a new
      * API key (`key`). Either way the same request can be sent again once it is.
      */
-    repair?: 'settings' | 'key';
+    repair?: 'settings' | 'key' | 'billing';
     /**
      * What the request still needs that only the user can turn on: `developer-mode`, when the AI answered that what was
      * asked needs custom code while Developer mode was off. The turn offers Settings at that switch (#1329).
@@ -2234,6 +2234,18 @@ export interface SourceManifest {
 /** A file chosen for its rows: its name and text; or `ok: false`, with why it can't be read (none when nothing was chosen). */
 export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: false; message?: string };
 
+/** What Settings' connection test found (#3388). */
+export interface ProviderTestResult {
+  ok: boolean;
+  message: string;
+  /** Local only: which part failed. */
+  stage?: 'server' | 'chat';
+  /** Hosted passes: `model` only looked the model up, which says nothing about credit; `chat` had it answer. */
+  checked?: 'model' | 'chat';
+  /** The account has no credit or quota left. */
+  billing?: true;
+}
+
 export interface BuilderApi {
   platform: string;
   app: {
@@ -2924,7 +2936,7 @@ export interface BuilderApi {
     setKey(provider: ProviderId, key: string | null): Promise<ProviderStatus[]>;
     /** Test a key and model; the typed (unsaved) key and model are used when given. */
     /** `stage`, for a local server: whether reaching it and finding the model failed, or the chat request. */
-    testProvider(provider: ProviderId, key?: string, model?: string): Promise<{ ok: boolean; message: string; stage?: 'server' | 'chat' }>;
+    testProvider(provider: ProviderId, key?: string, model?: string): Promise<ProviderTestResult>;
     /** Models the saved local server reports. */
     /** `server`: the saved address that was asked, which the list belongs to. */
     localModels(): Promise<{ ok: boolean; models: string[]; message?: string; server?: string }>;
