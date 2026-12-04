@@ -1,7 +1,7 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, ShieldCheck, SquareDashed } from 'lucide-react';
+import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, Settings, ShieldCheck, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
@@ -1181,14 +1181,22 @@ export function Editor() {
                     {aiRun.label}
                   </span>
                 )}
-                {/* The working notes the AI reads on every request (#2897), in Site settings' Project group: this
-                    computer's own project's alone, never a guest's. */}
+                {/* The working notes the AI reads on every request (#2897), in Site settings' Project group, and the
+                    AI's provider, keys and model in App settings (#3390), there before a conversation or a key is:
+                    this computer's own alone, never a guest's, whose chat runs on the host's AI. */}
                 {!remoteShell && (
-                  <Tooltip label="Working notes" state="What the AI reads about this project on every request">
-                    <button type="button" className="icon-btn sm ai-notes" aria-label="Working notes" onClick={() => void openProjectSettings('notes')}>
-                      <NotebookPen />
-                    </button>
-                  </Tooltip>
+                  <>
+                    <Tooltip label="Working notes" state="What the AI reads about this project on every request">
+                      <button type="button" className="icon-btn sm ai-notes" aria-label="Working notes" onClick={() => void openProjectSettings('notes')}>
+                        <NotebookPen />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label="AI settings">
+                      <button type="button" className="icon-btn sm ai-settings" aria-label="AI settings" onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
+                        <Settings />
+                      </button>
+                    </Tooltip>
+                  </>
                 )}
               </div>
               <div className="ai-column-body">{timedPanel('chat', remoteShell ? <RemoteChat /> : <Chat />)}</div>

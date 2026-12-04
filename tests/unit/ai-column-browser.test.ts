@@ -48,7 +48,9 @@ const BRIDGE = `
   });
   window.__saved = [];
   const project = new Proxy({}, { get: (_, key) => (key === 'saveLocalState' ? async (patch) => void window.__saved.push(patch) : key === 'then' ? undefined : any('project.' + String(key))) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
+  // App settings lists the providers as it opens (#3390): none here.
+  const ai = new Proxy({}, { get: (_, key) => (key === 'providers' ? async () => [] : key === 'then' ? undefined : any('ai.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -463,6 +465,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       if (offered) expect(await page!.locator('#editor-ai .remote-chat').count()).toBe(1);
       // The host's working notes are the host's (#2897): no way to them from a guest's AI column.
       expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).count()).toBe(0);
+      // A guest's chat runs on the host's AI (#3390): no way from it to this computer's AI settings.
+      expect(await page!.locator('#editor-ai').getByRole('button', { name: 'AI settings' }).count()).toBe(0);
     });
   it('steps the right panel aside for the SEO view and the writer, giving them its width, with focus kept off the toolbar (#2899)', async () => {
     await open(1728);
@@ -532,5 +536,25 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).click();
     expect(await state('[s.leftTab, s.workspace]')).toEqual(['site', 'site']);
     await expect.poll(focused).toBe('project-notes');
+  });
+
+  it('opens the AI assistant tab of App settings from the AI column’s gear, at the head’s end beside the notes (#3390)', async () => {
+    await open(1440, { aiOpen: true });
+    // A first run: no conversation yet and no key saved, so the conversation's own header isn't there.
+    await page!.evaluate(`(() => { const s = window.__store.getState(); window.__store.setState({ conversation: null, settings: { ...s.settings, ai: { ...s.settings.ai, provider: 'openai', models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' } } } }); })()`);
+    const gear = page!.locator('#editor-ai .ai-column-head').getByRole('button', { name: 'AI settings' });
+    const [head, notes, box] = await Promise.all([page!.locator('#editor-ai .ai-column-head').boundingBox(), page!.locator('#editor-ai .ai-notes').boundingBox(), gear.boundingBox()]);
+    // The two stand together at the head's end, the gear last.
+    expect(box!.x - (notes!.x + notes!.width)).toBeGreaterThanOrEqual(0);
+    expect(box!.x - (notes!.x + notes!.width)).toBeLessThanOrEqual(8);
+    expect(head!.x + head!.width - (box!.x + box!.width)).toBeLessThanOrEqual(12);
+    await gear.focus();
+    await page!.keyboard.press('Enter');
+    expect(await state('s.modal')).toEqual({ kind: 'settings', tab: 'ai' });
+    await expect.poll(() => page!.getByRole('dialog').getByRole('tab', { name: 'AI assistant' }).getAttribute('aria-selected')).toBe('true');
+    // Closed again, it hands focus back to the gear.
+    await page!.keyboard.press('Escape');
+    await expect.poll(() => state('s.modal')).toBeNull();
+    await expect.poll(focused).toBe('AI settings');
   });
 });
