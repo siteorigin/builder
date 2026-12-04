@@ -17,7 +17,8 @@ const overlay = (): OverlayLike | null => ((navigator as Navigator & { windowCon
 
 /** The window's zoom factor, where the preload gives it (1 otherwise). */
 function zoom(): number {
-  const z: unknown = (api as { zoomFactor?: () => unknown }).zoomFactor?.();
+  const get: unknown = (api as { zoomFactor?: unknown }).zoomFactor;
+  const z: unknown = typeof get === 'function' ? get() : 1;
   return typeof z === 'number' && Number.isFinite(z) && z > 0 ? z : 1;
 }
 
