@@ -593,7 +593,7 @@ describe('the others on the canvas (#768)', () => {
 describe('the host’s AI for a collaborator (#1805)', () => {
   const openai = (configured: boolean): ProviderStatus => ({ id: 'openai', label: 'OpenAI', configured, source: configured ? 'stored' : null, storage: 'local-file', models: [] });
   const local = (ok: boolean, stage?: string) => ({ id: 'local', label: 'Local', configured: true, source: null, storage: 'local-file', models: [], check: { ok, at: 1, ...(stage ? { stage } : {}) } }) as never;
-  const chosen = (provider: string | null) => ({ ai: { provider } }) as never;
+  const chosen = (provider: string) => ({ ai: { provider } }) as never;
 
   it('says why this computer’s AI can’t take a collaborator’s requests, as Chat would', () => {
     // Still loading: nothing is said yet.
@@ -601,7 +601,8 @@ describe('the host’s AI for a collaborator (#1805)', () => {
     expect(hostAiProblem([openai(true)], null)).toBeNull();
     expect(hostAiProblem([openai(true)], chosen('openai'))).toBeNull();
     expect(hostAiProblem([openai(false)], chosen('openai'))).toContain('Connect an AI provider');
-    expect(hostAiProblem([openai(true)], chosen(null))).toContain('Connect an AI provider');
+    // AI features off here (#3385): no request of a collaborator's is taken, whatever is set up.
+    expect(hostAiProblem([openai(true)], { ai: { provider: 'openai', enabled: false } } as never)).toBe('AI features are off in App settings, so collaborators can’t use AI.');
     // A local server that failed its last check, however it failed (its model list, or a request's first word).
     expect(hostAiProblem([openai(true), local(false)], chosen('local'))).toContain('local AI server');
     expect(hostAiProblem([openai(true), local(false, 'chat')], chosen('local'))).toContain('local AI server');

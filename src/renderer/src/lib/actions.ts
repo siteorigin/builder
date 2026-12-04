@@ -52,7 +52,8 @@ import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
 import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from './seoHandoff';
-import { admittedRemote, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
+import { aiFeaturesOn } from './ai-features';
+import { admittedRemote, aiChatOffered, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
 import { openProjectSettings, openSiteSettings } from './site-settings';
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
@@ -1475,6 +1476,8 @@ export function askAiAbout(ref: ElementRef | null, together = false) {
   // the toolbar, the Inspector, the group's menu in Layers), it is about all of them, which stay selected (#2064); a
   // menu that names one element is about that element alone.
   const s = getState();
+  // With AI features off (#3385) there is no AI column to bring forward.
+  if (!aiChatOffered(s) && !aiChatUnavailable(s)) return;
   // A guest with no AI view (a viewer, a copy editor) is told why, never sent to a view it doesn't have (#2778).
   const unavailable = aiChatUnavailable(s);
   if (unavailable) {
@@ -1515,7 +1518,7 @@ export function inspectElement(ref: ElementRef) {
  */
 export function writePageWithAi(pageId: string) {
   const s = getState();
-  if (!s.snapshot || s.pageId !== pageId) return;
+  if (!s.snapshot || s.pageId !== pageId || !aiChatOffered(s)) return;
   setState({ selection: null, aiOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' }, chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() } });
   saveLocal({ chatMode: 'edit' });
 }
@@ -1523,13 +1526,14 @@ export function writePageWithAi(pageId: string) {
 /** Command Menu: open the AI chat on a new conversation, or on Find, rename or delete for the earlier ones (Chat carries them out). */
 export function aiConversationCommand(kind: 'new' | 'manage') {
   const s = getState();
-  if (!s.snapshot) return;
+  if (!s.snapshot || !aiChatOffered(s)) return;
   setState({ aiOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
 }
 
 /** Command Menu: open the AI chat with the next message a question (`ask`), or a change to the whole site. The box takes focus. */
 export function aiChatMode(mode: 'ask' | 'site') {
   const s = getState();
+  if (!aiChatOffered(s)) return;
   if (mode === 'ask') setState({ chatMode: 'ask' });
   else {
     // A component edited everywhere, a layout or a workspace would make the request about that, as in openSeoChat.
@@ -1555,7 +1559,8 @@ let seoOpening = false;
 export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean> {
   const s = getState();
   const snap = s.snapshot;
-  if (!snap || seoOpening) return false;
+  // With AI features off (#3385) there is no chat to hand anything to.
+  if (!snap || seoOpening || !aiFeaturesOn(s)) return false;
   // A guest's requests go to the host's AI, from its own AI view (#1854): this computer's conversations are never used.
   if (isRemoteShell(s)) return openRemoteSeoChat(h);
   // While the AI works (or waits on an answer) the chat is busy with that request; this one would sit unseen behind it.

@@ -25,7 +25,9 @@ export async function prepareCodeForSave(source: string, onStatus: (s: string | 
     return { ok: true, source, warnings: problems.map((p) => (p.line ? `Line ${p.line}: ` : '') + p.message), props: check.props };
   }
   const provider = getState().providers.find((p) => p.id === getState().settings?.ai.provider);
-  if (provider?.configured) {
+  // With AI features off (#3385) nothing is sent, and nothing suggests setting a provider up.
+  const aiOn = getState().settings?.ai?.enabled !== false;
+  if (aiOn && provider?.configured) {
     onStatus(`Found ${check.errors.length} problem${check.errors.length === 1 ? '' : 's'}. Fixing automatically…`);
     const fix = await api.ai.fixCode(source, manifest?.definitionId);
     onStatus(null);
@@ -35,5 +37,5 @@ export async function prepareCodeForSave(source: string, onStatus: (s: string | 
     return { ok: false, problems: [...check.errors, ...(fix.message ? [`The automatic fix did not work: ${fix.message}`] : [])] };
   }
   onStatus(null);
-  return { ok: false, problems: [...check.errors, 'Connect an AI provider in App settings to have problems like these fixed automatically.'] };
+  return { ok: false, problems: aiOn ? [...check.errors, 'Connect an AI provider in App settings to have problems like these fixed automatically.'] : check.errors };
 }

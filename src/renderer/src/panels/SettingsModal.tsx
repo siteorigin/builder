@@ -6,6 +6,8 @@ import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
 import { keyKnownBroken, providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
+import { aiFeaturesOn } from '../lib/ai-features';
+import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
@@ -35,6 +37,8 @@ const hostOf = (url: string) => {
 };
 /** The Developer mode switch, which a chat turn that needed it opens Settings at. */
 export const DEVELOPER_MODE_SWITCH = 'settings-developer-mode';
+/** The AI features switch (#3385), which the way back to AI (AI assistant settings… with AI off) opens Settings at. */
+export const AI_FEATURES_SWITCH = 'settings-ai-features';
 const focusById = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 /** Focuses a select and opens its list, where the platform allows it. */
 const openPicker = (id: string) => {
@@ -162,7 +166,7 @@ export function SettingsModal() {
   const loaded = !!settings;
   // Asked for one setting (Developer mode, from a chat turn that needed it), focus lands on its switch instead (#1329).
   // Asked for the keyboard shortcuts (Cmd/Ctrl+/, the command menu), on the heading above them (#2267).
-  const focusTarget = modal?.kind !== 'settings' ? null : modal.focus === 'developer-mode' ? DEVELOPER_MODE_SWITCH : modal.focus === 'keyboard-shortcuts' ? SHORTCUT_REFERENCE_HEADING : null;
+  const focusTarget = modal?.kind !== 'settings' ? null : modal.focus === 'developer-mode' ? DEVELOPER_MODE_SWITCH : modal.focus === 'ai-features' ? AI_FEATURES_SWITCH : modal.focus === 'keyboard-shortcuts' ? SHORTCUT_REFERENCE_HEADING : null;
   useEffect(() => {
     if (!loaded) return;
     const target = focusTarget ? document.getElementById(focusTarget) : null;
@@ -186,7 +190,7 @@ export function SettingsModal() {
   const nameOf = (p: ProviderId) => providers.find((x) => x.id === p)?.label ?? p;
   // A typed key is never dropped silently: closing with one asks first. Closing never saves one either: a hosted key
   // is saved once Connect has checked it, and a server key by Save key, so a key nothing checked is never kept by
-  // accident (#3387). Keep editing goes back to the key, on whichever provider it was typed for.
+  // accident (#3387). Keep editing goes back to the key, on whichever provider it was typed for (backToKey, below).
   const close = () => {
     if (keyWrite.current) return;
     // A typed model ID counts as entered even if the field still has focus (Escape closes without a blur).
@@ -202,16 +206,23 @@ export function SettingsModal() {
           ? 'It hasn’t been saved. Save key keeps it.'
           : 'It isn’t connected yet, so it hasn’t been saved. Connect checks it and saves it.',
       confirmLabel: 'Discard and close',
-      cancelLabel: 'Keep editing',
+      // With AI features off the key field is folded away (#3385): back to their switch instead.
+      cancelLabel: aiFeaturesOn({ settings }) ? 'Keep editing' : 'Cancel',
       tone: 'caution',
       icon: 'key'
     }).then((discard) => {
       if (discard) return setState({ modal: null });
-      setTab('ai');
-      setViewed(first);
       setAnnouncement('');
-      focusById('settings-api-key');
+      backToKey(first);
     });
+  };
+  // Back to a typed key's field to fix it, or, with AI features off and the field folded away, to their switch (#3385).
+  const backToKey = (p: ProviderId) => {
+    setTab('ai');
+    if (!aiFeaturesOn({ settings: getState().settings })) return focusById(AI_FEATURES_SWITCH);
+    setViewed(p);
+    setShowKey(false);
+    focusById('settings-api-key');
   };
   const update = updateSettings;
   /** Makes `p` the provider Chat uses, saying so if that could not be saved. */
@@ -269,6 +280,8 @@ export function SettingsModal() {
       setProviders(await api.ai.setKey(provider, submitted));
     } catch (e) {
       setKeyNotice({ provider, kind: 'failed', message: errorText(e) });
+      // AI features turned off while it saved: the key's own notice is folded away, so the failure is said here.
+      if (!aiFeaturesOn({ settings: getState().settings })) toast(`Your ${nameOf(provider)} key couldn’t be saved: ${errorText(e)}`, 'error');
       return;
     } finally {
       keyWrite.current = false;
@@ -337,6 +350,8 @@ export function SettingsModal() {
       setKeyBusy(false);
       setConnecting(null);
     }
+    // AI features turned off while it checked (#3385): main stopped it, so it says nothing about the key, which stays typed.
+    if (!outcome.providers && !aiFeaturesOn({ settings: getState().settings })) return;
     if (!outcome.providers) {
       setConnectFailures((f) => ({ ...f, [p]: { edits, model: checked, result: outcome.result } }));
       const copy = failureCopy(p, outcome.result, submitted, !!replacing[p]);
@@ -806,7 +821,7 @@ export function SettingsModal() {
 
   // Which provider Chat uses, and a way to switch to the one on screen once it can take a message (#1855). A local
   // server's address is not enough: its card must have found it answering, with the saved model, and no failed check.
-  // The saved choice, not the tab's fallback: with none chosen, Chat uses nothing, as the Share menu says.
+  // The saved choice, not the provider on screen. Turning AI off is the AI features switch's alone (#3385).
   const chosen = settings.ai.provider;
   const chosenStatus = providers.find((p) => p.id === chosen);
   // A saved key its last check found refused, or on an account with no credit, can't take a message either.
@@ -820,10 +835,10 @@ export function SettingsModal() {
     !keyKnownBroken(status) &&
     (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok) && !localTestFailed));
   // Setting a provider up switches Chat to it only while the one in use can't take a message (#1855): otherwise the
-  // line says what Chat uses, and Use {provider} appears once this one is ready.
-  // The step that makes this provider usable, as the card below offers it.
+  // line says what Chat uses, and Use {provider} appears once this one is ready. The step that makes this provider
+  // usable is named as the card below offers it.
   const instead =
-    canUse || (chosen && activeReady)
+    canUse || activeReady
       ? ''
       : isLocal
         ? status?.configured
@@ -836,16 +851,18 @@ export function SettingsModal() {
             : status.keyCheck?.reason === 'access'
               ? ` Once ${label}’s key is allowed to send messages, you can use it instead.`
               : ` Replace ${label}’s key below to use it instead.`;
-  // Back to no provider (#2906): Chat stops asking any of them, and every key, server and model stays saved for Use.
-  const turnOff = async () => {
-    // A key still being saved would switch Chat back on once it lands, as would a test still running when it passes.
-    if (keyWrite.current) return;
-    testRun.current += 1;
-    setTesting(null);
-    return update({ ai: { provider: null } }).catch((e: unknown) => toast(`Chat couldn’t turn AI off: ${errorText(e)}`, 'error'));
+  // AI features, app-wide (#3385): off, every AI control goes and nothing is sent to a provider (main stops work under
+  // way, a connection test too); the provider, keys, servers and models stay saved for when it comes back on.
+  const aiOn = aiFeaturesOn({ settings });
+  const setAiFeatures = (enabled: boolean) => {
+    // A test or a check of a saved key still running describes a setup that folds away: its answer is dropped.
+    if (!enabled) {
+      testRun.current += 1;
+      setTesting(null);
+      dropSavedCheck();
+    }
+    return switchAiFeatures(enabled);
   };
-  // What turning off keeps, or why it has to wait, for the button's tooltip and its accessible description alike.
-  const offNote = keyBusy ? 'Available once the key has finished saving.' : `Chat stops using ${chosen ? nameOf(chosen) : 'AI'}. Keys and server addresses stay saved.`;
   // A button that disappears with the change leaves focus on the line that says what changed.
   const focusActiveLine = () =>
     requestAnimationFrame(() => {
@@ -857,21 +874,12 @@ export function SettingsModal() {
       <span>
         {provider === chosen
           ? `Chat uses ${label}${activeReady ? '' : `, ${activeTrouble ?? 'which isn’t set up yet'}`}.`
-          : chosen
-            ? `Chat uses ${nameOf(chosen)}${activeReady ? '' : `, ${activeTrouble ?? 'which isn’t set up'}`}.${instead}`
-            : `Chat has no provider chosen yet.${instead}`}
+          : `Chat uses ${nameOf(chosen)}${activeReady ? '' : `, ${activeTrouble ?? 'which isn’t set up'}`}.${instead}`}
       </span>
       {canUse && (
         <button type="button" className="btn btn-sm" onClick={() => void chooseProvider(provider).then(focusActiveLine)}>
           Use {label}
         </button>
-      )}
-      {chosen && (
-        <Tooltip state={offNote}>
-          <button type="button" className="btn btn-sm" aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(focusActiveLine)}>
-            Turn off AI
-          </button>
-        </Tooltip>
       )}
     </div>
   );
@@ -1277,11 +1285,14 @@ export function SettingsModal() {
                   <h3 className="settings-group-title" id={SHORTCUT_REFERENCE_HEADING} tabIndex={-1}>
                     Keyboard shortcuts
                   </h3>
-                  <div className="settings-group">
-                    <AskAiShortcut binding={settings.shortcuts.askAi} save={async (askAi) => void (await update({ shortcuts: { askAi } }))} />
-                    <SendKeyChoice sendOnEnter={settings.ai.sendOnEnter} save={(sendOnEnter) => void update({ ai: { sendOnEnter } })} />
-                  </div>
-                  <ShortcutReference askAi={settings.shortcuts.askAi} />
+                  {/* Edit with AI's key and how the chat sends are kept while AI features are off, but neither offered nor listed (#3385). */}
+                  {aiFeaturesOn({ settings }) && (
+                    <div className="settings-group">
+                      <AskAiShortcut binding={settings.shortcuts.askAi} save={async (askAi) => void (await update({ shortcuts: { askAi } }))} />
+                      <SendKeyChoice sendOnEnter={settings.ai.sendOnEnter} save={(sendOnEnter) => void update({ ai: { sendOnEnter } })} />
+                    </div>
+                  )}
+                  <ShortcutReference askAi={settings.shortcuts.askAi} ai={aiFeaturesOn({ settings })} />
                   <div className="settings-aside">
                     <History aria-hidden="true" />
                     <span>Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer and is never exported.</span>
@@ -1301,6 +1312,20 @@ export function SettingsModal() {
               icon: <Sparkles aria-hidden="true" />,
               panel: () => (
                 <>
+                  {/* The app-wide choice comes first, on its own (#3385): off, everything below it folds away. */}
+                  <div className="settings-group">
+                    <div className="settings-row">
+                      <SwitchRow
+                        id={AI_FEATURES_SWITCH}
+                        checked={aiOn}
+                        onChange={(v) => void setAiFeatures(v)}
+                        label="AI features"
+                        hint="The AI assistant and Edit with AI. Off hides every AI control and sends nothing to an AI provider. Your sites don’t change, and your keys and settings are kept for when you turn it back on."
+                      />
+                    </div>
+                  </div>
+                  {aiOn && (
+                  <>
                   <div className="settings-provider">
                     <div className="settings-group-title" id="settings-provider-label">
                       Provider
@@ -1331,7 +1356,8 @@ export function SettingsModal() {
                   {providers.filter((p) => p.id !== provider).map((p) => <div key={p.id} role="tabpanel" id={`settings-provider-${p.id}`} aria-labelledby={`settings-provider-${p.id}-tab`} hidden />)}
                   {/* What choosing this provider sends where: read once the setup above is done, so it follows it. */}
                   {providerNote}
-
+                  </>
+                  )}
                 </>
               )
             }

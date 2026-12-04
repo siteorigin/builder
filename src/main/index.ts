@@ -233,6 +233,10 @@ if (automated) installSourceTestHosts(globalThis);
 // And may stand a test's own adapter in for a hosting provider, which a publish otherwise calls (hosting/test-hook.ts).
 if (automated) installHostingTestHook(globalThis, controller.hostingProviders, controller.hostingSmoke, controller.hostingDns);
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';
+/** Why nothing is sent while AI features are off (#3385): no request of any kind reaches a provider then. */
+const AI_OFF = 'AI features are off, so nothing was sent. Turn them on in App settings › AI assistant.';
+// The flag closes admission the moment AI features go off, before the settings change is even written (app:setSettings).
+const aiFeaturesOff = async () => !aiFeaturesOn || !(await loadSettings()).settings.ai.enabled;
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
 const deadlineFetch: typeof fetch | undefined = aiJournal ? (input, init) => (aiJournal.turns().spent ? Promise.reject(new Error(AI_TURNS_SPENT)) : fetch(input, init)) : undefined;
 if (headless) {
@@ -480,6 +484,18 @@ controller.remote.onPreviewAccess = (access) => {
 let fixAbort: AbortController | null = null;
 /** Connection tests in flight, stopped with everything else when a remote server is no longer allowed. */
 const testAborts = new Set<AbortController>();
+/** Connection tests of a cloud provider under way, which AI features turning off stops (#3385). */
+const cloudTestAborts = new Set<AbortController>();
+/**
+ * Work that would reach a provider: admitted only while AI features are on, and registered in the same synchronous step,
+ * so AI features turning off (which closes admission before it sweeps the registered work) always stops it (#3385).
+ */
+function admitAi(work: Set<AbortController>): AbortController | null {
+  if (!aiFeaturesOn) return null;
+  const abort = new AbortController();
+  work.add(abort);
+  return abort;
+}
 
 /** OpenAI and Anthropic, each loaded with its SDK the first time it is used (cloud-providers.ts). */
 const cloudProviders = createCloudProviders();
@@ -492,6 +508,8 @@ const orchestratorDeps = {
   adapter: async (signal?: AbortSignal) => {
     const s = (await loadSettings()).settings.ai;
     const provider = s.provider;
+    // Every request reaches a provider through here (chat, a collaborator's, a code fix): none while AI is off.
+    if (!aiFeaturesOn || !s.enabled) return { error: AI_OFF, repair: 'settings' };
     if (!provider) return { error: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' };
     if (provider === 'local') {
       const epoch = localCheckEpoch();
@@ -679,6 +697,8 @@ const readOnlyReason = () => controller.session?.readOnly?.reason ?? null;
  */
 async function sendAi(text: string, ctx: unknown, conversationId?: string, recipient?: unknown, delegation?: RunDelegation): Promise<{ ok: boolean; runId?: string; message?: string }> {
   perf.mark('ai.send', { mode: (ctx as { mode?: unknown } | null)?.mode === 'ask' ? 'ask' : 'edit' });
+  // Refused before it is recorded: with AI off, a message never joins a conversation it can't be answered in.
+  if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
   if (readOnlyReason() && !((ctx as { mode?: unknown } | null)?.mode === 'ask' && controller.session?.readOnly?.canUnlock)) return { ok: false, message: readOnlyReason()! };
   // A test may cap the requests the assistant starts (ai-journal.ts): one past the cap never reaches a model.
   if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
@@ -691,13 +711,15 @@ async function sendAi(text: string, ctx: unknown, conversationId?: string, recip
 
 // A live-session collaborator the host allows AI editing asks the assistant here (#769), with this computer's
 // provider and the same checks and test limit as the author's own requests (live/host-ai.ts).
-controller.live.ai = liveHostAi({
+const hostAi = liveHostAi({
   state: () => controller.session?.state ?? null,
   opening: () => controller.openingKey,
   send: (text, context, delegation) => sendAi(text, context, undefined, undefined, delegation),
   stop: (runId) => orchestrator.stopRun(runId),
   answer: (runId, questionId, answer) => orchestrator.answer(runId, questionId, answer)
 });
+// Not while AI features are off (#3385): collaborators are told the host's AI isn't open to them, and their grants wait.
+controller.live.ai = hostAi;
 
 /** The renderer's word to send the brief or to-do list with an editable export (#2194), or none: only a literal true asks. */
 function exportNotesConsent(v: unknown): ExportNotesConsent | undefined {
@@ -889,10 +911,20 @@ function registerIpc() {
   handle('app:setSettings', async (raw: unknown) => {
     const patch = settingsPatch(raw);
     const before = (await loadSettings()).settings.ai;
+    const aiBefore = aiFeaturesOn;
+    // Turning AI features off (#3385) closes admission first, then ends whatever was under way: nothing more goes to
+    // any provider, from this computer or for a collaborator.
+    const aiOff = before.enabled && patch.ai?.enabled === false;
+    if (aiOff) {
+      aiFeaturesOn = false;
+      for (const test of cloudTestAborts) test.abort();
+      // A guest's own request on the host's AI stops with it: nothing more is asked of a provider on its behalf.
+      controller.remote.stopOwnAi();
+    }
     // Withdrawing permission ends work in progress at once, which would otherwise keep sending to that server. The
     // work may have started on a remote server before the address in use changed, so the address is not checked.
     // Nor is the provider: another may have been chosen while that work runs.
-    if (before.local.allowRemote === true && patch.ai?.local && 'allowRemote' in patch.ai.local && patch.ai.local.allowRemote !== true) {
+    if (aiOff || (before.local.allowRemote === true && patch.ai?.local && 'allowRemote' in patch.ai.local && patch.ai.local.allowRemote !== true)) {
       orchestrator.stop();
       fixAbort?.abort();
       for (const test of testAborts) test.abort();
@@ -912,6 +944,13 @@ function registerIpc() {
         if (!s.developerMode) void controller.stopProjectChecks();
       }
     } finally {
+      // AI features as main holds them now: a write that failed keeps the change in memory, as the renderer reads back.
+      // View > AI Assistant and collaborators' access to this computer's AI come and go with them.
+      aiFeaturesOn = (await loadSettings()).settings.ai.enabled;
+      if (aiFeaturesOn !== aiBefore) {
+        rebuildMenu = true;
+        controller.live.aiAvailable(aiFeaturesOn ? hostAi : null);
+      }
       // Reconcile View > AI Assistant's accelerator with the committed shortcut, including after a failed save rollback.
       const committedAskAi = currentShortcuts().askAi;
       if (committedAskAi !== askAiShortcut) {
@@ -1022,9 +1061,11 @@ function registerIpc() {
   handle('remote:apply', (joinId: unknown, batch: unknown) => controller.remote.apply(joinId, batch));
   handle('remote:presence', (joinId: unknown, presence: unknown) => controller.remote.presence(joinId, presence));
   handle('remote:ai', (joinId: unknown) => controller.remote.ai(joinId));
-  handle('remote:aiSend', (joinId: unknown, text: unknown, context: unknown) => controller.remote.aiSend(joinId, text, context));
+  // A guest's own AI features off (#3385) send nothing to the host's AI either.
+  // One turned off while the host was taking it is stopped as soon as the host names it (LiveGuestManager.stopOwnAi).
+  handle('remote:aiSend', async (joinId: unknown, text: unknown, context: unknown) => ((await aiFeaturesOff()) ? { ok: false, message: AI_OFF } : controller.remote.aiSend(joinId, text, context)));
   handle('remote:aiStop', (joinId: unknown, runId: unknown) => controller.remote.aiStop(joinId, runId));
-  handle('remote:aiAnswer', (joinId: unknown, runId: unknown, questionId: unknown, answer: unknown) => controller.remote.aiAnswer(joinId, runId, questionId, answer));
+  handle('remote:aiAnswer', async (joinId: unknown, runId: unknown, questionId: unknown, answer: unknown) => !(await aiFeaturesOff()) && controller.remote.aiAnswer(joinId, runId, questionId, answer));
   handle('remote:notes', (joinId: unknown) => controller.remote.notes(joinId));
   handle('remote:addNote', (joinId: unknown, draft: unknown) => controller.remote.addNote(joinId, draft));
   handle('remote:resolveNote', (joinId: unknown, id: unknown, resolved: unknown) => controller.remote.resolveNote(joinId, id, resolved));
@@ -1445,13 +1486,14 @@ function registerIpc() {
     const typed = typeof typedKey === 'string' ? typedKey.trim() : '';
     const custom = typeof typedModel === 'string' ? typedModel.trim() : '';
     if (typed.length > 1000 || custom.length > 200) return { ok: false, message: 'That key or model ID is too long.' };
-    // A connection test asks the provider too: a test's cap counts it like any other request.
-    if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
     if (p === 'local') {
-      // Registered before the saved setup is read, so remote access withdrawn meanwhile stops it too.
-      const abort = new AbortController();
-      testAborts.add(abort);
+      // Registered before the saved setup is read, so remote access withdrawn or AI features turned off meanwhile stops it too.
+      const abort = admitAi(testAborts);
+      if (!abort) return { ok: false, message: AI_OFF };
       try {
+        if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
+        // A connection test asks the provider too: a test's cap counts it like any other request.
+        if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
         const epoch = localCheckEpoch();
         const endpoint = await localEndpoint();
         const record = localCheckRecorder(endpoint, epoch);
@@ -1463,19 +1505,31 @@ function registerIpc() {
         testAborts.delete(abort);
       }
     }
-    let key = typed;
+    // Every request of the test (OpenAI's falls back to a second) stops with AI features (#3385).
+    const abort = admitAi(cloudTestAborts);
+    if (!abort) return { ok: false, message: AI_OFF };
     try {
-      key ||= (await getKey(p))?.key ?? '';
-    } catch (e) {
-      return { ok: false, message: errorText(e) };
+      if (await aiFeaturesOff()) return { ok: false, message: AI_OFF };
+      if (aiJournal && !aiJournal.admit()) return { ok: false, message: AI_TURNS_SPENT };
+      let key = typed;
+      try {
+        key ||= (await getKey(p))?.key ?? '';
+      } catch (e) {
+        return { ok: false, message: errorText(e) };
+      }
+      if (!key) return { ok: false, message: 'No API key is set.' };
+      const model = custom || (await loadSettings()).settings.ai.models[p];
+      const send = deadlineFetch ?? fetch;
+      const stoppable: typeof fetch = (input, init) => (abort.signal.aborted || !aiFeaturesOn ? Promise.reject(new Error(AI_OFF)) : send(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal }));
+      if (abort.signal.aborted) return { ok: false, message: AI_OFF };
+      const r = await cloudProviders.test(p, key, model, { fetch: stoppable });
+      if (abort.signal.aborted) return { ok: false, message: AI_OFF };
+      // A check of the key and model in use is what Settings shows for them until either changes.
+      if (!typed && !custom) await recordKeyCheck(p, model, key, r);
+      return r;
+    } finally {
+      cloudTestAborts.delete(abort);
     }
-    if (!key) return { ok: false, message: 'No API key is set.' };
-    const model = custom || (await loadSettings()).settings.ai.models[p];
-    const opts = deadlineFetch ? { fetch: deadlineFetch } : {};
-    const r = await cloudProviders.test(p, key, model, opts);
-    // A check of the key and model in use is what Settings shows for them until either changes.
-    if (!typed && !custom) await recordKeyCheck(p, model, key, r);
-    return r;
   });
   // Connect (#3387): one short message checks the typed key, and the key is saved only once that passes, so a key
   // Connect saved is one the provider has answered. A key that passes but cannot be saved is said to be so.
@@ -1485,37 +1539,60 @@ function registerIpc() {
     const custom = typeof typedModel === 'string' ? typedModel.trim() : '';
     if (!key) return { result: { ok: false, message: 'Paste a key first.' } };
     if (key.length > 1000 || custom.length > 200) return { result: { ok: false, message: 'That key or model ID is too long.' } };
-    // The check asks the provider: a turn cap counts it like any other request.
-    if (aiJournal && !aiJournal.admit()) return { result: { ok: false, message: AI_TURNS_SPENT } };
-    const model = custom || (await loadSettings()).settings.ai.models[p];
-    const result = await cloudProviders.test(p, key, model, deadlineFetch ? { fetch: deadlineFetch } : {});
-    if (!result.ok) return { result };
+    // Stopped by AI features turning off, as a connection test is (#3385).
+    const abort = admitAi(cloudTestAborts);
+    if (!abort) return { result: { ok: false, message: AI_OFF } };
     try {
-      await setKey(p, key);
-    } catch (e) {
-      // Saved keys that are locked say how to unlock them; anything else is the file system's own words.
-      return { result: { ok: false, reason: 'save', message: e instanceof CredentialsLockedError ? `Your saved keys are locked. ${e.message}` : errorText(e) } };
+      if (await aiFeaturesOff()) return { result: { ok: false, message: AI_OFF } };
+      // The check asks the provider: a turn cap counts it like any other request.
+      if (aiJournal && !aiJournal.admit()) return { result: { ok: false, message: AI_TURNS_SPENT } };
+      const model = custom || (await loadSettings()).settings.ai.models[p];
+      const send = deadlineFetch ?? fetch;
+      const stoppable: typeof fetch = (input, init) => (abort.signal.aborted || !aiFeaturesOn ? Promise.reject(new Error(AI_OFF)) : send(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal }));
+      const result = await cloudProviders.test(p, key, model, { fetch: stoppable });
+      if (abort.signal.aborted) return { result: { ok: false, message: AI_OFF } };
+      if (!result.ok) return { result };
+      try {
+        await setKey(p, key);
+      } catch (e) {
+        // Saved keys that are locked say how to unlock them; anything else is the file system's own words.
+        return { result: { ok: false, reason: 'save', message: e instanceof CredentialsLockedError ? `Your saved keys are locked. ${e.message}` : errorText(e) } };
+      }
+      await recordKeyCheck(p, model, key, result);
+      return { result, providers: await providerStatuses() };
+    } finally {
+      cloudTestAborts.delete(abort);
     }
-    await recordKeyCheck(p, model, key, result);
-    return { result, providers: await providerStatuses() };
   });
   // Always the saved server, so a key is only ever sent to the address the user saved.
   handle('ai:localModels', async () => {
-    const epoch = localCheckEpoch();
-    const endpoint = await localEndpoint();
-    const record = localCheckRecorder(endpoint, epoch);
-    const found = await listLocalModels(endpoint);
-    const problem = listedProblem(found, endpoint.model);
-    record(problem ? { ok: false, stage: 'server', message: problem } : { listed: found.models });
-    // Which server answered, so Settings shows the list for that server only.
-    return { ...found, server: endpoint.baseURL };
+    // Registered as a test is, so AI features turning off, or remote access withdrawn, stops it too.
+    const abort = admitAi(testAborts);
+    if (!abort) return { ok: false, models: [], message: AI_OFF };
+    try {
+      if (await aiFeaturesOff()) return { ok: false, models: [], message: AI_OFF };
+      const epoch = localCheckEpoch();
+      const endpoint = await localEndpoint();
+      const record = localCheckRecorder(endpoint, epoch);
+      const found = await listLocalModels(endpoint, { signal: abort.signal });
+      // A stopped look showed nothing about the server.
+      if (abort.signal.aborted) return { ok: false, models: [], message: AI_OFF };
+      const problem = listedProblem(found, endpoint.model);
+      record(problem ? { ok: false, stage: 'server', message: problem } : { listed: found.models });
+      // Which server answered, so Settings shows the list for that server only.
+      return { ...found, server: endpoint.baseURL };
+    } finally {
+      testAborts.delete(abort);
+    }
   });
   // The saved server only, as above. A read for the composer: it records nothing about the server.
   handle('ai:localContext', async (model: unknown) => {
-    // Registered before the saved setup is read, as a test is, so remote access withdrawn meanwhile stops it too.
-    const abort = new AbortController();
-    testAborts.add(abort);
+    // Registered before the saved setup is read, as a test is, so remote access withdrawn or AI features turned off
+    // meanwhile stops it too.
+    const abort = admitAi(testAborts);
+    if (!abort) return { server: '', reportedWindow: null };
     try {
+      if (await aiFeaturesOff()) return { server: '', reportedWindow: null };
       const endpoint = await localEndpoint();
       const found = typeof model === 'string' ? await discoverLocalContext({ ...endpoint, model }, { signal: abort.signal }) : {};
       return { server: endpoint.baseURL, reportedWindow: found.windowTokens ?? null };
@@ -1822,7 +1899,8 @@ async function createWindow() {
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     const chord = { key: input.key, code: input.code, meta: input.meta, ctrl: input.control, shift: input.shift, alt: input.alt };
-    if (forwardsKey(chord, currentShortcuts().askAi, process.platform === 'darwin')) controller.send('input:key', chord);
+    // Edit with AI's key is no editor shortcut while AI features are off (#3385): it goes where it was pressed.
+    if (forwardsKey(chord, aiFeaturesOn ? currentShortcuts().askAi : '', process.platform === 'darwin')) controller.send('input:key', chord);
     // F10 opens the application menu where the menu button stands in for a menu bar, as it opens a menu bar, from
     // the editor or the preview alike: the button opens it (WindowMenuButton.tsx), so Edit acts on the field that had
     // focus, as a press of the button does. Not while a shortcut is recorded.
@@ -2061,6 +2139,8 @@ function updateProjectMenu() {
 
 /** Developer mode as last read, for the menu, which is built synchronously. */
 let developerModeOn = false;
+/** Whether AI features are on (#3385): the one flag provider work is admitted by (admitAi), and View > AI Assistant. */
+let aiFeaturesOn = true;
 /** Edit with AI's shortcut as last read, for View > AI Assistant's accelerator. */
 let askAiShortcut = DEFAULT_SHORTCUTS.askAi;
 /** The mounted editor window's latest View menu state, keyed to the window and opening it came from (#2889). */
@@ -2095,7 +2175,7 @@ function updateViewMenu() {
   const { view, guestRole } = currentViewMenuState();
   const active = view !== null;
   const modeAvailable = active && view.mode !== 'other';
-  const aiAvailable = active && viewMenuAiAvailable(guestRole);
+  const aiAvailable = active && aiFeaturesOn && viewMenuAiAvailable(guestRole);
   const set = (id: string, enabled: boolean, checked: boolean) => {
     const item = appMenu.getMenuItemById(id);
     if (!item) return;
@@ -2188,7 +2268,7 @@ function buildMenu() {
     const current = currentViewMenuState();
     if (!current.view || !current.target || !win || win.isDestroyed()) return;
     if (activePopupTarget !== undefined && current.target !== activePopupTarget) return;
-    if (action === 'ai' && !viewMenuAiAvailable(current.guestRole)) return;
+    if (action === 'ai' && (!aiFeaturesOn || !viewMenuAiAvailable(current.guestRole))) return;
     if ((action === 'edit' || action === 'preview') && current.view.mode === 'other') return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };
@@ -2198,6 +2278,7 @@ function buildMenu() {
     remoteActive: controller.remote.active,
     developer: offersDeveloperItems({ packaged: app.isPackaged, automated, developerMode: developerModeOn }),
     askAiShortcut,
+    aiFeatures: aiFeaturesOn,
     guestRole,
     view: currentView
   };
@@ -2378,6 +2459,8 @@ app.whenReady().then(async () => {
   registerIpc();
   const initialSettings = (await loadSettings()).settings;
   developerModeOn = initialSettings.developerMode;
+  aiFeaturesOn = initialSettings.ai.enabled;
+  if (!aiFeaturesOn) controller.live.aiAvailable(null);
   askAiShortcut = initialSettings.shortcuts.askAi;
   if (logging && app.isPackaged && developerModeOn) beginTrace();
   // The About panel names this app and its version, not the Electron bundle a development build runs in, with the

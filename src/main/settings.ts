@@ -39,6 +39,7 @@ const DEFAULTS: SettingsFile = {
     liveRelayUrl: null,
     shortcuts: DEFAULT_SHORTCUTS,
     ai: {
+      enabled: true,
       provider: 'openai',
       // No local model is preselected: the running server says what it offers.
       models: { openai: PROVIDER_MODELS.openai[0].id, anthropic: PROVIDER_MODELS.anthropic[0].id, local: '' },
@@ -216,7 +217,8 @@ export function settingsPatch(raw: unknown): SettingsPatch {
   }
   if (isRecord(raw.ai)) {
     const ai: Record<string, unknown> = {};
-    take(raw.ai, ai, 'provider', (v) => v === null || isProviderId(v));
+    take(raw.ai, ai, 'enabled', bool);
+    take(raw.ai, ai, 'provider', isProviderId);
     take(raw.ai, ai, 'sendOnEnter', bool);
     take(raw.ai, ai, 'setupAcknowledged', bool);
     if (isRecord(raw.ai.models)) {

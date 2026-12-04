@@ -72,7 +72,7 @@ import { keyboardLeavesPage } from '../lib/clip-keys';
 import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '../lib/layout';
 import { formSendOf, formsOf, practiceSentNote, sendSettled, type FormSend, type PracticeResult, type PreviewForm } from '../lib/form-practice';
 import { FormPractice } from './FormPractice';
-import { editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
+import { aiChatOffered, editWithAiOffered, isRemoteShell, loadedRevision, shellRole, structureOffered } from '../lib/remote-session';
 import { aiAimedAtSelection, canvasPickPanel, doubleClickPanel, rightSideKey } from '../lib/right-rail';
 import { elementMenu } from '../lib/element-menu';
 import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
@@ -184,6 +184,8 @@ export function Canvas() {
   const showMoved = useStore((s) => s.showMoved);
   const inspectorShown = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
   const runStatus = useStore((s) => s.runStatus);
+  // Write with AI, only where the AI column is (AI features on, #3385).
+  const writesWithAi = useStore(aiChatOffered);
   // A request the AI has started on, before its first status arrives (as Chat counts it).
   const turnOpen = useStore((s) => !!s.activeRunId && !!s.conversation?.messages.some((m) => m.role === 'assistant' && m.runId === s.activeRunId && !m.result));
   const reading = useStore((s) => s.runMode === 'ask');
@@ -3899,7 +3901,7 @@ export function Canvas() {
   // become the answer. A project open read-only takes no AI edits.
   const aiWorking = !!runStatus || turnOpen;
   const writeWithAi = (className: string) =>
-    snapshot?.readOnly ? null : (
+    snapshot?.readOnly || !writesWithAi ? null : (
       <Tooltip state={aiWorking || runStatus === 'awaiting-input' ? aiRunning(runStatus, 'use this') : 'Opens the AI panel to paste copy for this page or describe what goes on it'}>
         <button className={className} disabled={aiWorking} onClick={() => pageId && writePageWithAi(pageId)}>
           <Sparkles /> <span>Write with AI</span>
@@ -4446,7 +4448,7 @@ export function Canvas() {
                 <div className="canvas-empty" style={{ top: emptyAt! * z + 24 }}>
                   <div className="canvas-card empty-card" ref={emptyCardRef} role="group" aria-labelledby="canvas-empty-title" data-testid="canvas-empty-page">
                     <h3 id="canvas-empty-title">This page has no sections yet</h3>
-                    <p>{snapshot?.readOnly ? 'Add a first section to start building it.' : 'Add a first section, or write it with AI.'} Visitors never see this note.</p>
+                    <p>{snapshot?.readOnly || !writesWithAi ? 'Add a first section to start building it.' : 'Add a first section, or write it with AI.'} Visitors never see this note.</p>
                     <div className="empty-actions">
                       <button className="btn btn-primary" onClick={openInsertSearch}>
                         <Plus /> Add a section
