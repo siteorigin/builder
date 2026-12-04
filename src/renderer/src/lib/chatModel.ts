@@ -57,9 +57,8 @@ export const pickFor = (picks: Readonly<Record<string, ChatModel>>, conversation
 
 type Ai = Pick<AppSettings['ai'], 'provider' | 'models'> & { local: Pick<AppSettings['ai']['local'], 'baseURL'> };
 
-/** The default model: what Settings choose for new chats, or null while no provider is chosen (AI turned off). */
-export function defaultChatModel(ai: Pick<AppSettings['ai'], 'provider' | 'models'>): ChatModel | null {
-  if (!ai.provider) return null;
+/** The default model: what Settings choose for new chats. */
+export function defaultChatModel(ai: Pick<AppSettings['ai'], 'provider' | 'models'>): ChatModel {
   const id = ai.models[ai.provider]?.trim();
   return { provider: ai.provider, id: id || null };
 }
@@ -80,10 +79,9 @@ function reachable(m: ChatModel & { localServer?: string | null }, ai: Ai, provi
 /**
  * The model a chat uses now. A model picked in it stays its own; with none picked, it keeps the model its latest turn
  * went to (the author's, not a live-session guest's) while that model can still be reached, or while only its provider's
- * setup is missing; otherwise it starts from the default. With AI off (no provider chosen) no chat sends anywhere, whatever it used before.
+ * setup is missing; otherwise it starts from the default.
  */
-export function chatModelFor(ai: Ai, providers: readonly ProviderStatus[], messages: readonly ChatMessage[] | undefined, picked: ChatModel | undefined): ChatModel | null {
-  if (!ai.provider) return null;
+export function chatModelFor(ai: Ai, providers: readonly ProviderStatus[], messages: readonly ChatMessage[] | undefined, picked: ChatModel | undefined): ChatModel {
   // A pick stays this chat's even while its provider can't take a message (the composer says so and offers the setup),
   // except a local one from a server that is no longer the saved one: its models were that server's.
   if (picked && !(picked.provider === 'local' && (picked.localServer ?? null) !== localServerKey(ai.local.baseURL))) return { provider: picked.provider, id: picked.id };
@@ -108,8 +106,7 @@ export function chatModelFor(ai: Ai, providers: readonly ProviderStatus[], messa
  * Settings as a chat sees them: its own provider, and its model in place of that provider's default, so everything that
  * works out where a message goes (`nextRecipient`, the model menu) reads the chat's model.
  */
-export function chatAi<T extends Ai>(ai: T, model: ChatModel | null): T {
-  if (!model) return { ...ai, provider: null };
+export function chatAi<T extends Ai>(ai: T, model: ChatModel): T {
   return { ...ai, provider: model.provider, models: { ...ai.models, [model.provider]: model.id ?? '' } };
 }
 

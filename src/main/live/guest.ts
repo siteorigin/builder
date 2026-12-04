@@ -267,6 +267,8 @@ const previewRevisionOf = (value: unknown): number | null => {
 export class LiveGuestManager {
   /** The join under way, from asking to join until it ends. */
   private current: Join | null = null;
+  /** Requests sent to the host's AI and not answered yet: AI features turned off meanwhile stop each once the host names it, even if they are on again by then (#3385). */
+  private readonly pendingAi = new Set<{ stop: boolean }>();
   private lastEnded: { reason: RemoteEnding; message: string } | null = null;
   private readonly createSocket: LiveSocketFactory;
   private readonly createPreview: NonNullable<LiveGuestOptions['createPreview']>;
@@ -856,13 +858,33 @@ export class LiveGuestManager {
     if (join.ai.access.turnsLeft === 0) return { ok: false, message: 'You have made all the AI requests the host allowed.' };
     if (!join.hostConnected) return { ok: false, message: 'The host is reconnecting. Try again in a moment.' };
     if (join.ai.activeRunId) return { ok: false, message: 'Your last request is still running.' };
-    const answer = await this.call(join, 'ai.send', [text, context]);
+    const pending = { stop: false };
+    this.pendingAi.add(pending);
+    let answer: { ok: true; result: unknown } | { ok: false; error: RpcError };
+    try {
+      answer = await this.call(join, 'ai.send', [text, context]);
+    } finally {
+      this.pendingAi.delete(pending);
+    }
     if (!answer.ok) return { ok: false, message: answer.error.message };
     const runId = (answer.result as { runId?: unknown } | null)?.runId;
     if (typeof runId !== 'string' || !runId) return { ok: false, message: 'The host’s answer could not be read.' };
     // Its turn may already be here; until it ends, it is the request this guest has running.
     if (this.current === join && !join.ai.turns.find((t) => t.runId === runId)?.result) this.setAi(join, { ...join.ai, activeRunId: runId });
+    // AI features were turned off while the host took it: stopped now the host has named it, and the words kept.
+    if (pending.stop) {
+      void this.aiStop(join.joinId, runId);
+      return { ok: false, message: 'AI features were turned off, so this request was stopped.' };
+    }
     return { ok: true, runId };
+  }
+
+  /** Stop this guest's own request on the host's AI, if one runs: its AI features were turned off (#3385). */
+  stopOwnAi(): void {
+    for (const pending of this.pendingAi) pending.stop = true;
+    const join = this.current;
+    const runId = join?.phase === 'admitted' ? join.ai.activeRunId : null;
+    if (join && runId) void this.aiStop(join.joinId, runId);
   }
 
   /** Stop this guest's own request, as the host would; false when it was not running. */

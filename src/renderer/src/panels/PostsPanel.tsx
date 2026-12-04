@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { flushSync } from 'react-dom';
 import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
-import { guestHeld, shellRole } from '../lib/remote-session';
+import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, untruncated } from '../components/Tooltip';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
@@ -588,6 +588,8 @@ const PostListRow = memo(function PostListRow({ r, entry, current, picking, isPi
  */
 export function PostsPanel() {
   const snap = useStore((s) => s.snapshot);
+  // Edit with AI on an entry, where the AI takes requests (AI features on, #3385).
+  const editsWithAi = useStore(aiHandoffOffered);
   const post = useStore((s) => s.post);
   const previewing = useStore((s) => s.postView === 'preview');
   const previewAt = useStore((s) => s.postPreviewAt);
@@ -1687,7 +1689,7 @@ export function PostsPanel() {
         ? []
         : [
             // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
-            { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) },
+            ...(editsWithAi ? [{ label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) }] : []),
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
             { label: 'Change date…', icon: <CalendarDays />, onSelect: () => openDateDialog(collection!.settings.id, r.id) },
             { separator: true },

@@ -1,6 +1,6 @@
 import './SettingsModal.css';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Power, Server, Palette, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
+import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Palette, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
 import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderId, ProviderTestResult } from '@shared/api';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
@@ -8,6 +8,8 @@ import { LOCAL_REASON, localProblem, modelPickerRows, providerToActivate, type L
 import { defaultChatModel, sameChatModel } from '../lib/chatModel';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
+import { aiFeaturesOn } from '../lib/ai-features';
+import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
@@ -32,6 +34,8 @@ const hostOf = (url: string) => {
 };
 /** The Developer mode switch, which a chat turn that needed it opens Settings at. */
 export const DEVELOPER_MODE_SWITCH = 'settings-developer-mode';
+/** The AI features switch (#3385), which the way back to AI (AI assistant settings… with AI off) opens Settings at. */
+export const AI_FEATURES_SWITCH = 'settings-ai-features';
 const focusById = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 /** Focuses a select and opens its list, where the platform allows it. */
 const openPicker = (id: string) => {
@@ -174,7 +178,7 @@ export function SettingsModal() {
   const loaded = !!settings;
   // Asked for one setting (Developer mode, from a chat turn that needed it), focus lands on its switch instead (#1329).
   // Asked for the keyboard shortcuts (Cmd/Ctrl+/, the command menu), on the heading above them (#2267).
-  const focusTarget = modal?.kind !== 'settings' ? null : modal.focus === 'developer-mode' ? DEVELOPER_MODE_SWITCH : modal.focus === 'keyboard-shortcuts' ? SHORTCUT_REFERENCE_HEADING : null;
+  const focusTarget = modal?.kind !== 'settings' ? null : modal.focus === 'developer-mode' ? DEVELOPER_MODE_SWITCH : modal.focus === 'ai-features' ? AI_FEATURES_SWITCH : modal.focus === 'keyboard-shortcuts' ? SHORTCUT_REFERENCE_HEADING : null;
   useEffect(() => {
     if (!loaded) return;
     const target = focusTarget ? document.getElementById(focusTarget) : null;
@@ -206,6 +210,14 @@ export function SettingsModal() {
     if (custom) commitModelDraft();
     closeKeys();
   };
+  // Back to a typed key's field to fix it, or, with AI features off and the field folded away, to their switch (#3385).
+  const backToKey = (p: ProviderId) => {
+    setTab('ai');
+    if (!aiFeaturesOn({ settings: getState().settings })) return focusById(AI_FEATURES_SWITCH);
+    setViewed(p);
+    setShowKey(false);
+    focusById('settings-api-key');
+  };
   const closeKeys = () =>
     // Keys that can't be read can't be saved over either, so the only other answer is to drop what was typed.
     unsavedProviders.length && providers.some((p) => p.keysProblem)
@@ -213,10 +225,11 @@ export function SettingsModal() {
           title: unsavedProviders.length > 1 ? 'Discard the API keys you entered?' : 'Discard the API key you entered?',
           body: `${unsavedProviders.length > 1 ? 'They' : 'It'} can’t be saved until your saved keys can be read.`,
           confirmLabel: 'Discard',
-          cancelLabel: 'Keep editing',
+          // With AI features off the key field is folded away (#3385): back to their switch instead.
+          cancelLabel: aiFeaturesOn({ settings }) ? 'Keep editing' : 'Cancel',
           tone: 'caution',
           icon: 'key'
-        }).then((ok) => ok && setState({ modal: null }))
+        }).then((ok) => (ok ? setState({ modal: null }) : !aiFeaturesOn({ settings: getState().settings }) && focusById(AI_FEATURES_SWITCH)))
       : unsavedProviders.length
       ? void confirmDialog({
           title: unsavedProviders.length > 1 ? 'Save the API keys you entered?' : 'Save the API key you entered?',
@@ -237,7 +250,8 @@ export function SettingsModal() {
           ])(unsavedProviders.filter((p) => providers.find((x) => x.id === p)?.source === 'stored').map((p) => providers.find((x) => x.id === p)?.label ?? p)),
           confirmLabel: 'Save and close',
           cancelLabel: 'Discard',
-          stayLabel: 'Keep editing',
+          // With AI features off the key field is folded away (#3385): there is nothing to go back to and edit.
+          ...(aiFeaturesOn({ settings }) ? { stayLabel: 'Keep editing' } : {}),
           icon: 'key'
         }).then(async (ok) => {
           if (ok === null) return;
@@ -250,10 +264,7 @@ export function SettingsModal() {
               // Every doubtful key is asked about before any is written, so Keep editing never leaves a partial save.
               for (const p of unsavedProviders) {
                 if (!(await confirmKeyShape(p, keys[p].trim()))) {
-                  setTab('ai');
-                  setViewed(p);
-                  setShowKey(false);
-                  focusById('settings-api-key');
+                  backToKey(p);
                   return;
                 }
               }
@@ -266,11 +277,11 @@ export function SettingsModal() {
                   // A local server key proves nothing about the server: only a passing test switches Chat to it.
                   if (p !== 'local' && failedDrafts[p] !== keyEdits[p]) saved.push(p);
                 } catch (e) {
-                  // Settings stays open on the key that failed, still typed, and says why.
+                  // Settings stays open on the key that failed, still typed, and says why: beside the key, or with AI
+                  // features off and the key folded away, in a notice.
                   setKeyNotice({ provider: p, kind: 'failed', message: errorText(e) });
-                  setTab('ai');
-                  setViewed(p);
-                  focusById('settings-api-key');
+                  if (!aiFeaturesOn({ settings: getState().settings })) toast(`Your ${nameOf(p)} key couldn’t be saved: ${errorText(e)}`, 'error');
+                  backToKey(p);
                   activateSetUp(saved);
                   return;
                 }
@@ -358,6 +369,8 @@ export function SettingsModal() {
       setProviders(await api.ai.setKey(provider, submitted));
     } catch (e) {
       setKeyNotice({ provider, kind: 'failed', message: errorText(e) });
+      // AI features turned off while it saved: the key's own notice is folded away, so the failure is said here.
+      if (!aiFeaturesOn({ settings: getState().settings })) toast(`Your ${nameOf(provider)} key couldn’t be saved: ${errorText(e)}`, 'error');
       return;
     } finally {
       keyWrite.current = false;
@@ -777,37 +790,38 @@ export function SettingsModal() {
     </div>
   );
 
-  // The saved choice, not the provider on screen: with none chosen, Chat uses nothing, as the Share menu says.
+  // The saved choice, not the provider on screen. Turning AI off is the AI features switch's alone (#3385).
   const chosen = settings.ai.provider;
-  // Back to no provider (#2906): Chat stops asking any of them, and every key, server and model stays saved.
-  const turnOff = async () => {
-    // A key still being saved would switch Chat back on once it lands, as would a test still running when it passes.
-    if (keyWrite.current) return;
-    testRun.current += 1;
-    setTesting(null);
-    return update({ ai: { provider: null } }).catch((e: unknown) => toast(`Chat couldn’t turn AI off: ${errorText(e)}`, 'error'));
+  // AI features, app-wide (#3385): off, every AI control goes and nothing is sent to a provider (main stops work under
+  // way, a connection test too); the provider, keys, servers and models stay saved for when it comes back on.
+  const aiOn = aiFeaturesOn({ settings });
+  const setAiFeatures = (enabled: boolean) => {
+    // A test still running describes a setup that folds away: its answer is dropped.
+    if (!enabled) {
+      testRun.current += 1;
+      setTesting(null);
+    }
+    return switchAiFeatures(enabled);
   };
-  // What turning off keeps, or why it has to wait, for the button's tooltip and its accessible description alike.
-  const offNote = keyBusy ? 'Available once the key has finished saving.' : 'Turning AI off stops every chat from sending. Keys and server addresses stay saved.';
 
   // The default model (#3393): where every new chat starts, from the same models a chat's own menu lists, for the
   // providers set up now. A chat's menu changes that chat alone.
   const pickerRows = modelPickerRows(providers, settings.ai, localListing).filter((r): r is Extract<ModelPickerRow, { kind: 'model' }> => r.kind === 'model');
   const optionKey = (m: { provider: ProviderId; id: string | null }) => JSON.stringify([m.provider, m.id ?? '']);
   const defaultModel = defaultChatModel(settings.ai);
-  const defaultStatus = defaultModel ? providers.find((p) => p.id === defaultModel.provider) : undefined;
-  const defaultListed = !!defaultModel && pickerRows.some((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel));
+  const defaultStatus = providers.find((p) => p.id === defaultModel.provider);
+  const defaultListed = pickerRows.some((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel));
   const firstLocal = localListing.state === 'listed' && localListing.ok ? localListing.models[0] : undefined;
   // The closed menu stays short: Automatic's model of the moment is named in the row's note instead.
   const gone = (r: Pick<Extract<ModelPickerRow, { kind: 'model' }>, 'description'>) => r.description === 'Not listed by the server now';
   const optionText = (r: Pick<Extract<ModelPickerRow, { kind: 'model' }>, 'provider' | 'id' | 'label' | 'description'>) =>
     r.provider === 'local' && r.id === null ? 'Automatic' : r.description === 'Custom model ID' ? `${r.label} (custom)` : gone(r) ? `${r.label} (not on the server)` : r.label;
   // The default as saved, when the menu does not list it: its provider is not set up, or is still being asked.
-  const unlistedDefault = defaultModel && !defaultListed ? { provider: defaultModel.provider, id: defaultModel.id, label: defaultModel.provider === 'local' ? (defaultModel.id ? localModelName(defaultModel.id) : 'Automatic') : (defaultStatus?.models.find((m) => m.id === defaultModel.id)?.label ?? defaultModel.id ?? 'Default model'), description: undefined } : null;
+  const unlistedDefault = !defaultListed ? { provider: defaultModel.provider, id: defaultModel.id, label: defaultModel.provider === 'local' ? (defaultModel.id ? localModelName(defaultModel.id) : 'Automatic') : (defaultStatus?.models.find((m) => m.id === defaultModel.id)?.label ?? defaultModel.id ?? 'Default model'), description: undefined } : null;
   // A local default can't take a message while its server is down or empty, or no longer lists the model: said here
   // as the composer would find it. While the server is still being asked, nothing is claimed either way.
   const problem = localProblem(localListing);
-  const localDown = defaultModel?.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
+  const localDown = defaultModel.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
     ? problem === 'auth'
       ? 'Your local server refused its API key, so new chats can’t start. Add the key it needs below, or choose another model.'
       : problem === 'offline'
@@ -820,24 +834,19 @@ export function SettingsModal() {
               ? `Your local server doesn’t list ${localModelName(defaultModel.id)} now. Choose another model.`
               : null
     : null;
-  const defaultBroken = !!defaultModel && (!defaultStatus?.configured || !!localDown);
-  const groups = providers.map((p) => ({ provider: p, rows: pickerRows.filter((r) => r.provider === p.id) })).filter((g) => g.rows.length || (!!chosen && unlistedDefault?.provider === g.provider.id));
+  const defaultBroken = !defaultStatus?.configured || !!localDown;
+  const groups = providers.map((p) => ({ provider: p, rows: pickerRows.filter((r) => r.provider === p.id) })).filter((g) => g.rows.length || unlistedDefault?.provider === g.provider.id);
   // Nothing set up yet is a first visit, not a fault: the default is named, and the next step is in the providers.
   const noneReady = !pickerRows.length;
   const setUpWord = (p: ProviderId) => (p === 'local' ? `once ${nameOf(p)} is set up` : `once ${nameOf(p)} has a key`);
-  const defaultName = unlistedDefault?.label ?? pickerRows.find((r) => defaultModel && sameChatModel({ provider: r.provider, id: r.id }, defaultModel))?.label;
-  const defaultHint = !chosen
-    ? noneReady
-      ? 'AI is turned off. Set up a provider below to choose a model.'
-      : 'AI is turned off. Choose a model to turn it back on.'
-    : noneReady && !localDown
-      ? defaultModel
-        ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} below, or set up another provider.`
-        : 'Set up a provider below, then choose the model new chats start with.'
-      : defaultModel?.provider === 'local' && !defaultModel.id && firstLocal
+  const defaultName = unlistedDefault?.label ?? pickerRows.find((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel))?.label;
+  const defaultHint =
+    noneReady && !localDown
+      ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} below, or set up another provider.`
+      : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
         ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
         : 'New chats start with this model. Any chat can switch in its own model menu.';
-  const defaultError = !defaultBroken || !defaultModel ? null : localDown ?? (noneReady ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
+  const defaultError = !defaultBroken ? null : localDown ?? (noneReady ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
   const chooseDefault = (key: string) => {
     const row = pickerRows.find((r) => optionKey(r) === key);
     if (row) void update(row.patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
@@ -850,21 +859,16 @@ export function SettingsModal() {
         aria-describedby="settings-default-model-note"
         aria-invalid={defaultError ? true : undefined}
         disabled={noneReady}
-        value={noneReady ? '' : chosen && defaultModel ? optionKey(defaultModel) : ''}
+        value={noneReady ? '' : optionKey(defaultModel)}
         onChange={(e) => chooseDefault(e.target.value)}
       >
         {noneReady ? (
-          <option value="">{chosen && unlistedDefault ? unlistedDefault.label : 'No model yet'}</option>
+          <option value="">{unlistedDefault ? unlistedDefault.label : 'No model yet'}</option>
         ) : (
           <>
-            {!chosen && (
-              <option value="" disabled>
-                Choose a model
-              </option>
-            )}
             {groups.map((g) => (
               <optgroup key={g.provider.id} label={g.provider.label}>
-                {unlistedDefault && unlistedDefault.provider === g.provider.id && chosen && (
+                {unlistedDefault && unlistedDefault.provider === g.provider.id && (
                   <option value={optionKey(unlistedDefault)} disabled={defaultBroken}>
                     {defaultBroken ? `${unlistedDefault.label} (${localDown ? 'unavailable' : 'not set up'})` : optionText(unlistedDefault)}
                   </option>
@@ -1048,11 +1052,14 @@ export function SettingsModal() {
                   <h3 className="settings-group-title" id={SHORTCUT_REFERENCE_HEADING} tabIndex={-1}>
                     Keyboard shortcuts
                   </h3>
-                  <div className="settings-group">
-                    <AskAiShortcut binding={settings.shortcuts.askAi} save={async (askAi) => void (await update({ shortcuts: { askAi } }))} />
-                    <SendKeyChoice sendOnEnter={settings.ai.sendOnEnter} save={(sendOnEnter) => void update({ ai: { sendOnEnter } })} />
-                  </div>
-                  <ShortcutReference askAi={settings.shortcuts.askAi} />
+                  {/* Edit with AI's key and how the chat sends are kept while AI features are off, but neither offered nor listed (#3385). */}
+                  {aiFeaturesOn({ settings }) && (
+                    <div className="settings-group">
+                      <AskAiShortcut binding={settings.shortcuts.askAi} save={async (askAi) => void (await update({ shortcuts: { askAi } }))} />
+                      <SendKeyChoice sendOnEnter={settings.ai.sendOnEnter} save={(sendOnEnter) => void update({ ai: { sendOnEnter } })} />
+                    </div>
+                  )}
+                  <ShortcutReference askAi={settings.shortcuts.askAi} ai={aiFeaturesOn({ settings })} />
                   <div className="settings-aside">
                     <History aria-hidden="true" />
                     <span>Each project keeps its last 100 changes, so Undo works even after you reopen it. This history stays on your computer and is never exported.</span>
@@ -1072,21 +1079,26 @@ export function SettingsModal() {
               icon: <Sparkles aria-hidden="true" />,
               panel: () => (
                 <>
-                  <div className="settings-group">{defaultRow}</div>
-                  <h3 className="settings-group-title" id="settings-providers-title">
-                    Providers
-                  </h3>
-                  {providersList()}
-                  {chosen && (
-                    <div className="settings-aside settings-ai-off">
-                      <Power aria-hidden="true" />
-                      <span className="grow" id="settings-ai-off-note">
-                        {offNote}
-                      </span>
-                      <button type="button" className="btn btn-sm" aria-describedby="settings-ai-off-note" aria-disabled={keyBusy || undefined} onClick={() => void turnOff().then(() => focusById('settings-default-model-select'))}>
-                        Turn off AI
-                      </button>
+                  {/* The app-wide choice comes first, on its own (#3385): off, everything below it folds away. */}
+                  <div className="settings-group">
+                    <div className="settings-row">
+                      <SwitchRow
+                        id={AI_FEATURES_SWITCH}
+                        checked={aiOn}
+                        onChange={(v) => void setAiFeatures(v)}
+                        label="AI features"
+                        hint="The AI assistant and Edit with AI. Off hides every AI control and sends nothing to an AI provider. Your sites don’t change, and your keys and settings are kept for when you turn it back on."
+                      />
                     </div>
+                  </div>
+                  {aiOn && (
+                    <>
+                      <div className="settings-group">{defaultRow}</div>
+                      <h3 className="settings-group-title" id="settings-providers-title">
+                        Providers
+                      </h3>
+                      {providersList()}
+                    </>
                   )}
                 </>
               )

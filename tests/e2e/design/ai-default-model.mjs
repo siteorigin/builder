@@ -133,7 +133,7 @@ async function arrange({ openai = false, anthropic = false, local = false, provi
     },
     { openai, anthropic, key: KEY }
   );
-  await win.evaluate((patch) => window.builder.app.setSettings(patch), { ai: { provider: provider ?? null, ...(models ? { models } : {}), local: { baseURL: local ? FIXTURE_URL : 'http://127.0.0.1:9/v1' } } });
+  await win.evaluate((patch) => window.builder.app.setSettings(patch), { ai: { enabled: true, provider: provider ?? 'openai', ...(models ? { models } : {}), local: { baseURL: local ? FIXTURE_URL : 'http://127.0.0.1:9/v1' } } });
   await win.reload();
   await win.waitForSelector('.welcome, .editor');
   await pause(500);

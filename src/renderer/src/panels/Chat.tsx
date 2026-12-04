@@ -6,8 +6,9 @@ import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel, resolveRef } from '../lib/model';
+import { setAiFeatures } from '../lib/ai-switch';
 import { selectsWholePlacement } from '@shared/part-selection';
-import { api, canvasTarget, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
+import { api, canvasTarget, getState, layoutChange, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
@@ -625,7 +626,7 @@ export function Chat() {
   const picked = sessionPick ?? keptPick ?? undefined;
   const chatModel = settings ? chatModelFor(settings.ai, providers, conversation?.messages, picked) : null;
   const defaultModel = settings ? defaultChatModel(settings.ai) : null;
-  const chatSettings = useMemo(() => (settings ? chatAi(settings.ai, chatModel) : undefined), [settings, chatModel?.provider, chatModel?.id]);
+  const chatSettings = useMemo(() => (settings && chatModel ? chatAi(settings.ai, chatModel) : undefined), [settings, chatModel?.provider, chatModel?.id]);
   const provider = providers.find((p) => p.id === chatSettings?.provider);
   const configured = !!provider?.configured;
   /** A local address is available to try. Only a successful check makes it a connected alternative. */
@@ -1365,29 +1366,27 @@ export function Chat() {
     );
   };
   const openSettings = () => setState({ modal: { kind: 'settings', tab: 'ai' } });
+  /**
+   * Working without AI, said where AI is first met (#3385): the same switch as App settings' AI features. The column goes
+   * with it (the editor moves focus to the panel in its place), and the notice says where to turn it back on, with Undo.
+   */
+  const turnAiOff = () =>
+    void setAiFeatures(false).then((saved) => {
+      if (saved) toast('AI features are off. Turn them back on in App settings › AI assistant.', 'info', { label: 'Undo', run: () => void setAiFeatures(true).then((on) => on && layoutChange({ aiOpen: true, dockOpen: false })) });
+    });
   /** Settings at one provider's setup: its key, or the local server. */
   const openProviderSettings = (p: ProviderId) => setState({ modal: { kind: 'settings', tab: 'ai', provider: p } });
   /**
    * This conversation's model (#3393): a pick here changes no other chat and not the default (Make default, or Settings,
-   * does). It is kept with the conversation's ID, and a local one with its server. With AI turned off there is no chat
-   * model to change, so a pick turns AI back on with it as the default, as it always has.
+   * does). It is kept with the conversation's ID, and a local one with its server.
    * `first`: for Automatic, the model the server listed first just now, which the next message goes to.
    */
-  const chooseModel = async (row: Extract<ModelPickerRow, { kind: 'model' }>, first?: string) => {
+  const chooseModel = (row: Extract<ModelPickerRow, { kind: 'model' }>, first?: string) => {
     const now = getState();
     if (!now.conversation || !now.settings) return;
-    if (now.settings.ai.provider) {
-      const pick: ChatModel = { provider: row.provider, id: row.id, ...(row.provider === 'local' ? { localServer: localServerKey(now.settings.ai.local.baseURL) } : {}) };
-      setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
-      storePick(now.conversation.id, pick);
-    } else {
-      try {
-        await saveSettings(row.patch);
-      } catch (e) {
-        toast(`The model could not be changed: ${e instanceof Error ? e.message : 'try again'}.`, 'error');
-        return;
-      }
-    }
+    const pick: ChatModel = { provider: row.provider, id: row.id, ...(row.provider === 'local' ? { localServer: localServerKey(now.settings.ai.local.baseURL) } : {}) };
+    setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
+    storePick(now.conversation.id, pick);
     // The composer's own answer from the server may be older than the list just shown: the next message names this one.
     if (first && row.provider === 'local' && row.id === null) {
       probeSeq.current++;
@@ -1449,8 +1448,8 @@ export function Chat() {
       mine && chosen && !isDefault(chosen) && chosen.description !== 'Not listed by the server now'
         ? [{ id: 'make-default', label: `Make ${chosen.label} the default`, description: 'New chats start with it', disabled: busy || undefined, onSelect: () => void makeDefault(mine, chosen.label) }]
         : [];
-    // What a pick changes is said before the choices: this chat alone, or with AI off, the default for every chat.
-    const scope: MenuItem = { id: 'scope', label: mine ? 'Your pick changes this chat only.' : 'AI is off. Your pick turns it on as the default.', info: true };
+    // What a pick changes is said before the choices: this chat alone.
+    const scope: MenuItem = { id: 'scope', label: 'Your pick changes this chat only.', info: true };
     return [
       ...thisRequest,
       scope,
@@ -2284,6 +2283,15 @@ export function Chat() {
                   <button className="btn btn-primary" onClick={openSettings}>
                     <KeyRound /> Connect a provider
                   </button>
+                )}
+                {/* Nothing connected yet: someone who means to work without AI can say so here. */}
+                {!anyConnected && (
+                  <p className="chat-off-choice">
+                    Working without AI?{' '}
+                    <button type="button" className="link-btn" onClick={turnAiOff}>
+                      Turn off AI features
+                    </button>
+                  </p>
                 )}
               </div>
             ) : notReady ? (
