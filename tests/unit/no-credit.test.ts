@@ -45,7 +45,7 @@ describe('what a connection test claims (#3387)', () => {
   /** Answers each request in turn, keeping what was asked, so a test can show the check sent one message and no more. */
   const replies = (...list: Response[]) => {
     const asked: Array<{ url: string; body: Record<string, unknown> }> = [];
-    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetch = (async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
       asked.push({ url: String(input instanceof Request ? input.url : input), body: JSON.parse(String(init?.body ?? '{}')) });
       return list.shift()!;
     }) as typeof globalThis.fetch;
