@@ -1,7 +1,8 @@
 import { app } from 'electron';
+import { createHash } from 'node:crypto';
 import { promises as fs, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AppSettings, LocalCheck, SettingsPatch, ProviderId, ProviderStatus, RecentProject, SavedLayout } from '@shared/api';
+import type { AppSettings, KeyCheck, LocalCheck, SettingsPatch, ProviderId, ProviderStatus, ProviderTestResult, RecentProject, SavedLayout } from '@shared/api';
 import { PROVIDER_LABELS } from '@shared/turn-model';
 import { BRIEF_FILE, storedBriefDescription } from '@shared/brief';
 import { APPLE_TOUCH_ICON } from '@shared/site-icons';
@@ -68,6 +69,24 @@ export function developerModeLocked(env: NodeJS.ProcessEnv = process.env): boole
  * running now. `checkEpoch` moves when the server key changes, so a request made with the old key records nothing.
  */
 const localChecks = new Map<string, { check: LocalCheck; resolved: string }>();
+/**
+ * What this app session's last check of each hosted provider's key found (#3387), with the model it asked and a
+ * digest of the key it sent, so it is shown only while both are still the ones in use. Kept in memory only: the next
+ * start checks nothing until asked.
+ */
+const keyChecks = new Map<ProviderId, { check: KeyCheck; model: string; digest: string }>();
+const keyDigest = (key: string) => createHash('sha256').update(key).digest('hex');
+
+/**
+ * Keeps what a check of `key` with `model` found, for Settings: a key Connect has just saved, or the saved one. A
+ * check of a key that has since been replaced or removed is dropped, so it can't stand in for the key now in use.
+ */
+export async function recordKeyCheck(provider: ProviderId, model: string, key: string, r: ProviderTestResult) {
+  const now = await getKey(provider).catch(() => null);
+  if (now?.key !== key) return;
+  const check: KeyCheck = r.ok ? { ok: true, message: r.message } : { ok: false, message: r.message, ...(r.billing ? { billing: true as const } : {}), ...(r.reason ? { reason: r.reason } : {}) };
+  keyChecks.set(provider, { check, model, digest: keyDigest(key) });
+}
 let checkEpoch = 0;
 const checkKey = (server: string, model: string) => `${server}\n${model}`;
 
@@ -691,6 +710,7 @@ export async function setKey(provider: unknown, key: unknown) {
   keySaves = save.catch(() => undefined);
   await save;
   // What the server said with the old key says nothing about the new one.
+  keyChecks.delete(provider);
   if (provider === 'local') {
     localChecks.clear();
     checkEpoch++;
@@ -728,9 +748,11 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
     keysProblem = (e as Error).message;
   }
   const locked = keysProblem ? { keysProblem } : {};
+  const { local, models } = (await loadSettings()).settings.ai;
   for (const id of ['openai', 'anthropic'] as ProviderId[]) {
     // Nor is a development build's from the environment: a request asks for the saved keys first (getKey).
     const k = keysProblem ? null : keyFrom(saved, id);
+    const checked = k ? keyChecks.get(id) : undefined;
     out.push({
       id,
       label: PROVIDER_LABELS[id],
@@ -738,11 +760,12 @@ export async function providerStatuses(): Promise<ProviderStatus[]> {
       source: k?.source ?? null,
       storage: 'local-file',
       models: PROVIDER_MODELS[id],
+      ...(k ? { keyHint: k.key.slice(-4) } : {}),
+      ...(checked && k && checked.model === models[id] && checked.digest === keyDigest(k.key) ? { keyCheck: checked.check } : {}),
       ...locked
     });
   }
   // A local server needs no key: it is ready to try once its address is acceptable.
-  const { local } = (await loadSettings()).settings.ai;
   const url = checkLocalBaseURL(local.baseURL, local.allowRemote);
   const key = keyFrom(saved, 'local');
   out.push({

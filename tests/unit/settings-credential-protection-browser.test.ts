@@ -186,13 +186,15 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     expect(await page.getByRole('button', { name: /^Get an OpenAI key/ }).count()).toBe(0);
     await page.locator('#settings-api-key').fill('sk-proj-notARealKey');
     await page.getByText('A new key can’t be saved until your saved keys can be read.').waitFor();
-    expect(await page.getByRole('button', { name: 'Save key', exact: true }).isDisabled()).toBe(true);
+    // Connect stays in place, unavailable, and pressing it or Enter sends and saves nothing (#3387).
+    expect(await page.getByRole('button', { name: 'Connect', exact: true }).getAttribute('aria-disabled')).toBe('true');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click({ force: true });
     expect(await page.getByRole('button', { name: /^Get an OpenAI key/ }).count()).toBe(0);
-    const saves = () => page.evaluate(() => (globalThis as unknown as { bridge: Bridge }).bridge.calls.filter((c) => c[0] === 'ai.setKey').length);
+    const saves = () => page.evaluate(() => (globalThis as unknown as { bridge: Bridge }).bridge.calls.filter((c) => c[0] === 'ai.setKey' || c[0] === 'ai.connect').length);
     await page.locator('#settings-api-key').press('Enter');
     // Closing asks only whether to drop it.
     await page.keyboard.press('Escape');
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { confirming(): string | undefined }).confirming())).toBe('Discard');
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { confirming(): string | undefined }).confirming())).toBe('Discard and close');
     expect(await saves()).toBe(0);
   });
 

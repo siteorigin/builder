@@ -4,8 +4,8 @@
      Settings are grouped into cards (a soft hairline and a lift) whose rows are split by straight dividers: an
      inline row puts a compact control beside its label, a stacked row puts a full-width field under it. The AI
      assistant's card leads with the connection status, whose action is the page's one primary when it is the
-     next step. It keeps one height whichever section is open and whatever it says, as History does, so the title,
-     the tabs and Close never move. */
+     next step; a hosted provider with no key leads with its key field instead (below). It keeps one height
+     whichever section is open and whatever it says, as History does, so the title, the tabs and Close never move. */
   .modal:has(.settings-body) { width: min(600px, calc(100vw - 48px)); height: min(640px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px))))); }
   .modal:has(.settings-body) .modal-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 0; overflow: hidden; }
   .settings-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
@@ -86,14 +86,14 @@
 
 
   /* The connection status: an icon well, what is true now, and the next step. A pass is the only filled well. */
-  .settings-status { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0; background: var(--panel-2); }
+  .settings-status { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border-radius: calc(var(--r-md) - 1px) calc(var(--r-md) - 1px) 0 0; background: var(--panel-2); }
   .settings-status-icon { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--raised); color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border); }
   .settings-status-icon > svg { width: 16px; height: 16px; }
   .settings-status-icon > .spinner { width: 16px; height: 16px; }
   .settings-status-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
   .settings-status-title { font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .settings-status-detail { font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; text-wrap: pretty; user-select: text; }
-  .settings-status-actions { display: flex; flex: none; gap: 8px; }
+  .settings-status-actions { display: flex; flex: none; align-self: center; gap: 8px; }
   /* A question with two answers (switch to another machine, or keep the current one): the answers sit under the text,
      lined up with it, so neither squeezes the question into a narrow column. */
   .settings-status.choice { flex-wrap: wrap; row-gap: 10px; }
@@ -106,6 +106,25 @@
 
   .settings-key-saved { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 6px 6px 12px; border-radius: var(--r-sm); background: var(--panel-2); }
   .settings-key-saved > svg { flex: none; width: 15px; height: 15px; color: var(--text-2); }
+  /* The key's last four characters: enough to tell keys apart, never enough to use one. */
+  .settings-key-hint { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+  /* A hosted provider's key (#3387): its label, then the field with Connect beside it at the field's height, then one
+     place for what to know next (how to get a key, the check running, or why it failed), then where the key is kept.
+     Connect holds the width of its longest label (Checking… with its spinner), so the row never shifts. */
+  .settings-key-field { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+  .settings-key-connect { min-width: 96px; }
+  .settings-key-connect-faces { display: grid; }
+  .settings-key-connect-faces > span { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .settings-key-connect-faces > .is-hidden { visibility: hidden; }
+  .settings-key-connect-faces > .is-sizer { font-weight: 600; }
+  .settings-key-connect-faces .spinner { width: 12px; height: 12px; }
+  .settings-key-note:empty { display: none; }
+  .settings-key-problem { display: flex; align-items: flex-start; gap: 8px; padding: 9px 12px 10px 10px; border-radius: var(--r-sm); background: var(--red-soft); font-size: 12px; line-height: 1.45; color: var(--text); }
+  .settings-key-problem > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--red); }
+  .settings-key-problem-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .settings-key-problem-text p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+  .settings-key-problem-text strong { font-weight: 600; }
+  .settings-key-problem-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   /* The model apps' usual addresses: a lead-in that says what the buttons do, then the apps in a segmented tray. The one
      whose address is in the field takes the raised face, as any selected option does; a typed address presses none. */
   .settings-presets { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; }

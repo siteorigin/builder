@@ -8,8 +8,9 @@
 // checks its state on screen after it settles and throws rather than writing a wrong image.
 //
 // No real key is ever used or shown: provider keys are cleared from the environment, the only key is the
-// placeholder below, the user data folder is a scratch one, and connection tests are answered by a fixture
-// in the main process, so nothing is sent to a provider. The local model server is a fixture on loopback.
+// placeholder below, the user data folder is a scratch one, and the main process's fetch answers OpenAI's and
+// Anthropic's addresses itself (Connect's check), with the local server's tests answered by a fixture there too, so
+// nothing is sent to a provider. The local model server is a fixture on loopback.
 import { _electron as electron } from 'playwright';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
@@ -26,7 +27,8 @@ mkdirSync(OUT, { recursive: true });
 const WORK = realpathSync(mkdtempSync(join(tmpdir(), 'so-settings-')));
 const BOTH = ['light', 'dark'];
 const LIGHT = ['light'];
-const PLACEHOLDER_KEY = 'fixture-placeholder-not-a-key';
+// Shaped like an OpenAI key, so nothing questions its shape; it never leaves this computer.
+const PLACEHOLDER_KEY = 'sk-proj-fixture-placeholder-not-a-real-key-0000000-k9Zt';
 const LONG_MODEL_ID = 'ft:gpt-6.2-sol:harbour-lane-studio:brochure-writer-v3:9xQ2kLmP';
 const LOCAL_MODELS = ['qwen3.5-coder-32b-instruct-q5_k_m.gguf', 'llama-4-scout-17b-instruct', 'gemma-4-27b-it'];
 
@@ -53,13 +55,26 @@ win.on('pageerror', (e) => errors.push(String(e)));
 await win.setViewportSize({ width: 1280, height: 900 });
 await win.waitForSelector('.welcome');
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system' }));
-// Connection tests answer from here, so a placeholder key never reaches a provider.
+// Connection tests answer from here, so a placeholder key never reaches a provider: a local server's test through the
+// fixture result, and a hosted provider's Connect through OpenAI's and Anthropic's addresses, answered in main's fetch.
 await app.evaluate(({ ipcMain }) => {
   globalThis.__settingsTestResult = { ok: true, message: 'Connected.' };
   ipcMain.removeHandler('ai:test');
   ipcMain.handle('ai:test', () => globalThis.__settingsTestResult);
+  globalThis.__hostedAccepts = true;
+  const real = globalThis.fetch;
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  globalThis.fetch = async (input, init) => {
+    const url = String(input?.url ?? input);
+    if (!/^https:\/\/api\.(anthropic|openai)\.com\//.test(url)) return real(input, init);
+    if (!globalThis.__hostedAccepts) return url.includes('openai') ? json(401, { error: { message: 'Incorrect API key provided.', type: 'invalid_request_error', code: 'invalid_api_key' } }) : json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+    return url.includes('openai')
+      ? json(200, { id: 'resp_fixture', object: 'response', status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [], model: 'fixture' })
+      : json(200, { id: 'msg_fixture', type: 'message', role: 'assistant', model: 'fixture', content: [{ type: 'text', text: 'OK' }], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 9, output_tokens: 1 } });
+  };
 });
 const testAnswers = (result) => app.evaluate((_electron, r) => void (globalThis.__settingsTestResult = r), result);
+const hostedAccepts = (yes) => app.evaluate((_electron, y) => void (globalThis.__hostedAccepts = y), yes);
 
 const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
@@ -189,12 +204,12 @@ await keyInput.fill(PLACEHOLDER_KEY);
 await pause(200);
 await shot('openai-typed', '#settings-api-key');
 
-// Testing the typed key, and what a rejected key says.
-await testAnswers({ ok: false, message: 'Incorrect API key provided. Check it and try again.' });
-await testButton.click();
-await statusSays('didn’t accept this key');
+// Connecting the typed key, and what a rejected key says under the field.
+await hostedAccepts(false);
+await win.locator('#settings-key-connect').click();
+await win.locator('.settings-key-problem', { hasText: 'didn’t accept this key' }).waitFor({ timeout: 20000 });
 await pause(250);
-await shot('openai-test-failed', PROBLEM, LIGHT, { full: true });
+await shot('openai-test-failed', '.settings-key-problem', LIGHT, { full: true });
 
 // Closing with the key still typed asks first.
 await win.keyboard.press('Escape');
@@ -204,15 +219,11 @@ await shot('unsaved-confirm', '.modal >> text=Keep editing', BOTH, { full: true 
 await win.getByRole('button', { name: 'Keep editing' }).click();
 await pause(250);
 
-// Saved, after pasting the key again (the failed test above stays with the key it tested, even once saved).
-await keyInput.fill('');
-await keyInput.fill(PLACEHOLDER_KEY);
-await win.locator('.modal button', { hasText: /^\s*Save key\s*$/ }).click();
-// The placeholder does not look like an OpenAI key, so saving it asks first.
-const anyway = win.getByRole('button', { name: 'Save anyway' });
-if (await anyway.waitFor({ timeout: 3000 }).then(() => true, () => false)) await anyway.click();
-await win.locator('.modal button', { hasText: 'Remove' }).first().waitFor();
-await statusSays('key saved');
+// Connected and saved, once the provider accepts the key.
+await hostedAccepts(true);
+await win.locator('#settings-key-connect').click();
+await win.locator('.modal button', { hasText: 'Remove' }).first().waitFor({ timeout: 20000 });
+await statusSays('Connected to OpenAI');
 await shot('openai-saved', '.settings-key-saved');
 
 // Replacing a saved key opens the field again, with a way back.
@@ -223,9 +234,7 @@ await shot('openai-replacing', '#settings-api-key', LIGHT);
 await win.locator('.modal button', { hasText: 'Cancel' }).click();
 await win.locator('.settings-key-saved').waitFor();
 
-await testAnswers({ ok: true, message: 'Connected. gpt-6.2-sol is available.', checked: 'model' });
-await testButton.click();
-await statusSays('Connection test passed');
+await statusSays('Connected to OpenAI');
 await pause(250);
 await shot('openai-test-ok', STATUS, LIGHT, { full: true });
 

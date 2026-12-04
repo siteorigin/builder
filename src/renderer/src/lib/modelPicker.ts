@@ -96,10 +96,25 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
 }
 
 /**
+ * Whether a hosted provider's saved key was found unusable by this session's last check of it (#3387): refused, not
+ * allowed to send messages, or on an account with no credit. A check that couldn't reach the provider, found it busy,
+ * or asked for a model the key can't use (another model may do) says nothing about the key itself.
+ */
+export function keyKnownBroken(status: ProviderStatus | undefined): boolean {
+  const c = status?.keyCheck;
+  return !!c && !c.ok && (!!c.billing || c.reason === 'key' || c.reason === 'access');
+}
+
+/**
  * The provider Chat should switch to now that `candidate` has just been set up in Settings (#1855), or null. Only a
- * provider in use that can't take a message gives way: one that is set up stays in use until the author chooses another.
+ * provider in use that can't take a message gives way (none set up, or a key its last check found unusable): one
+ * that is set up stays in use until the author chooses another.
  */
 export function providerToActivate(providers: readonly ProviderStatus[], active: ProviderId | null, candidate: ProviderId): ProviderId | null {
-  if (candidate === active || providers.find((p) => p.id === active)?.configured) return null;
-  return providers.find((p) => p.id === candidate)?.configured ? candidate : null;
+  const ready = (id: ProviderId | null) => {
+    const status = providers.find((p) => p.id === id);
+    return !!status?.configured && !keyKnownBroken(status);
+  };
+  if (candidate === active || ready(active)) return null;
+  return ready(candidate) ? candidate : null;
 }

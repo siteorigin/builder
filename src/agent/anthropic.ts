@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { TokenUsage } from '@shared/api';
 import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolCall } from './types';
-import { classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
+import { checkFailure, classifyHttpError, stableToolCount, systemParts, withoutEnv } from './types';
 import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
 import { modelInfo, modelSees } from './models';
@@ -196,15 +196,16 @@ function safeParse(s: string): unknown {
   }
 }
 
-/** Looks the model up, which costs nothing and so says nothing about the account's credit. */
+/**
+ * Checks a key by sending the model one message with a one-token answer: the smallest request an account with no
+ * credit refuses, which a model lookup would not (#3387). One request, never retried, with nothing from a project.
+ */
 export async function testAnthropic(apiKey: string, model: string, opts: AdapterOptions = {}): Promise<ProviderTestResult> {
   try {
     const c = client(apiKey, 30_000, opts);
-    await c.models.retrieve(model);
-    return { ok: true, message: `Connected. ${model} is available.`, checked: 'model' };
+    await c.messages.create({ model, max_tokens: 1, messages: [{ role: 'user', content: 'Reply with OK.' }] });
+    return { ok: true, message: `Connected. ${model} replied.` };
   } catch (e) {
-    const err = classifyHttpError(e);
-    if (err.billing) return { ok: false, message: err.message, billing: true };
-    return { ok: false, message: err.code === 'invalid_request' ? `The model ${model} is not available to this key.` : err.message };
+    return checkFailure(e, model);
   }
 }

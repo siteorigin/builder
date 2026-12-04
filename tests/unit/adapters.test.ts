@@ -267,23 +267,20 @@ describe('OpenAI adapter (Responses API wire format)', () => {
     expect(errorOf(events)?.code).toBe('cancelled');
   });
 
-  it('tests a project key that cannot read model metadata with a minimal request instead', async () => {
-    const { fetch, bodies, urls } = scripted([
-      json(403, { error: { message: 'You have insufficient permissions for this operation. Missing scopes: api.model.read.', type: 'invalid_request_error' } }),
-      json(200, { id: 'resp_p', object: 'response', status: 'incomplete', output: [], usage })
-    ]);
+  it('tests a key with one minimal request, which a project key that cannot read model metadata can also make (#3387)', async () => {
+    const { fetch, bodies, urls } = scripted([json(200, { id: 'resp_p', object: 'response', status: 'incomplete', output: [], usage })]);
     const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', { fetch });
     expect(r.ok).toBe(true);
-    expect(urls[0]).toMatch(/\/models\/gpt-6\.2-sol$/);
-    expect(urls[1]).toMatch(/\/responses$/);
-    expect(bodies[1]).toMatchObject({ model: 'gpt-6.2-sol', store: false, max_output_tokens: 16 });
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toMatch(/\/responses$/);
+    expect(bodies[0]).toMatchObject({ model: 'gpt-6.2-sol', store: false, max_output_tokens: 16 });
   });
 
-  it('reports a failed ping and does not ping after other lookup failures', async () => {
-    const failedPing = scripted([json(403, { error: { message: 'Missing scopes: api.model.read.' } }), json(200, { id: 'r', object: 'response', status: 'failed', output: [], error: { code: 'server_error', message: 'The model failed.' } })]);
-    expect(await testOpenAI('sk-proj-test', 'gpt-6.2-sol', { fetch: failedPing.fetch })).toMatchObject({ ok: false, message: expect.stringMatching(/failed/) });
+  it('reports a failed test request, and a model the key cannot use, without asking again', async () => {
+    const failed = scripted([json(200, { id: 'r', object: 'response', status: 'failed', output: [], error: { code: 'server_error', message: 'The model failed.' } })]);
+    expect(await testOpenAI('sk-proj-test', 'gpt-6.2-sol', { fetch: failed.fetch })).toMatchObject({ ok: false, message: expect.stringMatching(/failed/) });
     const missing = scripted([json(404, { error: { message: 'The model does not exist', code: 'model_not_found' } })]);
-    expect(await testOpenAI('sk-test', 'gpt-nope', { fetch: missing.fetch })).toMatchObject({ ok: false, message: expect.stringMatching(/not available/) });
+    expect(await testOpenAI('sk-test', 'gpt-nope', { fetch: missing.fetch })).toMatchObject({ ok: false, reason: 'model', message: expect.stringMatching(/gpt-nope isn’t available/) });
     expect(missing.bodies).toHaveLength(1);
   });
 
@@ -548,17 +545,17 @@ describe('cloud adapters and the environment', () => {
     vi.stubEnv('OPENAI_CUSTOM_HEADERS', 'X-Gateway-Key: gateway-secret\nAuthorization: Bearer gateway-token');
     vi.stubEnv('ANTHROPIC_CUSTOM_HEADERS', 'X-Gateway-Key: gateway-secret\nAuthorization: Bearer gateway-token');
 
-    const openai = official('https://api.openai.com/v1/', [() => openaiTurn([message('Done.')], { text: 'Done.' }), () => json(200, { id: 'gpt-6.2-sol', object: 'model' })]);
+    const openai = official('https://api.openai.com/v1/', [() => openaiTurn([message('Done.')], { text: 'Done.' }), () => json(200, { id: 'resp_t', object: 'response', status: 'incomplete', output: [], usage })]);
     expect(doneOf(await collect(new OpenAIAdapter('sk-test', 'gpt-6.2-sol', { fetch: openai.fetch }).streamTurn(request(), new AbortController().signal)))?.text).toBe('Done.');
     expect((await testOpenAI('sk-test', 'gpt-6.2-sol', { fetch: openai.fetch })).ok).toBe(true);
 
-    const anthropic = official('https://api.anthropic.com/v1/', [() => anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'), () => json(200, { id: 'claude-sonnet-5-5', type: 'model' })]);
+    const anthropic = official('https://api.anthropic.com/v1/', [() => anthropicTurn([{ type: 'text', text: 'Done.' }], 'end_turn'), () => json(200, { id: 'msg_t', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'OK' }], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } })]);
     expect(doneOf(await collect(new AnthropicAdapter('sk-ant-test', 'claude-sonnet-5-5', { fetch: anthropic.fetch }).streamTurn(request({ model: 'claude-sonnet-5-5' }), new AbortController().signal)))?.text).toBe('Done.');
     expect((await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', { fetch: anthropic.fetch })).ok).toBe(true);
 
     expect(mock.requests).toEqual([]);
-    expect(openai.seen.map((r) => r.url)).toEqual(['https://api.openai.com/v1/responses', 'https://api.openai.com/v1/models/gpt-6.2-sol']);
-    expect(anthropic.seen.map((r) => r.url)).toEqual(['https://api.anthropic.com/v1/messages', 'https://api.anthropic.com/v1/models/claude-sonnet-5-5']);
+    expect(openai.seen.map((r) => r.url)).toEqual(['https://api.openai.com/v1/responses', 'https://api.openai.com/v1/responses']);
+    expect(anthropic.seen.map((r) => r.url)).toEqual(['https://api.anthropic.com/v1/messages', 'https://api.anthropic.com/v1/messages']);
     // Nothing else from the environment rides along: no organization or project, and only the app's own key.
     for (const r of openai.seen) {
       expect(r.headers.get('openai-organization')).toBeNull();
