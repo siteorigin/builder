@@ -25,7 +25,7 @@
  */
 import { HOSTING_CANCELLED, PAGES_NAME_RE, pagesProjectName, type HostingAccount, type HostingSite, type HostingTargetKind } from '@shared/hosting';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, UnconfirmedAddressError, withDeployment, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
+import { HostingError, signInGrant, UnconfirmedAddressError, withDeployment, type AdapterLiveDeployment, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { byLength, hostName, httpsProbe } from './production-address';
 import { DeployListError } from './publish';
 import {
@@ -212,8 +212,13 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
    * The accounts `token` may publish in, with their Pages projects and their Workers (null where it may not use that
    * kind). When `probe`, only whether it may: each account is checked for Pages first, and for Workers only where
    * Pages is refused. An account the token may use neither in is left out.
+   *
+   * A sign-in (#2637) reaches every account it lists, whatever it allows there: its accounts are all it needs to be
+   * kept, so `probe` reads nothing more. Listing, a kind its grant does not allow is denied in every account without
+   * asking Cloudflare; one it allows is read, and an account whose role refuses it is denied that kind, as for a token.
    */
   async function reachableAccounts(token: string, signal: AbortSignal | undefined, probe: boolean): Promise<{ account: HostingAccount; projects: PagesProject[] | null; scripts: WorkerScript[] | null }[]> {
+    const grant = signInGrant();
     const notFound = 'Cloudflare could not find the token’s accounts. Try again.';
     let list: HostingAccount[];
     try {
@@ -221,7 +226,20 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     } catch (e) {
       throw hostingErrorOf(e, 'list its Cloudflare accounts', notFound);
     }
-    if (!list.length) throw new HostingError('auth-rejected', `The Cloudflare API token does not reach any account. Create a token with the ${PAGES_PERMISSION} permission (or ${WORKERS_PERMISSION}, for a site with a server), then connect again.`);
+    if (!list.length)
+      throw new HostingError('auth-rejected', grant ? 'The Cloudflare sign-in reaches no account. Sign in to another Cloudflare account.' : `The Cloudflare API token does not reach any account. Create a token with the ${PAGES_PERMISSION} permission (or ${WORKERS_PERMISSION}, for a site with a server), then connect again.`);
+    if (grant) {
+      const none = list.map(() => null);
+      if (probe) return list.map((account) => ({ account, projects: null, scripts: null }));
+      let pages: (PagesProject[] | null)[] = none;
+      try {
+        if (!grant.lacking('pages').length) pages = await projectsByAccount(token, list, signal, false);
+      } catch (e) {
+        throw hostingErrorOf(e, 'read Cloudflare Pages projects', notFound);
+      }
+      const scripts = grant.lacking('workers').length ? none : await workers.scriptsByAccount(token, list, list.map(() => true), signal);
+      return list.map((account, i) => ({ account, projects: pages[i], scripts: scripts[i] }));
+    }
     let projects: (PagesProject[] | null)[];
     try {
       projects = await projectsByAccount(token, list, signal, probe);
@@ -274,7 +292,7 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     try {
       await call<unknown>(`${projectPath(target.accountId, target.siteId)}/upload-token`, { auth: token, signal });
     } catch (e) {
-      throw targetCheckError(e, NEEDS_PAGES('publish to this Pages project'), `Cloudflare has no Pages project named ${target.siteId} in this account. It may have been deleted: choose or create another, then publish again.`);
+      throw targetCheckError(e, NEEDS_PAGES, 'publish to this Pages project', `Cloudflare has no Pages project named ${target.siteId} in this account. It may have been deleted: choose or create another, then publish again.`);
     }
   }
 

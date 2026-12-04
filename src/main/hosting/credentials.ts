@@ -28,7 +28,8 @@ export const HOSTING_CREDENTIALS_FILE = 'hosting-credentials.json';
 export type HostingAuth =
   | { kind: 'token'; token: string }
   | { kind: 'netlify-oauth'; accessToken: string }
-  | { kind: 'cloudflare-oauth'; accessToken: string; refreshToken: string; expiresAt: number };
+  /** `grantedScopes`: what Cloudflare said the sign-in allows (#2637), as its latest token answer said it: sorted, each once. */
+  | { kind: 'cloudflare-oauth'; accessToken: string; refreshToken: string; expiresAt: number; grantedScopes: string[] };
 
 /** A connection as the main process lists it: never a secret. */
 export interface HostingConnectionInfo {
@@ -37,6 +38,10 @@ export interface HostingConnectionInfo {
   /** The account the host says the connection is for. */
   accountName: string;
   method: HostingConnectionMethod;
+  /** A Cloudflare sign-in's scopes (#2637), as its latest token answer said them. Never a secret. */
+  grantedScopes?: string[];
+  /** The IDs of the Cloudflare accounts a sign-in reached as it was kept, sorted: what an upgrade must reach too. */
+  accounts?: string[];
 }
 
 /** What a renewal brings: a new access token, a new refresh token when the host rotates it, and when the access token expires. */
@@ -44,6 +49,8 @@ export interface HostingRenewal {
   accessToken: string;
   refreshToken?: string;
   expiresAt: number;
+  /** What the renewed sign-in allows, as the host said it (#2637): kept in place of what it allowed before. */
+  grantedScopes?: string[];
 }
 
 /**
@@ -69,7 +76,7 @@ export const HOSTING_IN_DOUBT_MS = 5 * 60_000;
  * A token handed to the main process to call the host with, until when it is good (Infinity: no expiry kept), and how
  * its connection was made: a sign-in's refused token asks the author to sign in again, not for a new token.
  */
-export type HostingAccess = { ok: true; token: string; expiresAt: number; method: HostingConnectionMethod } | HostingFailure;
+export type HostingAccess = { ok: true; token: string; expiresAt: number; method: HostingConnectionMethod; /** A Cloudflare sign-in's scopes, as kept with the token handed out. */ scopes?: string[] } | HostingFailure;
 
 export interface HostingCredentialStore {
   /** Every connection, oldest connected first: never a secret. */
@@ -80,8 +87,11 @@ export interface HostingCredentialStore {
    * connection either way. Another token is another connection, even for an account of the same name (#2653): one
    * person's tokens for their own account and a client's can carry the same name. `grant`: what a Netlify sign-in
    * grants, as a digest of its user's ID and the teams it reaches: a later sign-in to the same grant replaces it (#2633).
+   * `accounts`: the IDs of the Cloudflare accounts a sign-in reaches, kept with it; with `replace`, the connection
+   * replaced must have been kept for exactly these (#2637), or nothing changes. `superseded`: what the connection
+   * replaced held, for its grant to be revoked at the host.
    */
-  connect(provider: HostingProviderId, accountName: string, auth: HostingAuth, opts?: { replace?: string; grant?: string }): Promise<HostingConnectionInfo>;
+  connect(provider: HostingProviderId, accountName: string, auth: HostingAuth, opts?: { replace?: string; grant?: string; accounts?: readonly string[] }): Promise<HostingConnectionInfo & { superseded?: HostingAuth }>;
   /**
    * A token for connection `id` (of `provider`, when given), good for at least `minValidMs` more: renewed first when it
    * would expire sooner. For the main process alone.
@@ -101,6 +111,8 @@ interface Stored {
   auth: HostingAuth;
   /** What a Netlify sign-in grants (#2633): a digest of its user's ID and the teams it reaches. Never a secret. */
   grant?: string;
+  /** The Cloudflare accounts a sign-in reaches (#2637), by ID, sorted. Never a secret. */
+  accounts?: string[];
 }
 interface CredentialFile {
   connections: Stored[];
@@ -112,6 +124,12 @@ const keysAre = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).l
 /** A Netlify sign-in's grant, as kept: a SHA-256 digest in hex. */
 const GRANT_RE = /^[0-9a-f]{64}$/;
 const expiryOk = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+/** A host's name for a scope, or an account's ID, as kept: one short word of its own characters. */
+const ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+/** A list of IDs as kept: sorted, each once. */
+const idsOk = (v: unknown, max = 64): v is string[] => Array.isArray(v) && v.length <= max && v.every((x, i) => typeof x === 'string' && ID_RE.test(x) && (i === 0 || (v[i - 1] as string) < x));
+/** `v` as kept: sorted, each once, only IDs. */
+const idsOf = (v: readonly unknown[]): string[] => [...new Set(v.filter((x): x is string => typeof x === 'string' && ID_RE.test(x)))].sort();
 
 function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
   if (!isRecord(a)) return false;
@@ -121,7 +139,7 @@ function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
     case 'netlify-oauth':
       return provider === 'netlify' && keysAre(a, ['kind', 'accessToken']) && hostingTokenOk(a.accessToken);
     case 'cloudflare-oauth':
-      return provider === 'cloudflare' && keysAre(a, ['kind', 'accessToken', 'refreshToken', 'expiresAt']) && hostingTokenOk(a.accessToken) && hostingTokenOk(a.refreshToken) && expiryOk(a.expiresAt);
+      return provider === 'cloudflare' && keysAre(a, ['kind', 'accessToken', 'refreshToken', 'expiresAt', 'grantedScopes']) && hostingTokenOk(a.accessToken) && hostingTokenOk(a.refreshToken) && expiryOk(a.expiresAt) && idsOk(a.grantedScopes);
     default:
       return false;
   }
@@ -129,7 +147,9 @@ function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
 
 const storedOk = (v: unknown): v is Stored =>
   isRecord(v) &&
-  (keysAre(v, ['id', 'provider', 'accountName', 'auth']) || (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'grant']) && typeof v.grant === 'string' && GRANT_RE.test(v.grant) && isRecord(v.auth) && v.auth.kind === 'netlify-oauth')) &&
+  (keysAre(v, ['id', 'provider', 'accountName', 'auth']) ||
+    (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'grant']) && typeof v.grant === 'string' && GRANT_RE.test(v.grant) && isRecord(v.auth) && v.auth.kind === 'netlify-oauth') ||
+    (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'accounts']) && idsOk(v.accounts, 1000) && isRecord(v.auth) && v.auth.kind === 'cloudflare-oauth')) &&
   typeof v.id === 'string' && HOSTING_CONNECTION_ID_RE.test(v.id) && isHostingProvider(v.provider) && opaqueOk(v.accountName) && authOk(v.provider, v.auth);
 
 /** Every secret `auth` holds. */
@@ -138,9 +158,21 @@ const secretsOf = (auth: HostingAuth): string[] => (auth.kind === 'token' ? [aut
 const tokenOf = (auth: HostingAuth): string => (auth.kind === 'token' ? auth.token : auth.accessToken);
 const expiryOf = (auth: HostingAuth): number => (auth.kind === 'cloudflare-oauth' ? auth.expiresAt : Infinity);
 const methodOf = (auth: HostingAuth): HostingConnectionMethod => (auth.kind === 'token' ? 'token' : 'oauth');
-const info = (c: Stored): HostingConnectionInfo => ({ id: c.id, provider: c.provider, accountName: c.accountName, method: methodOf(c.auth) });
+const info = (c: Stored): HostingConnectionInfo => ({
+  id: c.id,
+  provider: c.provider,
+  accountName: c.accountName,
+  method: methodOf(c.auth),
+  ...(c.auth.kind === 'cloudflare-oauth' ? { grantedScopes: [...c.auth.grantedScopes] } : {}),
+  ...(c.accounts ? { accounts: [...c.accounts] } : {})
+});
 /** Only the fields an entry has. */
-const plainAuth = (a: HostingAuth): HostingAuth => (a.kind === 'token' ? { kind: 'token', token: a.token } : a.kind === 'netlify-oauth' ? { kind: 'netlify-oauth', accessToken: a.accessToken } : { kind: 'cloudflare-oauth', accessToken: a.accessToken, refreshToken: a.refreshToken, expiresAt: a.expiresAt });
+const plainAuth = (a: HostingAuth): HostingAuth =>
+  a.kind === 'token'
+    ? { kind: 'token', token: a.token }
+    : a.kind === 'netlify-oauth'
+      ? { kind: 'netlify-oauth', accessToken: a.accessToken }
+      : { kind: 'cloudflare-oauth', accessToken: a.accessToken, refreshToken: a.refreshToken, expiresAt: a.expiresAt, grantedScopes: [...a.grantedScopes] };
 const sameAuth = (a: HostingAuth, b: HostingAuth) => JSON.stringify(plainAuth(a)) === JSON.stringify(plainAuth(b));
 
 export function createHostingCredentialStore(file: () => string, opts: { renew?: HostingRenew; now?: () => number; renewTimeoutMs?: number } = {}): HostingCredentialStore {
@@ -196,7 +228,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
     return changed;
   };
   const save = async (all: CredentialFile) => {
-    await writeCredentialFile(file(), JSON.stringify({ connections: all.connections.map((c) => ({ id: c.id, provider: c.provider, accountName: c.accountName, auth: plainAuth(c.auth), ...(c.grant !== undefined ? { grant: c.grant } : {}) })) }));
+    await writeCredentialFile(file(), JSON.stringify({ connections: all.connections.map((c) => ({ id: c.id, provider: c.provider, accountName: c.accountName, auth: plainAuth(c.auth), ...(c.grant !== undefined ? { grant: c.grant } : {}), ...(c.accounts !== undefined ? { accounts: c.accounts } : {}) })) }));
     // Everything pending was applied to what was just written: nothing else can be made pending outside the queue.
     pending.clear();
   };
@@ -293,7 +325,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       return { ok: false, code: 'failed', message: `The renewed sign-in to ${label} could not be saved. Try again.` };
     }
     if (tooShort) return { ok: false, code: 'failed', message: `${label} renewed the app’s sign-in for too short a time. Try again in a few minutes.` };
-    return { ok: true, token: next.accessToken, expiresAt: next.expiresAt, method: 'oauth', renewed: true, provider: c.provider };
+    return { ok: true, token: next.accessToken, expiresAt: next.expiresAt, method: 'oauth', renewed: true, provider: c.provider, scopes: [...next.grantedScopes] };
   };
   const mark = (f: HostingFailure, provider: HostingProviderId): Flight => ({ ...f, provider });
 
@@ -307,7 +339,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       if (!c) return NOT_CONNECTED;
       // Another provider's connection is none of this caller's: never renewed, nor removed, for it.
       if (provider && c.provider !== provider) return { ...NOT_CONNECTED, provider: c.provider, mismatch: true };
-      if (c.auth.kind !== 'cloudflare-oauth' || c.auth.expiresAt - now() >= minValidMs) return { ok: true, token: tokenOf(c.auth), expiresAt: expiryOf(c.auth), method: methodOf(c.auth), provider: c.provider };
+      if (c.auth.kind !== 'cloudflare-oauth' || c.auth.expiresAt - now() >= minValidMs) return { ok: true, token: tokenOf(c.auth), expiresAt: expiryOf(c.auth), method: methodOf(c.auth), provider: c.provider, ...(c.auth.kind === 'cloudflare-oauth' ? { scopes: [...c.auth.grantedScopes] } : {}) };
       const doubt = inDoubt.get(id);
       if (doubt && doubt.refreshToken === c.auth.refreshToken && now() - doubt.since < HOSTING_IN_DOUBT_MS) return mark({ ok: false, code: 'failed', message: `${HOSTING_PROVIDER_LABELS[c.provider]} has not finished renewing the app’s sign-in. Try again in a few minutes.` }, c.provider);
       const renewed = await renewIn(all, c as CloudflareStored);
@@ -325,6 +357,7 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       if (!authOk(provider, auth)) return Promise.reject(new HostingCredentialError('That is not an API token: a token is one line of letters, numbers and symbols, with no spaces.'));
       const kept = plainAuth(auth);
       const grant = kept.kind === 'netlify-oauth' && typeof o.grant === 'string' && GRANT_RE.test(o.grant) ? o.grant : undefined;
+      const accounts = kept.kind === 'cloudflare-oauth' && Array.isArray(o.accounts) ? idsOf(o.accounts) : undefined;
       return change((all) => {
         // The same sign-in (its refresh token), or else the same token, is the same connection: two would rotate one grant.
         const ofProvider = all.connections.filter((c) => c.provider === provider);
@@ -335,6 +368,14 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
         if (held) throw new HostingCredentialError(`That token is already connected, as ${held.accountName}. Paste a new token for this account.`);
         // The connection named to be replaced, gone meanwhile (a sign-in the host refused): never kept under a new ID instead.
         if (o.replace !== undefined && !ofProvider.some((c) => c.id === o.replace)) throw new HostingCredentialError('That account is no longer connected. Connect the token as another account.');
+        const replaced = o.replace !== undefined ? ofProvider.find((c) => c.id === o.replace) : undefined;
+        if (replaced && kept.kind === 'cloudflare-oauth') {
+          // A sign-in in place of another (#2637): only for exactly the accounts that one was kept for, so every project
+          // bound to it still reaches its account, and never while a renewal of it may still rotate its refresh token.
+          if (replaced.auth.kind !== 'cloudflare-oauth' || JSON.stringify(replaced.accounts ?? []) !== JSON.stringify(accounts ?? [])) throw new HostingCredentialError('That sign-in reaches other Cloudflare accounts than the one it would replace, so it was not kept.');
+          const doubt = inDoubt.get(replaced.id);
+          if (doubt && doubt.refreshToken === replaced.auth.refreshToken && now() - doubt.since < HOSTING_IN_DOUBT_MS) throw new HostingCredentialError('Cloudflare has not finished renewing the sign-in this one would replace. Try again in a few minutes.');
+        }
         const same =
           (kept.kind === 'cloudflare-oauth' ? ofProvider.find((c) => c.auth.kind === 'cloudflare-oauth' && c.auth.refreshToken === kept.refreshToken) : undefined) ??
           ofProvider.find((c) => tokenOf(c.auth) === tokenOf(kept)) ??
@@ -343,9 +384,11 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
           // accounts can share, reaching the same teams. Its token never expires and has nothing to rotate, and signing in
           // again is how the author mends one Netlify refused, so the projects bound to it publish with the new token.
           (grant !== undefined ? ofProvider.find((c) => c.auth.kind === 'netlify-oauth' && c.grant === grant) : undefined);
-        const entry: Stored = { id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`, provider, accountName, auth: kept, ...(grant !== undefined ? { grant } : {}) };
+        const entry: Stored = { id: same?.id ?? `hc_${randomBytes(12).toString('hex')}`, provider, accountName, auth: kept, ...(grant !== undefined ? { grant } : {}), ...(accounts !== undefined ? { accounts } : {}) };
         all.connections = [...all.connections.filter((c) => c !== same), entry];
-        return { result: info(entry), changed: true };
+        // What the replaced connection held, when it was another grant than this one: for the caller to revoke.
+        const superseded = same && same.auth.kind === 'cloudflare-oauth' && kept.kind === 'cloudflare-oauth' && same.auth.refreshToken !== kept.refreshToken ? plainAuth(same.auth) : undefined;
+        return { result: { ...info(entry), ...(superseded ? { superseded } : {}) }, changed: true };
       });
     },
     async access(id, o = {}) {
@@ -389,15 +432,17 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
 type CloudflareAuth = Extract<HostingAuth, { kind: 'cloudflare-oauth' }>;
 type CloudflareStored = Stored & { auth: CloudflareAuth };
 /** What an access is in the store: which provider's connection it came from, and whether it was renewed for it. */
-type Flight = (HostingFailure & { provider?: HostingProviderId; mismatch?: boolean }) | { ok: true; token: string; expiresAt: number; method: HostingConnectionMethod; renewed?: boolean; provider: HostingProviderId };
+type Flight = (HostingFailure & { provider?: HostingProviderId; mismatch?: boolean }) | { ok: true; token: string; expiresAt: number; method: HostingConnectionMethod; renewed?: boolean; provider: HostingProviderId; scopes?: string[] };
 const NOT_CONNECTED: HostingFailure = { ok: false, code: 'not-connected', message: 'Connect to the host first.' };
 
 /** `c`'s sign-in as `r` renews it, or null when `r` is not a renewal: a host that does not rotate the refresh token keeps it. */
 function renewedAuth(c: CloudflareStored, r: unknown): CloudflareAuth | null {
   const v = r as Partial<HostingRenewal> | null;
   if (!v || !hostingTokenOk(v.accessToken) || (v.refreshToken !== undefined && !hostingTokenOk(v.refreshToken)) || !expiryOk(v.expiresAt)) return null;
-  return { kind: 'cloudflare-oauth', accessToken: v.accessToken, refreshToken: v.refreshToken ?? c.auth.refreshToken, expiresAt: v.expiresAt };
+  // What the renewal says it allows, in place of what was kept (#2637); unsaid, the sign-in allows what it did.
+  const grantedScopes = Array.isArray(v.grantedScopes) ? idsOf(v.grantedScopes) : [...c.auth.grantedScopes];
+  return { kind: 'cloudflare-oauth', accessToken: v.accessToken, refreshToken: v.refreshToken ?? c.auth.refreshToken, expiresAt: v.expiresAt, grantedScopes };
 }
 
-/** What a caller is handed: the token and its expiry, never how it was come by. */
-const strip = (a: Flight): HostingAccess => (a.ok ? { ok: true, token: a.token, expiresAt: a.expiresAt, method: a.method } : { ok: false, code: a.code, message: a.message });
+/** What a caller is handed: the token, its expiry and a sign-in's scopes, never how it was come by. */
+const strip = (a: Flight): HostingAccess => (a.ok ? { ok: true, token: a.token, expiresAt: a.expiresAt, method: a.method, ...(a.scopes ? { scopes: a.scopes } : {}) } : { ok: false, code: a.code, message: a.message });

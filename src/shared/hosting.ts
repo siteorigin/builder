@@ -361,6 +361,49 @@ export interface HostingConnection {
   browserSignInNotice?: string;
 }
 
+/**
+ * What a host's browser sign-in is asked to allow, by what the author is doing (#2637): Cloudflare's sign-in asks for the
+ * least each needs, and for more only once a feature needs it. The main process turns each into the host's scopes; the
+ * editor names features, never scopes. `pages`: publish a static site to a Pages project. `workers`: publish a full site
+ * to a Worker. `pages-dns`: add a Pages custom domain's record in Cloudflare DNS. `worker-domains`: attach and detach a
+ * Worker's custom domains. `www-redirect`: send www to a bare domain (#3328).
+ */
+export const HOSTING_SIGNIN_FEATURES = ['pages', 'workers', 'pages-dns', 'worker-domains', 'www-redirect'] as const;
+export type HostingSignInFeature = (typeof HOSTING_SIGNIN_FEATURES)[number];
+export const isHostingSignInFeature = (v: unknown): v is HostingSignInFeature => typeof v === 'string' && (HOSTING_SIGNIN_FEATURES as readonly string[]).includes(v);
+
+/** What each feature lets SiteOrigin Builder do, worded to follow "allow SiteOrigin Builder to". */
+export const HOSTING_SIGNIN_FEATURE_DOING: Readonly<Record<HostingSignInFeature, string>> = {
+  pages: 'publish to Cloudflare Pages',
+  workers: 'publish to Cloudflare Workers',
+  'pages-dns': 'add DNS records in Cloudflare',
+  'worker-domains': 'add and remove a Worker’s custom domains',
+  'www-redirect': 'send www to your domain'
+};
+
+/** Names in a sentence: "A", "A and B", "A, B and C". */
+export const namesInWords = (names: readonly string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * What a browser sign-in is for (hostingSignIn): the features to allow, and, to allow more on a connection already made
+ * (an upgrade), its ID. The sign-in that comes back takes that connection's place, under the same ID, for the same
+ * Cloudflare accounts only.
+ */
+export interface HostingSignInRequest {
+  features?: HostingSignInFeature[];
+  connectionId?: string;
+}
+
+/**
+ * A browser sign-in that does not allow what was asked (#2637): signing in again, and allowing `permissions` (the host's
+ * own names for them, such as DNS Write), on the connection `connectionId` names, lets the author do `feature`.
+ */
+export interface HostingPermissionNeed {
+  feature: HostingSignInFeature;
+  permissions: string[];
+  connectionId: string;
+}
+
 /** Where a Netlify personal access token is made: the way to connect Netlify when browser sign-in is off or can't start. */
 export const NETLIFY_TOKEN_URL = 'https://app.netlify.com/user/applications#personal-access-tokens';
 /**
@@ -805,6 +848,8 @@ export type HostingErrorCode =
   | 'cancelled'
   /** Called off or cut off once the upload began: the provider may have the deployment. */
   | 'outcome-unknown'
+  /** A browser sign-in that does not allow this (#2637): signing in again, allowing `permission`, does. */
+  | 'permission-required'
   | 'closed'
   | 'read-only'
   | 'failed';
@@ -813,6 +858,8 @@ export interface HostingFailure {
   ok: false;
   code: HostingErrorCode;
   message: string;
+  /** With `permission-required`: what to sign in again to allow, and on which connection. */
+  permission?: HostingPermissionNeed;
 }
 
 export type HostingStatusResult = { ok: true; connections: HostingConnection[] } | HostingFailure;
@@ -1280,7 +1327,7 @@ export interface HostingDomainConflictFailure {
  * it (the redirect and the record it needs are in place); `skipped`, it was not set up, and `reason` says why and what
  * the author can do. The domain itself was added either way.
  */
-export type HostingWwwRedirect = { status: 'made' } | { status: 'skipped'; reason: string };
+export type HostingWwwRedirect = { status: 'made' } | { status: 'skipped'; reason: string; permission?: HostingPermissionNeed };
 
 /**
  * What adding or checking a domain came to: the domain as the host has it now, and with an add that asked for it, what

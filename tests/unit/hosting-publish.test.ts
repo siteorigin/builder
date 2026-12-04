@@ -82,6 +82,8 @@ const { readDeployBinding, writeDeployBinding } = await import('../../src/main/h
 const { deployBuilt, deployDigest, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@engine/apply');
 const { hostRulesStop } = await import('../../src/main/export');
+/** What a Cloudflare sign-in allows in these tests: publishing either way (#2637). */
+const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'workers-scripts.edit'];
 const { fakeCloudflare } = await import('./fake-cloudflare');
 const { hashSitePassword } = await import('@shared/site-visibility');
 const { isWorkerGate } = await import('../../src/main/password-gate-worker');
@@ -468,7 +470,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect(holds(env.userData, OAUTH)).toEqual([]);
 
     // A host whose sign-in the app revokes (Cloudflare's), refusing to: forgotten here all the same, and said.
-    const cfAuth = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_3Ab5Cd7Ef9Gh1Ij3Kl5', refreshToken: 'cfrt_3Ab5Cd7Ef9Gh1Ij3Kl5', expiresAt: Date.now() + 3_600_000 };
+    const cfAuth = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_3Ab5Cd7Ef9Gh1Ij3Kl5', refreshToken: 'cfrt_3Ab5Cd7Ef9Gh1Ij3Kl5', expiresAt: Date.now() + 3_600_000, grantedScopes: CF_SCOPES };
     const cf = { id: 'cloudflare', capabilities: { targets: {} }, revoke: async (_auth: unknown, _signal: AbortSignal) => undefined } as unknown as NonNullable<typeof c.hostingProviders.cloudflare>;
     c.hostingProviders = { ...c.hostingProviders, cloudflare: cf };
     cf.revoke = async (auth) => {
@@ -570,7 +572,7 @@ describe('connections and sign-ins (#2629)', () => {
     const OLD_ACCESS = 'cfat_old_0a1b2c3d4e5f6a7b8c9d';
     const OLD_REFRESH = 'cfrt_old_9f8e7d6c5b4a39281706';
     const ROTATED = 'cfrt_rotated_1q2w3e4r5t6y7u8i';
-    const signedIn = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const signedIn = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     // The check before the build (#2652) is made with the token as it is, good for 25 minutes more: the fake host knows
     // only the token the renewal brings, so its check lets the old one through.
     cf.adapter.checkTarget = async () => undefined;
@@ -602,7 +604,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect(JSON.stringify(r)).not.toMatch(/cfat_|cfrt_/);
 
     // A sign-in the host refuses to renew is removed, and the author is asked to sign in again: nothing is uploaded.
-    const again = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const again = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: again.id });
     cf.adapter.renew = async () => {
       throw new HostingRenewalRefused('invalid_grant');
@@ -612,7 +614,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect((await c.hostingCredentials.list()).map((x) => x.id)).not.toContain(again.id);
 
     // The target changed while the sign-in was renewed: the last check comes after the renewal, so nothing is sent.
-    const third = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const third = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: third.id });
     cf.adapter.renew = async () => {
       await writeDeployBinding(dir, { projectId: c.snapshot()!.state.manifest.projectId, dir }, { id: `hb_${'1'.repeat(24)}`, connectionId: third.id, provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: 'elsewhere', siteName: 'elsewhere', mode: 'static', receipt: null, replaces: null });
@@ -623,7 +625,7 @@ describe('connections and sign-ins (#2629)', () => {
 
     // A host that says back the refresh token the renewal rotated, as the deployment's name: never kept or said.
     const ROTATED_AGAIN = 'cfrt_fourth_6y7u8i9o0p1a2s3d4f';
-    const fourth = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const fourth = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     const target = { provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: fourth.id } as const;
     // Chosen again over the site the target was moved to above, it serves a deployment no target here names (#2656): the
     // author confirms replacing it.

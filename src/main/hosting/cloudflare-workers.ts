@@ -64,7 +64,8 @@ import {
   SKIPPED_RE,
   Stopped,
   targetCheckError,
-  TOKEN_REFUSED,
+  tokenRefusedError,
+  permissionError,
   tokenRefused,
   UPLOAD_MS,
   uploadMs,
@@ -856,13 +857,13 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     if (e instanceof CloudflareUnreachable)
       return setting ? new HostingError('outcome-unknown', `Cloudflare stopped answering while ${name} was ${removing ? 'removed' : 'set'}, so ${unsure}.`) : new HostingError('failed', 'Cloudflare could not be reached. Check the internet connection, then try again.');
     if (!(e instanceof CloudflareRefused)) return new HostingError('failed', setting ? `${name} could not be ${removing ? 'removed from' : 'set on'} the Worker. Try again.` : 'The Worker’s secrets could not be read. Try again.');
-    if (tokenRefused(e)) return new HostingError('auth-rejected', TOKEN_REFUSED);
+    if (tokenRefused(e)) return tokenRefusedError();
     // A timeout, or a refusal with none of Cloudflare's codes (something between), may have come after the change landed.
     if (setting && (e.status === 408 || !e.codes.length)) return new HostingError('outcome-unknown', `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`);
     if (e.codes.some((c) => UNDEPLOYED_CODES.has(c)))
       return new HostingError('failed', `Cloudflare could not ${doing} ${name ?? 'the secret'}: the Worker’s latest version was uploaded but never deployed. Deploy it at Cloudflare, or publish the site again, then ${doing} the variable.`, { remedy: setting });
     if (e.status === 404 || e.codes.includes(SCRIPT_MISSING)) return new HostingError('not-found', goneMessage(target.siteId));
-    if (e.status === 403) return new HostingError('auth-rejected', NEEDS_WORKERS(setting ? (removing ? 'remove the Worker’s secrets' : 'set the Worker’s secrets') : 'read the Worker’s secrets'));
+    if (e.status === 403) return permissionError('workers', NEEDS_WORKERS.text(setting ? (removing ? 'remove the Worker’s secrets' : 'set the Worker’s secrets') : 'read the Worker’s secrets'));
     if (e.status === 429) return new HostingError('failed', 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.');
     if (e.status >= 500) return setting ? new HostingError('outcome-unknown', `Cloudflare could not say whether it ${removing ? 'removed' : 'set'} ${name}, so ${unsure}.`) : new HostingError('failed', `Cloudflare could not list the Worker’s secrets just now (it answered ${e.status}). Try again in a few minutes.`);
     return new HostingError('failed', setting ? (removing ? `Cloudflare refused to remove ${name} from the Worker.` : `Cloudflare refused to set ${name} on the Worker.`) : 'Cloudflare refused to list the Worker’s secrets.');
@@ -994,7 +995,7 @@ export function cloudflareWorkers(api: CloudflareClient, probe: HttpsProbe) {
     try {
       await call<unknown>(`${scriptPath(target.accountId, target.siteId)}/subdomain`, { auth: token, signal });
     } catch (e) {
-      throw targetCheckError(e, NEEDS_WORKERS('publish to this Worker'), goneMessage(target.siteId), (r) => r.status === 404 || r.codes.includes(SCRIPT_MISSING));
+      throw targetCheckError(e, NEEDS_WORKERS, 'publish to this Worker', goneMessage(target.siteId), (r) => r.status === 404 || r.codes.includes(SCRIPT_MISSING));
     }
   }
 

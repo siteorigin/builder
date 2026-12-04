@@ -9,12 +9,12 @@
 import { posix } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex } from '@noble/hashes/utils';
-import type { HostingAccount } from '@shared/hosting';
+import { HOSTING_SIGNIN_FEATURE_DOING, namesInWords, type HostingAccount, type HostingPermissionNeed, type HostingSignInFeature } from '@shared/hosting';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
 import { redactSecrets } from '../sources/redact';
-import { HostingError, HostingUnreachable, type DeployFile } from './provider';
+import { HostingError, HostingPermissionRequired, HostingUnreachable, signInGrant, type DeployFile } from './provider';
 import type { HttpsProbe } from './production-address';
 import type { CloudflareOAuthConfig } from './cloudflare-oauth';
 import { DeployListError } from './publish';
@@ -124,15 +124,70 @@ const TOO_SLOW = 'Cloudflare took too long to answer. Check the internet connect
 export const PAGES_PERMISSION = 'Account › Cloudflare Pages › Edit';
 export const WORKERS_PERMISSION = 'Account › Workers Scripts › Edit';
 export const TOKEN_REFUSED = `Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token with the ${PAGES_PERMISSION} permission (or ${WORKERS_PERMISSION}, for a site with a server), then connect again.`;
-/** That the token lacks `permission` for `doing` (worded to follow "permission to"). */
-export const needsPermission = (permission: string) => (doing: string) => `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${permission} permission for this account, then try again.`;
-export const NEEDS_PAGES = needsPermission(PAGES_PERMISSION);
+/** The token itself refused: a sign-in's connection asks to sign in again in its place (signedInAdapter). */
+export const tokenRefusedError = () => new HostingError('auth-rejected', TOKEN_REFUSED, { tokenRefused: true });
+
+/**
+ * What a refusal of a permission says: the feature it is for (#2637), and for a pasted token, the words naming the
+ * token's permission for `doing` (worded to follow "permission to").
+ */
+export interface Needs {
+  feature: HostingSignInFeature;
+  text(doing: string): string;
+}
+/** That the token lacks `permission` for `doing`: for a sign-in, that it does not allow `feature`. */
+export const needsPermission = (permission: string, feature: HostingSignInFeature): Needs => ({
+  feature,
+  text: (doing) => `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${permission} permission for this account, then try again.`
+});
+export const NEEDS_PAGES = needsPermission(PAGES_PERMISSION, 'pages');
+
+/**
+ * What a sign-in lacks for `feature` (#2637), for the author to sign in again and allow it: undefined for a pasted token
+ * (no sign-in's grant), or a sign-in that allows it already.
+ */
+export function permissionNeed(feature: HostingSignInFeature): HostingPermissionNeed | undefined {
+  const grant = signInGrant();
+  const lacking = grant?.lacking(feature) ?? [];
+  return grant && lacking.length ? { feature, permissions: grant.names(lacking), connectionId: grant.connectionId } : undefined;
+}
+
+/**
+ * That Cloudflare refused what `feature` needs, in the words for how the connection was made: for a pasted token,
+ * `tokenText`; for a sign-in that does not allow it, to sign in again and allow it; for one that does, that the
+ * account's role refused it, as no sign-in can change that.
+ */
+export function permissionWords(feature: HostingSignInFeature, tokenText: string): string {
+  if (!signInGrant()) return tokenText;
+  const need = permissionNeed(feature);
+  const doing = HOSTING_SIGNIN_FEATURE_DOING[feature];
+  return need
+    ? `The Cloudflare sign-in doesn’t allow SiteOrigin Builder to ${doing}. Sign in again and allow ${namesInWords(need.permissions)}.`
+    : `Cloudflare refused to let SiteOrigin Builder ${doing}, though the sign-in allows it: your role in this Cloudflare account may not. Sign in with an account that can, or ask the account’s owner.`;
+}
+
+/**
+ * Why a change in `zone` was refused, worded to follow "as" or "because": for a pasted token, that it lacks
+ * `tokenPermission` there; for a sign-in, what it does not allow for `feature`, or that the account's role refused it.
+ */
+export function lackingWhy(feature: HostingSignInFeature, tokenPermission: string, zone: string): string {
+  if (!signInGrant()) return `the API token does not have the ${tokenPermission} permission for ${zone}`;
+  const need = permissionNeed(feature);
+  return need ? `the Cloudflare sign-in doesn’t allow ${namesInWords(need.permissions)}` : `your role in the Cloudflare account of ${zone} doesn’t allow it`;
+}
+
+/** permissionWords as the error a call throws: for a sign-in that does not allow `feature`, one that says what to allow. */
+export function permissionError(feature: HostingSignInFeature, tokenText: string): HostingError {
+  const need = permissionNeed(feature);
+  const words = permissionWords(feature, tokenText);
+  return need ? new HostingPermissionRequired(need, words) : new HostingError('auth-rejected', words);
+}
 /** The permissions a token needs, beside Pages › Edit, for the app to find a custom domain's zone and add its DNS record there (#2646). */
 export const ZONE_READ_PERMISSION = 'Zone › Zone › Read';
 export const DNS_EDIT_PERMISSION = 'Zone › DNS › Edit';
 /** The permission a token needs, beside those two, for the app to send www to a bare domain with a redirect rule in its zone (#3328). */
 export const REDIRECT_EDIT_PERMISSION = 'Zone › Single Redirect › Edit';
-export const NEEDS_WORKERS = needsPermission(WORKERS_PERMISSION);
+export const NEEDS_WORKERS = needsPermission(WORKERS_PERMISSION, 'workers');
 const RATE_LIMITED = 'Cloudflare is limiting requests made with this token. Wait a minute, then try again.';
 
 /** Cloudflare's codes for a token it does not accept at all (as against one without the permission asked for). */
@@ -149,15 +204,15 @@ export const deniedHere = (e: unknown): boolean => e instanceof CloudflareRefuse
  * Any failure of a request as the author is told it, while `doing` something (worded to follow "permission to"); a
  * refusal of the permission is told with `needs`, which names the permission that kind of target takes.
  */
-export function hostingErrorOf(e: unknown, doing: string, notFound: string, needs: (doing: string) => string = NEEDS_PAGES): HostingError {
+export function hostingErrorOf(e: unknown, doing: string, notFound: string, needs: Needs = NEEDS_PAGES): HostingError {
   if (e instanceof HostingError) return e;
   if (e instanceof Stopped) return new HostingError('cancelled', 'Canceled.');
   if (e instanceof DeployListError) return new HostingError('failed', e.message);
   if (e instanceof CloudflareUnreachable) return new HostingError('failed', e.timedOut ? TOO_SLOW : CHECK_CONNECTION);
   if (!(e instanceof CloudflareRefused)) return new HostingError('failed', `Something went wrong while trying to ${doing}. Try again.`);
   const said = e.said ? ` Cloudflare said: ${e.said}` : '';
-  if (tokenRefused(e)) return new HostingError('auth-rejected', TOKEN_REFUSED);
-  if (e.status === 403) return new HostingError('auth-rejected', needs(doing));
+  if (tokenRefused(e)) return tokenRefusedError();
+  if (e.status === 403) return permissionError(needs.feature, needs.text(doing));
   if (e.status === 404) return new HostingError('not-found', notFound);
   if (e.status === 429) return new HostingError('failed', RATE_LIMITED);
   if (e.status >= 500) return new HostingError('failed', `Cloudflare could not ${doing} just now (it answered ${e.status}). Try again in a few minutes.${said}`);
@@ -169,13 +224,13 @@ export function hostingErrorOf(e: unknown, doing: string, notFound: string, need
  * refusal of the permission `needs` names (only Cloudflare's own, with its codes: a bare 403 may be something between),
  * or a target that is not there (`missing`, a 404 or Cloudflare's own code for it). Anything else decides nothing.
  */
-export function targetCheckError(e: unknown, needs: string, notFound: string, missing: (e: CloudflareRefused) => boolean = (r) => r.status === 404): HostingError {
+export function targetCheckError(e: unknown, needs: Needs, doing: string, notFound: string, missing: (e: CloudflareRefused) => boolean = (r) => r.status === 404): HostingError {
   if (e instanceof HostingError) return e;
   if (e instanceof Stopped) return new HostingError('cancelled', 'Canceled.');
   if (e instanceof CloudflareUnreachable && !e.timedOut) return new HostingUnreachable(CHECK_CONNECTION);
   if (e instanceof CloudflareRefused) {
-    if (tokenRefused(e)) return new HostingError('auth-rejected', TOKEN_REFUSED);
-    if (e.status === 403 && e.codes.length) return new HostingError('auth-rejected', needs);
+    if (tokenRefused(e)) return tokenRefusedError();
+    if (e.status === 403 && e.codes.length) return permissionError(needs.feature, needs.text(doing));
     if (missing(e)) return new HostingError('not-found', notFound);
   }
   return new HostingError('failed', 'Cloudflare could not say whether the token reaches the site.');

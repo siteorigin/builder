@@ -32,16 +32,20 @@
  * the app made, matched as its CNAME is, and leaves every other rule in the zone.
  */
 import { Resolver } from 'node:dns/promises';
-import { dnsRecordsInWords, HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, type HostingDnsMade, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingWwwRedirect } from '@shared/hosting';
+import { dnsRecordsInWords, HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, namesInWords, type HostingDnsMade, type HostingDnsRecord, type HostingDomain, type HostingDomainDns, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingWwwRedirect } from '@shared/hosting';
 import { withArticle } from '@shared/collections';
 import { redactSecrets } from '../sources/redact';
 import { replacedRecordOk } from './binding';
-import { HostingDnsConflict, HostingError, type DnsRecordInWay, type EnvTarget, type HostingDnsAdded, type HostingDnsTokens } from './provider';
+import { HostingDnsConflict, HostingError, HostingPermissionRequired, signInGrant, type DnsRecordInWay, type EnvTarget, type HostingDnsAdded, type HostingDnsTokens } from './provider';
 import {
   busy,
   CloudflareRefused,
   CloudflareUnreachable,
   deniedHere,
+  lackingWhy,
+  permissionError,
+  permissionNeed,
+  permissionWords,
   DNS_EDIT_PERMISSION,
   hostingErrorOf,
   isObject,
@@ -271,9 +275,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   const dnsApex = opts.dnsApex ?? publicDnsApex;
 
   const zoneRead = (doing: string) =>
-    `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${ZONE_READ_PERMISSION} permission for the domain’s zone, then try again.`;
-  const dnsEdit = (zone: string) =>
-    `The Cloudflare API token does not have permission to change the DNS records of ${zone}. Edit the token in Cloudflare to give it the ${DNS_EDIT_PERMISSION} permission for ${zone}, then add the domain again.`;
+    permissionError('pages-dns', `The Cloudflare API token does not have permission to ${doing}. Edit the token in Cloudflare to give it the ${ZONE_READ_PERMISSION} permission for the domain’s zone, then try again.`);
+  /** That the DNS records of `zone` may not be read or changed: for a sign-in, that it does not allow DNS Write (#2637). */
+  const dnsEdit = (zone: string, after = '') => {
+    const e = permissionError('pages-dns', `The Cloudflare API token does not have permission to change the DNS records of ${zone}. Edit the token in Cloudflare to give it the ${DNS_EDIT_PERMISSION} permission for ${zone}, then add the domain again.`);
+    return e instanceof HostingPermissionRequired ? new HostingPermissionRequired(e.need, e.message + after) : new HostingError(e.code, e.message + after);
+  };
   const projectGone = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another, then try again.';
 
   /** The project's API path, for a Pages target and a domain name as hostingDomainName gives it. */
@@ -315,7 +322,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       const raw = await listAll(`/zones/${zone.id}/dns_records?${query}`, { auth: token, signal }, `DNS records of ${zone.name}`);
       return raw.filter(isObject).map((r) => recordOf(token, r));
     } catch (e) {
-      if (deniedHere(e)) throw new HostingError('auth-rejected', dnsEdit(zone.name));
+      if (deniedHere(e)) throw dnsEdit(zone.name);
       throw hostingErrorOf(e, `read the DNS records of ${zone.name}`, `Cloudflare could not find the zone ${zone.name}. Try again.`);
     }
   }
@@ -374,7 +381,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       }
     } catch (e) {
       if (e instanceof Stopped) throw new HostingError('cancelled', 'Canceled.');
-      if (strict && deniedHere(e)) throw new HostingError('auth-rejected', zoneRead(`read the zone of ${name}`));
+      if (strict && deniedHere(e)) throw zoneRead(`read the zone of ${name}`);
       if (strict) throw hostingErrorOf(e, `read the zone of ${name}`, 'Cloudflare could not find the zones of this account. Try again.');
       found = null;
     }
@@ -430,7 +437,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         apex ??= at.apex;
       } catch (e) {
         if (cancelled(e)) throw e;
-        if (e instanceof HostingError && e.code !== 'auth-rejected') unsure ??= e;
+        if (e instanceof HostingError && e.code !== 'auth-rejected' && e.code !== 'permission-required') unsure ??= e;
       }
     }
     if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
@@ -700,7 +707,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           // Never left unsaid: the records it was replacing, as they were, if the change was made after all.
           const were = replacing.length ? (made === false ? ' Its DNS records were left as they were.' : ` If its DNS records were replaced after all, they were ${keptSaid(replacing)}.`) : '';
           if (late) throw new HostingError('failed', `Cloudflare took too long to answer while replacing the DNS records of ${name}.${were}${left}`);
-          if (deniedHere(e)) throw new HostingError('auth-rejected', dnsEdit(zone.name) + left + were);
+          if (deniedHere(e)) throw dnsEdit(zone.name, left + were);
           const err = hostingErrorOf(e, replacing.length ? `replace the DNS records of ${name}` : `add the DNS record of ${name}`, `Cloudflare could not find the zone ${zone.name}. Try again.`);
           throw new HostingError(err.code, err.message + left + were);
         }
@@ -987,12 +994,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       );
       if (done === 'again') return again();
       if (done === 'gone') deleted++;
-      if (done === 'denied') said.push(`${cap(rule)} is still in the redirect rules of ${zone.name}, as the API token does not have the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s Rules settings.`);
+      if (done === 'denied') said.push(`${cap(rule)} is still in the redirect rules of ${zone.name}, as ${lackingWhy('www-redirect', REDIRECT_EDIT_PERMISSION, zone.name)}. Delete it in Cloudflare’s Rules settings.`);
       if (done === 'unsure') said.push(`${cap(rule)} may still be in the redirect rules of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s Rules settings.`);
     }
     // Rules that could not be read: said wherever the app's rule could stand, and always when the refusal was not the permission's.
     if (unread && !(deniedHere(unread) && footing && !footing.placeholders.length && !footing.fronted)) {
-      const needs = deniedHere(unread) ? `: checking them takes the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}` : '';
+      const needs = deniedHere(unread) ? (signInGrant() ? `, as ${lackingWhy('www-redirect', REDIRECT_EDIT_PERMISSION, zone.name)}` : `: checking them takes the ${REDIRECT_EDIT_PERMISSION} permission for ${zone.name}`) : '';
       said.push(`SiteOrigin Builder could not check the redirect rules of ${zone.name}${needs}. If ${rule} is there, delete it in Cloudflare’s Rules settings.`);
     }
     let ruleGone = !unread && deleted === own.length;
@@ -1022,7 +1029,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         signal
       );
       if (done === 'again') return again();
-      if (done === 'denied') said.push(`${cap(record)} is still in the Cloudflare DNS of ${zone.name}, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s DNS settings.`);
+      if (done === 'denied') said.push(`${cap(record)} is still in the Cloudflare DNS of ${zone.name}, as ${lackingWhy('pages-dns', DNS_EDIT_PERMISSION, zone.name)}. Delete it in Cloudflare’s DNS settings.`);
       if (done === 'unsure') said.push(`${cap(record)} may still be in the Cloudflare DNS of ${zone.name}: Cloudflare did not say whether it was deleted. If it is there, delete it in Cloudflare’s DNS settings.`);
     }
     return said.join(' ');
@@ -1057,7 +1064,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       at = await ownDns(t, path, name, signal);
       if (at) made = await madeIn(at.zone.token, at.zone, at.pagesHost, name, signal);
     } catch (e) {
-      const needs = e instanceof HostingError && e.code === 'auth-rejected' ? ` Checking them takes the ${ZONE_READ_PERMISSION} permission, and Zone › DNS › Read or Edit, for its zone.` : '';
+      const needs =
+        e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required')
+          ? signInGrant()
+            ? ` ${permissionWords('pages-dns', '')}`
+            : ` Checking them takes the ${ZONE_READ_PERMISSION} permission, and Zone › DNS › Read or Edit, for its zone.`
+          : '';
       const www = name.startsWith('www.') ? '' : ` If it sent www.${name} to it, delete that redirect too, described “${WWW_RULE}” in Cloudflare’s Rules settings, and then the AAAA record at www.${name} with the comment “${WWW_COMMENT}”.`;
       return { left: `${name} was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare.${needs} If ${name} is not added to the project again, look in Cloudflare’s DNS settings for a CNAME record for it that points at this project’s pages.dev address and has the comment “${MADE_COMMENT}”, and delete that one, or visitors get an error.${notBack('')}${www}` };
     }
@@ -1120,8 +1132,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
               if (deniedHere(e))
                 return {
                   left: mine
-                    ? `${name} was removed from the project, but ${record} is still in the Cloudflare DNS of ${zone.name}, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Delete it in Cloudflare’s DNS settings: until then, visitors to ${name} get an error.${notBack('')}`
-                    : `${name} was removed from the project.${notBack(`, as the API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}`)}`
+                    ? `${name} was removed from the project, but ${record} is still in the Cloudflare DNS of ${zone.name}, as ${lackingWhy('pages-dns', DNS_EDIT_PERMISSION, zone.name)}. Delete it in Cloudflare’s DNS settings: until then, visitors to ${name} get an error.${notBack('')}`
+                    : `${name} was removed from the project.${notBack(`, as ${lackingWhy('pages-dns', DNS_EDIT_PERMISSION, zone.name)}`)}`
                 };
               // Refused outright: nothing of the change was made.
               refused = e instanceof CloudflareRefused && e.status !== 404 && !busy(e);
@@ -1196,7 +1208,17 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
               : '';
       return skipped(`SiteOrigin Builder could not ${doing}.${why} Add ${name} again to try once more.`);
     };
-    const permission = (zone: string) => skipped(`the Cloudflare API token does not have the ${REDIRECT_EDIT_PERMISSION} permission for ${zone}. Edit the token in Cloudflare to give it that permission, then add ${name} again.`);
+    /**
+     * A refusal of what the redirect needs in `zone`: for a pasted token, the permission `tokenPermission` it lacks (and
+     * `why`, what it is for); for a sign-in, what to sign in again and allow (#2637), or that the account's role refused it.
+     */
+    const lacking = (tokenPermission: string, zone: string, why = '', after = ''): HostingWwwRedirect => {
+      if (!signInGrant()) return skipped(`the Cloudflare API token does not have the ${tokenPermission} permission for ${zone}${why}. Edit the token in Cloudflare to give it that permission, then add ${name} again.${after}`);
+      const need = permissionNeed('www-redirect');
+      if (!need) return skipped(`your role in the Cloudflare account of ${zone} doesn’t allow it.${after}`);
+      return { status: 'skipped', reason: `${not}: the Cloudflare sign-in doesn’t allow ${namesInWords(need.permissions)}. Sign in again and allow ${need.permissions.length > 1 ? 'them' : 'it'}, then add ${name} again.${after}`, permission: need };
+    };
+    const permission = (zone: string) => lacking(REDIRECT_EDIT_PERMISSION, zone);
     /** A record at www the redirect cannot stand on: anything but the app's placeholder or a proxied CNAME to `name` itself. */
     const foreign = (r: { type: string; content: string; comment: string; name: string; proxied: boolean }) => !placeholder(r, www) && !(r.type === 'CNAME' && r.content === name && r.proxied);
     const occupied = (zone: string, other: { type: string; said: string; proxied: boolean }, after = '') =>
@@ -1210,6 +1232,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       where = await place(t, name, true, signal);
       if (!where.zone) return where.apex ? skipped(`Cloudflare sends it there only once the DNS of ${name} is on Cloudflare. Add ${name} again once it is.`) : null;
       if (where.zone.name !== name) return null;
+      // A sign-in that does not allow the redirect (#2637) asks nothing more of Cloudflare: the author is told what to allow.
+      if (signInGrant() && permissionNeed('www-redirect')) return lacking(REDIRECT_EDIT_PERMISSION, where.zone.name);
       zoneOfWww = (await locate(t, www, true, signal)).zone;
     } catch (e) {
       return failed(e, `read the zone of ${name}`);
@@ -1225,7 +1249,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       there = await recordsAt(token, zone, www, signal);
     } catch (e) {
       if (cancelled(e)) throw new HostingError('cancelled', 'Canceled.');
-      return skipped(e instanceof HostingError && e.code === 'auth-rejected' ? `the Cloudflare API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}. Edit the token in Cloudflare to give it that permission, then add ${name} again.` : `SiteOrigin Builder could not read the DNS records of ${www}. Add ${name} again to try once more.`);
+      return e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required') ? lacking(DNS_EDIT_PERMISSION, zone.name) : skipped(`SiteOrigin Builder could not read the DNS records of ${www}. Add ${name} again to try once more.`);
     }
     const other = there.find(foreign);
     if (other) return occupied(zone.name, other);
@@ -1349,7 +1373,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         if (placed !== true) {
           // Without its record the rule never runs: one this call made comes off again when the record surely is not there.
           const left = placed === false ? await undo(null) : rule ? ` The redirect rule SiteOrigin Builder added for it stays in ${zone.name} until ${name} is removed from the project.` : '';
-          if (deniedHere(e)) return skipped(`the Cloudflare API token does not have the ${DNS_EDIT_PERMISSION} permission for ${zone.name}, which the record at ${www} takes. Edit the token in Cloudflare to give it that permission, then add ${name} again.${left}`);
+          if (deniedHere(e)) return lacking(DNS_EDIT_PERMISSION, zone.name, `, which the record at ${www} takes`, left);
           return skipped(`SiteOrigin Builder could not add the record at ${www} that the redirect needs.${saidOf(e)} Add ${name} again to try once more.${left}`);
         }
       }

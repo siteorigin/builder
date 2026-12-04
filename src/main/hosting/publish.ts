@@ -23,7 +23,7 @@ import { redactSecrets } from '../sources/redact';
 import { opaqueOk } from '../remote/binding';
 import { publicHttpsUrl } from './binding';
 import { nodeServerLayoutProblem } from './node-server-layout';
-import { HostingError, type DeployFile, type DeployOutcome, type HostingProviderAdapter, type ServerBuildArtifact, type StagedServerBuild } from './provider';
+import { HostingError, HostingPermissionRequired, type DeployFile, type DeployOutcome, type HostingProviderAdapter, type ServerBuildArtifact, type StagedServerBuild } from './provider';
 
 /** The most files a website handed to a provider may have: more than any brochure or blog site builds. */
 export const MAX_DEPLOY_FILES = 20_000;
@@ -609,7 +609,7 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<DeployBuilt
       if (e.code === 'cancelled') return cancelled;
       // The deployment that may have gone live, when the provider named one: Check what's live looks for it (#2656).
       if (e.code === 'outcome-unknown') return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN, ...(typeof e.deployId === 'string' && opaqueOk(e.deployId) && !holdsSecretValue(e.deployId, values) ? { deployId: e.deployId } : {}) };
-      return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}) };
+      return { ok: false, code: e.code, message: redact(e.message), ...(e.live ? { mayBeLive: true as const } : {}), ...(e instanceof HostingPermissionRequired ? { permission: e.need } : {}) };
     }
     // Anything but the provider's definite answer leaves it open whether the deployment went live (provider.ts).
     return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };

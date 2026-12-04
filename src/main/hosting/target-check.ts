@@ -37,7 +37,7 @@ export async function checkTarget(adapter: HostingProviderAdapter, token: string
     });
     const e = await Promise.race([answer, unanswered]);
     if (probe.signal.aborted) return null;
-    return e instanceof HostingUnreachable || (e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'not-found')) ? e : null;
+    return e instanceof HostingUnreachable || (e instanceof HostingError && (e.code === 'auth-rejected' || e.code === 'permission-required' || e.code === 'not-found')) ? e : null;
   } finally {
     clearTimeout(timer);
     signal.removeEventListener('abort', stop);

@@ -11,15 +11,15 @@
  * Worker, so a name another Worker has is refused before anything is written.
  */
 import { hostingDomainName, type HostingDomain } from '@shared/hosting';
-import { HostingError, type EnvTarget } from './provider';
+import { HostingError, signInGrant, type EnvTarget } from './provider';
 import type { HttpsProbe } from './production-address';
 import { CloudflareRefused, CloudflareUnreachable, hostingErrorOf, isObject, needsPermission, NEEDS_WORKERS, Stopped, WORKERS_PERMISSION, type CloudflareClient } from './cloudflare-api';
 
 /** The permission that reads a domain's zone, which a Worker's custom domain must be in. */
 export const ZONE_PERMISSION = 'Zone › Zone › Read';
-const NEEDS_ZONES = needsPermission(ZONE_PERMISSION);
+const NEEDS_ZONES = needsPermission(ZONE_PERMISSION, 'worker-domains');
 /** Attaching or detaching a Worker's domain also takes the zone's Workers Routes permission. */
-const NEEDS_ROUTES = needsPermission(`${WORKERS_PERMISSION} and Zone › Workers Routes › Edit`);
+const NEEDS_ROUTES = needsPermission(`${WORKERS_PERMISSION} and Zone › Workers Routes › Edit`, 'worker-domains');
 
 /** A Worker's custom domain as Cloudflare lists one. */
 export interface WorkerDomain {
@@ -148,7 +148,7 @@ export function cloudflareWorkerDomains(api: CloudflareClient, probe: HttpsProbe
     if (!zone)
       throw new HostingError(
         'managed-dns-required',
-        `A Cloudflare Worker can use ${hostname} only once the domain’s DNS is managed by this Cloudflare account. Add the domain to this account in the Cloudflare dashboard and change its nameservers to the ones Cloudflare gives, then add it here again. If it is on this account already, give the API token the ${ZONE_PERMISSION} permission for it.`
+        `A Cloudflare Worker can use ${hostname} only once the domain’s DNS is managed by this Cloudflare account. Add the domain to this account in the Cloudflare dashboard and change its nameservers to the ones Cloudflare gives, then add it here again.${signInGrant() ? '' : ` If it is on this account already, give the API token the ${ZONE_PERMISSION} permission for it.`}`
       );
     if (!zone.active)
       throw new HostingError('managed-dns-required', `${zone.name} is on this Cloudflare account, but Cloudflare does not manage its DNS yet. Finish changing its nameservers to the ones the Cloudflare dashboard shows, then add ${hostname} here again.`);
