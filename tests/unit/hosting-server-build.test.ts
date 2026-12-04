@@ -4,6 +4,7 @@
  * locator refuses.
  */
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -201,6 +202,24 @@ function publishedApart(located: LocatedServerBuild): string {
   return app;
 }
 
+/** A POST to `path` on `socket` whose body is sent in two parts: `first` now, the rest once `finish` is called. */
+function openRequest(socket: string, path: string, first: string) {
+  let finish: (rest: string) => void = () => undefined;
+  const response = new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const req = request({ socketPath: socket, path, method: 'POST', headers: { host: 'books.example', 'content-type': 'text/plain' }, signal: AbortSignal.timeout(10_000) }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => (body += d));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.write(first);
+    finish = (rest) => req.end(rest);
+  });
+  return { response, finish: (rest: string) => finish(rest) };
+}
+
 /** What `ask` gets from the server `started`, which is stopped once it has, whatever it got. */
 async function answering<T>(started: StartedNode, ask: () => Promise<T>): Promise<T> {
   try {
@@ -287,24 +306,24 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       const page = await whenReady(passenger, () => askSocket(socket, '/venue/'));
       const same = await askRelease(socket, first);
       const different = await askRelease(socket, second);
-      // Named again by the next publish while it runs: it still answers for the release it started with.
+      // Named again by the next publish while it runs: it still answers for the release it started with (a check about
+      // the new one is what has it leave, #3382, below).
       name(second);
       const stillFirst = await askRelease(socket, first);
-      const stillNotSecond = await askRelease(socket, second);
       // Without the key's proof, or another key's: the request is anyone's, answered by the site as ever.
       const unproven = await askRelease(socket, first, `${'0'.repeat(32)}.${'0'.repeat(64)}.${'0'.repeat(64)}`);
       const otherKey = await askRelease(socket, { key: newReleaseKey(), release: first.release });
       const plain = await askSocket(socket, '/venue/', { method: 'OPTIONS' });
       // Asked with a GET: the page, as ever, with no answer.
       const getAsked = await askSocket(socket, '/venue/', { headers: { [NODE_APP_RELEASE_HEADER]: releaseAsk(first).header } });
-      return { page, same, different, stillFirst, stillNotSecond, unproven, otherKey, plain, getAsked, answered: passenger.said() };
+      return { page, same, different, stillFirst, unproven, otherKey, plain, getAsked, answered: passenger.said(), running: passenger.exitCode() === undefined };
     });
     expect(got.page).toMatchObject({ status: 200, body: '<!doctype html><title>Books</title>\n' });
     expect(got.page.headers[NODE_APP_RELEASE_HEADER]).toBeUndefined();
     expect(got.same.said).toBe('same');
     expect(got.different.said).toBe('different');
     expect(got.stillFirst.said).toBe('same');
-    expect(got.stillNotSecond.said).toBe('different');
+    expect(got.running).toBe(true);
     for (const r of [got.unproven, got.otherKey]) {
       expect(r.said).toBeNull();
       expect(r.res.headers[NODE_APP_RELEASE_HEADER]).toBeUndefined();
@@ -339,6 +358,68 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       expect(seen.check.said).toBeNull();
     }
   }, 90_000);
+
+  it('leaves once a check proves the folder names another release, finishing the requests it has open, so the host starts the new one (#3382)', async () => {
+    const { project } = adapterNodeOutput();
+    const app = publishedApart(await locateServerBuild(project, 'web-server'));
+    const host = temp();
+    writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
+    const key = newReleaseKey();
+    const first: AppRelease = { key, release: newRelease() };
+    const second: AppRelease = { key, release: newRelease() };
+    const name = (r: AppRelease) => write(app, NODE_APP_RELEASE_FILE, releaseFileText({ ...r, deployId: 'ws_0123456789abcdef' }));
+    const askRelease = async (socket: string, asked: AppRelease) => {
+      const ask = releaseAsk(asked);
+      const res = await askSocket(socket, '/venue/', { method: 'OPTIONS', headers: { [NODE_APP_RELEASE_HEADER]: ask.header } });
+      return { said: ask.answer((res.headers[NODE_APP_RELEASE_HEADER] as string | undefined) ?? null), res };
+    };
+    name(first);
+    const socket = loaderSocket(host, 'stale');
+    // As LiteSpeed's lsnode keeps it: the process the first publish started, never restarted.
+    const stale = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
+    try {
+      await whenReady(stale, () => askSocket(socket, '/venue/'));
+      // Asked about a release the folder doesn't name, while it names this server's: it isn't that one, and stays.
+      expect((await askRelease(socket, second)).said).toBe('different');
+      // The next publish's release file part-way written: no release named yet, so it stays.
+      write(app, NODE_APP_RELEASE_FILE, `{"key":"${key}","rel`);
+      expect((await askRelease(socket, second)).said).toBe('different');
+      expect(stale.exitCode()).toBeUndefined();
+      expect(await askSocket(socket, '/venue/')).toMatchObject({ status: 200 });
+
+      // Named by the next publish: a visitor's request open as the check comes in, its body still on the way.
+      name(second);
+      const open = openRequest(socket, '/venue/api/echo', 'first half, ');
+      // Answered on a connection of its own after the open one's: that one is the server's by now.
+      await askSocket(socket, '/venue/');
+      const checked = await askRelease(socket, second);
+      expect(checked.said).toBe('different');
+      // Its answer closes its connection, and the server takes no new one.
+      expect(checked.res.headers.connection).toBe('close');
+      await expect(askSocket(socket, '/venue/')).rejects.toThrow();
+      // The open request is finished all the same.
+      open.finish('second half');
+      expect(await open.response).toMatchObject({ status: 200, body: JSON.stringify({ method: 'POST', body: 'first half, second half' }) });
+      // Then it exits on its own, saying why, and nothing of the key or the releases.
+      const until = Date.now() + 5_000;
+      while (stale.exitCode() === undefined && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+      expect(stale.exitCode()).toBe(0);
+      expect(stale.said()).toContain('A newer version of this app was published');
+      for (const secret of [key, first.release, second.release]) expect(stale.said()).not.toContain(secret);
+    } finally {
+      await stale.stop();
+    }
+
+    // The host's next start reads the release the folder names now, and stays.
+    const fresh = loaderSocket(host, 'fresh');
+    const started = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), fresh], host, hostEnv());
+    const now = await answering(started, async () => {
+      await whenReady(started, () => askSocket(fresh, '/venue/'));
+      const seen = { first: (await askRelease(fresh, first)).said, second: (await askRelease(fresh, second)).said };
+      return { ...seen, page: await askSocket(fresh, '/venue/'), running: started.exitCode() === undefined };
+    });
+    expect(now).toMatchObject({ first: 'different', second: 'same', page: { status: 200 }, running: true });
+  }, 60_000);
 
   it('stops, saying why, when the server it starts can’t be loaded, whatever it had started and however Node.js takes a failed import', async () => {
     const { project } = adapterNodeOutput();
