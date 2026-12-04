@@ -280,22 +280,24 @@ const LEAVE_MS = 10_000;
  * whatever restarts the app is asked for, until that process exits. So when a release check proves it holds the key and
  * asks about the release the folder's release file names now, read again then, and that isn't the release the server
  * started with, the server answers it, then stops taking connections, finishes the requests it has open (closing each
- * connection as it does), and exits, held LEAVE_MS at most by a request that doesn't end. The host starts a fresh
- * process, which reads the new release, at the next request. Nothing else sets it off: not a request without the
- * key's proof, nor a check about a release the folder doesn't name (a publish since, or one still writing the file).
+ * connection once its answer is sent, never part-way through), and exits, held LEAVE_MS at most by a request that
+ * doesn't end, which is cut then. The host starts a fresh process, which reads the new release, at the next request.
+ * Nothing else sets it off: not a request without the key's proof, nor a check about a release the folder doesn't
+ * name (a publish since, one still writing the file, or one rolled back before the check's answer is done with).
  */
 export const WEB_SERVER_STARTUP = `// Starts this website's Node.js server (index.js) for a host that loads its startup file with require(), as Phusion
 // Passenger and LiteSpeed do for cPanel's Node.js apps, giving it a socket of their own. Started by hand
 // (node ${WEB_SERVER_STARTUP_FILE}), it listens on PORT, or 3000.
 const { createHmac, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
+const { Server: NetServer } = require('node:net');
 const { join } = require('node:path');
 
 // The release the folder names, as the last publish that put the server here wrote it; null without one.
 const named = () => {
 	try {
-		const file = JSON.parse(readFileSync(join(__dirname, ${JSON.stringify(NODE_APP_RELEASE_FILE)}), 'utf8'));
-		if (/^[0-9a-f]{64}$/.test(file.key) && /^[0-9a-f]{32}$/.test(file.release)) return { key: file.key, release: file.release };
+		const { key, release } = JSON.parse(readFileSync(join(__dirname, ${JSON.stringify(NODE_APP_RELEASE_FILE)}), 'utf8'));
+		if (typeof key === 'string' && /^[0-9a-f]{64}$/.test(key) && typeof release === 'string' && /^[0-9a-f]{32}$/.test(release)) return { key, release };
 	} catch {}
 	return null;
 };
@@ -319,29 +321,43 @@ const answer = (asked) => {
 // this one has exited.
 const LEAVE_MS = ${LEAVE_MS};
 let leaving = false;
+// Each connection the server has, with the answer under way on it (null between requests), so that leaving closes
+// each one once its answer is sent, never part-way through.
+const connections = new Map();
+const track = (socket) => {
+	if (connections.has(socket)) return;
+	connections.set(socket, null);
+	socket.once('close', () => connections.delete(socket));
+};
+// Closed once what is written to it has gone.
+const end = (socket) => {
+	try {
+		socket.destroySoon();
+	} catch {}
+};
 const leave = (server) => {
 	if (leaving) return;
 	leaving = true;
 	process.stderr.write('A newer version of this app was published: this process finishes the requests it has open, then exits, so the next request starts the new one.\\n');
 	const exit = () => process.exit(0);
-	// A connection kept open for more requests is closed once it has none, and a request that doesn't end holds the
-	// server LEAVE_MS at most.
+	// A request that doesn't end holds the server LEAVE_MS at most.
 	setTimeout(() => {
 		try {
 			server.closeAllConnections();
 		} catch {}
 		exit();
 	}, LEAVE_MS);
-	setInterval(() => {
-		try {
-			server.closeIdleConnections();
-		} catch {}
-	}, 100);
 	try {
-		server.close(exit);
-		server.closeIdleConnections();
+		// net's close, not http's: that one also ends each connection it finds idle, including one whose answer is
+		// written but not yet sent.
+		NetServer.prototype.close.call(server, exit);
 	} catch {
-		exit();
+		return exit();
+	}
+	for (const [socket, res] of connections) {
+		if (!res) end(socket);
+		// Answered with Connection: close; one already begun is closed once sent.
+		else if (!res.headersSent) res.shouldKeepAlive = false;
 	}
 };
 
@@ -349,7 +365,15 @@ import('./index.js').then(
 	({ server }) => {
 		try {
 			if (!own || !server || typeof server.prependListener !== 'function') return;
+			server.prependListener('connection', track);
 			server.prependListener('request', (req, res) => {
+				const socket = req.socket;
+				track(socket);
+				connections.set(socket, res);
+				res.once('finish', () => {
+					if (connections.get(socket) === res) connections.set(socket, null);
+					if (leaving) end(socket);
+				});
 				// Leaving: a request on a connection already open is answered, and its connection closed.
 				if (leaving) res.shouldKeepAlive = false;
 				const asked = req.method === 'OPTIONS' ? req.headers[${JSON.stringify(NODE_APP_RELEASE_HEADER)}] : undefined;
@@ -363,9 +387,15 @@ import('./index.js').then(
 					// the folder doesn't name, its file part-way written, another key) leaves it serving.
 					const now = named();
 					if (!now || now.key !== own.key || !said.asks(now.release)) return;
-					// Once the check's own answer is done with, sent or given up on.
 					res.shouldKeepAlive = false;
-					res.once('close', () => leave(server));
+					// Once the check's own answer is done with, sent or given up on, or LEAVE_MS on if it never is, while the
+					// folder still names that release.
+					const go = () => {
+						const then = named();
+						if (then && then.key === own.key && then.release === now.release) leave(server);
+					};
+					res.once('close', go);
+					setTimeout(go, LEAVE_MS).unref();
 				} catch {}
 			});
 		} catch {}

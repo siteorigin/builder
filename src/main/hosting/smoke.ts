@@ -391,7 +391,7 @@ const PREVIOUS_RELEASE = 'the previous version';
  * Restart may not.
  */
 function releaseMessage(answer?: string): string {
-  if (answer === PREVIOUS_RELEASE) return 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then check again.';
+  if (answer === PREVIOUS_RELEASE) return 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.';
   if (!answer || answer === 'no answer')
     return 'The upload finished, but the app didn’t answer when checked, so it may not have restarted yet, or may not start. Restart the app and check again. If it still doesn’t answer, its log in the app’s folder (stderr.log) says why.';
   return `The upload finished, but the app didn’t answer as the new version when checked (it answered ${answer}), so it may not have restarted yet. Restart the app and check again. If it answers the same way once restarted, something in front of the app, such as a proxy or the host’s own protection, may be answering for it.`;

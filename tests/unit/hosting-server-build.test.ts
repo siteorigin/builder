@@ -4,7 +4,8 @@
  * locator refuses.
  */
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { request, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -202,23 +203,96 @@ function publishedApart(located: LocatedServerBuild): string {
   return app;
 }
 
-/** A POST to `path` on `socket` whose body is sent in two parts: `first` now, the rest once `finish` is called. */
-function openRequest(socket: string, path: string, first: string) {
-  let finish: (rest: string) => void = () => undefined;
-  const response = new Promise<{ status: number; body: string }>((resolve, reject) => {
-    const req = request({ socketPath: socket, path, method: 'POST', headers: { host: 'books.example', 'content-type': 'text/plain' }, signal: AbortSignal.timeout(10_000) }, (res) => {
+/**
+ * A POST to `path` on `socket`, on a connection of its own, that waits for the server's go-ahead (Expect: 100-continue)
+ * before its body: `accepted` once the server has it as a request, its body sent only when `finish` is called, and
+ * `response` its answer, or how it failed.
+ */
+function openRequest(socket: string, path: string) {
+  let finish: (body: string) => void = () => undefined;
+  let accepted: Promise<void> = Promise.resolve();
+  const response = new Promise<{ status: number; body: string; headers: IncomingHttpHeaders }>((resolve, reject) => {
+    const req = request({ socketPath: socket, path, method: 'POST', agent: false, headers: { host: 'books.example', 'content-type': 'text/plain', expect: '100-continue' }, signal: AbortSignal.timeout(30_000) }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (d) => (body += d));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
       res.on('error', reject);
     });
+    accepted = new Promise((ok) => req.once('continue', () => ok()));
     req.on('error', reject);
-    req.write(first);
-    finish = (rest) => req.end(rest);
+    req.flushHeaders();
+    finish = (body) => req.end(body);
   });
-  return { response, finish: (rest: string) => finish(rest) };
+  // Read by the test when it is done with; never an unhandled rejection before then.
+  response.catch(() => undefined);
+  return { response, accepted, finish: (body: string) => finish(body) };
 }
+
+/**
+ * A POST of `body` to `path` on `socket` whose answer isn't read until `read` is called: `answered` once its headers
+ * are in, by when the server has written all of it, though not all of it has been sent.
+ */
+function unreadAnswer(socket: string, path: string, body: string) {
+  let answer: IncomingMessage | undefined;
+  // Whether the answer ended whole, and once it has closed, however it did: watched from the start, since a connection
+  // cut while nothing reads it closes the answer unseen.
+  let ended = false;
+  let closed: Promise<void> = Promise.resolve();
+  const answered = new Promise<void>((resolve, reject) => {
+    const req = request({ socketPath: socket, path, method: 'POST', agent: false, headers: { host: 'books.example', 'content-type': 'text/plain' }, signal: AbortSignal.timeout(30_000) }, (res) => {
+      res.pause();
+      answer = res;
+      res.once('end', () => (ended = true));
+      res.on('error', () => undefined);
+      closed = new Promise((done) => res.once('close', () => done()));
+      resolve();
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+  /** The answer's body, once it has all come; it fails, saying how much had, when the answer was cut. */
+  const read = async () => {
+    if (!answer) throw new Error('not answered');
+    let got = '';
+    answer.setEncoding('utf8');
+    answer.on('data', (d) => (got += d));
+    answer.resume();
+    await closed;
+    if (!ended) throw new Error(`cut after ${got.length} characters`);
+    return got;
+  };
+  return { answered, read };
+}
+
+/** A connection to `socket` that has had one answer and is kept open for another, as a host's proxy keeps them. */
+async function keptConnection(socket: string): Promise<{ answer: string; closed: Promise<void> }> {
+  const c = connect(socket);
+  c.on('error', () => undefined);
+  const closed = new Promise<void>((done) => c.once('close', () => done()));
+  await new Promise<void>((ok, fail) => {
+    c.once('connect', () => ok());
+    c.once('error', fail);
+  });
+  c.write('GET /venue/ HTTP/1.1\r\nHost: books.example\r\n\r\n');
+  let answer = '';
+  await new Promise<void>((ok) => c.on('data', (d) => (answer += d) && answer.includes('</title>') && ok()));
+  return { answer, closed };
+}
+
+/** Whether `socket` refuses a new connection, as a server that no longer listens there does. */
+const refused = (socket: string) =>
+  new Promise<boolean>((resolve) => {
+    const c = connect(socket);
+    c.once('connect', () => {
+      c.destroy();
+      resolve(false);
+    });
+    c.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'ENOENT' || e.code === 'ECONNREFUSED'));
+  });
+
+/** Settles within `ms` with whether `p` did. */
+const within = (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
 
 /** What `ask` gets from the server `started`, which is stopped once it has, whatever it got. */
 async function answering<T>(started: StartedNode, ask: () => Promise<T>): Promise<T> {
@@ -379,43 +453,56 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     const stale = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
     try {
       await whenReady(stale, () => askSocket(socket, '/venue/'));
+      const plain = await askSocket(socket, '/venue/', { method: 'OPTIONS' });
       // Each check here isn't for the release the folder names, so it stays: one while the folder names this server's
       // own, one while the next publish's release file is part-way written, one for a release a publish since has
       // replaced, and one about the folder's release by a key it no longer names.
-      expect((await askRelease(socket, second)).said).toBe('different');
-      write(app, NODE_APP_RELEASE_FILE, `{"key":"${key}","rel`);
-      expect((await askRelease(socket, second)).said).toBe('different');
-      name({ key, release: newRelease() });
-      expect((await askRelease(socket, second)).said).toBe('different');
-      name({ key: newReleaseKey(), release: second.release });
-      expect((await askRelease(socket, second)).said).toBe('different');
+      for (const named of [null, `{"key":"${key}","rel`, { key, release: newRelease() }, { key: newReleaseKey(), release: second.release }]) {
+        if (typeof named === 'string') write(app, NODE_APP_RELEASE_FILE, named);
+        else if (named) name(named);
+        const asked = await askRelease(socket, second);
+        expect(asked.said).toBe('different');
+        expect(asked.res.headers.connection).toBe('keep-alive');
+      }
       expect(stale.exitCode()).toBeUndefined();
       expect(await askSocket(socket, '/venue/')).toMatchObject({ status: 200 });
 
-      // Named by the next publish: a visitor's request open as the check comes in, its body still on the way.
+      // Named by the next publish. As the check comes in: a visitor's request open, its body still on the way; a large
+      // answer written but not yet read; and a connection kept open between requests.
       name(second);
-      const open = openRequest(socket, '/venue/api/echo', 'first half, ');
-      // Answered on a connection of its own after the open one's: that one is the server's by now.
-      await askSocket(socket, '/venue/');
+      const open = openRequest(socket, '/venue/api/echo');
+      await open.accepted;
+      const large = 'x'.repeat(4 * 1024 * 1024);
+      const unread = unreadAnswer(socket, '/venue/api/echo', large);
+      await unread.answered;
+      const kept = await keptConnection(socket);
+      expect(kept.answer).toMatch(/^HTTP\/1\.1 200/);
+      expect(kept.answer.toLowerCase()).toContain('connection: keep-alive');
+
       const checked = await askRelease(socket, second);
       expect(checked.said).toBe('different');
-      // Its answer closes its connection, and then the server takes no new one.
+      // The check's answer is the site's own, as ever, and closes its connection.
+      expect({ status: checked.res.status, body: checked.res.body }).toEqual({ status: plain.status, body: plain.body });
       expect(checked.res.headers.connection).toBe('close');
-      await whenReady(stale, () =>
-        askSocket(socket, '/venue/').then(
-          () => Promise.reject(new Error('still taking connections')),
-          () => 'closed'
-        ),
-        5_000
-      );
-      // The open request is finished all the same.
-      open.finish('second half');
-      expect(await open.response).toMatchObject({ status: 200, body: JSON.stringify({ method: 'POST', body: 'first half, second half' }) });
-      // Then it exits on its own, saying why, and nothing of the key or the releases.
-      const until = Date.now() + 5_000;
-      while (stale.exitCode() === undefined && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+      // Then the server takes no new connection, and closes the one kept open between requests.
+      await whenReady(stale, async () => {
+        if (!(await refused(socket))) throw new Error('still taking connections');
+      }, 5_000);
+      expect(await within(kept.closed, 3_000)).toBe(true);
+      // The requests it had open are finished all the same: the large answer whole, after a wait, and the open
+      // request once its body comes, on a connection then closed.
+      await new Promise((r) => setTimeout(r, 300));
+      expect((await unread.read()).length).toBe(JSON.stringify({ method: 'POST', body: large }).length);
+      expect(stale.exitCode()).toBeUndefined();
+      open.finish('the whole body');
+      const finished = await open.response;
+      expect(finished).toMatchObject({ status: 200, body: JSON.stringify({ method: 'POST', body: 'the whole body' }) });
+      expect(finished.headers.connection).toBe('close');
+      // Then it exits on its own, at once, saying why, once, and nothing of the key or the releases.
+      const until = Date.now() + 3_000;
+      while (stale.exitCode() === undefined && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
       expect(stale.exitCode()).toBe(0);
-      expect(stale.said()).toContain('A newer version of this app was published');
+      expect(stale.said().split('A newer version of this app was published').length - 1).toBe(1);
       for (const secret of [key, first.release, second.release]) expect(stale.said()).not.toContain(secret);
     } finally {
       await stale.stop();
@@ -446,24 +533,25 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       await whenReady(held, () => askSocket(socket, '/venue/'));
       const second = newRelease();
       named(second);
-      // A request whose body never ends.
-      const open = openRequest(socket, '/venue/api/echo', 'never finished');
-      const cut = open.response.then(
-        () => 'answered',
-        () => 'cut'
-      );
-      await askSocket(socket, '/venue/');
+      // A request whose body never comes, held open by its sender well past the server's ten seconds.
+      const open = openRequest(socket, '/venue/api/echo');
+      await open.accepted;
       const ask = releaseAsk({ key, release: second });
       const res = await askSocket(socket, '/venue/', { method: 'OPTIONS', headers: { [NODE_APP_RELEASE_HEADER]: ask.header } });
       expect(ask.answer((res.headers[NODE_APP_RELEASE_HEADER] as string | undefined) ?? null)).toBe('different');
-      const asked = Date.now();
+      const asked = performance.now();
       // Waiting on the open request at first, rather than leaving at once.
       await new Promise((r) => setTimeout(r, 1_500));
       expect(held.exitCode()).toBeUndefined();
-      while (held.exitCode() === undefined && Date.now() - asked < 15_000) await new Promise((r) => setTimeout(r, 100));
+      while (held.exitCode() === undefined && performance.now() - asked < 20_000) await new Promise((r) => setTimeout(r, 100));
       expect(held.exitCode()).toBe(0);
-      expect(Date.now() - asked).toBeGreaterThanOrEqual(9_000);
-      expect(await cut).toBe('cut');
+      expect(performance.now() - asked).toBeGreaterThanOrEqual(9_000);
+      // Cut by the server, not given up on by its sender.
+      const cut = await open.response.then(
+        () => 'answered',
+        (e: NodeJS.ErrnoException) => e.code ?? e.name
+      );
+      expect(cut).toBe('ECONNRESET');
     } finally {
       await held.stop();
     }
