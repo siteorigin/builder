@@ -13,6 +13,13 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
 
+/**
+ * Each of these encodes and decodes several multi-megapixel images: a few seconds alone, but CI runs the suite with
+ * more workers than its runner has cores, and libvips's own threads then queue behind every other file's. Budgeted
+ * for that, still short of anything that would hide a hang.
+ */
+const IMAGE_WORK_MS = 180_000;
+
 const env = vi.hoisted(() => ({ userData: '' }));
 
 /** The preview's worker: ready at once, gone when asked to stop. */
@@ -220,7 +227,7 @@ describe('reviewing an import before anything is written', () => {
     // At the cap a picture is still added, with its copies.
     const atCap = sourceFile('square.png', await sharp({ create: { width: 10_000, height: 10_000, channels: 3, background: '#335577' } }).png().toBuffer());
     expect((await reviewOf(atCap)).action).toBe('import');
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('counts out an ordinary-looking file that cannot be added, so the review never overcounts', async () => {
     expect(await reviewOf(sourceFile('notes.png', Buffer.from('just some text, not a picture')))).toMatchObject({ action: 'refuse', format: 'PNG', reason: expect.any(String) });
@@ -246,7 +253,7 @@ describe('reviewing an import before anything is written', () => {
     expect(palette[25]).toBe(3);
     expect(palette.includes(Buffer.from('tRNS'))).toBe(true);
     expect((await reviewOf(sourceFile('palette.png', palette))).copy?.format).toBe('PNG');
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('works out the size of a copy as the resizer does, never enlarging', async () => {
     expect(WEB_EDGE).toBe(WORKER_WEB_EDGE);
@@ -318,7 +325,7 @@ describe('a web-sized copy of a large photo', () => {
     expect(readFileSync(path).equals(original)).toBe(true);
     // Without the choice the original is stored, as before.
     expect((await importAsset(temp('project'), path, [])).record).toMatchObject({ width: 4000, hash: sha(original) });
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('carries a PNG’s author and copyright text onto its JPEG copy', async () => {
     const png = await noisy(3000, 2000, 'png');
@@ -349,7 +356,7 @@ describe('a web-sized copy of a large photo', () => {
     const merged = cleanPhoto(readFileSync(join(mixedProject, mixed.record.file)))?.credits.tiff?.toString('latin1');
     expect(merged).toContain('Bo Lens');
     expect(merged).toContain('Lens & Co');
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('keeps the original, saying so, when a copy would be no smaller', async () => {
     const tiny = await sharp(await noisy(1000, 800, 'jpeg')).jpeg({ quality: 20 }).toBuffer();
@@ -441,7 +448,7 @@ describe('importing a reviewed batch', () => {
     // One step adds them all, and one Undo takes them all away.
     await c.session!.undo();
     expect(r.assetIds.some((id) => id in c.session!.state.assets.assets)).toBe(false);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('imports pictures downloaded by their web address as one step, a picture already here as that one (#3283)', async () => {
     const { c } = await openProject();
@@ -461,7 +468,7 @@ describe('importing a reviewed batch', () => {
     expect(r.assetIds.map((id) => c.session!.state.assets.assets[id]).map((a) => [a.name, a.mime, a.width])).toEqual([['hero', 'image/jpeg', 2560], ['logo', 'image/svg+xml', 10]]);
     await c.session!.undo();
     expect(r.assetIds.some((id) => id in c.session!.state.assets.assets)).toBe(false);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('refuses choices made in another opening of the project, and opens no chooser for an empty list', async () => {
     const { c } = await openProject();
@@ -470,7 +477,7 @@ describe('importing a reviewed batch', () => {
     expect(await c.importAssets([scan], 'image', { opening: 'elsewhere#1', files: [] })).toMatchObject({ ok: false, message: 'The project was closed before the files could be added.' });
     expect(await c.importAssets([], 'image', { opening: c.openingKey!, files: [] })).toEqual({ ok: true, assetIds: [] });
     expect(Object.keys(c.session!.state.assets.assets)).toHaveLength(before);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('gives every image one import adds the same time, keeps the order the files came in, and leaves an image already here as it was', async () => {
     const { c } = await openProject();
@@ -510,7 +517,7 @@ describe('importing a reviewed batch', () => {
     expect(added.some((id) => id in c.session!.state.assets.assets)).toBe(false);
     await c.session!.redo();
     expect(added.map((id) => c.session!.state.assets.assets[id])).toEqual(records);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('adds the same photo dropped twice at once as one asset', async () => {
     const { c } = await openProject();
@@ -518,7 +525,7 @@ describe('importing a reviewed batch', () => {
     const [a, b] = await Promise.all([c.importAssets([sourceFile('one.jpg', photo)]), c.importAssets([sourceFile('two.jpg', photo)])]);
     expect(a.assetIds).toHaveLength(1);
     expect(b.assetIds).toEqual(a.assetIds);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 });
 
 describe('importing a batch a few files at a time', () => {
@@ -563,7 +570,7 @@ describe('importing a batch a few files at a time', () => {
     expect([b?.existing, b?.record.id]).toEqual([true, a?.record.id]);
     expect([c?.existing, c?.record.name]).toEqual([false, 'Other']);
     expect(readdirSync(join(project, 'static', 'assets')).filter((f) => f.startsWith('second'))).toEqual([]);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('counts an animation’s check, which decodes every frame, as the whole budget, and a still picture by its size', () => {
     const budget = MEDIA_PARALLEL * 16_000_000;
@@ -600,7 +607,7 @@ describe('importing a batch a few files at a time', () => {
     let asked = 0;
     const stopped = await importAssetBatch(temp('project'), files.map((path) => ({ path, opts: {} })), [], fence, { parallel: 2, go: () => ++asked <= 1 });
     expect(Array.from(stopped, (o) => (o ? ('record' in o ? 'stored' : 'error') : 'not started'))).toEqual(['stored', 'not started', 'not started']);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 });
 
 /**
@@ -815,7 +822,7 @@ describe('making a web-sized copy of a large library image', () => {
     const id = (await c.importAssets([sourceFile('grain.jpg', photo)])).assetIds[0];
     expect(await c.webCopyPlan(id)).toEqual({ lighter: false });
     expect(await c.makeWebCopy(id, { replace: false, opening: c.openingKey! })).toMatchObject({ ok: false, message: 'A web-sized copy of grain would be less than a third lighter, so it was left as it is.' });
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('offers nothing for a picture it cannot copy, and leaves an image alone when a copy would be no smaller', async () => {
     const { c } = await openProject();
@@ -828,7 +835,7 @@ describe('making a web-sized copy of a large library image', () => {
     const before = c.session!.revision;
     expect(await c.makeWebCopy(tight.assetIds[0], { replace: false, opening: c.openingKey! })).toEqual({ ok: false, message: 'A web-sized copy of tight would be less than a third lighter, so it was left as it is.' });
     expect(c.session!.revision).toBe(before);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 });
 
 describe('photos usable before their copies are made (#979)', () => {
@@ -889,7 +896,7 @@ describe('photos usable before their copies are made (#979)', () => {
     expect(rec.id in c.session!.state.assets.assets).toBe(false);
     expect((await c.session!.redo()).ok).toBe(true);
     expect(c.session!.state.assets.assets[rec.id]).toEqual(rec);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('makes the copies of a batch a few at a time, and gives them together', async () => {
     const { c } = await openProject();
@@ -919,7 +926,7 @@ describe('photos usable before their copies are made (#979)', () => {
       clock.mockRestore();
       fills.mockRestore();
     }
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('makes the copies a close left unmade when the project opens again, in the same window while the old ones finish', async () => {
     const { c, dir } = await openProject();
@@ -937,7 +944,7 @@ describe('photos usable before their copies are made (#979)', () => {
     expectCopies(c.session!.state.assets.assets[id], 'jpg', [160, 480, 960], 1200);
     // Folded into the import's step, which Undo takes back whole.
     expect(c.session!.historyInfo().entries.at(-1)?.label).toBe('Import image');
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('keeps the copies written before the app stopped, and gives them to the image when the project opens again', async () => {
     const { c, dir } = await openProject();
@@ -966,7 +973,7 @@ describe('photos usable before their copies are made (#979)', () => {
     for (const [f, at] of before) expect(statSync(join(dir, 'static/assets', f)).mtimeMs).toBe(at);
     expect((await again.session!.undo()).ok).toBe(true);
     expect(id in again.session!.state.assets.assets).toBe(false);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('makes no copies of a file that is no longer the picture recorded, and lands no picture that cannot be decoded', async () => {
     const dir = temp('project');
@@ -996,6 +1003,6 @@ describe('photos usable before their copies are made (#979)', () => {
     const project = temp('project');
     await expect(importAsset(project, sourceFile('broken.png', png), [], undefined, { copiesLater: true })).rejects.toThrow(/^broken\.png was not imported because it is damaged/);
     expect(existsSync(join(project, 'static'))).toBe(false);
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 });
 
