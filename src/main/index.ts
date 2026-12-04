@@ -36,6 +36,7 @@ import { writingMenuTemplate } from './writing-menu';
 import { credentialProtection, credentialWritesBusy, credentialWritesSettled, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
 import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
 import { localServerKey } from '@shared/local';
+import type { Recipient } from '@shared/turn-model';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
 import { liveHostAi } from './live/host-ai';
@@ -489,15 +490,18 @@ async function orchestratorAdapter(signal?: AbortSignal) {
 }
 
 const orchestratorDeps = {
-  adapter: async (signal?: AbortSignal) => {
+  adapter: async (signal?: AbortSignal, want?: Recipient | null) => {
     const s = (await loadSettings()).settings.ai;
-    const provider = s.provider;
-    if (!provider) return { error: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' };
+    // With no provider chosen the assistant is off, whatever model a conversation picked before.
+    if (!s.provider) return { error: 'Choose an AI provider in Settings to use the assistant.', repair: 'settings' };
+    // The conversation's own model (#3393), or the default model for a request that names none.
+    const provider = want?.provider ?? s.provider;
     if (provider === 'local') {
       const epoch = localCheckEpoch();
       // The same reading of Settings as the provider: a model chosen meanwhile is the next request's. With none
       // chosen, the server's first model takes the request, and the turn says so.
-      const endpoint = await localEndpoint(s);
+      const saved = await localEndpoint(s);
+      const endpoint = want?.provider === 'local' ? { ...saved, model: want.auto ? '' : (want.model ?? '') } : saved;
       const auto = !endpoint.model;
       // What the request learns about this server and model is what Chat and Settings show until something newer.
       const record = localCheckRecorder(endpoint, epoch);
@@ -518,11 +522,11 @@ const orchestratorDeps = {
       return { error: errorText(e), repair: 'settings' };
     }
     if (!key) return { error: `Add your ${provider === 'openai' ? 'OpenAI' : 'Anthropic'} API key in Settings to use the assistant.`, repair: 'key' };
-    const model = s.models[provider];
+    const model = (want?.provider === provider && want.model) || s.models[provider];
     const made = await cloudProviders.adapter(provider, key.key, model);
     return 'error' in made ? made : { adapter: made.adapter, model, provider };
   }
-} as { adapter: (signal?: AbortSignal) => Promise<{ adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string } | { error: string; repair?: 'settings' | 'key' }> };
+} as { adapter: (signal?: AbortSignal, want?: Recipient | null) => Promise<{ adapter: import('@agent/types').AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; localServer?: string } | { error: string; repair?: 'settings' | 'key' }> };
 
 /**
  * The adapter a request uses, with `ai.adapterReady` once it is prepared and `ai.modelRequest` as each model turn is
@@ -530,8 +534,8 @@ const orchestratorDeps = {
  */
 const markedAdapter = (open: (typeof orchestratorDeps)['adapter']): (typeof orchestratorDeps)['adapter'] =>
   perf.on
-    ? async (signal) => {
-        const made = await open(signal);
+    ? async (signal, want) => {
+        const made = await open(signal, want);
         perf.mark('ai.adapterReady');
         if ('error' in made) return made;
         const { adapter } = made;

@@ -13,6 +13,8 @@ export interface NextRecipient {
   label: string;
   /** Local only: the saved server (`localServerKey`), which may be on another machine. */
   localServer?: string | null;
+  /** Local only: no model is chosen, and `id` is the one the server offers first now (Automatic). */
+  auto?: true;
 }
 
 /**
@@ -25,7 +27,7 @@ export function nextRecipient(provider: Pick<ProviderStatus, 'id' | 'models'> | 
   const chosen = models?.[provider.id];
   const id = typeof chosen === 'string' && chosen.trim() ? chosen : null;
   const server = provider.id === 'local' && localServer ? { localServer } : {};
-  if (!id && provider.id === 'local' && serverModel?.trim()) return { provider: 'local', id: serverModel, label: localModelName(serverModel), ...server };
+  if (!id && provider.id === 'local' && serverModel?.trim()) return { provider: 'local', id: serverModel, label: localModelName(serverModel), auto: true, ...server };
   if (!id) return { provider: provider.id, id: null, label: provider.id === 'local' ? "server's model" : 'default model', ...server };
   return { provider: provider.id, id, label: provider.models.find((m) => m.id === id)?.label ?? (provider.id === 'local' ? localModelName(id) : id), ...server };
 }

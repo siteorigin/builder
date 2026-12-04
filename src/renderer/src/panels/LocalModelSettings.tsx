@@ -28,7 +28,18 @@ let discoveries = 0;
  * label is `${id}-label` (a real label when `controlId` names the control) and the note `${id}-note`, which an
  * error replaces.
  */
-export function InlineRow({ id, controlId, label, hint, error, children }: { id: string; controlId?: string; label: string; hint?: ReactNode; error?: string | null; children: ReactNode }) {
+export function InlineRow({ id, controlId, label, hint, error, live, children }: { id: string; controlId?: string; label: string; hint?: ReactNode; error?: string | null; /** Its note says what changes without the author's doing (the default model's state): read out when it does. */ live?: boolean; children: ReactNode }) {
+  const note = error ? (
+    <div className="field-error" id={`${id}-note`}>
+      {error}
+    </div>
+  ) : (
+    hint && (
+      <div className="field-hint" id={`${id}-note`}>
+        {hint}
+      </div>
+    )
+  );
   return (
     <div className="settings-row settings-row-inline">
       <div className="settings-row-text">
@@ -41,16 +52,13 @@ export function InlineRow({ id, controlId, label, hint, error, children }: { id:
             {label}
           </div>
         )}
-        {error ? (
-          <div className="field-error" id={`${id}-note`}>
-            {error}
+        {/* Always there when live, so a screen reader hears the note change rather than a region appear. */}
+        {live ? (
+          <div role="status" aria-atomic="true">
+            {note}
           </div>
         ) : (
-          hint && (
-            <div className="field-hint" id={`${id}-note`}>
-              {hint}
-            </div>
-          )
+          note
         )}
       </div>
       {children}
@@ -268,7 +276,8 @@ export function LocalModelSettings({
   // A list from another server (the one before a switch, while this one is still being asked) is never offered:
   // until the main process says it asked the saved server, the list is still being checked.
   const current = !loading && !!listedFor && listedFor === localServerKey(local.baseURL);
-  const missing = !!model && !models.includes(model);
+  // The saved model only matters while Local model is the default: a chat that picks one names its own.
+  const missing = settings.ai.provider === 'local' && !!model && !models.includes(model);
   const shownWindow = local.contextWindow === null ? '' : String(local.contextWindow);
   const [windowDraft, setWindowDraft] = useState(shownWindow);
   // As for the address: whether the field holds the author's typing, and the size most recently sent to be saved.
@@ -302,9 +311,6 @@ export function LocalModelSettings({
   );
   const url = saved.ok ? saved.url : '';
   // The choice is kept for the server whose models are listed, and each server keeps its own.
-  const chooseModel = (id: string) => {
-    if (current && listedFor) void update({ ai: { local: { modelsByServer: { [listedFor]: id } } } });
-  };
   // Results only ever describe the saved address, so a different one in the field holds them back.
   const revert = () => {
     edited.current = false;
@@ -351,26 +357,22 @@ export function LocalModelSettings({
   }, [onStatus, server.phase, server.url, server.revision, missingNow, server.proposedHost]);
   useEffect(() => () => onStatus?.(null), [onStatus]);
   const ready = server.phase === 'ready';
-  // The options are models and nothing else: what the server is doing is the status's job, and why the list is
-  // unavailable is the row's note. No choice means the first model the server lists, which is named when known.
-  // A model listed by the path of its file is named by the file, with its full ID in the field's tooltip.
-  const names = localModelNames(model && !models.includes(model) ? [...models, model] : models);
+  // What the server lists, said once: the models themselves are chosen in the Default model menu above and in a chat's
+  // own menu (#3393), so this card keeps no second way to choose one. A model listed by the path of its file is named by
+  // the file.
+  const names = localModelNames(models);
   const nameOf = (id: string) => names.get(id) ?? localModelName(id);
-  const automatic = ready && models.length ? `Automatic (${nameOf(models[0])})` : 'Automatic';
-  const showSaved = !!model && (!ready || missing);
-  // The model the field reads as, chosen or Automatic's, whose full ID is the field's tooltip when it is shortened.
-  const shownModel = (ready || showSaved) && model ? model : ready && models.length ? models[0] : null;
-  const fullModel = shownModel && nameOf(shownModel) !== shownModel ? shownModel : undefined;
-  const modelNote = ready
-    ? null
+  const modelsNote = ready
+    ? models.length === 1
+      ? `The server lists ${nameOf(models[0])}. Choose it as the Default model above, or in any chat.`
+      : `The server lists ${models.length} models, starting with ${nameOf(models[0])}. Choose one as the Default model above, or in any chat.`
     : !settled
       ? 'Models are listed once the address above is in use.'
       : server.phase === 'empty'
-        ? 'No models to choose from yet.'
+        ? 'No models loaded yet.'
         : server.phase === 'unreachable' && server.reason === 'auth'
           ? 'Add or update the server key to list its models.'
-        : 'The server’s models are listed here once it answers.';
-  const modelError = ready && missing ? 'Not on this server. Choose one of its models.' : null;
+          : 'The server’s models are listed once it answers.';
   // One note for the address in every state: how a typed one takes effect. Choosing another machine is confirmed in
   // the status above, and allowing one in the switch below.
   const addressHint = 'Applies on Enter or when you leave the field. Another machine needs your OK first.';
@@ -468,53 +470,27 @@ export function LocalModelSettings({
           )}
         </div>
       )}
-      <StackedRow controlId="settings-local-model" label="Model" hint={modelNote} error={modelError}>
-        <div className="row">
-          <Tooltip state={fullModel} silent={!fullModel}>
-            <select
-              id="settings-local-model"
-              className="select grow"
-              disabled={!ready}
-              aria-invalid={modelError ? true : undefined}
-              aria-describedby={modelNote || modelError ? 'settings-local-model-note' : undefined}
-              value={ready || showSaved ? model : ''}
-              onChange={(e) => chooseModel(e.target.value)}
-            >
-              <option value="">{automatic}</option>
-              {/* Shown so the field says what is saved, but not offered again: it is not one the server can use. */}
-              {showSaved && (
-                <option value={model} disabled={ready}>
-                  {nameOf(model)}
-                </option>
-              )}
-              {ready &&
-                models.map((id) => (
-                  <option key={id} value={id}>
-                    {nameOf(id)}
-                  </option>
-                ))}
-            </select>
-          </Tooltip>
-          {/* Only with a list to refresh: otherwise the status above already offers the retry. */}
-          {models.length > 0 && (
-            <button
-              className="btn"
-              disabled={!settled}
-              aria-disabled={loading || undefined}
-              onClick={async () => {
-                if (loading) return;
-                await refresh();
-                // The list can come back empty and take this button with it.
-                requestAnimationFrame(() => {
-                  if (document.activeElement === document.body) document.querySelector<HTMLElement>('.settings-status button')?.focus();
-                });
-              }}
-            >
-              <RefreshCw /> {loading ? 'Checking…' : 'Refresh'}
-            </button>
-          )}
-        </div>
-      </StackedRow>
+      <InlineRow id="settings-local-models" label="Models" hint={modelsNote}>
+        {/* Only with a list to refresh: otherwise the status above already offers the retry. */}
+        {models.length > 0 && (
+          <button
+            className="btn"
+            aria-describedby="settings-local-models-note"
+            disabled={!settled}
+            aria-disabled={loading || undefined}
+            onClick={async () => {
+              if (loading) return;
+              await refresh();
+              // The list can come back empty and take this button with it.
+              requestAnimationFrame(() => {
+                if (document.activeElement === document.body) document.querySelector<HTMLElement>('.settings-status button')?.focus();
+              });
+            }}
+          >
+            <RefreshCw /> {loading ? 'Checking…' : 'Refresh'}
+          </button>
+        )}
+      </InlineRow>
       <Disclosure
         row
         className="settings-advanced"

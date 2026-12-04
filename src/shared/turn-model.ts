@@ -23,15 +23,17 @@ export interface TurnModel {
 }
 
 /**
- * The recipient a message was sent for, as the composer named it: a run that would go elsewhere (Settings changed
- * meanwhile, or the local server now offers another model) is refused before anything is sent. `model` is null when
- * the local server picks and which model it offers was not known.
+ * The recipient a message was sent for, as the composer named it (its conversation's model, #3393): a run that would go
+ * elsewhere (the local server now offers another model, or its address changed) is refused before anything is sent.
+ * `model` is null when the local server picks and which model it offers was not known.
  */
 export interface Recipient {
   provider: ProviderId;
   model: string | null;
   /** Local only: the server the composer named (`localServerKey`), so a message is never sent to another one. */
   localServer?: string | null;
+  /** Local only: the conversation leaves the model to the server (Automatic), and `model` is the one it offered first. */
+  auto?: true;
 }
 
 /** A recipient from the renderer, or null when it cannot be read. */
@@ -42,7 +44,7 @@ export function readRecipient(raw: unknown): Recipient | null {
   if (r.model !== null && (typeof r.model !== 'string' || !r.model.trim())) return null;
   if (r.provider !== 'local') return { provider: r.provider as ProviderId, model: r.model };
   if (r.localServer !== undefined && r.localServer !== null && !readLocalServer(r.localServer)) return null;
-  return { provider: 'local', model: r.model, localServer: readLocalServer(r.localServer) };
+  return { provider: 'local', model: r.model, localServer: readLocalServer(r.localServer), ...(r.auto === true ? { auto: true as const } : {}) };
 }
 
 /** A server address as `localServerKey` gives it, or null for anything else. */

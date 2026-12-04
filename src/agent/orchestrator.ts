@@ -298,9 +298,10 @@ export interface OrchestratorDeps {
   /**
    * `signal` ends anything the factory asks a server while preparing, such as reading a local model's window. `repair`
    * says where an error that stops the request before it starts is fixed. `auto`: Settings named no local model, so
-   * `model` is the one the server offered first.
+   * `model` is the one the server offered first. `want`: the model the conversation chose (#3393), sent to instead of the
+   * default model in Settings; without one (a guest's request, a code fix) the default is used.
    */
-  adapter(signal?: AbortSignal): Promise<{ adapter: AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; /** Local only: the server it sends to (`localServerKey`). */ localServer?: string } | { error: string; repair?: 'settings' | 'key' }>;
+  adapter(signal?: AbortSignal, want?: Recipient | null): Promise<{ adapter: AgentModelAdapter; model: string; provider: ProviderId; auto?: boolean; /** Local only: the server it sends to (`localServerKey`). */ localServer?: string } | { error: string; repair?: 'settings' | 'key' }>;
   emit(e: AiEvent): void;
   compileAll(): Promise<Diagnostic[]>;
   /** `targets`: measure only these elements of the page and what is inside them; `focus`: list only the findings on these elements (validate_project narrowed to them). */
@@ -2644,7 +2645,7 @@ export class Orchestrator {
       this.emitMessage(msg, runId);
     };
 
-    const ad = await this.deps.adapter(signal);
+    const ad = await this.deps.adapter(signal, run.recipient);
     // Stopped while the adapter was prepared (a local server is asked about its model first): nothing is locked yet.
     if (signal.aborted) {
       await finish('cancelled', 'Stopped.');
@@ -2656,8 +2657,8 @@ export class Orchestrator {
       return;
     }
     const label = modelInfo(ad.provider, ad.model).label;
-    // The message goes only where the composer said it would. Settings may have changed since, or the local server
-    // may offer another model first now: then nothing is sent, and the composer shows where the next one goes.
+    // The message goes only where the composer said it would. The local server may offer another model first now, or
+    // its address may have changed since: then nothing is sent, and the composer shows where the next one goes.
     // A local server counts as part of the recipient: two servers can offer the same model ID, and one may be on
     // another machine.
     const intended = run.recipient;

@@ -80,6 +80,8 @@
   :is(.input, .select, .textarea):hover:not(:disabled, [aria-invalid='true']) { border-color: var(--text-3); }
   :is(.input, .select, .textarea)[aria-invalid='true'] { border-color: var(--red); }
   :is(.input, .select, .textarea):disabled { background-color: var(--disabled-fill); border-color: var(--border-strong); color: var(--disabled-ink); }
+  /* Chromium fades a disabled select to 70% on top of that, which takes its ink under the 3:1 the token is set for. */
+  .select:disabled { opacity: 1; }
   :is(.input, .textarea):disabled::placeholder { color: var(--disabled-ink); }
   .select { appearance: none; padding-right: 26px; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%233f4b66' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; }
   /* A disabled select's chevron dims with its label. */
@@ -477,7 +479,7 @@
   .menu-item.described :is(.menu-lead, .menu-trail) { margin-top: 1px; }
   .menu-item .menu-text { flex: 1; display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: visible; white-space: normal; }
   .menu-text > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .menu-desc { font-size: 12px; line-height: 1.35; color: var(--text-3); overflow-wrap: anywhere; }
+  .menu-desc { font-size: 12px; line-height: 1.35; color: var(--text-3); overflow-wrap: anywhere; text-wrap: pretty; }
   .menu:has(.described) { max-width: min(300px, var(--radix-dropdown-menu-content-available-width, 300px)); }
   .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']), .menu .menu-item:is(:disabled, [data-disabled], [aria-disabled='true']) :is(svg, .kbd, .hint) { color: var(--disabled-ink); }
   .menu-item svg { width: 16px; height: 16px; flex: none; color: var(--text-2); }
@@ -486,6 +488,10 @@
   .menu .menu-item .kbd { flex: none; margin-left: 12px; padding: 0; border: 0; font-size: 12px; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
   .menu-item.danger { color: var(--red-ink); }
   .menu-item.muted > .grow { color: var(--text-3); }
+  /* A badge says what an item is (the default); an action, what choosing it does when that leaves the menu. */
+  .menu-item .menu-badge { flex: none; margin-left: 8px; }
+  .menu-text .menu-badge { height: 18px; margin-left: 8px; vertical-align: 1px; }
+  .menu-item .menu-action { flex: none; margin-left: 12px; font-size: 12px; font-weight: 500; color: var(--accent-text); }
   .menu-item.danger svg { color: var(--red-ink); }
   .menu-item.danger:is([data-highlighted], :hover, .focused):not(:disabled, [data-disabled], [aria-disabled='true']) { background: var(--red-soft); color: var(--red-ink); }
   .menu-item.danger:is([data-highlighted], :hover, .focused):not(:disabled, [data-disabled], [aria-disabled='true']) svg, .menu .menu-item.danger:is([data-highlighted], :hover):not([aria-disabled='true']) .kbd { color: var(--red-ink); }

@@ -17,6 +17,7 @@ import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
 import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
+import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, refusedDraftNote, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
@@ -598,6 +599,12 @@ export interface State {
    * selected, or the selection is chosen again from the composer (setAsideFollows). Never saved.
    */
   chatSetAside: Record<string, string>;
+  /**
+   * The model picked from a conversation's own model menu this session, by conversation ID (#3393): it sends there,
+   * whatever the default model in Settings is. Each pick is also kept on this computer (`storePick`), so it outlasts a
+   * restart.
+   */
+  chatModels: Record<string, ChatModel>;
   /** What the next message is: a change for the AI to make, or a read-only question. */
   chatMode: ChatMode;
   /**
@@ -807,6 +814,7 @@ const live = create<State>((set) => ({
   chatTargetSite: null,
   chatSiteGrants: {},
   chatSetAside: {},
+  chatModels: {},
   chatMode: 'edit',
   chatFocus: null,
   chatCommand: null,

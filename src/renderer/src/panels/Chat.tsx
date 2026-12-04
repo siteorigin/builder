@@ -14,6 +14,7 @@ import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, 
 import { fullModelId, providerLabel, remoteServerHost, turnModelText, type TurnModel } from '@shared/turn-model';
 import { localServerKey } from '@shared/local';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
+import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFor, sameChatModel, storedPick, storePick, type ChatModel } from '../lib/chatModel';
 import { newId } from '@shared/ids';
 import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
@@ -614,7 +615,18 @@ export function Chat() {
   const shownConversation = useRef<string | null>(null);
   const history = useStore((s) => s.snapshot?.history);
 
-  const provider = providers.find((p) => p.id === settings?.ai.provider);
+  // This conversation's own model (#3393): the one picked from its menu, else the one its turns went to, else the
+  // default model from Settings. Everything below that works out where a message goes reads it, never the default.
+  // This conversation's pick: one made this session, else one kept from before (read once per conversation, since the
+  // store's selector must return the same object each time it is asked).
+  const sessionPick = useStore((s) => (s.conversation ? s.chatModels[s.conversation.id] : undefined));
+  const conversationKey = conversation?.id;
+  const keptPick = useMemo(() => (conversationKey ? storedPick(conversationKey) : null), [conversationKey]);
+  const picked = sessionPick ?? keptPick ?? undefined;
+  const chatModel = settings ? chatModelFor(settings.ai, providers, conversation?.messages, picked) : null;
+  const defaultModel = settings ? defaultChatModel(settings.ai) : null;
+  const chatSettings = useMemo(() => (settings ? chatAi(settings.ai, chatModel) : undefined), [settings, chatModel?.provider, chatModel?.id]);
+  const provider = providers.find((p) => p.id === chatSettings?.provider);
   const configured = !!provider?.configured;
   /** A local address is available to try. Only a successful check makes it a connected alternative. */
   const anyConnected = providers.some((p) => p.configured && (p.id !== 'local' || p.check?.ok));
@@ -682,7 +694,7 @@ export function Chat() {
   const pending = running || !!(working && !working.result);
   // With no local model chosen, the server's first model takes the next message: asked whenever it may have changed
   // (another conversation, a finished run, coming back to the app), so a server that now runs another model is a switch.
-  const autoLocal = configured && provider?.id === 'local' && !settings?.ai.models.local?.trim() ? (settings?.ai.local.baseURL ?? '') : null;
+  const autoLocal = configured && provider?.id === 'local' && !chatSettings?.models.local?.trim() ? (settings?.ai.local.baseURL ?? '') : null;
   const [serverModel, setServerModel] = useState<{ baseURL: string; id: string | null } | null>(null);
   /** Both questions about the server are asked again when Settings closes: a saved key can change what it answers. */
   const settingsOpen = useStore((s) => s.modal?.kind === 'settings');
@@ -713,7 +725,7 @@ export function Chat() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoLocal, conversation?.id, running, settingsOpen]);
-  const next = nextRecipient(provider, settings?.ai.models, autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null, settings ? localServerKey(settings.ai.local.baseURL) : null);
+  const next = nextRecipient(provider, chatSettings?.models, autoLocal !== null && serverModel?.baseURL === autoLocal ? serverModel.id : null, settings ? localServerKey(settings.ai.local.baseURL) : null);
   // The context that model's server reports, for the length warning. Asked apart from the model, so a server slow to
   // say never holds up the recipient.
   const contextModel = (configured && provider?.id === 'local' && next?.id) || '';
@@ -1355,54 +1367,106 @@ export function Chat() {
   const openSettings = () => setState({ modal: { kind: 'settings', tab: 'ai' } });
   /** Settings at one provider's setup: its key, or the local server. */
   const openProviderSettings = (p: ProviderId) => setState({ modal: { kind: 'settings', tab: 'ai', provider: p } });
-  /** `first`: for Automatic, the model the server listed first just now, which the next message goes to. */
+  /**
+   * This conversation's model (#3393): a pick here changes no other chat and not the default (Make default, or Settings,
+   * does). It is kept with the conversation's ID, and a local one with its server. With AI turned off there is no chat
+   * model to change, so a pick turns AI back on with it as the default, as it always has.
+   * `first`: for Automatic, the model the server listed first just now, which the next message goes to.
+   */
   const chooseModel = async (row: Extract<ModelPickerRow, { kind: 'model' }>, first?: string) => {
-    try {
-      const saved = await saveSettings(row.patch);
-      // The composer's own answer from the server may be older than the list just shown: the next message names this one.
-      if (first && row.provider === 'local' && row.id === null) {
-        probeSeq.current++;
-        setServerModel({ baseURL: saved.ai.local.baseURL, id: first });
+    const now = getState();
+    if (!now.conversation || !now.settings) return;
+    if (now.settings.ai.provider) {
+      const pick: ChatModel = { provider: row.provider, id: row.id, ...(row.provider === 'local' ? { localServer: localServerKey(now.settings.ai.local.baseURL) } : {}) };
+      setState({ chatModels: { ...now.chatModels, [now.conversation.id]: pick } });
+      storePick(now.conversation.id, pick);
+    } else {
+      try {
+        await saveSettings(row.patch);
+      } catch (e) {
+        toast(`The model could not be changed: ${e instanceof Error ? e.message : 'try again'}.`, 'error');
+        return;
       }
+    }
+    // The composer's own answer from the server may be older than the list just shown: the next message names this one.
+    if (first && row.provider === 'local' && row.id === null) {
+      probeSeq.current++;
+      setServerModel({ baseURL: now.settings.ai.local.baseURL, id: first });
+    }
+  };
+  /** Make this conversation's model the one new chats start with. */
+  const makeDefault = async (m: ChatModel, label: string) => {
+    const ai = getState().settings?.ai;
+    if (!ai) return;
+    try {
+      await saveSettings(defaultPatch(m, ai));
+      toast(`New chats now start with ${label}.`, 'info');
     } catch (e) {
-      toast(`The model could not be changed: ${e instanceof Error ? e.message : 'try again'}.`, 'error');
+      toast(`The default model could not be changed: ${e instanceof Error ? e.message : 'try again'}.`, 'error');
     }
   };
   // What the open model menu reads each time Chat renders, so its rows follow the local server's answer and a send.
-  const pickerSource = useRef({ providers, ai: settings?.ai, localListing, sending, inFlight });
-  pickerSource.current = { providers, ai: settings?.ai, localListing, sending, inFlight };
+  const pickerSource = useRef({ providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight });
+  pickerSource.current = { providers, ai: chatSettings, chatModel, defaultModel, localListing, sending, inFlight };
   const modelItems = () => {
-    const { providers: list, ai, localListing: local, sending: busy, inFlight: running } = pickerSource.current;
+    const { providers: list, ai, chatModel: mine, defaultModel: def, localListing: local, sending: busy, inFlight: running } = pickerSource.current;
     if (!ai) return [];
     // The model the running request went to, which may differ from the next message's: a fact, not a choice.
     const thisRequest: MenuItem[] = running ? [{ heading: 'This request' }, { id: 'running', label: turnModelText(running), info: true }, { separator: true }] : [];
-    const items: MenuItem[] = modelPickerRows(list, ai, local).map((row): MenuItem => {
+    const rows = modelPickerRows(list, ai, local);
+    const isDefault = (row: Extract<ModelPickerRow, { kind: 'model' }>) => !!def && sameChatModel({ provider: row.provider, id: row.id }, def);
+    // A provider that can't take a message is one row under its own heading after the ones that can, named once, with
+    // the step that sets it up in the words Settings' Providers list uses (#3393).
+    const unready = new Set(rows.filter((r) => r.kind === 'setup').map((r) => r.provider));
+    const setup: MenuItem[] = rows
+      .filter((r): r is Extract<ModelPickerRow, { kind: 'setup' }> => r.kind === 'setup')
+      .map((row) => ({ id: `s-${row.provider}`, label: row.label, description: row.reason, action: row.action, ariaLabel: `${row.label}, ${row.reason}: ${row.action}`, onSelect: () => openProviderSettings(row.provider) }));
+    const items: MenuItem[] = rows.filter((r) => r.kind !== 'setup' && !(r.kind === 'heading' && unready.has(r.provider))).map((row): MenuItem => {
       if (row.kind === 'heading') return { id: `h-${row.provider}`, heading: row.label };
       if (row.kind === 'info') return { id: `i-${row.provider}`, label: row.label, info: true };
-      if (row.kind === 'setup')
-        return { id: `s-${row.provider}`, label: row.label, hint: row.action, muted: true, ariaLabel: `${row.action} for ${row.label}`, onSelect: () => openProviderSettings(row.provider) };
+      if (row.kind === 'setup') return { id: `s-${row.provider}`, label: row.label };
       return {
         id: `m-${row.provider}-${row.id ?? ''}`,
         label: row.label,
         description: row.description,
-        ariaLabel: `${row.label}, ${providerLabel(row.provider, row.provider === 'local' ? localServerKey(ai.local.baseURL) : null)}`,
+        ariaLabel: `${row.label}, ${providerLabel(row.provider, row.provider === 'local' ? localServerKey(ai.local.baseURL) : null)}${isDefault(row) ? ', the default for new chats' : ''}`,
+        // The model new chats start with is named, so this chat's own model is told apart from it.
+        badge: isDefault(row) ? 'Default' : undefined,
         checked: row.checked,
-        // The message being sent names the model it was written for; a choice waits until it has gone.
-        disabled: busy || undefined,
+        // The message being sent names the model it was written for; a choice waits until it has gone. A model the
+        // server no longer lists stays shown while it is this chat's, but can't be chosen again.
+        disabled: busy || row.description === 'Not listed by the server now' || undefined,
         onSelect: () => {
           void chooseModel(row, local.state === 'listed' ? local.models[0] : undefined);
           focusComposer();
         }
       };
     });
-    return [...thisRequest, ...items, { separator: true }, { id: 'manage', label: 'Manage providers and keys…', icon: <Settings2 />, onSelect: openSettings }];
+    // A pick here is this chat's alone: the menu says so, and offers to make this chat's model the default.
+    const chosen = rows.find((r): r is Extract<ModelPickerRow, { kind: 'model' }> => r.kind === 'model' && r.checked);
+    // A model the server no longer lists can stay this chat's, but is not made anyone else's.
+    const promote: MenuItem[] =
+      mine && chosen && !isDefault(chosen) && chosen.description !== 'Not listed by the server now'
+        ? [{ id: 'make-default', label: `Make ${chosen.label} the default`, description: 'New chats start with it', disabled: busy || undefined, onSelect: () => void makeDefault(mine, chosen.label) }]
+        : [];
+    // What a pick changes is said before the choices: this chat alone, or with AI off, the default for every chat.
+    const scope: MenuItem = { id: 'scope', label: mine ? 'Your pick changes this chat only.' : 'AI is off. Your pick turns it on as the default.', info: true };
+    return [
+      ...thisRequest,
+      scope,
+      ...items,
+      ...(setup.length ? [{ heading: 'Needs setup' }, ...setup] : []),
+      { separator: true },
+      ...promote,
+      { id: 'manage', label: 'Default model and providers…', icon: <Settings2 />, onSelect: openSettings }
+    ];
   };
   /** The local server's models, asked each time the menu opens; only the newest answer is kept. */
   const listLocalModels = () => {
     const seq = ++listingSeq.current;
     setLocalListing({ state: 'loading' });
     void api.ai.localModels().then(
-      (r) => seq === listingSeq.current && setLocalListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server }),
+      (r) => seq === listingSeq.current && setLocalListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
       () => seq === listingSeq.current && setLocalListing({ state: 'listed', ok: false, models: [] })
     );
   };
@@ -1419,7 +1483,7 @@ export function Chat() {
   const openModelMenu = (el: HTMLElement, focusLast = false) => {
     // A key saved or a server set up since the panel last asked shows in the menu once the statuses answer.
     if (!modelMenu.isOpen) void refreshProviders();
-    modelMenu.openAt(el, modelItems, 'Model for your next message', { focusLast, above: true });
+    modelMenu.openAt(el, modelItems, 'Model for this chat', { focusLast, above: true });
   };
   // The model for the next message, which may differ from the one a running turn went to. The model is the part that
   // changes between requests, so it gets the room; the provider is in its name and title. It opens the model menu in
@@ -1439,16 +1503,16 @@ export function Chat() {
       }}
     >
       <Cpu aria-hidden="true" />
-      Use a connected model
+      Choose another model
       <ChevronDown className="caret" aria-hidden="true" />
     </button>
   );
   const modelButton = next ? (
-    <Tooltip label="Change AI model" state={`Next message: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`}>
+    <Tooltip label="Change this chat’s model" state={`This chat: ${recipientText({ ...next, label: fullModelId(next) ?? next.label })}`}>
     <button
       type="button"
       className="btn btn-sm btn-ghost composer-model"
-      aria-label={`${pending && runModelShown ? 'Next: ' : 'Next message: '}${next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change AI provider or model`}
+      aria-label={`${pending && runModelShown ? 'Next: ' : 'This chat: '}${next.id ? `${next.label}, ${providerLabel(next.provider, next.localServer)}` : providerLabel(next.provider, next.localServer)}. Change this chat’s model`}
       {...modelMenu.triggerProps()}
       onClick={(e) => openModelMenu(e.currentTarget)}
       onKeyDown={(e) => {
@@ -1651,9 +1715,10 @@ export function Chat() {
         setSending(false);
         return (toast(`Part of the ${entryNounLower(st.collections[ctx.post.collectionId])} is not saved yet, so the AI would not see it. See the note above its text.`, 'error'), false);
       }
-      // The provider or model may have been changed while the post was saved: this message names the one before.
+      // The conversation's model may have been changed while the post was saved: this message names the one before.
       const now = getState();
-      if (now.settingsSaving || now.settings?.ai.provider !== settings?.ai.provider || (next && now.settings?.ai.models[next.provider] !== settings?.ai.models[next.provider])) {
+      const nowModel = now.settings ? chatModelFor(now.settings.ai, now.providers, now.conversation?.id === conversationId ? now.conversation.messages : conversation.messages, pickFor(now.chatModels, conversationId)) : null;
+      if (now.settingsSaving || !sameChatModel(nowModel, chatModel)) {
         setSending(false);
         return (toast('The AI model changed while your message waited. Check the model under the box and send again.', 'info'), false);
       }
@@ -1664,7 +1729,7 @@ export function Chat() {
     // A colour still being picked is saved before the AI takes the project, which would refuse it.
     sendPicksAhead();
     try {
-      r = await api.ai.send(text.trim(), ctx, conversationId, next ? { provider: next.provider, model: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? null } : {}) } : undefined);
+      r = await api.ai.send(text.trim(), ctx, conversationId, next ? { provider: next.provider, model: next.id, ...(next.provider === 'local' ? { localServer: next.localServer ?? null, ...(next.auto ? { auto: true as const } : {}) } : {}) } : undefined);
     } catch (e) {
       // A send that never got an answer leaves the composer usable, as a refused one does.
       r = { ok: false, message: e instanceof Error && e.message ? e.message : 'Could not start the request.' };
@@ -1878,7 +1943,7 @@ export function Chat() {
   const opening = snap.workspaceKey;
   const stillOpen = () => getState().snapshot?.workspaceKey === opening;
   // Only the latest switch shows, and a thread whose request is still going is shown as main has it (openThread).
-  const show = (pending: Promise<NonNullable<typeof conversation>>, unsent?: (c: NonNullable<typeof conversation>) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles'>) =>
+  const show = (pending: Promise<NonNullable<typeof conversation>>, unsent?: (c: NonNullable<typeof conversation>) => Pick<ReturnType<typeof getState>, 'chatDrafts' | 'chatImages' | 'chatTextFiles' | 'chatModels'>) =>
     void openThread(pending, opening, unsent).then(
       (shown) => shown && focusComposer(),
       (e: Error) => stillOpen() && toast(e.message || 'Could not open that conversation.', 'error')
@@ -1919,7 +1984,7 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id) })) }))
+              ...unsent.map((d) => ({ label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id), chatModels: carryPick(getState().chatModels, d.id, c.id) })) }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
@@ -1987,8 +2052,11 @@ export function Chat() {
     if (!conversation || freshing.current) return;
     freshing.current = true;
     const from = conversation.id;
+    // The model the warning named goes along with the message, unless it is the one a new chat starts with anyway.
+    const ai = getState().settings?.ai;
+    const carried: ChatModel | null = chatModel && !sameChatModel(chatModel, defaultModel) ? { ...chatModel, ...(chatModel.provider === 'local' && ai ? { localServer: localServerKey(ai.local.baseURL) } : {}) } : null;
     const opened = api.ai.newConversation().finally(() => (freshing.current = false));
-    show(opened, (c) => (moveWidened(from, c.id), { chatDrafts: moveDraft(getState().chatDrafts, from, c.id), chatImages: moveImages(getState().chatImages, from, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id) }));
+    show(opened, (c) => (moveWidened(from, c.id), { chatDrafts: moveDraft(getState().chatDrafts, from, c.id), chatImages: moveImages(getState().chatImages, from, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id), chatModels: carryPick(getState().chatModels, from, c.id, carried) }));
   };
 
   /**
@@ -2197,9 +2265,9 @@ export function Chat() {
             {!notReady && (
             <div className="chat-empty-head">
               <h3>
-                {!configured ? (anyConnected && !draftFirst ? 'Choose a connected model' : 'Connect an AI provider') : askMode ? 'Ask how your site works' : 'Describe a change to your site'}
+                {!configured ? (anyConnected && !draftFirst ? 'Choose another model' : 'Connect an AI provider') : askMode ? 'Ask how your site works' : 'Describe a change to your site'}
               </h3>
-              <p>{!configured ? (anyConnected && !draftFirst ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t connected. Another provider is.` : 'Then describe a change, or ask how your site works.') : askMode ? 'The AI answers without changing anything.' : 'You can undo anything the AI changes, like your own edits.'}</p>
+              <p>{!configured ? (anyConnected && !draftFirst ? `${provider?.label ?? 'The provider picked for this conversation'} isn’t set up. Another provider is.` : 'Then describe a change, or ask how your site works.') : askMode ? 'The AI answers without changing anything.' : 'You can undo anything the AI changes, like your own edits.'}</p>
             </div>
             )}
             {!configured ? (
@@ -2945,7 +3013,7 @@ export function Chat() {
           <div className="chat-connect">
             {!draftFirst && anyConnected ? (
               <>
-                <span>{provider?.label ?? 'This conversation’s provider'} isn’t connected. Continue with a provider that is, or connect it again.</span>
+                <span>{provider?.label ?? 'This chat’s provider'} isn’t set up. Choose another model for this chat, or set it up again.</span>
                 <span className="chat-connect-actions">
                   {connectedModelButton(true, true)}
                   <button className="btn btn-sm" onClick={() => (provider ? openProviderSettings(provider.id) : openSettings())}>
