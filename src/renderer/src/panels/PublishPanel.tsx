@@ -21,6 +21,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import { openSiteSettings, siteSectionShown, siteSettingsGroups, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import { Segmented } from '../components/ui';
 import { Disclosure } from '../components/Disclosure';
+import { HostAllowMore } from '../components/HostSignIn';
 import { BuildDetails } from './BuildDetails';
 import { CloudflarePanel } from './CloudflarePanel';
 import { HostMark } from '../components/HostMark';
@@ -1231,6 +1232,8 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 {keptText(env.changed, env.host, env.removed)}
               </span>
             )}
+            {/* A browser sign-in that doesn't allow publishing there: allowed from here, then published again (#2637). */}
+            {outcome.kind === 'failed' && outcome.code === 'permission-required' && outcome.permission && binding && outcome.bindingId === binding.id && <HostAllowMore key={hosting.outcome?.report} provider={binding.provider} need={outcome.permission} disabled={locked} done="Allowed. Publish again." />}
             {outcome.kind === 'failed' &&
               outcome.warnings.map((w, i) => (
                 <span className="export-note-line" key={i}>

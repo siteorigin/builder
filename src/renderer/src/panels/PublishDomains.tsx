@@ -8,12 +8,13 @@
  * serves a bare domain only once its DNS is moved there gets two choices, and the app never changes nameservers itself.
  * A host the app can't add domains at links to its own domain settings instead.
  */
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { CircleAlert, CircleCheck, Clock, CornerDownRight, Ellipsis, ExternalLink, Globe, RefreshCw, ShieldCheck, Split, SquarePen, Trash2, TriangleAlert } from 'lucide-react';
-import { connectedAccount, dnsRecordsInWords, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDnsRecordInWay, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingProviderId, type HostingRemoveDomainResult, type DnsManager } from '@shared/hosting';
+import { connectedAccount, dnsRecordsInWords, HOSTING_DOMAIN_SETTINGS, HOSTING_PROVIDER_LABELS, hostingDomainName, isCloudHostingProvider, type HostingBinding, type HostingDnsRecord, type HostingDnsRecordInWay, type HostingDomain, type HostingDomainDns, type HostingDomainResult, type HostingDomainsResult, type HostingErrorCode, type HostingPermissionNeed, type HostingProviderId, type HostingRemoveDomainResult, type DnsManager } from '@shared/hosting';
 import { hostPublicUrl, publicUrlStanding } from '@shared/public-url';
 import { CopyText } from '../components/CopyText';
+import { HostAllowMore } from '../components/HostSignIn';
 import { Disclosure, DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
 import { Segmented, useMenu, type MenuItem } from '../components/ui';
@@ -40,6 +41,8 @@ interface LeftRecord {
   /** What an add said of records it replaced that could not be kept (#3327), within `text`: nothing else holds them,
    *  so a removal adds to it, and an add again keeps it, until the author dismisses it. */
   replaced?: string;
+  /** What a browser sign-in lacked for the www redirect the note is about (#2637): allowed from beside it. */
+  permission?: HostingPermissionNeed;
 }
 // What each removal left in DNS (#3326), and what came of sending a domain's www to it as it was added (#3328), by target
 // (its binding's ID) and domain: kept here, as the domain's row may be gone, and the dialog may be closed or the project
@@ -56,10 +59,10 @@ const subscribeLeft = (changed: () => void) => {
  * Keep (or with '', forget) the note about `name` on the target: what removing it left in DNS, what came of its www, or
  * records adding it replaced that could not be kept (`replaced`, within `left`).
  */
-function keepLeft(bindingId: string, name: string, left: string, tone: LeftRecord['tone'] = 'warn', replaced?: string) {
+function keepLeft(bindingId: string, name: string, left: string, tone: LeftRecord['tone'] = 'warn', replaced?: string, permission?: HostingPermissionNeed) {
   const { [name]: was, ...rest } = recordsLeft.get(bindingId) ?? NONE_LEFT;
   if (!left && was === undefined) return;
-  const now = left ? { ...rest, [name]: replaced ? { text: left, tone, replaced } : { text: left, tone } } : rest;
+  const now = left ? { ...rest, [name]: { text: left, tone, ...(replaced ? { replaced } : {}), ...(permission ? { permission } : {}) } } : rest;
   if (Object.keys(now).length) recordsLeft.set(bindingId, now);
   else recordsLeft.delete(bindingId);
   leftListeners.forEach((changed) => changed());
@@ -159,13 +162,15 @@ export interface HostingDomainsState {
   adding: string | null;
   removing: string | null;
   /** What the last add came to, when the host refused it: with the records in the domain's way, when it offers to replace them (#3327). */
-  failure: { name: string; code: HostingErrorCode | 'dns-conflict'; message: string; conflict?: { zone: string; records: HostingDnsRecordInWay[]; confirm: string } } | null;
+  failure: { name: string; code: HostingErrorCode | 'dns-conflict'; message: string; conflict?: { zone: string; records: HostingDnsRecordInWay[]; confirm: string }; permission?: HostingPermissionNeed } | null;
   /** What the last check of each domain came to, when the host refused it: kept until a later check of it succeeds. */
   notes: Record<string, string>;
   /** When the host last listed the domains, and the check's number. */
   lastRead: { at: string; seq: number } | null;
   /** What the last Remove of each domain came to, when the host refused it. */
   removeErrors: Record<string, string>;
+  /** What a browser sign-in lacked for the last Remove of each domain the host refused (#2637). */
+  removeNeeds: Record<string, HostingPermissionNeed>;
   /** The DNS record each removed domain left at the host, or that could not be looked for, and what came of each added domain's www: kept until dismissed. */
   left: Record<string, LeftRecord>;
   /** A domain checked on demand that the host no longer lists. */
@@ -206,6 +211,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [lastRead, setLastRead] = useState<HostingDomainsState['lastRead']>(null);
   const [removeErrors, setRemoveErrors] = useState<Record<string, string>>({});
+  const [removeNeeds, setRemoveNeeds] = useState<Record<string, HostingPermissionNeed>>({});
   const targetId = binding?.id ?? '';
   const left = useSyncExternalStore(subscribeLeft, () => recordsLeft.get(targetId) ?? NONE_LEFT);
   const [missingCheck, setMissingCheck] = useState<HostingDomainsState['missingCheck']>(null);
@@ -472,11 +478,12 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
           const added = r.added ?? '';
           const wwwMade = r.www?.status === 'made' ? `Visitors at www.${r.domain.name} are sent to ${r.domain.name}.` : '';
           const wwwSaid = r.www?.status === 'skipped' ? r.www.reason : '';
-          if (r.note) keepLeft(bindingId, r.domain.name, [noteNow && noteNow !== noteBefore ? noteNow.text : '', r.note, added, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', r.note);
+          const wwwNeed = r.www?.status === 'skipped' ? r.www.permission : undefined;
+          if (r.note) keepLeft(bindingId, r.domain.name, [noteNow && noteNow !== noteBefore ? noteNow.text : '', r.note, added, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', r.note, wwwNeed);
           else if (noteNow === noteBefore) {
             const kept = noteNow?.replaced;
             if ((added || wwwMade) && !wwwSaid && !kept) keepLeft(bindingId, r.domain.name, [added, wwwMade].filter(Boolean).join(' '), 'done');
-            else keepLeft(bindingId, r.domain.name, [kept, added, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', kept);
+            else keepLeft(bindingId, r.domain.name, [kept, added, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', kept, wwwNeed);
           }
         }
         if (scope.current !== at || e !== epoch.current) return false;
@@ -495,7 +502,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
             name,
             code: r.code,
             message: r.message || `${name} could not be added. Try again.`,
-            ...(r.code === 'dns-conflict' && r.records.length ? { conflict: { zone: r.zone, records: r.records, confirm: r.confirm } } : {})
+            ...(r.code === 'dns-conflict' && r.records.length ? { conflict: { zone: r.zone, records: r.records, confirm: r.confirm } } : {}),
+            ...(r.code === 'permission-required' && r.permission ? { permission: r.permission } : {})
           });
         return r.ok;
       } finally {
@@ -555,6 +563,8 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
           onRemovedRef.current?.();
         } else {
           setRemoveErrors((now) => ({ ...now, [name]: r.message || `${name} could not be removed. Try again.` }));
+          const need = r.code === 'permission-required' ? r.permission : undefined;
+          setRemoveNeeds(({ [name]: _was, ...rest }) => (need ? { ...rest, [name]: need } : rest));
         }
         return r.ok;
       } finally {
@@ -588,6 +598,7 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
     notes: key ? notes : {},
     lastRead: key ? lastRead : null,
     removeErrors: key ? removeErrors : {},
+    removeNeeds: key ? removeNeeds : {},
     left: key ? left : NONE_LEFT,
     missingCheck: key ? missingCheck : null,
     lastManual: key ? lastManual : null,
@@ -939,6 +950,7 @@ function DomainRow({
   removeDisabled,
   note,
   removeError,
+  allow,
   menu,
   menuReturn,
   onOpen,
@@ -971,6 +983,8 @@ function DomainRow({
   note?: string;
   /** What its last Remove came to, when the host refused it. */
   removeError?: string;
+  /** Allowing what a browser sign-in lacked for that Remove (#2637). */
+  allow?: ReactNode;
   menu: ReturnType<typeof useMenu>;
   /** Where focus goes when this row's menu closes: its button, or the row that took its place. */
   menuReturn: (name: string) => HTMLElement | null;
@@ -1038,6 +1052,7 @@ function DomainRow({
               <CircleAlert size={13} aria-hidden /> Couldn’t remove {domain.name}. {removeError}
             </p>
           )}
+          {removeError && allow}
           {standing.acts && standing.text && (
             <p className="publish-domain-text" data-testid="publish-domain-text">
               {showsRecords ? recordsText(domain, host, dns) : standing.text}
@@ -1363,8 +1378,12 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   const [foldOpen, setFoldOpen] = useState<boolean | undefined>(undefined);
   // The field for another domain, asked for once a domain is already added.
   const [addingAnother, setAddingAnother] = useState(false);
-  /** Whether a bare domain being added on a Cloudflare Pages project also gets its www sent to it (#3328): on until unticked. */
-  const [sendWww, setSendWww] = useState(true);
+  /**
+   * Whether a bare domain being added on a Cloudflare Pages project also gets its www sent to it (#3328): on until
+   * unticked, but off for a browser sign-in (#2637), which allows it only once the author asks for it.
+   */
+  const wwwFirst = !(binding && connectedAccount(connection, binding.connectionId)?.method === 'oauth');
+  const [sendWww, setSendWww] = useState(wwwFirst);
   // Rows the author opened or closed: until then, what needs them most is open.
   const [rowOpen, setRowOpen] = useState<Record<string, boolean>>({});
   const offeredName = useRef<string | null>(null);
@@ -1398,7 +1417,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   }, [state.left, say]);
   useEffect(() => {
     setRowOpen({});
-    setSendWww(true);
+    setSendWww(wwwFirst);
   }, [scopeKey]);
   // A folder on the author's own web server (#2659) has no host to attach a domain at: its DNS points at the server.
   if (!binding || !reachable || !isCloudHostingProvider(binding.provider)) return null;
@@ -1447,7 +1466,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
   /** The domain just added: open on what it needs, with focus on it once its form or choice has gone. */
   const showAdded = (name: string) => {
     setTyped('');
-    setSendWww(true);
+    setSendWww(wwwFirst);
     setAddingAnother(false);
     setRowOpen((now) => ({ ...now, [name]: true }));
     refocus({ name, index: list.length, first: '[data-testid="publish-domain-toggle"]' });
@@ -1679,6 +1698,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
                 removeDisabled={off}
                 note={state.notes[d.name]}
                 removeError={state.removeErrors[d.name]}
+                allow={state.removeNeeds[d.name] && <HostAllowMore key={state.removeErrors[d.name]} provider={provider} need={state.removeNeeds[d.name]} disabled={off} done={`Allowed. Remove ${d.name} again.`} />}
                 menu={menu}
                 menuReturn={(name) => placeFor({ name, index: indexOfMenu.current })}
                 onOpen={(open) => setRowOpen((now) => ({ ...now, [d.name]: open }))}
@@ -1739,7 +1759,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
                 onClick={() => {
                   setAddingAnother(false);
                   setTyped('');
-                  setSendWww(true);
+                  setSendWww(wwwFirst);
                   setProblem('');
                   state.dismissFailure();
                   requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="publish-domain-add-another"]')?.focus());
@@ -1766,6 +1786,7 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
             <CircleAlert size={13} aria-hidden /> {refusal.message}
           </p>
         )}
+        {refusal?.permission && <HostAllowMore key={refusal.message} provider={provider} need={refusal.permission} disabled={off} done={`Allowed. Add ${refusal.name} again.`} />}
         {conflictRefusal && (
           <div className="publish-domain-conflict" data-testid="publish-domain-failure" data-code={conflictRefusal.code}>
             <p className="publish-env-failure" role="alert" id={`${ids}-refusal`}>
@@ -1806,12 +1827,13 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
           ))}
       </Disclosure>
       {/* Outside the fold: the domain's row is gone, and nothing else says its record is still there (#3326). */}
-      {left.map(([name, { text, tone }]) => (
+      {left.map(([name, { text, tone, permission }]) => (
         <div key={name} className="publish-domain-left" role={tone === 'done' ? undefined : 'alert'} data-testid="publish-domain-left" data-domain={name} data-tone={tone}>
           <span className={tone === 'done' ? 'publish-domain-warn is-done' : 'publish-domain-warn'}>
             {tone === 'done' ? <CircleCheck size={13} aria-hidden /> : <TriangleAlert size={13} aria-hidden />}
             <span>{text}</span>
           </span>
+          {permission && <HostAllowMore key={text} provider={provider} need={permission} disabled={off} done={`Allowed. Add ${name} again to send www.${name} here.`} />}
           <button type="button" className="link-btn" aria-label={`Dismiss the note about ${name}`} onClick={() => dismissLeft(name)}>
             Dismiss
           </button>

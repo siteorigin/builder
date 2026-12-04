@@ -5,7 +5,7 @@
  * however it was started. Everything that comes back is checked against the project and the run it was asked for: an
  * answer for a project closed meanwhile, or for an earlier run, changes nothing.
  */
-import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
+import { connectedAccount, HOSTING_CANCELLED, hostingCan, hostWithAccount, type HostingAccount, type HostingBinding, type HostingCheckLiveResult, type HostingPermissionNeed, type HostingConnection, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingPublishResult, type HostingReceipt, type HostingSite, type WebServerBackup, type WebServerIdentityShown } from '@shared/hosting';
 import { runsOnNode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { api, getState, setState } from '../store';
@@ -20,7 +20,7 @@ import { noteSiteOnline } from '../panels/FirstSteps';
  */
 export type PublishOutcome =
   | { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; notes: ExportNote[]; firstPublish: boolean; form: 'contact' | 'signup' | null; laterEdits: boolean; unverified?: string; /** Nothing was sent: the host already serves the website as it builds (#2651). */ upToDate?: true; /** The pages to send a test inquiry from: those of the forms new or changed since the last publish (#2657). */ formTests: string[]; /** The way it went out, and the target it went to: shown only while that way is chosen. */ mode: HostingPublishMode; bindingId: string; /** What a first publish to a web server replaced, backed up first (#2659). */ backup?: WebServerBackup }
-  | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode; backup?: WebServerBackup }
+  | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string; bindingId?: string; mode?: HostingPublishMode; backup?: WebServerBackup; /** What a browser sign-in lacks to publish there (#2637). */ permission?: HostingPermissionNeed }
   /** A web server whose identity needs the author's word before anything is sent to it (#2659). */
   | { kind: 'trust'; identity: WebServerIdentityShown; message: string; bindingId: string; mode?: HostingPublishMode; backup?: WebServerBackup; /** Asked as the app was restarted (#3340): once trusted, it is restarted again, never published, with a first publish's steps still to show. */ restart?: { firstPublish?: FirstPublishGuide } }
   /** A web server folder that holds a website already: the author tries a subfolder, or replaces it (#2659). */
@@ -294,7 +294,7 @@ export async function startHostingRun(o: RunOptions): Promise<RunEnd> {
       // The host no longer has the target, or the token can't reach it (#3073): held, whoever sees it next, until a list
       // of its sites read since says which. A web server's folder is corrected in its own controls (#2659).
       if (r.code === 'not-found' && binding.provider !== 'web-server' && current()) goneTargets.set(binding.id, { bindingId: binding.id, mode: j.mode, provider: binding.provider, report, deleted: false });
-      say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, bindingId: binding.id, ...('details' in r && r.details ? { details: r.details } : {}), ...('backup' in r && r.backup ? { backup: r.backup } : {}) }, report);
+      say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, bindingId: binding.id, ...('details' in r && r.details ? { details: r.details } : {}), ...('backup' in r && r.backup ? { backup: r.backup } : {}), ...(r.code === 'permission-required' && 'permission' in r && r.permission ? { permission: r.permission } : {}) }, report);
     }
     return current() ? { kind: 'done', binding, result: r } : { kind: 'gone' };
   } catch (e) {

@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
-import { HOSTING_PROVIDER_LABELS, type HostingConnectionMethod, type HostingConnectResult, type HostingProviderId } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS, namesInWords, type HostingConnectionMethod, type HostingConnectResult, type HostingPermissionNeed, type HostingProviderId, type HostingSignInRequest } from '@shared/hosting';
 import { api } from '../store';
 import { Spinner } from './ui';
 
@@ -56,9 +56,16 @@ export interface HostSignInProps {
   onUseToken?(): void;
   /** Another account is being added and its token form isn't shown yet: Cancel stops adding it (#3082). */
   onCancel?(): void;
+  /**
+   * What the sign-in is for (#2637): the features the host is asked to allow, and the connection that is signed in
+   * again to allow more, in its place. The main process turns features into the host's own permissions.
+   */
+  request?: HostingSignInRequest;
+  /** The button's words, when it is not signing in for the first time (allowing more, say). */
+  label?: string;
 }
 
-export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel }: HostSignInProps) {
+export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel }: HostSignInProps) {
   const label = HOSTING_PROVIDER_LABELS[provider];
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState('');
@@ -96,7 +103,7 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
     setOther(false);
     setWaitingBoth(true);
     try {
-      const r = await api.project.hostingSignIn(provider);
+      const r = await api.project.hostingSignIn(provider, request);
       if (n !== runs.current) return;
       setWaitingBoth(false);
       if (r.ok) return callbacks.current.onSignedIn(r);
@@ -104,11 +111,12 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
       if (r.code === 'cancelled') return setProblem('');
       setProblem(r.message);
       if (r.code === 'busy') setOther(true);
-      else callbacks.current.onUseToken?.();
+      // Allowing more on a connection that stays as it was: a token is no answer to that.
+      else if (!request?.connectionId) callbacks.current.onUseToken?.();
     } catch {
       if (n !== runs.current) return;
       setWaitingBoth(false);
-      setProblem(`The sign-in to ${label} could not be started. Connect with an API token instead.`);
+      setProblem(`The sign-in to ${label} could not be started. ${request?.connectionId ? 'Try again.' : 'Connect with an API token instead.'}`);
       callbacks.current.onUseToken?.();
     }
   };
@@ -142,7 +150,7 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
       ) : (
         <div className="host-panel-actions">
           <button type="button" className={secondary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} onClick={() => void start()}>
-            Sign in with {label}
+            {buttonLabel ?? `Sign in with ${label}`}
           </button>
           <span className="host-sign-in-hint">Opens {label} in your browser.</span>
           {/* Signing in leads; the token steps are shown only once asked for (#2866). */}
@@ -172,5 +180,44 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
         </div>
       )}
     </div>
+  );
+}
+
+export interface HostAllowMoreProps {
+  provider: HostingProviderId;
+  /** What the sign-in lacks, as the main process said it: the feature, its permissions in the host's words, and the connection. */
+  need: HostingPermissionNeed;
+  disabled: boolean;
+  /** Signed in again on the same connection, now allowing it. */
+  onAllowed?(r: Extract<HostingConnectResult, { ok: true }>): void;
+  /** Said in place of the action once it is allowed, when the author has something to do again (add the domain, say). */
+  done?: string;
+}
+
+/**
+ * Allowing what a browser sign-in lacks (#2637): signs in again on the same connection, asking for what it has and the
+ * feature's permissions, with the sign-in's own waiting and Cancel. The connection keeps its ID, and stays as it was
+ * when the author does not allow them.
+ */
+export function HostAllowMore({ provider, need, disabled, onAllowed, done }: HostAllowMoreProps) {
+  const [allowed, setAllowed] = useState(false);
+  if (allowed && done)
+    return (
+      <p className="host-panel-text" role="status" data-testid={`${provider}-allowed`}>
+        {done}
+      </p>
+    );
+  return (
+    <HostSignIn
+      provider={provider}
+      disabled={disabled}
+      secondary
+      request={{ features: [need.feature], connectionId: need.connectionId }}
+      label={`Allow ${namesInWords(need.permissions)}`}
+      onSignedIn={(r) => {
+        setAllowed(true);
+        onAllowed?.(r);
+      }}
+    />
   );
 }
