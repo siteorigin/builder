@@ -4,6 +4,12 @@
 //
 //   SITEORIGIN_LIVE_VERCEL_TOKEN=… SITEORIGIN_LIVE_NETLIFY_TOKEN=… SITEORIGIN_LIVE_CLOUDFLARE_TOKEN=… node tests/e2e/publish-live.mjs
 //
+// SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN=1 connects Cloudflare through the app's own browser sign-in instead (#2637): the
+// static site signs in asking for Pages alone, and the full site asks the same connection for Workers too. The app's
+// authorize page is opened in this computer's browser for a person to approve (each within the app's five minutes),
+// and Cloudflare's sign-in must be switched on in the build. The Cloudflare token is then used only to delete what was
+// made, so the app publishes with nothing but what the sign-in granted.
+//
 // A host without a token is skipped. SITEORIGIN_LIVE_<HOST>_ACCOUNT picks the account (Vercel team ID, Netlify account
 // ID, Cloudflare account ID) when a token reaches several; otherwise the first the app lists is used. Use a test
 // account: the Cloudflare token needs Pages and Workers write access, and its account a workers.dev subdomain.
@@ -16,9 +22,10 @@
 // carry the baseline security headers and, the fixture being hidden from search engines, X-Robots-Tag: noindex. Every target it created is deleted over the
 // host's API whatever happened, and what could not be is printed at the end. Tokens are never printed: everything this
 // script says goes through a redactor, and the app it launches gets none of the tokens in its environment.
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { createProject, launch, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, desktopCursor, desktopIntents, launch, scratch, step, withTimeout } from './harness.mjs';
 import { LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, deleteTarget, liveHosts, redactor, targetName } from './live-hosts.mjs';
 
 const { run: hosts, skipped } = liveHosts(process.env);
@@ -35,6 +42,9 @@ if (hosts.length && (process.env.DEBUG || process.env.PWDEBUG)) {
 }
 
 for (const h of skipped) console.log(`${h.label}: skipped, no ${h.tokenVar} in the environment.`);
+
+/** Whether Cloudflare connects through the app's browser sign-in rather than with the token (#2637). */
+const SIGN_IN = process.env.SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN === '1';
 
 /** The variable the full site's endpoint reads, and where it answers. */
 const VARIABLE = 'LIVE_PUBLISH_VALUE';
@@ -147,6 +157,28 @@ async function recover(win, host, record, code) {
   record.unsure = true;
 }
 
+/**
+ * Sign in to Cloudflare through the app for `features`, upgrading `connectionId` when given: the authorize page the app
+ * hands the desktop is opened in this computer's browser for a person to approve. Its address is never printed.
+ */
+async function signIn(app, win, features, connectionId) {
+  const mark = await desktopCursor(app);
+  const result = call(win, 'sign-in', 'hostingSignIn', 'cloudflare', { features, ...(connectionId ? { connectionId } : {}) });
+  let opened = null;
+  for (let i = 0; i < 60 && !opened; i++) {
+    const intents = (await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external' && x.target.startsWith('https://dash.cloudflare.com/oauth2/auth'));
+    opened = intents[0]?.target ?? null;
+    if (!opened) await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!opened) fail('sign-in', 'the app opened no Cloudflare authorize page');
+  const asked = new URL(opened).searchParams.get('scope');
+  console.log(`Cloudflare: approve the sign-in in your browser now (asking for: ${asked})`);
+  execFile('open', [opened]);
+  const done = await result;
+  if (!done.ok) fail('sign-in', `${done.code}: ${done.message}`);
+  return done;
+}
+
 /** Make a target for `mode`, publish the project to it, check it live, and delete it. */
 async function publishTo(win, host, accountId, mode, expect) {
   step(`${host.label}: publish a ${mode} site`);
@@ -248,7 +280,9 @@ async function runHost(host) {
       fail('project', 'the fixture project could not be made');
     }
     const fixture = await makeFixture(win, run);
-    const connected = await call(win, 'connect', 'hostingConnect', host.provider, host.token);
+    const browser = SIGN_IN && host.provider === 'cloudflare';
+    if (browser) step(`${host.label}: sign in through the browser for a static site (Pages alone)`);
+    const connected = browser ? await signIn(app, win, ['pages']) : await call(win, 'connect', 'hostingConnect', host.provider, host.token);
     if (!connected.ok) fail('connect', `${connected.code}: ${connected.message}`);
     const accounts = connected.accounts;
     const account = host.account ? accounts.find((a) => a.id === host.account) : accounts[0];
@@ -266,6 +300,11 @@ async function runHost(host) {
       }
       if (mode === 'static') await apply(win, 'static', [{ type: 'site.update', deployTarget: 'static' }]);
       else {
+        if (browser) {
+          step(`${host.label}: sign in again, asking the same connection for Workers too`);
+          const upgraded = await signIn(app, win, ['workers'], connected.connectionId);
+          if (!connected.connectionId || upgraded.connectionId !== connected.connectionId) failures.push(`${host.label}: the upgrade did not keep the connection it replaced`);
+        }
         await addEndpoint(win);
         await apply(win, 'full', [{ type: 'site.update', deployTarget: 'node' }]);
       }

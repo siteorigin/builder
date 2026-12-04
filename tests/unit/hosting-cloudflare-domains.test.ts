@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createCloudflareAdapter } from '../../src/main/hosting/cloudflare';
-import { HostingDnsConflict, HostingError, type EnvTarget, type HostingProviderAdapter } from '../../src/main/hosting/provider';
+import { grantOf, HostingDnsConflict, HostingError, HostingPermissionRequired, signedInAdapter, type EnvTarget, type HostingProviderAdapter } from '../../src/main/hosting/provider';
 import { fakeCloudflare, PENDING_TO_ACTIVE, refusal, type FakeRedirectRule, type FakeZone } from './fake-cloudflare';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
@@ -1721,4 +1721,85 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
   });
 
+});
+
+describe('Cloudflare Pages custom domains with a browser sign-in (#2637)', () => {
+  const CONNECTION = 'hc_0123456789abcdef01234567';
+  /** The adapter as a sign-in's connection calls it, allowing `scopes`. */
+  const signedIn = (adapter: HostingProviderAdapter & Domains, scopes: string[]) => signedInAdapter(adapter, grantOf(adapter.grants!, CONNECTION, scopes)) as HostingProviderAdapter & Domains;
+  const PAGES = ['account-settings.read', 'offline_access', 'page.write'];
+
+  it('adds a domain on outside DNS with Pages alone', async () => {
+    const { adapter, attached } = setup({ apex: () => false });
+    expect(await signedIn(adapter, PAGES).addDomain(TOKEN, TARGET, 'shop.bookshop.example')).toMatchObject({ name: 'shop.bookshop.example', status: 'waiting-dns' });
+    expect(attached()).toEqual(['shop.bookshop.example']);
+  });
+
+  it('asks to allow DNS Write before attaching a domain whose zone is on Cloudflare, never to edit a token', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    cf.dnsDenied.add(cf.zones[0].id);
+    const e = await failure(signedIn(adapter, PAGES).addDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(e).toBeInstanceOf(HostingPermissionRequired);
+    expect(e).toMatchObject({ code: 'permission-required', need: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: CONNECTION }, message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to add DNS records in Cloudflare. Sign in again and allow DNS Write.' });
+    expect(e.message).not.toMatch(/API token/);
+    expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    // Allowed, and still refused: the account's role, which signing in again does not change.
+    const role = await failure(signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(role).not.toBeInstanceOf(HostingPermissionRequired);
+    expect(role).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/your role in this Cloudflare account/) });
+    // A pasted token is told as before.
+    expect(await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › DNS › Edit permission for example.com') });
+  });
+
+  it('asks to allow DNS Write before removing a domain whose DNS is on Cloudflare, with nothing changed', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    cf.requests.length = 0;
+    const e = await failure(signedIn(adapter, PAGES).removeDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(e).toMatchObject({ code: 'permission-required', need: { feature: 'pages-dns', permissions: ['DNS Write'] } });
+    expect(attached()).toEqual(['www.example.com']);
+    expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    // Allowed: removed with its record.
+    expect(await signedIn(adapter, [...PAGES, 'dns.write'].sort()).removeDomain(TOKEN, TARGET, 'www.example.com')).toBeUndefined();
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records).toEqual([]);
+  });
+
+  it('skips the www redirect a sign-in does not allow, saying what to allow, without asking Cloudflare for its rules', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    const withDns = [...PAGES, 'dns.write'].sort();
+    await signedIn(adapter, withDns).addDomain(TOKEN, TARGET, 'example.com');
+    cf.requests.length = 0;
+    const www = await signedIn(adapter, withDns).redirectWww(TOKEN, TARGET, 'example.com');
+    expect(www).toEqual({
+      status: 'skipped',
+      reason: 'www.example.com is not sent to example.com: the Cloudflare sign-in doesn’t allow Dynamic URL Redirects Write. Sign in again and allow it, then add example.com again.',
+      permission: { feature: 'www-redirect', permissions: ['Dynamic URL Redirects Write'], connectionId: CONNECTION }
+    });
+    expect(cf.requests.some((r) => r.path.includes('/rulesets'))).toBe(false);
+    expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    // Allowed: made.
+    expect(await signedIn(adapter, [...withDns, 'dynamic-redirect.write'].sort()).redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'made' });
+  });
+
+  it('leaves a zone another connection also reaches to that connection, rather than asking the sign-in for more', async () => {
+    const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    // A token connected beside the sign-in reaches the project's own account, and may change its DNS.
+    cf.others.set(OTHER, { accounts: [ACCOUNT] });
+    const dns = async () => [OTHER];
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    expect(cf.zones[0].records).toHaveLength(1);
+    // The sign-in may read no records there; the token may.
+    cf.dnsDenied.add(cf.zones[0].id);
+    cf.requests.length = 0;
+    expect(await signedIn(adapter, PAGES).removeDomain(TOKEN, TARGET, 'www.example.com', undefined, undefined, dns)).toBeUndefined();
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records).toEqual([]);
+    expect(cf.requests.filter((r) => r.method === 'DELETE' && r.path.includes('/dns_records/')).map((r) => r.auth)).toEqual([OTHER]);
+    // Nor is its www redirect refused before Cloudflare is asked about the zone.
+    cf.requests.length = 0;
+    await signedIn(adapter, PAGES).redirectWww(TOKEN, TARGET, 'example.com', undefined, dns);
+    expect(cf.requests.some((r) => r.path.includes('/dns_records'))).toBe(true);
+  });
 });

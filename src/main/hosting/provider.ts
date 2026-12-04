@@ -12,7 +12,8 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import { HOSTING_PROVIDER_LABELS, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { HOSTING_PROVIDER_LABELS, type HostingPermissionNeed, type HostingSignInFeature, type HostingAccount, type HostingCapabilities, type HostingDomain, type HostingDomainDns, type HostingErrorCode, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingLiveDeployment, type HostingProviderId, type HostingSite, type HostingTargetKind, type HostingVisitorAccess, type HostingWwwRedirect } from '@shared/hosting';
 import type { BuildOutcome } from '../runtime/manager';
 import type { HostingAuth, HostingRenewal } from './credentials';
 
@@ -276,6 +277,55 @@ export interface HostingProviderAdapter {
    * to the app's loopback listener (loopback.ts) on one of `ports`, at `callbackPath`.
    */
   signIn?: HostingBrowserSignIn;
+  /**
+   * What a sign-in to the host may be asked to allow (#2637), for a host whose sign-in has scopes (Cloudflare's): kept
+   * with the host's client, also while signing in is switched off, so a kept sign-in is read by what it allows.
+   */
+  grants?: HostingGrantPolicy;
+}
+
+/** A host's sign-in scopes (#2637): which each feature needs, and what the author calls them. */
+export interface HostingGrantPolicy {
+  /** What every sign-in asks for, whatever it is for. */
+  readonly base: readonly string[];
+  /** Every scope the app asks for: anything else a host says it granted is not kept. */
+  readonly known: ReadonlySet<string>;
+  /** The scopes `features` need, beyond the base. */
+  scopesFor(features: readonly HostingSignInFeature[]): string[];
+  /** `scopes` as the host's consent page names them (DNS Write), in the order given. */
+  names(scopes: readonly string[]): string[];
+}
+
+/**
+ * A sign-in's grant, as an adapter's call made with it can read it (signInGrant): the connection, what it allows, and
+ * what a feature needs that it does not.
+ */
+export interface SignInGrant {
+  connectionId: string;
+  scopes: readonly string[];
+  /** The scopes `feature` needs that the grant lacks: none when it allows it. */
+  lacking(feature: HostingSignInFeature): string[];
+  /** `scopes` as the host's consent page names them. */
+  names(scopes: readonly string[]): string[];
+}
+
+const grants = new AsyncLocalStorage<SignInGrant>();
+/**
+ * The grant of the sign-in the adapter's call under way was made with (signedInAdapter), or undefined for a pasted token:
+ * so an adapter says what a sign-in lacks in the sign-in's terms, never by asking to edit an API token.
+ */
+export const signInGrant = (): SignInGrant | undefined => grants.getStore();
+
+/** A grant made from `policy` for the connection `connectionId`, which allows `scopes`. */
+export function grantOf(policy: HostingGrantPolicy, connectionId: string, scopes: readonly string[]): SignInGrant {
+  const held = new Set(scopes);
+  return {
+    connectionId,
+    scopes: [...held].sort(),
+    // The base is every sign-in's (its required scope, and the refresh token it holds): only a feature's own scopes can be lacking.
+    lacking: (feature) => policy.scopesFor([feature]).filter((s) => !held.has(s)),
+    names: (s) => policy.names(s)
+  };
 }
 
 /** A host's sign-in through the browser, as the controller drives it (hostingSignIn). */
@@ -287,9 +337,10 @@ export interface HostingBrowserSignIn {
   /**
    * Begin one sign-in that comes back to `redirectUri`: the page the browser opens, the `state` the callback must bring
    * back, and how the code it brings is traded for the sign-in that is kept. `finish` throws a HostingError when the
-   * host refuses the code or cannot be asked.
+   * host refuses the code or cannot be asked. `request.scopes`: what to ask for beyond the policy's base (#2637), for a
+   * host with scopes (HostingProviderAdapter.grants).
    */
-  begin(redirectUri: string, signal: AbortSignal): Promise<{ url: string; state: string; finish(code: string, signal: AbortSignal): Promise<HostingAuth> }>;
+  begin(redirectUri: string, signal: AbortSignal, request?: { scopes: readonly string[] }): Promise<{ url: string; state: string; finish(code: string, signal: AbortSignal): Promise<HostingAuth> }>;
 }
 
 /** The adapters the app has, by provider: a provider without one cannot be connected or published to yet. */
@@ -346,6 +397,20 @@ export class HostingDnsConflict extends HostingError {
   }
 }
 
+/**
+ * A sign-in does not allow what was asked (#2637): signing in again, and allowing what `need` names, does. Its message
+ * says so in the app's own words.
+ */
+export class HostingPermissionRequired extends HostingError {
+  constructor(
+    readonly need: HostingPermissionNeed,
+    message: string
+  ) {
+    super('permission-required', message, { remedy: true });
+    this.name = 'HostingPermissionRequired';
+  }
+}
+
 /** A sign-in's token the host refused outright (#2633): the author signs in to the host again. */
 export class HostingSignInRefused extends HostingError {
   constructor(provider: HostingProviderId) {
@@ -359,8 +424,9 @@ export class HostingSignInRefused extends HostingError {
  * `adapter` as a sign-in's connection calls it (#2633): every call it makes with the sign-in's token that the host
  * refuses outright (HostingError `tokenRefused`) throws HostingSignInRefused, which asks the author to sign in again,
  * in place of the adapter's words for a pasted token. Anything else, and every other property, is the adapter's own.
+ * `grant`: the sign-in's grant (#2637), which each call runs with (signInGrant).
  */
-export function signedInAdapter(adapter: HostingProviderAdapter): HostingProviderAdapter {
+export function signedInAdapter(adapter: HostingProviderAdapter, grant?: SignInGrant): HostingProviderAdapter {
   const again = (e: unknown): never => {
     if (!(e instanceof HostingError) || e.code !== 'auth-rejected' || !e.tokenRefused || e instanceof HostingSignInRefused) throw e;
     // The host's own address, when it said one, is still the answer about where the target is served.
@@ -377,7 +443,8 @@ export function signedInAdapter(adapter: HostingProviderAdapter): HostingProvide
       return (...args: unknown[]) => {
         let out: unknown;
         try {
-          out = (value as (...a: unknown[]) => unknown).apply(target, args);
+          const call = () => (value as (...a: unknown[]) => unknown).apply(target, args);
+          out = grant ? grants.run(grant, call) : call();
         } catch (e) {
           return again(e);
         }

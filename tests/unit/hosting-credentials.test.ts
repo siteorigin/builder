@@ -55,7 +55,9 @@ describe('the hosting credential store', () => {
   const CF_ACCESS = 'cfat_0a1b2c3d4e5f6a7b8c9d0e1f';
   const CF_REFRESH = 'cfrt_9f8e7d6c5b4a39281706f5e4';
   const NETLIFY_OAUTH = 'nfo_5s7u9w1y3a5c7e9g1i3k5m7o';
-  const cloudflare = (expiresAt: number) => ({ kind: 'cloudflare-oauth' as const, accessToken: CF_ACCESS, refreshToken: CF_REFRESH, expiresAt });
+  /** What the sign-in allows, as Cloudflare's token answer said it (#2637). */
+  const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write'];
+  const cloudflare = (expiresAt: number) => ({ kind: 'cloudflare-oauth' as const, accessToken: CF_ACCESS, refreshToken: CF_REFRESH, expiresAt, grantedScopes: CF_SCOPES });
   /** The signal each renewal was handed. */
   const signals: AbortSignal[] = [];
   afterEach(() => {
@@ -99,14 +101,14 @@ describe('the hosting credential store', () => {
     expect(await store.list()).toEqual([
       { id: own.id, provider: 'netlify', accountName: 'Greg’s team', method: 'token' },
       { id: client.id, provider: 'netlify', accountName: 'Client Co', method: 'oauth' },
-      { id: cf.id, provider: 'cloudflare', accountName: 'Studio', method: 'oauth' }
+      { id: cf.id, provider: 'cloudflare', accountName: 'Studio', method: 'oauth', grantedScopes: CF_SCOPES }
     ]);
     expect(JSON.stringify(await store.list())).not.toMatch(/nfp_|nfo_|cfat_|cfrt_/);
     // Another store on the same file reads what was kept, and hands out each connection's own token.
     const other = again();
     expect(await other.access(own.id)).toEqual({ ok: true, token: NETLIFY, expiresAt: Infinity, method: 'token' });
     expect(await other.access(client.id, { provider: 'netlify' })).toEqual({ ok: true, token: NETLIFY_OAUTH, expiresAt: Infinity, method: 'oauth' });
-    expect(await other.access(cf.id)).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR, method: 'oauth' });
+    expect(await other.access(cf.id)).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR, method: 'oauth', scopes: CF_SCOPES });
     // Never another provider's, nor one that is no connection.
     expect(await other.access(cf.id, { provider: 'netlify' })).toMatchObject({ ok: false, code: 'not-connected' });
     expect(await other.access('hc_000000000000000000000000')).toMatchObject({ ok: false, code: 'not-connected' });
@@ -182,18 +184,18 @@ describe('the hosting credential store', () => {
     writes.hold = new Promise((r) => (release = r));
     const settled = vi.fn();
     void Promise.all([first, second]).then(settled);
-    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR, grantedScopes: CF_SCOPES });
     await vi.waitFor(() => expect(writes.count).toBe(2));
     await new Promise((r) => setTimeout(r, 20));
     expect(settled).not.toHaveBeenCalled();
     // A crash here loses nothing the host has not already been asked with: the file still holds the old pair.
     expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe(CF_REFRESH);
     release();
-    const fresh = { ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth' };
+    const fresh = { ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth', scopes: CF_SCOPES };
     expect(await first).toEqual(fresh);
     expect(await second).toEqual(fresh);
     // The rotated pair is what a restarted app reads.
-    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR, grantedScopes: CF_SCOPES });
     if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(await third).toEqual(fresh);
     // Another store on the file, as a restarted app, uses the renewed token without asking again.
@@ -232,19 +234,19 @@ describe('the hosting credential store', () => {
     const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
     writes.fail = 1;
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
-    expect(await store.access(cf.id)).toEqual({ ok: true, token: rotated.accessToken, expiresAt: rotated.expiresAt, method: 'oauth' });
+    expect(await store.access(cf.id)).toEqual({ ok: true, token: rotated.accessToken, expiresAt: rotated.expiresAt, method: 'oauth', scopes: CF_SCOPES });
     expect(asked).toEqual([CF_REFRESH]);
-    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated });
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated, grantedScopes: CF_SCOPES });
     expect(await again().access(cf.id)).toMatchObject({ ok: true, token: rotated.accessToken });
   });
 
   it('never brings back a connection replaced or removed while its renewal could not be written', async () => {
-    const { asked, store } = storeWith(async () => ({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR }));
+    const { asked, store } = storeWith(async () => ({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR, grantedScopes: CF_SCOPES }));
     const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
     writes.fail = 1;
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
     // Forgotten as it now stands, the renewed sign-in, so that is what is revoked.
-    expect(await store.forget(cf.id)).toEqual({ kind: 'cloudflare-oauth', accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    expect(await store.forget(cf.id)).toEqual({ kind: 'cloudflare-oauth', accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR, grantedScopes: CF_SCOPES });
     expect(await store.list()).toEqual([]);
     expect(await store.values()).toEqual([]);
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'not-connected' });
@@ -322,7 +324,7 @@ describe('the hosting credential store', () => {
     // Signed in again meanwhile, with an expiry far off: the connection is that one, kept under its ID.
     const [replaced, renewed] = await Promise.all([store.connect('cloudflare', 'Studio', { ...cloudflare(T0 + HOUR), refreshToken: 'cfrt_replaced_0a0b0c0d0e0f0a0b' }), store.access(again.id)]);
     expect(replaced.id).toBe(again.id);
-    expect(renewed).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR, method: 'oauth' });
+    expect(renewed).toEqual({ ok: true, token: CF_ACCESS, expiresAt: T0 + HOUR, method: 'oauth', scopes: CF_SCOPES });
     expect(asked).toEqual([]);
   });
 
@@ -350,9 +352,9 @@ describe('the hosting credential store', () => {
     // Still in doubt: the refresh token may have been rotated, so it is not sent again.
     expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/has not finished renewing/) });
     expect(asked).toHaveLength(1);
-    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR, grantedScopes: CF_SCOPES });
     await vi.waitFor(() => expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.refreshToken).toBe('cfrt_rotated_9z8y7x6w5v4u3t2s'));
-    expect(await store.access(cf.id)).toEqual({ ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth' });
+    expect(await store.access(cf.id)).toEqual({ ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth', scopes: CF_SCOPES });
     expect(asked).toHaveLength(1);
   });
 
@@ -376,7 +378,7 @@ describe('the hosting credential store', () => {
     writes.hold = new Promise((r) => (release = r));
     const writing = store.connect('vercel', 'Greg', { kind: 'token', token: VERCEL });
     await vi.waitFor(() => expect(writes.count).toBe(2));
-    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR, grantedScopes: CF_SCOPES });
     await new Promise((r) => setTimeout(r, 20));
     writes.hold = null;
     release();
@@ -425,7 +427,85 @@ describe('the hosting credential store', () => {
     const r = await store.access(cf.id);
     expect(r).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/too short/) });
     expect(JSON.stringify(r)).not.toContain(rotated.accessToken);
-    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated });
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toEqual({ kind: 'cloudflare-oauth', ...rotated, grantedScopes: CF_SCOPES });
+  });
+
+  it('keeps what a sign-in allows as each renewal says it, on disk and with the token handed out (#2637)', async () => {
+    const answers: HostingRenewal[] = [
+      { accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR, grantedScopes: ['account-settings.read', 'offline_access'] },
+      // Scopes that could not be read: kept allowing nothing more, never assumed.
+      { accessToken: 'cfat_renewed_2b3c4d5e6f7a8b9c', refreshToken: 'cfrt_rotated_8y7x6w5v4u3t2s1r', expiresAt: T0 + 2 * HOUR, grantedScopes: [] }
+    ];
+    const { file, clock, store, again } = storeWith(async () => answers.shift()!);
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1));
+    expect(await store.access(cf.id)).toEqual({ ok: true, token: 'cfat_renewed_1a2b3c4d5e6f7a8b', expiresAt: T0 + HOUR, method: 'oauth', scopes: ['account-settings.read', 'offline_access'] });
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth.grantedScopes).toEqual(['account-settings.read', 'offline_access']);
+    expect((await again().list())[0]).toMatchObject({ grantedScopes: ['account-settings.read', 'offline_access'] });
+    clock.now = T0 + HOUR;
+    expect(await store.access(cf.id)).toMatchObject({ ok: true, token: 'cfat_renewed_2b3c4d5e6f7a8b9c', scopes: [] });
+    expect(JSON.parse(readFileSync(file, 'utf8')).connections[0].auth).toMatchObject({ refreshToken: 'cfrt_rotated_8y7x6w5v4u3t2s1r', grantedScopes: [] });
+  });
+
+  it('reads a sign-in’s scopes and accounts only as kept: sorted, once each, and only on a Cloudflare sign-in', async () => {
+    const { file, store } = storeWith();
+    const entry = { id: 'hc_0123456789abcdef01234567', provider: 'cloudflare', accountName: 'Studio', auth: cloudflare(T0 + HOUR) };
+    writeFileSync(file, JSON.stringify({ connections: [{ ...entry, accounts: ['a1', 'b2'] }] }));
+    expect(await store.list()).toEqual([{ id: entry.id, provider: 'cloudflare', accountName: 'Studio', method: 'oauth', grantedScopes: CF_SCOPES, accounts: ['a1', 'b2'] }]);
+    for (const bad of [
+      { connections: [{ ...entry, auth: { ...entry.auth, grantedScopes: ['page.write', 'account-settings.read'] } }] },
+      { connections: [{ ...entry, auth: { ...entry.auth, grantedScopes: ['page.write', 'page.write'] } }] },
+      { connections: [{ ...entry, auth: { ...entry.auth, grantedScopes: 'page.write' } }] },
+      { connections: [{ ...entry, auth: { ...entry.auth, grantedScopes: ['has space'] } }] },
+      { connections: [{ ...entry, auth: { kind: 'cloudflare-oauth', accessToken: CF_ACCESS, refreshToken: CF_REFRESH, expiresAt: T0 } }] },
+      { connections: [{ ...entry, accounts: ['b2', 'a1'] }] },
+      { connections: [{ ...entry, provider: 'vercel', auth: { kind: 'token', token: VERCEL }, accounts: ['a1'] }] }
+    ]) {
+      writeFileSync(file, JSON.stringify(bad));
+      await expect(store.list(), JSON.stringify(bad)).rejects.toThrow(/damaged/);
+    }
+  });
+
+  it('never keeps a sign-in for more accounts than it reads back, so one never hides every connection (#2637)', async () => {
+    const { file, store } = storeWith();
+    await store.connect('netlify', 'Studio', { kind: 'token', token: NETLIFY });
+    const before = readFileSync(file, 'utf8');
+    const many = Array.from({ length: 1001 }, (_, i) => `acc${String(i).padStart(4, '0')}`);
+    await expect(store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: many })).rejects.toThrow(/more than 1000 Cloudflare accounts/);
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    // As many as it reads back are kept, and read back.
+    const kept = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: many.slice(0, 1000) });
+    expect((await store.list()).find((c) => c.id === kept.id)?.accounts).toHaveLength(1000);
+  });
+
+  it('puts a sign-in in another’s place, under its ID, only for the same accounts, and says what it replaced (#2637)', async () => {
+    const { store } = storeWith();
+    const first = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: ['b2', 'a1', 'a1'] });
+    expect((await store.list())[0]).toMatchObject({ accounts: ['a1', 'b2'] });
+    const wider = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_wider_0a1b2c3d4e5f6a7b8c', refreshToken: 'cfrt_wider_9f8e7d6c5b4a392817', expiresAt: T0 + HOUR, grantedScopes: [...CF_SCOPES, 'workers-scripts.write'].sort() };
+    // Another account set: nothing changes.
+    await expect(store.connect('cloudflare', 'Studio', wider, { replace: first.id, accounts: ['a1'] })).rejects.toThrow(/other Cloudflare accounts/);
+    expect(await store.values()).toEqual(expect.arrayContaining([CF_ACCESS, CF_REFRESH]));
+    const replaced = await store.connect('cloudflare', 'Studio', wider, { replace: first.id, accounts: ['a1', 'b2'] });
+    expect(replaced).toMatchObject({ id: first.id, grantedScopes: wider.grantedScopes, superseded: cloudflare(T0 + HOUR) });
+    expect(await store.list()).toEqual([{ id: first.id, provider: 'cloudflare', accountName: 'Studio', method: 'oauth', grantedScopes: wider.grantedScopes, accounts: ['a1', 'b2'] }]);
+    expect((await store.values()).sort()).toEqual([wider.accessToken, wider.refreshToken].sort());
+    // The same grant again replaces nothing it would have to revoke.
+    expect(await store.connect('cloudflare', 'Studio', wider, { replace: first.id, accounts: ['a1', 'b2'] })).not.toHaveProperty('superseded');
+  });
+
+  it('never puts a sign-in in the place of one whose renewal may still rotate its refresh token', async () => {
+    let answer!: (r: HostingRenewal) => void;
+    const { store } = storeWith(() => new Promise((resolve) => (answer = resolve)), { renewTimeoutMs: 20 });
+    const cf = await store.connect('cloudflare', 'Studio', cloudflare(T0 - 1), { accounts: ['a1'] });
+    expect(await store.access(cf.id)).toMatchObject({ ok: false, code: 'failed' });
+    const wider = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_wider_0a1b2c3d4e5f6a7b8c', refreshToken: 'cfrt_wider_9f8e7d6c5b4a392817', expiresAt: T0 + HOUR, grantedScopes: CF_SCOPES };
+    await expect(store.connect('cloudflare', 'Studio', wider, { replace: cf.id, accounts: ['a1'] })).rejects.toThrow(/has not finished renewing/);
+    // Once it answers, the rotated sign-in is the one replaced, and said, for its refresh token to be revoked.
+    answer({ accessToken: 'cfat_renewed_1a2b3c4d5e6f7a8b', refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s', expiresAt: T0 + HOUR });
+    await vi.waitFor(async () => expect(await store.values()).toContain('cfrt_rotated_9z8y7x6w5v4u3t2s'));
+    const kept = await store.connect('cloudflare', 'Studio', wider, { replace: cf.id, accounts: ['a1'] });
+    expect(kept.superseded).toMatchObject({ refreshToken: 'cfrt_rotated_9z8y7x6w5v4u3t2s' });
+    expect(await store.values()).not.toContain('cfrt_rotated_9z8y7x6w5v4u3t2s');
   });
 
   it('replaces a pasted token only under the connection named to be replaced, keeping its ID', async () => {

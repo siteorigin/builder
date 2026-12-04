@@ -425,7 +425,7 @@ const HOSTING_BRIDGE = `
     : key === 'hostingDisconnect' ? async (provider) => (window.__calls.push(['disconnect', provider]), (window.__connected = []), { ok: true, connection: { provider: 'netlify', available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}) })
     // Signing in through the browser (#2636): held until the test answers it with window.__settleSignIn(answer), or
     // 'reject'; Cancel answers it as called off, as the main process does.
-    : key === 'hostingSignIn' ? (provider) => new Promise((resolve, reject) => { window.__calls.push(['signIn', provider]); window.__settleSignIn = (answer) => ((window.__settleSignIn = undefined), answer === 'reject' ? reject(new Error('The main process went away.')) : resolve(answer)); })
+    : key === 'hostingSignIn' ? (provider, request) => new Promise((resolve, reject) => { window.__calls.push(request === undefined ? ['signIn', provider] : ['signIn', provider, request]); window.__settleSignIn = (answer) => ((window.__settleSignIn = undefined), answer === 'reject' ? reject(new Error('The main process went away.')) : resolve(answer)); })
     : key === 'hostingSignInCancel' ? async () => (window.__calls.push(['signInCancel']), window.__settleSignIn ? (window.__settleSignIn({ ok: false, code: 'cancelled', message: 'The sign-in was called off.' }), 'requested') : 'not-found')
     : key === 'hostingListSites' ? async (provider, connectionId) => window.__listAnswers?.[connectionId] ?? window.__listAnswer ?? { ok: true, user: 'Sam Example', accounts: window.__teams, sites: window.__sites }
     : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
@@ -4061,6 +4061,27 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-testid="publish-env-row"]')?.dataset.name`)).toBe('LOCAL_KEY');
     });
 
+    it('offers to allow what a Cloudflare sign-in lacks to read a Worker’s variables, and reads them again once allowed (#2637)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      const need = { feature: 'workers', permissions: ['Workers Scripts Write'], connectionId: ID };
+      const said = 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Workers. Sign in again and allow Workers Scripts Write.';
+      await open({
+        state: full(),
+        setup: `${ENV} window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } }; window.__binding = { ...window.__binding, connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__envAnswer = { ok: false, code: 'permission-required', message: ${JSON.stringify(said)}, permission: ${JSON.stringify(need)} };`
+      });
+      const env = page.getByTestId('publish-env');
+      await expect.poll(() => env.innerText()).toContain(said);
+      const reads = () => page.evaluate<number>("window.__calls.filter((c) => c[0] === 'env').length");
+      const before = await reads();
+      await env.getByRole('button', { name: 'Allow Workers Scripts Write' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect((await page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'signIn')")).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['workers'], connectionId: ID }]);
+      await page.evaluate(`window.__envAnswer = null; window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: '${ID}', name: 'Studio', method: 'oauth' }], browserSignIn: true, capabilities: { targets: window.__cfTargets } }, connectionId: '${ID}', accounts: [{ id: 'acc-a', name: 'Studio' }] })`);
+      await expect.poll(() => place('HOST_KEY')).toBe('host');
+      expect(await reads()).toBeGreaterThan(before);
+      expect(await env.innerText()).not.toContain(said);
+    });
+
     it('says where each variable is set, sets one typed or sent from .env only when asked, and never shows a value', async () => {
       await open({ state: full(), setup: ENV });
       await expect.poll(() => place('MISSING_B')).toBe('none');
@@ -5125,6 +5146,27 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     });
 
+    it('offers to allow what a browser sign-in lacks when a publish needs it, and keeps Publish available rather than held as refused (#2637)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      await open({ setup: `window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare'];` });
+      await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      const said = 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.';
+      await page.evaluate(`window.__settlePublish({ ok: false, code: 'permission-required', message: ${JSON.stringify(said)}, warnings: [], permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: '${ID}' } })`);
+      const outcome = page.getByTestId('publish-outcome');
+      await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('permission-required');
+      expect(await outcome.innerText()).toContain(said);
+      // Not a refusal of the connection: Publish is not held, and the account row says nothing of one.
+      expect(await publishButton().getAttribute('aria-disabled')).toBeNull();
+      expect(await host().getByTestId('cloudflare-connection').innerText()).not.toMatch(/refused/);
+      await outcome.getByRole('button', { name: 'Allow Pages Write' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect((await page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'signIn')")).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages'], connectionId: ID }]);
+      await page.evaluate(`window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: '${ID}', name: 'Studio', method: 'oauth' }], browserSignIn: true, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: false } } } }, connectionId: '${ID}', accounts: [{ id: 'acc-a', name: 'Studio' }] })`);
+      await expect.poll(() => outcome.getByTestId('cloudflare-allowed').innerText()).toBe('Allowed. Publish again.');
+    });
+
     const CF_BOUND = "window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0f0123456789abcdef012345', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static', receipt: null }; window.__connected = ['cloudflare'];";
     const CF_REFUSED = { code: 'auth-rejected', message: 'Cloudflare refused the API token. It may be mistyped, rolled or expired: create a new token, then connect again.' };
     /** A publish of the target as it stands, stopped before building with `answer`. */
@@ -6121,12 +6163,79 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
       await expect.poll(() => cf.getByTestId('cloudflare-projects').textContent()).toContain('studio-site.pages.dev');
       expect(await cf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
-      expect(await calls('signIn')).toEqual([['signIn', 'cloudflare'], ['signIn', 'cloudflare']]);
+      expect(await calls('signIn')).toEqual([['signIn', 'cloudflare', { features: ['pages'] }], ['signIn', 'cloudflare', { features: ['pages'] }]]);
 
       // Netlify's sign-in is switched off on its own: its card offers the token alone.
       await showHost('Netlify');
       await card('publish-netlify').getByLabel('Personal access token', { exact: true }).waitFor();
       expect(await signInButton('publish-netlify').count()).toBe(0);
+    });
+
+    it('asks a Cloudflare sign-in for what the way shown publishes with, and allows more on the same connection where it may not (#2637)', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['cloudflare'];" });
+      await showHost('Cloudflare');
+      const cf = card('host-panel-cloudflare');
+      await signInButton('host-panel-cloudflare').click();
+      await waitingForBrowser();
+      expect(await calls('signIn')).toEqual([['signIn', 'cloudflare', { features: ['pages'] }]]);
+      // Allowed only what every sign-in asks for: the account is read, and the listing says what it lacks for each kind.
+      const id = `hc_5${'1'.padStart(23, '0')}`;
+      const lacks = (...features: string[]) => JSON.stringify(features.map((f) => ({ feature: f, permissions: [f === 'pages' ? 'Pages Write' : 'Workers Scripts Write'], connectionId: id })));
+      await page.evaluate(`window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]; window.__cf.sites = []; window.__cf.listAnswer = { ok: true, connectionId: '${id}', accounts: window.__cf.accounts, sites: [], permissions: ${lacks('pages', 'workers')} }`);
+      await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]));
+      expect(await page.evaluate<string>('window.__hostAccounts.cloudflare[0].id')).toBe(id);
+      const note = cf.getByTestId('cloudflare-permission');
+      await expect.poll(() => note.innerText()).toContain('This sign-in doesn’t allow publishing sites. Allow Pages Write to publish them in Studio.');
+      // Never the token's advice: a sign-in has no token to edit.
+      expect(await note.innerText()).not.toMatch(/token/i);
+      const allow = note.getByRole('button', { name: 'Allow Pages Write' });
+      await allow.click();
+      await waitingForBrowser();
+      expect((await calls('signIn')).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages'], connectionId: id }]);
+      // The sign-in's own waiting and Cancel.
+      await expect.poll(() => note.innerText()).toContain('Waiting for you to sign in to Cloudflare in your browser');
+      await note.getByRole('button', { name: 'Cancel' }).click();
+      await allow.waitFor();
+      expect((await calls('signInCancel')).length).toBe(1);
+      // Turned off again at Cloudflare: what it said, and no token offered in its place.
+      await allow.click();
+      await waitingForBrowser();
+      await page.evaluate(`window.__settleSignIn({ ok: false, code: 'permission-required', message: 'Cloudflare didn’t allow Pages Write, so the sign-in you had was kept. Sign in again and allow it.', permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: '${id}' } })`);
+      await expect.poll(() => note.innerText()).toContain('so the sign-in you had was kept');
+      expect(await cf.getByLabel('API token', { exact: true }).count()).toBe(0);
+      expect(await cf.getByTestId('cloudflare-connection').innerText()).toBe('Connected to Studio');
+      // Allowed: the same connection, read again, publishes sites there.
+      await allow.click();
+      await waitingForBrowser();
+      await page.evaluate(`(() => {
+        window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }];
+        window.__cf.sites = [{ id: 'studio-site', name: 'studio-site', accountId: 'acc-a', kind: 'pages', url: 'https://studio-site.pages.dev' }];
+        window.__cf.listAnswer = { ok: true, connectionId: '${id}', accounts: window.__cf.accounts, sites: window.__cf.sites, permissions: ${lacks('workers')} };
+        const account = window.__hostAccounts.cloudflare[0];
+        window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [account], browserSignIn: true, capabilities: { targets: window.__cfTargets } }, connectionId: account.id, accounts: window.__cf.accounts });
+      })()`);
+      await expect.poll(() => note.count()).toBe(0);
+      await expect.poll(() => cf.getByTestId('cloudflare-projects').textContent()).toContain('studio-site.pages.dev');
+      expect(await page.evaluate('window.__hostAccounts.cloudflare.length')).toBe(1);
+
+      // Making a site a sign-in turns out not to allow: what to allow, beside what Cloudflare said.
+      await page.evaluate(`window.__cf.createAnswer = { ok: false, code: 'permission-required', message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.', permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: '${id}' } }`);
+      await cf.getByLabel('Your website’s address').fill('shop');
+      await cf.getByRole('button', { name: 'Create site' }).click();
+      await expect.poll(() => cf.getByTestId('cloudflare-problem').innerText()).toContain('Sign in again and allow Pages Write.');
+      expect(await cf.getByRole('link', { name: 'Open API tokens in Cloudflare' }).count()).toBe(0);
+      await cf.getByRole('button', { name: 'Allow Pages Write' }).click();
+      await waitingForBrowser();
+      expect((await calls('signIn')).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages'], connectionId: id }]);
+      await page.evaluate('window.__settleSignIn({ ok: false, code: "cancelled", message: "The sign-in was called off." })');
+      await cf.getByRole('button', { name: 'Allow Pages Write' }).waitFor();
+
+      // Allowed, and refused all the same by the account: its role, which signing in again would not change.
+      await page.evaluate(`window.__cf.createAnswer = null; window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]; window.__cf.listAnswer = { ok: true, connectionId: '${id}', accounts: window.__cf.accounts, sites: [], permissions: ${lacks('workers')} }`);
+      await page.evaluate(`(() => { const d = document.querySelector('[data-testid="cloudflare-projects"]'); (d.closest('details') ?? d.querySelector('details')).open = true; })()`);
+      await cf.getByRole('button', { name: 'Check again' }).first().click();
+      await expect.poll(() => note.innerText()).toContain('Cloudflare doesn’t let this sign-in publish sites in Studio: your role in the account may not allow it. Sign in with an account that can, or ask the account’s owner.');
+      expect(await note.getByRole('button', { name: /^Allow / }).count()).toBe(0);
     });
 
     it('signs out of Cloudflare, saying when Cloudflare could not be told to revoke the sign-in', async () => {
@@ -7708,6 +7817,82 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await openDomains();
       await add('test-studio.org');
       expect(await offer().count()).toBe(0);
+    });
+
+    it('starts www unticked for a Cloudflare browser sign-in, and allows what it lacks beside a refused add, a refused removal and a skipped www, keeping what was typed (#2637)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      const PAGES = `${DOMAINS} window.__connected = ['netlify', 'cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true }, worker: { modes: ['full'], env: true, domains: true } }; window.__binding = { ...window.__binding, connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-pages', siteName: 'studio-pages', mode: 'static' };`;
+      const need = (feature: string, permissions: string[]) => ({ feature, permissions, connectionId: ID });
+      const DNS = need('pages-dns', ['DNS Write']);
+      const DNS_SAID = 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to add DNS records in Cloudflare. Sign in again and allow DNS Write.';
+      const ANSWER = `window.__addAnswer = (request) => { if (window.__refuseAdd) return window.__refuseAdd; const d = window.__makeDomain(request.name); window.__domains = [...window.__domains.filter((x) => x.name !== d.name), d]; return { ok: true, domain: structuredClone(d), ...(window.__wwwAnswer ? { www: window.__wwwAnswer } : {}) }; };`;
+      await open({ setup: `${PAGES} ${ANSWER} window.__signIn = ['cloudflare'];` });
+      await openDomains();
+      const field = () => section().getByRole('textbox', { name: 'Your domain' });
+      const offer = () => section().getByTestId('publish-domain-www');
+      const note = (name: string) => page.locator(`[data-testid="publish-domain-left"][data-domain="${name}"]`);
+      const settleUpgrade = `(() => {
+        const account = { id: '${ID}', name: 'Studio', method: 'oauth' };
+        window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [account], browserSignIn: true, capabilities: { targets: window.__cfTargets } }, connectionId: '${ID}', accounts: [{ id: 'acc-a', name: 'Studio' }] });
+      })()`;
+
+      // Off at first for a browser sign-in, which allows the redirect only once the author asks for it.
+      if (!(await field().count())) await section().getByTestId('publish-domain-add-another').click();
+      await field().fill('test-studio.org');
+      const box = offer().getByRole('checkbox', { name: 'Also send www.test-studio.org here' });
+      expect(await box.isChecked()).toBe(false);
+      await box.check();
+
+      // A refused add: what to allow is offered beside it, and the domain and the box stay as they were.
+      await page.evaluate(`window.__refuseAdd = { ok: false, code: 'permission-required', message: ${JSON.stringify(DNS_SAID)}, permission: ${JSON.stringify(DNS)} }`);
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      const failure = section().getByTestId('publish-domain-failure');
+      await expect.poll(() => failure.innerText()).toContain(DNS_SAID);
+      expect(await failure.getAttribute('data-code')).toBe('permission-required');
+      expect(await section().innerText()).not.toMatch(/API token/);
+      expect(await field().inputValue()).toBe('test-studio.org');
+      expect(await box.isChecked()).toBe(true);
+      const allow = section().getByRole('button', { name: 'Allow DNS Write' });
+      await allow.click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect((await calls('signIn')).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages-dns'], connectionId: ID }]);
+      // Waiting, with the sign-in's own Cancel.
+      await expect.poll(() => section().getByTestId('cloudflare-sign-in').innerText()).toContain('Waiting for you to sign in to Cloudflare in your browser');
+      await page.evaluate(settleUpgrade);
+      await expect.poll(() => section().getByTestId('cloudflare-allowed').innerText()).toBe('Allowed. Add test-studio.org again.');
+      expect(await field().inputValue()).toBe('test-studio.org');
+      expect(await box.isChecked()).toBe(true);
+
+      // Added, but its www skipped for what the sign-in lacks: allowed from beside the note.
+      const WWW = need('www-redirect', ['Dynamic URL Redirects Write']);
+      const reason = 'www.test-studio.org is not sent to test-studio.org: the Cloudflare sign-in doesn’t allow Dynamic URL Redirects Write. Sign in again and allow it, then add test-studio.org again.';
+      await page.evaluate(`window.__refuseAdd = null; window.__wwwAnswer = { status: 'skipped', reason: ${JSON.stringify(reason)}, permission: ${JSON.stringify(WWW)} }`);
+      await section().getByRole('button', { name: 'Add domain' }).click();
+      await expect.poll(() => note('test-studio.org').count()).toBe(1);
+      expect(await note('test-studio.org').innerText()).toContain(reason);
+      await note('test-studio.org').getByRole('button', { name: 'Allow Dynamic URL Redirects Write' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect((await calls('signIn')).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['www-redirect'], connectionId: ID }]);
+      // Turned off again: said there, and offered again.
+      await page.evaluate(`window.__settleSignIn({ ok: false, code: 'permission-required', message: 'Cloudflare didn’t allow Dynamic URL Redirects Write, so the sign-in you had was kept. Sign in again and allow it.', permission: ${JSON.stringify(WWW)} })`);
+      await expect.poll(() => note('test-studio.org').innerText()).toContain('so the sign-in you had was kept');
+      expect(await note('test-studio.org').getByRole('button', { name: 'Allow Dynamic URL Redirects Write' }).count()).toBe(1);
+      await note('test-studio.org').getByRole('button', { name: 'Allow Dynamic URL Redirects Write' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      await page.evaluate(settleUpgrade);
+      await expect.poll(() => note('test-studio.org').innerText()).toContain('Allowed. Add test-studio.org again to send www.test-studio.org here.');
+
+      // A refused removal: what to allow beside what it said, in the domain's row.
+      await page.evaluate(`window.__removeAnswer = () => ({ ok: false, code: 'permission-required', message: ${JSON.stringify(DNS_SAID)}, permission: ${JSON.stringify(DNS)} })`);
+      await choose('test-studio.org', 'Remove…');
+      const question = page.getByRole('dialog', { name: 'Remove test-studio.org?' });
+      await question.getByRole('button', { name: 'Remove domain' }).click();
+      const row = domain('test-studio.org');
+      await expect.poll(() => row.getByTestId('publish-domain-remove-error').innerText()).toContain(DNS_SAID);
+      await row.getByRole('button', { name: 'Allow DNS Write' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      await page.evaluate(settleUpgrade);
+      await expect.poll(() => row.getByTestId('cloudflare-allowed').innerText()).toBe('Allowed. Remove test-studio.org again.');
     });
 
     it('matches inline button heights to their adjacent fields across the Publish dialog (#2867)', async () => {

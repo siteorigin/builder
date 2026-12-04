@@ -80,7 +80,7 @@ import { recordName, shownDomain } from './hosting/shown-domain';
 import { DEPLOY_BINDING_ID_RE, DEPLOY_STATE_FILE, deployBindingsFit, publicHttpsUrl, publishesWith, readDeployBinding, readDeployBindings, readDeployBindingsToReplace, readFormerDeployBindings, writeDeployBindings, type DeployOwner } from './hosting/binding';
 import type { HandoverHost } from './handover';
 import { LOOPBACK_TIMEOUT_MS, LoopbackError, startLoopback, type Loopback } from './hosting/loopback';
-import { HostingDnsConflict, HostingError, HostingSignInRefused, signedInAdapter, UnconfirmedAddressError, type EnvTarget, type HostingDnsTokens, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
+import { grantOf, HostingDnsConflict, HostingError, HostingPermissionRequired, HostingSignInRefused, signedInAdapter, UnconfirmedAddressError, type EnvTarget, type HostingDnsTokens, type HostingProviderAdapter, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
 import { createCloudflareAdapter } from './hosting/cloudflare';
@@ -138,6 +138,11 @@ import {
   type HostingVisitorAccessResult,
   type HostingVisitorAccess,
   type HostingWwwRedirect,
+  type HostingPermissionNeed,
+  type HostingSignInFeature,
+  HOSTING_SIGNIN_FEATURE_DOING,
+  isHostingSignInFeature,
+  namesInWords,
   type AdoptPublishingRequest,
   type AdoptPublishingResult,
   type FormerPublishingResult,
@@ -9652,8 +9657,28 @@ export class Controller {
 
   /** What went wrong at a provider, said without any of `secrets`. */
   private hostingFailed(e: unknown, secrets: readonly string[]): HostingFailure {
+    if (e instanceof HostingPermissionRequired) return Controller.permissionFailure(e.need, redactSecrets(e.message, secrets));
     if (e instanceof HostingError) return { ok: false, code: e.code, message: redactSecrets(e.message, secrets) };
     return { ok: false, code: 'failed', message: redactSecrets(`The host could not be reached: ${e instanceof Error ? e.message : String(e)}`, secrets) };
+  }
+
+  /**
+   * A sign-in that does not allow what was asked (#2637), as the editor is told it: what to sign in again and allow, on
+   * which connection. One that names no connection the editor could sign in again to is told as a refusal.
+   */
+  private static permissionFailure(need: HostingPermissionNeed, message: string): HostingFailure {
+    const ok = isHostingSignInFeature(need.feature) && HOSTING_CONNECTION_ID_RE.test(need.connectionId) && Array.isArray(need.permissions) && need.permissions.length > 0 && need.permissions.every((p) => typeof p === 'string' && p.length > 0 && p.length <= 80);
+    return ok ? { ok: false, code: 'permission-required', message, permission: { feature: need.feature, permissions: [...need.permissions], connectionId: need.connectionId } } : { ok: false, code: 'auth-rejected', message };
+  }
+
+  /** That `provider`'s sign-in does not allow `feature`, lacking `permissions` (#2637), in the app's words. */
+  private static permissionMessage(provider: HostingProviderId, feature: HostingSignInFeature, permissions: readonly string[]): string {
+    return `The ${HOSTING_PROVIDER_LABELS[provider]} sign-in doesn’t allow SiteOrigin Builder to ${HOSTING_SIGNIN_FEATURE_DOING[feature]}. Sign in again and allow ${namesInWords(permissions)}.`;
+  }
+
+  /** What publishing to a kind of target asks of a sign-in with scopes (#2637): nothing, for a kind no feature names. */
+  private static kindFeature(kind: HostingTargetKind): HostingSignInFeature | undefined {
+    return kind === 'pages' ? 'pages' : kind === 'worker' ? 'workers' : undefined;
   }
 
   /** `provider` as the editor is told of it: each account connected to it, by the name the host gives it, and how. Never a secret. */
@@ -9775,7 +9800,17 @@ export class Controller {
    * given, is the connection it takes the place of, for the same account only (#2653): any other is kept beside those
    * connected, as another account's.
    */
-  private async hostingKeep(provider: HostingProviderId, adapter: HostingProviderAdapter, auth: HostingAuth, o: { signal?: AbortSignal; beforeKeep?: () => boolean; replace?: string } = {}): Promise<HostingConnectResult> {
+  /*
+   * `upgrade` (#2637): the connection a Cloudflare sign-in was asked to allow more on, which it takes the place of under
+   * the same ID, for exactly the accounts that one reaches, and only once it allows everything `wanted` (what that one
+   * allowed, and what `features` need): else that connection is kept as it was, and the author is told what to allow.
+   */
+  private async hostingKeep(
+    provider: HostingProviderId,
+    adapter: HostingProviderAdapter,
+    auth: HostingAuth,
+    o: { signal?: AbortSignal; beforeKeep?: () => boolean; replace?: string; upgrade?: string; wanted?: readonly string[]; features?: readonly HostingSignInFeature[] } = {}
+  ): Promise<HostingConnectResult> {
     const busy: HostingFailure = { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
     if (this.hostingRun?.provider === provider) return busy;
     const token = auth.kind === 'token' ? auth.token : auth.accessToken;
@@ -9784,8 +9819,10 @@ export class Controller {
     let secrets = own;
     try {
       secrets = [...own, ...(await this.hostingCredentials.values())];
+      // A sign-in with scopes is checked with its grant (#2637): the accounts it lists are all it needs to be kept.
+      const grant = auth.kind === 'cloudflare-oauth' && adapter.grants ? grantOf(adapter.grants, o.upgrade ?? '', auth.grantedScopes) : undefined;
       // A sign-in's token the host refuses at once asks the author to sign in again, as it does later (signedInAdapter).
-      const checked = await (auth.kind === 'token' ? adapter : signedInAdapter(adapter)).verifyToken(token, o.signal);
+      const checked = await (auth.kind === 'token' ? adapter : signedInAdapter(adapter, grant)).verifyToken(token, o.signal);
       const accounts = this.shownAccounts(provider, checked.accounts, secrets);
       // A publish to this provider that began while the token was checked keeps the token it started with.
       if (this.hostingRun?.provider === provider) return busy;
@@ -9801,15 +9838,44 @@ export class Controller {
         // A browser sign-in is signed out (and revoked at the host) before another way takes its place, never dropped unrevoked.
         if (old.method === 'oauth') return { ok: false, code: 'invalid', message: `${old.accountName} was connected by signing in through the browser. Disconnect it, then connect the token.` };
       }
+      // A Cloudflare sign-in (#2637) is kept with the accounts it reaches, by ID: what another sign-in in its place must reach.
+      let replace = o.replace;
+      let accountIds: string[] | undefined;
+      if (auth.kind === 'cloudflare-oauth') {
+        accountIds = [...new Set((Array.isArray(checked.accounts) ? checked.accounts : []).map((a) => (a as { id?: unknown } | null)?.id).filter((id): id is string => typeof id === 'string' && opaqueOk(id)))].sort();
+        const ids = JSON.stringify(accountIds);
+        const signedIn = (await this.hostingCredentials.list()).filter((c) => c.provider === provider && c.method === 'oauth');
+        const label = HOSTING_PROVIDER_LABELS[provider];
+        if (o.upgrade !== undefined) {
+          const old = signedIn.find((c) => c.id === o.upgrade);
+          if (!old) return { ok: false, code: 'not-connected', message: `That ${label} account is no longer connected. Sign in to connect it again.` };
+          // Never in place of another account's: the projects bound to it publish to sites there.
+          if (JSON.stringify(old.accounts ?? []) !== ids) return { ok: false, code: 'invalid', message: `That sign-in reaches other ${label} accounts than ${old.accountName}, so the sign-in you had was kept. Sign in again, choosing the same account as before.` };
+          // Declined again, or a permission it had turned off: the sign-in that works is kept, and the author told what to allow.
+          const missing = (o.wanted ?? []).filter((id) => !auth.grantedScopes.includes(id));
+          if (missing.length && grant) {
+            const names = grant.names(missing);
+            const feature = (o.features ?? []).find((f) => grant.lacking(f).length) ?? o.features?.[0] ?? 'pages';
+            return Controller.permissionFailure({ feature, permissions: names, connectionId: old.id }, `${label} didn’t allow ${namesInWords(names)}, so the sign-in you had was kept. Sign in again and allow ${names.length > 1 ? 'them' : 'it'}.`);
+          }
+          replace = old.id;
+        } else {
+          // Signed in again to exactly the accounts a sign-in reaches already: in its place, once it allows all that one did.
+          const same = signedIn.find((c) => JSON.stringify(c.accounts ?? []) === ids && (c.grantedScopes ?? []).every((id) => auth.grantedScopes.includes(id)));
+          if (same) replace = same.id;
+        }
+      }
       if (o.beforeKeep && !o.beforeKeep()) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
       // What a Netlify sign-in grants (#2633): the user, as Netlify identifies them for good, and the teams the token
       // reaches (one SSO team per token). Signing in again to the same grant replaces it; another grant of the same
       // user's (another SSO team) is another connection. Kept as a digest, never the IDs themselves.
-      const grant =
+      const netlifyGrant =
         auth.kind === 'netlify-oauth' && opaqueOk(checked.userId) && !holdsSecretValue(checked.userId, secrets)
           ? { grant: createHash('sha256').update(JSON.stringify([checked.userId, Controller.teamIds(checked.accounts)])).digest('hex') }
           : {};
-      const kept = await this.hostingCredentials.connect(provider, accountName, auth, { ...(o.replace !== undefined ? { replace: o.replace } : {}), ...grant });
+      const kept = await this.hostingCredentials.connect(provider, accountName, auth, { ...(replace !== undefined ? { replace } : {}), ...netlifyGrant, ...(accountIds ? { accounts: accountIds } : {}) });
+      // The sign-in it took the place of is ended at the host (#2637), once this one is kept: never waited on, nor said.
+      if (kept.superseded) void this.hostingRevoke(provider, kept.superseded);
       return { ok: true, connection: this.hostingConnection(provider, await this.hostingCredentials.list()), connectionId: kept.id, accounts, ...user };
     } catch (e) {
       if (o.signal?.aborted) return { ok: false, code: 'cancelled', message: 'The sign-in was called off.' };
@@ -9825,11 +9891,17 @@ export class Controller {
    * comes back, it is called off (hostingSignInCancel, or the app quitting), or no answer came in time, and leaves
    * nothing listening either way. Where it cannot be done (switched off, every port taken) the result carries the
    * host's page for making a token to paste instead. Never a secret in what it returns.
+   *
+   * `request` (#2637), for a host whose sign-in has scopes: the features to allow (the host's scopes for them are the
+   * main process's to choose), and an existing sign-in's connection to allow them on, which the new sign-in replaces.
+   * A sign-in that is not kept is ended at the host.
    */
-  async hostingSignIn(provider: unknown): Promise<HostingSignInResult> {
+  async hostingSignIn(provider: unknown, request?: unknown): Promise<HostingSignInResult> {
     if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
     const adapter = this.hostingProviders[provider];
     if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
+    const asked = Controller.signInAsked(request);
+    if (!asked) return { ok: false, code: 'invalid', message: 'That is not a sign-in the app can ask for.' };
     const label = HOSTING_PROVIDER_LABELS[provider];
     const fallbackUrl = provider === 'cloudflare' ? CLOUDFLARE_TOKEN_TEMPLATE_URL : provider === 'netlify' ? NETLIFY_TOKEN_URL : undefined;
     const fallback = (message: string): HostingSignInResult => ({ ok: false, code: 'unavailable', message, ...(fallbackUrl ? { fallbackUrl } : {}) });
@@ -9837,6 +9909,7 @@ export class Controller {
     if (!signIn) return fallback(`Signing in to ${label} through the browser isn’t available yet. Connect with an API token instead.`);
     if (this.hostingSigningIn) return { ok: false, code: 'busy', message: 'A sign-in is already waiting for the browser. Finish or cancel it first.' };
     if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
+    // Taken before anything is awaited: two sign-ins (two upgrades of one connection, say) never overlap.
     const attempt = { provider, abort: new AbortController(), saving: false };
     this.hostingSigningIn = attempt;
     const signal = attempt.abort.signal;
@@ -9845,6 +9918,29 @@ export class Controller {
     // Whether the browser was sent to the host's page: a failure before that offers the host's other way of connecting.
     let sent = false;
     try {
+      // What to ask the host for (#2637): what the features need, and on an upgrade what the sign-in allows already, so
+      // allowing more never takes away what it had.
+      const grants = adapter.grants;
+      let scopes: string[] = [];
+      let upgrade: string | undefined;
+      if (grants) {
+        let held: readonly string[] = [];
+        if (asked.connectionId !== undefined) {
+          let connections: HostingConnectionInfo[];
+          try {
+            connections = await this.hostingCredentials.list();
+          } catch (e) {
+            return { ok: false, code: 'failed', message: (e as Error).message };
+          }
+          if (signal.aborted) return cancelled;
+          const old = connections.find((c) => c.id === asked.connectionId && c.provider === provider);
+          if (!old) return { ok: false, code: 'not-connected', message: `That ${label} account is no longer connected. Sign in to connect it again.` };
+          if (old.method !== 'oauth') return { ok: false, code: 'invalid', message: `${old.accountName} is connected with an API token. Edit the token in ${label} to give it the permission, then try again.` };
+          held = (old.grantedScopes ?? []).filter((id) => grants.known.has(id) && !grants.base.includes(id));
+          upgrade = old.id;
+        }
+        scopes = [...new Set([...held, ...grants.scopesFor(asked.features)])];
+      }
       try {
         loopback = await startLoopback({ ports: signIn.ports, path: signIn.callbackPath, hostLabel: label, timeoutMs: this.hostingSignInTimeoutMs, signal });
       } catch (e) {
@@ -9854,7 +9950,7 @@ export class Controller {
       // Begun while the listener waits: should it end first (called off, timed out), so does the sign-in, and the
       // browser is never sent to a redirect no one is listening on. No callback is taken before its state is set.
       const listener = loopback;
-      const begun = await Promise.race([signIn.begin(listener.redirectUri, signal), listener.code.then(() => new Promise<never>(() => undefined))]);
+      const begun = await Promise.race([signIn.begin(listener.redirectUri, signal, grants ? { scopes } : undefined), listener.code.then(() => new Promise<never>(() => undefined))]);
       listener.expectState(begun.state);
       if (signal.aborted) return cancelled;
       // The browser may fail to open, or never say: the listener's own timeout still ends the sign-in.
@@ -9870,23 +9966,33 @@ export class Controller {
       sent = true;
       loopback.close();
       const auth = await begun.finish(code, signal);
-      if (signal.aborted) return cancelled;
-      // Checked and kept in the hosting queue, as a pasted token is: called off up to the moment it is kept, even while
-      // it waits its turn behind another connection (which then finds it called off, and keeps nothing).
-      const whenCancelled = new Promise<HostingFailure>((resolve) => signal.addEventListener('abort', () => resolve(cancelled), { once: true }));
-      const kept = this.hostingOne(() =>
-        signal.aborted
-          ? Promise.resolve(cancelled)
-          : this.hostingKeep(provider, adapter, auth, {
-              signal,
-              beforeKeep: () => {
-                if (signal.aborted) return false;
-                attempt.saving = true;
-                return true;
-              }
-            })
-      );
-      return await Promise.race([kept, whenCancelled]);
+      let kept: Promise<HostingConnectResult> = Promise.resolve(cancelled);
+      let result: HostingSignInResult = cancelled;
+      try {
+        if (signal.aborted) return cancelled;
+        // Checked and kept in the hosting queue, as a pasted token is: called off up to the moment it is kept, even while
+        // it waits its turn behind another connection (which then finds it called off, and keeps nothing).
+        const whenCancelled = new Promise<HostingFailure>((resolve) => signal.addEventListener('abort', () => resolve(cancelled), { once: true }));
+        kept = this.hostingOne(() =>
+          signal.aborted
+            ? Promise.resolve(cancelled)
+            : this.hostingKeep(provider, adapter, auth, {
+                signal,
+                beforeKeep: () => {
+                  if (signal.aborted) return false;
+                  attempt.saving = true;
+                  return true;
+                },
+                ...(upgrade !== undefined ? { upgrade, wanted: scopes } : {}),
+                features: asked.features
+              })
+        );
+        result = await Promise.race([kept, whenCancelled]);
+        return result;
+      } finally {
+        // A sign-in that was not kept is ended at the host (#2637), once nothing can keep it any more: never waited on.
+        if (!result.ok && auth.kind === 'cloudflare-oauth') void this.hostingDiscard(provider, auth, kept, () => attempt.saving);
+      }
     } catch (e) {
       if (signal.aborted || (e instanceof LoopbackError && e.reason === 'cancelled')) return cancelled;
       if (e instanceof LoopbackError) return { ok: false, code: e.reason === 'denied' ? 'auth-rejected' : 'failed', message: e.message };
@@ -9900,6 +10006,33 @@ export class Controller {
       if (!attempt.saving) attempt.abort.abort();
       if (this.hostingSigningIn === attempt) this.hostingSigningIn = null;
     }
+  }
+
+  /** What a sign-in through the browser was asked for (#2637): the features, each once, and a connection to upgrade; null when it is not one. */
+  private static signInAsked(request: unknown): { features: HostingSignInFeature[]; connectionId?: string } | null {
+    if (request === undefined || request === null) return { features: [] };
+    if (typeof request !== 'object' || Array.isArray(request)) return null;
+    const r = request as Record<string, unknown>;
+    if (Object.keys(r).some((k) => k !== 'features' && k !== 'connectionId')) return null;
+    if (r.features !== undefined && (!Array.isArray(r.features) || r.features.length > 8 || !r.features.every(isHostingSignInFeature))) return null;
+    if (r.connectionId !== undefined && (typeof r.connectionId !== 'string' || !HOSTING_CONNECTION_ID_RE.test(r.connectionId))) return null;
+    const features = [...new Set((r.features as HostingSignInFeature[] | undefined) ?? [])];
+    return { features, ...(r.connectionId !== undefined ? { connectionId: r.connectionId as string } : {}) };
+  }
+
+  /**
+   * End a sign-in through the browser that was not kept (#2637), once `kept` has settled and the credential file holds
+   * none of it: one kept after all is never revoked, and one that can't be told is left.
+   */
+  private async hostingDiscard(provider: HostingProviderId, auth: HostingAuth, kept: Promise<unknown>, saved: () => boolean): Promise<void> {
+    await kept.catch(() => undefined);
+    if (auth.kind !== 'cloudflare-oauth') return;
+    // Never written (refused, called off or failed before it was saved): nothing holds it, whatever the file says now.
+    if (saved()) {
+      const held = await this.hostingCredentials.values().catch(() => null);
+      if (!held || held.includes(auth.refreshToken) || held.includes(auth.accessToken)) return;
+    }
+    await this.hostingRevoke(provider, auth);
   }
 
   /**
@@ -10072,7 +10205,7 @@ export class Controller {
    * The adapter, and a token good for `minValidMs` more (renewed first when it would expire sooner), of the connection
    * `connectionId` names at `provider`, or with none named, the provider's latest; or why there is none.
    */
-  private async hostingAccess(provider: unknown, opts: { connectionId?: string; minValidMs?: number; chosen?: boolean } = {}): Promise<{ adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; connectionId: string; secrets: string[] } | HostingFailure> {
+  private async hostingAccess(provider: unknown, opts: { connectionId?: string; minValidMs?: number; chosen?: boolean; need?: HostingSignInFeature } = {}): Promise<{ adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; connectionId: string; secrets: string[]; lacks(feature: HostingSignInFeature): HostingFailure | null } | HostingFailure> {
     if (!isHostingProvider(provider)) return { ok: false, code: 'invalid', message: 'That is not a hosting provider.' };
     const adapter = this.hostingProviders[provider];
     if (!adapter) return { ok: false, code: 'unavailable', message: 'Publishing to that host is not available yet.' };
@@ -10088,9 +10221,19 @@ export class Controller {
         return access.code === 'not-connected' && opts.connectionId
           ? { ok: false, code: 'not-connected', message: opts.chosen ? `That ${HOSTING_PROVIDER_LABELS[provider]} account is no longer connected. Choose another, or connect it again.` : `The ${HOSTING_PROVIDER_LABELS[provider]} account this project publishes with is no longer connected. Choose a connected account, then choose the site again.` }
           : access;
+      // A sign-in with scopes (#2637): its calls run with its grant, so what it lacks is said in its terms; what `need`
+      // asks of it is checked first, so nothing is asked of the host that the sign-in does not allow.
+      const grant = access.method === 'oauth' && adapter.grants ? grantOf(adapter.grants, connectionId, access.scopes ?? []) : undefined;
+      /** What the sign-in lacks for `feature`, as the editor is told it: null when it allows it, or is no sign-in with scopes. */
+      const lacks = (feature: HostingSignInFeature): HostingFailure | null => {
+        const lacking = grant?.lacking(feature) ?? [];
+        return grant && lacking.length ? Controller.permissionFailure({ feature, permissions: grant.names(lacking), connectionId }, Controller.permissionMessage(provider, feature, grant.names(lacking))) : null;
+      };
+      const lacking = opts.need ? lacks(opts.need) : null;
+      if (lacking) return lacking;
       // Every saved secret, not only this token, is kept out of what the host's answers carry to the editor. A sign-in's
       // token the host refuses asks the author to sign in again, not for a new token (#2633).
-      return { adapter: access.method === 'oauth' ? signedInAdapter(adapter) : adapter, token: access.token, connectionId, secrets: [...new Set([access.token, ...(await this.hostingCredentials.values())])] };
+      return { adapter: access.method === 'oauth' ? signedInAdapter(adapter, grant) : adapter, token: access.token, connectionId, secrets: [...new Set([access.token, ...(await this.hostingCredentials.values())])], lacks };
     } catch (e) {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
@@ -10104,7 +10247,13 @@ export class Controller {
     try {
       const listed = await access.adapter.listSites(access.token);
       const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
-      return { ok: true, connectionId: access.connectionId, accounts: this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets), sites, ...this.shownUser(listed?.user, access.secrets), ...(listed?.partial === true ? { partial: true as const } : {}) };
+      // What the sign-in lacks for each kind (#2637), so a kind it may not use is told from one the account's role refuses.
+      const permissions = HOSTING_PROVIDER_KINDS[access.adapter.id].flatMap((k) => {
+        const feature = Controller.kindFeature(k);
+        const need = feature ? access.lacks(feature)?.permission : undefined;
+        return need ? [need] : [];
+      });
+      return { ok: true, connectionId: access.connectionId, accounts: this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets), sites, ...this.shownUser(listed?.user, access.secrets), ...(listed?.partial === true ? { partial: true as const } : {}), ...(permissions.length ? { permissions } : {}) };
     } catch (e) {
       return this.hostingFailed(e, access.secrets);
     }
@@ -10128,6 +10277,10 @@ export class Controller {
     const k = kind === undefined && HOSTING_PROVIDER_KINDS[p].length === 1 ? HOSTING_PROVIDER_KINDS[p][0] : kind;
     if (!isHostingTargetKind(k) || !HOSTING_PROVIDER_KINDS[p].includes(k)) return { ok: false, code: 'invalid', message: 'That is not a kind of site this host has.' };
     if (!this.hostingCapabilities(p).targets[k]) return { ok: false, code: 'unsupported-target', message: `The app cannot publish to a ${hostingKindNoun(k)} at this host yet.` };
+    // A sign-in that does not allow this kind (#2637) makes nothing: the author is told what to allow.
+    const feature = Controller.kindFeature(k);
+    const lacking = feature ? access.lacks(feature) : null;
+    if (lacking) return lacking;
     // The project it is made from, as it was asked: one opened meanwhile is not given it.
     const asking = this.session;
     try {
@@ -11041,7 +11194,16 @@ export class Controller {
 
   /** `logged` gets the publish's log once it is known to go to a web server (#3334). */
   private async hostingPublishNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishResult> {
-    const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup } = {}): HostingPublishResult => ({ ok: false, code, message, warnings: extra.warnings ?? [], ...(extra.details ? { details: extra.details } : {}), ...(extra.backup ? { backup: extra.backup } : {}) });
+    const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup; permission?: HostingPermissionNeed } = {}): HostingPublishResult => ({
+      ok: false,
+      code,
+      message,
+      warnings: extra.warnings ?? [],
+      ...(extra.details ? { details: extra.details } : {}),
+      ...(extra.backup ? { backup: extra.backup } : {}),
+      // What a sign-in lacks (#2637), only with the code that says it.
+      ...(code === 'permission-required' && extra.permission ? { permission: extra.permission } : {})
+    });
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingPublishRequest, unknown>>;
     if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId)) return fail('invalid', 'Choose the site to publish to.');
     if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a site with a server.');
@@ -11136,7 +11298,7 @@ export class Controller {
         web = ready;
       }
       // Only with the connection the target was chosen with: another account's never publishes to it.
-      const access = web ? { adapter: web as HostingProviderAdapter, token: '', connectionId: binding.connectionId, secrets: web.secrets } : await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
+      const access = web ? { adapter: web as HostingProviderAdapter, token: '', connectionId: binding.connectionId, secrets: web.secrets } : await this.hostingAccess(binding.provider, { connectionId: binding.connectionId, need: Controller.kindFeature(binding.kind) });
       if ('ok' in access) return { ...access, warnings: [] };
       // The app builds a full site only once it has a builder for one (#2523, #2524).
       if (mode === 'full' && !this.hostingServerBuilder) return fail('unavailable', 'Publishing a site with a server is not available yet. Publish it as a static site, or export it to deploy by hand.');
@@ -11317,7 +11479,8 @@ export class Controller {
             ? {}
             : {
                 uploadToken: async () => {
-                  const fresh = await this.hostingAccess(bound.provider, { connectionId: bound.connectionId, minValidMs: HOSTING_UPLOAD_WINDOW_MS });
+                  // What the renewed sign-in allows is checked again (#2637): a renewal may bring fewer scopes.
+                  const fresh = await this.hostingAccess(bound.provider, { connectionId: bound.connectionId, minValidMs: HOSTING_UPLOAD_WINDOW_MS, need: Controller.kindFeature(bound.kind) });
                   if ('ok' in fresh) return fresh;
                   secretValues.push(...fresh.secrets.filter((v) => !secretValues.includes(v)));
                   uploadedWith = fresh.token;
@@ -11360,7 +11523,7 @@ export class Controller {
             if (d.code === 'outcome-unknown' && !web) this.hostingUnknown.set(`${owner.projectId}:${Controller.targetKey(bound)}`, { owner, deployId: d.deployId ?? null, revision, before: seen.observed, live, checked: false, mode: bound.mode });
             // A web server's failure once the files were in place (a Node.js app not asked to restart, #3339) is said as its
             // own: the new version is there, so nothing says the live site hasn't changed.
-            outcome.result = fail(web && d.mayBeLive ? 'outcome-unknown' : d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}) });
+            outcome.result = fail(web && d.mayBeLive ? 'outcome-unknown' : d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}), ...(d.permission ? { permission: d.permission } : {}) });
           }
           return { ok: false, message: '', warnings: [] };
         }
@@ -11497,11 +11660,11 @@ export class Controller {
       // most: then it goes ahead, and the upload says what it finds.
       const refused = web ? null : await checkTarget(access.adapter, access.token, { accountId: bound.accountId, kind: bound.kind, siteId: bound.siteId }, signal, this.hostingTargetCheckMs);
       if (signal.aborted || this.session !== s) return stopped();
-      if (refused)
-        return fail(
-          refused.code,
-          redact(refused.code === 'not-found' ? `${HOSTING_PROVIDER_LABELS[bound.provider]} no longer has ${bound.siteName}, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.` : refused.message)
-        );
+      if (refused) {
+        const said = redact(refused.code === 'not-found' ? `${HOSTING_PROVIDER_LABELS[bound.provider]} no longer has ${bound.siteName}, or the saved token can’t reach it, so nothing was built. Choose the site again, then publish.` : refused.message);
+        // A sign-in that does not allow publishing here (#2637) says what to allow.
+        return refused instanceof HostingPermissionRequired ? { ...Controller.permissionFailure(refused.need, said), warnings: [] } : fail(refused.code, said);
+      }
       // What the target serves now, against what this project last put there (#2656), before anything is built.
       const first = await liveGuard();
       if (first) return 'live' in first ? { ...first, siteName: redact(first.siteName), message: redact(first.message), warnings: [] } : fail(first.code, first.message);
@@ -11761,7 +11924,7 @@ export class Controller {
       if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
       return { s, binding, web: { target: webServerTarget(binding.server, credential), root: binding.app.root, publicUrl: binding.server.publicUrl } };
     }
-    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
+    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId, need: Controller.kindFeature(binding.kind) });
     if ('ok' in access) return access;
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.env) return { ok: false, code: 'unsupported-target', message: 'The app cannot read or set variables on this host yet.' };
     if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
@@ -12059,7 +12222,7 @@ export class Controller {
    * The open project's target for the author's own domains (#2645): bound for the way the website goes out now, as the
    * author confirmed it (`bindingId`), at a host that can attach domains to that kind of target, with its token.
    */
-  private async hostingDomainTarget(bindingId: unknown): Promise<{ s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[]; dns: HostingDnsTokens } | HostingFailure> {
+  private async hostingDomainTarget(bindingId: unknown, write = false): Promise<{ s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; secrets: string[]; dns: HostingDnsTokens } | HostingFailure> {
     const s = this.session;
     if (!s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
     if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId)) return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
@@ -12070,7 +12233,10 @@ export class Controller {
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     // A web server of the author's own has no host to add a domain at: it is reached at their domain already.
     if (!isCloudHostingProvider(binding.provider)) return { ok: false, code: 'unsupported-target', message: 'A web server of your own is reached at your domain already: there is no host to add it at.' };
-    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
+    // A sign-in with scopes is asked first for what the call needs (#2637): a Worker's domains are attached and detached
+    // with Workers Routes; a Pages project's DNS records are asked of it as they are found to be needed.
+    const need = write && binding.kind === 'worker' ? 'worker-domains' : Controller.kindFeature(binding.kind);
+    const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId, ...(need ? { need } : {}) });
     if ('ok' in access) return access;
     const label = HOSTING_PROVIDER_LABELS[binding.provider];
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.domains) return { ok: false, code: 'unsupported-target', message: `SiteOrigin Builder can’t add domains at ${label} yet. Add yours in ${label}’s own settings.` };
@@ -12085,7 +12251,10 @@ export class Controller {
     const dns: HostingDnsTokens = () =>
       (others ??= (async () => {
         const out: string[] = [];
+        const grants = this.hostingProviders[binding.provider]?.grants;
         for (const c of (await this.hostingCredentials.list().catch(() => [])).filter((c) => c.provider === binding.provider && c.id !== binding.connectionId)) {
+          // A sign-in that does not allow DNS changes (#2637) can't make them for this one: never asked.
+          if (grants && c.method === 'oauth' && grantOf(grants, c.id, c.grantedScopes ?? []).lacking('pages-dns').length) continue;
           const got = await this.hostingCredentials.access(c.id, { provider: binding.provider }).catch(() => null);
           if (!got?.ok) continue;
           out.push(got.token);
@@ -12110,7 +12279,9 @@ export class Controller {
     if (x.status === 'made') return { status: 'made' };
     if (x.status !== 'skipped') return undefined;
     const reason = typeof x.reason === 'string' ? redactSecrets(x.reason, secrets).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 1200) : '';
-    return { status: 'skipped', reason: reason || 'The host did not say why.' };
+    // What a sign-in lacks for it (#2637), for the editor to offer to sign in again: only one that reads as one.
+    const need = x.permission && typeof x.permission === 'object' ? Controller.permissionFailure(x.permission as HostingPermissionNeed, '').permission : undefined;
+    return { status: 'skipped', reason: reason || 'The host did not say why.', ...(need ? { permission: need } : {}) };
   }
 
   /** Where an add made the domain's DNS record (#3352), in the author's words: nothing when it made none, or what it said can't be read. */
@@ -12266,7 +12437,7 @@ export class Controller {
     const replace = doing === 'add' ? Controller.domainConfirmAsked(request, 'replace') : undefined;
     if (replace === null) return { ok: false, code: 'invalid', message: 'That is not a confirmation to replace DNS records.' };
     try {
-      const at = await this.hostingDomainTarget(asked.bindingId);
+      const at = await this.hostingDomainTarget(asked.bindingId, doing === 'add');
       if ('ok' in at) return at;
       // A saved secret typed as a domain is never sent to the host, nor said back.
       if (holdsSecretValue(name, at.secrets)) return { ok: false, code: 'invalid', message: 'That isn’t a domain name. Enter one like example.com or www.example.com, without https:// or a path.' };
@@ -12494,7 +12665,7 @@ export class Controller {
     if (confirm === null) return { ok: false, code: 'invalid', message: 'That is not a confirmation to remove the domain.' };
     const restore = (request as Record<string, unknown>).restore === true;
     try {
-      const at = await this.hostingDomainTarget(asked.bindingId);
+      const at = await this.hostingDomainTarget(asked.bindingId, true);
       if ('ok' in at) return at;
       return await this.hostingDomainWrite(at, true, async (signal, binding): Promise<HostingRemoveDomainResult> => {
         // The records adding it replaced (#3327), as kept once no other add or removal is under way. Ones kept, or kept

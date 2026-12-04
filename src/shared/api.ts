@@ -10,7 +10,7 @@ import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, 
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
-import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
+import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -2677,9 +2677,10 @@ export interface BuilderApi {
     /**
      * Sign in to `provider` through the system browser (#2632), and keep the sign-in once the host's account is listed,
      * as hostingConnect keeps a token. One sign-in at a time; it ends when the browser comes back, it is called off
-     * (hostingSignInCancel), or no answer came in a few minutes.
+     * (hostingSignInCancel), or no answer came in a few minutes. `request` (#2637): what the sign-in is for (features,
+     * never the host's scopes), and an existing sign-in's connection to allow more on, which the new one replaces.
      */
-    hostingSignIn(provider: HostingProviderId): Promise<HostingSignInResult>;
+    hostingSignIn(provider: HostingProviderId, request?: HostingSignInRequest): Promise<HostingSignInResult>;
     /** Call off the sign-in through the browser under way: `too-late` once it is being kept, `not-found` when there is none. */
     hostingSignInCancel(): Promise<HostingCancelResult>;
     /** The accounts the connection `connectionId` (left out: the latest) reaches at `provider`, every one of them, and their sites of every kind. */

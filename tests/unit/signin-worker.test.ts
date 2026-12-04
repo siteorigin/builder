@@ -24,7 +24,7 @@ type Worker = Awaited<ReturnType<typeof unstable_startWorker>>;
 
 /** Netlify as the Worker sees it: the codes its authorize step issued, and every token request it received. */
 class FakeNetlify {
-  readonly codes = new Map<string, { redirectUri: string; challenge: string }>();
+  readonly codes = new Map<string, { redirectUri: string }>();
   readonly tokenRequests: Array<Record<string, string>> = [];
   readonly unexpected: string[] = [];
   /** When set, the token endpoint refuses every exchange, as Netlify does a code it no longer honours. */
@@ -36,10 +36,12 @@ class FakeNetlify {
     expect(url.origin + url.pathname).toBe('https://app.netlify.com/authorize');
     expect(url.searchParams.get('response_type')).toBe('code');
     expect(url.searchParams.get('client_id')).toBe(CLIENT_ID);
-    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    // Netlify takes no PKCE, so none goes to its authorize page.
+    expect(url.searchParams.has('code_challenge')).toBe(false);
+    expect(url.searchParams.has('code_challenge_method')).toBe(false);
     const code = `code-${randomBytes(12).toString('hex')}`;
     const redirectUri = url.searchParams.get('redirect_uri')!;
-    this.codes.set(code, { redirectUri, challenge: url.searchParams.get('code_challenge')! });
+    this.codes.set(code, { redirectUri });
     return { code, state: url.searchParams.get('state')!, redirectUri };
   }
 
@@ -59,7 +61,8 @@ class FakeNetlify {
       form.client_id === CLIENT_ID &&
       form.client_secret === CLIENT_SECRET &&
       form.redirect_uri === issued.redirectUri &&
-      pkce(form.code_verifier) === issued.challenge;
+      // As the real Netlify does (#2627): a code exchanged with any code_verifier is refused, since it stored none.
+      !('code_verifier' in form);
     if (!valid) return SimulatedResponse.json({ error: 'invalid_grant', error_description: 'The provided authorization grant is invalid.' }, { status: 401 });
     return SimulatedResponse.json({ access_token: `token-for-${form.code}`, token_type: 'Bearer', created_at: 1 });
   };
@@ -287,7 +290,7 @@ describe('a sign-in', () => {
     expectPrivate(exchanged.headers);
     expect(exchanged.body).toEqual({ provider: 'netlify', accessToken: `token-for-${flow.code}`, tokenType: 'Bearer' });
     expect(signIn.netlify.tokenRequests.slice(requestsBefore)).toEqual([
-      { grant_type: 'authorization_code', code: flow.code, redirect_uri: flow.redirectUri, client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code_verifier: flow.verifier }
+      { grant_type: 'authorization_code', code: flow.code, redirect_uri: flow.redirectUri, client_id: CLIENT_ID, client_secret: CLIENT_SECRET }
     ]);
 
     // The attempt is gone: the same exchange again never reaches Netlify.
@@ -345,7 +348,37 @@ describe('the callback', () => {
     const html = await response.text();
     expect(response.headers.get('content-type')).toMatch(/^text\/html/);
     expect(response.headers.get('content-security-policy')).toMatch(/default-src 'none'/);
-    expect(html).not.toMatch(/<script|<link|<img|src=|href=|url\(/i);
+    // The app's mark is drawn in the page; its fills refer only to its own definitions (`url(#…)`).
+    expect(html).not.toMatch(/<script|<link|<img|src=|href=|url\((?!#)/i);
+    expect(html).toMatch(/<p class="brand"><svg class="mark"[^>]*aria-hidden="true"/);
+  });
+
+  it('names the provider and the way on in each page, and never what the link carried', async () => {
+    const code = `code-${randomBytes(8).toString('hex')}`;
+    const state = randomBytes(32).toString('base64url');
+    const expired = await signIn.callback(`/callback/netlify?code=${code}&state=${state}`);
+    const html = await expired.text();
+    expect(expired.status).toBe(400);
+    expect(html).toContain('<title>Netlify sign-in ended · SiteOrigin Builder</title>');
+    expect(html).toContain('<h1>This Netlify sign-in link isn’t active</h1>');
+    expect(html).toContain('nothing was connected');
+    expect(html).toContain('You can close this tab, then start signing in to Netlify again from SiteOrigin Builder.');
+    expect(html).not.toContain(code);
+    expect(html).not.toContain(state);
+
+    // A link used twice: check the connection before starting again.
+    const flow = await signIn.throughCallback();
+    const again = await signIn.callback(`/callback/netlify?code=${encodeURIComponent(flow.code)}&state=${flow.state}`);
+    const used = await again.text();
+    expect(again.status).toBe(400);
+    expect(used).toContain('<h1>This Netlify sign-in link was already used</h1>');
+    expect(used).toContain('Check your Netlify connection in SiteOrigin Builder.');
+
+    // Anything but GET at the callback is refused as the page, saying what it allows.
+    const posted = await signIn.worker.fetch('http://signin.localhost/callback/netlify', { method: 'POST' });
+    expect(posted.status).toBe(405);
+    expect(posted.headers.get('allow')).toBe('GET');
+    expect(await posted.text()).toContain('<title>Netlify sign-in request refused · SiteOrigin Builder</title>');
   });
 
   it('refuses a callback at another provider’s path and keeps the attempt for its own', async () => {
@@ -813,6 +846,21 @@ describe('the public origin', () => {
       await elsewhere.arrayBuffer();
     } finally {
       await pinned.worker.dispose();
+    }
+  }, 60_000);
+
+  it('serves nothing when SIGNIN_ORIGIN is not an origin, showing a browser at a callback the page that says so', async () => {
+    const broken = await startSignIn({ SIGNIN_ORIGIN: 'not an origin' });
+    try {
+      const page = await broken.callback(`/callback/netlify?code=abc&state=${randomBytes(32).toString('base64url')}`);
+      expect(page.status).toBe(503);
+      expect(page.headers.get('content-type')).toMatch(/^text\/html/);
+      expect(page.headers.get('cache-control')).toBe('no-store');
+      expect(await page.text()).toContain('<h1>Signing in to Netlify isn’t available right now</h1>');
+      // The app's own routes keep their JSON refusal.
+      expect(await broken.start()).toMatchObject({ status: 503, body: { error: 'provider_unavailable' } });
+    } finally {
+      await broken.worker.dispose();
     }
   }, 60_000);
 });

@@ -628,8 +628,9 @@ label[for='name'] {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
-  color: var(--text-2);
+  color: var(--text);
   font-size: 13px;
+  font-weight: 500;
 }
 
 .actions {

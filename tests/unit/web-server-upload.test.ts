@@ -963,6 +963,9 @@ describe('sending several files at a time (#3290)', () => {
   it.skipIf(!FTPS_HOST_AVAILABLE)('sends several files at once over a few FTPS connections, never more than four', async () => {
     const host = Object.assign(await startFtpsHost(), { protocol: 'ftps' as const });
     hosts.push(host);
+    // Files this small finish in well under a millisecond: the server holds each answer for another to begin, so two
+    // overlap whenever the client sends them at once, on a fast machine or a slow one.
+    host.overlapWaitMs = 500;
     const files = build({ ...Object.fromEntries(blog(24).map((f) => [f.path, `${f.path} `.repeat(40)])), 'media/clip.mp4': clip() });
     expect(await publish(host, 'ftps', files)).toMatchObject({ uploaded: 26 });
     await intact(host, files);

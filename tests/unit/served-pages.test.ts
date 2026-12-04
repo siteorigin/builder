@@ -37,7 +37,7 @@ describe('the status page', () => {
     expect(html).not.toMatch(/<script/);
     expect(html).toContain('<main class="screen">');
     expect(html).toContain('<img src="https://relay.test/_viewer/mark.svg" alt=""');
-    expect(html).toContain('<span>Export preview</span>');
+    expect(html).toContain('<span class="brand-label">Export preview</span>');
   });
 
   it('in a frame is the viewer’s notice, with no brand line, and only the head it is given', () => {
@@ -200,7 +200,7 @@ describe('the exported website’s preview pages', () => {
     expect(html).toContain('<h1>Page not found</h1>');
     expect(html).toContain('<code>/demo/&#60;b&#62;pricing&#60;/b&#62;/</code>');
     expect(html).toContain('<a class="btn" href="/demo/">Go to the home page</a>');
-    expect(html).toContain('<span>Export preview</span>');
+    expect(html).toContain('<span class="brand-label">Export preview</span>');
     expect(html).not.toContain('<img');
   });
 

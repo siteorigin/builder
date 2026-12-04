@@ -422,7 +422,7 @@ describe('saves made during a change', () => {
   it('holds quitting for a sign-in renewed too late, while another’s renewal holds the queue', async () => {
     const answers: Array<(r: { accessToken: string; refreshToken: string; expiresAt: number }) => void> = [];
     const store = hosting({ renew: () => new Promise((resolve) => answers.push(resolve)), now: () => 1_000_000, renewTimeoutMs: 200 });
-    const signIn = (n: string) => store.connect('cloudflare', n, { kind: 'cloudflare-oauth', accessToken: `cfat_${n}0123456789`, refreshToken: `cfrt_${n}0123456789`, expiresAt: 1_000_001 });
+    const signIn = (n: string) => store.connect('cloudflare', n, { kind: 'cloudflare-oauth', accessToken: `cfat_${n}0123456789`, refreshToken: `cfrt_${n}0123456789`, expiresAt: 1_000_001, grantedScopes: ['account-settings.read', 'offline_access'] });
     const [a, b] = [await signIn('a'), await signIn('b')];
     expect(await store.access(a.id)).toMatchObject({ ok: false });
     const other = store.access(b.id);
@@ -466,7 +466,7 @@ describe('saves made during a change', () => {
     useCredentialKeys(fakeKeys());
     let answer!: (r: { accessToken: string; refreshToken: string; expiresAt: number }) => void;
     const store = hosting({ renew: () => new Promise((resolve) => (answer = resolve)), now: () => 1_000_000 });
-    const c = await store.connect('cloudflare', 'Me', { kind: 'cloudflare-oauth', accessToken: 'cfat_old0123456789', refreshToken: 'cfrt_old0123456789', expiresAt: 1_000_001 });
+    const c = await store.connect('cloudflare', 'Me', { kind: 'cloudflare-oauth', accessToken: 'cfat_old0123456789', refreshToken: 'cfrt_old0123456789', expiresAt: 1_000_001, grantedScopes: ['account-settings.read', 'offline_access'] });
     const access = store.access(c.id);
     await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
     let release!: () => void;

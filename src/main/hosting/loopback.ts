@@ -12,12 +12,15 @@
  *   host's refusal. Anything after that is refused.
  * - It closes once it has its answer, when the app calls it off, when no answer came in time, or when the app quits
  *   (the caller's signal).
- * - Its pages are the app's own words with nothing loaded from anywhere (a Content-Security-Policy that allows nothing
- *   but their inline style), and tell the author to go back to the app.
+ * - Its pages are the app's own (src/shared/status-page.ts, with the app's mark drawn in the page) with nothing loaded
+ *   from anywhere (a Content-Security-Policy that allows nothing but their inline style), and tell the author to go
+ *   back to the app. The one for a received code says the browser's part is done, never that the author is signed in:
+ *   the app has yet to trade the code, and says itself how that went.
  *
  * Reused by every host whose sign-in comes back to the app (Cloudflare, Netlify through the sign-in service).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { statusPage, type StatusPage } from '@shared/status-page';
 
 /** How long a sign-in may take in the browser before the listener gives up on it. */
 export const LOOPBACK_TIMEOUT_MS = 5 * 60_000;
@@ -82,11 +85,9 @@ export interface Loopback {
   close(): void;
 }
 
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
 /** A page of the app's own: nothing loaded from anywhere, never cached, never sent as a referrer. */
-function page(res: ServerResponse, status: number, title: string, body: string) {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>body{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f6f7;color:#1d1d1f}main{max-width:28rem;padding:2rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:0}@media (prefers-color-scheme:dark){body{background:#1d1d1f;color:#f6f6f7}}</style></head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p></main></body></html>`;
+function page(res: ServerResponse, status: number, content: Pick<StatusPage, 'title' | 'heading' | 'text' | 'next' | 'icon' | 'tone'>) {
+  const html = statusPage({ ...content, brand: { mark: 'inline', label: 'Sign-in' } });
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -154,23 +155,51 @@ export async function startLoopback(o: LoopbackOptions): Promise<Loopback> {
     }
     if (url.pathname !== o.path) return plain(res, 404);
     if (req.method !== 'GET') return plain(res, 405, { Allow: 'GET' });
-    const back = `Return to SiteOrigin Builder to continue.`;
-    if (done) return page(res, 410, 'This sign-in has ended', `This link was already used, or the sign-in to ${o.hostLabel} ended. ${back}`);
+    const host = o.hostLabel;
+    const again = `You can close this tab, then start signing in to ${host} again from SiteOrigin Builder.`;
+    if (done)
+      return page(res, 410, {
+        title: `${host} sign-in ended`,
+        heading: `This ${host} sign-in has already ended`,
+        text: 'This link was already used, or the sign-in it belongs to has finished.',
+        next: `Check your ${host} connection in SiteOrigin Builder. If it isn’t connected, start signing in again there.`,
+        icon: 'clock'
+      });
     const params = url.searchParams;
     const state = params.get('state');
     // Not this sign-in's: refused, and the sign-in goes on waiting for its own callback.
     if (expected === null || state === null || params.getAll('state').length !== 1 || state !== expected)
-      return page(res, 400, 'This sign-in link is not the app’s', `This page did not come from the sign-in the app started, so nothing was signed in. ${back}`);
+      return page(res, 400, {
+        title: `${host} sign-in link doesn’t match`,
+        heading: `This link doesn’t match your ${host} sign-in`,
+        text: 'It isn’t the one SiteOrigin Builder is waiting for, so nothing was connected.',
+        next: `If ${host}’s sign-in page is still open, finish there. Return to SiteOrigin Builder to start again if it isn’t.`,
+        icon: 'unlink',
+        tone: 'amber'
+      });
     const error = params.get('error');
     const got = params.get('code');
     if (error !== null || got === null || params.getAll('code').length !== 1 || !CODE_RE.test(got)) {
       const hostError = error !== null && /^[a-z_]{1,64}$/.test(error) ? error : undefined;
-      page(res, 400, `Not signed in to ${o.hostLabel}`, `${o.hostLabel} did not sign the app in${hostError === 'access_denied' ? ', as access was declined' : ''}. ${back}`);
+      page(
+        res,
+        400,
+        hostError === 'access_denied'
+          ? { title: `${host} access declined`, heading: `Access to ${host} was declined`, text: `SiteOrigin Builder wasn’t given access to your ${host} account, so nothing was connected.`, next: again, icon: 'alert', tone: 'amber' }
+          : { title: `${host} sign-in failed`, heading: `Sign-in to ${host} didn’t finish`, text: `${host} sent the browser back before the sign-in was complete, so nothing was connected.`, next: again, icon: 'alert', tone: 'red' }
+      );
       finish(new LoopbackError('denied', hostError === 'access_denied' ? `Access to ${o.hostLabel} was declined in the browser.` : `${o.hostLabel} did not sign the app in. Try again.`, hostError), true);
       return;
     }
     // Received, not yet signed in: the app still trades the code and checks the account, and says how that went.
-    page(res, 200, `${o.hostLabel} sign-in received`, `You can close this tab and return to SiteOrigin Builder to finish signing in.`);
+    page(res, 200, {
+      title: `${host} sign-in received`,
+      heading: `${host} sign-in received`,
+      text: `SiteOrigin Builder is now connecting your ${host} account.`,
+      next: 'You can close this tab and return to SiteOrigin Builder to see the result.',
+      icon: 'signin',
+      tone: 'green'
+    });
     finish(got, true);
   };
 

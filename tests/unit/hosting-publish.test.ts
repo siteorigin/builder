@@ -74,7 +74,8 @@ const { Controller } = await import('../../src/main/controller');
 const { setKey, updateSettings } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
+const { HostingError, HostingPermissionRequired, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
+const { cloudflareGrantPolicy, CLOUDFLARE_OAUTH_SCOPES } = await import('../../src/main/hosting/cloudflare-oauth');
 const { HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
@@ -82,6 +83,8 @@ const { readDeployBinding, writeDeployBinding } = await import('../../src/main/h
 const { deployBuilt, deployDigest, secretInFile } = await import('../../src/main/hosting/publish');
 const { applyOperations } = await import('@engine/apply');
 const { hostRulesStop } = await import('../../src/main/export');
+/** What a Cloudflare sign-in allows in these tests: publishing either way (#2637). */
+const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'workers-scripts.write'];
 const { fakeCloudflare } = await import('./fake-cloudflare');
 const { hashSitePassword } = await import('@shared/site-visibility');
 const { isWorkerGate } = await import('../../src/main/password-gate-worker');
@@ -468,7 +471,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect(holds(env.userData, OAUTH)).toEqual([]);
 
     // A host whose sign-in the app revokes (Cloudflare's), refusing to: forgotten here all the same, and said.
-    const cfAuth = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_3Ab5Cd7Ef9Gh1Ij3Kl5', refreshToken: 'cfrt_3Ab5Cd7Ef9Gh1Ij3Kl5', expiresAt: Date.now() + 3_600_000 };
+    const cfAuth = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_3Ab5Cd7Ef9Gh1Ij3Kl5', refreshToken: 'cfrt_3Ab5Cd7Ef9Gh1Ij3Kl5', expiresAt: Date.now() + 3_600_000, grantedScopes: CF_SCOPES };
     const cf = { id: 'cloudflare', capabilities: { targets: {} }, revoke: async (_auth: unknown, _signal: AbortSignal) => undefined } as unknown as NonNullable<typeof c.hostingProviders.cloudflare>;
     c.hostingProviders = { ...c.hostingProviders, cloudflare: cf };
     cf.revoke = async (auth) => {
@@ -570,7 +573,7 @@ describe('connections and sign-ins (#2629)', () => {
     const OLD_ACCESS = 'cfat_old_0a1b2c3d4e5f6a7b8c9d';
     const OLD_REFRESH = 'cfrt_old_9f8e7d6c5b4a39281706';
     const ROTATED = 'cfrt_rotated_1q2w3e4r5t6y7u8i';
-    const signedIn = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const signedIn = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     // The check before the build (#2652) is made with the token as it is, good for 25 minutes more: the fake host knows
     // only the token the renewal brings, so its check lets the old one through.
     cf.adapter.checkTarget = async () => undefined;
@@ -602,7 +605,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect(JSON.stringify(r)).not.toMatch(/cfat_|cfrt_/);
 
     // A sign-in the host refuses to renew is removed, and the author is asked to sign in again: nothing is uploaded.
-    const again = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const again = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: again.id });
     cf.adapter.renew = async () => {
       throw new HostingRenewalRefused('invalid_grant');
@@ -612,7 +615,7 @@ describe('connections and sign-ins (#2629)', () => {
     expect((await c.hostingCredentials.list()).map((x) => x.id)).not.toContain(again.id);
 
     // The target changed while the sign-in was renewed: the last check comes after the renewal, so nothing is sent.
-    const third = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const third = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: third.id });
     cf.adapter.renew = async () => {
       await writeDeployBinding(dir, { projectId: c.snapshot()!.state.manifest.projectId, dir }, { id: `hb_${'1'.repeat(24)}`, connectionId: third.id, provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: 'elsewhere', siteName: 'elsewhere', mode: 'static', receipt: null, replaces: null });
@@ -623,7 +626,7 @@ describe('connections and sign-ins (#2629)', () => {
 
     // A host that says back the refresh token the renewal rotated, as the deployment's name: never kept or said.
     const ROTATED_AGAIN = 'cfrt_fourth_6y7u8i9o0p1a2s3d4f';
-    const fourth = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000 });
+    const fourth = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: OLD_ACCESS, refreshToken: OLD_REFRESH, expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
     const target = { provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: pages.site.id, siteName: 'bookshop', mode: 'static', connectionId: fourth.id } as const;
     // Chosen again over the site the target was moved to above, it serves a deployment no target here names (#2656): the
     // author confirms replacing it.
@@ -1662,9 +1665,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
       const c = new Controller(() => null);
       controllers.push(c);
       expect(c.hostingProviders.cloudflare?.id).toBe('cloudflare');
-      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_FULL_CAPABILITIES }]) });
+      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_FULL_CAPABILITIES, browserSignIn: true }]) });
       c.hostingServerBuilder = null;
-      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_CAPABILITIES }]) });
+      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_CAPABILITIES, browserSignIn: true }]) });
       expect(requests).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
@@ -1681,7 +1684,7 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
     controllers.push(fresh);
     c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
     try {
-      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Bookshop Ltd', method: 'token' }], capabilities: CF_FULL_CAPABILITIES }, connectionId: expect.stringMatching(/^hc_[0-9a-f]{24}$/), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
+      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Bookshop Ltd', method: 'token' }], capabilities: CF_FULL_CAPABILITIES, browserSignIn: true }, connectionId: expect.stringMatching(/^hc_[0-9a-f]{24}$/), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
       const made = await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'pages');
       expect(made).toEqual({ ok: true, connectionId: expect.stringMatching(/^hc_/), site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' } });
       expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, connectionId: expect.stringMatching(/^hc_/), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }], sites: [{ id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' }] });
@@ -4442,5 +4445,90 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(await c.hostingRemoveDomain(asking)).toEqual({ ok: true });
     expect(attached()).toEqual([]);
     expect(made()).toEqual([]);
+  });
+});
+
+describe('a Cloudflare sign-in that does not allow what is asked (#2637)', () => {
+  /** A project bound to a Pages project or a Worker at a fake Cloudflare whose sign-in has scopes, with a sign-in allowing `scopes`. */
+  async function signedInTo(kind: 'pages' | 'worker', scopes: string[]) {
+    const at = await site(kind === 'worker' ? { node: true } : {});
+    const cf = fakeHost({ provider: 'cloudflare' });
+    cf.adapter.grants = cloudflareGrantPolicy(CLOUDFLARE_OAUTH_SCOPES);
+    at.c.hostingProviders = { cloudflare: cf.adapter };
+    if (kind === 'worker') at.c.hostingServerBuilder = fixtureServerBuilder();
+    expect(await at.c.hostingConnect('cloudflare', TOKEN)).toMatchObject({ ok: true });
+    const made = await at.c.hostingCreateSite('cloudflare', 'team_books', 'bookshop', kind);
+    if (!made.ok) throw new Error(made.message);
+    const signedIn = await at.c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: TOKEN, refreshToken: 'cfrt_scoped_9f8e7d6c5b4a39281706', expiresAt: Date.now() + 2 * 3_600_000, grantedScopes: scopes });
+    const set = await at.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind, siteId: made.site.id, siteName: 'bookshop', mode: kind === 'worker' ? 'full' : 'static', connectionId: signedIn.id });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    return { ...at, cf, binding: set.binding, connectionId: signedIn.id };
+  }
+
+  it('says what to allow before building, and publishes nothing', async () => {
+    const { c, cf, connectionId } = await signedInTo('pages', ['account-settings.read', 'offline_access', 'workers-scripts.write']);
+    const r = await publish(c, 'scoped');
+    expect(r).toMatchObject({
+      ok: false,
+      code: 'permission-required',
+      message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.',
+      permission: { feature: 'pages', permissions: ['Pages Write'], connectionId }
+    });
+    expect(env.builds).toBe(0);
+    expect(cf.deploys).toEqual([]);
+  });
+
+  it('checks what a renewal just before the upload allows, and publishes nothing once it no longer allows it', async () => {
+    const { c, cf, connectionId } = await signedInTo('pages', CF_SCOPES);
+    // Good for too little to upload with: renewed once the website is built, with Pages turned off at Cloudflare since.
+    await c.hostingCredentials.forget(connectionId);
+    const again = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: TOKEN, refreshToken: 'cfrt_scoped_9f8e7d6c5b4a39281706', expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
+    expect(again.id).not.toBe(connectionId);
+    const bound = await c.hostingBinding();
+    if (!bound.ok || !bound.binding) throw new Error('not bound');
+    await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: bound.binding.siteId, siteName: 'bookshop', mode: 'static', connectionId: again.id });
+    cf.adapter.renew = async () => ({ accessToken: TOKEN, refreshToken: 'cfrt_rotated_1q2w3e4r5t6y7u8i', expiresAt: Date.now() + 3_600_000, grantedScopes: ['account-settings.read', 'offline_access'] });
+    const r = await publish(c, 'renewed');
+    expect(r).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: again.id } });
+    expect(env.builds).toBe(1);
+    expect(cf.deploys).toEqual([]);
+  });
+
+  it('asks to allow Workers Routes before attaching a Worker’s domain, and says what a skipped www redirect needs', async () => {
+    const worker = await signedInTo('worker', CF_SCOPES);
+    let asked = 0;
+    const add = worker.cf.adapter.addDomain!.bind(worker.cf.adapter);
+    worker.cf.adapter.addDomain = (...args) => (asked++, add(...args));
+    expect(await worker.c.hostingAddDomain({ bindingId: worker.binding.id, name: 'shop.books.example' })).toEqual({
+      ok: false,
+      code: 'permission-required',
+      message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to add and remove a Worker’s custom domains. Sign in again and allow Workers Routes Write.',
+      permission: { feature: 'worker-domains', permissions: ['Workers Routes Write'], connectionId: worker.connectionId }
+    });
+    expect(asked).toBe(0);
+    // Nor taken off without it.
+    let removed = 0;
+    worker.cf.adapter.removeDomain = async () => void removed++;
+    expect(await worker.c.hostingRemoveDomain({ bindingId: worker.binding.id, name: 'shop.books.example', confirm: 'C'.repeat(43) })).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'worker-domains' } });
+    expect(removed).toBe(0);
+    // Listing them asks only what publishing to the Worker does.
+    expect(await worker.c.hostingDomains(worker.binding.id)).toMatchObject({ ok: true });
+
+    const pages = await signedInTo('pages', CF_SCOPES);
+    const need = { feature: 'www-redirect' as const, permissions: ['Dynamic URL Redirects Write'], connectionId: pages.connectionId };
+    pages.cf.adapter.redirectWww = async () => ({ status: 'skipped', reason: 'www.books.example is not sent to books.example: the Cloudflare sign-in doesn’t allow Dynamic URL Redirects Write.', permission: need });
+    const added = await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'books.example', www: true });
+    expect(added).toMatchObject({ ok: true, domain: { name: 'books.example' }, www: { status: 'skipped', permission: need } });
+    // What reads as no need of a connection the editor could sign in again to is left out.
+    pages.cf.adapter.redirectWww = async () => ({ status: 'skipped', reason: 'Not allowed.', permission: { ...need, connectionId: 'not-a-connection' } });
+    expect((await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'books.example', www: true })) as unknown).toMatchObject({ ok: true, www: { status: 'skipped', reason: 'Not allowed.' } });
+    expect(((await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'books.example', www: true })) as { www: object }).www).not.toHaveProperty('permission');
+    // A refusal the adapter throws comes through as one the editor can act on.
+    pages.cf.adapter.addDomain = async () => {
+      throw new HostingPermissionRequired({ feature: 'pages-dns', permissions: ['DNS Write'], connectionId: pages.connectionId }, `The Cloudflare sign-in doesn’t allow ${TOKEN}.`);
+    };
+    const refused = await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'shop.books.example' });
+    expect(refused).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: pages.connectionId } });
+    expect(JSON.stringify(refused)).not.toContain(TOKEN);
   });
 });

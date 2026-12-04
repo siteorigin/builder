@@ -17,12 +17,13 @@
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { connectedAccount, ENV_VALUE_WARNING_TEXT, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvSetup, type HostingEnvValueWarning, type HostingEnvVariable, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
+import { connectedAccount, ENV_VALUE_WARNING_TEXT, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvSetup, type HostingEnvValueWarning, type HostingEnvVariable, type HostingPermissionNeed, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
 import { isPublicEnvName } from '@shared/endpoint-env';
 import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
 import { siteSectionShown } from '../lib/site-settings';
 import type { HostingState } from './PublishPanel';
 import { Tooltip } from '../components/Tooltip';
+import { HostAllowMore } from '../components/HostSignIn';
 
 /** Where a variable is set, as the dialog says it. */
 export type EnvPlace = 'host' | 'local' | 'none';
@@ -111,6 +112,8 @@ export interface HostingEnvState {
   provider: HostingProviderId | undefined;
   /** Why they couldn't be read. */
   problem: string;
+  /** What a browser sign-in lacks to read them (#2637), when that is why. */
+  need: HostingPermissionNeed | null;
   /** The variable being set on, or removed from (`removing`), the host now. */
   saving: string | null;
   removing: boolean;
@@ -147,7 +150,7 @@ function reviewable(hosting: Pick<HostingState, 'connections' | 'refused'>, bind
 }
 
 /** What reading the variables comes to, the host's or this computer's, in one shape: the names alone where the host can't be asked. */
-type EnvRead = { ok: true; variables: HostingEnvVariable[] } | { ok: true; setup: HostingEnvSetup; names: string[] } | { ok: false; message?: string };
+type EnvRead = { ok: true; variables: HostingEnvVariable[] } | { ok: true; setup: HostingEnvSetup; names: string[] } | { ok: false; message?: string; code?: string; permission?: HostingPermissionNeed };
 
 /** The variables of the target `at` names (`opening` and binding), read where `review` says. */
 async function readEnv(review: EnvReview, at: string): Promise<EnvRead | null> {
@@ -191,6 +194,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const latest = useRef(variables);
   latest.current = variables;
   const [problem, setProblem] = useState('');
+  const [need, setNeed] = useState<HostingPermissionNeed | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   // Each variable's last change from this dialog: set, or removed.
@@ -243,11 +247,16 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       setVariables(null);
       setSetup({ at: r.setup, names: r.names });
       setProblem('');
+      setNeed(null);
     } else if (r?.ok === true && 'variables' in r && Array.isArray(r.variables)) {
       setVariables(r.variables);
       setSetup(null);
       setProblem('');
-    } else setProblem((r && !r.ok && typeof r.message === 'string' && r.message) || (reviewNow.current === 'local' ? 'The site’s public variables could not be read.' : 'The variables on the host could not be read.'));
+      setNeed(null);
+    } else {
+      setProblem((r && !r.ok && typeof r.message === 'string' && r.message) || (reviewNow.current === 'local' ? 'The site’s public variables could not be read.' : 'The variables on the host could not be read.'));
+      setNeed(r && !r.ok && r.code === 'permission-required' && r.permission ? r.permission : null);
+    }
     return true;
   }, []);
 
@@ -493,7 +502,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   );
 
   const ours = !!scope && changed.key === scope;
-  return { active, review, host, provider, variables: active ? variables : null, setup: active ? setup : null, problem: active ? problem : '', saving, removing: !!saving && removing, changed: ours ? changed.names : [], removed: ours ? changed.removed : [], failures: active ? failures : {}, refresh, set, remove, confirmMissing };
+  return { active, review, host, provider, variables: active ? variables : null, setup: active ? setup : null, problem: active ? problem : '', need: active && problem ? need : null, saving, removing: !!saving && removing, changed: ours ? changed.names : [], removed: ours ? changed.removed : [], failures: active ? failures : {}, refresh, set, remove, confirmMissing };
 }
 
 /** Where a static website's public variables are set, said so it can be found: API endpoints shows with Developer mode on. */
@@ -726,12 +735,15 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
         </p>
       )}
       {env.problem ? (
-        <p className="publish-env-problem" role="alert">
-          <CircleAlert size={13} aria-hidden /> <span>{env.problem}</span>{' '}
-          <button type="button" className="link-btn" aria-disabled={disabled || undefined} onClick={() => !disabled && env.refresh()}>
-            Try again
-          </button>
-        </p>
+        <>
+          <p className="publish-env-problem" role="alert">
+            <CircleAlert size={13} aria-hidden /> <span>{env.problem}</span>{' '}
+            <button type="button" className="link-btn" aria-disabled={disabled || undefined} onClick={() => !disabled && env.refresh()}>
+              Try again
+            </button>
+          </p>
+          {env.need && env.provider && <HostAllowMore key={env.problem} provider={env.provider} need={env.need} disabled={disabled} onAllowed={() => env.refresh()} />}
+        </>
       ) : setup ? (
         !setup.names.length ? (
           <p className="publish-env-intro">The site’s code reads no variables.</p>
