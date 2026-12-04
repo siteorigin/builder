@@ -218,9 +218,12 @@ function notFound(requested: string, base: string, hasHome: boolean): string {
   return statusPage({
     title: 'Page not found',
     heading: 'Page not found',
-    text: atHome ? 'This exported website has no home page.' : ['This exported website has no page at ', { code: path }, '.'],
-    // Without a home page there is nowhere in the export to send the author, only back to the app.
-    next: !hasHome ? 'Export the website again from SiteOrigin Builder, then open its preview.' : 'It has no 404 page of its own, so its preview shows this one.',
+    // What is missing, and that the export has no 404 page of its own; the line under it, when there is one, is what to do.
+    text: !hasHome
+      ? 'This exported website has no home page.'
+      : [atHome ? 'The preview couldn’t open this website’s home page' : 'This exported website has no page at ', ...(atHome ? [] : [{ code: path }]), '. It has no 404 page of its own, so its preview shows this one.'],
+    // At home, or without a home page, there is nowhere in the export to send the author, only back to the app.
+    next: !hasHome || atHome ? 'Export the website again from SiteOrigin Builder, then open its preview.' : undefined,
     action: hasHome && !atHome ? { label: 'Go to the home page', href: home } : undefined,
     icon: 'unlink',
     brand: BRAND

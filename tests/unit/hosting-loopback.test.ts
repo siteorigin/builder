@@ -89,8 +89,11 @@ describe('the sign-in loopback listener', () => {
     expect(ok.body).toMatch(/sign-in received/);
     expect(ok.body).not.toMatch(/Signed in/);
     expect(ok.body).toMatch(/return to SiteOrigin Builder/);
-    // Nothing from anywhere else: no script, stylesheet, image or font, and a policy that allows none.
-    expect(ok.body).not.toMatch(/<script|<link|<img|src=|url\(/i);
+    // Nothing from anywhere else: no script, stylesheet, image or font, and a policy that allows none. The app's mark is
+    // drawn in the page, its fills referring only to its own definitions (`url(#…)`).
+    expect(ok.body).not.toMatch(/<script|<link|<img|src=|url\((?!#)/i);
+    expect(ok.body).toMatch(/<p class="brand"><svg class="mark"[^>]*aria-hidden="true"/);
+    expect(ok.body).toContain('<title>Cloudflare sign-in received · SiteOrigin Builder</title>');
     expect(ok.headers['content-security-policy']).toMatch(/default-src 'none'/);
     expect(ok.headers['cache-control']).toBe('no-store');
     expect(ok.headers['referrer-policy']).toBe('no-referrer');
@@ -106,7 +109,7 @@ describe('the sign-in loopback listener', () => {
       expect(r.status).toBe(400);
       expect(r.body).toMatch(/Return to SiteOrigin Builder/);
       // The refusal is the app's own page too: nothing loaded from anywhere.
-      expect(r.body).not.toMatch(/<script|<link|<img|src=|url\(/i);
+      expect(r.body).not.toMatch(/<script|<link|<img|src=|url\((?!#)/i);
       expect(r.headers['content-security-policy']).toMatch(/default-src 'none'/);
     }
     const settled = await Promise.race([lb.code.then(() => 'settled', () => 'settled'), new Promise((r) => setTimeout(() => r('waiting'), 50))]);
@@ -210,7 +213,7 @@ describe('the sign-in loopback listener', () => {
     const early = await openSocket(a);
     const ok = await get(a, `${PATH}?code=c&state=${STATE}`);
     expect(ok.status).toBe(200);
-    expect(ok.body).toMatch(/<\/html>$/);
+    expect(ok.body).toMatch(/<\/html>\n$/);
     await closed(early);
     await expect(lb.code).resolves.toBe('c');
   });

@@ -348,7 +348,37 @@ describe('the callback', () => {
     const html = await response.text();
     expect(response.headers.get('content-type')).toMatch(/^text\/html/);
     expect(response.headers.get('content-security-policy')).toMatch(/default-src 'none'/);
-    expect(html).not.toMatch(/<script|<link|<img|src=|href=|url\(/i);
+    // The app's mark is drawn in the page; its fills refer only to its own definitions (`url(#…)`).
+    expect(html).not.toMatch(/<script|<link|<img|src=|href=|url\((?!#)/i);
+    expect(html).toMatch(/<p class="brand"><svg class="mark"[^>]*aria-hidden="true"/);
+  });
+
+  it('names the provider and the way on in each page, and never what the link carried', async () => {
+    const code = `code-${randomBytes(8).toString('hex')}`;
+    const state = randomBytes(32).toString('base64url');
+    const expired = await signIn.callback(`/callback/netlify?code=${code}&state=${state}`);
+    const html = await expired.text();
+    expect(expired.status).toBe(400);
+    expect(html).toContain('<title>Netlify sign-in ended · SiteOrigin Builder</title>');
+    expect(html).toContain('<h1>This Netlify sign-in link isn’t active</h1>');
+    expect(html).toContain('nothing was connected');
+    expect(html).toContain('You can close this tab, then start signing in to Netlify again from SiteOrigin Builder.');
+    expect(html).not.toContain(code);
+    expect(html).not.toContain(state);
+
+    // A link used twice: check the connection before starting again.
+    const flow = await signIn.throughCallback();
+    const again = await signIn.callback(`/callback/netlify?code=${encodeURIComponent(flow.code)}&state=${flow.state}`);
+    const used = await again.text();
+    expect(again.status).toBe(400);
+    expect(used).toContain('<h1>This Netlify sign-in link was already used</h1>');
+    expect(used).toContain('Check your Netlify connection in SiteOrigin Builder.');
+
+    // Anything but GET at the callback is refused as the page, saying what it allows.
+    const posted = await signIn.worker.fetch('http://signin.localhost/callback/netlify', { method: 'POST' });
+    expect(posted.status).toBe(405);
+    expect(posted.headers.get('allow')).toBe('GET');
+    expect(await posted.text()).toContain('<title>Netlify sign-in request refused · SiteOrigin Builder</title>');
   });
 
   it('refuses a callback at another provider’s path and keeps the attempt for its own', async () => {
@@ -816,6 +846,21 @@ describe('the public origin', () => {
       await elsewhere.arrayBuffer();
     } finally {
       await pinned.worker.dispose();
+    }
+  }, 60_000);
+
+  it('serves nothing when SIGNIN_ORIGIN is not an origin, showing a browser at a callback the page that says so', async () => {
+    const broken = await startSignIn({ SIGNIN_ORIGIN: 'not an origin' });
+    try {
+      const page = await broken.callback(`/callback/netlify?code=abc&state=${randomBytes(32).toString('base64url')}`);
+      expect(page.status).toBe(503);
+      expect(page.headers.get('content-type')).toMatch(/^text\/html/);
+      expect(page.headers.get('cache-control')).toBe('no-store');
+      expect(await page.text()).toContain('<h1>Signing in to Netlify isn’t available right now</h1>');
+      // The app's own routes keep their JSON refusal.
+      expect(await broken.start()).toMatchObject({ status: 503, body: { error: 'provider_unavailable' } });
+    } finally {
+      await broken.worker.dispose();
     }
   }, 60_000);
 });
