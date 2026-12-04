@@ -9,7 +9,7 @@
  * A sign-in still waiting when the card goes (the dialog closed, another host or project shown) is called off, so no
  * listener is left waiting for a browser no card is watching.
  */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { HOSTING_PROVIDER_LABELS, namesInWords, type HostingConnectionMethod, type HostingConnectResult, type HostingPermissionNeed, type HostingProviderId, type HostingSignInRequest } from '@shared/hosting';
 import { api } from '../store';
@@ -18,21 +18,33 @@ import { Spinner } from './ui';
 /** How a card says its connection was made: through the browser, or with a pasted token. */
 export const connectionMethodText = (method: HostingConnectionMethod | null | undefined): string => (method === 'oauth' ? 'Signed in through your browser' : method === 'token' ? 'Connected with an API token' : '');
 
+/** What a sign-out the host was not told of left to say: `revokeUrl` is the host's page where the access is ended. */
+export interface SignOutWarning {
+  message: string;
+  revokeUrl?: string;
+}
+
 // What signing out of each host said when the host could not be told to revoke the sign-in: kept here rather than by its
 // card, so the author still reads it after showing another host, or reopening the dialog, until they next connect.
-const signOutWarnings = new Map<HostingProviderId, string>();
+const signOutWarnings = new Map<HostingProviderId, SignOutWarning>();
+const warningWatchers = new Set<() => void>();
+const watchWarnings = (watcher: () => void) => {
+  warningWatchers.add(watcher);
+  return () => void warningWatchers.delete(watcher);
+};
 
 /**
  * The warning a host's card shows after a sign-out the host could not be told of, kept for the card's next drawing too.
- * Setting it works after the card has gone (a sign-out that answered after the dialog closed); '' clears it.
+ * Setting it works after the card has gone (a sign-out that answered after the dialog closed), and a card drawn since
+ * shows it as it arrives; null clears it.
  */
-export function useSignOutWarning(provider: HostingProviderId): [string, (warning: string) => void] {
-  const [warning, setShown] = useState(() => signOutWarnings.get(provider) ?? '');
+export function useSignOutWarning(provider: HostingProviderId): [SignOutWarning | null, (warning: SignOutWarning | null) => void] {
+  const warning = useSyncExternalStore(watchWarnings, () => signOutWarnings.get(provider) ?? null);
   const set = useCallback(
-    (w: string) => {
+    (w: SignOutWarning | null) => {
       if (w) signOutWarnings.set(provider, w);
       else signOutWarnings.delete(provider);
-      setShown(w);
+      warningWatchers.forEach((watcher) => watcher());
     },
     [provider]
   );

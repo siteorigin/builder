@@ -252,11 +252,16 @@ try {
   assert.equal((await comeBack(pages[0])).status, 200);
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Connected as Sam Browser'));
   assert.equal(await nf.getByTestId('netlify-method').innerText(), 'Signed in through your browser');
+  mark = await desktopCursor(app);
   await nf.getByRole('button', { name: 'Sign out' }).click();
   // Asked first (#3080).
   await win.getByRole('dialog', { name: /^(Disconnect|Sign out of) / }).getByRole('button', { name: 'Sign out', exact: true }).click();
   await eventually(async () => assert.equal(await nf.getByTestId('netlify-account').innerText(), 'Not connected'));
-  await eventually(async () => assert.match(await nf.getByRole('alert').innerText(), /Sam Browser: Signed out of Netlify here\..*remove SiteOrigin Builder from your authorized applications in Netlify/));
+  await eventually(async () => assert.match(await nf.getByRole('alert').innerText(), /Sam Browser: Signed out of Netlify here, but the access is still live at Netlify.*remove SiteOrigin Builder from your authorized applications in Netlify/));
+  // The way there: handed to the browser only when asked, and recorded rather than opened.
+  assert.deepEqual(await opened(mark), []);
+  await nf.getByRole('button', { name: 'Open authorized applications in Netlify' }).click();
+  await eventually(async () => assert.deepEqual(await opened(mark), ['https://app.netlify.com/user/applications']));
   assert.deepEqual((await fake()).revoked, ['cloudflare-oauth'], 'Netlify leaves revocation to the account owner');
   assert.equal((await hosting('hostingStatus')).connections.find((c) => c.provider === 'netlify').connected, false, 'forgotten here');
   // Only the two sign-ins the browser came back from were traded, each with the code it brought: the one called off never was.
