@@ -89,7 +89,7 @@ try {
   const folders = browser.getByTestId('web-server-folders');
   await eventually(async () => assert.deepEqual((await folders.innerText()).split('\n').map((l) => l.trim()).filter(Boolean), ['mail', 'public_html', 'Suggested', 'tmp']), 30000);
   assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home');
-  await browser.getByRole('button', { name: /public_html/ }).click();
+  await browser.getByTestId('web-server-folders').getByRole('button', { name: /public_html/ }).click();
   await eventually(async () => assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home / public_html'), 30000);
   await eventually(async () => assert.match(await browser.innerText(), /No folders here\./));
   await browser.getByRole('button', { name: 'Use public_html' }).click();
@@ -103,7 +103,8 @@ try {
   assert.equal(await panel.getByRole('button', { name: 'Use this server' }).count(), 0);
   await panel.locator('input[type="password"]').fill('not-the-password');
   await panel.getByRole('button', { name: 'Test and connect' }).click();
-  await eventually(async () => assert.match(await panel.getByRole('alert').innerText(), /refused the username, password or key/), 30000);
+  await eventually(async () => assert.match(await panel.getByTestId('web-server-refused').innerText(), /refused this user name or password/), 30000);
+  assert.equal(await panel.locator('input[type="password"]').evaluate((el) => el === document.activeElement), true, 'the password is focused to be corrected');
   assert.equal((await hosting('hostingBinding', 'static')).binding, null);
 
   step('saved with the site’s address once it signs in and puts a file in the folder: the target keeps the host key accepted, and the password stays in the main process');
@@ -188,7 +189,7 @@ try {
     assert.equal(ftps.commands.some((c) => c.startsWith('USER') || c.startsWith('PASS')), false, 'nothing was signed in with before the certificate was accepted');
     await browser.getByRole('button', { name: 'Trust this server' }).click();
     await eventually(async () => assert.match(await browser.getByTestId('web-server-folders').innerText(), /public_html\s*Suggested/), 30000);
-    await browser.getByRole('button', { name: /public_html/ }).click();
+    await browser.getByTestId('web-server-folders').getByRole('button', { name: /public_html/ }).click();
     await eventually(async () => assert.equal(await browser.getByTestId('web-server-trail').innerText(), 'Home / public_html'), 30000);
     await browser.getByRole('button', { name: 'Use public_html' }).click();
     await panel.getByLabel('Folder', { exact: true }).and(win.locator(':focus')).waitFor();
@@ -209,7 +210,7 @@ try {
     const offer = panel.getByTestId('web-server-make-folder');
     await eventually(async () => assert.match(await offer.innerText(), /public_html\/ftps-test isn’t on the server yet\./), 30000);
     assert.equal(existsSync(join(ftps.root, 'public_html', 'ftps-test')), false, 'nothing is made before the author says so');
-    await offer.getByRole('button', { name: 'Make it and connect' }).click();
+    await offer.getByRole('button', { name: 'Make it and save' }).click();
     await eventually(async () => assert.equal((await hosting('hostingBinding', 'static')).binding.siteId, 'public_html/ftps-test'), 30000);
     assert.equal(existsSync(join(ftps.root, 'public_html', 'ftps-test')), true);
   } else console.log('FTPS skipped: openssl is not available to make a certificate');

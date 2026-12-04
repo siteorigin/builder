@@ -83,7 +83,7 @@ export const connectSftp: WebServerConnector = (target, signal, log) =>
             'untrusted-server',
             changed
               ? `The server at ${target.host}:${port} shows a different host key from the one accepted for it. It may have been reinstalled, or someone may be standing in between, so nothing was sent to it.`
-              : `The server at ${target.host}:${port} is new to Builder. Check its host key fingerprint before accepting it.`,
+              : `The server at ${target.host}:${port} is new to Builder.`,
             'connect',
             identity
           )
