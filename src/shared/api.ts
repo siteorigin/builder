@@ -186,7 +186,17 @@ export interface ProviderStatus {
    * model or the key changes.
    */
   check?: LocalCheck;
+  /** Hosted only: the last four characters of the key in use, so it can be told apart without being shown. */
+  keyHint?: string;
+  /**
+   * Hosted only: what this app session's last check of the key in use found, with the model in use (Connect, or a
+   * test of the saved key). Absent until one has run, and cleared when the key or the model changes (#3387).
+   */
+  keyCheck?: KeyCheck;
 }
+
+/** What a check of a hosted provider's key found (see ProviderStatus.keyCheck). */
+export type KeyCheck = Pick<ProviderTestResult, 'ok' | 'message' | 'billing' | 'reason'>;
 
 /** Whether the local model answered the last time it was asked. A failure says where it failed. */
 export type LocalCheck = { ok: true } | { ok: false; stage: 'server' | 'chat'; message: string };
@@ -2241,16 +2251,31 @@ export interface SourceManifest {
 /** A file chosen for its rows: its name and text; or `ok: false`, with why it can't be read (none when nothing was chosen). */
 export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: false; message?: string };
 
-/** What Settings' connection test found (#3388). */
+/**
+ * What a connection check found. A hosted check sends the model one short message, so a pass also shows the account
+ * can pay for one (#3388, #3387).
+ */
 export interface ProviderTestResult {
   ok: boolean;
   message: string;
   /** Local only: which part failed. */
   stage?: 'server' | 'chat';
-  /** Hosted passes: `model` only looked the model up, which says nothing about credit; `chat` had it answer. */
-  checked?: 'model' | 'chat';
   /** The account has no credit or quota left. */
   billing?: true;
+  /**
+   * Hosted failures a person can act on: `key`, the provider refused the key; `offline`, it could not be reached;
+   * `busy`, it is overloaded or limiting requests; `access`, the key was recognized but isn't allowed to send this
+   * request (403); `model`, the model asked for isn't there for this key (404); `save`, the key passed but this
+   * computer couldn't save it (Connect). Absent for anything else, which `message` describes.
+   */
+  reason?: 'key' | 'offline' | 'busy' | 'access' | 'model' | 'save';
+}
+
+/** What Connect did: the check's result, and every provider's status once a key that passed is saved. */
+export interface ProviderConnectResult {
+  result: ProviderTestResult;
+  /** Present only when the key was saved. */
+  providers?: ProviderStatus[];
 }
 
 export interface BuilderApi {
@@ -2943,6 +2968,11 @@ export interface BuilderApi {
   ai: {
     providers(): Promise<ProviderStatus[]>;
     setKey(provider: ProviderId, key: string | null): Promise<ProviderStatus[]>;
+    /**
+     * Connect a hosted provider (#3387): check the typed key by sending the model (the typed one when given) one short
+     * message, and save the key only if that passes. Nothing is saved on a failure.
+     */
+    connect(provider: 'openai' | 'anthropic', key: string, model?: string): Promise<ProviderConnectResult>;
     /** Test a key and model; the typed (unsaved) key and model are used when given. */
     /** `stage`, for a local server: whether reaching it and finding the model failed, or the chat request. */
     testProvider(provider: ProviderId, key?: string, model?: string): Promise<ProviderTestResult>;

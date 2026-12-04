@@ -653,6 +653,7 @@ export function remoteApi(joinId: string): RemoteApi {
       // This computer's own AI settings and keys stay its own; conversations and runs are the host's.
       providers: () => local().ai.providers(),
       setKey: (...args: Parameters<BuilderApi['ai']['setKey']>) => local().ai.setKey(...args),
+      connect: (...args: Parameters<BuilderApi['ai']['connect']>) => local().ai.connect(...args),
       testProvider: (...args: Parameters<BuilderApi['ai']['testProvider']>) => local().ai.testProvider(...args),
       localModels: () => local().ai.localModels(),
       localContext: (model: string) => local().ai.localContext(model)
