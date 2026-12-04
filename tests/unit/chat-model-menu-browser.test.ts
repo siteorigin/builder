@@ -246,10 +246,10 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await expect.poll(() => hint.innerText()).toBe('⌘↩ to send');
     // Enter writes a line and ⌘↩ sends, as the hint says.
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
-    await box.press('End');
+    await box.fill('One');
     await box.press('Enter');
     expect(await calls('ai.send')).toEqual([]);
-    expect(await box.inputValue()).toBe('Which pages need images?\n');
+    expect(await box.inputValue()).toBe('One\n');
     await box.press('Meta+Enter');
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
   });
