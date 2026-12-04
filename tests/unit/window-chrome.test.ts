@@ -5,9 +5,9 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { MENU_BUTTON, MENU_BUTTON_ROOM, TOP_BAR_HEIGHT, opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
+import { MENU_BUTTON, MENU_BUTTON_ROOM, TOP_BAR_HEIGHT, TRAFFIC_LIGHTS, opensMenuKey, popupPoint, titleBarOverlay, windowChrome, windowChromeOptions } from '@shared/window-chrome';
 import { createMenuPopups } from '../../src/main/app-menu-popup';
-import { MAC_TOOLBAR_CHROME, captionButtonsWidth, toolbarChromeFor } from '../../src/renderer/src/lib/layout';
+import { MAC_TOOLBAR_CHROME, captionButtonsWidth, toolbarChromeFor, toolbarTier, trafficLightsEnd } from '../../src/renderer/src/lib/layout';
 
 const tokens = readFileSync('src/renderer/src/styles/tokens.css', 'utf8');
 /** A token's value in the light scheme (the first) or the dark one (under data-appearance='dark'). */
@@ -20,7 +20,9 @@ const token = (name: string, scheme: 'light' | 'dark') => {
 describe('the window chrome by platform', () => {
   it('keeps macOS as it is: the traffic lights over the top bar and no menu button', () => {
     expect(windowChrome('darwin')).toEqual({ titleBar: 'inset', menuButton: false });
-    expect(windowChromeOptions('darwin', 'light')).toEqual({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 17 } });
+    // The window controls overlay too, so the editor can read where the lights end (#3384).
+    expect(windowChromeOptions('darwin', 'light')).toEqual({ titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 17 }, titleBarOverlay: true });
+    expect(TRAFFIC_LIGHTS).toEqual({ x: 16, y: 17 });
   });
 
   it('hides Windows’s title bar, drawing its caption buttons over the top bar in the bar’s colors', () => {
@@ -141,7 +143,8 @@ describe('the menu popup', () => {
 
 describe('the room the chrome takes from the toolbar', () => {
   it('is the traffic lights on macOS, the menu button on Linux, and the caption buttons too on Windows', () => {
-    expect(toolbarChromeFor('darwin', 138)).toBe(MAC_TOOLBAR_CHROME);
+    expect(toolbarChromeFor('darwin', 138)).toEqual(MAC_TOOLBAR_CHROME);
+    expect(MAC_TOOLBAR_CHROME).toEqual({ start: 70, end: 0, fullStart: 30 });
     expect(toolbarChromeFor('linux', 138)).toEqual({ start: MENU_BUTTON_ROOM, end: 0, fullStart: MENU_BUTTON_ROOM });
     expect(toolbarChromeFor('win32', 150)).toEqual({ start: MENU_BUTTON_ROOM, end: 150, fullStart: MENU_BUTTON_ROOM });
   });
@@ -156,5 +159,63 @@ describe('the room the chrome takes from the toolbar', () => {
     // Before the window reports them, and where it has no overlay, the usual three.
     expect(captionButtonsWidth(overlay(true, 0, 0), 1480)).toBe(138);
     expect(captionButtonsWidth(null, 1480)).toBe(138);
+  });
+});
+
+describe('the traffic lights’ room on macOS (#3384)', () => {
+  /** Electron's overlay on macOS: the title bar area starts the lights' 16px inset past the last button, in CSS pixels at `zoom`. */
+  const lights = (end: number, zoom = 1, windowWidth = 1280) => {
+    const x = (end + TRAFFIC_LIGHTS.x) / zoom;
+    return { visible: true, getTitlebarAreaRect: () => ({ x, width: windowWidth / zoom - x }) } as never;
+  };
+
+  it('reads where the lights end from the window controls overlay', () => {
+    // Before macOS 26: 16px in and 52px wide.
+    expect(trafficLightsEnd(lights(68), TRAFFIC_LIGHTS.x, 1)).toBe(68);
+    // macOS 26's larger, more widely spaced buttons end about 10px further right.
+    expect(trafficLightsEnd(lights(78), TRAFFIC_LIGHTS.x, 1)).toBe(78);
+    // Zoomed in to 125%, the same buttons take fewer CSS pixels, and so does their inset.
+    expect(trafficLightsEnd(lights(78, 1.25), TRAFFIC_LIGHTS.x, 1.25)).toBe(63);
+    // Zoomed out to 80%, more.
+    expect(trafficLightsEnd(lights(78, 0.8), TRAFFIC_LIGHTS.x, 0.8)).toBe(98);
+  });
+
+  it('says nothing when the overlay tells nothing', () => {
+    const rect = (visible: boolean, x: number, width: number) => ({ visible, getTitlebarAreaRect: () => ({ x, width }) }) as never;
+    expect(trafficLightsEnd(null, TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    // Full screen hides the overlay (and the lights leave the bar).
+    expect(trafficLightsEnd(rect(false, 0, 0), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    // Not reported yet.
+    expect(trafficLightsEnd(rect(true, 0, 0), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    // Starting at the window's left edge: the lights are at the right, in a right-to-left system.
+    expect(trafficLightsEnd(rect(true, 0, 1186), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    // Each on its own: hidden though it still has a place, a place with no width, and one no further in than the inset.
+    expect(trafficLightsEnd(rect(false, 92, 1188), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    expect(trafficLightsEnd(rect(true, 92, 0), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+    expect(trafficLightsEnd(rect(true, 16, 1264), TRAFFIC_LIGHTS.x, 1)).toBeNull();
+  });
+
+  it('takes the inset it is given, and a zoom that makes no sense as none', () => {
+    const rect = { visible: true, getTitlebarAreaRect: () => ({ x: 92, width: 1188 }) } as never;
+    expect(trafficLightsEnd(rect, 12, 1)).toBe(80);
+    expect(trafficLightsEnd(rect, TRAFFIC_LIGHTS.x, 0)).toBe(76);
+  });
+
+  it('gives the toolbar the lights’ room, so wider lights move every tier’s threshold with them', () => {
+    expect(toolbarChromeFor('darwin', 0, 68)).toEqual(MAC_TOOLBAR_CHROME);
+    const wide = toolbarChromeFor('darwin', 0, 78);
+    expect(wide).toEqual({ start: 80, end: 0, fullStart: 40 });
+    // The full toolbar starts 10px later (1160px → 1170px), and so does the compact one (1080px → 1090px).
+    expect(toolbarTier(1160, MAC_TOOLBAR_CHROME)).toBe('full');
+    expect(toolbarTier(1169, wide)).toBe('compact');
+    expect(toolbarTier(1170, wide)).toBe('full');
+    expect(toolbarTier(1080, MAC_TOOLBAR_CHROME)).toBe('compact');
+    expect(toolbarTier(1089, wide)).toBe('overflow');
+    expect(toolbarTier(1090, wide)).toBe('compact');
+    // Lights that take fewer CSS pixels (zoomed in) give the toolbar more room, never less than the usual 68px's.
+    const zoomed = toolbarChromeFor('darwin', 0, 61);
+    expect(zoomed).toEqual({ start: 63, end: 0, fullStart: 23 });
+    expect(toolbarTier(1072, zoomed)).toBe('overflow');
+    expect(toolbarTier(1073, zoomed)).toBe('compact');
   });
 });

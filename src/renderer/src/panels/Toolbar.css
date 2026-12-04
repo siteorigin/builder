@@ -2,7 +2,8 @@
   /* A pixel of room above as well as the hairline below, so the 28px controls centre on whole pixels (12px from the
      top) and their 1px edges draw crisp on a 1x display rather than smeared across two rows. */
   /* 12px from the window's edges, the same 12px the 28px controls keep above and below. On macOS the start clears the
-     traffic lights (16px in, 52px wide) by the same 12px. */
+     traffic lights by the same 12px: --chrome-start is where they end, as the window reports it (lib/window-chrome.ts),
+     since macOS 26's are wider than the 68px earlier versions take (#3384). */
   .toolbar {
     /* What the start column needs to show the mark, an ordinary project and page name in full ("Harbour Lane
        Studio / Home") and the save status's slot, plus the traffic lights on macOS. */
@@ -16,8 +17,8 @@
        start column holds, so a status changing length never moves the centre group. */
     grid-template-columns: minmax(max(0px, min(var(--start-need), 100% - var(--toolbar-rest, 760px) - 28px)), 1fr) auto minmax(max-content, 1fr);
   }
-  .toolbar.mac { --start-need: 604px; }
-  .toolbar.mac .toolbar-start { padding-left: 68px; }
+  .toolbar.mac { --start-need: calc(536px + var(--chrome-start, 68px)); }
+  .toolbar.mac .toolbar-start { padding-left: var(--chrome-start, 68px); }
   /* Off macOS the menu button takes the bar's start, and on Windows the caption buttons its end (WindowMenuButton.tsx,
      lib/window-chrome.ts), and the bar keeps its 12px edge beyond them (the menu button, 10px in and 28px wide, then
      sits 10px from the app mark). On one row their room is held inside the start and end columns,
@@ -42,7 +43,7 @@
      is where everything in it has given way (the switcher down to the page and chevron, a status that needs the author
      down to its glyph, a few letters and its chevron), so the bar stays one row wherever that fits. */
   .toolbar[data-tier='overflow'] .toolbar-start { flex: 1 1 0; min-width: min(100%, 260px); max-width: var(--start-need); }
-  .toolbar.mac[data-tier='overflow'] .toolbar-start { min-width: min(100%, 330px); }
+  .toolbar.mac[data-tier='overflow'] .toolbar-start { min-width: min(100%, calc(262px + var(--chrome-start, 68px))); }
   /* Wrapped, the bar keeps its 12px frame and puts 8px between its 28px rows. */
   .toolbar[data-tier='overflow'] :is(.toolbar-center, .toolbar-end) { flex: none; }
   /* The canvas controls centre in the room their row leaves them, rather than sitting wherever the identity ends. */

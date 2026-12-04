@@ -2248,6 +2248,8 @@ export interface ProviderTestResult {
 
 export interface BuilderApi {
   platform: string;
+  /** The window's zoom factor (the View menu's App zoom): the window pixels one of the editor's CSS pixels spans. */
+  zoomFactor(): number;
   app: {
     info(): Promise<{ version: string; platform: string; dev: boolean }>;
     /** The theme packs loaded at startup. The editor registers them before it first renders. */

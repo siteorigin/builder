@@ -80,8 +80,6 @@ export function WindowMenuButton() {
   const editing = useRef<ReturnType<typeof followEditingTarget> | null>(null);
   const [open, setOpen] = useState(false);
   const opened = useRef(false);
-  // Keeps the chrome's room (the CSS variables every screen's top bar reads) up to date while the button is shown.
-  useToolbarChrome();
   const popup = useRef(() => {});
   popup.current = () => {
     const b = button.current;
@@ -152,7 +150,12 @@ export function WindowMenuButton() {
   );
 }
 
-/** The menu button where this platform has one (Windows and Linux), and nothing on macOS. */
+/**
+ * The menu button where this platform has one (Windows and Linux), and nothing on macOS. On every platform it keeps the
+ * chrome's room (the CSS variables every screen's top bar reads) up to date from launch, so a zoom or full screen on
+ * Welcome is already measured when the editor's outline first draws (#3384).
+ */
 export function WindowChrome() {
+  useToolbarChrome();
   return windowChrome(api.platform).menuButton ? <WindowMenuButton /> : null;
 }

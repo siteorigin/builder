@@ -243,6 +243,21 @@ describe('the transport', () => {
     expect([localCalls, remoteCalls]).toEqual([2, 2]);
   });
 
+  it('reads this computer’s window zoom while a host’s project is shown, as it is at each call (#3384)', () => {
+    let zoom = 1.25;
+    const local = { platform: 'test', zoomFactor: () => zoom, on: () => () => undefined } as unknown as BuilderApi;
+    const t = transports.createTransport(() => local);
+    const { zoomFactor } = t.api;
+    t.use({ project: {} } as never);
+    expect(zoomFactor()).toBe(1.25);
+    zoom = 0.8;
+    expect(zoomFactor()).toBe(0.8);
+    t.use(null);
+    // A bridge without one (or with something that is not one) reads as no zoom.
+    expect(transports.createTransport(() => ({ on: () => () => undefined }) as unknown as BuilderApi).api.zoomFactor()).toBe(1);
+    expect(transports.createTransport(() => ({ zoomFactor: {}, on: () => () => undefined }) as unknown as BuilderApi).api.zoomFactor()).toBe(1);
+  });
+
   it('delivers the shown project’s events only, and this computer’s own events always', () => {
     const listeners = new Map<string, Set<Handler>>();
     const local = { on: (ch: string, cb: Handler) => (listeners.set(ch, new Set([...(listeners.get(ch) ?? []), cb])), () => listeners.get(ch)!.delete(cb)) } as unknown as BuilderApi;

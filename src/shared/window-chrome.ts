@@ -40,11 +40,20 @@ export function titleBarOverlay(scheme: 'light' | 'dark'): { color: string; symb
   return scheme === 'dark' ? { color: '#171c25', symbolColor: '#e7ecf4', height: TOP_BAR_HEIGHT } : { color: '#f4f6f9', symbolColor: '#1c2742', height: TOP_BAR_HEIGHT };
 }
 
-/** The BrowserWindow options that give a platform its chrome. */
+/**
+ * Where macOS's traffic lights sit, in window pixels from its top-left corner. Electron's window controls overlay keeps
+ * the same margin past the last button, so the title bar area starts `x` past where the buttons end (#3384).
+ */
+export const TRAFFIC_LIGHTS = { x: 16, y: 17 } as const;
+
+/**
+ * The BrowserWindow options that give a platform its chrome. macOS turns on the window controls overlay as well, so the
+ * editor can read where the traffic lights end: their size changes between macOS versions (#3384).
+ */
 export function windowChromeOptions(platform: string, scheme: 'light' | 'dark') {
   switch (windowChrome(platform).titleBar) {
     case 'inset':
-      return { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 17 } };
+      return { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { ...TRAFFIC_LIGHTS }, titleBarOverlay: true };
     case 'overlay':
       return { titleBarStyle: 'hidden' as const, titleBarOverlay: titleBarOverlay(scheme) };
     default:
