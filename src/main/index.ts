@@ -7,7 +7,7 @@ import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
-import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
+import type { Appearance, ChatContext, ConflictChoice, ExportNotesConsent, ImportChoices, InspectLayoutOptions, LocalWorkspaceState, ProviderConnectResult, ProviderId, SourceManifest, SourceSettingsDraft } from '@shared/api';
 import type { LibraryFontRef } from '@catalogue/font-library';
 import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
@@ -33,8 +33,8 @@ import { buildDetailsText, buildLabel, buildVersion, type BuildStamp } from './b
 import { captureMainErrors, createMainLog } from './main-log';
 import { clearTrace, startTrace, stopTrace, trace, traced, tracing } from './trace';
 import { writingMenuTemplate } from './writing-menu';
-import { credentialProtection, credentialWritesBusy, credentialWritesSettled, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
-import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
+import { credentialProtection, credentialWritesBusy, credentialWritesSettled, CredentialsLockedError, MOCK_KEYCHAIN, osCredentialKeys, resumeCredentialProtection, setCredentialProtection, useCredentialKeys } from './credential-protection';
+import { currentShortcuts, loadSettings, localCheckEpoch, localCheckRecorder, localEndpoint, pinRecent, providerStatuses, recents, recordKeyCheck, removeRecent, setKey, settingsPatch, updateSettings, getKey } from './settings';
 import { localServerKey } from '@shared/local';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { createWebPageHost } from './web-page/host';
@@ -1472,7 +1472,32 @@ function registerIpc() {
     if (!key) return { ok: false, message: 'No API key is set.' };
     const model = custom || (await loadSettings()).settings.ai.models[p];
     const opts = deadlineFetch ? { fetch: deadlineFetch } : {};
-    return cloudProviders.test(p, key, model, opts);
+    const r = await cloudProviders.test(p, key, model, opts);
+    // A check of the key and model in use is what Settings shows for them until either changes.
+    if (!typed && !custom) await recordKeyCheck(p, model, key, r);
+    return r;
+  });
+  // Connect (#3387): one short message checks the typed key, and the key is saved only once that passes, so a key
+  // Connect saved is one the provider has answered. A key that passes but cannot be saved is said to be so.
+  handle('ai:connect', async (p: unknown, typedKey: unknown, typedModel?: unknown): Promise<ProviderConnectResult> => {
+    if (p !== 'openai' && p !== 'anthropic') return { result: { ok: false, message: 'Unknown provider.' } };
+    const key = typeof typedKey === 'string' ? typedKey.trim() : '';
+    const custom = typeof typedModel === 'string' ? typedModel.trim() : '';
+    if (!key) return { result: { ok: false, message: 'Paste a key first.' } };
+    if (key.length > 1000 || custom.length > 200) return { result: { ok: false, message: 'That key or model ID is too long.' } };
+    // The check asks the provider: a turn cap counts it like any other request.
+    if (aiJournal && !aiJournal.admit()) return { result: { ok: false, message: AI_TURNS_SPENT } };
+    const model = custom || (await loadSettings()).settings.ai.models[p];
+    const result = await cloudProviders.test(p, key, model, deadlineFetch ? { fetch: deadlineFetch } : {});
+    if (!result.ok) return { result };
+    try {
+      await setKey(p, key);
+    } catch (e) {
+      // Saved keys that are locked say how to unlock them; anything else is the file system's own words.
+      return { result: { ok: false, reason: 'save', message: e instanceof CredentialsLockedError ? `Your saved keys are locked. ${e.message}` : errorText(e) } };
+    }
+    await recordKeyCheck(p, model, key, result);
+    return { result, providers: await providerStatuses() };
   });
   // Always the saved server, so a key is only ever sent to the address the user saved.
   handle('ai:localModels', async () => {

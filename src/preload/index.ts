@@ -229,6 +229,7 @@ const api: BuilderApi = {
   ai: {
     providers: invoke('ai:providers'),
     setKey: invoke('ai:setKey'),
+    connect: invoke('ai:connect'),
     testProvider: invoke('ai:test'),
     localModels: invoke('ai:localModels'),
     localContext: invoke('ai:localContext'),

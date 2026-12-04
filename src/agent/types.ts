@@ -1,5 +1,5 @@
 /** Provider-independent model contract. Adapters translate to and from provider protocols. */
-import type { TokenUsage } from '@shared/api';
+import type { ProviderTestResult, TokenUsage } from '@shared/api';
 
 export interface ModelCapabilities {
   toolCalling: 'native' | 'constrained-json';
@@ -157,6 +157,24 @@ export function classifyProviderCode(code: unknown, message?: string, retryAfter
   return null;
 }
 
+/**
+ * What a failed key check says (#3387): the provider's words, with the cause a person can act on named apart from
+ * them, so Settings can say what to do (get a new key, add credit, try again) rather than repeat an error.
+ */
+export function checkFailure(e: unknown, model: string): ProviderTestResult {
+  const err = classifyHttpError(e);
+  if (err.billing) return { ok: false, message: err.message, billing: true };
+  // A 403 is a key the provider knows but won't let do this (a restricted key, a project without the model, a region):
+  // a new key of the same kind would fail the same way, so it isn't reported as a refused key.
+  if (err.code === 'auth' && (e as { status?: number }).status === 403) return { ok: false, message: err.message, reason: 'access' };
+  if (err.code === 'auth') return { ok: false, message: err.message, reason: 'key' };
+  if (err.code === 'network' || err.code === 'unreachable') return { ok: false, message: err.message, reason: 'offline' };
+  if (err.code === 'overloaded' || err.code === 'rate_limit') return { ok: false, message: err.message, reason: 'busy' };
+  if (err.code === 'invalid_request' && (e as { status?: number }).status === 404) return { ok: false, message: `The model ${model} isn’t available to this key.`, reason: 'model' };
+  if (err.code === 'invalid_request') return { ok: false, message: `${model}: ${err.message}` };
+  return { ok: false, message: err.message };
+}
+
 /** Every structured code or type on an SDK error, joined, so a generic value never masks a specific one. */
 export function errorCodes(e: unknown): string {
   const err = e as { code?: unknown; type?: unknown; error?: { type?: unknown; code?: unknown; error?: { type?: unknown } } } | null;
@@ -195,7 +213,9 @@ export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: 
     const byCode = classifyProviderCode(codes, msg, retryAfterMs);
     if (byCode) return byCode;
   }
-  if (/fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|network|terminated|timed out/i.test(msg)) return { code: 'network', message: 'Could not reach the provider. Check your network connection.' };
+  // The SDKs report a request that never reached the provider as "Connection error.", with the reason only in its cause.
+  const cause = redact(String((e as { cause?: unknown } | null)?.cause ?? ''));
+  if (/fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up|network|terminated|timed out|^connection error/i.test(msg) || /fetch failed|ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|socket hang up/i.test(cause)) return { code: 'network', message: 'Could not reach the provider. Check your network connection.' };
   return { code: 'unknown', message: msg };
 }
 
