@@ -13,6 +13,7 @@ import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
+import { PROVIDER_LABELS } from '@shared/turn-model';
 import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
@@ -931,8 +932,11 @@ export function SettingsModal() {
   const localSaid = localStatus && localListing.state === 'listed' ? `Local model: ${providerState(localStatus).text}.` : '';
   const providersList = () => (
     <div className="settings-group settings-providers">
-      {providers.map((p) => {
-        const state = providerState(p);
+      {/* Every provider has its row from the first frame: until main says how one stands, it is being checked. */}
+      {(Object.keys(PROVIDER_LABELS) as ProviderId[]).map((id) => {
+        const known = providers.find((x) => x.id === id);
+        const p = known ?? { id, label: PROVIDER_LABELS[id] };
+        const state: { text: string; problem?: boolean; action?: string } = known ? providerState(known) : { text: 'Checking…' };
         const open = viewed === p.id;
         return (
           <div key={p.id} className={`settings-provider-row${open ? ' open' : ''}`} data-provider={p.id}>
@@ -948,7 +952,7 @@ export function SettingsModal() {
                 {state.problem && <CircleAlert aria-hidden="true" />}
                 {state.text}
               </span>
-              {!open && <span className="settings-provider-action">{state.action}</span>}
+              {!open && state.action && <span className="settings-provider-action">{state.action}</span>}
             </button>
             {/* Always in the tree, so the toggle's aria-controls names a real element; its setup is there only while open. */}
             <div className="settings-provider-body" id={`settings-provider-${p.id}`} role="region" aria-labelledby={`settings-provider-${p.id}-toggle`} hidden={!open}>

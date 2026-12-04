@@ -48,7 +48,8 @@ describe('the next message recipient', () => {
   });
 
   it('names the model a local server offers first when Settings leave the choice to it', () => {
-    expect(nextRecipient(local, models({ local: '' }), 'studio-b')).toEqual({ provider: 'local', id: 'studio-b', label: 'studio-b' });
+    // `auto`: the server chose it, so a later turn is told apart from a pick of the same model (#3393).
+    expect(nextRecipient(local, models({ local: '' }), 'studio-b')).toEqual({ provider: 'local', id: 'studio-b', label: 'studio-b', auto: true });
     expect(recipientText(nextRecipient(local, models({ local: '' }), 'studio-b')!)).toBe('Local model · studio-b');
     // Unknown (the server did not answer) or blank: still the server's model.
     expect(nextRecipient(local, models({ local: '' }), null)?.id).toBeNull();

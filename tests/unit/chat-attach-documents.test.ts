@@ -31,7 +31,7 @@ function render(assets: Record<string, unknown>, attached: string[] = [], textFi
   state.assets.assets = assets as typeof state.assets.assets;
   const snapshot = { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } };
   const conversation = { id: 'c_home', title: '', messages, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' };
-  store.state = { snapshot, pageId: state.site.homePageId, selection: null, settings, providers: [{ id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-6.2-sol', label: 'GPT' }] }], conversation, chatDrafts: {}, chatImages: attached.length ? { c_home: attached } : {}, chatTextFiles: textFiles.length ? { c_home: textFiles } : {}, chatSiteGrants: {}, chatSetAside: {}, chatQueue: {}, chatWidened: {}, chatMode: 'edit', runStatus: 'idle', activeRunId: null, viewport: 1280, chatContextEnabled: { page: true, selection: true, scope: null } };
+  store.state = { snapshot, pageId: state.site.homePageId, selection: null, settings, providers: [{ id: 'openai', label: 'OpenAI', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'gpt-6.2-sol', label: 'GPT' }] }], conversation, chatDrafts: {}, chatModels: {}, chatImages: attached.length ? { c_home: attached } : {}, chatTextFiles: textFiles.length ? { c_home: textFiles } : {}, chatSiteGrants: {}, chatSetAside: {}, chatQueue: {}, chatWidened: {}, chatMode: 'edit', runStatus: 'idle', activeRunId: null, viewport: 1280, chatContextEnabled: { page: true, selection: true, scope: null } };
   return renderToStaticMarkup(createElement(Chat));
 }
 
