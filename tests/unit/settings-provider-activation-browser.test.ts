@@ -1,6 +1,6 @@
 /**
- * Setting a provider up in Settings makes it the one Chat uses while the one in use can't take a message, and
- * Settings names the provider in use and offers to switch to the one on screen (#1855). Before this, a key saved for
+ * Setting a provider up in Settings makes it the default while the default can't take a message (#1855), and the
+ * Default model row says which model new chats start with whichever provider's setup is open (#3393). Before this, a key saved for
  * Anthropic left Chat (and the Share menu's Allow AI editing) on an OpenAI with no key. The real Settings dialog and
  * store run in a real browser over a fake preload bridge that records what it is asked.
  */
@@ -143,7 +143,12 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
         .filter((c) => c[0] === 'app.setSettings' && (c[1] as { ai?: { provider?: string } }).ai?.provider !== undefined)
         .map((c) => (c[1] as { ai: { provider: string } }).ai.provider)
     );
-  const active = () => page.locator('#settings-provider-active');
+  // The Default model row's note, the model it shows, and each provider's row in the Providers list (#3393).
+  const defaultRow = () => page.locator('#settings-default-model-note');
+  const defaultChoice = () => page.locator('#settings-default-model-select option:checked').textContent();
+  const defaultOption = (label: string) => page.locator('#settings-default-model-select option', { hasText: label });
+  const toggle = (id: 'openai' | 'anthropic' | 'local') => page.locator(`#settings-provider-${id}-toggle`);
+  const reachable = () => page.locator('#settings-connection').filter({ hasText: 'Server reachable' }).waitFor();
   const provider = () => page.evaluate('so.provider()');
   const shareProblem = () => page.evaluate('so.shareProblem()');
   const enabled = () => page.evaluate('so.enabled()');
@@ -160,60 +165,58 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(errors).toEqual([]);
   });
 
-  it('switches Chat to Anthropic once its key connects while OpenAI has none, so Share can allow AI editing', async () => {
+  it('makes Anthropic the default once its key connects while OpenAI has none, so Share can allow AI editing', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
     expect(await shareProblem()).toBe('Connect an AI provider in App settings to let collaborators use AI.');
-    await active().filter({ hasText: 'Chat uses OpenAI, which isn’t set up yet.' }).waitFor();
+    await defaultRow().filter({ hasText: 'OpenAI isn’t set up, so new chats can’t start.' }).waitFor();
 
-    // Looking at Anthropic's setup switches nothing.
-    await page.getByRole('tab', { name: 'Anthropic', exact: true }).click();
-    await active().filter({ hasText: 'Chat uses OpenAI, which isn’t set up. Connect Anthropic below to use it instead.' }).waitFor();
+    // Opening Anthropic's setup switches nothing, and the row above says the same.
+    await toggle('anthropic').click();
+    expect(await toggle('anthropic').getAttribute('aria-expanded')).toBe('true');
+    expect(await toggle('openai').getAttribute('aria-expanded')).toBe('false');
+    await defaultRow().filter({ hasText: 'OpenAI isn’t set up, so new chats can’t start.' }).waitFor();
     expect(await providerWrites()).toEqual([]);
 
     await page.locator('#settings-api-key').fill(KEY);
     await connect();
     await expect.poll(provider).toBe('anthropic');
     expect(await providerWrites()).toEqual(['anthropic']);
-    await active().filter({ hasText: 'Chat uses Anthropic.' }).waitFor();
+    await expect.poll(defaultChoice).toBe('Claude A');
     await page.locator('.settings-status').filter({ hasText: 'Connected to Anthropic' }).waitFor();
+    await toggle('anthropic').filter({ hasText: 'Connected' }).waitFor();
     // Connect saves the key itself: nothing else writes it.
     expect(await asked('ai.setKey')).toBe(0);
     expect(await shareProblem()).toBeNull();
   });
 
-  it('leaves a provider in use that is set up alone, and switches only when Use is pressed', async () => {
+  it('leaves a default that is set up alone, and changes it only from the Default model menu', async () => {
     await mount([hosted('openai', true), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
     await connect();
-    const use = page.getByRole('button', { name: 'Use Anthropic', exact: true });
-    await use.waitFor();
+    await defaultOption('Claude A').waitFor({ state: 'attached' });
     expect(await providerWrites()).toEqual([]);
     expect(await provider()).toBe('openai');
-    await active().filter({ hasText: 'Chat uses OpenAI.' }).waitFor();
+    expect(await defaultChoice()).toBe('GPT A');
 
-    await use.click();
+    await page.locator('#settings-default-model-select').selectOption(JSON.stringify(['anthropic', 'claude-a']));
     await expect.poll(provider).toBe('anthropic');
-    await active().filter({ hasText: 'Chat uses Anthropic.' }).waitFor();
-    expect(await use.count()).toBe(0);
+    await expect.poll(defaultChoice).toBe('Claude A');
   });
 
-  it('switches to a local server only once its saved setup passes a connection test', async () => {
+  it('makes a local server the default only once its saved setup passes a connection test', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
     // The address alone is not proof: the server answers, but nothing is switched until the test passes.
-    await page.getByRole('button', { name: 'Use Local model', exact: true }).waitFor();
+    await reachable();
     await page.evaluate("bridge.test = { ok: false, stage: 'chat', message: 'The model did not answer.' }");
     await page.locator('.settings-status').getByRole('button', { name: 'Test connection' }).click();
     await page.locator('#settings-connection').filter({ hasText: 'The model did not answer' }).waitFor();
     expect(await providerWrites()).toEqual([]);
-    // A server whose model just failed to answer is not offered either.
-    expect(await page.getByRole('button', { name: 'Use Local model', exact: true }).count()).toBe(0);
-    await active().filter({ hasText: 'Once Local model answers, you can use it instead.' }).waitFor();
 
     await page.evaluate("bridge.test = { ok: true, message: 'Connected. first-model answered a test chat request.' }");
     await page.locator('.settings-status').getByRole('button', { name: /Test connection|Try again/ }).click();
     await expect.poll(provider).toBe('local');
     expect(await providerWrites()).toEqual(['local']);
-    await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
+    await expect.poll(defaultChoice).toBe('Automatic');
   });
 
   it('says a saved key works only once the model has answered, and sends an account with no credit to billing (#3388, #3387)', async () => {
@@ -227,8 +230,9 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.evaluate("bridge.test = { ok: false, message: 'The provider account has no remaining credit or quota.', billing: true }");
     await status.getByRole('button', { name: 'Test connection' }).click();
     await status.filter({ hasText: 'Your Anthropic account needs credit' }).waitFor();
-    // An account with no credit can't take a message, and the line above says so.
-    await active().filter({ hasText: 'Chat uses Anthropic, whose account needs credit.' }).waitFor();
+    // An account with no credit can't take a message: the Default model row and the provider's own row say so.
+    await defaultRow().filter({ hasText: 'Anthropic’s account needs credit, so new chats can’t start.' }).waitFor();
+    await toggle('anthropic').filter({ hasText: 'Needs credit' }).waitFor();
     await status.getByRole('button', { name: /^Open billing/ }).click();
     const opened = await page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1]));
     expect(opened).toEqual(['https://platform.claude.com/settings/billing']);
@@ -236,7 +240,8 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a replied.' }");
     await status.getByRole('button', { name: 'Check again' }).click();
     await status.filter({ hasText: 'Connected to Anthropic' }).waitFor();
-    await active().filter({ hasText: /^Chat uses Anthropic\.$/ }).waitFor();
+    await defaultRow().filter({ hasText: 'New chats start with this model.' }).waitFor();
+    await toggle('anthropic').filter({ hasText: 'Connected' }).waitFor();
   });
 
   it('saves nothing the provider refused, and saves a key it couldn’t reach only by Save anyway, without switching Chat (#3387)', async () => {
@@ -254,7 +259,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.evaluate("bridge.connect = { ok: false, reason: 'offline', message: 'Could not reach the provider. Check your network connection.' }");
     await connect();
     await page.getByRole('button', { name: 'Save anyway', exact: true }).click();
-    await page.getByRole('button', { name: 'Use Anthropic', exact: true }).waitFor();
+    await defaultOption('Claude A').waitFor({ state: 'attached' });
     expect(await configured('anthropic')).toBe(true);
     await page.locator('.settings-status').filter({ hasText: 'Saved without a check.' }).waitFor();
     expect(await providerWrites()).toEqual([]);
@@ -263,7 +268,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('never switches to a local server for its key alone', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
-    await page.getByRole('button', { name: 'Use Local model', exact: true }).waitFor();
+    await reachable();
     // Opened however it starts: clicking its summary would close it if it were open already.
     await page.evaluate("document.querySelector('details.settings-advanced').open = true");
     await page.locator('#settings-api-key').fill('local-server-key-0123456789');
@@ -273,23 +278,17 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await providerWrites()).toEqual([]);
   });
 
-  it('does not offer a local server whose last check failed', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local({ ok: false, stage: 'chat', message: 'The model did not answer.' })], 'openai', 'local');
-    await page.locator('#settings-connection').filter({ hasText: 'Server reachable' }).waitFor();
-    expect(await page.getByRole('button', { name: 'Use Local model', exact: true }).count()).toBe(0);
-  });
-
   it('turns AI features off from the first row, folding the provider away and keeping it for when they come back (#3385)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
-    await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
+    await expect.poll(defaultChoice).toBe('Automatic');
     // The inline Turn off AI button of #2906 is gone: the switch is the one way to turn AI off.
     expect(await page.getByRole('button', { name: 'Turn off AI', exact: true }).count()).toBe(0);
     const master = page.getByRole('switch', { name: 'AI features' });
     expect(await master.getAttribute('aria-checked')).toBe('true');
     await master.click();
     await expect.poll(enabled).toBe(false);
-    await active().waitFor({ state: 'detached' });
-    expect(await page.locator('#settings-provider-label').count()).toBe(0);
+    await defaultRow().waitFor({ state: 'detached' });
+    expect(await page.locator('.settings-providers').count()).toBe(0);
     expect(await master.getAttribute('aria-checked')).toBe('false');
     // The control that was pressed stays, and keeps focus, to turn AI back on.
     expect(await page.evaluate('document.activeElement?.id')).toBe('settings-ai-features');
@@ -299,7 +298,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
     await master.click();
     await expect.poll(enabled).toBe(true);
-    await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
+    await expect.poll(defaultChoice).toBe('Automatic');
     expect(await providerWrites()).toEqual([]);
   });
 
@@ -317,7 +316,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     // Back on, the dropped test's answer is not shown as this setup's.
     await page.getByRole('switch', { name: 'AI features' }).click();
     await expect.poll(enabled).toBe(true);
-    await active().waitFor();
+    await defaultRow().waitFor();
     expect(await page.getByText('first-model answered a test chat request').count()).toBe(0);
   });
 
@@ -333,7 +332,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await page.waitForTimeout(200);
     await page.getByRole('switch', { name: 'AI features' }).click();
     await expect.poll(enabled).toBe(true);
-    await active().waitFor();
+    await defaultRow().waitFor();
     expect(await page.locator('#settings-api-key').inputValue()).toBe(KEY);
     expect(await page.locator('.settings-key-problem').count()).toBe(0);
     expect(await providerWrites()).toEqual([]);

@@ -59,12 +59,30 @@
   .settings-aside { padding: 0 4px; }
   :is(.settings-aside, .settings-provider-note) > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; color: var(--text-3); }
   .settings-provider-note strong { font-weight: 600; color: var(--text); }
-  .settings-provider { display: flex; flex-direction: column; gap: 8px; }
-  .settings-provider .settings-group-title { margin: 0 2px; }
-  .settings-provider-active { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 2px; font-size: 12.5px; line-height: 1.45; color: var(--text); text-wrap: pretty; }
-  /* The sentence takes the line, so its buttons keep to the right edge however long it is. */
-  .settings-provider-active > span:first-child { flex: 1 1 240px; min-width: 0; }
-  .settings-provider-active:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  /* The AI assistant tab (#3393): the default model new chats start with, as one row with its menu at the side, then the
+     providers, one row each. A provider's row names it, says what is true now in a neutral badge (red, with its glyph,
+     only for a problem; a check only once a request or test worked), and has the one button that opens its setup in
+     place under it. The setup is the provider's own card, flattened into the row, so the list stays one card. */
+  .settings-default-model { flex: none; width: 250px; }
+  /* A provider's head is one whole-row fold: the house mark first, then the provider, its state in a shared column,
+     and while closed its next step as link ink at the end. The hover fill keeps the card's corners. */
+  .settings-provider-toggle { display: grid; grid-template-columns: 14px 16px 96px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 8px 14px 8px 12px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; outline-offset: -2px; cursor: default; }
+  .settings-provider-toggle:hover { background: var(--hover); }
+  .settings-provider-row:first-child > .settings-provider-toggle { border-top-left-radius: calc(var(--r-md) - 1px); border-top-right-radius: calc(var(--r-md) - 1px); }
+  .settings-provider-row:last-child:not(.open) > .settings-provider-toggle { border-bottom-left-radius: calc(var(--r-md) - 1px); border-bottom-right-radius: calc(var(--r-md) - 1px); }
+  .settings-provider-icon { display: grid; place-items: center; color: var(--text-2); }
+  .settings-provider-icon > svg { width: 16px; height: 16px; }
+  .settings-provider-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+  .settings-provider-state { justify-self: start; }
+  .settings-provider-state > svg { width: 12px; height: 12px; }
+  .settings-provider-action { font-size: 12.5px; font-weight: 500; color: var(--accent-text); text-decoration: underline transparent; text-underline-offset: 2px; }
+  .settings-provider-toggle:hover .settings-provider-action { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+  .settings-provider-body { border-top: 1px solid var(--border); }
+  .settings-provider-body > .settings-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .settings-provider-body .settings-status { border-radius: 0; }
+  .settings-provider-body > .settings-provider-note { padding: 12px 14px 14px; border-top: 1px solid var(--border); }
+  .settings-provider-body > .settings-provider-destination { padding: 10px 14px; border-top: 0; }
+  .settings-provider-destination + .settings-card { border-top: 1px solid var(--border); }
 
 
   /* The connection status: an icon well, what is true now, and the next step. A pass is the only filled well. */
@@ -133,7 +151,6 @@
     .modal:has(.settings-body) .modal-head { padding-block: 12px 8px; }
     .modal:has(.settings-body) .modal-foot { padding-block: 8px; }
     .settings-panel:not([hidden]) { gap: 10px; padding-block: 12px 14px; }
-    .settings-provider { gap: 6px; }
     .settings-status { padding: 10px 14px; }
     .settings-row { padding: 9px 14px; }
     .settings-advanced > summary { min-height: 36px; }

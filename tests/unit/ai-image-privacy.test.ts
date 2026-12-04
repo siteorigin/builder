@@ -39,7 +39,9 @@ describe('AI image privacy notice', () => {
     ['a model on this computer', 'local', 'http://127.0.0.1:9/v1', false],
     ['a model on another computer', 'local', 'https://models.example.com/v1', true]
   ])('says what is sent of an image in Settings, for %s', (_, provider, baseURL, allowRemote) => {
-    store.state = { ...store.state, settings: settings(provider, baseURL, allowRemote), providers: [], modal: { kind: 'settings', tab: 'ai' } };
+    // The note is part of a provider's setup, which opens in place when Settings is asked for that provider (#3393).
+    const status = { id: provider, label: provider === 'local' ? 'Local model' : 'OpenAI', configured: false, source: null, storage: 'local-file', models: [] };
+    store.state = { ...store.state, settings: settings(provider, baseURL, allowRemote), providers: [status], modal: { kind: 'settings', tab: 'ai', provider } };
     const html = renderToStaticMarkup(createElement(SettingsModal));
     expect(html).toContain('id="settings-provider-note"');
     expect(html).toContain(WORDING);

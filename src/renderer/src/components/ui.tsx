@@ -271,6 +271,10 @@ export interface MenuItem {
   danger?: boolean;
   /** Drawn quieter, for an item that is offered but not ready (a provider still to be set up); it can still be chosen. */
   muted?: boolean;
+  /** A neutral badge after the label: what the item is (the default), not a choice. Put it in `ariaLabel` too. */
+  badge?: string;
+  /** The step the item takes, in link ink at its end, for an item that goes somewhere to finish (Add key, Set up). */
+  action?: string;
   separator?: boolean;
   heading?: string;
   /** With `heading`, a long one wraps instead of being cut: for a heading that names something shown cut short elsewhere. */
@@ -460,7 +464,10 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
             {lead && <span className="menu-lead">{it.icon ?? (radio || toggle ? indicator : null)}</span>}
             {it.description ? (
               <span className="grow menu-text">
-                <span>{it.label}</span>
+                <span>
+                  {it.label}
+                  {it.badge && <span className="badge menu-badge">{it.badge}</span>}
+                </span>
                 <span className="menu-desc" id={`${idBase}-d${i}`}>
                   {it.description}
                 </span>
@@ -468,7 +475,9 @@ export function Menu({ x, y, items: source, onClose, label, alignEnd, returnTo, 
             ) : (
               <span className="grow">{it.label}</span>
             )}
+            {it.badge && !it.description && <span className="badge menu-badge">{it.badge}</span>}
             {it.hint && <span className="hint">{it.hint}</span>}
+            {it.action && <span className="menu-action">{it.action}</span>}
             {/* Written the Mac way (⌘D, ⌫) and named as this platform names the keys. */}
             {it.shortcut && <span className="kbd">{shortcutLabel(it.shortcut, api.platform)}</span>}
             {(radio || toggle) && it.icon && <span className="menu-trail">{indicator}</span>}

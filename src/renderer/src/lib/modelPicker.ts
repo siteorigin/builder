@@ -3,19 +3,36 @@ import { localModelName, localModelNames, localServerKey } from '@shared/local';
 import { providerLabel, remoteServerHost } from '@shared/turn-model';
 
 /** What the composer's model menu knows about the local server's models: still being asked, or its answer. */
-export type LocalListing = { state: 'loading' } | { state: 'listed'; ok: boolean; models: string[]; server?: string };
+export type LocalListing = { state: 'loading' } | { state: 'listed'; ok: boolean; models: string[]; server?: string; message?: string };
+
+/**
+ * Why a listed local server can't take a message, or null when it can (or is still being asked): `auth`, it refused the
+ * key; `offline`, nothing answered; `empty`, it answered with no models; `other`, it answered with something else.
+ */
+export function localProblem(listing: LocalListing): 'auth' | 'offline' | 'empty' | 'other' | null {
+  if (listing.state !== 'listed') return null;
+  if (listing.ok) return listing.models.length ? null : 'empty';
+  const message = listing.message ?? '';
+  return /rejected the API key/i.test(message) ? 'auth' : /^Could not connect|did not answer/i.test(message) || !message ? 'offline' : 'other';
+}
 
 /** One row of the composer's model menu, before it becomes a menu item. */
 export type ModelPickerRow =
   | { kind: 'heading'; provider: ProviderId; label: string }
   /** A model to send the next message to. `id` is null for the local server's own first model (Automatic). */
   | { kind: 'model'; provider: ProviderId; id: string | null; label: string; description?: string; checked: boolean; patch: SettingsPatch }
-  /** A provider that cannot take a message yet: choosing it opens its setup in Settings. */
-  | { kind: 'setup'; provider: ProviderId; label: string; action: 'Add key' | 'Set up' }
+  /**
+   * A provider that cannot take a message yet: choosing it opens its setup in Settings. `reason` is what is true of it
+   * now, in the words Settings' Providers list uses for the same state.
+   */
+  | { kind: 'setup'; provider: ProviderId; label: string; action: 'Add key' | 'Set up' | 'Edit'; reason: string }
   /** A fact in place of rows, such as the local server still being asked. */
   | { kind: 'info'; provider: ProviderId; label: string };
 
 const ORDER: ProviderId[] = ['openai', 'anthropic', 'local'];
+
+/** Why a local server can't take a message, in a few words: the Providers list's badge and the chat menu's note. */
+export const LOCAL_REASON: Record<'auth' | 'offline' | 'empty' | 'other', string> = { auth: 'Key refused', offline: 'Not answering', empty: 'No models loaded', other: 'Can’t list models' };
 
 /**
  * The composer's model menu: every provider's models under its name, with a tick on the one the next message goes to.
@@ -38,7 +55,8 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
     const active = ai.provider === id;
     if (id !== 'local') {
       if (!status.configured) {
-        rows.push({ kind: 'setup', provider: id, label, action: 'Add key' });
+        // A key file that can't be read blocks adding one: its setup says how to fix it, as Settings' row does.
+        rows.push(status.keysProblem ? { kind: 'setup', provider: id, label, action: 'Edit', reason: 'Key can’t be read' } : { kind: 'setup', provider: id, label, action: 'Add key', reason: 'No key' });
         continue;
       }
       const saved = ai.models[id]?.trim() ?? '';
@@ -48,7 +66,7 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
       continue;
     }
     if (!status.configured) {
-      rows.push({ kind: 'setup', provider: id, label, action: 'Set up' });
+      rows.push({ kind: 'setup', provider: id, label, action: 'Set up', reason: 'Not set up' });
       continue;
     }
     if (local.state === 'loading') {
@@ -56,9 +74,10 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
       rows.push({ kind: 'info', provider: id, label: host ? `Asking the server at ${host} for its models…` : 'Asking your local server for its models…' });
       continue;
     }
-    // Missing a server, not a key: one that does not answer, or answers with no models, is set up in Settings.
+    // One that does not answer, or answers with no models, is set up in Settings; one that refused the key needs one.
     if (!local.ok || !local.models.length) {
-      rows.push({ kind: 'setup', provider: id, label, action: 'Set up' });
+      const why = localProblem(local);
+      rows.push({ kind: 'setup', provider: id, label, action: why === 'auth' ? 'Add key' : 'Set up', reason: LOCAL_REASON[why ?? 'offline'] });
       continue;
     }
     // Each server keeps its own choice, so the choice is saved for the server that listed these models.

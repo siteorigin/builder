@@ -179,6 +179,8 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
   it('says in the AI assistant tab that saved keys are locked, and takes no new key meanwhile', async () => {
     const locked = { keysProblem: 'Your API keys are locked. Quit SiteOrigin Builder, open it again.' };
     await mount({ tab: 'ai', providers: [provider('openai', locked), provider('anthropic', locked)] });
+    // The closed row says so, and its setup says why (#3393).
+    await page.locator('#settings-provider-openai-toggle').filter({ hasText: 'Key can’t be read' }).click();
     await page.getByText('Your saved keys can’t be read').waitFor();
     await page.getByText(locked.keysProblem).waitFor();
     expect(await page.getByRole('button', { name: /^Get an OpenAI key/ }).count()).toBe(0);
@@ -201,6 +203,8 @@ describe.skipIf(!browserInstalled)('encrypting saved credentials, from Settings 
     for (const providers of [[], [{ ...provider('openai'), id: 'local', label: 'Local model', keysProblem: 'Your API keys are locked.' } as unknown as ProviderStatus]]) {
       await context?.close();
       await mount({ tab: 'ai', providers, ai: local });
+      // Its row is there before main has said how it stands, and opens to its setup (#3393).
+      await page.locator('#settings-provider-local-toggle').click();
       await page.getByText('So does a server key saved before, once it can be read.').waitFor();
     }
   });

@@ -4,13 +4,16 @@ import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, E
 import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderConnectResult, ProviderId, ProviderTestResult } from '@shared/api';
 import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
-import { keyKnownBroken, providerToActivate } from '../lib/modelPicker';
+import { keyKnownBroken, LOCAL_REASON, localProblem, modelPickerRows, providerToActivate, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
+import { defaultChatModel, sameChatModel } from '../lib/chatModel';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
+import { DisclosureMark } from '../components/Disclosure';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { setAiFeatures as switchAiFeatures } from '../lib/ai-switch';
 import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
+import { PROVIDER_LABELS } from '@shared/turn-model';
 import { MyThemes } from './MyThemes';
 import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
@@ -95,10 +98,13 @@ export function SettingsModal() {
   const settings = useStore((s) => s.settings);
   const providers = useStore((s) => s.providers);
   const modal = useStore((s) => s.modal);
-  // The provider whose setup is on screen: the one asked for (Add key in the composer's model menu), else the one in
-  // use. Looking at one never changes the one the assistant uses (#954): Use {provider} does, as the composer's model
-  // menu does, and so does setting one up while the one in use can't take a message (#1855).
+  // The provider whose setup is open in the Providers list (#3393), or none: only the one asked for (Add key or Set up
+  // in a chat's model menu) opens by itself, so a plain visit shows every provider at once. Opening one never changes
+  // the default model: the Default model menu does, and so does setting one up while the default can't take a message
+  // (#1855).
   const [viewed, setViewed] = useState<ProviderId | null>(modal?.kind === 'settings' && modal.provider ? modal.provider : null);
+  // Asked to set one provider up (a chat's model menu): focus starts on its row, so the next Tab enters its setup.
+  const [askedFor] = useState(viewed);
   const [tab, setTab] = useState<string>(modal?.kind === 'settings' && modal.tab ? modal.tab : 'general');
   const [showKey, setShowKey] = useState(false);
   const [keys, setKeys] = useState<Record<ProviderId, string>>({ openai: '', anthropic: '', local: '' });
@@ -109,8 +115,10 @@ export function SettingsModal() {
   const [localBlocked, setLocalBlocked] = useState(false);
   // The local server's state as its card last showed it, for what the rest of the page says about it.
   const [localServer, setLocalServer] = useState<LocalServerStatus | null>(null);
-  const [test, setTest] = useState<TestResult | null>(null);
-  const [keyRevision, setKeyRevision] = useState(0);
+  // Each provider's last test result, kept while another provider's row is open (#3393).
+  const [tests, setTests] = useState<Partial<Record<ProviderId, TestResult>>>({});
+  // Bumped when a provider's own key is saved or removed: a test result is only ever for the key it used.
+  const [keyRevisions, setKeyRevisions] = useState<Record<ProviderId, number>>({ openai: 0, anthropic: 0, local: 0 });
   // Counts edits to each provider's typed key, so a test result never outlives the text it tested (the key itself
   // is not kept), and the edit count at which each provider's typed key last failed a test.
   const [keyEdits, setKeyEdits] = useState<Record<ProviderId, number>>({ openai: 0, anthropic: 0, local: 0 });
@@ -118,15 +126,19 @@ export function SettingsModal() {
   // Bumped when the provider or model changes, so a result is never shown again for a setup it no longer describes
   // and a test still running for the old one is dropped when it answers.
   const testRun = useRef(0);
-  // For a local server, the address and its saved key are part of the setup too.
-  const viewedProvider = viewed ?? settings?.ai.provider ?? 'openai';
-  const testedSetup = [viewedProvider, settings?.ai.models[viewedProvider] ?? '', viewedProvider === 'local' ? `${settings?.ai.local.baseURL}\n${keyRevision}` : ''].join('\n');
+  // A provider's models, and for a local server its address and saved key, are its setup. Opening another provider's
+  // row changes none of them, so a result stays with the provider it describes.
+  const setupOf = (p: ProviderId) => [settings?.ai.models[p] ?? '', p === 'local' ? `${settings?.ai.local.baseURL}\n${keyRevisions.local}` : ''].join('\n');
+  const testedSetup = JSON.stringify((['openai', 'anthropic', 'local'] as const).map(setupOf));
   const lastSetup = useRef(testedSetup);
   useEffect(() => {
     if (lastSetup.current === testedSetup) return;
+    const before = JSON.parse(lastSetup.current) as string[];
     lastSetup.current = testedSetup;
+    // Only the providers whose setup changed lose their result.
+    const changed = (['openai', 'anthropic', 'local'] as const).filter((p, i) => before[i] !== setupOf(p));
     testRun.current += 1;
-    setTest(null);
+    setTests((all) => Object.fromEntries(Object.entries(all).filter(([p]) => !changed.includes(p as ProviderId))));
     setTesting(null);
   }, [testedSetup]);
   const [keyNotice, setKeyNotice] = useState<KeyNotice | null>(null);
@@ -152,6 +164,34 @@ export function SettingsModal() {
     setSavedChecking(null);
   };
   useEffect(() => void refreshProviders(), []);
+  // The local server's models, for the Default model menu: asked when Local model is set up, and again when its server
+  // or its card's last check changes. Only the newest answer is kept.
+  const [localListing, setLocalListing] = useState<LocalListing>({ state: 'loading' });
+  const listingNow = useRef(localListing);
+  listingNow.current = localListing;
+  const localConfigured = providers.some((p) => p.id === 'local' && p.configured);
+  const localURL = settings?.ai.local.baseURL;
+  const [localRevision, setLocalRevision] = useState(0);
+  // Stable, as the local card's effects depend on it: its status, and a newer answer from its server re-lists models.
+  const onLocalStatus = useCallback((status: LocalServerStatus | null) => {
+    setLocalServer(status);
+    if (status) setLocalRevision(status.revision);
+  }, []);
+  const listedFor = useRef(localURL);
+  useEffect(() => {
+    if (!localConfigured) return;
+    let live = true;
+    // A new address is being asked about: what the old one said, answer or failure, no longer describes the saved server.
+    if (listedFor.current !== localURL) {
+      listedFor.current = localURL;
+      setLocalListing({ state: 'loading' });
+    }
+    void api.ai.localModels().then(
+      (r) => live && setLocalListing({ state: 'listed', ok: r.ok, models: r.models, server: r.server, message: r.message }),
+      () => live && setLocalListing({ state: 'listed', ok: false, models: [] })
+    );
+    return () => void (live = false);
+  }, [localConfigured, localURL, localRevision]);
   // A test still running when Settings closes describes nothing on screen, and must not switch Chat when it answers.
   useEffect(
     () => () => {
@@ -234,7 +274,13 @@ export function SettingsModal() {
     const now = getState();
     if (!now.settings) return;
     const active = now.settings.ai.provider;
-    const to = [...new Set(candidates.map((p) => providerToActivate(now.providers, active, p)).filter((p): p is ProviderId => !!p))];
+    // A local default whose server can't take a message, or no longer lists the model, gives way like a provider with no
+    // key (#1855).
+    const listing = listingNow.current;
+    const localModel = now.settings.ai.models.local?.trim();
+    const localDead = active === 'local' && (!!localProblem(listing) || (listing.state === 'listed' && !!localModel && !listing.models.includes(localModel)));
+    const statuses = localDead ? now.providers.map((p) => (p.id === 'local' ? { ...p, configured: false } : p)) : now.providers;
+    const to = [...new Set(candidates.map((p) => providerToActivate(statuses, active, p)).filter((p): p is ProviderId => !!p))];
     if (to.length === 1) void chooseProvider(to[0]);
   };
   const setDeveloperMode = async (developerMode: boolean) => {
@@ -252,6 +298,10 @@ export function SettingsModal() {
   };
   const activeProvider = settings.ai.provider ?? 'openai';
   const provider = viewed ?? activeProvider;
+  const test = tests[provider] ?? null;
+  const keyRevision = keyRevisions[provider];
+  // For the provider on screen when it was asked: a test that answers after another row opened is still its own.
+  const setTest = (result: TestResult) => setTests((all) => ({ ...all, [provider]: result }));
   const status = providers.find((p) => p.id === provider);
   const model = settings.ai.models[provider];
   const known = !!status?.models.some((m) => m.id === model);
@@ -290,7 +340,7 @@ export function SettingsModal() {
     // Only what was submitted is cleared: anything typed while it saved stays as a new draft.
     setKeys((k) => (k[provider].trim() === submitted ? { ...k, [provider]: '' } : k));
     setReplacing({ ...replacing, [provider]: false });
-    setKeyRevision((n) => n + 1);
+    setKeyRevisions((r) => ({ ...r, [provider]: r[provider] + 1 }));
     setShowKey(false);
     setKeyNotice({ provider, kind: 'saved' });
     void update({ ai: { setupAcknowledged: true } });
@@ -363,7 +413,7 @@ export function SettingsModal() {
     // Only what was submitted is cleared: anything typed while it was checked stays as a new draft.
     setKeys((k) => (k[p].trim() === submitted ? { ...k, [p]: '' } : k));
     setReplacing((r) => ({ ...r, [p]: false }));
-    setKeyRevision((n) => n + 1);
+    setKeyRevisions((r) => ({ ...r, [p]: r[p] + 1 }));
     setShowKey(false);
     announce(`Connected to ${name}.`);
     void update({ ai: { setupAcknowledged: true } });
@@ -404,7 +454,7 @@ export function SettingsModal() {
     setReplacing((r) => ({ ...r, [p]: false }));
     setConnectFailures((f) => ({ ...f, [p]: undefined }));
     setSavedUnchecked((u) => ({ ...u, [p]: true }));
-    setKeyRevision((n) => n + 1);
+    setKeyRevisions((r) => ({ ...r, [p]: r[p] + 1 }));
     setShowKey(false);
     announce(`${nameOf(p)} key saved. It hasn’t been checked yet.`);
     void update({ ai: { setupAcknowledged: true } });
@@ -466,7 +516,7 @@ export function SettingsModal() {
       keyWrite.current = false;
       setKeyBusy(false);
     }
-    setKeyRevision((n) => n + 1);
+    setKeyRevisions((r) => ({ ...r, [provider]: r[provider] + 1 }));
     setKeyNotice({ provider, kind: 'removed' });
     if (!isLocal) announce(`${label} key removed.`);
     focusById('settings-api-key');
@@ -619,7 +669,7 @@ export function SettingsModal() {
     }
     // What is left is a server with nothing loaded, or one that is ready.
     if (server.phase !== 'ready') return problem('No models loaded', 'Load a model in your server app, then refresh.');
-    if (server.missing) return problem('Your saved model isn’t on this server', `${hostOf(server.url)} doesn’t list ${localModelName(model)}. Choose one of its models.`);
+    if (server.missing) return problem('Your default model isn’t on this server', `${hostOf(server.url)} doesn’t list ${localModelName(model)}. Choose another default model.`);
     return neutral('Server reachable, not tested yet', `${hostOf(server.url)} lists ${server.models} ${server.models === 1 ? 'model' : 'models'}. Test the connection to check the model replies.`, <Server />);
   };
 
@@ -660,7 +710,7 @@ export function SettingsModal() {
                   : server.phase === 'empty'
                     ? { label: 'Refresh models', run: () => void server.refresh() }
                     : server.phase === 'ready' && server.missing
-                      ? { label: 'Choose a model', run: () => requestAnimationFrame(() => openPicker('settings-local-model')) }
+                      ? { label: 'Choose a model', run: () => requestAnimationFrame(() => openPicker('settings-default-model-select')) }
                       : testAction;
     // Stays mounted and focusable while busy, so a keyboard user keeps their place through a retry.
     const busy = (testingNow && action === testAction) || !action?.run;
@@ -801,56 +851,36 @@ export function SettingsModal() {
   // What choosing this provider means, said where it is chosen.
   const savedLocal = checkLocalBaseURL(settings.ai.local.baseURL, settings.ai.local.allowRemote);
   const localRemoteHost = savedLocal.ok && savedLocal.remote ? new URL(savedLocal.url).host : null;
-  const providerNote = (
-    <div className="settings-provider-note" id="settings-provider-note">
+  // Where content goes leads the opened provider, in one line beside its setup (#3393); what is sent of files and
+  // images, and who bills, follow its setup.
+  const providerDestination = (
+    <div className="settings-provider-note settings-provider-destination">
       <Shield aria-hidden="true" />
       <span>
         {!isLocal ? (
-          `When you use ${label}, your request and the relevant page text go to ${label}, which bills your account for usage.`
+          `Your requests and the relevant page text go to ${label}.`
         ) : localRemoteHost ? (
           <>
-            When you use Local model, your requests and page content go to <strong className="settings-host">{localRemoteHost}</strong>.
+            Your requests and page content go to <strong className="settings-host">{localRemoteHost}</strong>.
           </>
         ) : (
-          'When you use Local model, your requests and page content stay on this computer.'
-        )}{' '}
+          'Your requests and page content stay on this computer.'
+        )}
+      </span>
+    </div>
+  );
+  const providerNote = (
+    <div className="settings-provider-note" id="settings-provider-note">
+      <Info aria-hidden="true" />
+      <span>
+        {!isLocal && `${label} bills your account for usage. `}
         {AI_TEXT_FILE_PRIVACY} {AI_IMAGE_PRIVACY}
       </span>
     </div>
   );
 
-  // Which provider Chat uses, and a way to switch to the one on screen once it can take a message (#1855). A local
-  // server's address is not enough: its card must have found it answering, with the saved model, and no failed check.
   // The saved choice, not the provider on screen. Turning AI off is the AI features switch's alone (#3385).
   const chosen = settings.ai.provider;
-  const chosenStatus = providers.find((p) => p.id === chosen);
-  // A saved key its last check found refused, or on an account with no credit, can't take a message either.
-  const activeBroken = keyKnownBroken(chosenStatus);
-  const activeReady = !!chosenStatus?.configured && !activeBroken;
-  const activeTrouble = activeBroken ? (chosenStatus?.keyCheck?.billing ? 'whose account needs credit' : 'whose key wasn’t accepted') : null;
-  const localTestFailed = !!test && test.provider === 'local' && !test.ok && !test.draft;
-  const canUse =
-    provider !== chosen &&
-    !!status?.configured &&
-    !keyKnownBroken(status) &&
-    (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok) && !localTestFailed));
-  // Setting a provider up switches Chat to it only while the one in use can't take a message (#1855): otherwise the
-  // line says what Chat uses, and Use {provider} appears once this one is ready. The step that makes this provider
-  // usable is named as the card below offers it.
-  const instead =
-    canUse || activeReady
-      ? ''
-      : isLocal
-        ? status?.configured
-          ? ` Once ${label} answers, you can use it instead.`
-          : ` Set up ${label} below to use it instead.`
-        : !status?.configured
-          ? ` Connect ${label} below to use it instead.`
-          : status.keyCheck?.billing
-            ? ` Once ${label}’s account has credit, you can use it instead.`
-            : status.keyCheck?.reason === 'access'
-              ? ` Once ${label}’s key is allowed to send messages, you can use it instead.`
-              : ` Replace ${label}’s key below to use it instead.`;
   // AI features, app-wide (#3385): off, every AI control goes and nothing is sent to a provider (main stops work under
   // way, a connection test too); the provider, keys, servers and models stay saved for when it comes back on.
   const aiOn = aiFeaturesOn({ settings });
@@ -863,24 +893,183 @@ export function SettingsModal() {
     }
     return switchAiFeatures(enabled);
   };
-  // A button that disappears with the change leaves focus on the line that says what changed.
-  const focusActiveLine = () =>
-    requestAnimationFrame(() => {
-      const at = document.activeElement;
-      if (!at || at === document.body || !at.isConnected) document.getElementById('settings-provider-active')?.focus();
-    });
-  const activeLine = (
-    <div className="settings-provider-active" id="settings-provider-active" tabIndex={-1}>
-      <span>
-        {provider === chosen
-          ? `Chat uses ${label}${activeReady ? '' : `, ${activeTrouble ?? 'which isn’t set up yet'}`}.`
-          : `Chat uses ${nameOf(chosen)}${activeReady ? '' : `, ${activeTrouble ?? 'which isn’t set up'}`}.${instead}`}
+
+  // The default model (#3393): where every new chat starts, from the same models a chat's own menu lists, for the
+  // providers set up now. A chat's menu changes that chat alone.
+  const pickerRows = modelPickerRows(providers, settings.ai, localListing).filter((r): r is Extract<ModelPickerRow, { kind: 'model' }> => r.kind === 'model');
+  const optionKey = (m: { provider: ProviderId; id: string | null }) => JSON.stringify([m.provider, m.id ?? '']);
+  const defaultModel = defaultChatModel(settings.ai);
+  const defaultStatus = providers.find((p) => p.id === defaultModel.provider);
+  const defaultListed = pickerRows.some((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel));
+  const firstLocal = localListing.state === 'listed' && localListing.ok ? localListing.models[0] : undefined;
+  // The closed menu stays short: Automatic's model of the moment is named in the row's note instead.
+  const gone = (r: Pick<Extract<ModelPickerRow, { kind: 'model' }>, 'description'>) => r.description === 'Not listed by the server now';
+  const optionText = (r: Pick<Extract<ModelPickerRow, { kind: 'model' }>, 'provider' | 'id' | 'label' | 'description'>) =>
+    r.provider === 'local' && r.id === null ? 'Automatic' : r.description === 'Custom model ID' ? `${r.label} (custom)` : gone(r) ? `${r.label} (not on the server)` : r.label;
+  // The default as saved, when the menu does not list it: its provider is not set up, or is still being asked.
+  const unlistedDefault = !defaultListed ? { provider: defaultModel.provider, id: defaultModel.id, label: defaultModel.provider === 'local' ? (defaultModel.id ? localModelName(defaultModel.id) : 'Automatic') : (defaultStatus?.models.find((m) => m.id === defaultModel.id)?.label ?? defaultModel.id ?? 'Default model'), description: undefined } : null;
+  // A local default can't take a message while its server is down or empty, or no longer lists the model: said here
+  // as the composer would find it. While the server is still being asked, nothing is claimed either way.
+  const problem = localProblem(localListing);
+  const localDown = defaultModel.provider === 'local' && defaultStatus?.configured && localListing.state === 'listed'
+    ? problem === 'auth'
+      ? 'Your local server refused its API key, so new chats can’t start. Add the key it needs below, or choose another model.'
+      : problem === 'offline'
+        ? 'Your local server isn’t answering, so new chats can’t start. Start it, or choose another model.'
+        : problem === 'empty'
+          ? 'Your local server has no models loaded, so new chats can’t start. Load one, or choose another model.'
+          : problem === 'other'
+            ? 'Your local server can’t list its models, so new chats can’t start. Check it below, or choose another model.'
+            : defaultModel.id && !localListing.models.includes(defaultModel.id)
+              ? `Your local server doesn’t list ${localModelName(defaultModel.id)} now. Choose another model.`
+              : null
+    : null;
+  // A hosted default whose key this session's last check found unusable (#3387): set up, but it can't take a message.
+  const providerName = nameOf(defaultModel.provider);
+  const keyTrouble =
+    defaultModel.provider !== 'local' && defaultStatus?.configured && keyKnownBroken(defaultStatus)
+      ? defaultStatus.keyCheck?.billing
+        ? `${providerName}’s account needs credit, so new chats can’t start. Add credit, or choose another model.`
+        : defaultStatus.keyCheck?.reason === 'access'
+          ? `${providerName}’s key isn’t allowed to send messages, so new chats can’t start. Replace it below, or choose another model.`
+          : `${providerName} didn’t accept its key, so new chats can’t start. Replace it below, or choose another model.`
+      : null;
+  const defaultBroken = !defaultStatus?.configured || !!localDown || !!keyTrouble;
+  const groups = providers.map((p) => ({ provider: p, rows: pickerRows.filter((r) => r.provider === p.id) })).filter((g) => g.rows.length || unlistedDefault?.provider === g.provider.id);
+  // Nothing set up yet is a first visit, not a fault: the default is named, and the next step is in the providers.
+  const noneReady = !pickerRows.length;
+  const setUpWord = (p: ProviderId) => (p === 'local' ? `once ${nameOf(p)} is set up` : `once ${nameOf(p)} has a key`);
+  const defaultName = unlistedDefault?.label ?? pickerRows.find((r) => sameChatModel({ provider: r.provider, id: r.id }, defaultModel))?.label;
+  const defaultHint =
+    noneReady && !localDown
+      ? `New chats start with ${defaultName ?? 'this model'} ${setUpWord(defaultModel.provider)}. ${defaultModel.provider === 'local' ? 'Set it up' : 'Add one'} below, or set up another provider.`
+      : defaultModel.provider === 'local' && !defaultModel.id && firstLocal
+        ? `New chats start with the local server’s first model, now ${localModelName(firstLocal)}. Any chat can switch in its own model menu.`
+        : 'New chats start with this model. Any chat can switch in its own model menu.';
+  const defaultError = !defaultBroken ? null : localDown ?? keyTrouble ?? (noneReady ? null : `${nameOf(defaultModel.provider)} isn’t set up, so new chats can’t start. Choose another model, or set ${nameOf(defaultModel.provider)} up below.`);
+  const chooseDefault = (key: string) => {
+    const row = pickerRows.find((r) => optionKey(r) === key);
+    if (row) void update(row.patch).catch((e: unknown) => toast(`The default model couldn’t be changed: ${errorText(e)}`, 'error'));
+  };
+  const defaultRow = (
+    <InlineRow id="settings-default-model" controlId="settings-default-model-select" label="Default model" hint={defaultHint} error={defaultError} live>
+      <select
+        id="settings-default-model-select"
+        className="select settings-default-model"
+        aria-describedby="settings-default-model-note"
+        aria-invalid={defaultError ? true : undefined}
+        disabled={noneReady}
+        value={noneReady ? '' : optionKey(defaultModel)}
+        onChange={(e) => chooseDefault(e.target.value)}
+      >
+        {noneReady ? (
+          <option value="">{unlistedDefault ? unlistedDefault.label : 'No model yet'}</option>
+        ) : (
+          <>
+            {groups.map((g) => (
+              <optgroup key={g.provider.id} label={g.provider.label}>
+                {unlistedDefault && unlistedDefault.provider === g.provider.id && (
+                  <option value={optionKey(unlistedDefault)} disabled={defaultBroken}>
+                    {defaultBroken ? `${unlistedDefault.label} (${localDown ? 'unavailable' : 'not set up'})` : optionText(unlistedDefault)}
+                  </option>
+                )}
+                {g.rows.map((r) => (
+                  // A model the server dropped stays named while it is the default, but is not offered again.
+                  <option key={optionKey(r)} value={optionKey(r)} disabled={gone(r)}>
+                    {optionText(r)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </>
+        )}
+      </select>
+    </InlineRow>
+  );
+
+  /**
+   * What a provider's row says about it: what is true now, never more (a saved key is not a working one, so nothing
+   * here earns a check), and the next step in the words a chat's model menu uses for the same state: Add key or Set up
+   * while it can't take a message, Edit once it can.
+   */
+  const providerState = (p: (typeof providers)[number]): { text: string; problem?: boolean; action: 'Add key' | 'Set up' | 'Edit' } => {
+    if (p.id === 'local') {
+      if (!p.configured) return { text: 'Not set up', action: 'Set up' };
+      if (localListing.state === 'loading') return { text: 'Checking server…', action: 'Edit' };
+      // A fault only while the default needs it: a server nobody has started yet is just one more provider to set up.
+      // The words and the step are the chat menu's for the same answer.
+      const needed = chosen === 'local';
+      const why = localProblem(localListing);
+      if (why) return { text: LOCAL_REASON[why], problem: needed, action: why === 'auth' ? 'Add key' : 'Set up' };
+      return { text: localListing.models.length === 1 ? '1 model' : `${localListing.models.length} models`, action: 'Edit' };
+    }
+    if (p.keysProblem) return { text: 'Key can’t be read', problem: true, action: 'Edit' };
+    if (!p.configured) return { text: 'No key', action: 'Add key' };
+    // What this session's last check of the key in use found (#3387), until the key or its model changes: only a pass
+    // says Connected, and only a fault of the key or its account is one. A check that couldn't get through says nothing
+    // about the key.
+    const check = p.keyCheck;
+    if (check?.ok) return { text: 'Connected', action: 'Edit' };
+    if (keyKnownBroken(p)) return { text: check?.billing ? 'Needs credit' : check?.reason === 'access' ? 'Key not allowed' : 'Key refused', problem: true, action: 'Edit' };
+    return { text: p.source === 'environment' ? 'Key from environment' : 'Key saved', action: 'Edit' };
+  };
+  /** Open one provider's setup in place, or close it; the page above it says the same either way. */
+  const toggleProvider = (p: ProviderId) => {
+    setShowKey(false);
+    setAnnouncement('');
+    setViewed(viewed === p ? null : p);
+  };
+  const providerBody = (p: ProviderId) =>
+    p === 'local' ? (
+      <LocalModelSettings settings={settings} update={update} keyRevision={keyRevisions.local} keySaved={keySaved} revealKey={(keyNotice?.provider === 'local' && keyNotice.kind === 'failed') || !!keys.local.trim()} status={connection} keyField={keyField} onBlocked={setLocalBlocked} onStatus={onLocalStatus} />
+    ) : (
+      hostedCard
+    );
+  // Built when the tab shows, after the key and model rows below it are.
+  const localStatus = providers.find((p) => p.id === 'local');
+  const localSaid = localStatus && localListing.state === 'listed' ? `Local model: ${providerState(localStatus).text}.` : '';
+  const providersList = () => (
+    <div className="settings-group settings-providers">
+      {/* Every provider has its row from the first frame: until main says how one stands, it is being checked. */}
+      {(Object.keys(PROVIDER_LABELS) as ProviderId[]).map((id) => {
+        const known = providers.find((x) => x.id === id);
+        const p = known ?? { id, label: PROVIDER_LABELS[id] };
+        const state: { text: string; problem?: boolean; action?: string } = known ? providerState(known) : { text: 'Checking…' };
+        const open = viewed === p.id;
+        return (
+          <div key={p.id} className={`settings-provider-row${open ? ' open' : ''}`} data-provider={p.id}>
+            {/* The whole head is the fold's one button (APG disclosure): its name, what is true now, and while closed
+                the next step, in the words a chat's model menu uses for the same state. */}
+            <button type="button" className="settings-provider-toggle" id={`settings-provider-${p.id}-toggle`} data-autofocus={askedFor === p.id ? '' : undefined} aria-expanded={open} aria-controls={`settings-provider-${p.id}`} onClick={() => toggleProvider(p.id)}>
+              <DisclosureMark />
+              <span className="settings-provider-icon" aria-hidden="true">
+                {p.id === 'local' ? <Laptop /> : <Cloud />}
+              </span>
+              <span className="settings-provider-name">{p.label}</span>
+              <span className={`badge settings-provider-state${state.problem ? ' red' : ''}`}>
+                {state.problem && <CircleAlert aria-hidden="true" />}
+                {state.text}
+              </span>
+              {!open && state.action && <span className="settings-provider-action">{state.action}</span>}
+            </button>
+            {/* Always in the tree, so the toggle's aria-controls names a real element; its setup is there only while open. */}
+            <div className="settings-provider-body" id={`settings-provider-${p.id}`} role="region" aria-labelledby={`settings-provider-${p.id}-toggle`} hidden={!open}>
+              {open && (
+                <>
+                  {providerDestination}
+                  {providerBody(p.id)}
+                  {providerNote}
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {/* What the Local row learns from its server is read out when it settles, and again when it changes. The open card
+          says it for itself. */}
+      <span className="sr-only" role="status">
+        {viewed === 'local' ? '' : localSaid}
       </span>
-      {canUse && (
-        <button type="button" className="btn btn-sm" onClick={() => void chooseProvider(provider).then(focusActiveLine)}>
-          Use {label}
-        </button>
-      )}
     </div>
   );
 
@@ -1333,38 +1522,13 @@ export function SettingsModal() {
                     </div>
                   </div>
                   {aiOn && (
-                  <>
-                  <div className="settings-provider">
-                    <div className="settings-group-title" id="settings-provider-label">
-                      Provider
-                    </div>
-                    {/* Choosing one shows its setup; Use {provider} below, or the composer's model menu, switches Chat to it. */}
-                    <Segmented<ProviderId>
-                      tabs
-                      full
-                      labelledBy="settings-provider-label"
-                      describedBy="settings-provider-note"
-                      value={provider}
-                      onChange={(p) => {
-                        setViewed(p);
-                        setShowKey(false);
-                        setAnnouncement('');
-                      }}
-                      options={providers.map((p) => ({ value: p.id, label: p.label, icon: p.id === 'local' ? <Laptop /> : <Cloud />, controls: `settings-provider-${p.id}` }))}
-                    />
-                    {activeLine}
-                  </div>
-                  <div role="tabpanel" id={`settings-provider-${provider}`} aria-labelledby={`settings-provider-${provider}-tab`}>
-                  {isLocal ? (
-                    <LocalModelSettings settings={settings} update={update} keyRevision={keyRevision} keySaved={keySaved} revealKey={(keyNotice?.provider === 'local' && keyNotice.kind === 'failed') || !!keys.local.trim()} status={connection} keyField={keyField} onBlocked={setLocalBlocked} onStatus={setLocalServer} />
-                  ) : (
-                    hostedCard
-                  )}
-                  </div>
-                  {providers.filter((p) => p.id !== provider).map((p) => <div key={p.id} role="tabpanel" id={`settings-provider-${p.id}`} aria-labelledby={`settings-provider-${p.id}-tab`} hidden />)}
-                  {/* What choosing this provider sends where: read once the setup above is done, so it follows it. */}
-                  {providerNote}
-                  </>
+                    <>
+                      <div className="settings-group">{defaultRow}</div>
+                      <h3 className="settings-group-title" id="settings-providers-title">
+                        Providers
+                      </h3>
+                      {providersList()}
+                    </>
                   )}
                 </>
               )
