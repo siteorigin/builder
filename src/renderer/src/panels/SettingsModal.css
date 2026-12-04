@@ -107,7 +107,7 @@
   .settings-foot-note { font-size: 12px; color: var(--text-3); }
   /* A short window keeps more of the open section in view. */
   @media (max-height: 680px) {
-    .overlay-backdrop:has(> .modal .settings-body) { padding-top: 24px; }
+    .overlay-backdrop:has(> .modal .settings-body) { padding-block: 24px max(24px, var(--toast-band, 0px)); }
     .modal:has(.settings-body) { height: max(240px, calc(100vh - 24px - max(24px, var(--toast-band, 0px)))); max-height: none; }
     .modal:has(.settings-body) .modal-head { padding-block: 12px 8px; }
     .modal:has(.settings-body) .modal-foot { padding-block: 8px; }

@@ -32,6 +32,7 @@ const DIALOGS = {
 const WINDOWS = [
   { name: 'a tall window', width: 1200, height: 900, band: 0 },
   { name: 'a short window', width: 1000, height: 600, band: 0 },
+  { name: 'a window just over the short layout', width: 1000, height: 700, band: 0 },
   { name: 'a short window with a notice', width: 1000, height: 600, band: 120 }
 ];
 
@@ -52,7 +53,8 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
     page.evaluate((n) => {
       document.getElementById('content')!.innerHTML = '<p style="flex: none; height: 40px; margin: 0">Line</p>'.repeat(n);
       const { top, bottom } = document.querySelector('.modal')!.getBoundingClientRect();
-      return { top, bottom, foot: document.querySelector('.modal-foot')!.getBoundingClientRect().bottom };
+      const width = document.getElementById('content')!.getBoundingClientRect().width;
+      return { top, bottom, width, foot: document.querySelector('.modal-foot')!.getBoundingClientRect().bottom };
     }, lines);
 
   for (const [name, markup] of Object.entries(DIALOGS)) {

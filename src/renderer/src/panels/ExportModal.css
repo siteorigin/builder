@@ -36,7 +36,7 @@
      the header, that strip and the footer don't all fit (zoomed in), the whole dialog scrolls too. */
   .modal:has(> .modal-body > .export-dialog) { overflow-y: auto; }
   .modal:has(> .modal-body > .export-dialog) > :is(.modal-head, .modal-foot) { flex: none; }
-  .modal:has(> .modal-body > .export-dialog) > .modal-body { flex: 1 1 auto; min-height: 120px; }
+  .modal:has(> .modal-body > .export-dialog) > .modal-body { flex: 1 1 auto; min-height: 120px; scrollbar-gutter: stable; }
   .export-dialog { display: flex; flex-direction: column; gap: 12px; }
   .export-intro { margin: 0; color: var(--text-2); }
   .export-note-body { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
