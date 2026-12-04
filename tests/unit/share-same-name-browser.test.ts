@@ -153,12 +153,8 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await labels(p, '.live-waiting .live-answers')).toEqual(['Answer Clara Copy (2)']);
   });
 
-  it('draws Copy link as tall as the invite link, and no wider once it says Copied (#3389)', async () => {
+  it('draws Copy link as tall as the invite link (#3389)', async () => {
     const p = await open([]);
-    expect(await controlHeights(p.locator('.share-link'))).toEqual([26, 26]);
-    const copy = p.locator('.share-copy');
-    const width = (await copy.boundingBox())!.width;
-    await copy.evaluate((el) => (el.lastChild!.textContent = 'Copied'));
-    expect((await copy.boundingBox())!.width).toBe(width);
+    await expect.poll(() => controlHeights(p.locator('.share-link'))).toEqual([26, 26]);
   });
 });

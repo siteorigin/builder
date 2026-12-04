@@ -16,6 +16,7 @@ import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { P } from '@catalogue/dsl';
 import { listThemes } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
+import { appCss, controlHeights } from './control-heights';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -41,7 +42,6 @@ import { ScalarField } from ${renderer('panels/PropEditors')};
 import { Inspector } from ${renderer('panels/Inspector')};
 import { useStore } from ${renderer('store')};
 import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};
-import { appCss, controlHeights } from './control-heights';
 // As the editor does before it first renders.
 window.__packs = (list) => registerPacks(list);
 const Host = () => {

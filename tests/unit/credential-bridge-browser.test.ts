@@ -291,7 +291,8 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     await open('source', { links: { links: [], variables: ['CMS_TOKEN'] } });
     await secret().waitFor();
     await expect.poll(() => secret().locator('.sd-secret-link select').isEnabled()).toBe(true);
-    expect(await controlHeights(secret().locator('.sd-secret-link'))).toEqual([30, 30]);
+    // Polled, since the dialog scales in.
+    await expect.poll(() => controlHeights(secret().locator('.sd-secret-link'))).toEqual([30, 30]);
     // A header's name, its value and Remove.
     expect(await controlHeights(page.locator('.sd-pair:not(.sd-pair-cols)').first())).toEqual([30, 30, 30]);
   });
