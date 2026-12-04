@@ -3,7 +3,8 @@
  * accounts, their Pages projects, the assets it keeps by key, and the deployments made; and their Workers, with the
  * assets a Worker's upload sessions take, each version uploaded and deployed, the workers.dev route and the secrets,
  * answered as Cloudflare's v4 API answers them (an unknown token is a 403 with code 9109; a token without the permission, a 403 with code 10000;
- * accounts are paged by count, projects by pages). Every request is kept, with the bearer it carried. A test changes
+ * accounts are paged by count, projects by pages). Other tokens (`others`, #3352) reach only the zones of their own
+ * accounts, and nothing else. Every request is kept, with the bearer it carried. A test changes
  * one answer with `hook`, which sees each request first and answers it by returning a Response (or throwing, as a
  * dropped connection does). As a real fetch does, a request still waiting when its signal is aborted is rejected.
  */
@@ -153,8 +154,15 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     domains: new Map<string, FakePagesDomain[]>(),
     /** The moments a domain added from now on goes through. */
     domainStates: PENDING_TO_ACTIVE as FakeDomainState[],
-    /** The zones on every account. */
+    /** The zones on every account: the token reaches those on its own accounts (`accounts`). */
     zones: [] as FakeZone[],
+    /**
+     * Other connections' tokens (#3352), by token: each reaches the zones of its own `accounts` and no other, may only
+     * read the DNS of the zones in its `readOnly`, and may use nothing but zones.
+     */
+    others: new Map<string, { accounts: string[]; readOnly?: Set<string> }>(),
+    /** The names of accounts only other tokens reach, by ID. */
+    accountNames: new Map<string, string>(),
     /** Whether the token may read zones (Zone › Zone › Read): without it, Cloudflare lists none, and says nothing more. */
     zoneRead: true,
     /** Accounts whose zones Cloudflare refuses outright to list, asked for by account. */
@@ -430,21 +438,25 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
   }
 
   function zonesAnswer(req: FakeRequest, path: string, query: URLSearchParams): Response {
+    const other = req.auth === cf.token ? null : (cf.others.get(req.auth ?? '') ?? null);
+    /** Whether the request's token reaches `zone`: one on its own accounts. */
+    const reached = (z: FakeZone) => (other ? other.accounts.includes(z.account) : cf.accounts.some((a) => a.id === z.account));
+    const accountName = (id: string) => cf.accounts.find((a) => a.id === id)?.name ?? cf.accountNames.get(id) ?? id;
     if (path === '/zones' && req.method === 'GET') {
       const account = query.get('account.id');
-      if (account ? cf.zonesDenied.has(account) : cf.zonesDenied.size) return denied();
-      const visible = cf.zoneRead ? cf.zones.filter((z) => (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
-      return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', type: z.type ?? 'full', account: { id: z.account, name: z.account } })), query, true);
+      if (!other && (account ? cf.zonesDenied.has(account) : cf.zonesDenied.size)) return denied();
+      const visible = other || cf.zoneRead ? cf.zones.filter((z) => reached(z) && (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
+      return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', type: z.type ?? 'full', account: { id: z.account, name: accountName(z.account) } })), query, true);
     }
     const rs = path.match(/^\/zones\/([^/]+)\/rulesets(.*)$/);
-    const rsZone = rs ? cf.zones.find((z) => z.id === rs[1]) : undefined;
+    const rsZone = rs ? cf.zones.find((z) => z.id === rs[1] && reached(z)) : undefined;
     if (rs && rsZone) return rulesetsAnswer(req, rsZone, rs[2]);
     const m = path.match(/^\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
-    const zone = m ? cf.zones.find((z) => z.id === m[1]) : undefined;
+    const zone = m ? cf.zones.find((z) => z.id === m[1] && reached(z)) : undefined;
     if (!m || !zone) return refusal(404, 7003, `No route for ${req.method} ${path}`);
-    if (cf.dnsDenied.has(zone.id) || !cf.zoneRead) return refusal(403, 10000, 'Authentication error');
+    if (!other && (cf.dnsDenied.has(zone.id) || !cf.zoneRead)) return refusal(403, 10000, 'Authentication error');
     if (!m[2] && req.method === 'GET') return page(zone.records.filter((r) => !query.get('name') || r.name === query.get('name')), query, true);
-    if (cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
+    if (other ? other.readOnly?.has(zone.id) : cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
     type Posted = { type: string; name: string; content: string; proxied?: boolean; ttl?: number; comment?: string };
     // Never one a test gave its records: a delete by ID finds only the record it means.
     const made = (b: Posted) => ({ id: `made-${++recordIds}`, type: b.type, name: b.name, content: b.content, proxied: b.proxied === true, ttl: typeof b.ttl === 'number' ? b.ttl : 1, ...(b.comment ? { comment: b.comment } : {}) });
@@ -563,6 +575,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       cf.completions.set(jwt, session.manifest);
       return envelope({ jwt }, undefined, 201);
     }
+    if (req.auth && cf.others.has(req.auth)) return path.startsWith('/zones') ? zonesAnswer(req, path, query) : refusal(403, 10000, 'Authentication error');
     if (req.auth !== cf.token) return refusal(403, 9109, 'Invalid access token');
 
     let m: RegExpMatchArray | null;

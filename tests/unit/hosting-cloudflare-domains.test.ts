@@ -80,7 +80,7 @@ describe('Cloudflare Pages custom domains', () => {
   it('attaches an apex whose zone is active on the account and adds its proxied CNAME there, then follows it to live', async () => {
     const { adapter, cf, attached, asked } = setup({ zones: [{ name: 'example.com' }] });
     const added = await adapter.addDomain(TOKEN, TARGET, 'example.com');
-    expect(added).toEqual({ name: 'example.com', status: 'verifying', records: [], needsManagedDns: false });
+    expect(added).toEqual({ name: 'example.com', status: 'verifying', records: [], needsManagedDns: false, added: { zone: 'example.com', account: 'Bookshop Ltd' } });
     expect(attached()).toEqual(['example.com']);
     expect(cf.zones[0].records).toEqual([expect.objectContaining({ type: 'CNAME', name: 'example.com', content: PAGES_DEV, proxied: true })]);
     // The account's zone said it is an apex: public DNS was not asked.
@@ -174,7 +174,13 @@ describe('Cloudflare Pages custom domains', () => {
     cf.hook = null;
     cf.domainStates = [PENDING_TO_ACTIVE[0]];
     zone.records = zone.records.filter((r) => r.name !== 'shop.example.com');
-    expect(await adapter.getDomain(TOKEN, TARGET, 'shop.example.com')).toEqual({ name: 'shop.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'shop.example.com', value: PAGES_DEV }], needsManagedDns: false });
+    expect(await adapter.getDomain(TOKEN, TARGET, 'shop.example.com')).toEqual({
+      name: 'shop.example.com',
+      status: 'waiting-dns',
+      records: [{ type: 'CNAME', name: 'shop.example.com', value: PAGES_DEV }],
+      needsManagedDns: false,
+      cloudflareDns: { zone: 'example.com', account: 'Bookshop Ltd' }
+    });
   });
 
   it('lists every domain of the project, 25 to a page, each as far along as Cloudflare has it', async () => {
@@ -249,7 +255,7 @@ describe('Cloudflare Pages custom domains', () => {
     expect(cf.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
   });
 
-  it('names the DNS permission a token lacks: before attaching when it may not read records, and taking the domain off again when it may not add one', async () => {
+  it('names the DNS permission a token lacks before attaching when it may not read records, and gives the record to add in the zone’s account when it may only read them (#3352)', async () => {
     const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
     cf.dnsDenied.add(cf.zones[0].id);
     const denied = await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'));
@@ -258,11 +264,13 @@ describe('Cloudflare Pages custom domains', () => {
 
     cf.dnsDenied.clear();
     cf.dnsReadOnly.add(cf.zones[0].id);
-    const readOnly = await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'));
-    expect(readOnly).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › DNS › Edit') });
-    expect(readOnly.message).not.toMatch(/stays attached/);
-    expect(attached()).toEqual([]);
+    const waiting = { name: 'www.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: PAGES_DEV }], needsManagedDns: false, cloudflareDns: { zone: 'example.com', account: 'Bookshop Ltd' } };
+    expect(await adapter.addDomain(TOKEN, TARGET, 'www.example.com')).toEqual(waiting);
+    // Attached, and left for the author to add the record: nothing was made, and the domain is not taken off.
+    expect(attached()).toEqual(['www.example.com']);
     expect(cf.zones[0].records).toEqual([]);
+    expect(cf.requests.filter((r) => r.method === 'DELETE')).toEqual([]);
+    expect(await adapter.getDomain(TOKEN, TARGET, 'www.example.com')).toEqual(waiting);
   });
 
   it('leaves the domain attached when its record was refused and DNS cannot say whether another add made it', async () => {
@@ -281,10 +289,10 @@ describe('Cloudflare Pages custom domains', () => {
 
   it('says a domain stays attached when its record could not be added and it could not be taken off', async () => {
     const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
-    cf.dnsReadOnly.add(cf.zones[0].id);
-    cf.hook = (req) => (req.method === 'DELETE' ? new Response('{"success":false,"errors":[]}', { status: 500 }) : undefined);
+    cf.hook = (req) =>
+      req.method === 'DELETE' ? new Response('{"success":false,"errors":[]}', { status: 500 }) : req.method === 'POST' && req.path.includes('dns_records') ? refusal(400, 9005, 'Content for CNAME record is invalid.') : undefined;
     const e = await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'));
-    expect(e.message).toMatch(/Zone › DNS › Edit.*www\.example\.com stays attached to the project: add the CNAME record to bookshop-4xk\.pages\.dev/);
+    expect(e.message).toMatch(/Content for CNAME record is invalid.*www\.example\.com stays attached to the project: add the CNAME record to bookshop-4xk\.pages\.dev/);
     expect(attached()).toEqual(['www.example.com']);
   });
 
@@ -674,7 +682,7 @@ describe('Cloudflare Pages custom domains', () => {
   it('never deletes a record another add made when an add takes its own domain off again (#3326)', async () => {
     const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
     cf.hook = (req) => {
-      if (req.method === 'POST' && req.path.includes('dns_records')) return new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }), { status: 403 });
+      if (req.method === 'POST' && req.path.includes('dns_records')) return refusal(400, 9005, 'Content for CNAME record is invalid.');
       // The other add's record lands just after this one looked for it.
       if (req.method === 'DELETE') cf.zones[0].records.push({ id: 'rec-theirs', type: 'CNAME', name: 'www.example.com', content: PAGES_DEV, proxied: true, comment: 'Custom domain of the Cloudflare Pages project.' });
       return undefined;
@@ -741,7 +749,7 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
     const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: [...OLD.map((r) => ({ ...r })), { id: 'rec-txt', type: 'TXT', name: 'mail.example.com', content: 'v=spf1 -all', proxied: false }] }] });
     const { asked, replace } = agree();
     const added = await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, replace);
-    expect(added).toEqual({ name: 'shop.example.com', status: 'verifying', records: [], needsManagedDns: false, replaced: { zoneId: cf.zones[0].id, records: KEPT } });
+    expect(added).toEqual({ name: 'shop.example.com', status: 'verifying', records: [], needsManagedDns: false, added: { zone: 'example.com', account: 'Bookshop Ltd' }, replaced: { zoneId: cf.zones[0].id, records: KEPT } });
     expect(attached()).toEqual(['shop.example.com']);
     // Asked about once, before anything changed; another name's record is never touched.
     expect(asked).toHaveLength(1);
@@ -1132,6 +1140,232 @@ describe('Cloudflare Pages: replacing the records in a domain’s way, and putti
   });
 });
 
+describe('Cloudflare Pages: a domain whose zone is on another Cloudflare account (#3352)', () => {
+  const AGENCY = 'a9e40fd2c1b847f0a3c5d6e7f8091a2b';
+  const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+  const MADE = 'Custom domain of the Cloudflare Pages project.';
+  const RECORD = { type: 'CNAME', name: 'shop.example.com', content: PAGES_DEV, proxied: true, ttl: 1, comment: MADE };
+
+  /**
+   * The project's Cloudflare, with example.com active on Agency Co's account: reached by the project's own token too
+   * (`reach: 'same'`), or only by another connected token (`'other'`). `asked` counts how often the other connections
+   * were asked for.
+   */
+  function across(reach: 'same' | 'other') {
+    const s = setup();
+    const { cf } = s;
+    cf.zones.push({ id: 'agencyzone'.padEnd(32, '0'), name: 'example.com', account: AGENCY, records: [] });
+    if (reach === 'same') cf.accounts.push({ id: AGENCY, name: 'Agency Co' });
+    else {
+      cf.accountNames.set(AGENCY, 'Agency Co');
+      cf.others.set(OTHER, { accounts: [AGENCY] });
+    }
+    const dns = Object.assign(async () => (dns.asked++, [OTHER]), { asked: 0 });
+    const zone = cf.zones[0];
+    const dnsBy = () => cf.requests.filter((r) => r.path.startsWith('/zones/') && r.method !== 'GET').map((r) => `${r.method} ${r.auth === OTHER ? 'other' : r.auth === TOKEN ? 'own' : r.auth}`);
+    return { ...s, dns, zone, dnsBy };
+  }
+
+  for (const reach of ['same', 'other'] as const) {
+    it(`adds a subdomain’s CNAME in the zone on another account the ${reach === 'same' ? 'project’s token' : 'other connected token'} reaches, follows it to live, and removes it there`, async () => {
+      const { adapter, cf, dns, zone, attached, dnsBy } = across(reach);
+      const added = await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns);
+      expect(added).toEqual({ name: 'shop.example.com', status: 'verifying', records: [], needsManagedDns: false, added: { zone: 'example.com', account: 'Agency Co' } });
+      expect(attached()).toEqual(['shop.example.com']);
+      expect(zone.records).toEqual([expect.objectContaining(RECORD)]);
+      expect(dnsBy()).toEqual([`POST ${reach === 'same' ? 'own' : 'other'}`]);
+      // The project itself is only ever asked with its own token.
+      expect(cf.requests.filter((r) => r.path.includes('/pages/')).every((r) => r.auth === TOKEN)).toBe(true);
+      // The other connections are asked for only when the project's token finds no zone.
+      expect(dns.asked).toBe(reach === 'same' ? 0 : 1);
+
+      expect(await adapter.getDomain(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toMatchObject({ status: 'issuing-certificate', records: [] });
+      expect(await adapter.getDomain(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toMatchObject({ status: 'live', records: [] });
+      expect(await adapter.listDomains(TOKEN, TARGET, undefined, dns)).toEqual([{ name: 'shop.example.com', status: 'live', records: [], needsManagedDns: false }]);
+
+      expect(await adapter.domainDns(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toEqual({ record: 'made', www: 'kept' });
+      expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toBeUndefined();
+      expect(attached()).toEqual([]);
+      expect(zone.records).toEqual([]);
+      expect(dnsBy()).toEqual(reach === 'same' ? ['POST own', 'DELETE own'] : ['POST other', 'DELETE other']);
+    });
+  }
+
+  it('adds a bare domain’s CNAME in a zone on another account, rather than asking for its DNS on the project’s account', async () => {
+    const { adapter, dns, zone } = across('other');
+    expect(await adapter.addDomain(TOKEN, TARGET, 'example.com', undefined, undefined, dns)).toEqual({ name: 'example.com', status: 'verifying', records: [], needsManagedDns: false, added: { zone: 'example.com', account: 'Agency Co' } });
+    expect(zone.records).toEqual([expect.objectContaining({ ...RECORD, name: 'example.com' })]);
+  });
+
+  it('gives the record to add by hand, as before, when no connected token reaches the zone', async () => {
+    const { adapter, zone } = across('other');
+    // Without the other connection, the zone is outside what the project's token reaches: public DNS says it is no apex.
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com')).toEqual({ name: 'shop.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'shop.example.com', value: PAGES_DEV }], needsManagedDns: false });
+    expect(zone.records).toEqual([]);
+  });
+
+  it('adds the record with another connected token that may change the zone’s DNS when the token that found it may only read it', async () => {
+    const { adapter, cf, dns, zone, dnsBy } = across('same');
+    cf.dnsReadOnly.add(zone.id);
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toMatchObject({ status: 'verifying', added: { zone: 'example.com', account: 'Agency Co' } });
+    expect(dnsBy()).toEqual(['POST own', 'POST other']);
+    expect(zone.records).toEqual([expect.objectContaining(RECORD)]);
+    // Removed the same way: refused with the token that found it, deleted with the other.
+    await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns);
+    expect(zone.records).toEqual([]);
+    expect(dnsBy().slice(2)).toEqual(['DELETE own', 'DELETE other']);
+  });
+
+  it('gives the record to add in the zone’s account, and keeps the domain attached, when no token may change its DNS', async () => {
+    const { adapter, cf, dns, zone, attached } = across('other');
+    cf.others.set(OTHER, { accounts: [AGENCY], readOnly: new Set([zone.id]) });
+    const waiting = {
+      name: 'shop.example.com',
+      status: 'waiting-dns',
+      records: [{ type: 'CNAME', name: 'shop.example.com', value: PAGES_DEV }],
+      needsManagedDns: false,
+      cloudflareDns: { zone: 'example.com', account: 'Agency Co' }
+    };
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toEqual(waiting);
+    expect(attached()).toEqual(['shop.example.com']);
+    expect(zone.records).toEqual([]);
+    expect(await adapter.getDomain(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toEqual(waiting);
+    expect(await adapter.listDomains(TOKEN, TARGET, undefined, dns)).toEqual([waiting]);
+    // A bare domain there is no longer taken as needing its DNS moved: its record is given in the same way.
+    expect(await adapter.addDomain(TOKEN, TARGET, 'example.com', undefined, undefined, dns)).toEqual({ ...waiting, name: 'example.com', records: [{ type: 'CNAME', name: 'example.com', value: PAGES_DEV }] });
+  });
+
+  it('never tries another token after a change that got no answer, as it may have been made', async () => {
+    const { adapter, cf, dns, zone, dnsBy } = across('same');
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    cf.hook = (req) => (req.method === 'POST' && req.path.startsWith('/zones/') ? refusal(503, 0, 'Service unavailable') : undefined);
+    await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns));
+    expect(dnsBy()).toEqual(['POST own']);
+    expect(zone.records).toEqual([]);
+  });
+
+  it('looks at the record again before deleting it with another token, and leaves one repointed meanwhile', async () => {
+    const { adapter, cf, dns, zone, dnsBy } = across('same');
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns);
+    cf.dnsReadOnly.add(zone.id);
+    // The author repoints it in Cloudflare just as the project's token is refused.
+    cf.hook = (req) => {
+      if (req.method === 'DELETE' && req.path.startsWith('/zones/') && req.auth === TOKEN) zone.records[0].content = 'elsewhere.example';
+      return undefined;
+    };
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toBeUndefined();
+    expect(dnsBy()).toEqual(['POST own', 'DELETE own']);
+    expect(zone.records).toEqual([expect.objectContaining({ name: 'shop.example.com', content: 'elsewhere.example' })]);
+  });
+
+  it('tries no other token after a refusal that is not Cloudflare’s own refusal of the permission', async () => {
+    const { adapter, cf, dns, zone, dnsBy } = across('same');
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    cf.hook = (req) => (req.method === 'POST' && req.path.startsWith('/zones/') ? new Response('<html>Forbidden</html>', { status: 403 }) : undefined);
+    await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns));
+    expect(dnsBy()).toEqual(['POST own']);
+    expect(zone.records).toEqual([]);
+  });
+
+  it('finds the zone with another connected token when the project’s token may not list zones', async () => {
+    const { adapter, cf, dns, zone } = across('other');
+    cf.zonesDenied.add(ACCOUNT);
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toMatchObject({ status: 'verifying', added: { zone: 'example.com', account: 'Agency Co' } });
+    expect(zone.records).toEqual([expect.objectContaining(RECORD)]);
+    // With no other connection to find it, the zone permission is named, as before.
+    expect(await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › Zone › Read') });
+  });
+
+  it('adds the record in an active parent zone while a child zone of the name is not active yet', async () => {
+    const { adapter, cf, zone } = across('same');
+    cf.zones.push({ id: 'childzone'.padEnd(32, '0'), name: 'shop.example.com', account: ACCOUNT, status: 'pending', records: [] });
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com')).toMatchObject({ status: 'verifying', needsManagedDns: false, added: { zone: 'example.com', account: 'Agency Co' } });
+    expect(zone.records).toEqual([expect.objectContaining(RECORD)]);
+  });
+
+  it('takes a name whose own zone is not active yet as an apex, though a parent zone hands a name above it elsewhere', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', records: [{ id: 'ns1', type: 'NS', name: 'branch.example.com', content: 'ns1.elsewhere.example', proxied: false }] }] });
+    cf.zones.push({ id: 'pendingzone'.padEnd(32, '0'), name: 'shop.branch.example.com', account: ACCOUNT, status: 'pending', records: [] });
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.branch.example.com')).toEqual({ name: 'shop.branch.example.com', status: 'waiting-dns', records: [], needsManagedDns: true });
+  });
+
+  it('gives the record to add by hand, as before, when a zone not active yet sits below a parent whose DNS the token may not read', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: [{ id: 'ns1', type: 'NS', name: 'branch.example.com', content: 'ns1.elsewhere.example', proxied: false }] }] });
+    cf.zones.push({ id: 'pendingzone'.padEnd(32, '0'), name: 'branch.example.com', account: ACCOUNT, status: 'pending', records: [] });
+    cf.dnsDenied.add(cf.zones[0].id);
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.branch.example.com')).toEqual({ name: 'shop.branch.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'shop.branch.example.com', value: PAGES_DEV }], needsManagedDns: false });
+    expect(attached()).toEqual(['shop.branch.example.com']);
+  });
+
+  it('says the record could not be checked, rather than nothing, when the connection that reaches the zone did not answer', async () => {
+    const { adapter, cf, dns, zone, attached } = across('other');
+    await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns);
+    cf.hook = (req) => (req.auth === OTHER && req.path.startsWith('/zones?') ? refusal(503, 0, 'Service unavailable') : undefined);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toEqual({ record: 'unknown', www: 'unknown' });
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns))?.left).toMatch(/^shop\.example\.com was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare\./);
+    expect(attached()).toEqual([]);
+    expect(zone.records).toHaveLength(1);
+  });
+
+  it('replaces records in the way only with the token that read them, never another one looked for meanwhile', async () => {
+    const { adapter, cf, dns, zone, attached, dnsBy } = across('same');
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    zone.records.push({ id: 'rec-old', type: 'A', name: 'shop.example.com', content: '192.0.2.10', proxied: false, ttl: 300 });
+    cf.dnsReadOnly.add(zone.id);
+    const e = await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, async () => true, dns));
+    expect(e).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › DNS › Edit') });
+    expect(dnsBy()).toEqual(['POST own']);
+    expect(zone.records.map((r) => r.id)).toEqual(['rec-old']);
+    expect(attached()).toEqual([]);
+  });
+
+  it('gives the record to add by hand when another connection does not answer, rather than failing the add', async () => {
+    const { adapter, cf, dns } = across('other');
+    cf.hook = (req) => (req.auth === OTHER && req.path.startsWith('/zones?') ? refusal(503, 0, 'Service unavailable') : undefined);
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.bookshop.example', undefined, undefined, dns)).toMatchObject({ status: 'waiting-dns', records: [{ type: 'CNAME', name: 'shop.bookshop.example', value: PAGES_DEV }] });
+  });
+
+  it('asks again for a zone a token could not read earlier in the call before ruling that token out', async () => {
+    const { adapter, cf, dns, zone, dnsBy } = across('same');
+    cf.others.set(OTHER, { accounts: [AGENCY], readOnly: new Set([zone.id]) });
+    // The project's token gets no answer about zones until the other connection has been refused the record.
+    let down = true;
+    cf.hook = (req) => {
+      if (req.auth === OTHER && req.method === 'POST') down = false;
+      return down && req.auth === TOKEN && req.path.startsWith('/zones?') ? refusal(503, 0, 'Service unavailable') : undefined;
+    };
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toMatchObject({ status: 'verifying', added: { zone: 'example.com', account: 'Agency Co' } });
+    expect(dnsBy()).toEqual(['POST other', 'POST own']);
+    expect(zone.records).toEqual([expect.objectContaining(RECORD)]);
+  });
+
+  it('asks for a zone once a call, however many sibling domains are listed', async () => {
+    const { adapter, cf, dns } = across('other');
+    cf.others.set(OTHER, { accounts: [AGENCY], readOnly: new Set([cf.zones[0].id]) });
+    for (const name of ['a.example.com', 'b.example.com', 'c.example.com']) await adapter.addDomain(TOKEN, TARGET, name, undefined, undefined, dns);
+    const before = cf.requests.length;
+    expect((await adapter.listDomains(TOKEN, TARGET, undefined, dns)).map((d) => d.cloudflareDns?.account)).toEqual(['Agency Co', 'Agency Co', 'Agency Co']);
+    const asked = cf.requests.slice(before).filter((r) => r.path.startsWith('/zones?')).map((r) => `${r.auth === OTHER ? 'other' : 'own'} ${new URL(`https://x${r.path}`).searchParams.get('name')}`);
+    // Each name once for each token: the shared parent zone too, not once a domain.
+    expect(asked.filter((a) => a.endsWith(' example.com')).sort()).toEqual(['other example.com', 'own example.com']);
+    expect(new Set(asked).size).toBe(asked.length);
+  });
+
+  it('sends www to a bare domain whose zone is on another account, with the token that reaches it, and takes it away with the domain', async () => {
+    const { adapter, dns, zone } = across('other');
+    await adapter.addDomain(TOKEN, TARGET, 'example.com', undefined, undefined, dns);
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com', undefined, dns)).toEqual({ status: 'made' });
+    expect(zone.redirects?.rules).toHaveLength(1);
+    expect(zone.records.map((r) => `${r.type} ${r.name}`)).toEqual(['CNAME example.com', 'AAAA www.example.com']);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'example.com', undefined, dns)).toEqual({ record: 'made', www: 'made' });
+    await adapter.removeDomain(TOKEN, TARGET, 'example.com', undefined, undefined, dns);
+    expect(zone.redirects?.rules).toEqual([]);
+    expect(zone.records).toEqual([]);
+  });
+});
+
 describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
   const RULE = {
     expression: 'http.host eq "www.example.com"',
@@ -1288,7 +1522,7 @@ describe('Cloudflare Pages: sending www to a bare domain (#3328)', () => {
     const { adapter, cf } = setup({ zones: [{ name: 'example.com', records: [{ id: 'ns', type: 'NS', name: 'www.example.com', content: 'ns1.elsewhere.example', proxied: false }] }] });
     expect(await adapter.redirectWww(TOKEN, TARGET, 'shop.example.com')).toBeNull();
     expect(await adapter.redirectWww(TOKEN, TARGET, 'www.example.com')).toBeNull();
-    expect(await adapter.redirectWww(TOKEN, TARGET, 'bookshop.example')).toEqual({ status: 'skipped', reason: expect.stringMatching(/only once the DNS of bookshop\.example is on this Cloudflare account/) });
+    expect(await adapter.redirectWww(TOKEN, TARGET, 'bookshop.example')).toEqual({ status: 'skipped', reason: expect.stringMatching(/only once the DNS of bookshop\.example is on Cloudflare\./) });
     expect(await adapter.redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'skipped', reason: expect.stringMatching(/its DNS is not kept in the Cloudflare zone of example\.com/) });
     expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
   });

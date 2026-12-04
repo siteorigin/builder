@@ -171,8 +171,6 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     return `${accountPath(accountId)}/pages/projects/${name}`;
   };
   const domains = cloudflareDomains(api, projectPath, opts);
-  /** The domain methods for `target`: a Worker's (cloudflare-worker-domains.ts) or a Pages project's (cloudflare-domains.ts). */
-  const domainsOf = (target: EnvTarget) => (target.kind === 'worker' ? workers : domains);
 
   /**
    * Each account's Pages projects, or null where the token may not use them. When `probe`, only the first project is
@@ -620,14 +618,14 @@ export function createCloudflareAdapter(opts: CloudflareOptions = {}): HostingPr
     removeEnv: workers.removeEnv,
     checkTarget,
     // Each by the kind of target: a Worker's domains are its own, a Pages project's its own.
-    addDomain: (token, target, name, signal, replace) => (target.kind === 'worker' ? workers.addDomain(token, target, name, signal) : domains.addDomain(token, target, name, signal, replace)),
-    listDomains: (token, target, signal) => domainsOf(target).listDomains(token, target, signal),
-    getDomain: (token, target, name, signal) => domainsOf(target).getDomain(token, target, name, signal),
-    removeDomain: (token, target, name, signal, restore) => (target.kind === 'worker' ? workers.removeDomain(token, target, name, signal) : domains.removeDomain(token, target, name, signal, restore)),
+    addDomain: (token, target, name, signal, replace, dns) => (target.kind === 'worker' ? workers.addDomain(token, target, name, signal) : domains.addDomain(token, target, name, signal, replace, dns)),
+    listDomains: (token, target, signal, dns) => (target.kind === 'worker' ? workers.listDomains(token, target, signal) : domains.listDomains(token, target, signal, dns)),
+    getDomain: (token, target, name, signal, dns) => (target.kind === 'worker' ? workers.getDomain(token, target, name, signal) : domains.getDomain(token, target, name, signal, dns)),
+    removeDomain: (token, target, name, signal, restore, dns) => (target.kind === 'worker' ? workers.removeDomain(token, target, name, signal) : domains.removeDomain(token, target, name, signal, restore, dns)),
     // Only a Pages project's: Cloudflare makes and removes a Worker's record itself.
-    domainDns: async (token, target, name, signal) => (target.kind === 'worker' ? { record: 'kept', www: 'kept' } : domains.domainDns(token, target, name, signal)),
+    domainDns: async (token, target, name, signal, dns) => (target.kind === 'worker' ? { record: 'kept', www: 'kept' } : domains.domainDns(token, target, name, signal, dns)),
     // Only a Pages project's bare domain (#3328): a Worker takes no domain whose DNS is not already on the account.
-    redirectWww: async (token, target, name, signal) => (target.kind === 'worker' ? null : domains.redirectWww(token, target, name, signal)),
+    redirectWww: async (token, target, name, signal, dns) => (target.kind === 'worker' ? null : domains.redirectWww(token, target, name, signal, dns)),
     // Signing in through the browser, and renewing and revoking a sign-in (cloudflare-oauth.ts, #2632): each only
     // where the configuration has a client, and signing in only where it is switched on.
     ...createCloudflareOAuth(opts.oauth ?? CLOUDFLARE_OAUTH, { fetch: opts.fetch, now: opts.now })

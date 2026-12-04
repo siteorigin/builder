@@ -113,7 +113,7 @@ export interface DomainCheckResult {
 /** Whether the domain is on its way: not live, and not given up on. */
 const pending = (d: HostingDomain) => d.status !== 'live' && d.status !== 'failed';
 /** What the section knows of a list, to tell whether a check found anything new. */
-const signature = (list: readonly HostingDomain[]) => JSON.stringify(list.map((d) => [d.name, d.status, d.needsManagedDns, d.reason ?? '', d.records]));
+const signature = (list: readonly HostingDomain[]) => JSON.stringify(list.map((d) => [d.name, d.status, d.needsManagedDns, d.reason ?? '', d.records, d.cloudflareDns ?? null]));
 /** A domain waiting for a TXT record the host asks for: checking it asks the host to look again (Netlify adds it again). */
 const waitsForTxt = (d: HostingDomain) => d.status === 'waiting-dns' && d.records.some((r) => r.type === 'TXT');
 /** The www domain used in place of a bare one the host serves only on its own DNS: listed, and not given up on. */
@@ -468,13 +468,15 @@ export function useHostingDomains(opening: string | undefined, binding: HostingB
         // dismissed (#3328); a note of records replaced before is the only copy of them, and stays until dismissed.
         const noteNow = recordsLeft.get(bindingId)?.[name];
         if (r.ok) {
+          // Where its record was made, when the add made one (#3352), is said first, as done.
+          const added = r.added ?? '';
           const wwwMade = r.www?.status === 'made' ? `Visitors at www.${r.domain.name} are sent to ${r.domain.name}.` : '';
           const wwwSaid = r.www?.status === 'skipped' ? r.www.reason : '';
-          if (r.note) keepLeft(bindingId, r.domain.name, [noteNow && noteNow !== noteBefore ? noteNow.text : '', r.note, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', r.note);
+          if (r.note) keepLeft(bindingId, r.domain.name, [noteNow && noteNow !== noteBefore ? noteNow.text : '', r.note, added, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', r.note);
           else if (noteNow === noteBefore) {
             const kept = noteNow?.replaced;
-            if (wwwMade && !kept) keepLeft(bindingId, r.domain.name, wwwMade, 'done');
-            else keepLeft(bindingId, r.domain.name, [kept, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', kept);
+            if ((added || wwwMade) && !wwwSaid && !kept) keepLeft(bindingId, r.domain.name, [added, wwwMade].filter(Boolean).join(' '), 'done');
+            else keepLeft(bindingId, r.domain.name, [kept, added, wwwMade || wwwSaid].filter(Boolean).join(' '), 'warn', kept);
           }
         }
         if (scope.current !== at || e !== epoch.current) return false;
@@ -644,10 +646,15 @@ function whereToAdd(name: string, records: string, dns: DnsManager | null): stri
   return `Add ${records} where ${name}’s DNS is managed, usually the company you registered it with.`;
 }
 
-/** What a domain waiting for its records says, and who runs their DNS once that is known. */
+/**
+ * What a domain waiting for its records says, and who runs their DNS once that is known: the Cloudflare account that
+ * keeps it, when the host found it there but could not add them itself (#3352).
+ */
 function recordsText(d: HostingDomain, host: string, dns: DnsManager | null): string {
   const one = d.records.length === 1;
-  return `${whereToAdd(d.name, one ? 'this record' : 'these records', dns)} If ${one ? 'it’s' : 'they’re'} already there, ${host} can take up to 48 hours to see ${one ? 'it' : 'them'}.`;
+  const records = one ? 'this record' : 'these records';
+  const where = d.cloudflareDns ? `Add ${records} in the Cloudflare DNS of ${d.cloudflareDns.zone} (${d.cloudflareDns.account}): SiteOrigin Builder can’t change the DNS there.` : whereToAdd(d.name, records, dns);
+  return `${where} If ${one ? 'it’s' : 'they’re'} already there, ${host} can take up to 48 hours to see ${one ? 'it' : 'them'}.`;
 }
 
 /**
@@ -978,7 +985,9 @@ function DomainRow({
   const about = standing.acts ? '' : standing.text;
   const shown = open && sectionOpen;
   const showsRecords = domain.status === 'waiting-dns' && !domain.needsManagedDns && domain.records.length > 0;
-  const dns = useDnsManager(shown && showsRecords ? domain.records.map((r) => r.name) : [], check);
+  // A Cloudflare zone the host found the records' place in (#3352) is where they go: no other company is asked about.
+  const looked = useDnsManager(shown && showsRecords && !domain.cloudflareDns ? domain.records.map((r) => r.name) : [], check);
+  const dns: DnsManager | null = domain.cloudflareDns ? { zone: domain.cloudflareDns.zone, companies: [], nameservers: [] } : looked;
   const items = (): MenuItem[] => [
     { heading: domain.name, wrap: true },
     ...(about ? [{ id: 'about', label: about, info: true }] : []),

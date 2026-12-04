@@ -6776,6 +6776,28 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await domain('www.test-studio.org').getByTestId('publish-domain-hint').count()).toBe(0);
     });
 
+    it('names the Cloudflare account that keeps the domain’s DNS when the host found it there but could not add the record (#3352)', async () => {
+      const at = `{ zone: 'test-studio.org', account: 'Agency Co' }`;
+      await open({ setup: `${DOMAINS} ${NAMECHEAP} window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'shop.test-studio.org', value: 'studio-7qx.pages.dev' }], needsManagedDns: false, cloudflareDns: ${at} }];` });
+      await openDomains();
+      await expect.poll(() => text('shop.test-studio.org')).toMatch(/^Add this record in the Cloudflare DNS of test-studio\.org \(Agency Co\): SiteOrigin Builder can’t change the DNS there\. If it’s already there/);
+      expect(await text('shop.test-studio.org')).not.toContain('Namecheap');
+      // No other company is asked about, or offered as help, and the names are entered under the Cloudflare zone.
+      expect(await page.evaluate('window.__dnsAsked')).toEqual([]);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-dns-help').isVisible()).toBe(false);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your DNS provider shows .test-studio.org beside Name/Host, enter only shop.');
+    });
+
+    it('says where the host added the domain’s record, as done, beside the domain it added (#3352)', async () => {
+      const said = 'Added the record in the Cloudflare DNS of test-studio.org (Agency Co).';
+      const ANSWER = `window.__addAnswer = (request) => { const d = window.__makeDomain(request.name); window.__domains = [...window.__domains, d]; return { ok: true, domain: structuredClone(d), added: ${JSON.stringify(said)} }; };`;
+      await open({ setup: `${DOMAINS} ${ANSWER}` });
+      await addDomain('shop.test-studio.org');
+      const note = page.locator('[data-testid="publish-domain-left"][data-domain="shop.test-studio.org"]');
+      await expect.poll(() => note.getAttribute('data-tone')).toBe('done');
+      expect(await note.innerText()).toContain(said);
+    });
+
     it('offers both ways on when the host refuses a domain until it manages its DNS', async () => {
       await open({ setup: `${DOMAINS} window.__addAnswer = (r) => r.name === 'test-studio.org' ? { ok: false, code: 'managed-dns-required', message: 'Netlify serves test-studio.org only once its DNS is on Netlify.' } : undefined;` });
       await openDomains();
