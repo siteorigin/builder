@@ -102,7 +102,7 @@ const ENTRY = [
   '  }),',
   // The live turn's end as main sends it (#1998): its status first, then the turn with its result.
   "  ended: (status) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status, mode: 'ask' })),",
-  "  result: (result) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text: 'Done.', model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } })),",
+  "  result: (result, model) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text: 'Done.', model: model ?? { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } })),",
   // The live turn names the model it went to, as main sends it once the model is set up.
   "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model', localServer: 'http://127.0.0.1:9/v1' } } })),",
   "  stopping: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'stopping', mode: 'ask' })),",
@@ -545,6 +545,14 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([]);
     expect(await page.evaluate('so.confirming()')).toBeNull();
     expect(await box.inputValue()).toBe('/clear');
+  });
+
+  it('offers the billing page, not a rewrite of the request, when the account has no credit (#3388)', async () => {
+    await page.evaluate("so.result({ status: 'failed', ask: false, repair: 'billing', summary: 'The AI request failed: no remaining credit.' }, { provider: 'openai', id: 'gpt-a', label: 'GPT A' })");
+    const card = page.locator('[data-message-id="m_live"] .result-card');
+    await card.getByRole('button', { name: 'Open billing' }).click();
+    expect(await page.evaluate("calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1][0])")).toEqual(['https://platform.openai.com/settings/organization/billing/overview']);
+    expect(await card.getByRole('button', { name: /Edit and try again|Update API key/ }).count()).toBe(0);
   });
 
   it('offers Settings at the Developer mode switch under a turn that says the request needs it, keeping the conversation (#1329)', async () => {
