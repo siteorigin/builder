@@ -2707,7 +2707,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('books.example');
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
-    const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+    const still = 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then check again.';
     const receipt = { url: 'https://books.example/', revision: 3, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {} };
     const waiting = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
     await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: still, receipt: waiting, receiptSaved: true, firstPublish: true, form: null, formTests: [], warnings: [], notes: [] })})`);
@@ -2756,7 +2756,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     ]);
     const receipt = { url: 'https://books.example/', revision: 3, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {}, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
     const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'a'.repeat(43) } };
-    const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+    const still = 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then check again.';
     await open({ state, setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__binding = ${JSON.stringify(app)};` });
     await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'live', by: 'host', host: 'Your web server', site: 'books.example', address: 'https://books.example/', hostTarget: { bindingId: '${app.id}', host: 'Your web server', site: 'books.example', provider: 'web-server', state: 'live', checkFailed: ${JSON.stringify(still)} } } } }))`);
     // The draft link stops publishing, not the restart: nothing of the project is sent.

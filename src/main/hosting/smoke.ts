@@ -385,10 +385,13 @@ const PREVIOUS_RELEASE = 'the previous version';
 
 /**
  * What a Node.js app's failed release check says (#3340): the upload finished, but the app answering isn't the one it
- * put there, from what it answered last.
+ * put there, from what it answered last. An app that still runs the previous version once the check's time is up has
+ * outlasted both the restart the publish asked for and the startup file's own leaving (#3382, server-build.ts), as a
+ * LiteSpeed worker started before either can: Stop app then Start app in Setup Node.js App replaces it, where its
+ * Restart may not.
  */
 function releaseMessage(answer?: string): string {
-  if (answer === PREVIOUS_RELEASE) return 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+  if (answer === PREVIOUS_RELEASE) return 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then check again.';
   if (!answer || answer === 'no answer')
     return 'The upload finished, but the app didn’t answer when checked, so it may not have restarted yet, or may not start. Restart the app and check again. If it still doesn’t answer, its log in the app’s folder (stderr.log) says why.';
   return `The upload finished, but the app didn’t answer as the new version when checked (it answered ${answer}), so it may not have restarted yet. Restart the app and check again. If it answers the same way once restarted, something in front of the app, such as a proxy or the host’s own protection, may be answering for it.`;

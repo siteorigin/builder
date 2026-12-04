@@ -277,13 +277,12 @@ const LEAVE_MS = 10_000;
  * Without the file, nothing is answered. The steps match releaseAnswer's (web-server-release.ts).
  *
  * A server that finds itself stale leaves (#3382): LiteSpeed's lsnode keeps sending requests to the process it has,
- * whatever restarts the app is asked for, until that process exits. So when a release check proves it holds the key,
- * the server isn't running the release it asks about, and the release file now names another release than the one the
- * server started with, the server stops taking connections, finishes the requests it has open (closing each
+ * whatever restarts the app is asked for, until that process exits. So when a release check proves it holds the key and
+ * asks about the release the folder's release file names now, read again then, and that isn't the release the server
+ * started with, the server answers it, then stops taking connections, finishes the requests it has open (closing each
  * connection as it does), and exits, held LEAVE_MS at most by a request that doesn't end. The host starts a fresh
  * process, which reads the new release, at the next request. Nothing else sets it off: not a request without the
- * key's proof, nor a check about a release the folder doesn't name, which a server running the folder's release
- * answers as ever.
+ * key's proof, nor a check about a release the folder doesn't name (a publish since, or one still writing the file).
  */
 export const WEB_SERVER_STARTUP = `// Starts this website's Node.js server (index.js) for a host that loads its startup file with require(), as Phusion
 // Passenger and LiteSpeed do for cPanel's Node.js apps, giving it a socket of their own. Started by hand
@@ -305,16 +304,19 @@ const named = () => {
 const own = named();
 const mac = (...parts) => createHmac('sha256', Buffer.from(own.key, 'hex')).update(parts.join('\\0')).digest('hex');
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
-// The signed answer to a request that proves it holds the key, and whether this server runs the release it asks about.
+// The signed answer to a request that proves it holds the key, whether this server runs the release it asks about,
+// and a way to tell whether it asks about another one.
 const answer = (asked) => {
 	const [nonce = '', compare = '', proof = ''] = asked.split('.');
 	if (!/^[0-9a-f]{32}$/.test(nonce) || !/^[0-9a-f]{64}$/.test(proof) || !same(proof, mac('ask', nonce))) return null;
-	const runs = same(compare, mac('compare', nonce, own.release));
-	return { signed: mac('answer', nonce, runs ? 'same' : 'different'), runs };
+	const asks = (release) => same(compare, mac('compare', nonce, release));
+	const runs = asks(own.release);
+	return { signed: mac('answer', nonce, runs ? 'same' : 'different'), runs, asks };
 };
 
-// Once the folder names another release than this server's, it leaves: the host keeps sending requests to a process it
-// has, however the app is asked to restart, and starts a fresh one at the next request once this one has exited.
+// Once a check for the release the folder names finds this server runs another, it leaves: the host keeps sending
+// requests to a process it has, however the app is asked to restart, and starts a fresh one at the next request once
+// this one has exited.
 const LEAVE_MS = ${LEAVE_MS};
 let leaving = false;
 const leave = (server) => {
@@ -357,11 +359,13 @@ import('./index.js').then(
 					if (!said) return;
 					res.setHeader(${JSON.stringify(NODE_APP_RELEASE_HEADER)}, said.signed);
 					if (said.runs) return;
+					// Asked by the key this server holds about the release the folder names now: anything else (a release
+					// the folder doesn't name, its file part-way written, another key) leaves it serving.
 					const now = named();
-					if (now && (now.key !== own.key || now.release !== own.release)) {
-						res.shouldKeepAlive = false;
-						leave(server);
-					}
+					if (!now || now.key !== own.key || !said.asks(now.release)) return;
+					// Once the check's own answer is done with, sent or given up on.
+					res.shouldKeepAlive = false;
+					res.once('close', () => leave(server));
 				} catch {}
 			});
 		} catch {}

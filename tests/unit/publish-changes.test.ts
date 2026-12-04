@@ -954,7 +954,7 @@ describe('Restart app and check again (#3340)', () => {
     expect(host.publishes).toEqual([]);
     // Said as a restart from the start: nothing of the website is prepared.
     expect(store.getState().hostingRun).toMatchObject({ busy: true, progress: { stage: 'restart' } });
-    const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+    const still = 'The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then check again.';
     const failed = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
     host.settle!({ ok: false, code: 'smoke-failed', message: still, receipt: failed, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] } as never);
     expect(await ended).toMatchObject({ kind: 'done' });

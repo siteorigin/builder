@@ -458,7 +458,7 @@ describe('checking that a Node.js app runs the release just published', () => {
     // Asked again within its time, and nothing else of the site's asked of the release before.
     expect(at.requests.length).toBeGreaterThan(1);
     expect(at.requests.every((r) => r === 'OPTIONS /venue/')).toBe(true);
-    expect(smokeMessage(smoke, false, false, undefined, 'your web server')).toBe('The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.');
+    expect(smokeMessage(smoke, false, false, undefined, 'your web server')).toBe('The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then check again.');
     // Kept on the receipt as it is, and said to be waiting on a restart.
     const receipt = { url: 'https://books.example/', revision: 2, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {}, smoke };
     expect(receiptOk(receipt)).toBe(true);

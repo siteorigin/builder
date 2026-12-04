@@ -379,10 +379,15 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
     const stale = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
     try {
       await whenReady(stale, () => askSocket(socket, '/venue/'));
-      // Asked about a release the folder doesn't name, while it names this server's: it isn't that one, and stays.
+      // Each check here isn't for the release the folder names, so it stays: one while the folder names this server's
+      // own, one while the next publish's release file is part-way written, one for a release a publish since has
+      // replaced, and one about the folder's release by a key it no longer names.
       expect((await askRelease(socket, second)).said).toBe('different');
-      // The next publish's release file part-way written: no release named yet, so it stays.
       write(app, NODE_APP_RELEASE_FILE, `{"key":"${key}","rel`);
+      expect((await askRelease(socket, second)).said).toBe('different');
+      name({ key, release: newRelease() });
+      expect((await askRelease(socket, second)).said).toBe('different');
+      name({ key: newReleaseKey(), release: second.release });
       expect((await askRelease(socket, second)).said).toBe('different');
       expect(stale.exitCode()).toBeUndefined();
       expect(await askSocket(socket, '/venue/')).toMatchObject({ status: 200 });
@@ -394,9 +399,15 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       await askSocket(socket, '/venue/');
       const checked = await askRelease(socket, second);
       expect(checked.said).toBe('different');
-      // Its answer closes its connection, and the server takes no new one.
+      // Its answer closes its connection, and then the server takes no new one.
       expect(checked.res.headers.connection).toBe('close');
-      await expect(askSocket(socket, '/venue/')).rejects.toThrow();
+      await whenReady(stale, () =>
+        askSocket(socket, '/venue/').then(
+          () => Promise.reject(new Error('still taking connections')),
+          () => 'closed'
+        ),
+        5_000
+      );
       // The open request is finished all the same.
       open.finish('second half');
       expect(await open.response).toMatchObject({ status: 200, body: JSON.stringify({ method: 'POST', body: 'first half, second half' }) });
@@ -419,6 +430,43 @@ describe('a Node.js server’s build for a web server (#3337)', () => {
       return { ...seen, page: await askSocket(fresh, '/venue/'), running: started.exitCode() === undefined };
     });
     expect(now).toMatchObject({ first: 'different', second: 'same', page: { status: 200 }, running: true });
+  }, 60_000);
+
+  it('leaves all the same once a request it has open hasn’t ended in ten seconds (#3382)', async () => {
+    const { project } = adapterNodeOutput();
+    const app = publishedApart(await locateServerBuild(project, 'web-server'));
+    const host = temp();
+    writeFileSync(join(host, 'loader.cjs'), PASSENGER_LOADER);
+    const key = newReleaseKey();
+    const named = (release: string) => write(app, NODE_APP_RELEASE_FILE, releaseFileText({ key, release, deployId: 'ws_0123456789abcdef' }));
+    named(newRelease());
+    const socket = loaderSocket(host, 'held');
+    const held = startNode([join(host, 'loader.cjs'), join(app, WEB_SERVER_STARTUP_FILE), socket], host, hostEnv());
+    try {
+      await whenReady(held, () => askSocket(socket, '/venue/'));
+      const second = newRelease();
+      named(second);
+      // A request whose body never ends.
+      const open = openRequest(socket, '/venue/api/echo', 'never finished');
+      const cut = open.response.then(
+        () => 'answered',
+        () => 'cut'
+      );
+      await askSocket(socket, '/venue/');
+      const ask = releaseAsk({ key, release: second });
+      const res = await askSocket(socket, '/venue/', { method: 'OPTIONS', headers: { [NODE_APP_RELEASE_HEADER]: ask.header } });
+      expect(ask.answer((res.headers[NODE_APP_RELEASE_HEADER] as string | undefined) ?? null)).toBe('different');
+      const asked = Date.now();
+      // Waiting on the open request at first, rather than leaving at once.
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(held.exitCode()).toBeUndefined();
+      while (held.exitCode() === undefined && Date.now() - asked < 15_000) await new Promise((r) => setTimeout(r, 100));
+      expect(held.exitCode()).toBe(0);
+      expect(Date.now() - asked).toBeGreaterThanOrEqual(9_000);
+      expect(await cut).toBe('cut');
+    } finally {
+      await held.stop();
+    }
   }, 60_000);
 
   it('stops, saying why, when the server it starts can’t be loaded, whatever it had started and however Node.js takes a failed import', async () => {
