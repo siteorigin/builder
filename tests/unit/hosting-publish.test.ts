@@ -84,7 +84,7 @@ const { deployBuilt, deployDigest, secretInFile } = await import('../../src/main
 const { applyOperations } = await import('@engine/apply');
 const { hostRulesStop } = await import('../../src/main/export');
 /** What a Cloudflare sign-in allows in these tests: publishing either way (#2637). */
-const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'workers-scripts.edit'];
+const CF_SCOPES = ['account-settings.read', 'offline_access', 'page.write', 'workers-scripts.write'];
 const { fakeCloudflare } = await import('./fake-cloudflare');
 const { hashSitePassword } = await import('@shared/site-visibility');
 const { isWorkerGate } = await import('../../src/main/password-gate-worker');
@@ -4466,7 +4466,7 @@ describe('a Cloudflare sign-in that does not allow what is asked (#2637)', () =>
   }
 
   it('says what to allow before building, and publishes nothing', async () => {
-    const { c, cf, connectionId } = await signedInTo('pages', ['account-settings.read', 'offline_access', 'workers-scripts.edit']);
+    const { c, cf, connectionId } = await signedInTo('pages', ['account-settings.read', 'offline_access', 'workers-scripts.write']);
     const r = await publish(c, 'scoped');
     expect(r).toMatchObject({
       ok: false,

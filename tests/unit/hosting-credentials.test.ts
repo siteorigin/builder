@@ -481,7 +481,7 @@ describe('the hosting credential store', () => {
     const { store } = storeWith();
     const first = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: ['b2', 'a1', 'a1'] });
     expect((await store.list())[0]).toMatchObject({ accounts: ['a1', 'b2'] });
-    const wider = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_wider_0a1b2c3d4e5f6a7b8c', refreshToken: 'cfrt_wider_9f8e7d6c5b4a392817', expiresAt: T0 + HOUR, grantedScopes: [...CF_SCOPES, 'workers-scripts.edit'].sort() };
+    const wider = { kind: 'cloudflare-oauth' as const, accessToken: 'cfat_wider_0a1b2c3d4e5f6a7b8c', refreshToken: 'cfrt_wider_9f8e7d6c5b4a392817', expiresAt: T0 + HOUR, grantedScopes: [...CF_SCOPES, 'workers-scripts.write'].sort() };
     // Another account set: nothing changes.
     await expect(store.connect('cloudflare', 'Studio', wider, { replace: first.id, accounts: ['a1'] })).rejects.toThrow(/other Cloudflare accounts/);
     expect(await store.values()).toEqual(expect.arrayContaining([CF_ACCESS, CF_REFRESH]));

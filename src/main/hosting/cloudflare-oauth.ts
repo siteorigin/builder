@@ -62,6 +62,7 @@ export interface CloudflareOAuthConfig {
  *
  * - pages: a static site to a Pages project (its projects, uploads, deployments and custom domains).
  * - workers: a full site to a Worker (scripts, assets, secrets, the workers.dev subdomain, reading `/workers/domains`).
+ *   Workers Scripts Write: Workers Editor (`workers-scripts.edit`) reads Workers but is refused every write (live, #2628).
  * - pages-dns: a Pages custom domain's record in Cloudflare DNS (reading DNS records takes it too).
  * - worker-domains: attaching and detaching a Worker's custom domain.
  * - www-redirect: sending www to a bare domain (#3328), with the record at www it stands on.
@@ -70,7 +71,7 @@ export const CLOUDFLARE_OAUTH_SCOPES: CloudflareOAuthScopes = {
   base: ['account-settings.read', 'offline_access'],
   features: {
     pages: ['page.write'],
-    workers: ['workers-scripts.edit'],
+    workers: ['workers-scripts.write'],
     'pages-dns': ['dns.write'],
     'worker-domains': ['workers-routes.write'],
     'www-redirect': ['dynamic-redirect.write', 'dns.write']
@@ -82,7 +83,7 @@ export const CLOUDFLARE_SCOPE_NAMES: Readonly<Record<string, string>> = {
   'account-settings.read': 'Account Settings Read',
   offline_access: 'Offline Access',
   'page.write': 'Pages Write',
-  'workers-scripts.edit': 'Workers Scripts Edit',
+  'workers-scripts.write': 'Workers Scripts Write',
   'dns.write': 'DNS Write',
   'workers-routes.write': 'Workers Routes Write',
   'dynamic-redirect.write': 'Dynamic URL Redirects Write',

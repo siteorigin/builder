@@ -630,8 +630,8 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
     expect(keptAuth()).toEqual([{ id: expect.any(String), scopes: ['account-settings.read', 'offline_access', 'page.write'], refresh: 'cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0', accounts: [ACCOUNT] }]);
     await c.hostingDisconnect('cloudflare');
     expect(await c.hostingSignIn('cloudflare', { features: ['workers'] })).toMatchObject({ ok: true });
-    expect(scopeOf(oauth.opened[1])).toBe(`${BASE} workers-scripts.edit`);
-    expect(keptAuth()[0].scopes).toEqual(['account-settings.read', 'offline_access', 'workers-scripts.edit']);
+    expect(scopeOf(oauth.opened[1])).toBe(`${BASE} workers-scripts.write`);
+    expect(keptAuth()[0].scopes).toEqual(['account-settings.read', 'offline_access', 'workers-scripts.write']);
     // The editor names features, never scopes: anything else is refused before the browser opens.
     for (const bad of [{ features: ['page.write'] }, { features: 'pages' }, { scopes: ['page.write'] }, { connectionId: '../x' }, 'pages'])
       expect(await c.hostingSignIn('cloudflare', bad as never), JSON.stringify(bad)).toMatchObject({ ok: false, code: 'invalid' });
@@ -641,10 +641,10 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
   it('keeps a sign-in whose optional scopes were all turned off, and denies both kinds without asking Cloudflare', async () => {
     const ports = await freePorts(1);
     const { c, oauth } = await signInController(ports);
-    oauth.declined = new Set(['page.write', 'workers-scripts.edit']);
+    oauth.declined = new Set(['page.write', 'workers-scripts.write']);
     const r = await c.hostingSignIn('cloudflare', { features: ['pages', 'workers'] });
     expect(r).toMatchObject({ ok: true, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
-    expect(scopeOf(oauth.opened[0])).toBe(`${BASE} page.write workers-scripts.edit`);
+    expect(scopeOf(oauth.opened[0])).toBe(`${BASE} page.write workers-scripts.write`);
     expect(keptAuth()[0].scopes).toEqual(['account-settings.read', 'offline_access']);
     oauth.api.requests.length = 0;
     const id = (r as { connectionId: string }).connectionId;
@@ -656,7 +656,7 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
       sites: [],
       permissions: [
         { feature: 'pages', permissions: ['Pages Write'], connectionId: id },
-        { feature: 'workers', permissions: ['Workers Scripts Edit'], connectionId: id }
+        { feature: 'workers', permissions: ['Workers Scripts Write'], connectionId: id }
       ]
     });
     // Only the accounts were read: nothing was asked of Pages or Workers the sign-in does not allow.
@@ -671,7 +671,7 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
     const ports = await freePorts(1);
     const { c, oauth } = await signInController(ports);
     oauth.api.projects.set(ACCOUNT, [{ name: 'shop', subdomain: 'shop.pages.dev' }]);
-    oauth.declined = new Set(['workers-scripts.edit']);
+    oauth.declined = new Set(['workers-scripts.write']);
     await c.hostingSignIn('cloudflare', { features: ['pages'] });
     oauth.api.requests.length = 0;
     expect(await c.hostingListSites('cloudflare')).toMatchObject({ ok: true, accounts: [{ id: ACCOUNT, denied: ['worker'] }], sites: [{ id: 'shop', kind: 'pages' }], permissions: [{ feature: 'workers' }] });
@@ -688,7 +688,7 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
     const ports = await freePorts(1);
     const { c, oauth } = await signInController(ports);
     oauth.declined = new Set(['page.write']);
-    oauth.callbackScope = 'account-settings.read offline_access page.write workers-scripts.edit';
+    oauth.callbackScope = 'account-settings.read offline_access page.write workers-scripts.write';
     expect(await c.hostingSignIn('cloudflare', { features: ['pages'] })).toMatchObject({ ok: true });
     expect(keptAuth()[0].scopes).toEqual(['account-settings.read', 'offline_access']);
   });

@@ -76,7 +76,7 @@ export const CLOUDFLARE_KINDS: Record<HostingPublishMode, Kind> = {
     many: 'Workers',
     permission: CLOUDFLARE_WORKERS_PERMISSION,
     feature: 'workers',
-    scope: 'Workers Scripts Edit',
+    scope: 'Workers Scripts Write',
     nameOf: workerName,
     nameOk: WORKER_NAME_RE,
     where: (slug) => `https://${slug}.<your-subdomain>.workers.dev`,
