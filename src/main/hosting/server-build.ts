@@ -259,6 +259,9 @@ async function cloudflareBuild(project: string): Promise<LocatedServerBuild> {
   };
 }
 
+/** How long a stale server (#3382) waits for the requests it has open before it exits all the same. */
+const LEAVE_MS = 10_000;
+
 /**
  * The startup file of a Node.js server's build for a web server (WEB_SERVER_STARTUP_FILE). cPanel's Node.js apps are
  * started by Phusion Passenger, or on LiteSpeed hosts by its lsnode.js, which both load the file with require() and
@@ -272,39 +275,136 @@ async function cloudflareBuild(project: string): Promise<LocatedServerBuild> {
  * request proving it holds that file's key gets the server's signed word in a header of its answer, which is otherwise
  * the site's own. A request without that proof is left alone, so nothing new is served and nothing names Builder.
  * Without the file, nothing is answered. The steps match releaseAnswer's (web-server-release.ts).
+ *
+ * A server that finds itself stale leaves (#3382): LiteSpeed's lsnode keeps sending requests to the process it has,
+ * whatever restarts the app is asked for, until that process exits. So when a release check proves it holds the key and
+ * asks about the release the folder's release file names now, read again then, and that isn't the release the server
+ * started with, the server answers it, then stops taking connections, finishes the requests it has open (closing each
+ * connection once its answer is sent, never part-way through), and exits, held LEAVE_MS at most by a request that
+ * doesn't end, which is cut then. The host starts a fresh process, which reads the new release, at the next request.
+ * Nothing else sets it off: not a request without the key's proof, nor a check about a release the folder doesn't
+ * name (a publish since, one still writing the file, or one rolled back before the check's answer is done with).
  */
 export const WEB_SERVER_STARTUP = `// Starts this website's Node.js server (index.js) for a host that loads its startup file with require(), as Phusion
 // Passenger and LiteSpeed do for cPanel's Node.js apps, giving it a socket of their own. Started by hand
 // (node ${WEB_SERVER_STARTUP_FILE}), it listens on PORT, or 3000.
 const { createHmac, timingSafeEqual } = require('node:crypto');
 const { readFileSync } = require('node:fs');
+const { Server: NetServer } = require('node:net');
 const { join } = require('node:path');
 
-// The release this server runs, as the publish that put it here named it, read once before the server loads: it
-// answers whoever holds the file's key, and no one else, whether a release they ask about is that one.
-let own = null;
-try {
-	const named = JSON.parse(readFileSync(join(__dirname, ${JSON.stringify(NODE_APP_RELEASE_FILE)}), 'utf8'));
-	if (/^[0-9a-f]{64}$/.test(named.key) && /^[0-9a-f]{32}$/.test(named.release)) own = named;
-} catch {}
+// The release the folder names, as the last publish that put the server here wrote it; null without one.
+const named = () => {
+	try {
+		const { key, release } = JSON.parse(readFileSync(join(__dirname, ${JSON.stringify(NODE_APP_RELEASE_FILE)}), 'utf8'));
+		if (typeof key === 'string' && /^[0-9a-f]{64}$/.test(key) && typeof release === 'string' && /^[0-9a-f]{32}$/.test(release)) return { key, release };
+	} catch {}
+	return null;
+};
+// The release this server runs, read once before the server loads: it answers whoever holds the file's key, and no
+// one else, whether a release they ask about is that one.
+const own = named();
 const mac = (...parts) => createHmac('sha256', Buffer.from(own.key, 'hex')).update(parts.join('\\0')).digest('hex');
 const same = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+// The signed answer to a request that proves it holds the key, whether this server runs the release it asks about,
+// and a way to tell whether it asks about another one.
 const answer = (asked) => {
 	const [nonce = '', compare = '', proof = ''] = asked.split('.');
 	if (!/^[0-9a-f]{32}$/.test(nonce) || !/^[0-9a-f]{64}$/.test(proof) || !same(proof, mac('ask', nonce))) return null;
-	return mac('answer', nonce, same(compare, mac('compare', nonce, own.release)) ? 'same' : 'different');
+	const asks = (release) => same(compare, mac('compare', nonce, release));
+	const runs = asks(own.release);
+	return { signed: mac('answer', nonce, runs ? 'same' : 'different'), runs, asks };
+};
+
+// Once a check for the release the folder names finds this server runs another, it leaves: the host keeps sending
+// requests to a process it has, however the app is asked to restart, and starts a fresh one at the next request once
+// this one has exited.
+const LEAVE_MS = ${LEAVE_MS};
+let leaving = false;
+// Each connection the server has, with the answer under way on it (null between requests), so that leaving closes
+// each one once its answer is sent, never part-way through.
+const connections = new Map();
+const track = (socket) => {
+	if (connections.has(socket)) return;
+	connections.set(socket, null);
+	socket.once('close', () => connections.delete(socket));
+};
+// Closed once what is written to it has gone.
+const end = (socket) => {
+	try {
+		socket.destroySoon();
+	} catch {}
+};
+const leave = (server) => {
+	if (leaving) return;
+	leaving = true;
+	process.stderr.write('A newer version of this app was published: this process finishes the requests it has open, then exits, so the next request starts the new one.\\n');
+	const exit = () => process.exit(0);
+	// A request that doesn't end holds the server LEAVE_MS at most.
+	setTimeout(() => {
+		try {
+			server.closeAllConnections();
+		} catch {}
+		exit();
+	}, LEAVE_MS);
+	try {
+		// net's close, not http's: that one also ends each connection it finds idle, including one whose answer is
+		// written but not yet sent.
+		NetServer.prototype.close.call(server, exit);
+	} catch {
+		return exit();
+	}
+	for (const [socket, res] of connections) {
+		// Between requests, closed now; one taken over by an upgrade (no longer read as HTTP) is left to the app.
+		if (!res) {
+			if (socket.parser) end(socket);
+		}
+		// Answered with Connection: close; one already begun is closed once sent.
+		else if (!res.headersSent) res.shouldKeepAlive = false;
+	}
 };
 
 import('./index.js').then(
 	({ server }) => {
 		try {
 			if (!own || !server || typeof server.prependListener !== 'function') return;
+			server.prependListener('connection', track);
 			server.prependListener('request', (req, res) => {
+				const socket = req.socket;
+				track(socket);
+				connections.set(socket, res);
+				res.once('finish', () => {
+					// A later answer already under way on the connection closes it in its turn.
+					if (connections.get(socket) !== res) return;
+					connections.set(socket, null);
+					if (leaving) end(socket);
+				});
+				// Leaving: a request on a connection already open is answered, and its connection closed.
+				if (leaving) res.shouldKeepAlive = false;
 				const asked = req.method === 'OPTIONS' ? req.headers[${JSON.stringify(NODE_APP_RELEASE_HEADER)}] : undefined;
 				if (typeof asked !== 'string') return;
 				try {
-					const signed = answer(asked);
-					if (signed) res.setHeader(${JSON.stringify(NODE_APP_RELEASE_HEADER)}, signed);
+					const said = answer(asked);
+					if (!said) return;
+					res.setHeader(${JSON.stringify(NODE_APP_RELEASE_HEADER)}, said.signed);
+					if (said.runs) return;
+					// Asked by the key this server holds about the release the folder names now: anything else (a release
+					// the folder doesn't name, its file part-way written, another key) leaves it serving.
+					const now = named();
+					if (!now || now.key !== own.key || !said.asks(now.release)) return;
+					res.shouldKeepAlive = false;
+					// Once the check's own answer is done with, sent or given up on, or LEAVE_MS on if it never is, while the
+					// folder still names that release.
+					const go = () => {
+						const then = named();
+						if (then && then.key === own.key && then.release === now.release) leave(server);
+					};
+					const late = setTimeout(go, LEAVE_MS);
+					late.unref();
+					res.once('close', () => {
+						clearTimeout(late);
+						go();
+					});
 				} catch {}
 			});
 		} catch {}

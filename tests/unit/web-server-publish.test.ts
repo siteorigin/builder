@@ -923,12 +923,12 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const r = await publishFull(c);
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { kind: 'app', smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } } });
     if (r.ok || !('receipt' in r) || !r.receipt) throw new Error('no receipt');
-    expect(r.message).toBe('The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.');
+    expect(r.message).toBe('The upload finished, but the app still runs the previous version, so visitors don’t get the new one. In cPanel’s Setup Node.js App, choose Stop app, then Start app straight after it (the site is down between the two), then choose Restart app and check again.');
     // Nothing else was asked of the release before: a check of it would pass for the new one.
     expect(at.live.calls.slice(calls).every((call) => call.init?.method === 'OPTIONS')).toBe(true);
     expect(runtime.running).toBe(before);
     expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { receipt: { deployId: r.receipt.deployId, smoke: { status: 'failed', asks: { mount: '', page: '/' } } } } });
-    expect(c.snapshot()!.publishStatus?.hostTarget?.checkFailed).toContain('hasn’t restarted yet');
+    expect(c.snapshot()!.publishStatus?.hostTarget?.checkFailed).toContain('still runs the previous version');
     // Edited since: an old address added, which that publish never had. It is no part of checking that publish.
     expect((await c.apply({ operations: [{ type: 'redirect.add', from: '/old/', to: '/' }] })).ok).toBe(true);
 
