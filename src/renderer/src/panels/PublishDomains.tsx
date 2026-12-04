@@ -985,7 +985,9 @@ function DomainRow({
   const about = standing.acts ? '' : standing.text;
   const shown = open && sectionOpen;
   const showsRecords = domain.status === 'waiting-dns' && !domain.needsManagedDns && domain.records.length > 0;
-  const dns = useDnsManager(shown && showsRecords ? domain.records.map((r) => r.name) : [], check);
+  // A Cloudflare zone the host found the records' place in (#3352) is where they go: no other company is asked about.
+  const looked = useDnsManager(shown && showsRecords && !domain.cloudflareDns ? domain.records.map((r) => r.name) : [], check);
+  const dns: DnsManager | null = domain.cloudflareDns ? { zone: domain.cloudflareDns.zone, companies: [], nameservers: [] } : looked;
   const items = (): MenuItem[] => [
     { heading: domain.name, wrap: true },
     ...(about ? [{ id: 'about', label: about, info: true }] : []),

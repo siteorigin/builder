@@ -6775,6 +6775,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await openDomains();
       await expect.poll(() => text('shop.test-studio.org')).toMatch(/^Add this record in the Cloudflare DNS of test-studio\.org \(Agency Co\): SiteOrigin Builder can’t change the DNS there\. If it’s already there/);
       expect(await text('shop.test-studio.org')).not.toContain('Namecheap');
+      // No other company is asked about, or offered as help, and the names are entered under the Cloudflare zone.
+      expect(await page.evaluate('window.__dnsAsked')).toEqual([]);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-dns-help').isVisible()).toBe(false);
+      expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your DNS provider shows .test-studio.org beside Name/Host, enter only shop.');
     });
 
     it('says where the host added the domain’s record, as done, beside the domain it added (#3352)', async () => {

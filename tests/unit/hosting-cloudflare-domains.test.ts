@@ -1231,6 +1231,7 @@ describe('Cloudflare Pages: a domain whose zone is on another Cloudflare account
     expect(attached()).toEqual(['shop.example.com']);
     expect(zone.records).toEqual([]);
     expect(await adapter.getDomain(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toEqual(waiting);
+    expect(await adapter.listDomains(TOKEN, TARGET, undefined, dns)).toEqual([waiting]);
     // A bare domain there is no longer taken as needing its DNS moved: its record is given in the same way.
     expect(await adapter.addDomain(TOKEN, TARGET, 'example.com', undefined, undefined, dns)).toEqual({ ...waiting, name: 'example.com', records: [{ type: 'CNAME', name: 'example.com', value: PAGES_DEV }] });
   });
@@ -1242,6 +1243,68 @@ describe('Cloudflare Pages: a domain whose zone is on another Cloudflare account
     await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns));
     expect(dnsBy()).toEqual(['POST own']);
     expect(zone.records).toEqual([]);
+  });
+
+  it('looks at the record again before deleting it with another token, and leaves one repointed meanwhile', async () => {
+    const { adapter, cf, dns, zone, dnsBy } = across('same');
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns);
+    cf.dnsReadOnly.add(zone.id);
+    // The author repoints it in Cloudflare just as the project's token is refused.
+    cf.hook = (req) => {
+      if (req.method === 'DELETE' && req.path.startsWith('/zones/') && req.auth === TOKEN) zone.records[0].content = 'elsewhere.example';
+      return undefined;
+    };
+    expect(await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toBeUndefined();
+    expect(dnsBy()).toEqual(['POST own', 'DELETE own']);
+    expect(zone.records).toEqual([expect.objectContaining({ name: 'shop.example.com', content: 'elsewhere.example' })]);
+  });
+
+  it('tries no other token after a refusal that is not Cloudflare’s own refusal of the permission', async () => {
+    const { adapter, cf, dns, zone, dnsBy } = across('same');
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    cf.hook = (req) => (req.method === 'POST' && req.path.startsWith('/zones/') ? new Response('<html>Forbidden</html>', { status: 403 }) : undefined);
+    await failure(adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns));
+    expect(dnsBy()).toEqual(['POST own']);
+    expect(zone.records).toEqual([]);
+  });
+
+  it('finds the zone with another connected token when the project’s token may not list zones', async () => {
+    const { adapter, cf, dns, zone } = across('other');
+    cf.zonesDenied.add(ACCOUNT);
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns)).toMatchObject({ status: 'verifying', added: { zone: 'example.com', account: 'Agency Co' } });
+    expect(zone.records).toEqual([expect.objectContaining(RECORD)]);
+    // With no other connection to find it, the zone permission is named, as before.
+    expect(await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › Zone › Read') });
+  });
+
+  it('adds the record in an active parent zone while a child zone of the name is not active yet', async () => {
+    const { adapter, cf, zone } = across('same');
+    cf.zones.push({ id: 'childzone'.padEnd(32, '0'), name: 'shop.example.com', account: ACCOUNT, status: 'pending', records: [] });
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.example.com')).toMatchObject({ status: 'verifying', needsManagedDns: false, added: { zone: 'example.com', account: 'Agency Co' } });
+    expect(zone.records).toEqual([expect.objectContaining(RECORD)]);
+  });
+
+  it('says the record could not be checked, rather than nothing, when the connection that reaches the zone did not answer', async () => {
+    const { adapter, cf, dns, zone, attached } = across('other');
+    await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns);
+    cf.hook = (req) => (req.auth === OTHER && req.path.startsWith('/zones?') ? refusal(503, 0, 'Service unavailable') : undefined);
+    expect(await adapter.domainDns(TOKEN, TARGET, 'shop.example.com', undefined, dns)).toEqual({ record: 'unknown', www: 'unknown' });
+    expect((await adapter.removeDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns))?.left).toMatch(/^shop\.example\.com was removed from the project, but SiteOrigin Builder could not check its DNS records in Cloudflare\./);
+    expect(attached()).toEqual([]);
+    expect(zone.records).toHaveLength(1);
+  });
+
+  it('asks for a zone once a call, however many sibling domains are listed', async () => {
+    const { adapter, cf, dns } = across('other');
+    cf.others.set(OTHER, { accounts: [AGENCY], readOnly: new Set([cf.zones[0].id]) });
+    for (const name of ['a.example.com', 'b.example.com', 'c.example.com']) await adapter.addDomain(TOKEN, TARGET, name, undefined, undefined, dns);
+    const before = cf.requests.length;
+    expect((await adapter.listDomains(TOKEN, TARGET, undefined, dns)).map((d) => d.cloudflareDns?.account)).toEqual(['Agency Co', 'Agency Co', 'Agency Co']);
+    const asked = cf.requests.slice(before).filter((r) => r.path.startsWith('/zones?')).map((r) => `${r.auth === OTHER ? 'other' : 'own'} ${new URL(`https://x${r.path}`).searchParams.get('name')}`);
+    // Each name once for each token: the shared parent zone too, not once a domain.
+    expect(asked.filter((a) => a.endsWith(' example.com')).sort()).toEqual(['other example.com', 'own example.com']);
+    expect(new Set(asked).size).toBe(asked.length);
   });
 
   it('sends www to a bare domain whose zone is on another account, with the token that reaches it, and takes it away with the domain', async () => {

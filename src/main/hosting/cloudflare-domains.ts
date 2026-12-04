@@ -136,17 +136,34 @@ interface Place {
 interface Tokens {
   own: string;
   others: (signal?: AbortSignal) => Promise<string[]>;
+  /** The zones of a name each token reaches, read once a call: a list of sibling domains asks once for their zone. */
+  zones: Map<string, Promise<{ zone: Zone; active: boolean }[]>>;
 }
+
+/** `p`, or a cancellation as soon as `signal` is aborted: never left waiting on something slow it no longer needs. */
+const abortable = <T>(p: Promise<T>, signal?: AbortSignal) =>
+  !signal
+    ? p
+    : new Promise<T>((resolve, reject) => {
+        const stop = () => reject(new HostingError('cancelled', 'Canceled.'));
+        if (signal.aborted) return stop();
+        signal.addEventListener('abort', stop, { once: true });
+        p.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+      });
 
 const tokensOf = (own: string, dns?: HostingDnsTokens): Tokens => {
   let others: Promise<string[]> | null = null;
   return {
     own,
     others: (signal) =>
-      (others ??= (dns ? dns(signal) : Promise.resolve([])).then(
-        (list) => [...new Set(list)].filter((t) => typeof t === 'string' && t && t !== own),
-        () => []
-      ))
+      abortable(
+        (others ??= (dns ? dns() : Promise.resolve([])).then(
+          (list) => [...new Set(list)].filter((t) => typeof t === 'string' && t && t !== own),
+          () => []
+        )),
+        signal
+      ),
+    zones: new Map()
   };
 };
 
@@ -312,7 +329,14 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     (await records(token, zone, `name=${encodeURIComponent(name)}`, signal)).filter((r) => r.name === name && ['A', 'AAAA', 'CNAME'].includes(r.type));
 
   /** Cloudflare's zones named `name` that `token` reaches, on any of its accounts, the active full ones first. */
-  async function zonesNamed(token: string, name: string, signal?: AbortSignal): Promise<{ zone: Zone; active: boolean }[]> {
+  function zonesNamed(t: Tokens, token: string, name: string, signal?: AbortSignal): Promise<{ zone: Zone; active: boolean }[]> {
+    const key = `${token}\n${name}`;
+    let found = t.zones.get(key);
+    if (!found) t.zones.set(key, (found = readZones(token, name, signal)));
+    return found;
+  }
+
+  async function readZones(token: string, name: string, signal?: AbortSignal): Promise<{ zone: Zone; active: boolean }[]> {
     const list = await listAll(`/zones?name=${encodeURIComponent(name)}`, { auth: token, signal }, 'Cloudflare zones');
     const out: { zone: Zone; active: boolean }[] = [];
     for (const z of list) {
@@ -332,11 +356,17 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    * name handed on at itself is that zone's apex. When `strict`, a refusal to read zones or records is said; otherwise
    * (while reporting) the name is taken as kept elsewhere. `apex` is null when no zone has the name to say.
    */
-  async function zoneOf(token: string, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Zone | null; apex: boolean | null }> {
+  async function zoneOf(t: Tokens, token: string, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Zone | null; apex: boolean | null }> {
     const labels = name.split('.');
     let found: { zone: Zone; active: boolean } | null = null;
+    // The nearest zone that says whether the name is an apex, active or not: a zone not active yet (a child zone being
+    // set up, or one pending in another account) keeps no DNS, so the walk goes on to an active parent that does.
+    let nearest: { zone: Zone; active: boolean } | null = null;
     try {
-      for (let i = 0; i < labels.length - 1 && !found; i++) found = (await zonesNamed(token, labels.slice(i).join('.'), signal))[0] ?? null;
+      for (let i = 0; i < labels.length - 1 && !found?.active; i++) {
+        found = (await zonesNamed(t, token, labels.slice(i).join('.'), signal))[0] ?? null;
+        nearest ??= found;
+      }
     } catch (e) {
       if (e instanceof Stopped) throw new HostingError('cancelled', 'Canceled.');
       if (strict && deniedHere(e)) throw new HostingError('auth-rejected', zoneRead(`read the zone of ${name}`));
@@ -359,54 +389,90 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       }
     }
     // An inactive zone is the apex's own or a parent's: a name below it is a subdomain.
-    return { zone: null, apex: found ? found.zone.name === name : null };
+    return { zone: null, apex: nearest ? nearest.zone.name === name : null };
   }
 
   /**
    * Where `name`'s DNS is kept (zoneOf): as the project's token finds it, or failing that the first of the other
-   * connections' tokens to find it (#3352). Only the project's token's refusals are said: another connection that can't
-   * read zones now has nothing to say of them.
+   * connections' tokens to find it (#3352). When `strict`, what kept it from being found is said once none has found it:
+   * the project's token's failure first, then another's that may pass (no answer, a busy Cloudflare), as the zone may be
+   * one it reaches. Another connection's refusal says nothing: it may not read zones, or be refused outright.
    */
   async function locate(t: Tokens, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Zone | null; apex: boolean | null }> {
-    const own = await zoneOf(t.own, name, strict, signal);
+    const cancelled = (e: unknown) => e instanceof HostingError && e.code === 'cancelled';
+    let failed: unknown = null;
+    let unsure: unknown = null;
+    let own: { zone: Zone | null; apex: boolean | null } = { zone: null, apex: null };
+    try {
+      own = await zoneOf(t, t.own, name, strict, signal);
+    } catch (e) {
+      if (cancelled(e)) throw e;
+      failed = e;
+    }
     if (own.zone) return own;
     let apex = own.apex;
     for (const token of await t.others(signal)) {
-      if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
-      const at = await zoneOf(token, name, false, signal);
-      if (at.zone) return at;
-      apex ??= at.apex;
+      if (signal?.aborted) break;
+      try {
+        const at = await zoneOf(t, token, name, strict, signal);
+        if (at.zone) return at;
+        apex ??= at.apex;
+      } catch (e) {
+        if (cancelled(e)) throw e;
+        if (e instanceof HostingError && e.code !== 'auth-rejected') unsure ??= e;
+      }
     }
+    if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+    if (failed || unsure) throw failed ?? unsure;
     return { zone: null, apex };
   }
 
   /** Whether `token` reaches `zone` itself, active: another connection's, for a change the token that found it may not make. */
-  const reaches = (token: string, zone: Zone, signal?: AbortSignal) =>
-    zonesNamed(token, zone.name, signal).then(
+  const reaches = (t: Tokens, token: string, zone: Zone, signal?: AbortSignal) =>
+    zonesNamed(t, token, zone.name, signal).then(
       (found) => found.some((z) => z.active && z.zone.id === zone.id),
       () => false
     );
 
+  /** Cloudflare's own refusal of a permission, with its codes: only that says another token may do what this one may not. */
+  const permissionRefused = (e: unknown) => deniedHere(e) && (e as CloudflareRefused).codes.length > 0;
+
   /**
-   * `change` made in `zone` with the token that found it, or, when Cloudflare refuses it that token's permission, with
-   * the project's own and then each other connection's that reaches the same zone (#3352): the first that may. Anything
-   * but a refusal of the permission (no answer, a busy Cloudflare) is never tried again with another, as the change may
-   * have been made. Every one refusing it throws the first refusal.
+   * The tokens that may change `zone` (#3352), tried in turn: the one that found it, then, once Cloudflare refuses it
+   * the permission, the project's own and each other connection's that reaches the same zone. A change that got no
+   * answer, or a busy Cloudflare, is never tried with another, as it may have been made. A caller that looks again
+   * before each try (a removal) moves on with `next` and looks again; `changed` makes one change with them.
    */
-  async function changed<T>(t: Tokens, zone: Zone, change: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    try {
-      return await change(zone.token);
-    } catch (first) {
-      if (!deniedHere(first)) throw first;
-      for (const token of [t.own, ...(await t.others(signal))]) {
-        if (token === zone.token || !(await reaches(token, zone, signal))) continue;
-        try {
-          return await change(token);
-        } catch (e) {
-          if (!deniedHere(e)) throw e;
+  function writersOf(t: Tokens, zone: Zone, signal?: AbortSignal) {
+    const tried = new Set([zone.token]);
+    let now = zone.token;
+    return {
+      token: () => now,
+      /** The next token to try after `e`: false when `e` was no refusal of the permission, or no other token reaches the zone. */
+      async next(e: unknown): Promise<boolean> {
+        if (!permissionRefused(e)) return false;
+        for (const token of [t.own, ...(await t.others(signal))]) {
+          if (tried.has(token)) continue;
+          tried.add(token);
+          if (await reaches(t, token, zone, signal)) {
+            now = token;
+            return true;
+          }
         }
+        return false;
       }
-      throw first;
+    };
+  }
+
+  /** `change` made in `zone` with the first token that may make it (writersOf); every one refusing it throws the last refusal. */
+  async function changed<T>(t: Tokens, zone: Zone, change: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const writers = writersOf(t, zone, signal);
+    for (;;) {
+      try {
+        return await change(writers.token());
+      } catch (e) {
+        if (!(await writers.next(e))) throw e;
+      }
     }
   }
 
@@ -615,7 +681,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         if (late && !replacing.length) throw new HostingError('cancelled', 'Canceled.');
         // No token that reaches the zone may add the record (#3352): the domain stays attached, and the author is given
         // the record to add in that zone's account. Records in the way are never left half replaced: that is said below.
-        if (made === false && !replacing.length && deniedHere(e)) return report(token, domain, { ...where, routed: false }, pagesHost);
+        if (made === false && !replacing.length && permissionRefused(e)) return report(token, domain, { ...where, routed: false }, pagesHost);
         if (made !== true) {
           const detached = !late && attached && made === false && !routed ? await undo() : false;
           const left =
@@ -823,9 +889,19 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    * asks the project last, and once, whether it has `name` again: added again meanwhile (from another computer, or the
    * project opened again), it is in use. The last look deletes nothing, and says what became of the try before it.
    * `gone`: deleted, or not there; `denied`: the token may not delete it; `again`: the project has `name` again;
-   * `unsure`: Cloudflare did not say.
+   * `unsure`: Cloudflare did not say. `writers`: the tokens that may delete it (writersOf), the next tried, after the
+   * same looks, once one is refused the permission.
    */
-  async function deleteOwn(token: string, path: string, name: string, id: string, mine: () => Promise<boolean>, remove: () => Promise<unknown>, signal?: AbortSignal): Promise<'gone' | 'denied' | 'again' | 'unsure'> {
+  async function deleteOwn(
+    token: string,
+    path: string,
+    name: string,
+    id: string,
+    mine: () => Promise<boolean>,
+    remove: (auth: string) => Promise<unknown>,
+    writers: ReturnType<typeof writersOf>,
+    signal?: AbortSignal
+  ): Promise<'gone' | 'denied' | 'again' | 'unsure'> {
     let again = false;
     for (let attempt = 1; ; attempt++) {
       let pause = GONE_PAUSE_MS * attempt;
@@ -835,11 +911,14 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         again = await listed(call, token, path, name, signal);
         if (!again) {
           try {
-            await remove();
+            await remove(writers.token());
             return 'gone';
           } catch (e) {
-            if (deniedHere(e)) return 'denied';
-            throw e;
+            if (!deniedHere(e)) throw e;
+            // Another token that may delete it is tried as a try of its own: looked at again first.
+            if (!(await writers.next(e))) return 'denied';
+            attempt--;
+            continue;
           }
         }
       } catch (e) {
@@ -879,6 +958,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       unread = e;
     }
     const own = set?.rules.filter((r) => r.own(name)) ?? [];
+    // Each kind with the tokens that may change it (#3352): a token may change a zone's DNS and not its rules.
+    const ruleWriters = writersOf(t, zone, signal);
+    const recordWriters = writersOf(t, zone, signal);
     let deleted = 0;
     const again = () =>
       deleted
@@ -891,7 +973,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         name,
         r.id,
         async () => !!(await redirectRules(zone.token, zone, signal))?.rules.some((x) => x.id === r.id && x.own(name)),
-        () => changed(t, zone, (auth) => call<unknown>(`/zones/${zone.id}/rulesets/${set!.id}/rules/${r.id}`, { auth, method: 'DELETE', signal }), signal),
+        (auth) => call<unknown>(`/zones/${zone.id}/rulesets/${set!.id}/rules/${r.id}`, { auth, method: 'DELETE', signal }),
+        ruleWriters,
         signal
       );
       if (done === 'again') return again();
@@ -926,7 +1009,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         name,
         p.id,
         async () => (await placeholdersAt(zone.token, zone, www, signal)).some((x) => x.id === p.id),
-        () => changed(t, zone, (auth) => call<unknown>(`/zones/${zone.id}/dns_records/${p.id}`, { auth, method: 'DELETE', signal }), signal),
+        (auth) => call<unknown>(`/zones/${zone.id}/dns_records/${p.id}`, { auth, method: 'DELETE', signal }),
+        recordWriters,
         signal
       );
       if (done === 'again') return again();
@@ -986,6 +1070,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       // replaced change places in one change, made whole or not at all. The last look changes nothing, and says what
       // became of the try before it.
       const id = made[0]?.id ?? null;
+      // The tokens that may change the zone (#3352): another is tried, as a try of its own, once one is refused.
+      const writers = writersOf(t, zone, signal);
       let again = false;
       let taken: HostingReplacedDnsRecord[] | null = null;
       let refused = false;
@@ -1007,23 +1093,22 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           again = await listed(call, token, path, name, signal);
           if (!again) {
             try {
-              // With the first token that may change the zone's DNS, as adding it was (#3352).
-              await changed(
-                t,
-                zone,
-                (auth) =>
-                  restoring
-                    ? call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
-                        auth,
-                        method: 'POST',
-                        json: { deletes: mine ? [{ id }] : [], posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl })) },
-                        signal
-                      })
-                    : call<unknown>(`/zones/${zone.id}/dns_records/${id}`, { auth, method: 'DELETE', signal }),
-                signal
-              );
+              const auth = writers.token();
+              if (restoring)
+                await call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
+                  auth,
+                  method: 'POST',
+                  json: { deletes: mine ? [{ id }] : [], posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl })) },
+                  signal
+                });
+              else await call<unknown>(`/zones/${zone.id}/dns_records/${id}`, { auth, method: 'DELETE', signal });
               return restoring ? undefined : done;
             } catch (e) {
+              // Another token that may change the zone is tried as a try of its own: the name looked at again first.
+              if (deniedHere(e) && (await writers.next(e))) {
+                attempt--;
+                continue;
+              }
               if (deniedHere(e))
                 return {
                   left: mine
