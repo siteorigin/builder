@@ -200,6 +200,12 @@ export const TOOLBAR_SHARE_LABEL_ROOM: Readonly<Record<ToolbarSession, number>> 
   hosting: 0,
   guest: 0,
 };
+/**
+ * Where macOS's traffic lights end, in CSS pixels from the window's left edge, until the window reports them (#3384):
+ * 16px in and 52px wide, as they were before macOS 26. The toolbar's start keeps the bar's 12px beyond them.
+ */
+export const MAC_TRAFFIC_LIGHTS_END = 68;
+/** The traffic lights' room the tier thresholds above are written for: their end at its usual 68px, and 2px. */
 export const MAC_TRAFFIC_LIGHTS = 70;
 /** The part of the traffic lights' room the full toolbar pays for on macOS (the thresholds above are macOS's; elsewhere the window's chrome is counted instead, ToolbarChrome). */
 export const MAC_FULL_START_EXTRA = 30;
@@ -214,11 +220,16 @@ export interface ToolbarChrome {
   end: number;
   fullStart: number;
 }
-export const MAC_TOOLBAR_CHROME: ToolbarChrome = {
-  start: MAC_TRAFFIC_LIGHTS,
-  end: 0,
-  fullStart: MAC_FULL_START_EXTRA,
-};
+
+/**
+ * The toolbar's chrome on macOS, with the traffic lights ending `lightsEnd` CSS pixels in: wider buttons (macOS 26's)
+ * take their extra width from every tier, so the thresholds move with them.
+ */
+export function macToolbarChrome(lightsEnd: number): ToolbarChrome {
+  const start = lightsEnd + MAC_TRAFFIC_LIGHTS - MAC_TRAFFIC_LIGHTS_END;
+  return { start, end: 0, fullStart: MAC_FULL_START_EXTRA + start - MAC_TRAFFIC_LIGHTS };
+}
+export const MAC_TOOLBAR_CHROME: ToolbarChrome = macToolbarChrome(MAC_TRAFFIC_LIGHTS_END);
 
 export function toolbarTier(
   windowWidth: number,
@@ -257,13 +268,36 @@ export function captionButtonsWidth(
   return Math.max(0, Math.ceil(windowWidth - (r.x + r.width)));
 }
 
-/** The toolbar's chrome on a platform, with the caption buttons this wide (Windows). */
+/**
+ * Where macOS's traffic lights end, in CSS pixels, read from the window controls overlay (#3384). Electron starts the
+ * title bar area `margin` window pixels (the lights' own inset) past the last button, and the page's zoom scales those
+ * pixels. Null when the overlay tells nothing: there is none, it is hidden (full screen, where the lights leave the
+ * bar), the window has not reported it yet, or it starts at the window's left edge (the lights at the right, in a
+ * right-to-left system).
+ */
+export function trafficLightsEnd(
+  o: OverlayLike | null,
+  margin: number,
+  zoom: number,
+): number | null {
+  if (!o || !o.visible) return null;
+  const r = o.getTitlebarAreaRect();
+  if (!(r.width > 0) || !(r.x > 0)) return null;
+  const end = Math.ceil(r.x - margin / (zoom > 0 ? zoom : 1));
+  return end > 0 ? end : null;
+}
+
+/**
+ * The toolbar's chrome on a platform, with the caption buttons this wide (Windows), or the traffic lights ending this
+ * far in (macOS).
+ */
 export function toolbarChromeFor(
   platform: string,
   captions: number,
+  lightsEnd: number = MAC_TRAFFIC_LIGHTS_END,
 ): ToolbarChrome {
   const chrome = windowChrome(platform);
-  if (!chrome.menuButton) return MAC_TOOLBAR_CHROME;
+  if (!chrome.menuButton) return macToolbarChrome(lightsEnd);
   return {
     start: MENU_BUTTON_ROOM,
     end: chrome.titleBar === "overlay" ? captions : 0,

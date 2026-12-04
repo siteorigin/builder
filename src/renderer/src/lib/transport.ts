@@ -233,6 +233,7 @@ export function createTransport(local: () => BuilderApi): Transport {
     componentPreviewResult: (...args: Parameters<BuilderApi['componentPreviewResult']>) => local().componentPreviewResult(...args),
     previewControlResult: (...args: Parameters<BuilderApi['previewControlResult']>) => local().previewControlResult(...args),
     trace: (area: string, message: string) => local().trace?.(area, message),
+    zoomFactor: () => local().zoomFactor?.(),
     menuReady: () => local().menuReady(),
     menuReceived: (id: number) => local().menuReceived(id),
     menuViewState: (state: Parameters<BuilderApi['menuViewState']>[0]) => local().menuViewState?.(state),

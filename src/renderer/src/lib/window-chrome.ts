@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { windowChrome } from '@shared/window-chrome';
-import { captionButtonsWidth, toolbarChromeFor } from './layout';
+import { TRAFFIC_LIGHTS, windowChrome } from '@shared/window-chrome';
+import { MAC_TRAFFIC_LIGHTS_END, captionButtonsWidth, toolbarChromeFor, trafficLightsEnd } from './layout';
 import type { OverlayLike, ToolbarChrome } from './layout';
 import { api } from '../store';
 
@@ -8,17 +8,34 @@ import { api } from '../store';
  * The room the window's own chrome takes from the top of every screen (#1355), for the toolbar's tiers and, as CSS
  * variables on the root (`--chrome-start`, `--chrome-end`, with `data-chrome` naming the kind), for every screen's top
  * bar: the menu button at the start off macOS, and Windows's caption buttons at the end, measured from the window
- * controls overlay as the window reports it (zoom, scaling and full screen included). macOS keeps its traffic lights'
- * room in its own rules (`.mac`).
+ * controls overlay as the window reports it (zoom, scaling and full screen included). On macOS `--chrome-start` is
+ * where the traffic lights end, read from the same overlay (#3384), since their size changes between macOS versions.
  */
 
 /** The window controls overlay, where the window has one. */
 const overlay = (): OverlayLike | null => ((navigator as Navigator & { windowControlsOverlay?: OverlayLike }).windowControlsOverlay ?? null);
 
+/** The window's zoom factor, where the preload gives it (1 otherwise). */
+function zoom(): number {
+  const z: unknown = (api as { zoomFactor?: () => unknown }).zoomFactor?.();
+  return typeof z === 'number' && Number.isFinite(z) && z > 0 ? z : 1;
+}
+
+/**
+ * Where macOS's traffic lights end, in CSS pixels: the last the overlay reported, so the bar holds still through full
+ * screen (which hides the overlay); their usual place until it first does.
+ */
+let lightsEnd = MAC_TRAFFIC_LIGHTS_END;
+
 /** The chrome's room as the window has it now. */
 function read(): ToolbarChrome {
   const platform = api.platform;
-  return toolbarChromeFor(platform, windowChrome(platform).titleBar === 'overlay' ? captionButtonsWidth(overlay(), window.innerWidth) : 0);
+  const titleBar = windowChrome(platform).titleBar;
+  if (titleBar === 'inset') {
+    lightsEnd = trafficLightsEnd(overlay(), TRAFFIC_LIGHTS.x, zoom()) ?? lightsEnd;
+    return toolbarChromeFor(platform, 0, lightsEnd);
+  }
+  return toolbarChromeFor(platform, titleBar === 'overlay' ? captionButtonsWidth(overlay(), window.innerWidth) : 0);
 }
 
 let current: ToolbarChrome | null = null;
@@ -27,8 +44,10 @@ const listeners = new Set<() => void>();
 /** Mark the root with the chrome's kind and room, for every screen's top bar (CSS). */
 function mark(chrome: ToolbarChrome) {
   const root = document.documentElement;
-  root.dataset.chrome = windowChrome(api.platform).titleBar;
-  if (!windowChrome(api.platform).menuButton) return;
+  const { titleBar, menuButton } = windowChrome(api.platform);
+  root.dataset.chrome = titleBar;
+  if (titleBar === 'inset') root.style.setProperty('--chrome-start', `${lightsEnd}px`);
+  if (!menuButton) return;
   root.style.setProperty('--chrome-start', `${chrome.start}px`);
   root.style.setProperty('--chrome-end', `${chrome.end}px`);
 }
@@ -45,7 +64,7 @@ function measure() {
 let stop: (() => void) | null = null;
 function follow() {
   measure();
-  const o = windowChrome(api.platform).titleBar === 'overlay' ? overlay() : null;
+  const o = windowChrome(api.platform).titleBar === 'system' ? null : overlay();
   window.addEventListener('resize', measure);
   o?.addEventListener('geometrychange', measure);
   stop = () => {

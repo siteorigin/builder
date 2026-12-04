@@ -2236,6 +2236,8 @@ export type ChosenTableFile = { ok: true; name: string; text: string } | { ok: f
 
 export interface BuilderApi {
   platform: string;
+  /** The window's zoom factor (the View menu's App zoom): the editor's CSS pixels per window pixel. */
+  zoomFactor(): number;
   app: {
     info(): Promise<{ version: string; platform: string; dev: boolean }>;
     /** The theme packs loaded at startup. The editor registers them before it first renders. */
