@@ -74,7 +74,8 @@ const { Controller } = await import('../../src/main/controller');
 const { setKey, updateSettings } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { HostingError, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
+const { HostingError, HostingPermissionRequired, HostingUnreachable, UnconfirmedAddressError } = await import('../../src/main/hosting/provider');
+const { cloudflareGrantPolicy, CLOUDFLARE_OAUTH_SCOPES } = await import('../../src/main/hosting/cloudflare-oauth');
 const { HOSTING_CREDENTIALS_FILE, HostingRenewalRefused } = await import('../../src/main/hosting/credentials');
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
@@ -4444,5 +4445,90 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(await c.hostingRemoveDomain(asking)).toEqual({ ok: true });
     expect(attached()).toEqual([]);
     expect(made()).toEqual([]);
+  });
+});
+
+describe('a Cloudflare sign-in that does not allow what is asked (#2637)', () => {
+  /** A project bound to a Pages project or a Worker at a fake Cloudflare whose sign-in has scopes, with a sign-in allowing `scopes`. */
+  async function signedInTo(kind: 'pages' | 'worker', scopes: string[]) {
+    const at = await site(kind === 'worker' ? { node: true } : {});
+    const cf = fakeHost({ provider: 'cloudflare' });
+    cf.adapter.grants = cloudflareGrantPolicy(CLOUDFLARE_OAUTH_SCOPES);
+    at.c.hostingProviders = { cloudflare: cf.adapter };
+    if (kind === 'worker') at.c.hostingServerBuilder = fixtureServerBuilder();
+    expect(await at.c.hostingConnect('cloudflare', TOKEN)).toMatchObject({ ok: true });
+    const made = await at.c.hostingCreateSite('cloudflare', 'team_books', 'bookshop', kind);
+    if (!made.ok) throw new Error(made.message);
+    const signedIn = await at.c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: TOKEN, refreshToken: 'cfrt_scoped_9f8e7d6c5b4a39281706', expiresAt: Date.now() + 2 * 3_600_000, grantedScopes: scopes });
+    const set = await at.c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind, siteId: made.site.id, siteName: 'bookshop', mode: kind === 'worker' ? 'full' : 'static', connectionId: signedIn.id });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    return { ...at, cf, binding: set.binding, connectionId: signedIn.id };
+  }
+
+  it('says what to allow before building, and publishes nothing', async () => {
+    const { c, cf, connectionId } = await signedInTo('pages', ['account-settings.read', 'offline_access', 'workers-scripts.edit']);
+    const r = await publish(c, 'scoped');
+    expect(r).toMatchObject({
+      ok: false,
+      code: 'permission-required',
+      message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Pages. Sign in again and allow Pages Write.',
+      permission: { feature: 'pages', permissions: ['Pages Write'], connectionId }
+    });
+    expect(env.builds).toBe(0);
+    expect(cf.deploys).toEqual([]);
+  });
+
+  it('checks what a renewal just before the upload allows, and publishes nothing once it no longer allows it', async () => {
+    const { c, cf, connectionId } = await signedInTo('pages', CF_SCOPES);
+    // Good for too little to upload with: renewed once the website is built, with Pages turned off at Cloudflare since.
+    await c.hostingCredentials.forget(connectionId);
+    const again = await c.hostingCredentials.connect('cloudflare', 'Bookshop team', { kind: 'cloudflare-oauth', accessToken: TOKEN, refreshToken: 'cfrt_scoped_9f8e7d6c5b4a39281706', expiresAt: Date.now() + 25 * 60_000, grantedScopes: CF_SCOPES });
+    expect(again.id).not.toBe(connectionId);
+    const bound = await c.hostingBinding();
+    if (!bound.ok || !bound.binding) throw new Error('not bound');
+    await c.hostingSetBinding({ provider: 'cloudflare', accountId: 'team_books', kind: 'pages', siteId: bound.binding.siteId, siteName: 'bookshop', mode: 'static', connectionId: again.id });
+    cf.adapter.renew = async () => ({ accessToken: TOKEN, refreshToken: 'cfrt_rotated_1q2w3e4r5t6y7u8i', expiresAt: Date.now() + 3_600_000, grantedScopes: ['account-settings.read', 'offline_access'] });
+    const r = await publish(c, 'renewed');
+    expect(r).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'pages', permissions: ['Pages Write'], connectionId: again.id } });
+    expect(env.builds).toBe(1);
+    expect(cf.deploys).toEqual([]);
+  });
+
+  it('asks to allow Workers Routes before attaching a Worker’s domain, and says what a skipped www redirect needs', async () => {
+    const worker = await signedInTo('worker', CF_SCOPES);
+    let asked = 0;
+    const add = worker.cf.adapter.addDomain!.bind(worker.cf.adapter);
+    worker.cf.adapter.addDomain = (...args) => (asked++, add(...args));
+    expect(await worker.c.hostingAddDomain({ bindingId: worker.binding.id, name: 'shop.books.example' })).toEqual({
+      ok: false,
+      code: 'permission-required',
+      message: 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to add and remove a Worker’s custom domains. Sign in again and allow Workers Routes Write.',
+      permission: { feature: 'worker-domains', permissions: ['Workers Routes Write'], connectionId: worker.connectionId }
+    });
+    expect(asked).toBe(0);
+    // Nor taken off without it.
+    let removed = 0;
+    worker.cf.adapter.removeDomain = async () => void removed++;
+    expect(await worker.c.hostingRemoveDomain({ bindingId: worker.binding.id, name: 'shop.books.example', confirm: 'C'.repeat(43) })).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'worker-domains' } });
+    expect(removed).toBe(0);
+    // Listing them asks only what publishing to the Worker does.
+    expect(await worker.c.hostingDomains(worker.binding.id)).toMatchObject({ ok: true });
+
+    const pages = await signedInTo('pages', CF_SCOPES);
+    const need = { feature: 'www-redirect' as const, permissions: ['Dynamic URL Redirects Write'], connectionId: pages.connectionId };
+    pages.cf.adapter.redirectWww = async () => ({ status: 'skipped', reason: 'www.books.example is not sent to books.example: the Cloudflare sign-in doesn’t allow Dynamic URL Redirects Write.', permission: need });
+    const added = await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'books.example', www: true });
+    expect(added).toMatchObject({ ok: true, domain: { name: 'books.example' }, www: { status: 'skipped', permission: need } });
+    // What reads as no need of a connection the editor could sign in again to is left out.
+    pages.cf.adapter.redirectWww = async () => ({ status: 'skipped', reason: 'Not allowed.', permission: { ...need, connectionId: 'not-a-connection' } });
+    expect((await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'books.example', www: true })) as unknown).toMatchObject({ ok: true, www: { status: 'skipped', reason: 'Not allowed.' } });
+    expect(((await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'books.example', www: true })) as { www: object }).www).not.toHaveProperty('permission');
+    // A refusal the adapter throws comes through as one the editor can act on.
+    pages.cf.adapter.addDomain = async () => {
+      throw new HostingPermissionRequired({ feature: 'pages-dns', permissions: ['DNS Write'], connectionId: pages.connectionId }, `The Cloudflare sign-in doesn’t allow ${TOKEN}.`);
+    };
+    const refused = await pages.c.hostingAddDomain({ bindingId: pages.binding.id, name: 'shop.books.example' });
+    expect(refused).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: pages.connectionId } });
+    expect(JSON.stringify(refused)).not.toContain(TOKEN);
   });
 });

@@ -452,6 +452,16 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       () => false
     );
 
+  /** Whether `name`, or a name above it, is an active zone the project's own token reaches: read from the zones alone. */
+  async function onCloudflare(t: Tokens, name: string, signal?: AbortSignal): Promise<boolean> {
+    const labels = name.split('.');
+    for (let i = 0; i < labels.length - 1; i++) {
+      const found = await zonesNamed(t, t.own, labels.slice(i).join('.'), signal).catch(() => []);
+      if (found.some((z) => z.active)) return true;
+    }
+    return false;
+  }
+
   /** Cloudflare's own refusal of a permission, with its codes: only that says another token may do what this one may not. */
   const permissionRefused = (e: unknown) => deniedHere(e) && (e as CloudflareRefused).codes.length > 0;
 
@@ -1043,6 +1053,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns, dns?: HostingDnsTokens): Promise<{ left: string; listed?: true } | void> {
     const path = pathOf(target, name);
     const t = tokensOf(token, dns);
+    // A sign-in that does not allow DNS changes (#2637) never takes off a domain whose DNS is on Cloudflare, as the record
+    // made for it would be left sending visitors to an error: the author is asked to allow it first, with nothing changed.
+    if (signInGrant() && permissionNeed('pages-dns') && (await onCloudflare(t, name, signal))) throw permissionError('pages-dns', '');
     // Detached first: a domain still attached is never left without its record. One the project does not have goes on
     // too, as a detach whose reply was lost is answered that way when it is asked again.
     try {

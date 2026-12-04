@@ -9,7 +9,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createServer, request, type Server } from 'node:http';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,7 +29,7 @@ const { Controller } = await import('../../src/main/controller');
 const { createCloudflareAdapter } = await import('../../src/main/hosting/cloudflare');
 const { CLOUDFLARE_OAUTH, CLOUDFLARE_OAUTH_CALLBACK_PATH, CLOUDFLARE_OAUTH_REVOKE_URL, CLOUDFLARE_OAUTH_SCOPES, CLOUDFLARE_OAUTH_TOKEN_URL, cloudflareOAuthReady, createCloudflareOAuth } = await import('../../src/main/hosting/cloudflare-oauth');
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
-const { fakeCloudflare } = await import('./fake-cloudflare');
+const { fakeCloudflare, refusal } = await import('./fake-cloudflare');
 type CloudflareOAuthConfig = import('../../src/main/hosting/cloudflare-oauth').CloudflareOAuthConfig;
 
 const CLIENT_ID = 'b6c1e0f4-2d3a-4c5b-9e8f-7a6b5c4d3e2f';
@@ -84,12 +84,16 @@ const listening = (port: number) =>
     req.on('error', () => resolve(false));
     req.end();
   });
+/** Every page the loopback listener answered the browser with, as the browser saw it. */
+const pagesSeen: string[] = [];
 /** A browser's GET of `url`: its status. */
 const browse = (url: string) =>
   new Promise<number>((resolve, reject) => {
     const req = request(url, { agent: false }, (res) => {
-      res.resume();
-      res.on('end', () => resolve(res.statusCode ?? 0));
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => (body += chunk));
+      res.on('end', () => (pagesSeen.push(body), resolve(res.statusCode ?? 0)));
     });
     req.on('error', reject);
     req.end();
@@ -122,6 +126,8 @@ function fakeCloudflareSignIn(o: { expiresIn?: number } = {}) {
     grants: new Map<string, string>(),
     /** A `scope` the browser's callback carries, when set: never what the app goes by. */
     callbackScope: null as string | null,
+    /** The code the next sign-in page gives, when set: else one of its own. */
+    nextCode: null as string | null,
     /** What the browser stand-in should do with a sign-in page: follow it back to the app (default), or nothing. */
     browser: 'follow' as 'follow' | 'ignore' | 'wrong-state-first' | 'deny',
     /** The OAuth error a denying sign-in page sends back. */
@@ -182,7 +188,7 @@ function fakeCloudflareSignIn(o: { expiresIn?: number } = {}) {
     if (oauth.browser === 'deny') {
       back.search = new URLSearchParams({ error: oauth.denyError, state: q.get('state')! }).toString();
     } else {
-      const code = `code_${codes.size + 1}_${Math.random().toString(36).slice(2)}`;
+      const code = oauth.nextCode ?? `code_${codes.size + 1}_${Math.random().toString(36).slice(2)}`;
       const scope = (q.get('scope') ?? '')
         .split(' ')
         .filter((id) => id && !oauth.declined.has(id))
@@ -841,5 +847,95 @@ describe('browser sign-in switched off', () => {
       { key: 'dynamic_redirect', type: 'edit' }
     ]);
     expect(CLOUDFLARE_TOKEN_PERMISSIONS.every((p) => p.type === 'read' || p.type === 'edit')).toBe(true);
+  });
+});
+
+describe('a Cloudflare sign-in’s secrets never leave the main process (#2637)', () => {
+  it('keeps every token, code, verifier and state out of what the editor is sent, the loopback pages and the logs, even where Cloudflare repeats them', async () => {
+    const { startTrace, stopTrace } = await import('../../src/main/trace');
+    const ports = await freePorts(1);
+    const { c, oauth } = await signInController(ports);
+    // Distinct for each: a token that leaks is named by the assertion that finds it.
+    const S = {
+      accessA: 'SENTINELaccessA0123456789abcdef',
+      refreshA: 'SENTINELrefreshA0123456789abcdef',
+      accessRotated: 'SENTINELaccessRotated0123456789',
+      refreshRotated: 'SENTINELrefreshRotated012345678',
+      accessB: 'SENTINELaccessB0123456789abcdef',
+      refreshB: 'SENTINELrefreshB0123456789abcdef',
+      accessDeclined: 'SENTINELaccessDeclined012345678',
+      refreshDeclined: 'SENTINELrefreshDeclined01234567',
+      code: 'SENTINELcode0123456789abcdef'
+    };
+    const secrets: string[] = Object.values(S);
+    const events: unknown[] = [];
+    const logged: string[] = [];
+    const win = { isDestroyed: () => false, webContents: { send: (channel: string, payload: unknown) => events.push([channel, payload]) } };
+    (c as unknown as { getWindow: () => unknown }).getWindow = () => win;
+    for (const m of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
+    const traceFile = join(env.userData, 'trace.log');
+    startTrace(traceFile);
+    const results: unknown[] = [];
+    const said = async <T>(p: Promise<T>): Promise<T> => {
+      const r = await p;
+      results.push(r);
+      return r;
+    };
+    try {
+      // Cloudflare's token endpoint repeats whatever it was sent in every refusal, and its API the bearer it was given.
+      const issued: Array<{ access: string; refresh: string; scope?: string }> = [
+        { access: S.accessA, refresh: S.refreshA },
+        { access: S.accessRotated, refresh: S.refreshRotated },
+        { access: S.accessB, refresh: S.refreshB },
+        { access: S.accessDeclined, refresh: S.refreshDeclined, scope: BASE }
+      ];
+      let refuseFirst = true;
+      oauth.tokenHook = async (form) => {
+        for (const v of [form.code, form.code_verifier, form.refresh_token]) if (v && !secrets.includes(v)) secrets.push(v);
+        const echo = Object.values(form).join(' ');
+        if (form.grant_type === 'authorization_code' && refuseFirst) {
+          refuseFirst = false;
+          return new Response(JSON.stringify({ error: 'invalid_grant', error_description: echo }), { status: 400 });
+        }
+        const next = issued.shift();
+        if (!next) return new Response(JSON.stringify({ error: 'server_error', error_description: echo }), { status: 500 });
+        oauth.api.token = next.access;
+        const asked = form.grant_type === 'refresh_token' ? 'account-settings.read offline_access page.write' : new URL(oauth.opened.at(-1)!).searchParams.get('scope')!;
+        return new Response(JSON.stringify({ access_token: next.access, refresh_token: next.refresh, expires_in: 3600, token_type: 'bearer', scope: next.scope ?? asked }), { status: 200 });
+      };
+      oauth.api.hook = (req) => (req.method === 'POST' ? refusal(403, 10000, `Authentication error for ${req.auth} ${secrets.join(' ')}`) : undefined);
+      oauth.nextCode = S.code;
+
+      // A sign-in Cloudflare refuses, repeating the code, verifier and redirect it was sent.
+      expect(await said(c.hostingSignIn('cloudflare', { features: ['pages'] }))).toMatchObject({ ok: false, code: 'auth-rejected' });
+      const state = new URL(oauth.opened[0]).searchParams.get('state')!;
+      secrets.push(state);
+      // Signed in, listed, and refused making a site, in words that repeat the token.
+      const first = await said(c.hostingSignIn('cloudflare', { features: ['pages'] }));
+      if (!first.ok) throw new Error(first.message);
+      secrets.push(new URL(oauth.opened[1]).searchParams.get('state')!);
+      await said(c.hostingListSites('cloudflare'));
+      expect(await said(c.hostingCreateSite('cloudflare', ACCOUNT, 'shop', 'pages'))).toMatchObject({ ok: false });
+      // Renewed, rotating both tokens.
+      expect(await c.hostingCredentials.access(first.connectionId!, { minValidMs: 2 * 3_600_000 })).toMatchObject({ ok: true, token: S.accessRotated });
+      // Revoking repeats the token it was sent, and fails.
+      oauth.revokeStatus = 500;
+      // Allowed more: the rotated sign-in is superseded and revoked.
+      expect(await said(c.hostingSignIn('cloudflare', { features: ['pages-dns'], connectionId: first.connectionId }))).toMatchObject({ ok: true });
+      await vi.waitFor(() => expect(oauth.revoked.map((f) => f.token)).toContain(S.refreshRotated));
+      // Declined: that one is revoked, the working one kept.
+      expect(await said(c.hostingSignIn('cloudflare', { features: ['www-redirect'], connectionId: first.connectionId }))).toMatchObject({ ok: false, code: 'permission-required' });
+      await vi.waitFor(() => expect(oauth.revoked.map((f) => f.token)).toContain(S.refreshDeclined));
+      results.push(await c.hostingStatus());
+      expect(await said(c.hostingDisconnect('cloudflare'))).toMatchObject({ ok: true, warning: expect.any(String) });
+    } finally {
+      stopTrace();
+    }
+    const outside = [JSON.stringify(results), JSON.stringify(events), pagesSeen.join('\n'), logged.join('\n'), readFileSync(traceFile, 'utf8')];
+    // Every other file the app wrote but the credential file itself (now empty of them too).
+    const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)]));
+    for (const f of walk(env.userData)) outside.push(readFileSync(f, 'utf8'));
+    expect(secrets.length).toBeGreaterThanOrEqual(12);
+    for (const secret of secrets) for (const [i, text] of outside.entries()) expect(text.includes(secret), `${secret} in ${['results', 'events', 'pages', 'logs', 'trace'][i] ?? 'a file'}`).toBe(false);
   });
 });

@@ -11183,7 +11183,16 @@ export class Controller {
 
   /** `logged` gets the publish's log once it is known to go to a web server (#3334). */
   private async hostingPublishNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishResult> {
-    const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup } = {}): HostingPublishResult => ({ ok: false, code, message, warnings: extra.warnings ?? [], ...(extra.details ? { details: extra.details } : {}), ...(extra.backup ? { backup: extra.backup } : {}) });
+    const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup; permission?: HostingPermissionNeed } = {}): HostingPublishResult => ({
+      ok: false,
+      code,
+      message,
+      warnings: extra.warnings ?? [],
+      ...(extra.details ? { details: extra.details } : {}),
+      ...(extra.backup ? { backup: extra.backup } : {}),
+      // What a sign-in lacks (#2637), only with the code that says it.
+      ...(code === 'permission-required' && extra.permission ? { permission: extra.permission } : {})
+    });
     const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingPublishRequest, unknown>>;
     if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId)) return fail('invalid', 'Choose the site to publish to.');
     if (!isHostingPublishMode(r.mode)) return fail('invalid', 'Choose whether to publish a static site or a site with a server.');
@@ -11503,7 +11512,7 @@ export class Controller {
             if (d.code === 'outcome-unknown' && !web) this.hostingUnknown.set(`${owner.projectId}:${Controller.targetKey(bound)}`, { owner, deployId: d.deployId ?? null, revision, before: seen.observed, live, checked: false, mode: bound.mode });
             // A web server's failure once the files were in place (a Node.js app not asked to restart, #3339) is said as its
             // own: the new version is there, so nothing says the live site hasn't changed.
-            outcome.result = fail(web && d.mayBeLive ? 'outcome-unknown' : d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}) });
+            outcome.result = fail(web && d.mayBeLive ? 'outcome-unknown' : d.code, web && d.code === 'outcome-unknown' ? WEB_SERVER_OUTCOME_UNKNOWN : d.message, { warnings, ...(web?.backup ? { backup: web.backup } : {}), ...(d.permission ? { permission: d.permission } : {}) });
           }
           return { ok: false, message: '', warnings: [] };
         }
@@ -12645,7 +12654,7 @@ export class Controller {
     if (confirm === null) return { ok: false, code: 'invalid', message: 'That is not a confirmation to remove the domain.' };
     const restore = (request as Record<string, unknown>).restore === true;
     try {
-      const at = await this.hostingDomainTarget(asked.bindingId);
+      const at = await this.hostingDomainTarget(asked.bindingId, true);
       if ('ok' in at) return at;
       return await this.hostingDomainWrite(at, true, async (signal, binding): Promise<HostingRemoveDomainResult> => {
         // The records adding it replaced (#3327), as kept once no other add or removal is under way. Ones kept, or kept
