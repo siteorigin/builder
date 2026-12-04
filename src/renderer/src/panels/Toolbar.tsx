@@ -27,6 +27,7 @@ import { shortcutLabel } from '../lib/shortcut-keys';
 import { ShareControl } from './SharePopover';
 import { RemoteSessionControl } from './RemoteSession';
 import { confirmLeaveLive, guestCommand, isRemoteShell, shellRole } from '../lib/remote-session';
+import { aiFeaturesOn } from '../lib/ai-features';
 import { canSetContentMode, contentMode, CONTENT_MODE_HINT, setContentMode } from '../lib/content-mode';
 import { shownLive } from '../lib/live-host';
 import { PublishControls } from './PublishChanges';
@@ -104,6 +105,8 @@ export function Toolbar() {
   // An edit made while the AI worked: being applied (after stopping the AI), or waiting for the author.
   const handoff = useStore((s) => s.heldEdits.some((h) => h.phase === 'applying'));
   const stoppingForEdit = useStore((s) => s.heldEdits.some((h) => h.phase === 'applying' && !!h.stopping));
+  // AI features turned off mid-request (#3385): its changes are undone with no AI panel to open.
+  const aiOn = useStore(aiFeaturesOn);
   const held = useStore((s) => s.heldEdits.some((h) => h.phase !== 'applying'));
   const menu = useMenu();
   const appRows = useRef<MenuItem[]>([]);
@@ -304,6 +307,8 @@ export function Toolbar() {
     ? { kind: 'error', icon: <CircleAlert />, text: failure.text, title: failure.title }
     : conflicts
     ? { kind: 'error', icon: <CircleAlert />, text: 'File conflict', title: 'A project file was changed outside SiteOrigin Builder. Review it in Project health' }
+    : !aiOn && (phase || stoppingForEdit)
+      ? { kind: 'pending', icon: spin, text: 'Undoing AI changes…', title: stoppingForEdit ? 'Your edit is applied once the AI’s changes are undone' : 'Anything the AI changed in its last request is being undone' }
     : phase === 'stopping' || stoppingForEdit
       ? { kind: 'ai', icon: ai, text: 'Stopping AI…', title: stoppingForEdit ? 'Your edit is applied once the AI’s changes are undone. Open the AI panel' : 'Anything the AI changed in this request is undone. Open the AI panel' }
       : phase === 'asking'

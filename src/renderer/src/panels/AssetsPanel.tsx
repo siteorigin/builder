@@ -41,6 +41,7 @@ import { copiesWrong, type MissingAssetFiles, type WebCopyPlan } from '@shared/a
 import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
 import { isCopyMime } from '@shared/picture-formats';
 import { currentEdit, CropRotateDialog } from './CropRotateDialog';
+import { aiFeaturesOn } from '../lib/ai-features';
 import './AssetsPanel.css';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
@@ -763,6 +764,8 @@ function useWebCopyPlan(a: AssetRecord | null, opening: string, originalMissing:
 /** `narrow`: the sidebar is drawn under 240px wide, so the header drops the image count. */
 export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const snap = useStore((s) => s.snapshot);
+  // Use in AI chat, only while AI features are on (#3385).
+  const aiOn = useStore(aiFeaturesOn);
   const runtime = useStore((s) => s.runtime);
   // Where Place on page puts the image follows the page, its selection and the editing mode.
   useStore((s) => s.selection);
@@ -2196,11 +2199,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               <ImageDown /> {placing ? 'Placing…' : 'Place on page'}
             </button>
             {/* Only the image's ID and name go to the AI; the picture stays on this computer. */}
-            <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
-              <button className="btn btn-sm btn-ghost asset-to-chat" disabled={!!gone?.original} aria-describedby={gone?.original ? 'asset-place-where' : undefined} onClick={() => attachToChat(snap.workspaceKey, sel.id)}>
-                <Sparkles /> Use in AI chat
-              </button>
-            </Tooltip>
+            {aiOn && (
+              <Tooltip side="right" state={gone?.original ? undefined : 'Attaches this image to your next AI message'}>
+                <button className="btn btn-sm btn-ghost asset-to-chat" disabled={!!gone?.original} aria-describedby={gone?.original ? 'asset-place-where' : undefined} onClick={() => attachToChat(snap.workspaceKey, sel.id)}>
+                  <Sparkles /> Use in AI chat
+                </button>
+              </Tooltip>
+            )}
           </div>
           <p className="asset-why" id="asset-place-where" data-testid="asset-place-where">
             {gone?.original ? (

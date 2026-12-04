@@ -98,7 +98,7 @@ export interface NotesFocusRequest {
   opening: string;
   target: NotesFocusTarget;
 }
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
+export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' | 'keyboard-shortcuts' | 'ai-features' } | { kind: 'export'; section?: 'review'; tab?: PublishTab; /** What it opens at, from Publish changes (#2650). */ focus?: PublishFocus } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'rename-saved'; id: string; digest: string; name: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; versionId?: string; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; refs: ElementRef[]; label?: string; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string } | { kind: 'handover'; opening: string };
 
 /** Settings → General, on the keyboard shortcuts reference (#2267): Cmd/Ctrl+/ and the command menu's Keyboard shortcuts. */
 export const KEYBOARD_SHORTCUTS: Modal = { kind: 'settings', tab: 'general', focus: 'keyboard-shortcuts' };
@@ -1611,7 +1611,8 @@ export const selectChatImages = (s: State) => imagesFor(s.chatImages, s.conversa
  */
 export function attachToChat(opening: string, assetId: string) {
   const s = getState();
-  if (s.snapshot?.workspaceKey !== opening) return;
+  // No AI column to attach to while AI features are off (#3385).
+  if (s.snapshot?.workspaceKey !== opening || s.settings?.ai?.enabled === false) return;
   const asset = s.snapshot.state.assets.assets[assetId];
   if (asset?.kind !== 'image') return toast('That image is no longer in Assets.', 'info');
   if (!s.conversation) return toast('The AI conversation is still loading. Try again in a moment.', 'info');
@@ -2280,9 +2281,11 @@ async function writeTyped(
  *  what became of it, for a save or a leave that is waiting on it. */
 function refuseWhileAiBusy(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null } | null, operations: EditOperation[], label: string): string {
   if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename })) return HELD_MESSAGE;
-  const message = 'The AI is making changes. Stop it to edit manually.';
+  // With AI features off (#3385) the request is already stopping, its changes being undone: nothing to stop.
+  const off = getState().settings?.ai?.enabled === false;
+  const message = off ? 'The AI’s last changes are being undone. Edit again in a moment.' : 'The AI is making changes. Stop it to edit manually.';
   // The notice outlives the request, so Stop AI is offered only for a request it can name, never a later one.
-  const stops = getState().snapshot?.aiRunId;
+  const stops = off ? undefined : getState().snapshot?.aiRunId;
   toast(message, 'error', stops ? { label: 'Stop AI', stops, run: () => void api.ai.stop(stops) } : undefined);
   return message;
 }
@@ -2781,6 +2784,13 @@ let providersRequest = 0;
  * Read the providers' status again (what is set up, and what the local server last showed). Only the latest
  * request's answer is kept, whichever part of the app asked; a failure leaves the status as it was.
  */
+const settingsSavedListeners = new Set<() => void>();
+/** Told after each settings change main saved to disk, which also saves anything it held in memory only. */
+export function onSettingsSaved(listener: () => void): () => void {
+  settingsSavedListeners.add(listener);
+  return () => settingsSavedListeners.delete(listener);
+}
+
 /**
  * Save a settings change and show what main kept. While it is being saved the composer sends nothing, since the message
  * would name the provider and model from before it and main would refuse it as moved (#954). Main can take a change in
@@ -2791,13 +2801,15 @@ export async function saveSettings(patch: SettingsPatch): Promise<AppSettings> {
   try {
     const settings = await api.app.setSettings(patch);
     setState({ settings });
+    for (const saved of settingsSavedListeners) saved();
     return settings;
   } catch (e) {
-    // Only the provider, model and local server are taken from it, which the composer names to main; the rest shows
-    // what is saved.
+    // Only the provider, model and local server are taken from it, which the composer names to main, and whether AI
+    // features are on, which main admits requests by (#3385): the switch never shows other than what main holds. The
+    // rest shows what is saved.
     const held = await api.app.getSettings().catch(() => null);
     const shown = getState().settings;
-    if (held && shown) setState({ settings: { ...shown, ai: { ...shown.ai, provider: held.ai.provider, models: held.ai.models, local: { ...shown.ai.local, baseURL: held.ai.local.baseURL } } } });
+    if (held && shown) setState({ settings: { ...shown, ai: { ...shown.ai, enabled: held.ai.enabled, provider: held.ai.provider, models: held.ai.models, local: { ...shown.ai.local, baseURL: held.ai.local.baseURL } } } });
     throw e;
   } finally {
     setState({ settingsSaving: getState().settingsSaving - 1 });

@@ -141,12 +141,12 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
-  it('files App settings, AI provider settings, Keyboard shortcuts and the project rows under App (#2888)', async () => {
+  it('files App settings, AI assistant settings, Keyboard shortcuts and the project rows under App (#2888)', async () => {
     await page.evaluate('window.__reopen()');
     const app = page.getByRole('group', { name: 'App', exact: true });
     await app.waitFor();
     const rows = (await app.locator('[role="option"] .cmdk-label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
-    expect(rows).toEqual(expect.arrayContaining(['New project…', 'Open project…', 'Keyboard shortcuts', 'App settings…', 'AI provider settings…']));
+    expect(rows).toEqual(expect.arrayContaining(['New project…', 'Open project…', 'Keyboard shortcuts', 'App settings…', 'AI assistant settings…']));
     const commands = (await page.getByRole('group', { name: 'Commands', exact: true }).locator('[role="option"] .cmdk-label').allTextContents()).map((t) => t.replace(/\s+/g, ' ').trim());
     expect(commands).toEqual(expect.arrayContaining(['Version history…', 'Save version…']));
     for (const gone of ['Settings…', 'History…', 'Saved versions…']) expect(commands).not.toContain(gone);

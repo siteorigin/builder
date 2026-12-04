@@ -467,6 +467,16 @@ export class LiveHostManager {
   /** The host's AI, for collaborators the host lets use it (LiveHostAi); null while there is none. */
   ai: LiveHostAi | null = null;
 
+  /**
+   * The host's AI coming or going for every collaborator at once (AI features, #3385): each one in the session is told
+   * what it may do now. The grants themselves are kept, so turning AI back on gives each collaborator back what it had.
+   */
+  aiAvailable(ai: LiveHostAi | null): void {
+    this.ai = ai;
+    const run = this.run;
+    if (run) for (const guestId of run.grants.keys()) this.sendAccess(run, guestId);
+  }
+
   // -------------------------------------------------------------------------
   // Starting and ending
 

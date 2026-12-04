@@ -41,7 +41,7 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(SettingsModal), h(ConfirmHost))));",
   '};',
   // What the Share menu says beside Allow AI editing, from the same store.
-  'window.so = { provider: () => useStore.getState().settings.ai.provider, shareProblem: () => { const s = useStore.getState(); return hostAiProblem(s.providers, s.settings); }, setProviders: (providers) => useStore.setState({ providers }) };'
+  'window.so = { provider: () => useStore.getState().settings.ai.provider, enabled: () => useStore.getState().settings.ai.enabled !== false, shareProblem: () => { const s = useStore.getState(); return hostAiProblem(s.providers, s.settings); }, setProviders: (providers) => useStore.setState({ providers }) };'
 ].join('\n');
 
 /** The preload bridge: settings writes and key saves are applied as main applies them, and every call is recorded. */
@@ -131,6 +131,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   const active = () => page.locator('#settings-provider-active');
   const provider = () => page.evaluate('so.provider()');
   const shareProblem = () => page.evaluate('so.shareProblem()');
+  const enabled = () => page.evaluate('so.enabled()');
   const configured = (id: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { providers: ProviderStatus[] } }).bridge.providers.find((x) => x.id === p)?.configured, id);
 
   beforeEach(() => {
@@ -244,71 +245,46 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await page.getByRole('button', { name: 'Use Local model', exact: true }).count()).toBe(0);
   });
 
-  it('says when no provider is chosen, and offers the one on screen that is set up', async () => {
-    await mount([hosted('openai', true), hosted('anthropic', false), local()], null, 'openai');
-    await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
-    await page.getByRole('button', { name: 'Use OpenAI', exact: true }).click();
-    await expect.poll(provider).toBe('openai');
-    await active().filter({ hasText: 'Chat uses OpenAI.' }).waitFor();
-  });
-
-  it('turns the local model off, leaving Chat with no provider, and lets it be used again (#2906)', async () => {
+  it('turns AI features off from the first row, folding the provider away and keeping it for when they come back (#3385)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
     await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
-    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
-    await expect.poll(provider).toBeNull();
-    expect(await providerWrites()).toEqual([null]);
-    await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
+    // The inline Turn off AI button of #2906 is gone: the switch is the one way to turn AI off.
     expect(await page.getByRole('button', { name: 'Turn off AI', exact: true }).count()).toBe(0);
-    expect(await shareProblem()).toBe('Connect an AI provider in App settings to let collaborators use AI.');
+    const master = page.getByRole('switch', { name: 'AI features' });
+    expect(await master.getAttribute('aria-checked')).toBe('true');
+    await master.click();
+    await expect.poll(enabled).toBe(false);
+    await active().waitFor({ state: 'detached' });
+    expect(await page.locator('#settings-provider-label').count()).toBe(0);
+    expect(await master.getAttribute('aria-checked')).toBe('false');
+    // The control that was pressed stays, and keeps focus, to turn AI back on.
+    expect(await page.evaluate('document.activeElement?.id')).toBe('settings-ai-features');
+    expect(await providerWrites()).toEqual([]);
+    expect(await provider()).toBe('local');
+    expect(await shareProblem()).toBe('AI features are off in App settings, so collaborators can’t use AI.');
 
-    await page.getByRole('button', { name: 'Use Local model', exact: true }).click();
-    await expect.poll(provider).toBe('local');
+    await master.click();
+    await expect.poll(enabled).toBe(true);
     await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
+    expect(await providerWrites()).toEqual([]);
   });
 
-  it('keeps AI off when a connection test started before turning it off passes afterwards (#2906)', async () => {
+  it('drops a connection test that started before AI features were turned off (#3385)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
     await page.evaluate("bridge.test = new Promise((r) => (bridge.release = r)); 0");
     await page.locator('.settings-status').getByRole('button', { name: /Test connection|Try again/ }).click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.testProvider'))).toBe(true);
-    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
-    await expect.poll(provider).toBeNull();
+    await page.getByRole('switch', { name: 'AI features' }).click();
+    await expect.poll(enabled).toBe(false);
     await page.evaluate("bridge.release({ ok: true, message: 'Connected. first-model answered a test chat request.' })");
-    await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
     await page.waitForTimeout(200);
-    expect(await provider()).toBeNull();
-    expect(await providerWrites()).toEqual([null]);
-  });
-
-  it('does not turn AI off while a key is still being saved, so the save cannot switch Chat back on (#2906)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'anthropic');
-    await page.evaluate("const set = bridge.answers['ai.setKey']; bridge.answers['ai.setKey'] = (...a) => new Promise((r) => (bridge.release = () => r(set(...a)))); 0");
-    await page.locator('#settings-api-key').fill(KEY);
-    await page.getByRole('button', { name: 'Save key', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.setKey'))).toBe(true);
-    const turnOff = page.getByRole('button', { name: 'Turn off AI', exact: true });
-    await expect.poll(() => turnOff.getAttribute('aria-disabled')).toBe('true');
-    expect(await turnOff.getAttribute('aria-description')).toBe('Available once the key has finished saving.');
-    // Pressed anyway (aria-disabled leaves it focusable and clickable), it does nothing.
-    await turnOff.click({ force: true });
-    await page.waitForTimeout(100);
+    expect(await enabled()).toBe(false);
     expect(await providerWrites()).toEqual([]);
-    await page.evaluate('bridge.release()');
-    await page.locator('#settings-key-replace').waitFor();
-    expect(await provider()).toBe('local');
-
-    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
-    await expect.poll(provider).toBeNull();
-    expect(await providerWrites()).toEqual([null]);
-  });
-
-  it('turns off a provider in use from another provider’s tab, with no key for it (#2906)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'openai');
-    await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
-    await page.getByRole('button', { name: 'Turn off AI', exact: true }).click();
-    await expect.poll(provider).toBeNull();
-    await active().filter({ hasText: 'Chat has no provider chosen yet.' }).waitFor();
+    // Back on, the dropped test's answer is not shown as this setup's.
+    await page.getByRole('switch', { name: 'AI features' }).click();
+    await expect.poll(enabled).toBe(true);
+    await active().waitFor();
+    expect(await page.getByText('first-model answered a test chat request').count()).toBe(0);
   });
 
   it('switches to the one key Save and close saves, and leaves the choice open when it saves two', async () => {

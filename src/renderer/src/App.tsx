@@ -24,6 +24,7 @@ import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
 import { followLive, syncPresence } from './lib/live-host';
 import { followRemote, syncRemotePresence } from './lib/remote-session';
+import { aiFeaturesOn } from './lib/ai-features';
 import { followNotes } from './lib/notes-feed';
 import { JoinLiveDialog } from './components/JoinLive';
 import { isRemoteOpening } from './lib/remote-snapshot';
@@ -370,8 +371,9 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
   // An opening from a recent project's card began at the click; any other, now.
   const since = getState().openingProject ? (getState().openingSince ?? performance.now()) : performance.now();
   const layout = restoreLayout(local);
-  // The host's project in a live session opens without the AI column: its AI is the host's (#766).
-  const aiOpen = !isRemoteOpening(snap.workspaceKey) && layout.aiOpen;
+  // The host's project in a live session opens without the AI column: its AI is the host's (#766). So does any, with AI
+  // features off (#3385).
+  const aiOpen = !isRemoteOpening(snap.workspaceKey) && layout.aiOpen && aiFeaturesOn(getState());
   setState({
     ...(was && was !== snap.workspaceKey ? detachedRun() : {}),
     // A notice from the project that was open (or from the welcome screen) is not this project's.

@@ -882,9 +882,11 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
   // grant is on but this computer has no AI ready, that every request fails, so a closed row never says "on" alone.
   const ai = live.ai[guest.guestId];
   const aiBlocked = !!ai?.allowed && !!hostAiProblem(providers, settings);
+  // With AI features off here (#3385), a collaborator's row says nothing about AI and offers none.
+  const aiOn = settings?.ai?.enabled !== false;
   const aiSummary: ReactNode =
     // Open, the AI's switch, its problem and its count are said in the settings below, so not here as well.
-    guest.role !== 'collaborator' || expanded ? null : aiBlocked ? (
+    guest.role !== 'collaborator' || expanded || !aiOn ? null : aiBlocked ? (
       <span className="live-ai-down">
         <TriangleAlert aria-hidden="true" /> AI unavailable
       </span>
@@ -981,7 +983,7 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
                   ))}
                 </select>
               </label>
-              {guest.role === 'collaborator' && <GuestAi run={run} live={live} guest={guest} disabled={off} go={go} />}
+              {guest.role === 'collaborator' && aiOn && <GuestAi run={run} live={live} guest={guest} disabled={off} go={go} />}
             </>
           )}
           {confirming ? (

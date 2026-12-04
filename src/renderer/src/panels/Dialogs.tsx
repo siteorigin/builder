@@ -21,6 +21,7 @@ import { Tooltip, untruncated } from '../components/Tooltip';
 import { BlockedNote, BlockedStatus, aiRunning, projectBlock, readOnlyBlock, useProjectBlock, type Blocked } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
 import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '../lib/model';
+import { aiFeaturesOn } from '../lib/ai-features';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
 import { editReach, reachOf } from '../lib/component-reach';
@@ -361,16 +362,21 @@ export function NewComponentModal() {
   const [busy, setBusy] = useState(false);
   const pageTitle = pageId && snap && Object.hasOwn(snap.state.pages, pageId) ? snap.state.pages[pageId].title : undefined;
   const nameError = touched && !name.trim() ? 'Enter a name for this component.' : undefined;
-  const canBuild = !readOnly && !aiBusy && !busy && !running && !waiting && !!(name.trim() || description.trim());
+  // Build with AI only while AI features are on (#3385).
+  const builds = useStore(aiFeaturesOn);
+  const canBuild = builds && !readOnly && !aiBusy && !busy && !running && !waiting && !!(name.trim() || description.trim());
   // What holds a choice now, said under the form beside the buttons it holds: the AI changing the site holds both, a
   // request in the chat (being answered or waiting to be sent) only Build with AI.
+  // With AI features off (#3385) only the AI changing the site holds anything, and Build with AI isn't named.
   const held: Blocked | null = aiBusy
-    ? projectBlock({ aiBusy }, 'start blank or build with AI', runStatus)
-    : running
-      ? { kind: 'ai', text: aiRunning(runStatus, 'build with AI') }
-      : waiting
-        ? { kind: 'ai', text: 'Another request is waiting to be sent in the chat. You can build with AI once it’s sent.' }
-        : null;
+    ? projectBlock({ aiBusy }, builds ? 'start blank or build with AI' : 'create a component', runStatus)
+    : !builds
+      ? null
+      : running
+        ? { kind: 'ai', text: aiRunning(runStatus, 'build with AI') }
+        : waiting
+          ? { kind: 'ai', text: 'Another request is waiting to be sent in the chat. You can build with AI once it’s sent.' }
+          : null;
 
   const start = async () => {
     setTouched(true);
@@ -429,7 +435,7 @@ export function NewComponentModal() {
 
   const details: Detail[] = [
     { kind: 'change', icon: <Component />, text: pageTitle ? `Start blank adds it to ${pageTitle} and opens its design, ready for elements.` : 'Start blank adds it to Your components and opens its design, ready for elements.' },
-    { kind: 'note', icon: <Sparkles />, text: 'Build with AI sends the name and description to the AI, which builds it from the components your site already has.' },
+    ...(builds ? [{ kind: 'note' as const, icon: <Sparkles />, text: 'Build with AI sends the name and description to the AI, which builds it from the components your site already has.' }] : []),
     { kind: 'keep', icon: <Undo2 />, text: 'Either way, one Undo takes it back.' }
   ];
   return (
@@ -447,10 +453,12 @@ export function NewComponentModal() {
             <button className="btn" onClick={close} disabled={busy}>
               Cancel
             </button>
-            <button className="btn" disabled={!canBuild} aria-describedby={held ? 'new-component-held' : undefined} onClick={build}>
-              <Sparkles aria-hidden="true" />
-              Build with AI
-            </button>
+            {builds && (
+              <button className="btn" disabled={!canBuild} aria-describedby={held ? 'new-component-held' : undefined} onClick={build}>
+                <Sparkles aria-hidden="true" />
+                Build with AI
+              </button>
+            )}
             <button className="btn btn-primary" disabled={busy || aiBusy || !name.trim()} aria-describedby={aiBusy ? 'new-component-held' : undefined} onClick={() => void start()}>
               {busy ? 'Creating…' : 'Start blank'}
             </button>
@@ -458,14 +466,14 @@ export function NewComponentModal() {
         )
       }
     >
-      <BlockedStatus block={readOnlyBlock(snap) ?? held} lifted={name.trim() ? 'You can start blank or build with AI now.' : description.trim() ? 'You can build with AI now. Add a name to start blank.' : 'Name the component to start blank or build with AI.'} />
+      <BlockedStatus block={readOnlyBlock(snap) ?? held} lifted={!builds ? (name.trim() ? 'You can create the component now.' : 'Name the component to create it.') : name.trim() ? 'You can start blank or build with AI now.' : description.trim() ? 'You can build with AI now. Add a name to start blank.' : 'Name the component to start blank or build with AI.'} />
       {snap?.readOnly ? (
         <BlockedNote block={readOnlyBlock(snap)!} id={GONE_ID} live={false} />
       ) : (
         <div className="authoring-form">
           <FormStatus text={busy ? 'Creating component' : (nameError ?? limitSaid(name.length, NAME_MAX, 'Names'))} />
           <p id="new-component-desc" className="confirm-lead">
-            A component is a design you place on any page and keep in step everywhere. Start with an empty one, or describe it for the AI.
+            A component is a design you place on any page and keep in step everywhere. {builds ? 'Start with an empty one, or describe it for the AI.' : 'Start with an empty one.'}
           </p>
           <Details id="new-component-details" items={details} />
           <Field label="Component name" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
@@ -487,7 +495,7 @@ export function NewComponentModal() {
           </Field>
           <Field
             label="Description"
-            hint={description.length >= DESCRIPTION_MAX ? `Descriptions can be up to ${DESCRIPTION_MAX} characters.` : 'What it shows and how it looks. The AI builds from it, and Insert shows it.'}
+            hint={description.length >= DESCRIPTION_MAX ? `Descriptions can be up to ${DESCRIPTION_MAX} characters.` : builds ? 'What it shows and how it looks. The AI builds from it, and Insert shows it.' : 'What it shows and how it looks. Insert shows it.'}
             extra={<Count length={description.length} max={DESCRIPTION_MAX} />}
           >
             <textarea

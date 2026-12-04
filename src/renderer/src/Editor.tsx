@@ -75,6 +75,7 @@ import { shortcutLabel } from './lib/shortcut-keys';
 import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
+import { aiFeaturesOn } from './lib/ai-features';
 import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, aiChatOffered, remoteAiOffered, remoteLeftTabs, remoteRightTabs, showsRemote } from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
@@ -577,6 +578,12 @@ export function Editor() {
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
   }, [contentOn, leftTab, rightTab, definitionModeOn, templateModeOn, editMode]);
+  // AI features turned off (#3385) take the AI column with them, from this computer's project or the host's: the right
+  // panel shows in the place it took, as it does for a guest without one (#3008).
+  const aiOn = useStore(aiFeaturesOn);
+  useEffect(() => {
+    if (!aiOn && getState().aiOpen) layoutChange({ aiOpen: false, dockOpen: true });
+  }, [aiOn]);
   const dockOpen = useStore((s) => s.dockOpen);
   // The right panel's view on screen, or null while it is hidden: what the right rail presses (lib/right-rail).
   const dockView = useStore(shownDockView);
