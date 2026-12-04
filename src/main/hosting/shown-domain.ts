@@ -10,6 +10,8 @@ import { holdsSecretValue } from '@shared/sources';
 const NAME_MAX = 253;
 const VALUE_MAX = 2048;
 const REASON_MAX = 400;
+/** The most of a Cloudflare account's name that is shown. */
+const ACCOUNT_MAX = 200;
 
 const printable = (v: string) => !/[\u0000-\u001f\u007f]/.test(v);
 
@@ -49,6 +51,10 @@ export function shownDomain(d: unknown, secrets: readonly string[]): HostingDoma
     records.push(record);
   }
   const domain: HostingDomain = { name, status: x.status as HostingDomain['status'], records, needsManagedDns: x.needsManagedDns === true };
+  // The Cloudflare zone and account its records go in (#3352): shown only whole, and only beside the records.
+  const at = x.cloudflareDns && typeof x.cloudflareDns === 'object' ? (x.cloudflareDns as Record<string, unknown>) : null;
+  const account = typeof at?.account === 'string' ? at.account.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, ACCOUNT_MAX) : '';
+  if (records.length && at && typeof at.zone === 'string' && hostingDomainName(at.zone) === at.zone && account && !holdsSecretValue(`${at.zone}\n${account}`, secrets)) domain.cloudflareDns = { zone: at.zone, account };
   if (domain.status === 'failed') {
     // A reason holding a saved secret, looked at whole before it is cut short, is not said.
     const said = typeof x.reason === 'string' && printable(x.reason) && !holdsSecretValue(x.reason, secrets) ? x.reason.trim().slice(0, REASON_MAX) : '';

@@ -251,6 +251,11 @@ export interface HostingDomain {
    * (`managed-dns-required`), as a Cloudflare Worker does a subdomain too.
    */
   needsManagedDns: boolean;
+  /**
+   * The Cloudflare zone its records go in, and the account that keeps it, when the host found the domain's DNS there
+   * but could not add them itself (#3352): the help names it, in place of the company the domain was registered with.
+   */
+  cloudflareDns?: { zone: string; account: string };
 }
 
 /** A company that runs DNS, and its help on changing DNS records. */
@@ -1280,9 +1285,9 @@ export type HostingWwwRedirect = { status: 'made' } | { status: 'skipped'; reaso
 /**
  * What adding or checking a domain came to: the domain as the host has it now, and with an add that asked for it, what
  * became of its www. `note`: something the author has to know that nothing else will say (records replaced that could
- * not be kept to put back).
+ * not be kept to put back). `added`: where the add made the domain's DNS record, in words (#3352).
  */
-export type HostingDomainResult = { ok: true; domain: HostingDomain; www?: HostingWwwRedirect; note?: string } | HostingFailure | HostingDomainConflictFailure;
+export type HostingDomainResult = { ok: true; domain: HostingDomain; www?: HostingWwwRedirect; note?: string; added?: string } | HostingFailure | HostingDomainConflictFailure;
 
 /**
  * Whether removing a domain takes something SiteOrigin Builder made with it (#3326), read before the author confirms:

@@ -5,21 +5,26 @@
  * A domain is attached to the project, and then reported as Cloudflare has it. Where its DNS is kept decides what the
  * author still does:
  *
- * - its zone is active on the project's account (a token with Zone › Zone › Read sees it there): the app adds the
- *   proxied CNAME to the project's `*.pages.dev` address itself (Zone › DNS › Edit), and nothing is left to the author.
- *   Records already at the name that route elsewhere are replaced only once the author agrees (#3327): every one of
- *   them, in one change Cloudflare makes whole or not at all, and what they were is said so they can be put back.
- * - a subdomain on any other DNS (or under a zone on the account that hands it to other name servers): the author adds
- *   the CNAME, which is reported until Cloudflare has seen it.
- * - an apex on any other DNS: Cloudflare Pages serves one only from a zone on its own account, so it is reported as
- *   needing its DNS moved there (`needsManagedDns`). Attaching it again once the zone is there adds its record.
+ * - its zone is active on Cloudflare, on any account the project's token reaches, or failing that any account another
+ *   connected Cloudflare token reaches (#3352; a token with Zone › Zone › Read sees it there): the app adds the proxied
+ *   CNAME to the project's `*.pages.dev` address itself, with the first of those tokens that may change the zone's DNS
+ *   (Zone › DNS › Edit), and nothing is left to the author. Cloudflare serves the project from a zone on another
+ *   account as it does from its own, a bare domain included. When none of them may, the author adds the CNAME in that
+ *   zone, and is told which account keeps it. Records already at the name that route elsewhere are replaced only once
+ *   the author agrees (#3327): every one of them, in one change Cloudflare makes whole or not at all, and what they were
+ *   is said so they can be put back.
+ * - a subdomain on any other DNS (or under a zone that hands it to other name servers): the author adds the CNAME, which
+ *   is reported until Cloudflare has seen it.
+ * - an apex on any other DNS: Cloudflare Pages serves one only from a zone on Cloudflare, so it is reported as needing
+ *   its DNS moved there (`needsManagedDns`). Attaching it again once the zone is there adds its record.
  *
- * Whether a name is an apex is the account's zones' to say, and public DNS's when they do not have it. Removing a domain
- * detaches it, then deletes the CNAME the app made for it (#3326): only one at the name, to the project's own address,
- * with the app's comment. Any other record stays: it may be older than the app, or kept by someone else. The records
- * adding it replaced go back in its place when the author asks, in the same one change, while the name has no other.
+ * Whether a name is an apex is the zones' to say, and public DNS's when none has it. Removing a domain detaches it, then
+ * deletes the CNAME the app made for it (#3326) in the zone found as adding it finds one: only one at the name, to the
+ * project's own address, with the app's comment. Any other record stays: it may be older than the app, or kept by
+ * someone else. The records adding it replaced go back in its place when the author asks, in the same one change, while
+ * the name has no other.
  *
- * The bare domain of a zone on the account can also have its www sent to it (#3328), when the author asks: a Single
+ * The bare domain of a zone on Cloudflare can also have its www sent to it (#3328), when the author asks: a Single
  * Redirect rule added to the zone's redirect rules (Zone › Single Redirect › Edit), from any path at www, over HTTP or
  * HTTPS, to the same path and query at the bare domain, and a proxied placeholder record at www when there is none, as a
  * rule runs only for a name Cloudflare answers for. A record already at www, or a rule of the author's for it, is left
@@ -31,7 +36,7 @@ import { dnsRecordsInWords, HOSTING_REPLACED_RECORDS_MAX, hostingDomainName, typ
 import { withArticle } from '@shared/collections';
 import { redactSecrets } from '../sources/redact';
 import { replacedRecordOk } from './binding';
-import { HostingDnsConflict, HostingError, type DnsRecordInWay, type EnvTarget } from './provider';
+import { HostingDnsConflict, HostingError, type DnsRecordInWay, type EnvTarget, type HostingDnsAdded, type HostingDnsTokens } from './provider';
 import {
   busy,
   CloudflareRefused,
@@ -108,13 +113,42 @@ interface PagesDomain {
   validation: { status: string; method: string; txtName: string; txtValue: string; error: string };
 }
 
-/** Where a domain's DNS is kept: an active zone on the account (null when it is not there), and whether it is an apex. */
+/**
+ * An active zone on Cloudflare that keeps a domain's DNS (#3352): on any account a connected token reaches, with the
+ * name of that account, and the token that found it, which reads its DNS. Never handed on whole: it holds the token.
+ */
+interface Zone {
+  id: string;
+  name: string;
+  account: string;
+  token: string;
+}
+
+/** Where a domain's DNS is kept: an active zone on Cloudflare (null when none is), and whether it is an apex. */
 interface Place {
-  zone: { id: string; name: string } | null;
+  zone: Zone | null;
   apex: boolean;
-  /** While reporting a domain in a zone on the account: whether its CNAME to the project is there (false: not yet). */
+  /** While reporting a domain in a zone on Cloudflare: whether its CNAME to the project is there (false: not yet). */
   routed?: boolean;
 }
+
+/** The tokens a call may find a domain's DNS with: the project's own, then the other connections' (#3352), asked for once. */
+interface Tokens {
+  own: string;
+  others: (signal?: AbortSignal) => Promise<string[]>;
+}
+
+const tokensOf = (own: string, dns?: HostingDnsTokens): Tokens => {
+  let others: Promise<string[]> | null = null;
+  return {
+    own,
+    others: (signal) =>
+      (others ??= (dns ? dns(signal) : Promise.resolve([])).then(
+        (list) => [...new Set(list)].filter((t) => typeof t === 'string' && t && t !== own),
+        () => []
+      ))
+  };
+};
 
 /** A DNS record of a zone on the account, as the adapter reads it. */
 interface ZoneRecord {
@@ -277,27 +311,32 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   const recordsAt = async (token: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal) =>
     (await records(token, zone, `name=${encodeURIComponent(name)}`, signal)).filter((r) => r.name === name && ['A', 'AAAA', 'CNAME'].includes(r.type));
 
+  /** Cloudflare's zones named `name` that `token` reaches, on any of its accounts, the active full ones first. */
+  async function zonesNamed(token: string, name: string, signal?: AbortSignal): Promise<{ zone: Zone; active: boolean }[]> {
+    const list = await listAll(`/zones?name=${encodeURIComponent(name)}`, { auth: token, signal }, 'Cloudflare zones');
+    const out: { zone: Zone; active: boolean }[] = [];
+    for (const z of list) {
+      if (!isObject(z) || typeof z.id !== 'string' || !ZONE_ID_RE.test(z.id) || hostOf(z.name) !== name) continue;
+      const account = isObject(z.account) ? z.account : {};
+      const said = text(account.name).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200) || text(account.id).slice(0, 64);
+      out.push({ zone: { id: z.id, name, account: redactSecrets(said, [token]), token }, active: z.status === 'active' && (z.type === undefined || z.type === 'full') });
+    }
+    // Cloudflare has one zone of a name active at a time: one pending in another account never keeps its DNS.
+    return out.sort((a, b) => Number(b.active) - Number(a.active));
+  }
+
   /**
-   * Where `name`'s DNS is kept, as the account's zones say. Its zone is the nearest one on the account named it or a
-   * parent of it, and counts only when it is active and a full setup (its name servers are Cloudflare's, not a partial
-   * zone's whose DNS is kept elsewhere), and does not hand the name to other name servers: a name handed on at itself is
-   * that zone's apex. When `strict`, a refusal to read zones or records is said; otherwise (while reporting) the name is
-   * taken as off the account. `apex` is null when no zone on the account has the name to say.
+   * Where `name`'s DNS is kept, as the zones `token` reaches say, on any of its accounts (#3352). Its zone is the
+   * nearest one named it or a parent of it, and counts only when it is active and a full setup (its name servers are
+   * Cloudflare's, not a partial zone's whose DNS is kept elsewhere), and does not hand the name to other name servers: a
+   * name handed on at itself is that zone's apex. When `strict`, a refusal to read zones or records is said; otherwise
+   * (while reporting) the name is taken as kept elsewhere. `apex` is null when no zone has the name to say.
    */
-  async function zoneOf(token: string, accountId: string, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Place['zone']; apex: boolean | null }> {
+  async function zoneOf(token: string, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Zone | null; apex: boolean | null }> {
     const labels = name.split('.');
-    let found: { id: string; name: string; active: boolean } | null = null;
+    let found: { zone: Zone; active: boolean } | null = null;
     try {
-      for (let i = 0; i < labels.length - 1 && !found; i++) {
-        const candidate = labels.slice(i).join('.');
-        const list = await listAll(`/zones?name=${encodeURIComponent(candidate)}&account.id=${encodeURIComponent(accountId)}`, { auth: token, signal }, 'Cloudflare zones');
-        for (const z of list) {
-          if (!isObject(z) || typeof z.id !== 'string' || !ZONE_ID_RE.test(z.id) || hostOf(z.name) !== candidate) continue;
-          if (isObject(z.account) && typeof z.account.id === 'string' && z.account.id !== accountId) continue;
-          found = { id: z.id, name: candidate, active: z.status === 'active' && (z.type === undefined || z.type === 'full') };
-          break;
-        }
-      }
+      for (let i = 0; i < labels.length - 1 && !found; i++) found = (await zonesNamed(token, labels.slice(i).join('.'), signal))[0] ?? null;
     } catch (e) {
       if (e instanceof Stopped) throw new HostingError('cancelled', 'Canceled.');
       if (strict && deniedHere(e)) throw new HostingError('auth-rejected', zoneRead(`read the zone of ${name}`));
@@ -305,7 +344,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       found = null;
     }
     if (found?.active) {
-      const zone = { id: found.id, name: found.name };
+      const zone = found.zone;
       if (zone.name === name) return { zone, apex: true };
       // A name the zone hands to other name servers (NS records at it or between it and the zone) is kept there.
       try {
@@ -320,12 +359,60 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       }
     }
     // An inactive zone is the apex's own or a parent's: a name below it is a subdomain.
-    return { zone: null, apex: found ? found.name === name : null };
+    return { zone: null, apex: found ? found.zone.name === name : null };
   }
 
-  /** Where `name`'s DNS is kept (zoneOf), and whether it is an apex: public DNS's to say when no zone on the account has it. */
-  async function place(token: string, accountId: string, name: string, strict: boolean, signal?: AbortSignal): Promise<Place> {
-    const at = await zoneOf(token, accountId, name, strict, signal);
+  /**
+   * Where `name`'s DNS is kept (zoneOf): as the project's token finds it, or failing that the first of the other
+   * connections' tokens to find it (#3352). Only the project's token's refusals are said: another connection that can't
+   * read zones now has nothing to say of them.
+   */
+  async function locate(t: Tokens, name: string, strict: boolean, signal?: AbortSignal): Promise<{ zone: Zone | null; apex: boolean | null }> {
+    const own = await zoneOf(t.own, name, strict, signal);
+    if (own.zone) return own;
+    let apex = own.apex;
+    for (const token of await t.others(signal)) {
+      if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
+      const at = await zoneOf(token, name, false, signal);
+      if (at.zone) return at;
+      apex ??= at.apex;
+    }
+    return { zone: null, apex };
+  }
+
+  /** Whether `token` reaches `zone` itself, active: another connection's, for a change the token that found it may not make. */
+  const reaches = (token: string, zone: Zone, signal?: AbortSignal) =>
+    zonesNamed(token, zone.name, signal).then(
+      (found) => found.some((z) => z.active && z.zone.id === zone.id),
+      () => false
+    );
+
+  /**
+   * `change` made in `zone` with the token that found it, or, when Cloudflare refuses it that token's permission, with
+   * the project's own and then each other connection's that reaches the same zone (#3352): the first that may. Anything
+   * but a refusal of the permission (no answer, a busy Cloudflare) is never tried again with another, as the change may
+   * have been made. Every one refusing it throws the first refusal.
+   */
+  async function changed<T>(t: Tokens, zone: Zone, change: (token: string) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    try {
+      return await change(zone.token);
+    } catch (first) {
+      if (!deniedHere(first)) throw first;
+      for (const token of [t.own, ...(await t.others(signal))]) {
+        if (token === zone.token || !(await reaches(token, zone, signal))) continue;
+        try {
+          return await change(token);
+        } catch (e) {
+          if (!deniedHere(e)) throw e;
+        }
+      }
+      throw first;
+    }
+  }
+
+  /** Where `name`'s DNS is kept (locate), and whether it is an apex: public DNS's to say when no zone has it. */
+  async function place(t: Tokens, name: string, strict: boolean, signal?: AbortSignal): Promise<Place> {
+    const at = await locate(t, name, strict, signal);
     if (at.apex !== null) return { zone: at.zone, apex: at.apex };
     let apex: boolean | null = null;
     try {
@@ -354,7 +441,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
     if (!where.zone && where.apex) return { ...base, status: 'waiting-dns', needsManagedDns: true };
     const records: HostingDnsRecord[] = [];
-    // A zone on the account whose CNAME is not there (an add cut off, or the record removed since) needs it still.
+    // A zone on Cloudflare whose CNAME is not there (an add cut off, a token that may not add it, or the record removed
+    // since) needs it still, added in that zone: the author is told which account keeps it (#3352).
     if (where.zone && where.routed === false) records.push({ type: 'CNAME', name: d.name, value: target });
     if (!where.zone) {
       if (d.verification.status !== 'active') records.push({ type: 'CNAME', name: d.name, value: target });
@@ -362,7 +450,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         records.push({ type: 'TXT', name: d.validation.txtName, value: d.validation.txtValue });
     }
     const status = records.length ? 'waiting-dns' : d.verification.status !== 'active' ? 'verifying' : 'issuing-certificate';
-    return { ...base, status, records };
+    return { ...base, status, records, ...(where.zone && records.length ? { cloudflareDns: { zone: where.zone.name, account: where.zone.account } } : {}) };
   }
 
   /** The project's domain `name` as Cloudflare has it, or null when the project has none by that name. */
@@ -389,25 +477,26 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    * The records at `name` that send it elsewhere, before anything changes (#3327): a conflict the author can agree to
    * replace, or a refusal when one holds what the app could not make again. None when nothing is in the way.
    */
-  function inWay(token: string, name: string, zone: { id: string; name: string }, others: ZoneRecord[]): HostingDnsConflict | null {
+  function inWay(token: string, name: string, zone: Zone, others: ZoneRecord[]): HostingDnsConflict | null {
     if (!others.length) return null;
     const one = others.length === 1;
     const said = one ? `${withArticle(others[0].type)} record in the Cloudflare DNS of ${zone.name}${others[0].said ? `, pointing at ${others[0].said}` : ''}` : `${others.length} records in the Cloudflare DNS of ${zone.name}: ${recordsSaid(others)}`;
     const message = `${name} already has ${said}. Remove ${one ? 'it' : 'them'} in Cloudflare’s DNS settings, then add the domain again.`;
     const records = others.map((r) => inWayOf(token, r));
     if (records.length > HOSTING_REPLACED_RECORDS_MAX || records.some((r) => !r)) throw new HostingError('failed', message);
-    return new HostingDnsConflict(message, name, zone, records as DnsRecordInWay[]);
+    return new HostingDnsConflict(message, name, { id: zone.id, name: zone.name }, records as DnsRecordInWay[]);
   }
 
-  async function addDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>): Promise<HostingDomain & { replaced?: HostingReplacedDns }> {
+  async function addDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>, dns?: HostingDnsTokens): Promise<HostingDomain & { replaced?: HostingReplacedDns; added?: HostingDnsAdded }> {
     const path = pathOf(target, name);
     const doing = 'add custom domains to Cloudflare Pages projects';
+    const t = tokensOf(token, dns);
     const pagesHost = await pagesDev(token, path, signal);
-    const where = await place(token, target.accountId, name, true, signal);
+    const where = await place(t, name, true, signal);
     // The zone's records at the name are read before anything changes: records routing elsewhere are replaced only once
     // the author agrees to these very ones, and a token that may not read them says so before the domain is attached.
     const zone = where.zone;
-    const at = zone ? await recordsAt(token, zone, name, signal) : [];
+    const at = zone ? await recordsAt(zone.token, zone, name, signal) : [];
     let routed = at.some((r) => routes(r, pagesHost));
     const others = at.filter((r) => !routes(r, pagesHost));
     // The app's own placeholder for a redirect from www (#3328): the bare domain it sends visitors to is said, and it is
@@ -418,7 +507,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         'failed',
         `${name} is sent to ${bare} by the redirect SiteOrigin Builder added with ${bare}. To add ${name} as a domain of its own, remove ${bare} from the project first, or delete that redirect rule in Cloudflare’s Rules settings and the AAAA record at ${name}, then add ${name} again.`
       );
-    const conflict = zone ? inWay(token, name, zone, others) : null;
+    const conflict = zone ? inWay(zone.token, name, zone, others) : null;
     if (conflict && !(await replace?.(conflict))) throw conflict;
     let replacing = conflict?.records ?? [];
 
@@ -435,7 +524,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       const unanswered = e instanceof CloudflareUnreachable || busy(e);
       if (!inUse && !unanswered) {
         if (e instanceof CloudflareRefused && !where.zone && where.apex && e.status >= 400 && e.status < 500 && ![401, 403, 404, 429].includes(e.status) && !tokenRefused(e))
-          throw new HostingError('managed-dns-required', `Cloudflare Pages serves ${name} only once its DNS is on this Cloudflare account. Add the domain to Cloudflare, or use a subdomain such as www.${name}.`);
+          throw new HostingError('managed-dns-required', `Cloudflare Pages serves ${name} only once its DNS is on Cloudflare. Add the domain to Cloudflare, or use a subdomain such as www.${name}.`);
         throw hostingErrorOf(e, doing, projectGone);
       }
       try {
@@ -463,8 +552,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       let rs: ZoneRecord[] = [];
       let now: HostingDnsConflict | null;
       try {
-        rs = await recordsAt(token, zone, name, signal);
-        now = inWay(token, name, zone, rs.filter((r) => !routes(r, pagesHost)));
+        rs = await recordsAt(zone.token, zone, name, signal);
+        now = inWay(zone.token, name, zone, rs.filter((r) => !routes(r, pagesHost)));
       } catch (e) {
         if (signal?.aborted) throw new HostingError('cancelled', 'Canceled.');
         const off = await undo();
@@ -483,15 +572,25 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
 
     let reply: unknown = null;
+    /** Where this call made the domain's CNAME, when it made one (#3352). */
+    let added: HostingDnsAdded | undefined;
     if (zone && (!routed || replacing.length)) {
       const record = { type: 'CNAME', name, content: pagesHost, proxied: true, ttl: 1, comment: MADE_COMMENT };
       const gone = new Set(replacing.map((r) => r.id));
       try {
         // Made once: one that got no answer is looked for before anything is said. Records in the way go in the same
         // change as the CNAME: Cloudflare makes all of it or none, so a refused CNAME leaves them where they were.
-        reply = replacing.length
-          ? (await call<unknown>(`/zones/${zone.id}/dns_records/batch`, { auth: token, method: 'POST', json: { deletes: replacing.map((r) => ({ id: r.id })), posts: routed ? [] : [record] }, signal })).result
-          : await call<unknown>(`/zones/${zone.id}/dns_records`, { auth: token, method: 'POST', json: record, signal });
+        // With the first token that may change the zone's DNS: the one that found it, the project's, or another connection's.
+        reply = await changed(
+          t,
+          zone,
+          async (auth) =>
+            replacing.length
+              ? (await call<unknown>(`/zones/${zone.id}/dns_records/batch`, { auth, method: 'POST', json: { deletes: replacing.map((r) => ({ id: r.id })), posts: routed ? [] : [record] }, signal })).result
+              : await call<unknown>(`/zones/${zone.id}/dns_records`, { auth, method: 'POST', json: record, signal }),
+          signal
+        );
+        if (!routed) added = { zone: zone.name, account: zone.account };
       } catch (e) {
         // However it failed, the record may be there: made before the reply was lost, or by another add of the same
         // domain. Only a read that says it is not lets the domain this call attached be taken off again: one that could
@@ -504,7 +603,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         const answered = e instanceof CloudflareRefused && !busy(e);
         const made: boolean | null =
           !late || replacing.length
-            ? await recordsAt(token, zone, name, late ? AbortSignal.timeout(LAST_LOOK_MS) : signal).then(
+            ? await recordsAt(zone.token, zone, name, late ? AbortSignal.timeout(LAST_LOOK_MS) : signal).then(
                 (rs) => {
                   const still = rs.filter((r) => gone.has(r.id)).length;
                   if ((routed || rs.some((r) => routes(r, pagesHost))) && !still) return true;
@@ -514,6 +613,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
               )
             : null;
         if (late && !replacing.length) throw new HostingError('cancelled', 'Canceled.');
+        // No token that reaches the zone may add the record (#3352): the domain stays attached, and the author is given
+        // the record to add in that zone's account. Records in the way are never left half replaced: that is said below.
+        if (made === false && !replacing.length && deniedHere(e)) return report(token, domain, { ...where, routed: false }, pagesHost);
         if (made !== true) {
           const detached = !late && attached && made === false && !routed ? await undo() : false;
           const left =
@@ -531,7 +633,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         }
       }
     }
-    if (!zone || !replacing.length) return report(token, domain, where, pagesHost);
+    if (!zone || !replacing.length) return { ...report(token, domain, where, pagesHost), ...(added ? { added } : {}) };
     // What was replaced, as Cloudflare says it deleted them where it says so: an edit just before the change is kept too.
     // Only one that says all of it: a record missing its proxy setting or TTL is kept as it was read.
     const deleted =
@@ -539,26 +641,27 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         ? reply.deletes
             .filter(isObject)
             .filter((r) => typeof r.proxied === 'boolean' && typeof r.ttl === 'number')
-            .map((r) => inWayOf(token, recordOf(token, r)))
+            .map((r) => inWayOf(zone.token, recordOf(zone.token, r)))
         : [];
     replacing = replacing.map((r) => deleted.find((d) => d?.id === r.id) ?? r);
-    return { ...report(token, domain, where, pagesHost), replaced: { zoneId: zone.id, records: replacing.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl })) } };
+    return { ...report(token, domain, where, pagesHost), ...(added ? { added } : {}), replaced: { zoneId: zone.id, records: replacing.map(({ type, content, proxied, ttl }) => ({ type, content, proxied, ttl })) } };
   }
 
-  /** Where a domain being reported is kept, and whether its CNAME is in place when that is a zone on the account. */
-  async function placed(token: string, accountId: string, name: string, pagesHost: string, signal?: AbortSignal): Promise<Place> {
-    const where = await place(token, accountId, name, false, signal);
+  /** Where a domain being reported is kept, and whether its CNAME is in place when that is a zone on Cloudflare. */
+  async function placed(t: Tokens, name: string, pagesHost: string, signal?: AbortSignal): Promise<Place> {
+    const where = await place(t, name, false, signal);
     if (!where.zone) return where;
     try {
-      return { ...where, routed: (await recordsAt(token, where.zone, name, signal)).some((r) => routes(r, pagesHost)) };
+      return { ...where, routed: (await recordsAt(where.zone.token, where.zone, name, signal)).some((r) => routes(r, pagesHost)) };
     } catch (e) {
       if (e instanceof HostingError && e.code === 'cancelled') throw e;
       return where;
     }
   }
 
-  async function listDomains(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingDomain[]> {
+  async function listDomains(token: string, target: EnvTarget, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomain[]> {
     const path = pathOf(target);
+    const t = tokensOf(token, dns);
     let raw: unknown[];
     try {
       raw = await listAll(`${path}/domains`, { auth: token, signal }, 'custom domains', DOMAINS_PER_PAGE);
@@ -577,14 +680,14 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       while (next < domains.length) {
         const i = next++;
         const d = domains[i];
-        out[i] = report(token, d, d.status === 'active' ? { zone: null, apex: false } : await placed(token, target.accountId, d.name, pagesHost, signal), pagesHost);
+        out[i] = report(token, d, d.status === 'active' ? { zone: null, apex: false } : await placed(t, d.name, pagesHost, signal), pagesHost);
       }
     };
     await Promise.all(Array.from({ length: Math.min(PLACE_AT_ONCE, domains.length) }, worker));
     return out;
   }
 
-  async function getDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain> {
+  async function getDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomain> {
     const path = pathOf(target, name);
     let d: PagesDomain | null;
     try {
@@ -595,7 +698,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     if (!d) throw new HostingError('not-found', `${name} is not attached to this Cloudflare Pages project.`);
     if (d.status === 'active') return report(token, d, { zone: null, apex: false }, '');
     const pagesHost = await pagesDev(token, path, signal);
-    return report(token, d, await placed(token, target.accountId, name, pagesHost, signal), pagesHost);
+    return report(token, d, await placed(tokensOf(token, dns), name, pagesHost, signal), pagesHost);
   }
 
   /** Take `name` off the project, and leave its DNS alone: an add undoing itself must not delete a record another add made. */
@@ -612,10 +715,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   /** The CNAMEs the app made for the project at `name` in `zone`: exactly what addDomain makes, never a branch's address (routes) or another comment. */
   const madeIn = async (token: string, zone: { id: string; name: string }, pagesHost: string, name: string, signal?: AbortSignal) => (await recordsAt(token, zone, name, signal)).filter((r) => isMade(r, pagesHost));
 
-  /** The zone on the account that keeps `name`'s DNS and the project's address, or null when its DNS is elsewhere. */
-  async function ownDns(token: string, accountId: string, path: string, name: string, signal?: AbortSignal) {
-    const { zone } = await zoneOf(token, accountId, name, true, signal);
-    return zone ? { zone, pagesHost: await pagesDev(token, path, signal) } : null;
+  /** The zone on Cloudflare that keeps `name`'s DNS, found as adding it finds one (#3352), and the project's address, or null when its DNS is elsewhere. */
+  async function ownDns(t: Tokens, path: string, name: string, signal?: AbortSignal) {
+    const { zone } = await locate(t, name, true, signal);
+    return zone ? { zone, pagesHost: await pagesDev(t.own, path, signal) } : null;
   }
 
   /** Whether the project has `name`: only its 404 says it does not. */
@@ -694,11 +797,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     }
   }
 
-  async function domainDns(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomainDns> {
+  async function domainDns(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomainDns> {
     const path = pathOf(target, name);
     let at: Awaited<ReturnType<typeof ownDns>>;
     try {
-      at = await ownDns(token, target.accountId, path, name, signal);
+      at = await ownDns(tokensOf(token, dns), path, name, signal);
     } catch (e) {
       if (e instanceof HostingError && e.code === 'cancelled') throw e;
       return { record: 'unknown', www: 'unknown' };
@@ -706,12 +809,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     if (!at) return { record: 'kept', www: 'kept' };
     let record: HostingDnsMade;
     try {
-      record = (await madeIn(token, at.zone, at.pagesHost, name, signal)).length ? 'made' : 'kept';
+      record = (await madeIn(at.zone.token, at.zone, at.pagesHost, name, signal)).length ? 'made' : 'kept';
     } catch (e) {
       if (e instanceof HostingError && e.code === 'cancelled') throw e;
       record = 'unknown';
     }
-    return { record, www: at.zone.name === name ? await wwwMade(token, at.zone, name, signal) : 'kept' };
+    return { record, www: at.zone.name === name ? await wwwMade(at.zone.token, at.zone, name, signal) : 'kept' };
   }
 
   /**
@@ -757,21 +860,21 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
    * a record added there later, where nothing would show it is the app's. What could not be deleted, or looked for, is
    * said; nothing said when all is done.
    */
-  async function removeWww(token: string, path: string, zone: { id: string; name: string }, name: string, signal?: AbortSignal): Promise<string> {
+  async function removeWww(t: Tokens, path: string, zone: Zone, name: string, signal?: AbortSignal): Promise<string> {
     const www = `www.${name}`;
     const rule = `the redirect rule from ${www} that SiteOrigin Builder added with ${name}, described “${WWW_RULE}”,`;
     const record = `the AAAA record SiteOrigin Builder added at ${www} for that redirect, with the comment “${WWW_COMMENT}”,`;
     const said: string[] = [];
     let footing: Awaited<ReturnType<typeof wwwFooting>> | null = null;
     try {
-      footing = await wwwFooting(token, zone, name, signal);
+      footing = await wwwFooting(zone.token, zone, name, signal);
     } catch {
       footing = null;
     }
     let set: Awaited<ReturnType<typeof redirectRules>> = null;
     let unread: unknown = null;
     try {
-      set = await redirectRules(token, zone, signal);
+      set = await redirectRules(zone.token, zone, signal);
     } catch (e) {
       unread = e;
     }
@@ -783,12 +886,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         : `The project lists ${name} again, so the redirect from ${www} that SiteOrigin Builder added with it was kept in ${zone.name}.`;
     for (const r of own) {
       const done = await deleteOwn(
-        token,
+        t.own,
         path,
         name,
         r.id,
-        async () => !!(await redirectRules(token, zone, signal))?.rules.some((x) => x.id === r.id && x.own(name)),
-        () => call<unknown>(`/zones/${zone.id}/rulesets/${set!.id}/rules/${r.id}`, { auth: token, method: 'DELETE', signal }),
+        async () => !!(await redirectRules(zone.token, zone, signal))?.rules.some((x) => x.id === r.id && x.own(name)),
+        () => changed(t, zone, (auth) => call<unknown>(`/zones/${zone.id}/rulesets/${set!.id}/rules/${r.id}`, { auth, method: 'DELETE', signal }), signal),
         signal
       );
       if (done === 'again') return again();
@@ -804,7 +907,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     let ruleGone = !unread && deleted === own.length;
     // None of the app's rules left, read again just before its record goes: a rule made since the first read keeps it.
     if (ruleGone && footing?.placeholders.length)
-      ruleGone = await redirectRules(token, zone, signal).then(
+      ruleGone = await redirectRules(zone.token, zone, signal).then(
         (now) => !now?.rules.some((r) => r.own(name)),
         () => false
       );
@@ -818,12 +921,12 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         break;
       }
       const done = await deleteOwn(
-        token,
+        t.own,
         path,
         name,
         p.id,
-        async () => (await placeholdersAt(token, zone, www, signal)).some((x) => x.id === p.id),
-        () => call<unknown>(`/zones/${zone.id}/dns_records/${p.id}`, { auth: token, method: 'DELETE', signal }),
+        async () => (await placeholdersAt(zone.token, zone, www, signal)).some((x) => x.id === p.id),
+        () => changed(t, zone, (auth) => call<unknown>(`/zones/${zone.id}/dns_records/${p.id}`, { auth, method: 'DELETE', signal }), signal),
         signal
       );
       if (done === 'again') return again();
@@ -838,8 +941,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   /** Whether every record of `kept` is at the name again. */
   const putBack = (rs: ZoneRecord[], kept: readonly HostingReplacedDnsRecord[]) => kept.every((k) => isBack(rs, k));
 
-  async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns): Promise<{ left: string; listed?: true } | void> {
+  async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns, dns?: HostingDnsTokens): Promise<{ left: string; listed?: true } | void> {
     const path = pathOf(target, name);
+    const t = tokensOf(token, dns);
     // Detached first: a domain still attached is never left without its record. One the project does not have goes on
     // too, as a detach whose reply was lost is answered that way when it is asked again.
     try {
@@ -858,8 +962,8 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     let at: Awaited<ReturnType<typeof ownDns>>;
     let made: Awaited<ReturnType<typeof madeIn>> = [];
     try {
-      at = await ownDns(token, target.accountId, path, name, signal);
-      if (at) made = await madeIn(token, at.zone, at.pagesHost, name, signal);
+      at = await ownDns(t, path, name, signal);
+      if (at) made = await madeIn(at.zone.token, at.zone, at.pagesHost, name, signal);
     } catch (e) {
       const needs = e instanceof HostingError && e.code === 'auth-rejected' ? ` Checking them takes the ${ZONE_READ_PERMISSION} permission, and Zone › DNS › Read or Edit, for its zone.` : '';
       const www = name.startsWith('www.') ? '' : ` If it sent www.${name} to it, delete that redirect too, described “${WWW_RULE}” in Cloudflare’s Rules settings, and then the AAAA record at www.${name} with the comment “${WWW_COMMENT}”.`;
@@ -889,7 +993,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       for (let attempt = 1; ; attempt++) {
         let pause = GONE_PAUSE_MS * attempt;
         try {
-          const rs = await recordsAt(token, zone, name, signal);
+          const rs = await recordsAt(zone.token, zone, name, signal);
           mine = id !== null && rs.some((r) => r.id === id && isMade(r, pagesHost));
           if (restoring) {
             if (!mine && putBack(rs, restoring)) return;
@@ -903,14 +1007,21 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
           again = await listed(call, token, path, name, signal);
           if (!again) {
             try {
-              if (restoring)
-                await call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
-                  auth: token,
-                  method: 'POST',
-                  json: { deletes: mine ? [{ id }] : [], posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl })) },
-                  signal
-                });
-              else await call<unknown>(`/zones/${zone.id}/dns_records/${id}`, { auth: token, method: 'DELETE', signal });
+              // With the first token that may change the zone's DNS, as adding it was (#3352).
+              await changed(
+                t,
+                zone,
+                (auth) =>
+                  restoring
+                    ? call<unknown>(`/zones/${zone.id}/dns_records/batch`, {
+                        auth,
+                        method: 'POST',
+                        json: { deletes: mine ? [{ id }] : [], posts: restoring.map((r) => ({ type: r.type, name, content: r.content, proxied: r.proxied, ttl: r.ttl })) },
+                        signal
+                      })
+                    : call<unknown>(`/zones/${zone.id}/dns_records/${id}`, { auth, method: 'DELETE', signal }),
+                signal
+              );
               return restoring ? undefined : done;
             } catch (e) {
               if (deniedHere(e))
@@ -936,7 +1047,7 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       if (restoring && refused) {
         // Said as the name is now: a try before whose reply was lost may have put them back after all, and this refusal
         // was of the same ones again; or someone changed the name meanwhile.
-        const last = await recordsAt(token, zone, name, signal).catch(() => null);
+        const last = await recordsAt(zone.token, zone, name, signal).catch(() => null);
         let missing = restoring;
         if (last) {
           mine = id !== null && last.some((r) => r.id === id && isMade(r, pagesHost));
@@ -953,21 +1064,23 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     const own = await ownRecord(at);
     // The bare domain of its zone: the redirect from its www goes with it (#3328), unless the project lists it again.
     if (own?.listed || !at || at.zone.name !== name) return own;
-    const www = await removeWww(token, path, at.zone, name, signal);
+    const www = await removeWww(t, path, at.zone, name, signal);
     if (!www) return own;
     return { left: own ? `${own.left} ${www}` : www };
   }
 
   /**
-   * Send `www.<name>` to `name` (#3328): only for the bare domain of an active zone on the account whose www is kept in
-   * that zone. The rule is added first, so a token without the permission, or a zone with all the rules its plan
-   * allows, makes nothing; then the placeholder at www, when nothing is there. A record already at www stays as it is,
+   * Send `www.<name>` to `name` (#3328): only for the bare domain of an active zone on Cloudflare (on any account a
+   * connected token reaches, #3352) whose www is kept in that zone, with the token that found it. The rule is added
+   * first, so a token without the permission, or a zone with all the rules its plan allows, makes nothing; then the
+   * placeholder at www, when nothing is there. A record already at www stays as it is,
    * and only a proxied CNAME to `name` itself is taken as it stands (Cloudflare answers for it, and it goes there
    * already); anything else there, or a rule of the author's naming www, skips the redirect. An add that finds the
    * app's own rule and record in place makes nothing new.
    */
-  async function redirectWww(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingWwwRedirect | null> {
+  async function redirectWww(own: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingWwwRedirect | null> {
     pathOf(target, name);
+    const t = tokensOf(own, dns);
     const www = `www.${name}`;
     if (name.startsWith('www.') || hostingDomainName(www) !== www) return null;
     const not = `${www} is not sent to ${name}`;
@@ -1001,14 +1114,16 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
     let where: Place;
     let zoneOfWww: Place['zone'];
     try {
-      where = await place(token, target.accountId, name, true, signal);
-      if (!where.zone) return where.apex ? skipped(`Cloudflare sends it there only once the DNS of ${name} is on this Cloudflare account. Add ${name} again once it is.`) : null;
+      where = await place(t, name, true, signal);
+      if (!where.zone) return where.apex ? skipped(`Cloudflare sends it there only once the DNS of ${name} is on Cloudflare. Add ${name} again once it is.`) : null;
       if (where.zone.name !== name) return null;
-      zoneOfWww = (await zoneOf(token, target.accountId, www, true, signal)).zone;
+      zoneOfWww = (await locate(t, www, true, signal)).zone;
     } catch (e) {
       return failed(e, `read the zone of ${name}`);
     }
     const zone = where.zone;
+    // The zone's own token from here on: the one that found it, on whichever account keeps it (#3352).
+    const token = zone.token;
     // A www handed to other name servers, or kept in a zone of its own, is not this zone's to send.
     if (zoneOfWww?.id !== zone.id) return skipped(`its DNS is not kept in the Cloudflare zone of ${name}.`);
 

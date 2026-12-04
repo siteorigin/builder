@@ -124,6 +124,18 @@ export interface EnvTarget {
   siteId: string;
 }
 
+/**
+ * The tokens of the host's other connections (#3352), for a domain whose DNS is kept in an account the target's own
+ * token does not reach: asked for only when it is needed. A connection that can't be used now is left out.
+ */
+export type HostingDnsTokens = (signal?: AbortSignal) => Promise<readonly string[]>;
+
+/** Where an adapter made a domain's DNS record as it added the domain (#3352): the zone, and the account that keeps it. */
+export interface HostingDnsAdded {
+  zone: string;
+  account: string;
+}
+
 /** What a provider says of a deployment it confirmed. */
 export interface DeployOutcome {
   deployId: string;
@@ -210,12 +222,15 @@ export interface HostingProviderAdapter {
    * about the records it finds then, every one: when it agrees, they are replaced by the domain's own record, all at
    * once or not at all, and the report says what they were (`replaced`), so removing the domain can put them back. A
    * `replace` that throws stops the add there, with nothing changed.
+   *
+   * `dns` (#3352): the host's other connections, for a domain whose DNS is kept in an account the target's own token
+   * does not reach. `added` says where the adapter made the domain's record, when it made one.
    */
-  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>): Promise<HostingDomain & { replaced?: HostingReplacedDns }>;
+  addDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, replace?: (found: HostingDnsConflict) => boolean | Promise<boolean>, dns?: HostingDnsTokens): Promise<HostingDomain & { replaced?: HostingReplacedDns; added?: HostingDnsAdded }>;
   /** Every one of the author's domains on the target: never the host's own address (`*.netlify.app`). */
-  listDomains?(token: string, target: EnvTarget, signal?: AbortSignal): Promise<HostingDomain[]>;
+  listDomains?(token: string, target: EnvTarget, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomain[]>;
   /** One domain on the target, as the host has it now; `not-found` when the target has no such domain. */
-  getDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomain>;
+  getDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomain>;
   /**
    * Detach `name` from the target, and delete the DNS record the adapter made for it (#3326), never another. Removing one
    * the target does not have is done already. A domain that came off while its record stayed, or could not be looked
@@ -225,19 +240,19 @@ export interface HostingProviderAdapter {
    * name has no other. Ones that could not be put back are said in `left`, each as it was. `listed`: the target has the
    * domain again (added back meanwhile), so it is still the target's, and so is what adding it replaced.
    */
-  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns): Promise<{ left: string; listed?: true } | void>;
+  removeDomain?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns, dns?: HostingDnsTokens): Promise<{ left: string; listed?: true } | void>;
   /**
    * What removing `name` would do to its DNS (#3326), changing nothing: for a host where the adapter makes DNS records
    * itself and removes them with the domain. `unknown` when the host does not say.
    */
-  domainDns?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingDomainDns>;
+  domainDns?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingDomainDns>;
   /**
    * Send visitors at `www.<name>` to `name` (#3328), once `name` is attached: for a host where the adapter can, and only
    * where `name` is the bare domain of DNS the host keeps on the target's account. What is at www already is never
    * replaced. Null when there is nothing to say (`name` is a subdomain); a redirect that could not be made is `skipped`
    * with the reason, never a failure, as the domain is added either way. Removing `name` takes it away again.
    */
-  redirectWww?(token: string, target: EnvTarget, name: string, signal?: AbortSignal): Promise<HostingWwwRedirect | null>;
+  redirectWww?(token: string, target: EnvTarget, name: string, signal?: AbortSignal, dns?: HostingDnsTokens): Promise<HostingWwwRedirect | null>;
   /**
    * Whether `token` still reaches the target, asked before a publish builds anything (#2652): one quick request, never
    * tried again, that resolves when the target is there and the token may publish to it. Throws HostingUnreachable when
