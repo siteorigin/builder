@@ -27,6 +27,8 @@ vi.mock('electron', () => ({
 
 const { Controller } = await import('../../src/main/controller');
 const { createNetlifyAdapter, NETLIFY_API } = await import('../../src/main/hosting/netlify');
+// The app's own configuration is read as the module loads: never from the caller's address for a sign-in Worker.
+delete process.env.SITEORIGIN_SIGNIN_URL;
 const { NETLIFY_OAUTH, SIGNIN_DEV_URL, SIGNIN_URL_ENV, createNetlifyOAuth, signInWorkerOrigin, signInWorkerUrl } = await import('../../src/main/hosting/netlify-oauth');
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
 const { HostingError, UnconfirmedAddressError, signedInAdapter } = await import('../../src/main/hosting/provider');

@@ -30,7 +30,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { createProject, desktopCursor, desktopIntents, launch, scratch, step, withTimeout } from './harness.mjs';
-import { LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, deleteTarget, liveHosts, netlifyReaches, redactor, signsIn, targetName } from './live-hosts.mjs';
+import { LIVE_HOSTS, NETLIFY_NODE_MAJOR, checkLive, confirmedResult, deleteTarget, liveHosts, netlifyReaches, redactor, signsIn, targetName } from './live-hosts.mjs';
 
 const { run: hosts, skipped } = liveHosts(process.env);
 const redact = redactor(hosts.map((h) => h.token));
@@ -39,9 +39,10 @@ for (const method of ['log', 'error', 'warn', 'info']) {
   console[method] = (...args) => own(...args.map((a) => redact(typeof a === 'string' ? a : a instanceof Error ? a.message : JSON.stringify(a))));
 }
 // Playwright's own debug logging, set up as it is imported, would print the calls it makes, the token among them: any
-// DEBUG at all (`*`, `pw*` and the like reach it too) or PWDEBUG is refused before a call is made.
-if (hosts.length && (process.env.DEBUG || process.env.PWDEBUG)) {
-  console.error('publish-live: DEBUG or PWDEBUG is set, and Playwright debug logging would print the tokens. Run it without.');
+// DEBUG at all (`*`, `pw*` and the like reach it too) or PWDEBUG is refused before a call is made. So is NODE_DEBUG,
+// which would print the sign-in's address and the environment as the browser is opened.
+if (hosts.length && (process.env.DEBUG || process.env.PWDEBUG || process.env.NODE_DEBUG)) {
+  console.error('publish-live: DEBUG, PWDEBUG or NODE_DEBUG is set, and debug logging would print the tokens. Run it without.');
   process.exit(2);
 }
 
@@ -257,7 +258,8 @@ async function publishTo(win, host, accountId, mode, expect) {
     active = null;
     if (record.siteId) {
       const done = await deleteTarget(record, host.token);
-      record.result = done.result === 'failed' ? `not deleted (${done.answer})` : record.unsettled ? `${done.result}, but its publish never settled: check nothing was made after` : done.result;
+      const result = confirmedResult(host.provider, signsIn(host, process.env), done.result);
+      record.result = result === 'failed' ? `not deleted (${done.answer})` : record.unsettled ? `${result}, but its publish never settled: check nothing was made after` : result;
       console.log(`${host.label} ${mode}: ${record.siteName} ${record.result}`);
     } else record.result = record.unsure ? 'may have been made, and was not found to delete' : 'never made';
   }

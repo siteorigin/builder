@@ -9,7 +9,7 @@ import { netlifyRuntime } from '../../src/main/hosting/netlify-build';
 import { VERCEL_API } from '../../src/main/hosting/vercel';
 import { CLOUD_HOSTING_PROVIDERS, HOSTING_PROVIDER_KINDS, PAGES_NAME_RE, hostingKindTakes } from '../../src/shared/hosting';
 // @ts-expect-error: a plain module of the end-to-end scripts, with no types.
-import { API, BASELINE_HEADERS, LIVE_HOSTS, NETLIFY_NODE_MAJOR, SERVED_FILE, checkLive, deleteTarget, deleteUrl, liveHosts, netlifyReaches, redactor, signsIn, targetName, vercelScope } from '../e2e/live-hosts.mjs';
+import { API, BASELINE_HEADERS, LIVE_HOSTS, NETLIFY_NODE_MAJOR, SERVED_FILE, checkLive, confirmedResult, deleteTarget, deleteUrl, liveHosts, netlifyReaches, redactor, signsIn, targetName, vercelScope } from '../e2e/live-hosts.mjs';
 import { BASELINE_SECURITY_HEADERS } from '../../src/generator/host-redirects';
 import { WEB_MANIFEST } from '../../src/shared/site-icons';
 
@@ -48,6 +48,7 @@ describe('live publish check: hosts and names', () => {
     expect(signsIn(netlify, { SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN: '1' })).toBe(false);
     expect(signsIn(cloudflare, { SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN: '1' })).toBe(true);
     expect(signsIn(vercel, { SITEORIGIN_LIVE_VERCEL_SIGNIN: '1' })).toBe(false);
+    expect(signsIn(netlify, { SITEORIGIN_LIVE_NETLIFY_SIGNIN: '0' })).toBe(false);
     expect(netlify.authorizeUrl).toBe(NETLIFY_AUTHORIZE_URL);
     expect(cloudflare.authorizeUrl).toBe(CLOUDFLARE_OAUTH_AUTHORIZE_URL);
   });
@@ -60,9 +61,17 @@ describe('live publish check: hosts and names', () => {
     };
     expect(await netlifyReaches('nfp_token', 'team-1', answers(200, [{ id: 'team-0' }, { id: 'team-1' }]))).toBe(true);
     expect(asked).toEqual([`${API.netlify}/accounts Bearer nfp_token`]);
+    expect(await netlifyReaches('nfp_token', 'team-1', answers(200, []))).toBe(false);
     expect(await netlifyReaches('nfp_token', 'team-2', answers(200, [{ id: 'team-1' }]))).toBe(false);
     expect(await netlifyReaches('nfp_token', 'team-1', answers(401, [{ id: 'team-1' }]))).toBe(false);
     expect(await netlifyReaches('nfp_token', 'team-1', async () => Promise.reject(new Error('offline')))).toBe(false);
+  });
+
+  it('does not take a Netlify 404 for deleted when a sign-in made the site and the token deletes it', () => {
+    expect(confirmedResult('netlify', true, 'gone')).toMatch(/check at the host/);
+    expect(confirmedResult('netlify', true, 'deleted')).toBe('deleted');
+    expect(confirmedResult('netlify', false, 'gone')).toBe('gone');
+    expect(confirmedResult('cloudflare', true, 'gone')).toBe('gone');
   });
 
   it('covers every host with an account to sign in to (not the author’s own web server), each with a kind of target the app takes for each way of publishing', () => {

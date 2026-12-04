@@ -30,6 +30,12 @@ export function liveHosts(env) {
 export const signsIn = (host, env) => !!host.signInVar && env[host.signInVar] === '1';
 
 /**
+ * What a deletion's `result` means for a target that was made. `gone` is taken at its word unless the app made it with a
+ * Netlify sign-in and the token deletes it: Netlify may answer 404 to a token that is merely not allowed that site.
+ */
+export const confirmedResult = (provider, signedIn, result) => (provider === 'netlify' && signedIn && result === 'gone' ? 'not found with the cleanup token: check at the host that it is deleted' : result);
+
+/**
  * A new target's name: lower-case letters, digits and hyphens, starting and ending with one of the first two, and at
  * most 58 characters, which every host takes (Cloudflare Pages' limit is the shortest). Random, so two runs never meet.
  */

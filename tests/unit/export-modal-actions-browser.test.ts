@@ -6132,7 +6132,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const notice = nf.getByTestId('netlify-sign-in-notice');
       await notice.waitFor();
       expect(await notice.innerText()).toBe('Reaches your whole account.');
-      expect(await signInButton('publish-netlify').getAttribute('aria-describedby')).toBe(await notice.getAttribute('id'));
+      const noticeId = await notice.getAttribute('id');
+      expect(noticeId).toBeTruthy();
+      expect(await signInButton('publish-netlify').getAttribute('aria-describedby')).toBe(noticeId);
       // Cloudflare's sign-in asks only for what publishing needs, so its card says no such thing.
       await showHost('Cloudflare');
       await signInButton('host-panel-cloudflare').waitFor();
@@ -6490,6 +6492,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Signed out of Studio. The sign-in kept on this computer was forgotten, and Netlify revoked it.');
       expect(await nf.getByRole('alert').count()).toBe(0);
       expect(await calls('disconnect')).toEqual([['disconnect', 'netlify']]);
+      // The token's field is folded away, so the keyboard lands on the sign-in.
+      await expect.poll(() => page.evaluate(`document.activeElement?.textContent`)).toBe('Sign in with Netlify');
       // Signed in again: what was said of the sign-out goes.
       await button.click();
       await waitingForBrowser();
@@ -6526,6 +6530,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await nf.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
       expect(await nf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
       expect(await nf.getByRole('button', { name: 'Try again' }).count()).toBe(1);
+      // Signed in again from here, with what the sign-in gives away said first.
+      expect(await nf.getByTestId('netlify-sign-in-notice').innerText()).toBe('Reaches your whole account.');
+      await nf.getByRole('button', { name: 'Sign in again' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
     });
 
     it('still says a token’s disconnect changed nothing at Netlify', async () => {
