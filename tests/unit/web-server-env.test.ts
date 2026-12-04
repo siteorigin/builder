@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeployFile } from '../../src/main/hosting/provider';
 import { HostingError } from '../../src/main/hosting/provider';
-import { uploadToWebServer, type RemoteRun, type WebServerConnector, type WebServerTarget } from '../../src/main/hosting/web-server';
+import { uploadToWebServer, WebServerError, type RemoteRun, type WebServerConnector, type WebServerTarget } from '../../src/main/hosting/web-server';
 import { connectWebServer } from '../../src/main/hosting/web-server-connect';
 import { changeWebServerEnv, ENV_COMMAND_MAX_BYTES, envCommand, envVarsJson, listWebServerEnv, readAppEnv, type WebServerEnvAt } from '../../src/main/hosting/web-server-env';
 import { openWebServerLog } from '../../src/main/hosting/web-server-log';
@@ -182,12 +182,73 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
   });
 
   it('says a selector that adds to the set rather than replacing it couldn’t remove a variable, for the author to remove it in cPanel', async () => {
-    const { at, app } = await account(fakeSelector({ envVars: 'merge' }));
+    const { at, app, selector } = await account(fakeSelector({ envVars: 'merge' }));
     app()!.env = { API_KEY: 'sk_live_kept', MAIL_KEY: 'mail' };
     expect(await failure(changeWebServerEnv(at(), 'API_KEY', null))).toMatchObject({ code: 'failed', remedy: true, message: 'The server’s Node.js selector kept API_KEY, so it wasn’t removed. Remove it under the app in cPanel’s Setup Node.js App.' });
+    // Not restarted with a set other than the one sent.
+    expect(envSteps(selector.calls)).toEqual(['set']);
     // Setting one still works where it adds.
     expect(await changeWebServerEnv(at(), 'SEARCH_KEY', 'search')).toEqual({ restarted: true });
     expect(app()!.env).toEqual({ API_KEY: 'sk_live_kept', MAIL_KEY: 'mail', SEARCH_KEY: 'search' });
+  });
+
+  it('says it may or may not have been done when the selector ended in failure and its set can’t be read back', async () => {
+    const { host, selector, at } = await account();
+    let sent = false;
+    host.exec = (command) => {
+      if (sent && command === SELECTOR_COMMAND) return { stdout: 'Welcome back', code: 0 };
+      if (command.includes('--env-vars=')) sent = true;
+      return selector.exec(command);
+    };
+    // Done, then a later step of its own failed: whether it was done is known only from what it lists.
+    selector.next.set = { after: { stdout: JSON.stringify({ result: 'Error: could not reload' }), code: 1 } };
+    expect(await failure(changeWebServerEnv(at(), 'API_KEY', 'sk_live_maybe'))).toMatchObject({ code: 'outcome-unknown' });
+    expect(envSteps(selector.calls)).toEqual(['set']);
+  });
+
+  it('restarts nothing when the variable is as asked but the app’s others changed meanwhile, and says so', async () => {
+    const { host, selector, at, app } = await account();
+    app()!.env = { MAIL_KEY: 'mail' };
+    host.exec = (command) => {
+      const answer = selector.exec(command);
+      // Changed in cPanel while the selector was at work.
+      if (command.includes('--env-vars=')) app()!.env = { ...app()!.env, MAIL_KEY: 'changed in cPanel' };
+      return answer;
+    };
+    expect(await failure(changeWebServerEnv(at(), 'API_KEY', 'sk_live_new'))).toMatchObject({
+      code: 'failed',
+      remedy: true,
+      message: 'API_KEY was set, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.'
+    });
+    expect(envSteps(selector.calls)).toEqual(['set']);
+  });
+
+  it('never says to publish first of an app the selector listed a moment before: its answer is one it can’t read', async () => {
+    const { host, selector, at } = await account();
+    let gets = 0;
+    host.exec = (command) => (command === SELECTOR_COMMAND && ++gets === 2 ? { stdout: JSON.stringify({ result: 'success', available_versions: {} }), code: 0 } : selector.exec(command));
+    expect(await failure(listWebServerEnv(at(), ['API_KEY']))).toMatchObject({ code: 'failed', message: expect.stringContaining('didn’t list the app’s variables in a way SiteOrigin Builder could read') });
+    expect(gets).toBe(2);
+  });
+
+  it('says why it couldn’t sign in in its own words alone, never the server’s, which may hold a value', async () => {
+    const { selector, at, log } = await account();
+    const said = `Builder could not connect to 127.0.0.1:22: Disconnected by server: ${APP_SECRETS[0]} ${AWKWARD}.`;
+    const refusing: WebServerConnector = () => Promise.reject(new WebServerError('failed', said, 'connect'));
+    const message = 'SiteOrigin Builder couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.';
+    expect(await failure(listWebServerEnv(at({ connect: refusing }), ['API_KEY']))).toMatchObject({ code: 'failed', remedy: true, message });
+    expect(await failure(changeWebServerEnv(at({ connect: refusing }), 'API_KEY', 'x'))).toMatchObject({ code: 'failed', remedy: true, message });
+
+    // Nor when signing in again to look, once the connection closed after the set was sent.
+    let n = 0;
+    const once: WebServerConnector = (t, signal) => (++n === 1 ? connectWebServer(t, signal) : Promise.reject(new WebServerError('failed', said, 'connect')));
+    selector.next.set = { instead: 'drop' };
+    const lost = await failure(changeWebServerEnv(at({ connect: once }), 'API_KEY', APP_SECRETS[1]));
+    expect(lost).toMatchObject({ code: 'outcome-unknown' });
+    expect(n).toBe(2);
+    const text = [log.join('\n'), lost.message].join('\n');
+    expect(text).toContain(message);
+    for (const secret of [APP_SECRETS[0], APP_SECRETS[1], AWKWARD, 'Disconnected by server']) expect(text).not.toContain(secret);
   });
 
   it('refuses a set too long to send before anything is sent, and reads none it can’t read whole', async () => {
@@ -204,16 +265,19 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
   });
 
   it('says where the author sets them where Builder can’t run the selector: over FTPS, with no commands, or no selector', async () => {
+    let tried = 0;
     const ftps: WebServerEnvAt = {
       target: { protocol: 'ftps', host: 'ftp.books.example', username: 'books', password: PASSWORD, folder: APP },
       root: APP,
       publicUrl: 'https://books.example',
       owner: OWNER,
-      connect: () => Promise.reject(new Error('never connected')),
+      connect: () => (tried++, Promise.reject(new Error('never connected'))),
       signal: new AbortController().signal
     };
     expect(await listWebServerEnv(ftps, ['API_KEY'])).toEqual({ setup: 'cpanel' });
     expect(await changeWebServerEnv(ftps, 'API_KEY', 'x')).toEqual({ setup: 'cpanel' });
+    // FTPS runs no commands: nothing is signed in to.
+    expect(tried).toBe(0);
 
     const sftpOnly = await account(fakeSelector(), { published: false });
     mkdirSync(join(sftpOnly.host.root, 'home/books', APP), { recursive: true });
@@ -272,13 +336,24 @@ describe('the app’s whole set, as the selector takes and lists it (#3342)', ()
     // Each shell present here runs it with printf in the selector's place: the last word it prints is the set as sent.
     const shells = ['/bin/sh', '/bin/bash', '/bin/zsh', '/bin/csh', '/bin/tcsh', '/usr/bin/fish', '/opt/homebrew/bin/fish', '/usr/local/bin/fish'].filter((s) => existsSync(s));
     expect(shells.length).toBeGreaterThan(0);
+    // macOS has the csh family and zsh as its own: none is left out there.
+    if (process.platform === 'darwin') expect(shells).toEqual(expect.arrayContaining(['/bin/sh', '/bin/bash', '/bin/zsh', '/bin/csh', '/bin/tcsh']));
     for (const shell of shells) {
       const ran = spawnSync(shell, ['-c', command.replace(/^cloudlinux-selector /, "/usr/bin/printf '%s\\n' ")], { encoding: 'utf8' });
       expect({ shell, status: ran.status }).toEqual({ shell, status: 0 });
-      const word = ran.stdout.trimEnd().split('\n').at(-1)!;
+      const words = ran.stdout.trimEnd().split('\n');
+      expect(words.slice(0, -1)).toEqual(['set', '--json', '--interpreter', 'nodejs', `--app-root=${APP}`]);
+      const word = words.at(-1)!;
       expect(word.startsWith('--env-vars=')).toBe(true);
       expect(new Map(Object.entries(JSON.parse(word.slice('--env-vars='.length)) as Record<string, string>))).toEqual(vars);
     }
+  });
+
+  it('sends a set up to the longest command a server is sent, counted in bytes, and none longer', () => {
+    const one = (n: number) => new Map([['API_KEY', 'a'.repeat(n)]]);
+    const room = ENV_COMMAND_MAX_BYTES - Buffer.byteLength(envCommand(APP, one(0)));
+    expect(Buffer.byteLength(envCommand(APP, one(room)))).toBe(ENV_COMMAND_MAX_BYTES);
+    expect(() => envCommand(APP, one(room + 1))).toThrow(HostingError);
   });
 
   it('reads one app’s variables whole, the account’s alone, and none it can’t', () => {
@@ -302,6 +377,8 @@ describe('the app’s whole set, as the selector takes and lists it (#3342)', ()
     expect(readAppEnv(run(JSON.stringify(listed)), READ_AS, 'apps/books')).toBe('unread');
     expect(readAppEnv({ ...run(SELECTOR_WITH_APPS), truncated: true }, READ_AS, 'apps/books')).toBe('unread');
     expect(readAppEnv(run(JSON.stringify({ result: 'Permission denied' })), READ_AS, 'apps/books')).toBe('unread');
+    // A selector the host switched off lists nothing an app runs with.
+    expect(readAppEnv(run(JSON.stringify({ ...(JSON.parse(SELECTOR_WITH_APPS) as object), selector_enabled: false })), READ_AS, 'apps/books')).toBe('unread');
     expect(SELECTOR_COMMAND).toBe('cloudlinux-selector get --json --interpreter nodejs');
   });
 });

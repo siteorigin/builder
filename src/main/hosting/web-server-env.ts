@@ -120,14 +120,15 @@ export function readAppEnv(run: RemoteRun, account: { username: string; homes: r
 /** Why a command gave no answer, in a few words of Builder's own. */
 const unanswered = (e: unknown): string => (e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed');
 
-/** What signing in to the server for its app's variables came to, in words that never hold what the server said after the change was sent. */
+/**
+ * What signing in to the server for its app's variables came to, in Builder's own words alone: the connector's words
+ * can carry what the server said as it closed the connection, which may be anything, a value it holds included.
+ */
 function signInFailed(e: unknown): HostingError {
   if (e instanceof WebServerError && e.code === 'untrusted-server')
     return new HostingError('failed', 'The web server showed a different identity from the one accepted for it, so nothing was sent. Check it under Web server with Test and connect, then try again.', { remedy: true });
   if (e instanceof WebServerError && e.code === 'auth-rejected') return new HostingError('failed', 'The web server refused the saved password or key. Enter it again under Web server, then try again.', { remedy: true });
-  // Its own words, which name nothing of the app's: nothing has been sent to the server on this connection.
-  if (e instanceof WebServerError) return new HostingError('failed', e.message, { remedy: true });
-  return new HostingError('failed', 'The web server could not be reached. Try again.', { remedy: true });
+  return new HostingError('failed', 'SiteOrigin Builder couldn’t sign in to the web server. Try again, or check it under Web server with Test and connect.', { remedy: true });
 }
 
 /** Sign in for `work`, and close the connection once it is done, or as `at.signal` stops it. Signing in is said in the log in Builder's own words. */
@@ -189,8 +190,9 @@ async function appFound(remote: RemoteFolder, at: WebServerEnvAt, doing: string)
   // An app put there by hand, or another project's, is changed only once a publish of this project's has taken it on.
   if (!app || !(await ownApp(remote, at.target.folder, at.owner, app, wanted, { major: host.version.name, claims: true }))) return { setup: 'publish-first' };
   const vars = await varsNow(remote, at, host.homes);
-  if (vars === 'unread') throw unreadVars(doing);
-  return vars ? { vars, homes: host.homes } : { setup: 'publish-first' };
+  // The selector listed the app a moment ago: one it now lists nowhere is an answer that can't be read, not no app.
+  if (vars === 'unread' || vars === null) throw unreadVars(doing);
+  return { vars, homes: host.homes };
 }
 
 /** Whether something gave out under it rather than the server's own answer: the connection, or the call being stopped. */
@@ -251,8 +253,17 @@ export async function changeWebServerEnv(at: WebServerEnvAt, name: string, value
   const settle = async (remote: RemoteFolder, reply: SelectorReply | null): Promise<WebServerEnvChange> => {
     const now = await varsNow(remote, at, sent!.homes);
     if (now instanceof Map && sameVars(now, sent!.want)) return restart(remote);
+    // The one asked for is as asked, but the app's others aren't as sent (changed meanwhile, in cPanel say): the app
+    // isn't restarted with a set no one checked.
+    if (now instanceof Map && (removing ? !now.has(name) : now.get(name) === value))
+      throw new HostingError(
+        'failed',
+        `${name} was ${removing ? 'removed' : 'set'}, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.`,
+        { remedy: true }
+      );
     // The selector said it was done, or ended in failure, and lists the app otherwise: it didn't make the change.
-    if (reply && (reply.ok ? now instanceof Map : reply.sure)) {
+    // Listed in a way that can't be read, it may have made it.
+    if (reply && now instanceof Map && (reply.ok || reply.sure)) {
       if (removing && now instanceof Map && now.has(name)) throw new HostingError('failed', `The server’s Node.js selector kept ${name}, so it wasn’t removed. Remove it under the app in cPanel’s Setup Node.js App.`, { remedy: true });
       throw new HostingError('failed', `The server’s Node.js selector didn’t ${removing ? 'remove' : 'set'} ${name} (${reply.ok ? 'it said it had, but doesn’t list it so' : reply.why}). Try again, or ${removing ? 'remove' : 'set'} it under the app in cPanel’s Setup Node.js App.`, { remedy: true });
     }

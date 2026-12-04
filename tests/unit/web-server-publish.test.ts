@@ -1213,7 +1213,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(await c.hostingSetEnv({ bindingId: id, name: 'MAIL_KEY', source: 'entered', value: 'mail-second-value' })).toEqual({
       ok: true,
       variable: { name: 'MAIL_KEY', host: true, local: false },
-      notice: 'MAIL_KEY is set on the server, but the app couldn’t be restarted, so the live site doesn’t use it yet. Restart the app in cPanel’s Setup Node.js App.'
+      notice: 'MAIL_KEY is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.'
     });
     const text = logged.join('\n');
     expect(text).toMatch(/variables #\d+ \+\d+ms Node\.js selector: set the app’s variables: API_KEY set/);

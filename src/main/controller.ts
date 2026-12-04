@@ -10787,6 +10787,8 @@ export class Controller {
     if (blocked || !s) return blocked as HostingFailure;
     if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId) || typeof fingerprint !== 'string') return { ok: false, code: 'invalid', message: 'That is not a server to trust.' };
     if (this.hostingRun) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish.' };
+    // Nor while the app's variables are being changed on the server (#3342): that change signs in as accepted before.
+    if (this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the change being made at the host to finish.' };
     const seen = this.webServerSeen.get(bindingId);
     const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'The server’s identity changed since it was shown. Publish again to see it.' };
     if (!seen || seen.s !== s || seen.identity.fingerprint !== fingerprint) return changed;
@@ -11944,7 +11946,7 @@ export class Controller {
         ? await this.hostingEnvWrite(at, 'set', () => this.webServerEnvChange(at, name, sent).then((r) => void (restarted = r)), name, [sent, ...credentialSecrets(at.web.target)])
         : await this.hostingEnvWrite(at, 'set', (owned) => at.adapter.setEnv!(at.token, at.target, name, sent, undefined, owned), name, [sent, at.token]);
       if (refused) return refused;
-      return { ok: true, variable: { name, host: true, local }, ...(restarted ? {} : { notice: `${name} is set on the server, but the app couldn’t be restarted, so the live site doesn’t use it yet. Restart the app in cPanel’s Setup Node.js App.` }) };
+      return { ok: true, variable: { name, host: true, local }, ...(restarted ? {} : { notice: `${name} is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.` }) };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be set on the host.` };
     }
@@ -12038,7 +12040,7 @@ export class Controller {
         ? await this.hostingEnvWrite(at, 'remove', () => this.webServerEnvChange(at, name, null).then((r) => void (restarted = r)), name, credentialSecrets(at.web.target))
         : await this.hostingEnvWrite(at, 'remove', (owned) => at.adapter.removeEnv!(at.token, at.target, name, undefined, owned), name, [at.token]);
       if (refused) return refused;
-      return { ok: true, variable: { name, host: false, local }, ...(restarted ? {} : { notice: `${name} is removed from the server, but the app couldn’t be restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.` }) };
+      return { ok: true, variable: { name, host: false, local }, ...(restarted ? {} : { notice: `${name} is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.` }) };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be removed from the host.` };
     }

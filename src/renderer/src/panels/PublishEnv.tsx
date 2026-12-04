@@ -175,6 +175,9 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const active = review !== null;
   // Read again from the start when the review moves from the host to this computer, or back.
   const key = review && opening && binding ? `${opening}\n${binding.id}` : '';
+  // A web server's sign-in, accepted identity or app changed under the same target (#3342): FTPS in place of SFTP, say.
+  // What was read over the one before is another connection's, so it is read again from the start.
+  const connection = binding?.server ? JSON.stringify([binding.server, binding.app ?? null]) : '';
   const reviewNow = useRef(review);
   reviewNow.current = review;
   // What the variables set from this dialog are kept for: the project and its target, whether or not they can be read
@@ -193,6 +196,19 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   // Each variable's last change from this dialog: set, or removed.
   const [changed, setChanged] = useState<{ key: string; names: string[]; removed: string[] }>({ key: '', names: [], removed: [] });
   const [failures, setFailures] = useState<Record<string, string>>({});
+  // Each row's word that its change is saved but the app may not have restarted (a web server's, #3342): taken back
+  // once a later change restarts the app, as that runs every variable saved before it too.
+  const notices = useRef(new Map<string, string>());
+  const restartSaid = useCallback((name: string, notice: string | undefined) => {
+    if (notice) {
+      notices.current.set(name, notice);
+      setFailures((f) => ({ ...f, [name]: notice }));
+      return;
+    }
+    const said = new Map(notices.current);
+    notices.current.clear();
+    if (said.size) setFailures((f) => Object.fromEntries(Object.entries(f).filter(([n, text]) => said.get(n) !== text)));
+  }, []);
   const live = useRef(key);
   live.current = key;
   const scoped = useRef(scope);
@@ -251,9 +267,10 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
     setSetup(null);
     setProblem('');
     setFailures({});
+    notices.current.clear();
     if (key) refresh();
     return () => void reads.current++;
-  }, [key, review, refresh]);
+  }, [key, review, refresh, connection]);
 
   // Read again as the app comes back into focus: the .env edited in another editor, or the host's own settings.
   useEffect(() => {
@@ -320,9 +337,8 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
           if (live.current !== at) return 'stopped';
           if (r.ok) {
             setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
-            // Set, but not in use yet (a web server's app that couldn't be restarted): what to do about it.
-            const { notice } = r;
-            if (notice) setFailures((f) => ({ ...f, [name]: notice }));
+            // Set, but maybe not in use yet (a web server's app whose restart wasn't confirmed): what to do about it.
+            restartSaid(name, r.notice);
           } else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
           // What the host has now, whatever came of it: one that may or may not have taken the value says so itself.
           refresh();
@@ -335,7 +351,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         }
       }
     },
-    [refresh, host]
+    [refresh, host, restartSaid]
   );
 
   const remove = useCallback(
@@ -387,8 +403,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         if (live.current !== at) return false;
         if (r.ok) {
           setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: false } : v)) ?? now);
-          const { notice } = r;
-          if (notice) setFailures((f) => ({ ...f, [name]: notice }));
+          restartSaid(name, r.notice);
         } else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be removed from the host.` }));
         // What the host has now, whatever came of it.
         refresh();
@@ -401,7 +416,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         }
       }
     },
-    [refresh, host, provider]
+    [refresh, host, provider, restartSaid]
   );
 
   const confirmMissing = useCallback(

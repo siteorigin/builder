@@ -4342,7 +4342,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   describe('a full site’s variables on a web server’s Node.js app (#3342)', () => {
     const APP_BINDING = {
-      id: 'hb_6a6a6a6a6a6a6a6a6a6a6a6a',
+      // The ID a save of the app's server keeps (the harness's hostingSetWebServer).
+      id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a',
       provider: 'web-server',
       accountId: 'sftp://books@ftp.example.com:22',
       kind: 'app',
@@ -4365,7 +4366,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await section().locator('h4').innerText()).toBe('Variables on your web server');
       expect(await section().getByTestId('publish-env-setup').innerText()).toBe('The site’s code reads these. SiteOrigin Builder can’t set them on this server: add each one under the app in cPanel’s Setup Node.js App, then restart the app there.');
       expect(await section().getByTestId('publish-env-setup').locator('strong').innerText()).toBe('Setup Node.js App');
-      expect(await section().getByTestId('publish-env-row').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name))).toEqual(['API_KEY', 'PUBLIC_MAP_KEY']);
+      expect(await page.evaluate(`[...document.querySelectorAll('[data-testid="publish-env"] [data-testid="publish-env-row"]')].map((r) => r.dataset.name)`)).toEqual(['API_KEY', 'PUBLIC_MAP_KEY']);
       expect(await row('PUBLIC_MAP_KEY').innerText()).toContain('Public');
       // Nothing to set or remove here, and nothing said to be missing that couldn't be checked.
       expect(await section().getByRole('button').count()).toBe(0);
@@ -4375,11 +4376,35 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await page.getByRole('dialog', { name: /on your web server|couldn’t say/ }).count()).toBe(0);
     });
 
-    it('says to publish first where the app isn’t set up for the site yet', async () => {
+    it('says to publish first where the app isn’t set up for the site yet, and offers each one to set once it is', async () => {
       await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'publish-first', names: ['API_KEY'] };` });
       await expect.poll(() => section().getAttribute('data-setup')).toBe('publish-first');
       expect(await section().getByTestId('publish-env-setup').innerText()).toBe('The site’s code reads these. SiteOrigin Builder sets them on the app once it has published the site to it: publish the site, then set them here.');
       expect(await section().getByRole('button').count()).toBe(0);
+      // Published since: read again, its rows take the place of the words.
+      await page.evaluate("window.__envAnswer = undefined; window.__env = [{ name: 'API_KEY', host: false, local: false }]; window.dispatchEvent(new Event('focus'))");
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
+      expect(await section().getAttribute('data-setup')).toBeNull();
+      expect(await section().getByTestId('publish-env-setup').count()).toBe(0);
+      expect(await row('API_KEY').getByRole('button', { name: 'Set the value of API_KEY' }).count()).toBe(1);
+    });
+
+    it('reads them again when the app’s server is saved with another way of connecting, under the same target', async () => {
+      await open({ state: full(), setup: `${APP} window.__env = [{ name: 'API_KEY', host: true, local: false }];` });
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
+      // Over FTPS, the app's variables can't be asked about: what was read over SFTP is another connection's.
+      await page.evaluate("window.__envAnswer = { ok: true, setup: 'cpanel', names: ['API_KEY'] }");
+      const panel = page.getByTestId('web-server-host');
+      await page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes' }).click();
+      await panel.locator('button', { hasText: /^Change$/ }).click();
+      await panel.getByRole('radio', { name: 'FTPS' }).click();
+      await panel.locator('input[type="password"]').fill('s3cret-password');
+      await panel.getByLabel('App folder', { exact: true }).fill('apps/books');
+      await panel.getByRole('button', { name: 'Save changes' }).click();
+      await expect.poll(() => page.evaluate('window.__binding.server.protocol')).toBe('ftps');
+      expect(await page.evaluate('window.__binding.id')).toBe(APP_BINDING.id);
+      await expect.poll(() => section().getAttribute('data-setup')).toBe('cpanel');
+      expect(await row('API_KEY').getAttribute('data-place')).toBeNull();
     });
 
     it('sets and removes one on the app, saying the app is restarted, and what to do when it couldn’t be', async () => {
@@ -4399,10 +4424,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await row('MAIL_KEY').getByRole('button', { name: 'Set the value of MAIL_KEY' }).click();
       await row('MAIL_KEY').getByLabel('Value for MAIL_KEY on your web server').fill('mail-secret');
       await row('MAIL_KEY').getByRole('button', { name: 'Save on your web server' }).click();
-      const notice = 'MAIL_KEY is set on the server, but the app couldn’t be restarted, so the live site doesn’t use it yet. Restart the app in cPanel’s Setup Node.js App.';
+      const notice = 'MAIL_KEY is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.';
       await page.evaluate(`window.__env[1].host = true; window.__setHold = false; window.__settleSet({ ok: true, variable: { name: 'MAIL_KEY', host: true, local: false }, notice: ${JSON.stringify(notice)} })`);
       await expect.poll(() => row('MAIL_KEY').getAttribute('data-place')).toBe('host');
       expect(await row('MAIL_KEY').getByTestId('publish-env-failure').innerText()).toBe(notice);
+
+      // A later change that restarts the app runs MAIL_KEY too: its word is taken back.
+      await row('API_KEY').getByRole('button', { name: 'Set the value of API_KEY' }).click();
+      await row('API_KEY').getByLabel('Value for API_KEY on your web server').fill('api-secret');
+      await row('API_KEY').getByRole('button', { name: 'Save on your web server' }).click();
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
+      await expect.poll(() => row('MAIL_KEY').getByTestId('publish-env-failure').count()).toBe(0);
     });
   });
 
