@@ -355,7 +355,10 @@ const leave = (server) => {
 		return exit();
 	}
 	for (const [socket, res] of connections) {
-		if (!res) end(socket);
+		// Between requests, closed now; one taken over by an upgrade (no longer read as HTTP) is left to the app.
+		if (!res) {
+			if (socket.parser) end(socket);
+		}
 		// Answered with Connection: close; one already begun is closed once sent.
 		else if (!res.headersSent) res.shouldKeepAlive = false;
 	}
@@ -371,7 +374,9 @@ import('./index.js').then(
 				track(socket);
 				connections.set(socket, res);
 				res.once('finish', () => {
-					if (connections.get(socket) === res) connections.set(socket, null);
+					// A later answer already under way on the connection closes it in its turn.
+					if (connections.get(socket) !== res) return;
+					connections.set(socket, null);
 					if (leaving) end(socket);
 				});
 				// Leaving: a request on a connection already open is answered, and its connection closed.
@@ -394,8 +399,12 @@ import('./index.js').then(
 						const then = named();
 						if (then && then.key === own.key && then.release === now.release) leave(server);
 					};
-					res.once('close', go);
-					setTimeout(go, LEAVE_MS).unref();
+					const late = setTimeout(go, LEAVE_MS);
+					late.unref();
+					res.once('close', () => {
+						clearTimeout(late);
+						go();
+					});
 				} catch {}
 			});
 		} catch {}

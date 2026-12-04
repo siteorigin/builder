@@ -4,7 +4,7 @@
  * locator refuses.
  */
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { request, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
+import { Agent, request, type IncomingHttpHeaders, type IncomingMessage } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -203,6 +203,9 @@ function publishedApart(located: LocatedServerBuild): string {
   return app;
 }
 
+/** A connection of its own, asking to be kept open for more requests, as a host's proxy asks. */
+const keptOpen = () => new Agent({ keepAlive: true, maxSockets: 1 });
+
 /**
  * A POST to `path` on `socket`, on a connection of its own, that waits for the server's go-ahead (Expect: 100-continue)
  * before its body: `accepted` once the server has it as a request, its body sent only when `finish` is called, and
@@ -212,7 +215,7 @@ function openRequest(socket: string, path: string) {
   let finish: (body: string) => void = () => undefined;
   let accepted: Promise<void> = Promise.resolve();
   const response = new Promise<{ status: number; body: string; headers: IncomingHttpHeaders }>((resolve, reject) => {
-    const req = request({ socketPath: socket, path, method: 'POST', agent: false, headers: { host: 'books.example', 'content-type': 'text/plain', expect: '100-continue' }, signal: AbortSignal.timeout(30_000) }, (res) => {
+    const req = request({ socketPath: socket, path, method: 'POST', agent: keptOpen(), headers: { host: 'books.example', 'content-type': 'text/plain', expect: '100-continue' }, signal: AbortSignal.timeout(30_000) }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (d) => (body += d));
@@ -240,7 +243,7 @@ function unreadAnswer(socket: string, path: string, body: string) {
   let ended = false;
   let closed: Promise<void> = Promise.resolve();
   const answered = new Promise<void>((resolve, reject) => {
-    const req = request({ socketPath: socket, path, method: 'POST', agent: false, headers: { host: 'books.example', 'content-type': 'text/plain' }, signal: AbortSignal.timeout(30_000) }, (res) => {
+    const req = request({ socketPath: socket, path, method: 'POST', agent: keptOpen(), headers: { host: 'books.example', 'content-type': 'text/plain' }, signal: AbortSignal.timeout(30_000) }, (res) => {
       res.pause();
       answer = res;
       res.once('end', () => (ended = true));
