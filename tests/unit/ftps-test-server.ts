@@ -70,6 +70,11 @@ export interface FtpsHost {
   dropOneConnection: boolean;
   /** The most files being received at once, over every connection. */
   peakTransfers: number;
+  /**
+   * Milliseconds each file is held, counted as being received, before the server says it is stored: a slow line, so
+   * files sent over several connections are seen together however fast the machine running the test is.
+   */
+  storeDelay: number;
   /** Serve a new certificate from the next connection on; returns its fingerprint. */
   changeCertificate(): string;
   close(): Promise<void>;
@@ -130,6 +135,7 @@ export async function startFtpsHost(opts: { username?: string; password?: string
     received: new Map(),
     signIns: 0,
     peakTransfers: 0,
+    storeDelay: 0,
     maxConnections: null,
     turnedAway: 0,
     dropOneConnection: false,
@@ -319,7 +325,14 @@ export async function startFtpsHost(opts: { username?: string; password?: string
         const limit = arg.endsWith('.so-part') ? host.dropAfterBytes : null;
         let got = 0;
         host.peakTransfers = Math.max(host.peakTransfers, ++transfers);
-        data.once('close', () => transfers--);
+        // Received until the server answers for it, or its connection goes first.
+        let receiving = true;
+        let answering = false;
+        const received = () => {
+          if (receiving) transfers--;
+          receiving = false;
+        };
+        data.once('close', () => answering || received());
         const store = () => {
           const bytes = Buffer.concat(chunks);
           host.received.set(arg, (host.received.get(arg) ?? 0) + bytes.length);
@@ -360,9 +373,17 @@ export async function startFtpsHost(opts: { username?: string; password?: string
           if (dropped) return;
           const refusal = host.refuseStore?.(arg, Buffer.concat(chunks));
           if (refusal) return reply(refusal);
+          answering = true;
+          const stored = () => {
+            received();
+            reply('226 Stored');
+          };
           void store().then(
-            () => reply('226 Stored'),
-            () => reply('553 Could not store')
+            () => (host.storeDelay ? setTimeout(stored, host.storeDelay) : stored()),
+            () => {
+              received();
+              reply('553 Could not store');
+            }
           );
         });
         return;
