@@ -1665,9 +1665,9 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
       const c = new Controller(() => null);
       controllers.push(c);
       expect(c.hostingProviders.cloudflare?.id).toBe('cloudflare');
-      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_FULL_CAPABILITIES }]) });
+      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_FULL_CAPABILITIES, browserSignIn: true }]) });
       c.hostingServerBuilder = null;
-      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_CAPABILITIES }]) });
+      expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'cloudflare', available: true, connected: false, accounts: [], capabilities: CF_CAPABILITIES, browserSignIn: true }]) });
       expect(requests).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
@@ -1684,7 +1684,7 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
     controllers.push(fresh);
     c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
     try {
-      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Bookshop Ltd', method: 'token' }], capabilities: CF_FULL_CAPABILITIES }, connectionId: expect.stringMatching(/^hc_[0-9a-f]{24}$/), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
+      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: expect.stringMatching(/^hc_[0-9a-f]{24}$/), name: 'Bookshop Ltd', method: 'token' }], capabilities: CF_FULL_CAPABILITIES, browserSignIn: true }, connectionId: expect.stringMatching(/^hc_[0-9a-f]{24}$/), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
       const made = await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'pages');
       expect(made).toEqual({ ok: true, connectionId: expect.stringMatching(/^hc_/), site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' } });
       expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, connectionId: expect.stringMatching(/^hc_/), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }], sites: [{ id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' }] });

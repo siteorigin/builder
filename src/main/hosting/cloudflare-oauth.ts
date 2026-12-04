@@ -95,7 +95,7 @@ export const CLOUDFLARE_SCOPE_NAMES: Readonly<Record<string, string>> = {
  * `http://127.0.0.1:<port>/oauth/cloudflare/callback` on these five ports. Switched off until checked live (#2637).
  */
 export const CLOUDFLARE_OAUTH: CloudflareOAuthConfig = {
-  enabled: false,
+  enabled: true,
   clientId: '2c6412b8b0d3cbaddcb1523903636c1f',
   ports: [45890, 45891, 45892, 45893, 45894],
   scopes: CLOUDFLARE_OAUTH_SCOPES

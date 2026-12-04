@@ -816,12 +816,25 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
     expect(await c.hostingCreateSite('cloudflare', ACCOUNT, 'shop', 'pages', r.connectionId)).toMatchObject({ ok: false, code: 'permission-required', permission: { feature: 'pages', permissions: ['Pages Write'] } });
   });
 });
-describe('browser sign-in switched off', () => {
-  it('ships switched off, offering the prefilled API-token page instead', async () => {
-    expect(CLOUDFLARE_OAUTH.enabled).toBe(false);
-    expect(createCloudflareOAuth(CLOUDFLARE_OAUTH).signIn).toBeUndefined();
+describe('browser sign-in as shipped', () => {
+  it('ships switched on (#2637), with the registered client, its five ports and the scopes for a refresh token', async () => {
+    expect(CLOUDFLARE_OAUTH.enabled).toBe(true);
+    expect(CLOUDFLARE_OAUTH.clientId).toBe('2c6412b8b0d3cbaddcb1523903636c1f');
+    expect(CLOUDFLARE_OAUTH.ports).toEqual([45890, 45891, 45892, 45893, 45894]);
+    expect(cloudflareOAuthReady(CLOUDFLARE_OAUTH)).toBe(true);
+    expect(createCloudflareOAuth(CLOUDFLARE_OAUTH).signIn).toBeDefined();
     const c = new Controller(() => null);
     controllers.push(c);
+    const status = await c.hostingStatus();
+    expect(status.ok && status.connections.find((x) => x.provider === 'cloudflare')).toHaveProperty('browserSignIn', true);
+  });
+
+  it('offers the prefilled API-token page instead when switched off', async () => {
+    const off: CloudflareOAuthConfig = { ...CLOUDFLARE_OAUTH, enabled: false };
+    expect(createCloudflareOAuth(off).signIn).toBeUndefined();
+    const c = new Controller(() => null);
+    controllers.push(c);
+    c.hostingProviders = { ...c.hostingProviders, cloudflare: createCloudflareAdapter({ oauth: off }) };
     const status = await c.hostingStatus();
     expect(status.ok && status.connections.find((x) => x.provider === 'cloudflare')).not.toHaveProperty('browserSignIn');
     let opened = 0;
