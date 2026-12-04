@@ -1866,7 +1866,7 @@ export function Chat() {
 
   /** Send a request that failed on the AI setup again, as it was: same words, page, selection and images. */
   const retryRequest = (user: ChatMessage | undefined) => {
-    const c = continueContext(user, st, viewport, 'use Edit and try again');
+    const c = continueContext(user, st, viewport, 'send your request again');
     if ('error' in c) return toast(c.error, 'info');
     void send(user!.text, c.ctx);
   };

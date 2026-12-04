@@ -462,7 +462,7 @@ export function SettingsModal() {
     // What happened, in the provider's words; what to do about the key is said at the key. A model the server lists
     // can still fail to chat, which is why a local test sends a request rather than reading the list.
     const failedTitle = result?.stage === 'chat' ? 'The model did not answer' : result?.draft ? 'This key didn’t pass the test' : 'Connection failed';
-    if (result?.billing) return problem('This account needs credit', result.message);
+    if (result?.billing) return problem('Check this account’s billing', result.message);
     if (result && !result.ok) return problem(result.draft && keyRejected(result.message) ? `${isLocal ? 'The server' : label} didn’t accept this key` : failedTitle, result.message);
     // A looked-up model proves the key, not that a message would be answered: that takes credit, which nothing here reads.
     const unseen = result?.checked === 'model' ? 'Builder can’t see your credit until the first message.' : '';
@@ -553,7 +553,8 @@ export function SettingsModal() {
     const primary = !busy && view.tone !== 'ready' && (!unsavedKey || blocked) && server?.phase !== 'invalid';
     // A switch to another machine is a question with two answers, kept together.
     const keep = server?.phase === 'pending' && server.proposedHost ? { label: 'Keep current server', run: () => (server.revert(), focusById('settings-local-url')) } : null;
-    const second = keep ?? (unpaid ? { label: testingNow ? 'Testing…' : 'Test again', run: () => void (testingNow || runTest(server)) } : null);
+    const second = keep ?? (unpaid ? { label: testingNow ? 'Testing…' : 'Test again', // A pass takes this button away, so the keyboard goes to the one that stays.
+      run: () => void (testingNow || (focusById('settings-status-action'), runTest(server))) } : null);
     return (
       <div className={`settings-status ${view.tone}${keep ? ' choice' : ''}`}>
         <span className="settings-status-icon" aria-hidden="true">
@@ -616,7 +617,7 @@ export function SettingsModal() {
         // A failed test is not proof the key is wrong (the network or the model can fail too), so this is a note.
         draftFailed ? (
           <>
-            <span className="settings-note-strong">{test.billing ? 'The key can stay. Add credit, then test again.' : keyRejected(test.message) ? 'Paste a new key, then test it.' : 'Paste a corrected key, or test again if the problem was the connection.'}</span>
+            <span className="settings-note-strong">{test.billing ? 'The key can stay. Check the account’s billing, then test again.' : keyRejected(test.message) ? 'Paste a new key, then test it.' : 'Paste a corrected key, or test again if the problem was the connection.'}</span>
             {replacing[provider] && status.source === 'stored' && ' Saving replaces the key stored now, which can’t be recovered.'}
           </>
         ) : isLocal

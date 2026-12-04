@@ -119,11 +119,11 @@ export interface AdapterOptions {
 }
 
 /** Never says "API key": the key is fine, and the account behind it is what needs credit (#3388). */
-const NO_CREDIT = 'The provider account has no remaining credit or quota. A new account needs prepaid credit, added on the provider’s billing page, before its key can be used.';
+const NO_CREDIT = 'The provider account has no remaining credit or quota, or has reached a spending limit. Check its billing page: a new account needs prepaid credit before its key can be used.';
 const noCredit = () => ({ code: 'invalid_request' as const, message: NO_CREDIT, billing: true as const });
 /** OpenAI says it with a code; Anthropic with an ordinary `invalid_request_error` that only its words tell apart. */
-const NO_CREDIT_CODES = /insufficient_quota|billing/i;
-const NO_CREDIT_WORDS = /credit balance is too low/i;
+const NO_CREDIT_CODES = /insufficient_quota|billing|credit_balance|spend_limit/i;
+const NO_CREDIT_WORDS = /credit balance is too low|specified (workspace )?API usage limits/i;
 export const redact = (s: string) => s.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-…');
 
 /**
@@ -185,7 +185,7 @@ export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: 
   const msg = redact(String(err?.message ?? e));
   const codes = errorCodes(e);
   // Ahead of the status: no credit arrives as a 400, 402, 403 or 429, or inside a stream with none.
-  if (status === 402 || NO_CREDIT_CODES.test(codes) || ((!status || status === 400) && NO_CREDIT_WORDS.test(msg)) || (status === 429 && /insufficient_quota/.test(msg))) return noCredit();
+  if (status === 402 || NO_CREDIT_CODES.test(codes) || ((!status || status === 400) && NO_CREDIT_WORDS.test(msg)) || (status === 429 && /insufficient_quota|spend_limit_reached/.test(msg))) return noCredit();
   if (status === 401 || status === 403) return { code: 'auth', message: 'The API key was rejected. Check it in Settings.' };
   if (status === 429) return { code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs };
   if (status === 529 || (status && status >= 500)) return { code: 'overloaded', message: 'The provider is temporarily unavailable.', retryAfterMs };

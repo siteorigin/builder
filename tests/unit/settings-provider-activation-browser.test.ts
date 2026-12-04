@@ -204,11 +204,13 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
     await page.evaluate("bridge.test = { ok: false, message: 'The provider account has no remaining credit or quota.', billing: true }");
     await status.getByRole('button', { name: 'Test connection' }).click();
-    await status.filter({ hasText: 'This account needs credit' }).waitFor();
+    await status.filter({ hasText: 'Check this account’s billing' }).waitFor();
     await status.getByRole('button', { name: 'Open billing' }).click();
     const opened = await page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1]));
     expect(opened).toEqual(['https://platform.claude.com/settings/billing']);
-    await status.getByRole('button', { name: 'Test again' }).waitFor();
+    await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a answered.', checked: 'chat' }");
+    await status.getByRole('button', { name: 'Test again' }).click();
+    await status.filter({ hasText: 'responded.' }).waitFor();
   });
 
   it('saves a key that failed its test without switching Chat to it, and still offers Use', async () => {

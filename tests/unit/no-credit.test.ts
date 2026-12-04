@@ -24,9 +24,18 @@ describe('an account with no credit', () => {
     expect(classifyHttpError({ status: 402, message: 'Payment required' })).toMatchObject({ billing: true });
   });
 
+  it('knows an exhausted balance and a spending limit by their codes or words', () => {
+    expect(classifyHttpError({ status: 429, message: 'x', code: 'credit_balance_exhausted' })).toMatchObject({ billing: true });
+    expect(classifyHttpError({ status: 429, message: 'x', code: 'project_spend_limit_exceeded' })).toMatchObject({ billing: true });
+    expect(classifyHttpError({ status: 429, message: '429 {"error":{"details":{"error_code":"enforced_spend_limit_reached"}}}' })).toMatchObject({ billing: true });
+    expect(classifyHttpError({ status: 400, message: 'You have reached your specified API usage limits.' })).toMatchObject({ billing: true });
+  });
+
   it('leaves other refusals alone', () => {
     expect(classifyHttpError({ status: 401, message: 'bad key' })).toMatchObject({ code: 'auth' });
+    expect(classifyHttpError({ status: 401, message: 'bad key' })).not.toHaveProperty('billing');
     expect(classifyHttpError({ status: 429, message: 'slow down', code: 'rate_limit_exceeded' })).toMatchObject({ code: 'rate_limit' });
+    expect(classifyHttpError({ status: 429, message: 'slow down' })).not.toHaveProperty('billing');
     expect(classifyHttpError({ status: 400, message: 'bad request' })).not.toHaveProperty('billing');
   });
 });
@@ -43,6 +52,11 @@ describe('what a connection test claims', () => {
   it('says so when the model answered', async () => {
     const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', replies(answer(403, { error: { message: 'no' } }), answer(200, { id: 'r', status: 'completed', output: [] })));
     expect(r).toMatchObject({ ok: true, checked: 'chat' });
+  });
+
+  it('reads the quota a failed test request names only in its type', async () => {
+    const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', replies(answer(403, { error: { message: 'no' } }), answer(200, { id: 'r', status: 'failed', output: [], error: { code: null, type: 'insufficient_quota', message: 'x' } })));
+    expect(r).toMatchObject({ ok: false, billing: true });
   });
 
   it('reports no credit from a test request that failed inside a 200', async () => {

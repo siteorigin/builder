@@ -199,7 +199,7 @@ export async function testOpenAI(apiKey: string, model: string, opts: AdapterOpt
         const r = await c.responses.create({ model, input: 'Reply with OK.', max_output_tokens: PING_TOKENS, store: false });
         // A tiny budget usually ends "incomplete", which still proves the key can use the model.
         if (r.status === 'completed' || r.status === 'incomplete') return { ok: true, message: `Connected. ${model} responded.`, checked: 'chat' };
-        const known = classifyProviderCode(r.error?.code, r.error?.message);
+        const known = classifyProviderCode(errorCodes(r), r.error?.message);
         if (known?.billing) return { ok: false, message: known.message, billing: true };
         return { ok: false, message: r.error?.message ? `${model}: ${r.error.message}` : `${model} did not respond.` };
       } catch (e2) {

@@ -548,6 +548,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
   });
 
   it('offers the billing page, not a rewrite of the request, when the account has no credit (#3388)', async () => {
+    // The run has ended, so the composer would otherwise take the request back.
+    await page.evaluate("so.ended('failed')");
     await page.evaluate("so.result({ status: 'failed', ask: false, repair: 'billing', summary: 'The AI request failed: no remaining credit.' }, { provider: 'openai', id: 'gpt-a', label: 'GPT A' })");
     const card = page.locator('[data-message-id="m_live"] .result-card');
     await card.getByRole('button', { name: 'Open billing' }).click();
