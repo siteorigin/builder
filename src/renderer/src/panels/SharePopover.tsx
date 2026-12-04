@@ -883,7 +883,7 @@ function GuestRow({ run, live, guest, at, disabled, joined, rolesHint }: { run: 
   const ai = live.ai[guest.guestId];
   const aiBlocked = !!ai?.allowed && !!hostAiProblem(providers, settings);
   // With AI features off here (#3385), a collaborator's row says nothing about AI and offers none.
-  const aiOn = settings?.ai.enabled !== false;
+  const aiOn = settings?.ai?.enabled !== false;
   const aiSummary: ReactNode =
     // Open, the AI's switch, its problem and its count are said in the settings below, so not here as well.
     guest.role !== 'collaborator' || expanded || !aiOn ? null : aiBlocked ? (

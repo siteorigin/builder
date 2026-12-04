@@ -2550,7 +2550,7 @@ export function Toasts() {
   });
   const snapshot = useStore((s) => s.snapshot);
   // Stop AI applies to the request still running, and never once AI features are off (#3385): that already stopped it.
-  const aiRunId = useStore((s) => (s.snapshot?.aiBusy && s.settings?.ai.enabled !== false ? (s.snapshot.aiRunId ?? null) : null));
+  const aiRunId = useStore((s) => (s.snapshot?.aiBusy && s.settings?.ai?.enabled !== false ? (s.snapshot.aiRunId ?? null) : null));
   const dialogOpen = useDialogOpen();
   const previewing = useStore((s) => s.mode === 'preview');
   const savedRetired = useStore((s) => s.savedRetired);

@@ -296,7 +296,7 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
 }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
-  const canFix = useStore((s) => s.settings?.ai.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
+  const canFix = useStore((s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
   const [src, setSrc] = useState<{ source: string; hash: string; path: string; editable: boolean } | null>(null);
   // The file was edited outside the app into code with errors, so it was not loaded: what shows is the version that
   // last loaded, and saving waits for the file to be put right rather than write over the edit (#1533).
@@ -1037,7 +1037,7 @@ export function NewCodeComponentModal() {
   const latest = useRef({ close: () => {}, create: () => {}, request: () => {} });
   useSaveKey(body, () => latest.current.request());
   // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
-  const canFix = useStore((s) => s.settings?.ai.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
+  const canFix = useStore((s) => s.settings?.ai?.enabled !== false && !!s.providers.find((p) => p.id === s.settings?.ai.provider)?.configured);
   const [liveErrors, setLiveErrors] = useState(0);
   const [liveLine, setLiveLine] = useState<number | undefined>();
   const [liveChecking, setLiveChecking] = useState(true);

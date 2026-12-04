@@ -1612,7 +1612,7 @@ export const selectChatImages = (s: State) => imagesFor(s.chatImages, s.conversa
 export function attachToChat(opening: string, assetId: string) {
   const s = getState();
   // No AI column to attach to while AI features are off (#3385).
-  if (s.snapshot?.workspaceKey !== opening || s.settings?.ai.enabled === false) return;
+  if (s.snapshot?.workspaceKey !== opening || s.settings?.ai?.enabled === false) return;
   const asset = s.snapshot.state.assets.assets[assetId];
   if (asset?.kind !== 'image') return toast('That image is no longer in Assets.', 'info');
   if (!s.conversation) return toast('The AI conversation is still loading. Try again in a moment.', 'info');
@@ -2282,7 +2282,7 @@ async function writeTyped(
 function refuseWhileAiBusy(typed: { base: ProjectSnapshot | null; text: string | null; seq: number; rename: PendingRename | null } | null, operations: EditOperation[], label: string): string {
   if (typed?.base && holdEdit(typed.base, operations, label, { text: typed.text, seq: typed.seq, rename: typed.rename })) return HELD_MESSAGE;
   // With AI features off (#3385) the request is already stopping, its changes being undone: nothing to stop.
-  const off = getState().settings?.ai.enabled === false;
+  const off = getState().settings?.ai?.enabled === false;
   const message = off ? 'The AI’s last changes are being undone. Edit again in a moment.' : 'The AI is making changes. Stop it to edit manually.';
   // The notice outlives the request, so Stop AI is offered only for a request it can name, never a later one.
   const stops = off ? undefined : getState().snapshot?.aiRunId;

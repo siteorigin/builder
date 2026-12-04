@@ -5,4 +5,4 @@ import type { AppSettings } from '@shared/api';
  * control goes (the AI column and its rail button, Edit with AI, Write and Fix with AI, the AI commands, the shortcut)
  * and the main process sends nothing to any provider. Settings not loaded yet count as on, as the default is.
  */
-export const aiFeaturesOn = (s: { settings?: Pick<AppSettings, 'ai'> | null }): boolean => s.settings?.ai.enabled !== false;
+export const aiFeaturesOn = (s: { settings?: Pick<AppSettings, 'ai'> | null }): boolean => s.settings?.ai?.enabled !== false;

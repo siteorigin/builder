@@ -21,7 +21,7 @@ export async function setAiFeatures(enabled: boolean): Promise<boolean> {
     return true;
   } catch (e) {
     const reason = e instanceof Error && e.message ? e.message : 'Something went wrong.';
-    const now = getState().settings?.ai.enabled !== false;
+    const now = getState().settings?.ai?.enabled !== false;
     retire();
     unsaved = toastWithId(
       now === enabled

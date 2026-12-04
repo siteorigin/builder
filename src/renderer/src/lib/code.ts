@@ -26,7 +26,7 @@ export async function prepareCodeForSave(source: string, onStatus: (s: string | 
   }
   const provider = getState().providers.find((p) => p.id === getState().settings?.ai.provider);
   // With AI features off (#3385) nothing is sent, and nothing suggests setting a provider up.
-  const aiOn = getState().settings?.ai.enabled !== false;
+  const aiOn = getState().settings?.ai?.enabled !== false;
   if (aiOn && provider?.configured) {
     onStatus(`Found ${check.errors.length} problem${check.errors.length === 1 ? '' : 's'}. Fixing automatically…`);
     const fix = await api.ai.fixCode(source, manifest?.definitionId);

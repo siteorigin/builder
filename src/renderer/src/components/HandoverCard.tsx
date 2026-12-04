@@ -44,7 +44,7 @@ export function HandoverCard() {
   const providers = useStore((s) => s.providers);
   const chosen = useStore((s) => s.settings?.ai.provider);
   // No AI card while AI features are off (#3385).
-  const aiOn = useStore((s) => s.settings?.ai.enabled !== false);
+  const aiOn = useStore((s) => s.settings?.ai?.enabled !== false);
   const connected = !!providers.find((p) => p.id === chosen)?.configured;
   // Opened read-only (another window has it): nothing can be saved or exported from here, so those wait.
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
