@@ -2653,9 +2653,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => panel.getByRole('alert').innerText()).toContain('The server has no folder elsewhere/new-site');
     await panel.getByLabel('Folder', { exact: true }).fill('public_html/new-site');
     await panel.getByLabel('User name').fill('someone-else');
+    // Another account has no saved password: one is asked for at its field before the server is.
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('Enter the password for this account.');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(4);
+    await panel.locator('input[type="password"]').fill('another-password');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(5);
     await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(6);
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").slice(3).map((c) => [c[1].username, c[1].folder, c[1].makeFolder])')).toEqual([
@@ -3115,8 +3121,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].protocol, c[1].username, c[1].folder, c[1].appRoot])')).toEqual([
       ['sftp', 'nonode', '.', 'apps/shop'],
       ['sftp', 'nonode', '.', 'apps/shop'],
-      // The saved home folder, as the form shows it again: empty.
-      ['sftp', 'nonode', '', 'apps/shop']
+      // The saved home folder, as the form shows it again.
+      ['sftp', 'nonode', '.', 'apps/shop']
     ]);
   });
 
