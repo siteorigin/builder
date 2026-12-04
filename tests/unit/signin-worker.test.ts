@@ -24,7 +24,7 @@ type Worker = Awaited<ReturnType<typeof unstable_startWorker>>;
 
 /** Netlify as the Worker sees it: the codes its authorize step issued, and every token request it received. */
 class FakeNetlify {
-  readonly codes = new Map<string, { redirectUri: string; challenge: string }>();
+  readonly codes = new Map<string, { redirectUri: string }>();
   readonly tokenRequests: Array<Record<string, string>> = [];
   readonly unexpected: string[] = [];
   /** When set, the token endpoint refuses every exchange, as Netlify does a code it no longer honours. */
@@ -36,10 +36,12 @@ class FakeNetlify {
     expect(url.origin + url.pathname).toBe('https://app.netlify.com/authorize');
     expect(url.searchParams.get('response_type')).toBe('code');
     expect(url.searchParams.get('client_id')).toBe(CLIENT_ID);
-    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    // Netlify takes no PKCE, so none goes to its authorize page.
+    expect(url.searchParams.has('code_challenge')).toBe(false);
+    expect(url.searchParams.has('code_challenge_method')).toBe(false);
     const code = `code-${randomBytes(12).toString('hex')}`;
     const redirectUri = url.searchParams.get('redirect_uri')!;
-    this.codes.set(code, { redirectUri, challenge: url.searchParams.get('code_challenge')! });
+    this.codes.set(code, { redirectUri });
     return { code, state: url.searchParams.get('state')!, redirectUri };
   }
 
@@ -59,7 +61,8 @@ class FakeNetlify {
       form.client_id === CLIENT_ID &&
       form.client_secret === CLIENT_SECRET &&
       form.redirect_uri === issued.redirectUri &&
-      pkce(form.code_verifier) === issued.challenge;
+      // As the real Netlify does (#2627): a code exchanged with any code_verifier is refused, since it stored none.
+      !('code_verifier' in form);
     if (!valid) return SimulatedResponse.json({ error: 'invalid_grant', error_description: 'The provided authorization grant is invalid.' }, { status: 401 });
     return SimulatedResponse.json({ access_token: `token-for-${form.code}`, token_type: 'Bearer', created_at: 1 });
   };
@@ -287,7 +290,7 @@ describe('a sign-in', () => {
     expectPrivate(exchanged.headers);
     expect(exchanged.body).toEqual({ provider: 'netlify', accessToken: `token-for-${flow.code}`, tokenType: 'Bearer' });
     expect(signIn.netlify.tokenRequests.slice(requestsBefore)).toEqual([
-      { grant_type: 'authorization_code', code: flow.code, redirect_uri: flow.redirectUri, client_id: CLIENT_ID, client_secret: CLIENT_SECRET, code_verifier: flow.verifier }
+      { grant_type: 'authorization_code', code: flow.code, redirect_uri: flow.redirectUri, client_id: CLIENT_ID, client_secret: CLIENT_SECRET }
     ]);
 
     // The attempt is gone: the same exchange again never reaches Netlify.

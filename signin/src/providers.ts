@@ -33,16 +33,17 @@ interface Provider {
 
 const PROVIDERS: Record<SignInProvider, Provider> = {
   // Netlify's OAuth applications (https://app.netlify.com/user/applications). Its tokens don't expire, and it sends
-  // no refresh token. The app's PKCE challenge goes to Netlify too: where it honours PKCE, it binds the code to the
-  // app's verifier as well as the Worker's own check does.
+  // no refresh token. Netlify takes no PKCE: its authorize page drops a challenge, and its token endpoint then refuses
+  // any code sent with a `code_verifier` (checked live, #2627). So nothing of PKCE goes to Netlify, and only the
+  // Worker's own check binds the code to the app's verifier.
   netlify: {
     credentials: (env) => pair(env.NETLIFY_CLIENT_ID, env.NETLIFY_CLIENT_SECRET),
     tokenType: 'Bearer',
-    authorizeUrl: (_shop, { clientId, redirectUri, state, codeChallenge }) =>
-      withQuery('https://app.netlify.com/authorize', { response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state, code_challenge: codeChallenge, code_challenge_method: 'S256' }),
+    authorizeUrl: (_shop, { clientId, redirectUri, state }) =>
+      withQuery('https://app.netlify.com/authorize', { response_type: 'code', client_id: clientId, redirect_uri: redirectUri, state }),
     tokenUrl: () => 'https://api.netlify.com/oauth/token',
-    tokenBody: ({ clientId, clientSecret, code, codeVerifier, redirectUri }) =>
-      new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: clientId, client_secret: clientSecret, code_verifier: codeVerifier })
+    tokenBody: ({ clientId, clientSecret, code, redirectUri }) =>
+      new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: clientId, client_secret: clientSecret })
   },
   // A Shopify app's authorization code grant (https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens/authorization-code-grant).
   // Shopify takes no PKCE, so only the Worker's own check binds the code to the app's verifier. It signs its callback

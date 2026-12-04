@@ -50,9 +50,9 @@ Refusals are JSON, `{ "error": "<code>" }`, with the codes in `SignInError` (`pr
 cross TLS. Anything that fails inside the Worker (storage, the limiter) answers `500 { "error": "unavailable" }` with
 the same headers as every other answer.
 
-The app's PKCE challenge also goes to Netlify's authorize URL, and its verifier to the token request, so Netlify binds
-the code to it as well where it honours PKCE. Shopify takes no PKCE, so nothing of it goes to a store. The Worker's own
-check doesn't depend on either.
+Neither Netlify nor Shopify takes PKCE, so nothing of it goes to either: only the Worker's own check binds a code to the
+app's verifier. Netlify's authorize page drops a challenge it is given, and its token endpoint then refuses the code if
+the request carries any `code_verifier` (checked live, #2627).
 
 ### Shopify
 
@@ -171,7 +171,7 @@ The steps below use `signin.example.com` for the host of a Worker of your own.
    '{"provider":"netlify","port":50000,"codeChallenge":"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM","codeChallengeMethod":"S256"}'`
    answers `200` with an `authorizeUrl`; opening that URL shows Netlify's authorize page for your application.
    Then sign in once for real from the app. The offline tests use a fake Netlify, so only a real sign-in shows that
-   Netlify accepts the Worker's token request, including the PKCE parameters it passes on.
+   Netlify accepts the Worker's token request.
 
    The app has no Shopify sign-in yet, so check Shopify by hand against a development store, after releasing an app
    version with the redirection URL and scopes. Start with the same challenge and

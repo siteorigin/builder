@@ -208,10 +208,11 @@ export function createNetlifyOAuth(config: NetlifyOAuthConfig, opts: NetlifyOAut
 
   /**
    * Whether `href` is Netlify's authorize page for this attempt: Netlify's own page, carrying this attempt's state and
-   * challenge, with the code to come back to the Worker's callback. Anything else (a Worker misconfigured, or not the
+   * no PKCE (Netlify takes none, and refuses the code of a sign-in that carried it on: signin/src/providers.ts), with
+   * the code to come back to the Worker's callback. Anything else (a Worker misconfigured, or not the
    * app's) is never opened.
    */
-  function authorizeOk(href: unknown, state: string, challenge: string): href is string {
+  function authorizeOk(href: unknown, state: string): href is string {
     if (typeof href !== 'string') return false;
     let u: URL;
     try {
@@ -225,8 +226,8 @@ export function createNetlifyOAuth(config: NetlifyOAuthConfig, opts: NetlifyOAut
     return (
       one('response_type') === 'code' &&
       one('state') === state &&
-      one('code_challenge') === challenge &&
-      one('code_challenge_method') === 'S256' &&
+      !q.has('code_challenge') &&
+      !q.has('code_challenge_method') &&
       one('redirect_uri') === `${worker}${signInCallbackPath('netlify')}` &&
       !!one('client_id')
     );
@@ -247,7 +248,7 @@ export function createNetlifyOAuth(config: NetlifyOAuthConfig, opts: NetlifyOAut
         throw e instanceof HostingError ? e : refusal(e, 'start');
       }
       const v = answer as { state?: unknown; authorizeUrl?: unknown };
-      if (typeof v.state !== 'string' || !SIGNIN_STATE_RE.test(v.state) || !authorizeOk(v.authorizeUrl, v.state, challenge)) throw new HostingError('failed', UNREADABLE);
+      if (typeof v.state !== 'string' || !SIGNIN_STATE_RE.test(v.state) || !authorizeOk(v.authorizeUrl, v.state)) throw new HostingError('failed', UNREADABLE);
       const state = v.state;
       return {
         url: v.authorizeUrl,
