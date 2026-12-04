@@ -18,7 +18,7 @@
   /* At the narrowest, the icon (Font library, Import from URL) and Add close up so both stay whole, with room for wider
      system fonts (Linux's). Should the words still not fit, the title gives way, never the buttons or the sidebar's edge. */
   .side-panel.narrow .panel-head.asset-head { gap: 2px; padding: 0 8px 0 12px; }
-  .side-panel.narrow .panel-head.asset-head > .asset-lib { width: 24px; height: 26px; }
+  .side-panel.narrow .panel-head.asset-head > .asset-lib { width: 24px; }
   .side-panel.narrow .panel-head.asset-head > .btn.asset-add { gap: 4px; padding: 0 7px 0 5px; }
   .panel-head.asset-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   /* Images, Videos, Fonts, Documents and Audio, each its own view: a long grid never buries the others. All five are

@@ -10,6 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://share-same-name.test';
@@ -150,5 +151,10 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await names(p, '.live-waiting')).toEqual(['Clara Copy', 'Clara Copy (2)']);
     expect(await labels(p, '.live-waiting .live-row.settled')).toEqual([expect.stringMatching(/^Clara Copy: /)]);
     expect(await labels(p, '.live-waiting .live-answers')).toEqual(['Answer Clara Copy (2)']);
+  });
+
+  it('draws Copy link as tall as the invite link (#3389)', async () => {
+    const p = await open([]);
+    await expect.poll(() => controlHeights(p.locator('.share-link'))).toEqual([26, 26]);
   });
 });

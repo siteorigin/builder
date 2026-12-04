@@ -106,10 +106,12 @@
   .table-col { display: flex; align-items: flex-start; gap: 4px; }
   .table-col-num { flex: none; width: 16px; height: 26px; display: grid; place-items: center end; font-size: 12px; font-weight: 600; color: var(--text-3); }
   .table-col > .table-wrap { flex: 1; margin-right: 2px; }
-  .table-col > :is(.table-move, .table-remove) { flex: none; margin-top: 1px; }
+  .table-col > :is(.table-move, .table-remove) { flex: none; }
+  /* As tall as the name beside them, and no wider than before, so the name keeps its room and the heading its place. */
+  .table-col .icon-btn.md { width: 24px; }
   .table-col > .table-remove { margin-left: 6px; }
   /* A column's alignment, beside its name: short enough to leave the name most of the row. */
-  .table-col > .table-col-align { flex: none; width: 76px; margin-top: 1px; }
+  .table-col > .table-col-align { flex: none; width: 76px; }
   /* Over the rows, each word over the control it names: the name after the 20px number, the alignment over its
      76px menu, clear of the move pair and Remove (88px) at the end. */
   .table-cols-head { display: flex; gap: 6px; padding: 0 88px 0 20px; margin-bottom: -2px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); }

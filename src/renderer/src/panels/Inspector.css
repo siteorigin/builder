@@ -105,13 +105,11 @@
   /* A property: its name and actions on one line, then what it is and Required across the whole row. */
   .contract-item { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .contract-row { display: flex; align-items: flex-start; gap: 2px; }
-  /* Icon buttons line up with the 26px name field beside them. */
+  /* A slot's icon buttons, beside its name in text. A row with a name field takes that field's height instead
+     (.icon-btn.md beside a 26px one, .icon-btn beside a 30px one), from the top. */
   .contract-row > .icon-btn.sm { margin-top: 1px; }
   /* A property's actions: one Tab stop, the arrow keys move between them (RowActions). */
   .contract-row-actions { display: flex; flex: none; gap: 2px; }
-  .contract-row-actions > .icon-btn.sm { margin-top: 1px; }
-  /* Beside a 30px name (a state's), centred on it. */
-  .field .contract-row > .icon-btn.sm { margin-top: 3px; }
   .contract-row-main { display: flex; flex: 1 1 auto; flex-direction: column; gap: 3px; min-width: 0; }
   .contract-row-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
   .contract-row-line > .contract-meta { flex: 1 1 0; min-width: 0; }

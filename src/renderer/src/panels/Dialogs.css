@@ -260,7 +260,7 @@
   .version-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 500; overflow-wrap: anywhere; line-height: 1.35; }
   .version-text small { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   /* Renaming swaps the name for a field of the same line height, so the row keeps its height and its columns. */
-  .version-rename { height: 24px; margin: -3px 0 -3px -5px; padding: 0 4px; font-weight: 500; }
+  .version-rename { height: 26px; margin: -5px 0 -3px -5px; padding: 2px 4px 0; font-weight: 500; }
   /* Its ring is drawn inside the field, so it never covers the date line under it. */
   .version-rename:focus { outline-offset: -1px; }
   .version-pinned { color: var(--accent-text); font-weight: 500; }

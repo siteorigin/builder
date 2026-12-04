@@ -516,7 +516,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                         {editing ? (
                           <Tooltip label="Save name">
                             <button
-                              className="icon-btn version-rename-save"
+                              className="icon-btn md version-rename-save"
                               aria-label="Save name"
                               // Pressed, not clicked: the field keeps focus, so its blur doesn't save first.
                               onMouseDown={(e) => e.preventDefault()}
@@ -529,7 +529,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                         ) : (
                           <Tooltip label="Rename" state={listBlocked ? `Can’t rename: ${listBlocked}` : undefined}>
                             <button
-                              className="icon-btn"
+                              className="icon-btn md"
                               data-row-action="rename"
                               aria-label={`Rename ${who}`}
                               aria-disabled={!!listBlocked || undefined}
@@ -542,7 +542,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                         )}
                         <Tooltip label={v.pinned ? 'Unpin' : 'Pin'} state={listBlocked ? `Can’t ${v.pinned ? 'unpin' : 'pin'}: ${listBlocked}` : v.pinned ? undefined : 'Protects it from deletion'}>
                           <button
-                            className="icon-btn"
+                            className="icon-btn md"
                             data-row-action="pin"
                             aria-label={`${v.pinned ? 'Unpin' : 'Pin'} ${who}`}
                             aria-disabled={!!listBlocked || undefined}
@@ -554,7 +554,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
                         </Tooltip>
                         <Tooltip label="Delete" state={listBlocked ? `Can’t delete: ${listBlocked}` : v.pinned ? 'Unpin it to delete it' : undefined}>
                           <button
-                            className="icon-btn"
+                            className="icon-btn md"
                             aria-label={`Delete ${who}`}
                             aria-disabled={!!listBlocked || !!v.pinned || undefined}
                             onClick={() => !listBlocked && !v.pinned && void remove(v)}

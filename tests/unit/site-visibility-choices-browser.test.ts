@@ -15,6 +15,7 @@ import '../../src/renderer/src/styles/primitives.css?raw';
 import '../../src/renderer/src/panels/SiteStyles.css?raw';
 import sectionSource from '../../src/renderer/src/panels/SiteVisibility.tsx?raw';
 import { PANEL_DEFAULTS, PANEL_LIMITS } from '../../src/renderer/src/lib/layout';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://site-visibility.test';
@@ -206,6 +207,13 @@ describe.skipIf(!browserInstalled)('Who can see the site fits its dock', { timeo
         expect(o.beside, o.label).toBeGreaterThanOrEqual(0);
       }
     }
+    expect(errors).toEqual([]);
+  });
+
+  it('draws the password’s button as tall as its field (#3389)', async () => {
+    await page.setViewportSize({ width: PANEL_DEFAULTS.right, height: 900 });
+    await page.getByRole('radio', { name: 'Password protected', exact: true }).click();
+    expect(await controlHeights(page.getByTestId('site-password'))).toEqual([30, 30]);
     expect(errors).toEqual([]);
   });
 });

@@ -13,6 +13,7 @@ import { findTheme } from '@catalogue/index';
 import { FONT_LIBRARY } from '@catalogue/font-library';
 import { installedFonts } from '@catalogue/fonts';
 import type { AssetRecord } from '@shared/types';
+import { appCss, controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://font-library.test';
@@ -152,6 +153,12 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await page.locator('#font').selectOption({ label: 'Outfit (sans-serif)' });
     await expect.poll(chosen).toEqual(["'Outfit', system-ui, sans-serif"]);
     expect(await calls()).toEqual([[{ source: 'bundled', id: 'outfit' }, 'opening-1']]);
+  });
+
+  it('draws its buttons as tall as the font select (#3389)', async () => {
+    await open();
+    await page.addStyleTag({ content: appCss('panels/AssetsPanel.css') });
+    expect(await controlHeights(page.locator('.font-select'))).toEqual([26, 26, 26]);
   });
 
   it('chooses nothing when the project closed before the family was added', async () => {

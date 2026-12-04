@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://table-import.test';
@@ -167,6 +168,10 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await shot(page, 'editor');
     await page.getByRole('button', { name: 'Soup · £5', exact: true }).click();
     await shot(page, 'open-row');
+    // Move up, Move down, Duplicate row and Remove row share one height (#3389).
+    expect(await controlHeights(page.locator('.table-row-tools'))).toEqual([26, 26, 26, 26]);
+    // A column's name, alignment, moves and Remove do too.
+    expect(await controlHeights(page.locator('.table-col').first())).toEqual([26, 26, 26, 26, 26]);
     await page.getByRole('button', { name: 'Duplicate row Soup · £5' }).click();
     await expect.poll(() => page.locator('.table-grid-row').count()).toBe(2);
     await expect.poll(() => openAt(page)).toBe(1);

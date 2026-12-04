@@ -94,7 +94,7 @@ function SitePasswordField({ isSet, node, onChange, opening, readOnly }: { isSet
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), void save())}
         />
-        <button type="button" className="btn btn-sm" disabled={busy || readOnly || value.length < PASSWORD_MIN} onClick={() => void save()}>
+        <button type="button" className="btn" disabled={busy || readOnly || value.length < PASSWORD_MIN} onClick={() => void save()}>
           {isSet ? 'Change' : 'Set password'}
         </button>
       </div>

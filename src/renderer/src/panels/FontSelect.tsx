@@ -180,12 +180,12 @@ export function FontSelect({
     <div className="font-select">
       {select}
       <Tooltip label="Browse fonts" state="Use a font from the library here">
-        <button type="button" className="icon-btn sm" aria-label={`Browse the font library for ${importable}`} disabled={!!adding} onClick={() => setBrowsing(true)}>
+        <button type="button" className="icon-btn md" aria-label={`Browse the font library for ${importable}`} disabled={!!adding} onClick={() => setBrowsing(true)}>
           <Library />
         </button>
       </Tooltip>
       <Tooltip label="Add a font file" state="Use it here">
-        <button type="button" className="icon-btn sm" aria-label={`Add a font file for ${importable}`} disabled={!!adding} onClick={() => void importFont()}>
+        <button type="button" className="icon-btn md" aria-label={`Add a font file for ${importable}`} disabled={!!adding} onClick={() => void importFont()}>
           <Upload />
         </button>
       </Tooltip>

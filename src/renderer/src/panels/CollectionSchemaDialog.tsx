@@ -387,7 +387,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
                     }
                   />
                   <Tooltip label="Remove grouping">
-                    <button type="button" className="icon-btn sm" aria-label={`Remove ${t.label || t.id || `grouping ${i + 1}`}`} onClick={() => removeGrouping(i)}>
+                    <button type="button" className="icon-btn" aria-label={`Remove ${t.label || t.id || `grouping ${i + 1}`}`} onClick={() => removeGrouping(i)}>
                       <Trash2 />
                     </button>
                   </Tooltip>

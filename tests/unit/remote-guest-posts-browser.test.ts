@@ -12,6 +12,7 @@ import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { AssetRecord, ProjectState } from '@shared/types';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://remote-guest-posts.test';
@@ -198,6 +199,17 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
         return b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth;
       });
     expect(fits).toBe(true);
+  });
+
+  it.each([null, 'collaborator'] as const)('draws every button of the writer’s bar at one height (#3389), for %s', async (role) => {
+    await load(role, 'en_draft1');
+    // Focus writing, Preview, the way to publish or save, and More.
+    expect(await controlHeights(bar())).toEqual([26, 26, 26, 26]);
+    // A label too long for its line wraps, and the buttons beside it grow with it.
+    await page.addStyleTag({ content: '.post-bar-actions .btn:not(.post-preview-btn) { width: 48px; white-space: normal; }' });
+    const wrapped = await controlHeights(bar());
+    expect(Math.max(...wrapped)).toBeGreaterThan(26);
+    expect(new Set(wrapped)).toEqual(new Set([wrapped[0]]));
   });
 
   it('offers the host everything as before', async () => {

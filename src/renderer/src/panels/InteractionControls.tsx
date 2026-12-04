@@ -142,7 +142,7 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
           </div>
           <Tooltip label="Remove">
             <button
-              className="icon-btn sm"
+              className="icon-btn"
               aria-label={`Remove ${title}`}
               aria-disabled={uses.length > 0 || undefined}
               aria-describedby={uses.length ? `${id}-uses ${id}-stays` : undefined}
@@ -193,7 +193,7 @@ function StateGroup({ def, name }: { def: ComponentDefinition; name: string }) {
                 </div>
                 <Tooltip label="Remove">
                   <button
-                    className="icon-btn sm"
+                    className="icon-btn md"
                     aria-label={`Remove ${o.label}`}
                     aria-disabled={atMinimum || undefined}
                     aria-describedby={atMinimum ? `${id}-minimum` : undefined}

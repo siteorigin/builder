@@ -425,7 +425,7 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
               </select>
             )}
             {!from && <input className="input" type="password" autoComplete="off" aria-label={`Value of ${v.name}`} value={editValue} onChange={(e) => setEditValue(e.target.value)} />}
-            <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
               Save value
             </button>
             {from ? (
@@ -510,7 +510,7 @@ export function EndpointVariables({ opening, readOnly, onDeclared, publishLink =
             </select>
           )}
           {!addFromOwn && <input className="input" type="password" autoComplete="off" aria-label="Value on this computer (optional)" aria-describedby={addingPublic ? publicNoteId : undefined} placeholder="Value (optional)" value={value} onChange={(e) => setValue(e.target.value)} />}
-          <button type="submit" className="btn btn-sm" disabled={busy || (!name.trim() && !addFromOwn)}>
+          <button type="submit" className="btn" disabled={busy || (!name.trim() && !addFromOwn)}>
             Add variable
           </button>
           {addingPublic && (

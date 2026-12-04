@@ -15,6 +15,7 @@ import { run } from './fixtures/seo-site';
 // Read through fs below; imported too, so a change to either selects this test (`vitest --changed`).
 import '../../src/renderer/src/panels/EndpointsPanel.css?raw';
 import '../../src/renderer/src/panels/SourceDialog.css?raw';
+import { controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://credential-bridge.test';
@@ -273,5 +274,26 @@ describe.skipIf(!browserInstalled)('one credential for a source and the endpoint
     await removing.getByRole('button', { name: 'Remove' }).click();
     await expect.poll(async () => (await calls()).length).toBe(4);
     expect((await calls())[3]).toEqual(['changeEndpointVariable', { name: 'SEARCH_KEY', declare: false, value: null }, 'w1']);
+  });
+
+  it('draws each button and field of a row at one height (#3389)', async () => {
+    await open('endpoints', { env: { variables: [{ name: 'SEARCH_KEY', local: true, declared: true }], declarations: 'managed', sourceSecrets: { own: ['cms-token'], linked: [] } } });
+    const row = page.locator('.ep-var', { hasText: 'SEARCH_KEY' });
+    await row.waitFor();
+    // Name, where the value comes from, the value, Add variable.
+    expect(await controlHeights(page.locator('.ep-var-add'))).toEqual([30, 30, 30, 30]);
+    await row.getByRole('button', { name: 'Change value' }).click();
+    expect(await controlHeights(row.locator('.ep-var-edit'))).toEqual([30, 30, 30]);
+    // Language and Add endpoint.
+    expect(await controlHeights(page.locator('.ep-new-row'))).toEqual([30, 30]);
+
+    await page.context().close();
+    await open('source', { links: { links: [], variables: ['CMS_TOKEN'] } });
+    await secret().waitFor();
+    await expect.poll(() => secret().locator('.sd-secret-link select').isEnabled()).toBe(true);
+    // Polled, since the dialog scales in.
+    await expect.poll(() => controlHeights(secret().locator('.sd-secret-link'))).toEqual([30, 30]);
+    // A header's name, its value and Remove.
+    expect(await controlHeights(page.locator('.sd-pair:not(.sd-pair-cols)').first())).toEqual([30, 30, 30]);
   });
 });

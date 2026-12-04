@@ -54,12 +54,14 @@
   .post-crumb-sep.lucide { flex: none; width: 14px; height: 14px; color: var(--text-3); }
   .post-crumbs:has(+ .badge)::after { content: ''; flex: none; align-self: center; width: 1px; height: 16px; margin: 0 4px 0 8px; background: var(--border-strong); }
   /* The actions give way only for a Publish label too long for the row (a noun a person typed): it wraps inside. */
-  .post-bar-actions { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100%; }
+  .post-bar-actions { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100%; }
+  /* One height for every button in a line (#2986): they grow with a Publish label that wraps. */
+  .post-bar-actions .btn { height: auto; min-height: 26px; }
   /* The … button sits a little apart from the buttons it does not belong with. */
-  .post-bar-actions .icon-btn { width: 28px; height: 28px; }
+  .post-bar-actions .icon-btn { width: 26px; height: auto; min-height: 26px; padding: 0; }
   .post-bar-actions .post-bar-more { margin-left: -2px; }
   /* Publish names the entry's noun, which a person types: a long one wraps inside the bar. */
-  .post-bar-actions [data-testid='post-publish'] { height: auto; min-height: 26px; max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
+  .post-bar-actions [data-testid='post-publish'] { max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }
   .post-save-state { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); }
   .post-save-state svg { width: 13px; height: 13px; flex: none; }
   .post-save-state.busy { color: var(--text-2); font-weight: 500; }

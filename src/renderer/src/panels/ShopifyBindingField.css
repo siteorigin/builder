@@ -1,7 +1,9 @@
 @layer components {
   .shopify-binding { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .shopify-binding-row { display: flex; align-items: center; gap: 6px; }
-  .shopify-binding-btn { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: auto; min-height: 28px; padding-block: 4px; text-align: left; }
+  .shopify-binding-row { display: flex; align-items: stretch; gap: 6px; }
+  /* Clear is as tall as the picker, which grows when it names the store. */
+  .shopify-binding-row > .btn { height: auto; }
+  .shopify-binding-btn { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: auto; min-height: 30px; padding-block: 4px; text-align: left; }
   .shopify-binding-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
   .shopify-binding-store { font-size: 12px; line-height: 16px; color: var(--text-3); }
   .shopify-binding-btn > svg { flex: none; width: 14px; height: 14px; }

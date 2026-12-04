@@ -16,6 +16,7 @@ import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { P } from '@catalogue/dsl';
 import { listThemes } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
+import { appCss, controlHeights } from './control-heights';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => tmpdir(), getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
@@ -172,12 +173,18 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     expect(await trigger.textContent()).toBe('Night Lampcandles.mock.shop');
     expect(await page.getByRole('searchbox').count()).toBe(0);
     await focusOn(trigger);
+    // Clear is as tall as the picker, which names the store on a second line (#3389), and as one line.
+    await page.addStyleTag({ content: appCss('panels/ShopifyBindingField.css') });
+    const [picker, clear] = await controlHeights(page.locator('.shopify-binding-row'));
+    expect(picker).toBeGreaterThan(30);
+    expect(clear).toBe(picker);
 
     // One of another store stays, shown as one to choose again.
     await page.evaluate(`window.__setValue(${JSON.stringify({ kind: 'product', connectionId: 'old', id: 'gid://shopify/Product/9', handle: 'old-lamp' })})`);
     await page.getByText('This product is from another store. Choose it again from candles.mock.shop.').waitFor();
     expect(await trigger.textContent()).toBe('old-lamp');
     expect(await trigger.getAttribute('aria-invalid')).toBe('true');
+    expect(await controlHeights(page.locator('.shopify-binding-row'))).toEqual([30, 30]);
 
     // A failure can be tried again, and Escape closes the list back onto the field.
     await trigger.click();

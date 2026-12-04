@@ -2127,7 +2127,7 @@ export function PostsPanel() {
               Actions <ChevronDown aria-hidden="true" />
             </button>
             <Tooltip label="Clear selection">
-              <button className="icon-btn sm" aria-label="Clear selection" onClick={unpick}>
+              <button className="icon-btn md" aria-label="Clear selection" onClick={unpick}>
                 <X />
               </button>
             </Tooltip>

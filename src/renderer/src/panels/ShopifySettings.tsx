@@ -360,7 +360,7 @@ function Remap({ opening, use, connectionId, held, readOnly }: { opening: string
         <div className="shopify-remap">
           <div className="shopify-actions">
             <input aria-label={`Search the store’s ${kind}s`} id={`${id}-q`} className="input" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void search(false)} />
-            <button type="button" className="btn btn-sm" disabled={off} onClick={() => void search(false)}>
+            <button type="button" className="btn" disabled={off} onClick={() => void search(false)}>
               Search
             </button>
           </div>

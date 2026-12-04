@@ -13,6 +13,7 @@ import type { EditOperation } from '@shared/ops';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { appCss, controlHeights } from './control-heights';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://collection-list-browse.test';
@@ -203,6 +204,9 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
     await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop)})`);
     const loop$ = page.getByRole('region', { name: 'Loop' });
     const value = loop$.getByRole('textbox', { name: 'Filter 1 value' });
+    // The filter's test, its value and Remove share one height (#3389).
+    await page.addStyleTag({ content: appCss('panels/CollectionListControls.css') });
+    expect(await controlHeights(loop$.locator('.cq-clause-line:not(.cq-caption)'))).toEqual([26, 26, 26]);
     await expect(value.getAttribute('placeholder')).resolves.toBe('YYYY-MM-DD or today');
     await expect(loop$.getByText('A date written as 2026-05-01, or today for the date the list is seen on.').count()).resolves.toBe(1);
     await value.fill(' Today ');

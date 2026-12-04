@@ -374,12 +374,12 @@ export function TableEditor({
                                   <span aria-hidden="true">Move</span>
                                   <span className="table-move">
                                     <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>
-                                      <button className="icon-btn sm" id={key(`rowup-${r.id}`)} aria-label={`Move row ${title} up`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move('row', r.id, i, 'up', title)}>
+                                      <button className="icon-btn md" id={key(`rowup-${r.id}`)} aria-label={`Move row ${title} up`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move('row', r.id, i, 'up', title)}>
                                         <ArrowUp />
                                       </button>
                                     </Tooltip>
                                     <Tooltip label={i === rows.length - 1 ? 'Already last' : 'Move down'}>
-                                      <button className="icon-btn sm" id={key(`rowdown-${r.id}`)} aria-label={`Move row ${title} down`} aria-disabled={i === rows.length - 1 || undefined} onClick={() => i < rows.length - 1 && move('row', r.id, i, 'down', title)}>
+                                      <button className="icon-btn md" id={key(`rowdown-${r.id}`)} aria-label={`Move row ${title} down`} aria-disabled={i === rows.length - 1 || undefined} onClick={() => i < rows.length - 1 && move('row', r.id, i, 'down', title)}>
                                         <ArrowDown />
                                       </button>
                                     </Tooltip>
@@ -486,19 +486,19 @@ export function TableEditor({
                 <span className="table-move">
                   {/* At either end the move there is off but keeps its Tab stop, as a list's moves do. */}
                   <Tooltip label={i === 0 ? 'Already first' : 'Move left'}>
-                    <button className="icon-btn sm" id={key(`colleft-${c.id}`)} aria-label={`Move column ${title} left`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move('column', c.id, i, 'left', title)}>
+                    <button className="icon-btn md" id={key(`colleft-${c.id}`)} aria-label={`Move column ${title} left`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move('column', c.id, i, 'left', title)}>
                       <ArrowLeft />
                     </button>
                   </Tooltip>
                   <Tooltip label={i === columns.length - 1 ? 'Already last' : 'Move right'}>
-                    <button className="icon-btn sm" id={key(`colright-${c.id}`)} aria-label={`Move column ${title} right`} aria-disabled={i === columns.length - 1 || undefined} onClick={() => i < columns.length - 1 && move('column', c.id, i, 'right', title)}>
+                    <button className="icon-btn md" id={key(`colright-${c.id}`)} aria-label={`Move column ${title} right`} aria-disabled={i === columns.length - 1 || undefined} onClick={() => i < columns.length - 1 && move('column', c.id, i, 'right', title)}>
                       <ArrowRight />
                     </button>
                   </Tooltip>
                 </span>
                 <Tooltip label="Remove column" state={removeColumnBlocked ? undefined : 'Its cells go with it'}>
                   <button
-                    className="icon-btn sm table-remove"
+                    className="icon-btn md table-remove"
                     id={key(`coldel-${c.id}`)}
                     aria-label={`Remove column ${title}`}
                     aria-disabled={removeColumnBlocked ? true : undefined}
