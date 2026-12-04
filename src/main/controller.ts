@@ -11835,11 +11835,20 @@ export class Controller {
     );
   }
 
-  /** Set `name` on a web server's app to `value`, or remove it (null), and restart the app (#3342): whether it was restarted. */
-  private async webServerEnvChange(at: WebEnvAt, name: string, value: string | null): Promise<boolean> {
+  /**
+   * Set `name` on a web server's app to `value`, or remove it (null), and restart the app (#3342): what to tell the
+   * author once it is done but the app wasn't restarted, or undefined when it was.
+   */
+  private async webServerEnvChange(at: WebEnvAt, name: string, value: string | null): Promise<string | undefined> {
     const done = await this.webServerEnvRun(at.s, at.web, (op) => changeWebServerEnv(op, name, value));
-    if ('setup' in done) throw Controller.webServerEnvSetupSaid(done.setup, name, value === null ? 'remove' : 'set');
-    return done.restarted;
+    const removing = value === null;
+    if ('setup' in done) throw Controller.webServerEnvSetupSaid(done.setup, name, removing ? 'remove' : 'set');
+    if (done.othersChanged)
+      return `${name} is ${removing ? 'removed from' : 'set on'} the server, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.`;
+    if (done.restarted) return undefined;
+    return removing
+      ? `${name} is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.`
+      : `${name} is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.`;
   }
 
   /**
@@ -11940,13 +11949,13 @@ export class Controller {
       } else value = r.value as string;
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => r.source === 'local');
       const sent: string = value;
-      // A web server's app is restarted to use it (#3342): one that couldn't be has it all the same.
-      let restarted = true;
+      // A web server's app is restarted to use it (#3342): one that wasn't has it all the same, and the author is told.
+      let notice: string | undefined;
       const refused = at.web
-        ? await this.hostingEnvWrite(at, 'set', () => this.webServerEnvChange(at, name, sent).then((r) => void (restarted = r)), name, [sent, ...credentialSecrets(at.web.target)])
+        ? await this.hostingEnvWrite(at, 'set', () => this.webServerEnvChange(at, name, sent).then((r) => void (notice = r)), name, [sent, ...credentialSecrets(at.web.target)])
         : await this.hostingEnvWrite(at, 'set', (owned) => at.adapter.setEnv!(at.token, at.target, name, sent, undefined, owned), name, [sent, at.token]);
       if (refused) return refused;
-      return { ok: true, variable: { name, host: true, local }, ...(restarted ? {} : { notice: `${name} is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.` }) };
+      return { ok: true, variable: { name, host: true, local }, ...(notice ? { notice } : {}) };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be set on the host.` };
     }
@@ -12035,12 +12044,12 @@ export class Controller {
       if ('ok' in at) return at;
       if (!(await readDeclaredEnvNames(at.s.dir)).includes(name)) return { ok: false, code: 'invalid', message: `${name} is not a variable the site’s endpoints read.` };
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => false);
-      let restarted = true;
+      let notice: string | undefined;
       const refused = at.web
-        ? await this.hostingEnvWrite(at, 'remove', () => this.webServerEnvChange(at, name, null).then((r) => void (restarted = r)), name, credentialSecrets(at.web.target))
+        ? await this.hostingEnvWrite(at, 'remove', () => this.webServerEnvChange(at, name, null).then((r) => void (notice = r)), name, credentialSecrets(at.web.target))
         : await this.hostingEnvWrite(at, 'remove', (owned) => at.adapter.removeEnv!(at.token, at.target, name, undefined, owned), name, [at.token]);
       if (refused) return refused;
-      return { ok: true, variable: { name, host: false, local }, ...(restarted ? {} : { notice: `${name} is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.` }) };
+      return { ok: true, variable: { name, host: false, local }, ...(notice ? { notice } : {}) };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be removed from the host.` };
     }

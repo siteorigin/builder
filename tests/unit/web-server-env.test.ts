@@ -206,21 +206,22 @@ describe('a full site’s variables on the app the selector keeps (#3342)', () =
     expect(envSteps(selector.calls)).toEqual(['set']);
   });
 
-  it('restarts nothing when the variable is as asked but the app’s others changed meanwhile, and says so', async () => {
-    const { host, selector, at, app } = await account();
-    app()!.env = { MAIL_KEY: 'mail' };
-    host.exec = (command) => {
-      const answer = selector.exec(command);
-      // Changed in cPanel while the selector was at work.
-      if (command.includes('--env-vars=')) app()!.env = { ...app()!.env, MAIL_KEY: 'changed in cPanel' };
-      return answer;
-    };
-    expect(await failure(changeWebServerEnv(at(), 'API_KEY', 'sk_live_new'))).toMatchObject({
-      code: 'failed',
-      remedy: true,
-      message: 'API_KEY was set, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.'
-    });
-    expect(envSteps(selector.calls)).toEqual(['set']);
+  it('restarts nothing when the variable is as asked but the app’s others changed meanwhile, and says so, over a new connection too', async () => {
+    for (const lost of [false, true]) {
+      const { host, selector, at, app, connections } = await account();
+      app()!.env = { MAIL_KEY: 'mail' };
+      host.exec = (command) => {
+        const answer = selector.exec(command);
+        // Changed in cPanel while the selector was at work.
+        if (command.includes('--env-vars=')) app()!.env = { ...app()!.env, MAIL_KEY: 'changed in cPanel' };
+        return answer;
+      };
+      if (lost) selector.next.set = { after: 'drop' };
+      expect(await changeWebServerEnv(at(), 'API_KEY', 'sk_live_new'), String(lost)).toEqual({ restarted: false, othersChanged: true });
+      expect(app()!.env).toEqual({ MAIL_KEY: 'changed in cPanel', API_KEY: 'sk_live_new' });
+      expect(envSteps(selector.calls)).toEqual(['set']);
+      expect(connections()).toBe(lost ? 2 : 1);
+    }
   });
 
   it('never says to publish first of an app the selector listed a moment before: its answer is one it can’t read', async () => {

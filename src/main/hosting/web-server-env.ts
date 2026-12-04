@@ -217,8 +217,12 @@ export async function listWebServerEnv(at: WebServerEnvAt, names: readonly strin
   }
 }
 
-/** What a change to the app's variables came to: done and the app restarted, or done and its restart not confirmed. Else where the author makes it. */
-export type WebServerEnvChange = { setup: HostingEnvSetup } | { restarted: boolean };
+/**
+ * What a change to the app's variables came to: done and the app restarted, or done and its restart not confirmed;
+ * `othersChanged`, done but with the app's other variables not as sent (changed meanwhile), so the app wasn't
+ * restarted with a set no one checked. Else where the author makes it.
+ */
+export type WebServerEnvChange = { setup: HostingEnvSetup } | { restarted: boolean; othersChanged?: true };
 
 /**
  * Set `name` on the app to `value`, or remove it (`value` null), then restart the app (#3342): the app's whole set is
@@ -253,14 +257,9 @@ export async function changeWebServerEnv(at: WebServerEnvAt, name: string, value
   const settle = async (remote: RemoteFolder, reply: SelectorReply | null): Promise<WebServerEnvChange> => {
     const now = await varsNow(remote, at, sent!.homes);
     if (now instanceof Map && sameVars(now, sent!.want)) return restart(remote);
-    // The one asked for is as asked, but the app's others aren't as sent (changed meanwhile, in cPanel say): the app
-    // isn't restarted with a set no one checked.
-    if (now instanceof Map && (removing ? !now.has(name) : now.get(name) === value))
-      throw new HostingError(
-        'failed',
-        `${name} was ${removing ? 'removed' : 'set'}, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.`,
-        { remedy: true }
-      );
+    // The one asked for is as asked, but the app's others aren't as sent (changed meanwhile, in cPanel say): done, and
+    // the app isn't restarted with a set no one checked.
+    if (now instanceof Map && (removing ? !now.has(name) : now.get(name) === value)) return { restarted: false, othersChanged: true };
     // The selector said it was done, or ended in failure, and lists the app otherwise: it didn't make the change.
     // Listed in a way that can't be read, it may have made it.
     if (reply && now instanceof Map && (reply.ok || reply.sure)) {

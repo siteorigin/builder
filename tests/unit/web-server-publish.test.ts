@@ -1215,9 +1215,28 @@ describe('publishing a site with a server to a Node.js app on the author’s own
       variable: { name: 'MAIL_KEY', host: true, local: false },
       notice: 'MAIL_KEY is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.'
     });
+    selector.next.restart = { instead: { stdout: JSON.stringify({ result: 'Passenger is busy' }), code: 1 } };
+    expect(await c.hostingRemoveEnv({ bindingId: id, name: 'MAIL_KEY' })).toEqual({
+      ok: true,
+      variable: { name: 'MAIL_KEY', host: false, local: false },
+      notice: 'MAIL_KEY is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.'
+    });
+    // Set as asked while another variable changed in cPanel: done, the app left as it is, and the author told to check.
+    at.host.exec = (command) => {
+      const answer = selector.exec(command);
+      if (command.includes('--env-vars=')) selector.apps.get(APP)!.env = { ...selector.apps.get(APP)!.env, API_KEY: 'changed in cPanel' };
+      return answer;
+    };
+    const restartsNow = selector.changes('restart').length;
+    expect(await c.hostingSetEnv({ bindingId: id, name: 'MAIL_KEY', source: 'entered', value: 'mail-third-value' })).toEqual({
+      ok: true,
+      variable: { name: 'MAIL_KEY', host: true, local: false },
+      notice: 'MAIL_KEY is set on the server, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.'
+    });
+    expect(selector.changes('restart')).toHaveLength(restartsNow);
     const text = logged.join('\n');
     expect(text).toMatch(/variables #\d+ \+\d+ms Node\.js selector: set the app’s variables: API_KEY set/);
-    for (const value of [PASSWORD, secret, 'mail-secret-value', 'mail-second-value', '--env-vars']) expect(text).not.toContain(value);
+    for (const value of [PASSWORD, secret, 'mail-secret-value', 'mail-second-value', 'mail-third-value', 'changed in cPanel', '--env-vars']) expect(text).not.toContain(value);
   });
 
   it('names the variables for cPanel’s Setup Node.js App where the server can’t run commands, and changes none (#3342)', async () => {
