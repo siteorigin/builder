@@ -31,7 +31,8 @@ const ENTRY = [
 const BRIDGE = `
   window.bridge = {};
   const b = window.bridge;
-  const answers = { 'app.getSettings': () => b.settings, 'ai.providers': () => [] };
+  b.saved = [];
+  const answers = { 'app.getSettings': () => b.settings, 'ai.providers': () => [], 'app.setSettings': (patch) => { b.saved.push(patch); return (b.settings = { ...b.settings, ai: { ...b.settings.ai, ...patch.ai } }); } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'win32' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => (path === 'on' ? () => {} : Promise.resolve(answers[path] ? answers[path](...args) : undefined))
@@ -117,5 +118,23 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
     expect(await keysFor('Anywhere in the editor', 'Edit with AI')).toBe('Ctrl+Shift+L');
     expect(await keysFor('Project', 'Redo')).toBe('Ctrl+Y');
     expect((await keysFor('Code editor', 'Leave the code editor')).replace(/\s+/g, ' ')).toBe('Esc then Tab');
+  });
+  it('offers what Enter does while writing as a choice beside the keys, and saves it', async () => {
+    await mount(false);
+    const group = page.getByRole('radiogroup', { name: 'When writing a message, press Enter to:' });
+    const send = group.getByRole('radio', { name: 'Send the message' });
+    const newline = group.getByRole('radio', { name: 'Start a new line' });
+    expect(await send.getAttribute('aria-checked')).toBe('true');
+    expect(await newline.innerText()).toContain('Ctrl+Enter sends');
+    await newline.click();
+    await expect.poll(() => page.evaluate('window.bridge.saved')).toEqual([{ ai: { sendOnEnter: false } }]);
+    await expect.poll(() => newline.getAttribute('aria-checked')).toBe('true');
+    // The arrow keys choose too, and back again.
+    await newline.press('ArrowLeft');
+    await expect.poll(() => page.evaluate('window.bridge.saved')).toEqual([{ ai: { sendOnEnter: false } }, { ai: { sendOnEnter: true } }]);
+    await expect.poll(() => send.getAttribute('aria-checked')).toBe('true');
+    // Gone from the provider settings.
+    await page.getByRole('tab', { name: 'AI assistant' }).click();
+    expect(await page.getByText('press Enter', { exact: false }).filter({ visible: true }).count()).toBe(0);
   });
 });

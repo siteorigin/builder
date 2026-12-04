@@ -9,8 +9,7 @@ import { Tooltip } from '../components/Tooltip';
 import { InlineRow, LocalModelSettings, StackedRow, type LocalServerStatus } from './LocalModelSettings';
 import { checkLocalBaseURL, keyDoubt, localKeyProblem, localModelName } from '@shared/local';
 import { MyThemes } from './MyThemes';
-import { AskAiShortcut, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
-import { sendOnEnterHint } from '../lib/shortcut-keys';
+import { AskAiShortcut, SendKeyChoice, SHORTCUT_REFERENCE_HEADING, ShortcutReference } from './ShortcutSettings';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 
@@ -842,6 +841,7 @@ export function SettingsModal() {
                   </h3>
                   <div className="settings-group">
                     <AskAiShortcut binding={settings.shortcuts.askAi} save={async (askAi) => void (await update({ shortcuts: { askAi } }))} />
+                    <SendKeyChoice sendOnEnter={settings.ai.sendOnEnter} save={(sendOnEnter) => void update({ ai: { sendOnEnter } })} />
                   </div>
                   <ShortcutReference askAi={settings.shortcuts.askAi} />
                   <div className="settings-aside">
@@ -895,12 +895,6 @@ export function SettingsModal() {
                   )}
                   </div>
                   {providers.filter((p) => p.id !== provider).map((p) => <div key={p.id} role="tabpanel" id={`settings-provider-${p.id}`} aria-labelledby={`settings-provider-${p.id}-tab`} hidden />)}
-                  <div className="settings-group-title">Chat</div>
-                  <div className="settings-group">
-                    <div className="settings-row">
-                      <SwitchRow checked={settings.ai.sendOnEnter} onChange={(v) => void update({ ai: { sendOnEnter: v } })} label="Press Enter to send messages" hint={sendOnEnterHint(api.platform)} />
-                    </div>
-                  </div>
                 </>
               )
             }

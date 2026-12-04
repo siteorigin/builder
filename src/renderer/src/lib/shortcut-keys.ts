@@ -33,8 +33,18 @@ export function shortcutLabel(keys: string, platform: string): string {
   return `${names.join('+')}+${key}`;
 }
 
-/** The hint under "Press Enter to send messages": what sends instead when it is off. */
-export const sendOnEnterHint = (platform: string) => `When off, ${shortcutLabel('⌘↩', platform)} sends and Enter starts a new line.`;
+/** Under "Start a new line" (Settings → General → Keyboard shortcuts): the key that sends instead. */
+export const sendKeyDetail = (platform: string) => `${shortcutLabel('⌘↩', platform)} sends`;
+
+/**
+ * The faint line by the chat's send button: the key the "press Enter to" choice leaves to be learned. With Enter
+ * sending, how to start a new line; otherwise what the other key does now: send, queue behind the request running
+ * here, or nothing to say while the message can only be kept.
+ */
+export function composerKeyHint(platform: string, sendOnEnter: boolean, submits: 'send' | 'queue' | null): string {
+  if (sendOnEnter) return `${shortcutLabel('⇧↩', platform)} for a new line`;
+  return submits ? `${shortcutLabel('⌘↩', platform)} to ${submits}` : '';
+}
 
 /**
  * What a key press while recording does: nothing yet (a modifier on its own), cancel (Escape, or Tab, which moves
