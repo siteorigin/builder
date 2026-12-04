@@ -12,7 +12,7 @@
  * endpoint for an app to revoke its own token). So nothing is renewed or revoked here.
  *
  * The Worker's address is configuration (signInWorkerUrl): SITEORIGIN_SIGNIN_URL when it is set, such as
- * http://127.0.0.1:8788 for `npm run signin:dev`, else the production Worker once #2627 gives it an address. Sign-in
+ * http://127.0.0.1:8788 for `npm run signin:dev`, else the production Worker, https://oauth.siteorigin.com (#2627). Sign-in
  * stays switched off (NETLIFY_OAUTH.enabled) until it has been checked live (#2637): until then the app connects to
  * Netlify with a pasted personal access token.
  *
@@ -38,11 +38,8 @@ export const NETLIFY_AUTHORIZE_URL = 'https://app.netlify.com/authorize';
 export const SIGNIN_URL_ENV = 'SITEORIGIN_SIGNIN_URL';
 /** Where `npm run signin:dev` runs the Worker (scripts/signin-dev.mjs). */
 export const SIGNIN_DEV_URL = 'http://127.0.0.1:8788';
-/**
- * The production Worker's address: none until #2627 gives it a hostname, and with none, sign-in is not offered
- * unless SITEORIGIN_SIGNIN_URL names one.
- */
-export const SIGNIN_PRODUCTION_URL = '';
+/** The production Worker's address (signin/wrangler.toml, #2627), used unless SITEORIGIN_SIGNIN_URL names another. */
+export const SIGNIN_PRODUCTION_URL = 'https://oauth.siteorigin.com';
 /** The longest one request to the Worker may take, its answer read. */
 export const SIGNIN_REQUEST_MS = 30_000;
 /** The most of the Worker's answer that is read: real ones are a few hundred bytes. */
