@@ -205,8 +205,8 @@ describe('connecting to a hosting provider', () => {
         { provider: 'netlify', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } },
         { provider: 'vercel', available: false, connected: false, accounts: [], capabilities: { targets: {} } },
         // The author's own web server needs no account: each folder is signed in to with its own password (#2659). With
-        // the app able to build a full site, it takes one in a Node.js app (#3339).
-        { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } } } }
+        // the app able to build a full site, it takes one in a Node.js app (#3339), whose variables it reads and sets (#3342).
+        { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: true, domains: false } } } }
       ]
     });
     // A provider the app has no adapter for yet, a token that is no token, a provider that is none.

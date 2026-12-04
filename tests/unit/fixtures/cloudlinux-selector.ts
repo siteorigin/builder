@@ -122,8 +122,10 @@ type Change = 'create' | 'set' | 'restart';
  * does (by release, apps by user), and create, set and restart change them as the selector does, each answered with
  * its JSON. `next[action]` changes how the next such command goes, once: `after`, done and then answered so (a reply
  * lost once it was done, `drop` or `hang`); `instead`, answered so without being done. Every command is in `calls`.
+ * A `set` with `--env-vars` (#3342) gives the app the variables it names: in place of those it had, or, as `envVars:
+ * 'merge'` has it (CloudLinux doesn't say which its selector does), added to them.
  */
-export function fakeSelector(opts: { versions?: Record<string, 'enabled' | 'disabled'>; apps?: Record<string, FakeApp>; home?: string; username?: string } = {}) {
+export function fakeSelector(opts: { versions?: Record<string, 'enabled' | 'disabled'>; apps?: Record<string, FakeApp>; home?: string; username?: string; envVars?: 'replace' | 'merge' } = {}) {
   const versions = opts.versions ?? { '20.19.0': 'enabled', '22.18.0': 'enabled', '24.5.0': 'enabled' };
   const home = opts.home ?? ACCOUNT.home;
   const apps = new Map(Object.entries(opts.apps ?? {}));
@@ -167,7 +169,9 @@ export function fakeSelector(opts: { versions?: Record<string, 'enabled' | 'disa
     else if (action === 'set') {
       const version = flags['new-version'] === undefined ? had.version : release(flags['new-version']);
       if (!version) return answer(`Version ${flags['new-version']} is not installed`, 1);
-      apps.set(root, { ...had, version, startup: flags['startup-file'] ?? had.startup, domain: flags['new-domain'] ?? had.domain, uri: flags['new-app-uri'] ?? had.uri });
+      const sent = flags['env-vars'] === undefined ? undefined : (JSON.parse(flags['env-vars']) as Record<string, string>);
+      const env = !sent ? had.env : opts.envVars === 'merge' ? { ...had.env, ...sent } : sent;
+      apps.set(root, { ...had, version, startup: flags['startup-file'] ?? had.startup, domain: flags['new-domain'] ?? had.domain, uri: flags['new-app-uri'] ?? had.uri, ...(env ? { env } : {}) });
     } else apps.set(root, { ...had, status: 'started' });
     return how?.after ?? answer('success', 0);
   };

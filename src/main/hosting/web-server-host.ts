@@ -21,8 +21,12 @@ import type { WebServerCredential } from './web-server-credentials';
 import { nodeAppWanted } from './web-server-node-app';
 import { newRelease, type AppRelease } from './web-server-release';
 
-/** What a web server takes: a static site, in a folder; a full site, in a Node.js app the author set up in cPanel (#3339). */
-export const WEB_SERVER_CAPABILITIES: HostingCapabilities = { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } } };
+/**
+ * What a web server takes: a static site, in a folder; a full site, in a Node.js app the author set up in cPanel (#3339),
+ * whose variables are read and set through the server's Node.js selector where Builder sets the app up, and named for
+ * the author to set in cPanel anywhere else (#3342).
+ */
+export const WEB_SERVER_CAPABILITIES: HostingCapabilities = { targets: { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: true, domains: false } } };
 
 /** What a publish to a web server says when it stopped while files were going into place. */
 export const WEB_SERVER_OUTCOME_UNKNOWN = 'Publishing stopped while files were going into place, so the server may have part of the new version. Publish again to finish it: the upload picks up where it stopped.';

@@ -1152,7 +1152,15 @@ export interface HostingEnvVariable {
   local: boolean;
 }
 
-export type HostingEnvResult = { ok: true; variables: HostingEnvVariable[] } | HostingFailure;
+/**
+ * Where the author sets a full site's variables when Builder can't on its web server's Node.js app (#3342): under the
+ * app in cPanel's Setup Node.js App (`cpanel`: no commands run there, or no selector Builder can ask), or from here once
+ * the first publish has set the app up (`publish-first`).
+ */
+export type HostingEnvSetup = 'cpanel' | 'publish-first';
+
+/** The site's variables at its target: where each is set, or (#3342) the names alone, with where the author sets them instead. */
+export type HostingEnvResult = { ok: true; variables: HostingEnvVariable[] } | { ok: true; setup: HostingEnvSetup; names: string[] } | HostingFailure;
 
 /**
  * Set or replace one variable on the project's target (its binding's ID, as the author confirmed it): to a value the
@@ -1188,8 +1196,11 @@ export interface HostingEnvValueFailure {
   confirm: string;
 }
 
-/** What setting a variable did; never its value. `outcome-unknown`: the host may or may not have the new value. */
-export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure | HostingEnvValueFailure;
+/**
+ * What setting a variable did; never its value. `outcome-unknown`: the host may or may not have the new value. `notice`:
+ * set, but not yet in use there, and what to do about it (a web server's app that couldn't be restarted, #3342).
+ */
+export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable; notice?: string } | HostingFailure | HostingEnvValueFailure;
 
 /** Remove one variable from the project's target (its binding's ID, as the author confirmed it) (#3202): a declared name. */
 export interface HostingRemoveEnvRequest {
@@ -1198,7 +1209,7 @@ export interface HostingRemoveEnvRequest {
 }
 
 /** What removing a variable did. `outcome-unknown`: the host may or may not still have it. */
-export type HostingRemoveEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure;
+export type HostingRemoveEnvResult = { ok: true; variable: HostingEnvVariable; notice?: string } | HostingFailure;
 
 /** The author's own domains on the project's target (#2645), as the host reports them. */
 export type HostingDomainsResult = { ok: true; domains: HostingDomain[] } | HostingFailure;

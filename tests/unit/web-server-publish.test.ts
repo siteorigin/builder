@@ -1174,6 +1174,99 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(readFileSync(join(root, 'server.js'), 'utf8')).toBe('listen();');
   });
 
+  /** The full site's target's ID, as the editor names it in a call about its variables. */
+  const fullId = async (c: Opened['c']) => {
+    const now = await c.hostingBinding('full');
+    if (!now.ok || !now.binding) throw new Error('not bound');
+    return now.binding.id;
+  };
+
+  it('lists, sets and removes the site’s variables on the app the selector keeps, restarting it, and never logs a value (#3342)', async () => {
+    const at = await selectorSite();
+    const { c, selector, dir } = at;
+    const logged: string[] = [];
+    c.webServerLog = (entry) => void logged.push(entry);
+    const status = await c.hostingStatus();
+    expect(status.ok && status.connections.find((h) => h.provider === 'web-server')?.capabilities.targets.app).toMatchObject({ env: true });
+    expect(await c.hostingSetWebServer(at.app())).toMatchObject({ ok: true });
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['API_KEY', 'MAIL_KEY']));
+    const id = await fullId(c);
+    // No app yet: the first publish sets it up, then its variables are set here.
+    expect(await c.hostingEnv(id)).toEqual({ ok: true, setup: 'publish-first', names: ['API_KEY', 'MAIL_KEY'] });
+    expect(await c.hostingSetEnv({ bindingId: id, name: 'API_KEY', source: 'entered', value: 'sk_live_early' })).toEqual({ ok: false, code: 'failed', message: 'SiteOrigin Builder changes the app’s variables once it has published the site to it. Publish the site, then set API_KEY.' });
+    expect(selector.changes()).toEqual([]);
+
+    expect(await publishFull(c)).toMatchObject({ ok: true });
+    selector.apps.get(APP)!.env = { MAIL_KEY: 'mail-secret-value' };
+    expect(await c.hostingEnv(id)).toEqual({ ok: true, variables: [{ name: 'API_KEY', host: false, local: false }, { name: 'MAIL_KEY', host: true, local: false }] });
+    const restarts = selector.changes('restart').length;
+    const secret = 'sk_live_9f8e7d6c5b4a';
+    expect(await c.hostingSetEnv({ bindingId: id, name: 'API_KEY', source: 'entered', value: secret })).toEqual({ ok: true, variable: { name: 'API_KEY', host: true, local: false } });
+    expect(selector.apps.get(APP)!.env).toEqual({ MAIL_KEY: 'mail-secret-value', API_KEY: secret });
+    expect(selector.changes('restart')).toHaveLength(restarts + 1);
+    expect(await c.hostingRemoveEnv({ bindingId: id, name: 'MAIL_KEY' })).toEqual({ ok: true, variable: { name: 'MAIL_KEY', host: false, local: false } });
+    expect(selector.apps.get(APP)!.env).toEqual({ API_KEY: secret });
+    expect(await c.hostingEnv(id)).toEqual({ ok: true, variables: [{ name: 'API_KEY', host: true, local: false }, { name: 'MAIL_KEY', host: false, local: false }] });
+
+    // A restart the selector refused: set all the same, and the author told to restart the app.
+    selector.next.restart = { instead: { stdout: JSON.stringify({ result: 'Passenger is busy' }), code: 1 } };
+    expect(await c.hostingSetEnv({ bindingId: id, name: 'MAIL_KEY', source: 'entered', value: 'mail-second-value' })).toEqual({
+      ok: true,
+      variable: { name: 'MAIL_KEY', host: true, local: false },
+      notice: 'MAIL_KEY is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.'
+    });
+    selector.next.restart = { instead: { stdout: JSON.stringify({ result: 'Passenger is busy' }), code: 1 } };
+    expect(await c.hostingRemoveEnv({ bindingId: id, name: 'MAIL_KEY' })).toEqual({
+      ok: true,
+      variable: { name: 'MAIL_KEY', host: false, local: false },
+      notice: 'MAIL_KEY is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.'
+    });
+    // Set as asked while another variable changed in cPanel: done, the app left as it is, and the author told to check.
+    at.host.exec = (command) => {
+      const answer = selector.exec(command);
+      if (command.includes('--env-vars=')) selector.apps.get(APP)!.env = { ...selector.apps.get(APP)!.env, API_KEY: 'changed in cPanel' };
+      return answer;
+    };
+    const restartsNow = selector.changes('restart').length;
+    expect(await c.hostingSetEnv({ bindingId: id, name: 'MAIL_KEY', source: 'entered', value: 'mail-third-value' })).toEqual({
+      ok: true,
+      variable: { name: 'MAIL_KEY', host: true, local: false },
+      notice: 'MAIL_KEY is set on the server, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.'
+    });
+    expect(selector.changes('restart')).toHaveLength(restartsNow);
+    const text = logged.join('\n');
+    expect(text).toMatch(/variables #\d+ \+\d+ms Node\.js selector: set the app’s variables: API_KEY set/);
+    for (const value of [PASSWORD, secret, 'mail-secret-value', 'mail-second-value', 'mail-third-value', 'changed in cPanel', '--env-vars']) expect(text).not.toContain(value);
+  });
+
+  it('names the variables for cPanel’s Setup Node.js App where the server can’t run commands, and changes none (#3342)', async () => {
+    const at = await appSite();
+    const { c, dir, host } = at;
+    await trusted(at);
+    expect(await c.hostingSetWebServer({ ...at.app(), password: undefined })).toMatchObject({ ok: true });
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['API_KEY', 'PUBLIC_MAP_KEY']));
+    const id = await fullId(c);
+    expect(await c.hostingEnv(id)).toEqual({ ok: true, setup: 'cpanel', names: ['API_KEY', 'PUBLIC_MAP_KEY'] });
+    expect(await c.hostingSetEnv({ bindingId: id, name: 'API_KEY', source: 'entered', value: 'sk_live_manual' })).toEqual({ ok: false, code: 'failed', message: 'SiteOrigin Builder can’t set API_KEY on this web server. Add it under the app in cPanel’s Setup Node.js App, then restart the app.' });
+    expect(await c.hostingRemoveEnv({ bindingId: id, name: 'API_KEY' })).toEqual({ ok: false, code: 'failed', message: 'SiteOrigin Builder can’t remove API_KEY on this web server. Remove it under the app in cPanel’s Setup Node.js App, then restart the app.' });
+    // Only the probe's shell check was asked of the server, and refused.
+    expect(host.commands.every((command) => command.startsWith('/bin/sh -c'))).toBe(true);
+  });
+
+  it('never reads or changes a web server’s app variables without the password kept for it (#3342)', async () => {
+    const at = await selectorSite();
+    const { c, selector } = at;
+    expect(await c.hostingSetWebServer(at.app())).toMatchObject({ ok: true });
+    const id = await fullId(c);
+    expect(await publishFull(c)).toMatchObject({ ok: true });
+    writeFileSync(join(at.dir, 'src/env-names.json'), JSON.stringify(['API_KEY']));
+    // The password kept for another copy of the project is no password for this one.
+    rmSync(join(env.userData, WEB_SERVER_CREDENTIALS_FILE));
+    expect(await c.hostingEnv(id)).toMatchObject({ ok: false, code: 'not-connected', message: expect.stringContaining('Enter it again under Web server') });
+    expect(await c.hostingSetEnv({ bindingId: id, name: 'API_KEY', source: 'entered', value: 'sk_live_x' })).toMatchObject({ ok: false, code: 'not-connected' });
+    expect(selector.changes('set')).toEqual([]);
+  });
+
   it('never takes over another app at the app’s address, saying what is there (#3341)', async () => {
     const at = await selectorSite({ 'apps/old': { domain: 'books.example', uri: '', version: '22.18.0', startup: 'server.js', mode: 'production', status: 'started' } });
     const refused = await at.c.hostingSetWebServer(at.app());

@@ -90,7 +90,8 @@ import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFi
 import { smokeAsks, smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
 import { publicUrl, siteMount } from '@shared/public-url';
-import { credentialSecrets, listWebServerFolders, MissingFolderError, NodeAppsUnavailableError, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
+import { credentialSecrets, listWebServerFolders, MissingFolderError, NodeAppsUnavailableError, reasonOf, testWebServer, WebServerError, type WebServerConnector, type WebServerTarget } from './hosting/web-server';
+import { changeWebServerEnv, listWebServerEnv, type WebServerEnvAt } from './hosting/web-server-env';
 import { WEB_SERVER_BACKUPS_DIR } from './hosting/web-server-backup';
 import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerCredentialOk, type WebServerCredential, type WebServerCredentialOwner, type WebServerCredentialStore } from './hosting/web-server-credentials';
 import { openWebServerLog, type WebServerLog, type WebServerLogWrite } from './hosting/web-server-log';
@@ -109,6 +110,7 @@ import {
   isHostingTargetKind,
   type HostingCapabilities,
   type HostingEnvResult,
+  type HostingEnvSetup,
   type HostingEnvVariable,
   type HostingPublishMode,
   type HostingSetEnvResult,
@@ -1183,6 +1185,11 @@ const DOMAIN_WWW_GRACE_MS = 1_000;
 
 /** A binding without the name of its account. */
 const withoutAccountName = ({ accountName: _name, ...rest }: HostingBinding): HostingBinding => (void _name, rest);
+
+/** A full site's target at a host reached with a token, for its variables (#2522). */
+type HostEnvAt = { s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string; web?: undefined };
+/** A full site's Node.js app on the author's own web server, for its variables (#3342): signed in to as its target is. */
+type WebEnvAt = { s: ProjectSession; binding: HostingBinding; web: { target: WebServerTarget; root: string; publicUrl: string } };
 
 export class Controller {
   session: ProjectSession | null = null;
@@ -4361,6 +4368,8 @@ export class Controller {
     this.gitPublishRun?.abort();
     // Nor does a web server's Test and connect (#3161): nothing more is made or written on the server.
     for (const b of this.webServerSaves) b.abort();
+    // Nor a change to its app's variables (#3342): one sent already is left to the server.
+    for (const b of this.webServerEnvRuns) b.abort();
     // The opening a picture of its page under way belongs to (#1766), until the close lets it go below.
     this.keptClosing = this.workspaceKey;
     for (const w of this.watchers) w.close();
@@ -8290,6 +8299,7 @@ export class Controller {
     this.gitPublishRun?.abort();
     for (const b of this.webServerBrowses) b.abort();
     for (const b of this.webServerSaves) b.abort();
+    for (const b of this.webServerEnvRuns) b.abort();
     // What browsing was shown and accepted belongs to the project going away: nothing of it is kept, nor its session.
     this.webServerBrowseShown.clear();
     this.webServerBrowseTrust.clear();
@@ -9516,6 +9526,8 @@ export class Controller {
   private webServerBrowses = new Set<AbortController>();
   /** The web server saves waiting or testing the connection (#3161): called off when their project closes. */
   private webServerSaves = new Set<AbortController>();
+  /** A web server's Node.js app's variables being read or changed (#3342): called off when their project closes. */
+  private webServerEnvRuns = new Set<AbortController>();
 
   /** The server a target's identity belongs to: its protocol, host and port. */
   private static webServerEndpoint(f: Pick<WebServerFolder, 'protocol' | 'host' | 'port'>): string {
@@ -10775,6 +10787,8 @@ export class Controller {
     if (blocked || !s) return blocked as HostingFailure;
     if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId) || typeof fingerprint !== 'string') return { ok: false, code: 'invalid', message: 'That is not a server to trust.' };
     if (this.hostingRun) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish.' };
+    // Nor while the app's variables are being changed on the server (#3342): that change signs in as accepted before.
+    if (this.settingEnv(s)) return { ok: false, code: 'busy', message: 'Wait for the change being made at the host to finish.' };
     const seen = this.webServerSeen.get(bindingId);
     const changed: HostingFailure = { ok: false, code: 'not-bound', message: 'The server’s identity changed since it was shown. Publish again to see it.' };
     if (!seen || seen.s !== s || seen.identity.fingerprint !== fingerprint) return changed;
@@ -11715,9 +11729,10 @@ export class Controller {
 
   /**
    * The open project's target for its variables (#2522): bound as the author confirmed it (`bindingId`), for a full
-   * site, at a host that can read and set them there, with the token saved for it.
+   * site, at a host that can read and set them there, with the token saved for it; or a web server's Node.js app
+   * (#3342), with the password or key kept for its target.
    */
-  private async hostingEnvTarget(bindingId: unknown): Promise<{ s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string } | HostingFailure> {
+  private async hostingEnvTarget(bindingId: unknown): Promise<HostEnvAt | WebEnvAt | HostingFailure> {
     const s = this.session;
     if (!s || this.closing) return { ok: false, code: 'closed', message: 'No project open.' };
     if (typeof bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(bindingId)) return { ok: false, code: 'invalid', message: 'Choose the site to publish to.' };
@@ -11731,6 +11746,21 @@ export class Controller {
     if (!binding) return { ok: false, code: 'not-bound', message: 'Choose where this project publishes with a server first.' };
     if (binding.id !== bindingId) return { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
     if (binding.mode !== 'full') return { ok: false, code: 'unsupported-target', message: 'Variables are set on the host for a site with a server only: this project publishes a static site there.' };
+    if (binding.provider === 'web-server') {
+      if (binding.kind !== 'app' || !binding.server || !binding.app || !this.hostingCapabilities(binding.provider).targets.app?.env) return { ok: false, code: 'unsupported-target', message: 'The app cannot read or set variables on this host yet.' };
+      // FTPS signs in for nothing here: its app's variables are set in cPanel.
+      let credential: WebServerCredential | null = {};
+      if (binding.server.protocol !== 'ftps') {
+        try {
+          credential = await this.webServerCredentials.resolve(binding.id, this.webServerOwner(s, binding.server));
+        } catch (e) {
+          return { ok: false, code: 'failed', message: (e as Error).message };
+        }
+        if (!credential) return { ok: false, code: 'not-connected', message: `No password is saved for ${binding.siteName} on this computer. Enter it again under Web server, then try again.` };
+      }
+      if (this.session !== s) return { ok: false, code: 'closed', message: 'No project open.' };
+      return { s, binding, web: { target: webServerTarget(binding.server, credential), root: binding.app.root, publicUrl: binding.server.publicUrl } };
+    }
     const access = await this.hostingAccess(binding.provider, { connectionId: binding.connectionId });
     if ('ok' in access) return access;
     if (!this.hostingCapabilities(binding.provider).targets[binding.kind]?.env) return { ok: false, code: 'unsupported-target', message: 'The app cannot read or set variables on this host yet.' };
@@ -11776,9 +11806,55 @@ export class Controller {
   }
 
   /**
+   * Read or change a web server's Node.js app's variables (#3342) with `run`, signed in as its target is: called off when
+   * the project closes, and logged as an operation of its own, in words that never hold a value.
+   */
+  private async webServerEnvRun<T>(s: ProjectSession, web: WebEnvAt['web'], run: (at: WebServerEnvAt) => Promise<T>): Promise<T> {
+    const abort = new AbortController();
+    this.webServerEnvRuns.add(abort);
+    const log = openWebServerLog(this.webServerLog, 'variables', web.target);
+    try {
+      if (this.session !== s || this.closing) throw new HostingError('cancelled', 'No project open.');
+      return await run({ ...web, owner: s.state.manifest.projectId, connect: this.webServerConnect, signal: abort.signal, ...(log ? { log } : {}) });
+    } catch (e) {
+      log?.stopped(e instanceof HostingError ? `${e.code}: ${e.message}` : 'failed');
+      throw e;
+    } finally {
+      this.webServerEnvRuns.delete(abort);
+    }
+  }
+
+  /** What a web server's app's variables came to when Builder can't change them there (#3342): where the author does. */
+  private static webServerEnvSetupSaid(setup: HostingEnvSetup, name: string, op: 'set' | 'remove'): HostingError {
+    return new HostingError(
+      'failed',
+      setup === 'cpanel'
+        ? `SiteOrigin Builder can’t ${op} ${name} on this web server. ${op === 'set' ? 'Add' : 'Remove'} it under the app in cPanel’s Setup Node.js App, then restart the app.`
+        : `SiteOrigin Builder changes the app’s variables once it has published the site to it. Publish the site, then ${op} ${name}.`,
+      { remedy: true }
+    );
+  }
+
+  /**
+   * Set `name` on a web server's app to `value`, or remove it (null), and restart the app (#3342): what to tell the
+   * author once it is done but the app wasn't restarted, or undefined when it was.
+   */
+  private async webServerEnvChange(at: WebEnvAt, name: string, value: string | null): Promise<string | undefined> {
+    const done = await this.webServerEnvRun(at.s, at.web, (op) => changeWebServerEnv(op, name, value));
+    const removing = value === null;
+    if ('setup' in done) throw Controller.webServerEnvSetupSaid(done.setup, name, removing ? 'remove' : 'set');
+    if (done.othersChanged)
+      return `${name} is ${removing ? 'removed from' : 'set on'} the server, but the app’s other variables aren’t as SiteOrigin Builder sent them, so it didn’t restart the app. Check them under the app in cPanel’s Setup Node.js App, then restart the app there.`;
+    if (done.restarted) return undefined;
+    return removing
+      ? `${name} is removed from the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may still use it. Restart the app in cPanel’s Setup Node.js App.`
+      : `${name} is set on the server, but SiteOrigin Builder couldn’t confirm the app restarted, so the live site may not use it yet. Restart the app in cPanel’s Setup Node.js App.`;
+  }
+
+  /**
    * The variables the open project's endpoints read (src/env-names.json), and whether each is set on the target the
    * author confirmed (`bindingId`) and in the project's .env (#2522, #2526). Never a value: the host is asked only which
-   * of the names it has.
+   * of the names it has. Where a web server's app can't be asked (#3342), the names alone, with where to set them.
    */
   hostingEnv(bindingId: unknown): Promise<HostingEnvResult> {
     return timed('controller.hostingEnv', () => this.hostingEnvNow(bindingId), (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
@@ -11792,10 +11868,24 @@ export class Controller {
       // Whether .env sets each is this computer's alone: a .env that cannot be read says none, and the host is still asked.
       const local = await readEndpointEnvironment(at.s.dir).then((e) => new Set(e.variables.filter((v) => v.local).map((v) => v.name)), () => new Set<string>());
       let listed: unknown;
-      try {
-        listed = names.length ? await at.adapter.listEnv!(at.token, at.target, names) : [];
-      } catch (e) {
-        return this.hostingEnvFailed(e, null, [at.token]);
+      if (at.web) {
+        const web = at.web;
+        try {
+          const read = names.length ? await this.webServerEnvRun(at.s, web, (op) => listWebServerEnv(op, names)) : { set: [] };
+          if ('setup' in read) return { ok: true, setup: read.setup, names };
+          listed = read.set;
+        } catch (e) {
+          // Its own words, which name no value, as they are: where it can't be asked otherwise says what to do.
+          const secrets = credentialSecrets(web.target);
+          if (e instanceof HostingError && e.remedy && !holdsSecretValue(e.message, secrets)) return { ok: false, code: e.code, message: e.message };
+          return this.hostingEnvFailed(e, null, secrets);
+        }
+      } else {
+        try {
+          listed = names.length ? await at.adapter.listEnv!(at.token, at.target, names) : [];
+        } catch (e) {
+          return this.hostingEnvFailed(e, null, [at.token]);
+        }
       }
       // Only names it was asked about, whatever else the host says it has.
       const set = new Set(Array.isArray(listed) ? listed.filter((n): n is string => typeof n === 'string' && names.includes(n)) : []);
@@ -11859,9 +11949,13 @@ export class Controller {
       } else value = r.value as string;
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => r.source === 'local');
       const sent: string = value;
-      const refused = await this.hostingEnvWrite(at, 'set', (owned) => at.adapter.setEnv!(at.token, at.target, name, sent, undefined, owned), name, [sent, at.token]);
+      // A web server's app is restarted to use it (#3342): one that wasn't has it all the same, and the author is told.
+      let notice: string | undefined;
+      const refused = at.web
+        ? await this.hostingEnvWrite(at, 'set', () => this.webServerEnvChange(at, name, sent).then((r) => void (notice = r)), name, [sent, ...credentialSecrets(at.web.target)])
+        : await this.hostingEnvWrite(at, 'set', (owned) => at.adapter.setEnv!(at.token, at.target, name, sent, undefined, owned), name, [sent, at.token]);
       if (refused) return refused;
-      return { ok: true, variable: { name, host: true, local } };
+      return { ok: true, variable: { name, host: true, local }, ...(notice ? { notice } : {}) };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be set on the host.` };
     }
@@ -11873,13 +11967,10 @@ export class Controller {
    * target are still as they were. The deployment a host makes to change it is counted as the project's own (#2868).
    * A failure in the app's own words, or null once the host took it.
    */
-  private async hostingEnvWrite(
-    at: { s: ProjectSession; binding: HostingBinding; target: EnvTarget; adapter: NonNullable<HostingProviders[HostingProviderId]>; token: string },
-    op: 'set' | 'remove',
-    write: (owned: string[]) => Promise<unknown>,
-    name: string,
-    secrets: readonly string[]
-  ): Promise<HostingFailure | null> {
+  private async hostingEnvWrite(at: { s: ProjectSession; binding: HostingBinding }, op: 'set' | 'remove', write: (owned: string[]) => Promise<unknown>, name: string, secrets: readonly string[]): Promise<HostingFailure | null> {
+    // A web server's app has its whole set sent for each change (#3342): one change at a time, so none sends another's set as it was.
+    const web = at.binding.provider === 'web-server';
+    if (web && this.settingEnv(at.s)) return { ok: false, code: 'busy', message: `Wait for the change being made at the host to finish, then ${op} the variable.` };
     // Counted from here until the host answers: no publish starts and no target is chosen meanwhile.
     const writing = { owner: this.deployOwner(at.s) };
     this.hostingEnvWrites.add(writing);
@@ -11888,11 +11979,22 @@ export class Controller {
       // this app's: the same project and target, and no publish begun.
       let refused = null as HostingFailure | null;
       const sameTarget = (now: HostingBinding | null): now is HostingBinding =>
-        !!now && now.id === at.binding.id && now.connectionId === at.binding.connectionId && now.provider === at.binding.provider && now.accountId === at.binding.accountId && now.kind === at.binding.kind && now.siteId === at.binding.siteId && now.mode === at.binding.mode;
+        !!now &&
+        now.id === at.binding.id &&
+        now.connectionId === at.binding.connectionId &&
+        now.provider === at.binding.provider &&
+        now.accountId === at.binding.accountId &&
+        now.kind === at.binding.kind &&
+        now.siteId === at.binding.siteId &&
+        now.mode === at.binding.mode &&
+        // A web server's sign-in, the identity accepted for it and the app (#3342) as they were too.
+        JSON.stringify(now.server ?? null) === JSON.stringify(at.binding.server ?? null) &&
+        JSON.stringify(now.app ?? null) === JSON.stringify(at.binding.app ?? null);
       // What the project counts as its own at the target now: a host that deploys it again to set the value says so.
       let owned: string[] = [];
       const fenced = await this.writeFence(at.s)(async () => {
         if (this.hostingRun) return void (refused = { ok: false, code: 'busy', message: `Wait for the publish under way to finish, then ${op} the variable.` });
+        if (web && this.webServerSaving.has(at.s)) return void (refused = { ok: false, code: 'busy', message: `Wait for the web server to be saved, then ${op} the variable.` });
         const now = await readDeployBinding(at.s.dir, this.deployOwner(at.s), at.binding.mode).catch(() => null);
         if (!sameTarget(now)) refused = { ok: false, code: 'not-bound', message: 'The site this project publishes to has changed. Check it, then try again.' };
         else owned = ownDeployIds(now);
@@ -11942,9 +12044,12 @@ export class Controller {
       if ('ok' in at) return at;
       if (!(await readDeclaredEnvNames(at.s.dir)).includes(name)) return { ok: false, code: 'invalid', message: `${name} is not a variable the site’s endpoints read.` };
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => false);
-      const refused = await this.hostingEnvWrite(at, 'remove', (owned) => at.adapter.removeEnv!(at.token, at.target, name, undefined, owned), name, [at.token]);
+      let notice: string | undefined;
+      const refused = at.web
+        ? await this.hostingEnvWrite(at, 'remove', () => this.webServerEnvChange(at, name, null).then((r) => void (notice = r)), name, credentialSecrets(at.web.target))
+        : await this.hostingEnvWrite(at, 'remove', (owned) => at.adapter.removeEnv!(at.token, at.target, name, undefined, owned), name, [at.token]);
       if (refused) return refused;
-      return { ok: true, variable: { name, host: false, local } };
+      return { ok: true, variable: { name, host: false, local }, ...(notice ? { notice } : {}) };
     } catch {
       return { ok: false, code: 'failed', message: `${name} could not be removed from the host.` };
     }

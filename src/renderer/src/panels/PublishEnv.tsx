@@ -6,13 +6,18 @@
  * main process: only whether each is set. A publish with one missing asks first (confirmMissing). Variables set or
  * removed from the dialog stay so whatever a publish comes to, and the dialog says which.
  *
+ * A web server's Node.js app (#3342) has its variables set through the server's Node.js selector, where SiteOrigin
+ * Builder sets the app up, and the app restarted after each change. Where it can't, the section names each variable the
+ * site's code reads and says where the author sets it instead: in cPanel's Setup Node.js App, or here once the first
+ * publish has set the app up.
+ *
  * A static website reads no variable from its host: it has its public ones (#3041, names starting with PUBLIC_) built in
  * from .env on this computer as it is published. Its review is of those alone, here (`review: 'local'`): whether .env
  * gives each a value, and a publish with one missing asks first in the same way. They are set in API endpoints.
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
-import { connectedAccount, ENV_VALUE_WARNING_TEXT, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvValueWarning, type HostingEnvVariable, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
+import { connectedAccount, ENV_VALUE_WARNING_TEXT, HOSTING_PROVIDER_LABELS, type HostingBinding, type HostingEnvSetup, type HostingEnvValueWarning, type HostingEnvVariable, type HostingProviderId, type HostingPublishMode, type HostingRemoveEnvResult, type HostingSetEnvRequest } from '@shared/hosting';
 import { isPublicEnvName } from '@shared/endpoint-env';
 import { api, confirmDialog, useStore, withdrawConfirm } from '../store';
 import { siteSectionShown } from '../lib/site-settings';
@@ -54,9 +59,19 @@ export function keptText(names: readonly string[], host: string, removed: readon
   return `The variables ${what} from this dialog aren’t undone: ${[set, gone].filter(Boolean).join(', and ')}.`;
 }
 
-/** When removing a variable reaches the live site, as the confirmation says it: a Worker is deployed again at once. */
+/** When removing a variable reaches the live site, as the confirmation says it: a Worker is deployed again at once, and a web server's app restarted (#3342). */
 export const removedWhen = (provider: HostingProviderId | undefined, host: string): string =>
-  provider === 'cloudflare' ? 'Cloudflare deploys the Worker again without it straight away.' : `The live site stops getting it from ${host} the next time it is published.`;
+  provider === 'cloudflare'
+    ? 'Cloudflare deploys the Worker again without it straight away.'
+    : provider === 'web-server'
+      ? 'SiteOrigin Builder restarts the app without it straight away.'
+      : `The live site stops getting it from ${host} the next time it is published.`;
+
+/** A host as the variables section names it: a web server by what it is to the author (#3342). */
+export const envHostName = (provider: HostingProviderId): string => (provider === 'web-server' ? 'your web server' : HOSTING_PROVIDER_LABELS[provider]);
+
+/** The same at the start of a sentence. */
+const startOf = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What the risk of each kind of development value is, as the question before sending one says it (#3203). */
 const ENV_VALUE_RISK: Record<HostingEnvValueWarning, string> = {
@@ -87,6 +102,13 @@ export interface HostingEnvState {
   host: string;
   /** The variables as last read: null until read, or when they couldn't be. A local review's are never on the host. */
   variables: HostingEnvVariable[] | null;
+  /**
+   * Where the host can't be asked about them (a web server's app, #3342): the names the site's code reads, and where the
+   * author sets them instead. Null otherwise.
+   */
+  setup: { at: HostingEnvSetup; names: string[] } | null;
+  /** The host the target is at, for what is said of it there. */
+  provider: HostingProviderId | undefined;
   /** Why they couldn't be read. */
   problem: string;
   /** The variable being set on, or removed from (`removing`), the host now. */
@@ -119,11 +141,13 @@ function reviewable(hosting: Pick<HostingState, 'connections' | 'refused'>, bind
   // A static website's public variables are this computer's, whatever its host can do (#3041).
   if (mode === 'static') return 'local';
   const c = hosting.connections?.find((x) => x.provider === binding.provider);
-  return c?.available && connectedAccount(c, binding.connectionId) && !hosting.refused.includes(binding.provider) && c.capabilities.targets[binding.kind]?.env ? 'host' : null;
+  // A web server's app is signed in to with the password or key kept for its target, not an account (#3342).
+  const connected = binding.provider === 'web-server' ? !!binding.server : !!connectedAccount(c, binding.connectionId);
+  return c?.available && connected && !hosting.refused.includes(binding.provider) && c.capabilities.targets[binding.kind]?.env ? 'host' : null;
 }
 
-/** What reading the variables comes to, the host's or this computer's, in one shape. */
-type EnvRead = { ok: true; variables: HostingEnvVariable[] } | { ok: false; message?: string };
+/** What reading the variables comes to, the host's or this computer's, in one shape: the names alone where the host can't be asked. */
+type EnvRead = { ok: true; variables: HostingEnvVariable[] } | { ok: true; setup: HostingEnvSetup; names: string[] } | { ok: false; message?: string };
 
 /** The variables of the target `at` names (`opening` and binding), read where `review` says. */
 async function readEnv(review: EnvReview, at: string): Promise<EnvRead | null> {
@@ -151,14 +175,18 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   const active = review !== null;
   // Read again from the start when the review moves from the host to this computer, or back.
   const key = review && opening && binding ? `${opening}\n${binding.id}` : '';
+  // A web server's sign-in, accepted identity or app changed under the same target (#3342): FTPS in place of SFTP, say.
+  // What was read over the one before is another connection's, so it is read again from the start.
+  const connection = binding?.server ? JSON.stringify([binding.server, binding.app ?? null]) : '';
   const reviewNow = useRef(review);
   reviewNow.current = review;
   // What the variables set from this dialog are kept for: the project and its target, whether or not they can be read
   // now (a token refused since, say), so a publish's outcome can still name them.
   const scope = opening && binding ? `${opening}\n${binding.id}` : '';
-  const host = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
+  const host = binding ? envHostName(binding.provider) : '';
   const provider = binding?.provider;
   const [variables, setVariables] = useState<HostingEnvVariable[] | null>(null);
+  const [setup, setSetup] = useState<HostingEnvState['setup']>(null);
   // The variables as last read, for a question answered after a read since.
   const latest = useRef(variables);
   latest.current = variables;
@@ -168,6 +196,19 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   // Each variable's last change from this dialog: set, or removed.
   const [changed, setChanged] = useState<{ key: string; names: string[]; removed: string[] }>({ key: '', names: [], removed: [] });
   const [failures, setFailures] = useState<Record<string, string>>({});
+  // Each row's word that its change is saved but the app may not have restarted (a web server's, #3342): taken back
+  // once a later change restarts the app, as that runs every variable saved before it too.
+  const notices = useRef(new Map<string, string>());
+  const restartSaid = useCallback((name: string, notice: string | undefined) => {
+    if (notice) {
+      notices.current.set(name, notice);
+      setFailures((f) => ({ ...f, [name]: notice }));
+      return;
+    }
+    const said = new Map(notices.current);
+    notices.current.clear();
+    if (said.size) setFailures((f) => Object.fromEntries(Object.entries(f).filter(([n, text]) => said.get(n) !== text)));
+  }, []);
   const live = useRef(key);
   live.current = key;
   const scoped = useRef(scope);
@@ -198,8 +239,13 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
 
   const apply = useCallback((at: string, n: number, r: EnvRead | null) => {
     if (n !== reads.current || live.current !== at) return false;
-    if (r?.ok === true && Array.isArray(r.variables)) {
+    if (r?.ok === true && 'setup' in r && Array.isArray(r.names)) {
+      setVariables(null);
+      setSetup({ at: r.setup, names: r.names });
+      setProblem('');
+    } else if (r?.ok === true && 'variables' in r && Array.isArray(r.variables)) {
       setVariables(r.variables);
+      setSetup(null);
       setProblem('');
     } else setProblem((r && !r.ok && typeof r.message === 'string' && r.message) || (reviewNow.current === 'local' ? 'The site’s public variables could not be read.' : 'The variables on the host could not be read.'));
     return true;
@@ -218,11 +264,13 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   // A new target or project starts again: nothing it said of another is kept.
   useEffect(() => {
     setVariables(null);
+    setSetup(null);
     setProblem('');
     setFailures({});
+    notices.current.clear();
     if (key) refresh();
     return () => void reads.current++;
-  }, [key, review, refresh]);
+  }, [key, review, refresh, connection]);
 
   // Read again as the app comes back into focus: the .env edited in another editor, or the host's own settings.
   useEffect(() => {
@@ -287,8 +335,11 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
           // One the host may or may not have set is no longer said to stay removed.
           if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, removed: c.removed.filter((n) => n !== name) } : c));
           if (live.current !== at) return 'stopped';
-          if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
-          else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
+          if (r.ok) {
+            setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: true } : v)) ?? now);
+            // Set, but maybe not in use yet (a web server's app whose restart wasn't confirmed): what to do about it.
+            restartSaid(name, r.notice);
+          } else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be set on the host.` }));
           // What the host has now, whatever came of it: one that may or may not have taken the value says so itself.
           refresh();
           return r.ok ? 'sent' : 'failed';
@@ -300,7 +351,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         }
       }
     },
-    [refresh, host]
+    [refresh, host, restartSaid]
   );
 
   const remove = useCallback(
@@ -350,8 +401,10 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         // One the host may or may not have removed is no longer said to stay as set.
         if (!r.ok && r.code === 'outcome-unknown' && mounted.current) setChanged((c) => (c.key === within ? { ...c, names: c.names.filter((n) => n !== name) } : c));
         if (live.current !== at) return false;
-        if (r.ok) setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: false } : v)) ?? now);
-        else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be removed from the host.` }));
+        if (r.ok) {
+          setVariables((now) => now?.map((v) => (v.name === name ? { ...v, host: false } : v)) ?? now);
+          restartSaid(name, r.notice);
+        } else setFailures((f) => ({ ...f, [name]: r.message || `${name} could not be removed from the host.` }));
         // What the host has now, whatever came of it.
         refresh();
         return r.ok;
@@ -363,7 +416,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         }
       }
     },
-    [refresh, host, provider]
+    [refresh, host, provider, restartSaid]
   );
 
   const confirmMissing = useCallback(
@@ -384,12 +437,14 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
       }
       // Called off, closed, or another target meanwhile: nothing is asked, and nothing goes out.
       if (!mounted.current || stopping.current || live.current !== at || reviewNow.current !== kind) return false;
+      // Names alone, where the host can't be asked (#3342): the section says where to set them, and nothing could be checked to ask about.
+      if (r?.ok && 'setup' in r) return true;
       const ask = `publish-env-${++warnings}`;
       asking.current = ask;
       if (kind === 'local') return confirmLocal(r, ask, () => live.current === at);
       if (!r || !r.ok) {
         const answer = await confirmDialog({
-          title: `${host} couldn’t say which variables are set`,
+          title: `${startOf(host)} couldn’t say which variables are set`,
           body: `${(r && r.message) || 'The variables on the host could not be read.'} Publish anyway, or check them first.`,
           details: [{ kind: 'risk', text: 'Code that reads a variable the host doesn’t have may fail on the live site.' }],
           confirmLabel: 'Publish anyway',
@@ -400,7 +455,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
         });
         return answer === true && live.current === at;
       }
-      const missing = r.variables.filter((v) => envMissing('host', v)).map((v) => v.name);
+      const missing = ('variables' in r ? r.variables : []).filter((v) => envMissing('host', v)).map((v) => v.name);
       if (!missing.length) return true;
       const answer = await confirmDialog({
         title: missingTitle(missing, host),
@@ -438,7 +493,7 @@ export function useHostingEnv(opening: string | undefined, hosting: HostingState
   );
 
   const ours = !!scope && changed.key === scope;
-  return { active, review, host, variables: active ? variables : null, problem: active ? problem : '', saving, removing: !!saving && removing, changed: ours ? changed.names : [], removed: ours ? changed.removed : [], failures: active ? failures : {}, refresh, set, remove, confirmMissing };
+  return { active, review, host, provider, variables: active ? variables : null, setup: active ? setup : null, problem: active ? problem : '', saving, removing: !!saving && removing, changed: ours ? changed.names : [], removed: ours ? changed.removed : [], failures: active ? failures : {}, refresh, set, remove, confirmMissing };
 }
 
 /** Where a static website's public variables are set, said so it can be found: API endpoints shows with Developer mode on. */
@@ -451,7 +506,7 @@ const endpointsPlace = (shown: boolean): string => (shown ? 'Site settings › A
  * anyway is no choice to offer; the dialog's section says what went wrong meanwhile.
  */
 async function confirmLocal(r: EnvRead | null, key: string, still: () => boolean): Promise<boolean> {
-  if (!r || !r.ok) return still();
+  if (!r || !r.ok || !('variables' in r)) return still();
   const missing = r.variables.filter((v) => envMissing('local', v)).map((v) => v.name);
   if (!missing.length) return true;
   const one = missing.length === 1;
@@ -587,6 +642,19 @@ function EnvRow({ variable, env, disabled }: { variable: HostingEnvVariable; env
   );
 }
 
+/** Where the author sets the variables of a web server's app SiteOrigin Builder can't set them on (#3342). */
+function SetupIntro({ at }: { at: HostingEnvSetup }) {
+  return at === 'cpanel' ? (
+    <p className="publish-env-intro" data-testid="publish-env-setup">
+      The site’s code reads these. SiteOrigin Builder can’t set them on this server: add each one under the app in cPanel’s <strong>Setup Node.js App</strong>, then restart the app there.
+    </p>
+  ) : (
+    <p className="publish-env-intro" data-testid="publish-env-setup">
+      The site’s code reads these. SiteOrigin Builder sets them on the app once it has published the site to it: publish the site, then set them here.
+    </p>
+  );
+}
+
 /** Said beside a public variable's name: its value goes to every visitor's browser (#3041). */
 function PublicTag() {
   return (
@@ -646,10 +714,17 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
       </section>
     );
   }
+  const setup = env.setup;
   return (
-    <section className="publish-env" aria-labelledby={titleId} data-testid="publish-env">
+    <section className="publish-env" aria-labelledby={titleId} data-testid="publish-env" data-setup={setup?.at}>
       <h4 id={titleId}>Variables on {host}</h4>
-      <p className="publish-env-intro">The site’s code reads these. Values stay hidden once entered: SiteOrigin Builder only says where each one is set. A value in .env on this computer goes to {host} only when you send it. A public one’s value is sent to every visitor’s browser.</p>
+      {setup ? (
+        setup.names.length > 0 && <SetupIntro at={setup.at} />
+      ) : (
+        <p className="publish-env-intro">
+          The site’s code reads these. Values stay hidden once entered: SiteOrigin Builder only says where each one is set{env.provider === 'web-server' ? ', and restarts the app after each change so the live site uses it' : ''}. A value in .env on this computer goes to {host} only when you send it. A public one’s value is sent to every visitor’s browser.
+        </p>
+      )}
       {env.problem ? (
         <p className="publish-env-problem" role="alert">
           <CircleAlert size={13} aria-hidden /> <span>{env.problem}</span>{' '}
@@ -657,6 +732,21 @@ export function PublishEnvSection({ env, disabled }: { env: HostingEnvState; dis
             Try again
           </button>
         </p>
+      ) : setup ? (
+        !setup.names.length ? (
+          <p className="publish-env-intro">The site’s code reads no variables.</p>
+        ) : (
+          <ul className="publish-env-list">
+            {setup.names.map((name) => (
+              <li key={name} className="publish-env-row" data-testid="publish-env-row" data-name={name}>
+                <div className="publish-env-head">
+                  <code className="publish-env-name">{name}</code>
+                  {isPublicEnvName(name) && <PublicTag />}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )
       ) : !variables ? (
         <p className="publish-env-intro">Checking {host}…</p>
       ) : !variables.length ? (

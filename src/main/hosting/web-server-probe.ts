@@ -104,7 +104,7 @@ export function softwareOf(protocol: WebServerTarget['protocol'], said: string |
 const UNPRINTABLE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
 
 /** An absolute folder as a target writes one (webServerFolder), or null. */
-const absoluteFolder = (v: unknown): string | null => {
+export const absoluteFolder = (v: unknown): string | null => {
   const f = typeof v === 'string' && !UNPRINTABLE.test(v) ? webServerFolder(v.trim()) : null;
   return f && f.startsWith('/') ? f : null;
 };
@@ -192,7 +192,7 @@ const VERSION_KEY = /^(\d{1,4})(?:\.\d{1,4}\.\d{1,4})?$/;
 const versionName = (v: WebServerNodeVersion) => v.full ?? v.name;
 
 /** An app's folder as the selector names it: below the home folder, or absolute inside it (as any of `homes` spells it). */
-function appRoot(key: string, homes: readonly string[]): string | null {
+export function selectorAppRoot(key: string, homes: readonly string[]): string | null {
   if (key.length > 1000 || UNPRINTABLE.test(key)) return null;
   const root = key.trim();
   const inside = root.startsWith('/') ? (homes.map((h) => below(h, root)).find((r) => r !== null) ?? null) : root;
@@ -278,7 +278,7 @@ export function readSelectorAnswer(run: RemoteRun, account: { username: string; 
     for (const list of lists)
       for (const [key, value] of Object.entries(list)) {
         const a = objectOf(value) ?? {};
-        const root = appRoot(key, homes);
+        const root = selectorAppRoot(key, homes);
         const had = root === null ? undefined : apps.get(root);
         if (had) {
           // Listed under its major and under its release: the release is what it runs.
