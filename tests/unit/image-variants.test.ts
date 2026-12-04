@@ -8,6 +8,13 @@ import { handleVariantRequest, isOpaque, isReadable, keepsAvif, renderVariants, 
 import { cleanPhoto, copyColourProfile, creditText, textCreditsAsTiff } from '../../src/main/project/photo-metadata';
 import { createVariantClient, webCopySize, type VariantReply, type VariantRequest, type WorkerHandle } from '../../src/main/project/media-client';
 
+/**
+ * Each of these encodes and decodes several multi-megapixel images: a few seconds alone, but CI runs the suite with
+ * more workers than its runner has cores, and libvips's own threads then queue behind every other file's. Budgeted
+ * for that, still short of anything that would hide a hang.
+ */
+const IMAGE_WORK_MS = 180_000;
+
 const u32 = (n: number) => {
   const b = Buffer.alloc(4);
   b.writeUInt32BE(n);
@@ -87,7 +94,7 @@ describe('responsive copies', () => {
       expect(own.map((v) => `${v.width} ${v.mime}`)).toEqual(shared.map((v) => `${v.width} ${v.mime}`));
       for (const [i, v] of shared.entries()) expect(v.data.equals(own[i].data), `${mime} ${v.width} ${v.mime}`).toBe(true);
     }
-  }, 60_000);
+  }, IMAGE_WORK_MS);
 
   it('makes each width meaningfully smaller than the picture as JPEG without metadata, and WebP and AVIF sets to its full width', async () => {
     const variants = await renderVariants(await photo(2000, 1000), 'image/jpeg', 2000);
