@@ -118,7 +118,7 @@ try {
         createSite: async () => {
           throw new hook.HostingError('invalid', 'Not made in this test.');
         },
-        signIn: signIn('cloudflare', cfPorts, () => ({ kind: 'cloudflare-oauth', accessToken: CF_OAUTH, refreshToken: 'cloudflare-e2e-refresh-0123456789', expiresAt: Date.now() + 3600_000 })),
+        signIn: signIn('cloudflare', cfPorts, () => ({ kind: 'cloudflare-oauth', accessToken: CF_OAUTH, refreshToken: 'cloudflare-e2e-refresh-0123456789', expiresAt: Date.now() + 3600_000, grantedScopes: ['account-settings.read', 'offline_access', 'page.write'] })),
         // Cloudflare out of reach as the author signs out: forgotten here all the same, and the card says so.
         revoke: async (auth) => {
           host.revoked.push(auth.kind);
