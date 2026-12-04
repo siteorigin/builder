@@ -117,7 +117,7 @@ try {
     assert.equal(opened.length, 1);
     const url = new URL(opened[0]);
     assert.equal(`${url.origin}${url.pathname}`, 'https://dash.cloudflare.com/profile/api-tokens');
-    assert.deepEqual(JSON.parse(url.searchParams.get('permissionGroupKeys')).map((p) => `${p.key}:${p.type}`), ['account_settings:read', 'user_details:read', 'page:edit', 'workers_scripts:edit', 'workers_routes:edit', 'zone:read', 'dns:edit']);
+    assert.deepEqual(JSON.parse(url.searchParams.get('permissionGroupKeys')).map((p) => `${p.key}:${p.type}`), ['account_settings:read', 'user_details:read', 'page:edit', 'workers_scripts:edit', 'workers_routes:edit', 'zone:read', 'dns:edit', 'dynamic_redirect:edit']);
   });
 
   step('a token Cloudflare refuses says so, and the one it accepts connects');
