@@ -125,7 +125,7 @@ function fakeServices() {
         const state = randomState();
         attempts.set(state, { port: body.port as number, challenge: body.codeChallenge as string, code: null });
         const page = new URL('https://app.netlify.com/authorize');
-        page.search = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', redirect_uri: `${WORKER}/callback/netlify`, state, code_challenge: body.codeChallenge as string, code_challenge_method: 'S256' }).toString();
+        page.search = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', redirect_uri: `${WORKER}/callback/netlify`, state }).toString();
         return json(200, { state, authorizeUrl: svc.authorize(page).href, expiresAt: Date.now() + 300_000 });
       }
       if (url.pathname === '/v1/exchange') {
@@ -292,10 +292,10 @@ describe('signing in to Netlify through the browser', () => {
     const { c, svc } = signInController(ports);
     c.hostingSignInTimeoutMs = 500;
     // A good answer in every other way: only its size refuses it.
-    svc.startHook = async (body) => {
+    svc.startHook = async () => {
       const state = randomState();
       const page = new URL('https://app.netlify.com/authorize');
-      page.search = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', redirect_uri: `${WORKER}/callback/netlify`, state, code_challenge: body.codeChallenge as string, code_challenge_method: 'S256' }).toString();
+      page.search = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', redirect_uri: `${WORKER}/callback/netlify`, state }).toString();
       return new Response(JSON.stringify({ state, authorizeUrl: page.href, expiresAt: Date.now() + 300_000, padding: 'x'.repeat(64 * 1024) }), { status: 200 });
     };
     expect(await c.hostingSignIn('netlify')).toMatchObject({ ok: false, code: 'failed', message: expect.stringMatching(/could not be read/), fallbackUrl: NETLIFY_TOKEN_URL });
@@ -325,11 +325,12 @@ describe('signing in to Netlify through the browser', () => {
     const pages: Array<(u: URL) => URL> = [
       (u) => new URL(`https://evil.example${u.pathname}${u.search}`),
       (u) => (u.searchParams.set('redirect_uri', 'https://evil.example/callback/netlify'), u),
-      (u) => (u.searchParams.set('code_challenge', 'A'.repeat(43)), u),
+      // PKCE passed on to Netlify, which then refuses the code (#2627).
+      (u) => (u.searchParams.set('code_challenge', 'A'.repeat(43)), u.searchParams.set('code_challenge_method', 'S256'), u),
       (u) => (u.searchParams.set('state', randomState()), u),
       // This attempt's state, and another's beside it.
       (u) => (u.searchParams.append('state', randomState()), u),
-      (u) => (u.searchParams.append('code_challenge', 'B'.repeat(43)), u)
+      (u) => (u.searchParams.set('code_challenge_method', 'S256'), u)
     ];
     for (const page of pages) {
       svc.authorize = page;
