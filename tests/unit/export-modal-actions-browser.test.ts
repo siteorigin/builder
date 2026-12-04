@@ -6532,6 +6532,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       // Still there for another go, until Netlify is next connected.
       await settled();
       expect(await link.count()).toBe(1);
+      // A pasted token Netlify refuses connects nothing, so the way to end the old access stays.
+      await nf.getByRole('button', { name: 'Paste a token instead' }).click();
+      await page.evaluate("window.__connectAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the token.' }");
+      await nf.getByLabel('Personal access token', { exact: true }).fill('nfp-refused-0123456789');
+      await nf.getByRole('button', { name: 'Test and connect' }).click();
+      await expect.poll(() => nf.innerText()).toContain('Netlify refused the token.');
+      expect(await link.count()).toBe(1);
       await nf.getByRole('button', { name: 'Sign in with Netlify' }).click();
       await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
       await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));

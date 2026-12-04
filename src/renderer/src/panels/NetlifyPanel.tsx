@@ -157,9 +157,9 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     setWorking(what);
     setNote('');
     if (what !== 'connect') setVerified('');
-    // A sign-out's warning stays through choosing or making a site with another account: only connecting or
-    // disconnecting says something newer.
-    if (what === 'connect' || what === 'disconnect') setWarning(null);
+    // A sign-out's warning, with its link, stays through choosing or making a site with another account, and through a
+    // token Netlify refuses: only a connection made (`accept`) or another disconnect says something newer.
+    if (what === 'disconnect') setWarning(null);
     return true;
   };
   const done = () => {
