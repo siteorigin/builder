@@ -31,13 +31,14 @@ const MEASURE = `(() => {
       fill: d.backgroundColor,
       ink: d.color,
       ring: d.boxShadow,
+      tick: i.stroke,
       shape: [d.width, d.height, d.borderRadius, i.width, i.height, i.strokeWidth].join(' ')
     }];
   }));
   return { marks, green: ref.color, soft: ref.backgroundColor };
 })()`;
 
-type Mark = { fill: string; ink: string; ring: string; shape: string };
+type Mark = { fill: string; ink: string; ring: string; tick: string; shape: string };
 
 describe.skipIf(!browserInstalled)('The AI connection card’s success mark', { timeout: 30_000 }, () => {
   let browser: Browser;
@@ -58,6 +59,7 @@ describe.skipIf(!browserInstalled)('The AI connection card’s success mark', { 
     expect(marks.ready.shape).toBe(marks.neutral.shape);
     expect(marks.ready.shape).toBe(marks.problem.shape);
     expect(marks.ready.ink).toBe(green);
+    expect(marks.ready.tick).toBe(green);
     expect(marks.ready.fill).toBe(soft);
     expect(marks.ready.ring).toMatch(/0px 0px 0px 1px inset/);
   });
