@@ -4061,6 +4061,27 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate(`document.activeElement?.closest('[data-testid="publish-env-row"]')?.dataset.name`)).toBe('LOCAL_KEY');
     });
 
+    it('offers to allow what a Cloudflare sign-in lacks to read a Worker’s variables, and reads them again once allowed (#2637)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      const need = { feature: 'workers', permissions: ['Workers Scripts Edit'], connectionId: ID };
+      const said = 'The Cloudflare sign-in doesn’t allow SiteOrigin Builder to publish to Cloudflare Workers. Sign in again and allow Workers Scripts Edit.';
+      await open({
+        state: full(),
+        setup: `${ENV} window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: false }, worker: { modes: ['full'], env: true, domains: false } }; window.__binding = { ...window.__binding, connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'worker', siteId: 'studio-api', siteName: 'studio-api', mode: 'full' }; window.__envAnswer = { ok: false, code: 'permission-required', message: ${JSON.stringify(said)}, permission: ${JSON.stringify(need)} };`
+      });
+      const env = page.getByTestId('publish-env');
+      await expect.poll(() => env.innerText()).toContain(said);
+      const reads = () => page.evaluate<number>("window.__calls.filter((c) => c[0] === 'env').length");
+      const before = await reads();
+      await env.getByRole('button', { name: 'Allow Workers Scripts Edit' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect((await page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'signIn')")).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['workers'], connectionId: ID }]);
+      await page.evaluate(`window.__envAnswer = null; window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: '${ID}', name: 'Studio', method: 'oauth' }], browserSignIn: true, capabilities: { targets: window.__cfTargets } }, connectionId: '${ID}', accounts: [{ id: 'acc-a', name: 'Studio' }] })`);
+      await expect.poll(() => place('HOST_KEY')).toBe('host');
+      expect(await reads()).toBeGreaterThan(before);
+      expect(await env.innerText()).not.toContain(said);
+    });
+
     it('says where each variable is set, sets one typed or sent from .env only when asked, and never shows a value', async () => {
       await open({ state: full(), setup: ENV });
       await expect.poll(() => place('MISSING_B')).toBe('none');
@@ -6157,14 +6178,16 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await signInButton('host-panel-cloudflare').click();
       await waitingForBrowser();
       expect(await calls('signIn')).toEqual([['signIn', 'cloudflare', { features: ['pages'] }]]);
-      // Allowed only what every sign-in asks for: the account is read, and it may not publish sites there.
-      await page.evaluate("window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]; window.__cf.sites = []");
+      // Allowed only what every sign-in asks for: the account is read, and the listing says what it lacks for each kind.
+      const id = `hc_5${'1'.padStart(23, '0')}`;
+      const lacks = (...features: string[]) => JSON.stringify(features.map((f) => ({ feature: f, permissions: [f === 'pages' ? 'Pages Write' : 'Workers Scripts Edit'], connectionId: id })));
+      await page.evaluate(`window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]; window.__cf.sites = []; window.__cf.listAnswer = { ok: true, connectionId: '${id}', accounts: window.__cf.accounts, sites: [], permissions: ${lacks('pages', 'workers')} }`);
       await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]));
+      expect(await page.evaluate<string>('window.__hostAccounts.cloudflare[0].id')).toBe(id);
       const note = cf.getByTestId('cloudflare-permission');
-      await expect.poll(() => note.innerText()).toContain('This sign-in can’t publish sites in Studio. Allow Pages Write, or ask the account’s owner for a role that can.');
+      await expect.poll(() => note.innerText()).toContain('This sign-in doesn’t allow publishing sites. Allow Pages Write to publish them in Studio.');
       // Never the token's advice: a sign-in has no token to edit.
       expect(await note.innerText()).not.toMatch(/token/i);
-      const id = await page.evaluate<string>('window.__hostAccounts.cloudflare[0].id');
       const allow = note.getByRole('button', { name: 'Allow Pages Write' });
       await allow.click();
       await waitingForBrowser();
@@ -6187,6 +6210,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate(`(() => {
         window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }];
         window.__cf.sites = [{ id: 'studio-site', name: 'studio-site', accountId: 'acc-a', kind: 'pages', url: 'https://studio-site.pages.dev' }];
+        window.__cf.listAnswer = { ok: true, connectionId: '${id}', accounts: window.__cf.accounts, sites: window.__cf.sites, permissions: ${lacks('workers')} };
         const account = window.__hostAccounts.cloudflare[0];
         window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [account], browserSignIn: true, capabilities: { targets: window.__cfTargets } }, connectionId: account.id, accounts: window.__cf.accounts });
       })()`);
@@ -6205,6 +6229,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect((await calls('signIn')).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages'], connectionId: id }]);
       await page.evaluate('window.__settleSignIn({ ok: false, code: "cancelled", message: "The sign-in was called off." })');
       await cf.getByRole('button', { name: 'Allow Pages Write' }).waitFor();
+
+      // Allowed, and refused all the same by the account: its role, which signing in again would not change.
+      await page.evaluate(`window.__cf.createAnswer = null; window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]; window.__cf.listAnswer = { ok: true, connectionId: '${id}', accounts: window.__cf.accounts, sites: [], permissions: ${lacks('workers')} }`);
+      await page.evaluate(`(() => { const d = document.querySelector('[data-testid="cloudflare-projects"]'); (d.closest('details') ?? d.querySelector('details')).open = true; })()`);
+      await cf.getByRole('button', { name: 'Check again' }).first().click();
+      await expect.poll(() => note.innerText()).toContain('Cloudflare doesn’t let this sign-in publish sites in Studio: your role in the account may not allow it. Sign in with an account that can, or ask the account’s owner.');
+      expect(await note.getByRole('button', { name: /^Allow / }).count()).toBe(0);
     });
 
     it('signs out of Cloudflare, saying when Cloudflare could not be told to revoke the sign-in', async () => {

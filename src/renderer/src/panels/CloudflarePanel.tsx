@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, accountLabels, type HostingAccount, type HostingBinding, type HostingConnectionMethod, type HostingConnectResult, type HostingPermissionNeed, type HostingPublishMode, type HostingSignInFeature, type HostingSite } from '@shared/hosting';
+import { CLOUDFLARE_TOKEN_TEMPLATE_URL, HOSTING_PUBLISH_MODES, PAGES_NAME_RE, pagesProjectName, sameConnection, withConnection, WORKER_NAME_RE, workerName, accountLabels, type HostingAccount, type HostingBinding, type HostingConnectionMethod, type HostingConnectResult, namesInWords, type HostingPermissionNeed, type HostingPublishMode, type HostingSignInFeature, type HostingSite } from '@shared/hosting';
 import { handoverPublication, publishedSiteIn } from '@shared/handover-note';
 import { api, getState, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
@@ -125,7 +125,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   // Cloudflare refused what the token may do (a permission it lacks): the token's page is offered with the problem.
   const [refusedHere, setRefusedHere] = useState(false);
   // What a browser sign-in lacks for what was just asked (#2637): allowed from beside the problem, on the same connection.
-  const [needed, setNeeded] = useState<HostingPermissionNeed | null>(null);
+  const [needed, setNeeded] = useState<{ need: HostingPermissionNeed; said: string } | null>(null);
+  // What the sign-in listed lacks for each kind it may not use (#2637): none for a kind its account's role refuses.
+  const [listedNeeds, setListedNeeds] = useState<HostingPermissionNeed[]>([]);
   // A new token for the account Cloudflare refused for a publish, in place of the saved one (#3073).
   const [replacing, setReplacing] = useState(false);
   /** What the last token tried for another account said, until it is added or called off (#3082). */
@@ -134,7 +136,9 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setProblem(said(r, fallback));
     const code = (r as { code?: unknown } | null)?.code;
     setRefusedHere(code === 'auth-rejected');
-    setNeeded(code === 'permission-required' ? ((r as { permission?: HostingPermissionNeed }).permission ?? null) : null);
+    const need = code === 'permission-required' ? (r as { permission?: HostingPermissionNeed }).permission : undefined;
+    // Kept with the words it came with: shown only while they are, so another problem never carries it.
+    setNeeded(need ? { need, said: said(r, fallback) } : null);
   };
   // The new target's name: the site's own until one is typed.
   const [name, setName] = useState<string | null>(null);
@@ -285,6 +289,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
         return;
       }
       rowsWith.current = new Map(r.sites.map((s) => [rowKey(s), r.connectionId]));
+      setListedNeeds(r.permissions ?? []);
       setAccounts(r.accounts);
       setListedWith(r.connectionId);
       // Read with the token again (after its permissions were changed at Cloudflare, say): a publish of either way may
@@ -397,6 +402,8 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
   const boundId = shownSites.find(bound)?.id ?? '';
   // The token may not use this kind in the account shown: what to add to it is said in place of its list.
   const denied = !!accounts?.find((a) => a.id === account)?.denied?.includes(k.kind);
+  // What the sign-in listed lacks for the kind shown, when that is why it is denied: allowed by signing in again.
+  const kindNeed = listedWith === connectionId ? listedNeeds.find((n) => n.feature === k.feature && n.connectionId === connectionId) : undefined;
   // The site the handover names, shown and not yet chosen: its Use this site leads, not Create site (#3070).
   const handedOver = !denied && sites !== null && leadsWithHandedOver(siteRows, boundId);
   // Nor in an account a target of either way is bound in: a publish of that way waits, rather than build for a refusal
@@ -858,10 +865,16 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
           )}
           {denied && method === 'oauth' && connectionId ? (
             <div className="host-panel-text" role="note" data-testid="cloudflare-permission">
-              <p>
-                This sign-in can’t publish {k.many}{accountName ? ` in ${accountName}` : ''}. Allow <strong>{k.scope}</strong>, or ask the account’s owner for a role that can.
-              </p>
-              <HostAllowMore provider="cloudflare" need={{ feature: k.feature, permissions: [k.scope], connectionId }} disabled={anyBusy} onAllowed={signedIn} />
+              {kindNeed ? (
+                <p>
+                  This sign-in doesn’t allow publishing {k.many}. Allow <strong>{namesInWords(kindNeed.permissions)}</strong> to publish them{accountName ? ` in ${accountName}` : ''}.
+                </p>
+              ) : (
+                <p>
+                  Cloudflare doesn’t let this sign-in publish {k.many}{accountName ? ` in ${accountName}` : ''}: your role in the account may not allow it. Sign in with an account that can, or ask the account’s owner.
+                </p>
+              )}
+              {kindNeed && <HostAllowMore provider="cloudflare" need={kindNeed} disabled={anyBusy} onAllowed={signedIn} />}
               <div className="host-connect-links">
                 <button type="button" className="btn btn-ghost" aria-disabled={anyBusy || undefined} onClick={() => !anyBusy && void list()}>
                   <RefreshCw size={13} aria-hidden /> Refresh
@@ -913,7 +926,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
             </p>
           )}
           {problem && <HostProblem testId="cloudflare-problem">{problem}</HostProblem>}
-          {problem && needed && needed.connectionId === connectionId && <HostAllowMore provider="cloudflare" need={needed} disabled={anyBusy} onAllowed={signedIn} />}
+          {problem && needed && needed.said === problem && needed.need.connectionId === connectionId && <HostAllowMore provider="cloudflare" need={needed.need} disabled={anyBusy} onAllowed={signedIn} />}
           {problem && refusedHere && !refusedRow && (
             <div className="host-connect-links">
               <HostLink url={CLOUDFLARE_TOKEN_URL}>Open API tokens in Cloudflare</HostLink>

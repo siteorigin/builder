@@ -878,7 +878,22 @@ export type HostingConnectResult = { ok: true; connection: HostingConnection; co
 export type HostingSignInResult = HostingConnectResult | (HostingFailure & { fallbackUrl?: string });
 /** `connectionId`: the connection the sites were listed or made with, for a binding to name. */
 /** `partial`: the host had more sites than are read (a cap on its pages), so one left out may still be there (#3073). */
-export type HostingSitesResult = { ok: true; connectionId: string; accounts: HostingAccount[]; sites: HostingSite[]; user?: string; partial?: true } | HostingFailure;
+export type HostingSitesResult =
+  | {
+      ok: true;
+      connectionId: string;
+      accounts: HostingAccount[];
+      sites: HostingSite[];
+      user?: string;
+      partial?: true;
+      /**
+       * What a browser sign-in lacks for each kind of target it may not use (#2637): a kind denied in an account for want of
+       * one is allowed by signing in again; one denied without is the account's role refusing it, which signing in again
+       * does not change.
+       */
+      permissions?: HostingPermissionNeed[];
+    }
+  | HostingFailure;
 export type HostingSiteResult = { ok: true; connectionId: string; site: HostingSite } | HostingFailure;
 /**
  * A target serving a deployment this project did not put there, as the author is asked about it (#2656):
