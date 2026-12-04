@@ -155,6 +155,12 @@ describe('the Setup Node.js App step (#3343)', () => {
     expect([undefined, null].map(webServerAppNotAnswering)).toEqual([false, false]);
     expect(webServerAppNotAnsweringMessage(page('HTTP 503'))).toMatch(/^\/shop\/ didn’t load \(HTTP 503\) when it was checked, so the Node\.js app isn’t answering at that address\. Check the Setup Node\.js App step/);
     expect(webServerAppNotAnsweringMessage({ status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/', answer: 'no answer' }] })).toMatch(/^The home page didn’t load when/);
+    // The app asked first which release it runs (#3340), with nothing else asked: no app there answers it the same way,
+    // while its previous release, or cPanel's stub, is an app answering.
+    const release = (answer: string) => ({ status: 'failed' as const, checks: [{ kind: 'release' as const, result: 'failed' as const, path: '/', answer }] });
+    expect(['no answer', 'HTTP 404', 'HTTP 503'].map((a) => webServerAppNotAnswering(release(a)))).toEqual([true, true, true]);
+    expect(['the previous version', 'HTTP 200'].map((a) => webServerAppNotAnswering(release(a)))).toEqual([false, false]);
+    expect(webServerAppNotAnsweringMessage(release('HTTP 503'))).toMatch(/^The home page didn’t load \(HTTP 503\) when it was checked/);
   });
 
   it('says in plain words why a server runs no Node.js apps, and that a static site still publishes there', () => {

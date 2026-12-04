@@ -911,6 +911,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok || !saved.binding) throw new Error('not bound');
+    await confirmApp(c);
     const first = await publishFull(c);
     if (!first.ok) throw new Error(first.message);
     const before = runtime.running;
@@ -960,6 +961,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok || !saved.binding) throw new Error('not bound');
+    await confirmApp(c);
     let answer = () => undefined as void;
     runtime.hold = new Promise<void>((resolve) => (answer = resolve));
     const publishing = publishFull(c);
@@ -982,6 +984,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     await trusted(at);
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok || !saved.binding) throw new Error('not bound');
+    await confirmApp(c);
     runtime.stuck = true;
     const r = await publishFull(c);
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { smoke: { checks: [{ kind: 'release', answer: 'HTTP 200' }] } } });
@@ -1258,9 +1261,10 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
     if (!saved.ok) throw new Error(saved.message);
     await confirmApp(c);
-    // No app at the address: Passenger has none to start there, and the server says so.
+    // No app at the address: Passenger has none to start there, and the server says so, to the question of which
+    // release it runs (#3340) too.
     const gone = fakeLiveSite((path) => (path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('Service Unavailable', { status: 503, headers: { 'content-type': 'text/html' } })));
-    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, backoffMs: [0] };
+    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
     const r = await publishFull(c);
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { smoke: { status: 'failed' } } });
     const said = (r as { message: string }).message;
@@ -1268,25 +1272,23 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     // The toolbar says the same, from the receipt, until the next publish.
     expect(c.snapshot()!.publishStatus?.hostTarget).toMatchObject({ checkFailed: said });
     // Their word stands: once the app answers, publishing again checks it without asking.
-    c.hostingSmoke = { fetch: fakeLiveSite().fetch, budgetMs: 0, backoffMs: [0] };
+    c.hostingSmoke = { fetch: at.live.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
     expect(await publishFull(c)).toMatchObject({ ok: true, receipt: { smoke: { status: 'passed' } } });
     // Published again with the app gone since: said the same way.
-    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, backoffMs: [0] };
+    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
     const again = await publishFull(c);
     expect(again).toMatchObject({ ok: false, code: 'smoke-failed' });
     expect((again as { message: string }).message).toMatch(/^The home page didn’t load \(HTTP 503\) when it was checked, so the Node\.js app isn’t answering at that address\./);
   });
 
   it('says a failed check of an app Builder found it can run as any other (#3343)', async () => {
-    const at = await appSite();
-    const { c, host } = at;
-    await trusted(at);
-    // The server runs Node.js apps, and says so: the app isn't one the author set up by hand.
-    host.exec = answers({ stdout: shellSays('found') }, { stdout: SELECTOR_WITH_APPS });
-    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    // The server runs Node.js apps, and says so: Builder sets the app up itself (#3341), not the author by hand.
+    const at = await selectorSite();
+    const { c } = at;
+    const saved = await c.hostingSetWebServer(at.app());
     expect(saved).toMatchObject({ ok: true, hostReport: { status: 'available' }, binding: { app: { manualSetup: null } } });
     const gone = fakeLiveSite((path) => (path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('Service Unavailable', { status: 503, headers: { 'content-type': 'text/html' } })));
-    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, backoffMs: [0] };
+    c.hostingSmoke = { fetch: gone.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
     const r = await publishFull(c);
     expect(r).toMatchObject({ ok: false, code: 'smoke-failed' });
     expect((r as { message: string }).message).not.toContain('Setup Node.js App');

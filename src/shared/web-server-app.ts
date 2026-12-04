@@ -184,15 +184,16 @@ const NO_APP_ANSWER = /^(?:no answer|HTTP (?:403|404|5\d\d))$/;
 
 /**
  * Whether a full site's check at its address (#3339) found no Node.js app answering there (#3343): its home page didn't
- * load, as when the app isn't set up for that address, or won't start, and the old address only the site's own server
- * code redirects didn't redirect either. (An endpoint's check passes on the server's own refusal, 403, so it says
- * nothing of the app.) A host asking visitors to sign in, a page that came back as something else (a redirect, a page
- * that isn't HTML), and a check of a held or locked site are not that.
+ * load, or the app wasn't there to say which release it runs (#3340, asked first, and nothing else until it does), as
+ * when the app isn't set up for that address, or won't start, and the old address only the site's own server code
+ * redirects didn't redirect either. (An endpoint's check passes on the server's own refusal, 403, so it says nothing of
+ * the app.) A host asking visitors to sign in, a page that came back as something else (a redirect, a page that isn't
+ * HTML, the app's previous release), and a check of a held or locked site are not that.
  */
 export const webServerAppNotAnswering = (smoke: HostingSmoke | null | undefined): boolean =>
   smoke?.status === 'failed' &&
   !smoke.expect &&
-  smoke.checks.some((c) => c.kind === 'page' && c.result === 'failed' && NO_APP_ANSWER.test(c.answer ?? '')) &&
+  smoke.checks.some((c) => (c.kind === 'page' || c.kind === 'release') && c.result === 'failed' && NO_APP_ANSWER.test(c.answer ?? '')) &&
   !smoke.checks.some((c) => c.kind === 'redirect' && c.result === 'passed');
 
 /** What a publish says when its app is set up by the author and their word for it isn't given yet (#3343). */
@@ -203,7 +204,7 @@ export const WEB_SERVER_APP_SETUP_NEEDED = 'Set up the Node.js app in cPanel’s
  * webServerAppNotAnswering): the page that didn't load, and the step to check.
  */
 export function webServerAppNotAnsweringMessage(smoke: HostingSmoke): string {
-  const page = smoke.checks.find((c) => c.kind === 'page' && c.result === 'failed');
+  const page = smoke.checks.find((c) => (c.kind === 'page' || c.kind === 'release') && c.result === 'failed');
   const at = !page?.path || page.path === '/' ? 'The home page' : page.path;
   const how = !page?.answer || page.answer === 'no answer' ? 'didn’t load' : `didn’t load (${page.answer})`;
   return `${at} ${how} when it was checked, so the Node.js app isn’t answering at that address. Check the Setup Node.js App step: in cPanel, the app’s Application root, Application URL and Application startup file must be the values shown under the web server, with a Node.js version new enough, and the app must be started. Then publish again.`;
