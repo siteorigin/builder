@@ -441,7 +441,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     const n = ++acts.current;
     setBusy('connect');
     setProblem('');
-    setWarning('');
+    setWarning(null);
     setRefusedHere(false);
     let read = false;
     try {
@@ -509,7 +509,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     // Whatever was asked here meanwhile, the connection is the one now kept.
     acts.current++;
     setProblem('');
-    setWarning('');
+    setWarning(null);
     setRefusedHere(false);
     setNeeded(null);
     kept(r);
@@ -538,7 +538,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
     setBusy('disconnect');
     setVerified('');
     setProblem('');
-    setWarning('');
+    setWarning(null);
     setRefusedHere(false);
     // Publish waits until the dialog shows the connections as they are now: the target's account may be the one gone.
     const release = hold();
@@ -548,7 +548,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       if (r.ok) reread = refresh();
       // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
       // still revoke the app's access to it at Cloudflare.
-      if (r.ok && r.warning) setWarning(goneName ? `${goneName}: ${r.warning}` : r.warning);
+      if (r.ok && r.warning) setWarning({ message: goneName ? `${goneName}: ${r.warning}` : r.warning });
       // Only that account: another still connected is shown next.
       if (r.ok && gone) {
         who.forget(gone);
@@ -960,7 +960,7 @@ export function CloudflarePanel({ connection, binding, bindings, mode, disabled,
       )}
       {/* A refused token being replaced is that account's: no other is added meanwhile. */}
       {connected && !replacing && !asking && !who.adding && <HostAccounts provider="cloudflare" host={who} boundId={binding?.connectionId} disabled={anyBusy} signIn={signIn} picker={false} />}
-      {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning}</HostProblem>}
+      {warning && <HostProblem testId="cloudflare-sign-out-warning">{warning.message}</HostProblem>}
       <span className="host-panel-status" role="status">
         {busy && (
           <>

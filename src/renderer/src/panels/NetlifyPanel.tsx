@@ -45,7 +45,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const [signingIn, setSigningIn] = useState(false);
   const [tokenFirst, setTokenFirst] = useState(false);
   const signIn = !!connection.browserSignIn;
-  // Signed out here, but Netlify could not be told to revoke the sign-in: said until the next change.
+  // Signed out here, but the access is still live at Netlify: said, with where to end it, until the next change.
   const [warning, setWarning] = useSignOutWarning('netlify');
   // Publish waits while the browser is open: a publish to Netlify under way when the browser comes back would make the
   // main process refuse to keep the sign-in.
@@ -159,7 +159,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     if (what !== 'connect') setVerified('');
     // A sign-out's warning stays through choosing or making a site with another account: only connecting or
     // disconnecting says something newer.
-    if (what === 'connect' || what === 'disconnect') setWarning('');
+    if (what === 'connect' || what === 'disconnect') setWarning(null);
     return true;
   };
   const done = () => {
@@ -331,7 +331,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     setToken('');
     setTokenProblem('');
     setTokenFirst(false);
-    setWarning('');
+    setWarning(null);
     setNote('');
     setSaid(true);
     setMethodSaid(r.connection.accounts.find((a) => a.id === r.connectionId)?.method ?? null);
@@ -366,8 +366,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       const goneName = who.account ? accountLabels(who.accounts).get(who.account.id) : undefined;
       const r = await api.project.hostingDisconnect('netlify', connectionId);
       // Said whatever became of this panel meanwhile, naming the account, as another may be shown next: the author must
-      // still revoke the app's access to it at Netlify.
-      if (r.ok && r.warning) setWarning(goneName ? `${goneName}: ${r.warning}` : r.warning);
+      // still remove the app at Netlify to end its access.
+      if (r.ok && r.warning) setWarning({ message: goneName ? `${goneName}: ${r.warning}` : r.warning, revokeUrl: r.revokeUrl });
       if (!mounted.current) return;
       if (!r.ok) {
         setListProblem({ code: r.code, message: r.message });
@@ -384,7 +384,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       who.choose('');
       const left = r.connection.accounts.filter((a) => a.id !== connectionId);
       setSaid(left.length > 0);
-      if (!r.warning) setNote(method === 'oauth' ? `Signed out${name ? ` of ${name}` : ''}. The sign-in kept on this computer was forgotten, and Netlify revoked it.` : `Disconnected${name ? ` ${name}` : ''}. The token saved on this computer was forgotten; nothing at Netlify was changed.`);
+      if (!r.warning) setNote(method === 'oauth' ? `Signed out of ${name ?? 'Netlify'} on this computer.` : `Disconnected${name ? ` ${name}` : ''}. The token saved on this computer was forgotten; nothing at Netlify was changed.`);
       if (!left.length) wantFocus.current = 'token';
       reread = refresh();
     } catch {
@@ -498,7 +498,8 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
           </button>
         )}
       </HostHead>
-      {warning && <HostProblem>{warning}</HostProblem>}
+      {warning && <HostProblem>{warning.message}</HostProblem>}
+      {warning?.revokeUrl && <HostLink url={warning.revokeUrl}>Open authorized applications in Netlify</HostLink>}
 
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
       {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} />}

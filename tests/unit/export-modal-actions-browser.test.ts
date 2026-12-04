@@ -423,7 +423,7 @@ const HOSTING_BRIDGE = `
     : key === 'hostingConnect' ? async (provider, token, replace) => (window.__calls.push(['connect', token, ...(replace ? [replace] : [])]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, connection: { provider, available: true, connected: true, accounts: [], capabilities: { targets: {} } }, accounts: window.__teams, user: 'Sam Example' }))
     // The recent projects that publish with a connection (#3080), as window.__users has them by its ID.
     : key === 'hostingConnectionUsers' ? async (provider, connectionId) => (window.__calls.push(['users', provider, connectionId]), window.__users?.[connectionId] ?? [])
-    : key === 'hostingDisconnect' ? async (provider) => (window.__calls.push(['disconnect', provider]), (window.__connected = []), { ok: true, connection: { provider: 'netlify', available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}) })
+    : key === 'hostingDisconnect' ? async (provider) => (window.__calls.push(['disconnect', provider]), await window.__holdDisconnect, (window.__connected = []), { ok: true, connection: { provider: 'netlify', available: true, connected: false, accounts: [], capabilities: { targets: {} } }, accounts: [], ...(window.__signOutWarning ? { warning: window.__signOutWarning } : {}), ...(window.__revokeUrl ? { revokeUrl: window.__revokeUrl } : {}) })
     // Signing in through the browser (#2636): held until the test answers it with window.__settleSignIn(answer), or
     // 'reject'; Cancel answers it as called off, as the main process does.
     : key === 'hostingSignIn' ? (provider, request) => new Promise((resolve, reject) => { window.__calls.push(request === undefined ? ['signIn', provider] : ['signIn', provider, request]); window.__settleSignIn = (answer) => ((window.__settleSignIn = undefined), answer === 'reject' ? reject(new Error('The main process went away.')) : resolve(answer)); })
@@ -6485,11 +6485,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
       expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
 
-      // Signed out, and Netlify was told.
+      // Signed out, with no warning to say: nothing claims Netlify revoked it (#3396).
       await nf.getByRole('button', { name: 'Sign out' }).click();
       await answerDisconnect(page, 'Sign out');
       await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Not connected');
-      await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Signed out of Studio. The sign-in kept on this computer was forgotten, and Netlify revoked it.');
+      await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Signed out of Studio on this computer.');
       expect(await nf.getByRole('alert').count()).toBe(0);
       expect(await calls('disconnect')).toEqual([['disconnect', 'netlify']]);
       // The token's field is folded away, so the keyboard lands on the sign-in.
@@ -6510,17 +6510,34 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
     });
 
-    it('says when Netlify could not be told of a sign-out', async () => {
-      const warning = 'Signed out of Netlify here, but Netlify could not confirm the sign-in was revoked. Revoke the app’s access in your Netlify account settings.';
-      await open({ setup: `window.__binding = null; window.__connected = ['netlify']; window.__methods = { netlify: 'oauth' }; window.__signIn = ['netlify']; window.__signOutWarning = ${JSON.stringify(warning)};` });
-      await showHost('Netlify');
+    it('says a Netlify sign-in is still live after signing out, and opens where it is ended (#3396)', async () => {
+      const warning = 'Signed out of Netlify here, but the access is still live at Netlify.';
+      const url = 'https://app.netlify.com/user/applications';
+      await open({ setup: `window.__binding = { id: 'hb_0123456789abcdef01234567', connectionId: 'hc_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null }; window.__connected = ['netlify']; window.__methods = { netlify: 'oauth' }; window.__signIn = ['netlify']; window.__signOutWarning = ${JSON.stringify(warning)}; window.__revokeUrl = ${JSON.stringify(url)}; window.__holdDisconnect = new Promise((resolve) => (window.__releaseDisconnect = resolve));` });
       const nf = card('publish-netlify');
+      const link = nf.getByRole('button', { name: 'Open authorized applications in Netlify' });
+      const change = page.getByTestId('publish-target').getByRole('button', { name: 'Change where it publishes', exact: true });
+      await change.click();
       await nf.getByRole('button', { name: 'Sign out' }).click();
       await answerDisconnect(page, 'Sign out');
+      // The dialog closed and opened again before the answer: the card drawn since still says it as it arrives.
+      await page.evaluate('window.__reopen()');
+      await nf.waitFor();
+      expect(await link.count()).toBe(0);
+      await page.evaluate('window.__releaseDisconnect()');
       await expect.poll(() => nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
+      expect(await calls('open')).toEqual([]);
+      await link.click();
+      await expect.poll(() => calls('open')).toEqual([['open', url]]);
+      // Still there for another go, until Netlify is next connected.
       await settled();
-      expect(await nf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
-      expect(await nf.locator('.host-panel-status').innerText()).toBe('');
+      expect(await link.count()).toBe(1);
+      await nf.getByRole('button', { name: 'Sign in with Netlify' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
+      expect(await link.count()).toBe(0);
+      expect(await nf.getByRole('alert').count()).toBe(0);
     });
 
     it('offers no Replace token for a sign-in Netlify refused', async () => {

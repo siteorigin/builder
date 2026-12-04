@@ -10095,7 +10095,7 @@ export class Controller {
       const connection = this.hostingConnection(provider, connections);
       const forgottenId = gone ? { connectionId: gone } : {};
       if (netlifySignIn)
-        return { ok: true, connection, ...forgottenId, accounts: [], warning: 'Signed out of Netlify here. Netlify doesn’t let an app end its own access, so remove SiteOrigin Builder from your authorized applications in Netlify to end it there.', revokeUrl: NETLIFY_AUTHORIZED_APPS_URL };
+        return { ok: true, connection, ...forgottenId, accounts: [], warning: 'Signed out of Netlify here, but the access is still live at Netlify, which doesn’t let an app end its own. To end it, remove SiteOrigin Builder from your authorized applications in Netlify.', revokeUrl: NETLIFY_AUTHORIZED_APPS_URL };
       return { ok: true, connection, ...forgottenId, accounts: [], ...(revoked ? {} : { warning: `Signed out of ${HOSTING_PROVIDER_LABELS[provider]} here, but ${HOSTING_PROVIDER_LABELS[provider]} could not confirm the sign-in was revoked. Revoke the app’s access in your ${HOSTING_PROVIDER_LABELS[provider]} account settings.` }) };
     });
   }
