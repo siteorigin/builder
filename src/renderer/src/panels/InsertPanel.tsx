@@ -1941,7 +1941,7 @@ export function InsertPanel() {
       : aim === 'new'
       ? { verb: 'Opens the code editor to write a new component' }
       : aim === 'new-component'
-        ? { verb: 'Starts a new component, blank or built by AI' }
+        ? { verb: getState().settings?.ai.enabled === false ? 'Starts a new component' : 'Starts a new component, blank or built by AI' }
       : aim === 'import'
         ? { verb: 'Adds a component from a file to this project' }
       : aimItem && refusalOf(aimItem)
@@ -2011,7 +2011,7 @@ export function InsertPanel() {
   // Once there are components, making or importing another is one menu in the group's head, so the library's own
   // commands never stand between the author and the palette; the empty library keeps them as its way in.
   const libraryActions = (): MenuItem[] => [
-    { label: 'Create component', icon: <Plus />, hint: 'Blank or built by AI', onSelect: () => setState({ modal: { kind: 'new-component' } }) },
+    { label: 'Create component', icon: <Plus />, hint: getState().settings?.ai.enabled === false ? 'Blank, ready for elements' : 'Blank or built by AI', onSelect: () => setState({ modal: { kind: 'new-component' } }) },
     ...(dev ? [{ label: 'New code component', icon: <Code />, hint: 'In the code editor', onSelect: () => setState({ modal: { kind: 'new-code' } }) }] : []),
     { label: 'Import component…', icon: <Upload />, hint: 'From a file', onSelect: () => void importPackage() }
   ];

@@ -125,7 +125,14 @@ export interface AppSettings {
   /** Shortcuts the author has reassigned, as `shared/shortcuts.ts` writes them. */
   shortcuts: ShortcutSettings;
   ai: {
-    provider: ProviderId | null;
+    /**
+     * AI features, app-wide (#3385): off hides every AI control (the AI column, Edit with AI, the AI commands and the
+     * shortcut), and nothing is sent to any provider. The provider, keys, models and servers stay saved for when it is
+     * turned back on.
+     */
+    enabled: boolean;
+    /** The provider chat uses while AI features are on. */
+    provider: ProviderId;
     models: Record<ProviderId, string>;
     local: LocalProviderSettings;
     sendOnEnter: boolean;

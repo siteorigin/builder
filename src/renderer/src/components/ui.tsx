@@ -97,6 +97,9 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
     // If the opener is gone when the dialog closes (the panel re-rendered, say after connecting AI), focus
     // lands in the same panel instead of jumping across the window.
     const region = opener?.closest<HTMLElement>('[role="tabpanel"], .side-panel-view, .toolbar') ?? null;
+    // Opened from the AI column, which can go while the dialog is open (AI features turned off, #3385): focus then goes
+    // to the right rail's button for the panel in its place.
+    const fromAi = !!opener?.closest('#editor-ai');
     openDialogs.push(el);
     // A claim made for another dialog's closing is not this one's.
     focusClaimedAt = -Infinity;
@@ -144,7 +147,8 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
       dialogsChanged();
       const visible = (n: HTMLElement | null) => !!n && document.contains(n) && reachable(n);
       const inRegion = region && document.contains(region) ? [...region.querySelectorAll<HTMLElement>('textarea, input, [tabindex="0"], button:not([disabled])')].find(visible) : undefined;
-      const back = visible(opener) && !opener!.closest('[role="menu"]') ? opener : inRegion ?? [...document.querySelectorAll<HTMLElement>('[role="treeitem"][tabindex="0"], [role="option"][aria-selected="true"]')].find(visible) ?? null;
+      const rail = fromAi ? [...document.querySelectorAll<HTMLElement>('.rail-right [data-rail][aria-pressed="true"], .rail-right [data-rail][tabindex="0"]')].find(visible) : undefined;
+      const back = visible(opener) && !opener!.closest('[role="menu"]') ? opener : (inRegion ?? rail ?? [...document.querySelectorAll<HTMLElement>('[role="treeitem"][tabindex="0"], [role="option"][aria-selected="true"]')].find(visible) ?? null);
       // Closed by an action that takes focus where it led (claimDialogFocus): that place moves it.
       if (dialogFocusClaimed()) return;
       // Only restore when focus has nowhere better to be (a dialog action may have focused something new), or is
@@ -2545,7 +2549,8 @@ export function Toasts() {
     return `${cards[0]?.why ?? ''} ${n === 1 ? 'Something you typed is' : `${n} things you typed are`} kept in the notices to copy.`;
   });
   const snapshot = useStore((s) => s.snapshot);
-  const aiRunId = useStore((s) => (s.snapshot?.aiBusy ? (s.snapshot.aiRunId ?? null) : null));
+  // Stop AI applies to the request still running, and never once AI features are off (#3385): that already stopped it.
+  const aiRunId = useStore((s) => (s.snapshot?.aiBusy && s.settings?.ai.enabled !== false ? (s.snapshot.aiRunId ?? null) : null));
   const dialogOpen = useDialogOpen();
   const previewing = useStore((s) => s.mode === 'preview');
   const savedRetired = useStore((s) => s.savedRetired);

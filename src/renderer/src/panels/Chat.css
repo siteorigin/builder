@@ -600,6 +600,9 @@
   /* Connect leads; a provider already set up elsewhere is offered after it, as a quieter way on. */
   .chat-connect > .chat-connect-actions { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
   .chat-connect-start { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 0 10px; }
+  /* The way to work without AI, under the way to connect: a quiet line of its own, never a second button. */
+  .chat-off-choice { flex-basis: 100%; margin: 4px 0 0; font-size: 12px; line-height: 16px; color: var(--text-2); }
+  .chat-off-choice .link-btn { font-size: inherit; }
   .connected-model .caret { width: 13px; height: 13px; flex: none; margin-left: -1px; }
   /* The history menu: up to two lines per title, so similar conversations and drafts stay distinguishable; the day sits
      on the first line. Titles wrap, which the menu's one-line rule would otherwise prevent. */

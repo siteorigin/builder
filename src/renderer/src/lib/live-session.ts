@@ -283,6 +283,7 @@ export const presenceKey = (run: LiveRun, presence: Presence) => `${run.workspac
  */
 export function hostAiProblem(providers: readonly ProviderStatus[], settings: Pick<AppSettings, 'ai'> | null): string | null {
   if (!settings || providers.length === 0) return null;
+  if (settings.ai.enabled === false) return 'AI features are off in App settings, so collaborators can’t use AI.';
   const provider = providers.find((p) => p.id === settings.ai.provider);
   if (!provider?.configured) return 'Connect an AI provider in App settings to let collaborators use AI.';
   if (provider.id === 'local' && provider.check && !provider.check.ok) return 'Your local AI server didn’t respond the last time it was checked. Check it in App settings to let collaborators use AI.';

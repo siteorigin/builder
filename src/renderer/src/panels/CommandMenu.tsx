@@ -34,6 +34,7 @@ import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
 import { contentMode } from '../lib/content-mode';
 import { openProjectSettings, openSiteSettings, SITE_TYPE_CONTROL } from '../lib/site-settings';
 import type { SiteDetailsField, SiteSettingsSection } from '@shared/api';
+import { aiFeaturesOn } from '../lib/ai-features';
 import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteAiOffered, shellRole } from '../lib/remote-session';
 import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
@@ -44,6 +45,8 @@ import { Tooltip } from '../components/Tooltip';
  * whose changes it refuses too.
  */
 const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert']);
+/** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
+const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
 
 interface Cmd {
   id: string;
@@ -243,6 +246,8 @@ export function CommandMenu() {
   // A guest in another computer's live session (#1853) is offered only what its role reaches there.
   const role = useStore(shellRole);
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
+  // AI features off (#3385): no AI commands, and AI assistant settings is the way back to them.
+  const aiOn = useStore(aiFeaturesOn);
   // Where an insert lands follows the selection and what is being edited (see currentOwner).
   const selection = useStore((s) => s.selection);
   const slotTarget = useStore((s) => s.slotTarget);
@@ -291,8 +296,9 @@ export function CommandMenu() {
         .map((d) => ({ id: `studio:${d.id}`, label: `Open ${d.name} in Component Studio`, keywords: 'component studio design variants edit everywhere', action: 'Open in Component Studio', group: 'Your components', icon: <SquareDashed />, run: () => void openComponentStudio(d.id) })),
       // The links in the shared header's menu, as Pages' options offer it (lib/edit-header-menu).
       ...(!snap.readOnly && shellMenus(st, 'header').length ? [{ id: 'header-menu', label: 'Edit header menu…', keywords: 'navigation nav links shared header menu', action: 'Edit the links in the shared header’s menu', group: 'Edit', icon: <PanelTop />, run: () => editHeaderMenu() }] : []),
-      { id: 'newcomponent', label: 'Create component…', keywords: 'new component reusable design build ai', action: 'Start a new component, blank or built by AI', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
-      { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'Open AI chat', keywords: 'ask edit ai assistant', action: 'Open the AI chat', group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
+      { id: 'newcomponent', label: 'Create component…', keywords: `new component reusable design${aiOn ? ' build ai' : ''}`, action: aiOn ? 'Start a new component, blank or built by AI' : 'Start a new component', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
+      // Not "Open AI chat", which reads as the provider OpenAI's.
+      { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'AI chat', keywords: 'open show ask edit ai assistant', action: 'Open the AI chat', group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
       // The guest's menu has only Open AI chat (guestCommand); its typed requests go to the host's AI below.
       { id: 'ai:new', label: 'New AI conversation', keywords: 'chat assistant fresh start clear', action: 'Start a new AI conversation', group: 'AI', icon: <Plus />, run: () => aiConversationCommand('new') },
       { id: 'ai:manage', label: 'Find, rename or delete AI conversations…', keywords: 'chat assistant earlier history search manage', action: 'Manage AI conversations', group: 'AI', icon: <History />, run: () => aiConversationCommand('manage') },
@@ -343,7 +349,8 @@ export function CommandMenu() {
       { id: 'keyboard-shortcuts', kbd: platformKeys('⌘/'), label: 'Keyboard shortcuts', keywords: 'keys keybindings hotkeys reference cheat sheet help', action: 'Show every keyboard shortcut in App settings', group: 'App', icon: <Keyboard />, run: () => setState({ modal: KEYBOARD_SHORTCUTS }) },
       { id: 'settings', label: 'App settings…', keywords: 'settings preferences keybindings dark mode light mode appearance theme developer mode external editor', action: 'Open App settings', group: 'App', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
       { id: 'history', label: 'Version history…', keywords: 'history changes undo steps', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
-      { id: 'settings-ai', label: 'AI provider settings…', keywords: 'api key openai anthropic local model provider assistant', action: 'Open App settings at AI', group: 'App', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai' } }) },
+      // With AI features off it opens at their switch (#3385), and leads a search for AI (rankOf).
+      { id: 'settings-ai', label: 'AI assistant settings…', keywords: 'ai features turn on off enable disable api key openai anthropic local model provider assistant', action: aiOn ? 'Open App settings at AI assistant' : 'Open App settings at the AI features switch', group: 'App', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai', ...(aiOn ? {} : { focus: 'ai-features' as const }) } }) },
       { id: 'save-version', label: 'Save version…', keywords: 'saved versions save a version of the site restore snapshots snapshot git rollback', action: 'Name a version to save', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
       { id: 'health', label: 'Project health…', keywords: 'warnings errors problems broken links contrast accessibility a11y alt text sample content seo check', action: 'Open Project health', group: 'Project', icon: <Stethoscope />, run: () => setState({ modal: { kind: 'health' } }) },
       // The project's own code, its checks and its tests (#1483), with Developer mode on, for a project on this computer.
@@ -359,14 +366,16 @@ export function CommandMenu() {
         ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'App', icon: <LogOut />, run: () => void confirmLeaveLive() }
         : { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
     ];
-    if (role) return all.filter((c) => guestCommand(c.id, role, !snap.readOnly));
+    // AI features off (#3385) take every AI command with them.
+    const offered = aiOn ? all : all.filter((c) => !AI_COMMANDS.has(c.id));
+    if (role) return offered.filter((c) => guestCommand(c.id, role, !snap.readOnly));
     // Content mode (#2403) offers nothing that only changes the design or how the site is arranged.
     if (contentMode(snap)) {
       const sections = new Set<string>(SITE_SECTIONS.map((c) => c.id));
-      return all.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !c.id.startsWith('details:') && !DESIGN_COMMANDS.has(c.id));
+      return offered.filter((c) => !c.inserts && !sections.has(c.id) && !c.id.startsWith('studio:') && !c.id.startsWith('details:') && !DESIGN_COMMANDS.has(c.id));
     }
-    return all;
-  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits, covered]);
+    return offered;
+  }, [snap, mode, dockOpen, leftTab, dev, remote, oneClick, admitted, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits, covered, aiOn]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);
@@ -524,6 +533,8 @@ export function CommandMenu() {
   // command that cannot run now never outranks one that can.
   const rankOf = (c: Cmd) => {
     if (c.rank !== undefined) return c.rank;
+    // With AI features off, a search for AI finds the way to turn them back on first (#3385).
+    if (c.id === 'settings-ai' && !aiOn && /(^| )ai( |$)/.test(folds)) return 0;
     if (unavailable(c)) return 4;
     const own = strength(nameOf(c), folds);
     if (!c.id.startsWith('page:')) return own;
@@ -562,7 +573,7 @@ export function CommandMenu() {
   const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
   // Whatever is typed can be handed to the AI as a request or a question, put in its message box to read and send (#2057).
   const typedText = q.trim();
-  const handoff: Cmd[] = typedText
+  const handoff: Cmd[] = typedText && aiOn
     ? [
         ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, action: 'Put it in the AI chat as a change to make', keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
         { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, action: 'Put it in the AI chat as a question', keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }

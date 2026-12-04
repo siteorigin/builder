@@ -43,6 +43,8 @@ export interface AppMenuOptions {
   developer: boolean;
   /** Edit with AI's shortcut binding (`Mod+J`, `Mod+Shift+L`, ...); defaults to `DEFAULT_SHORTCUTS.askAi`. */
   askAiShortcut?: string;
+  /** Whether AI features are on (#3385): off, View has no AI Assistant. Defaults to on. */
+  aiFeatures?: boolean;
   /** Live-session guest role when showing the host's project, or null/omitted on a local project. Viewers and copy editors have no AI view. */
   guestRole?: GuestRole | null;
   /**
@@ -75,14 +77,16 @@ export const WEBSITE_URL = 'https://siteorigin.com';
  * tools only to developers. No Electron import, so the menu can be listed for every platform in a test
  * (tests/coverage/surfaces.ts).
  */
-export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer, askAiShortcut, guestRole = null, view }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
+export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remoteActive = false, developer, askAiShortcut, aiFeatures = true, guestRole = null, view }: AppMenuOptions, actions: AppMenuActions): MenuItemConstructorOptions[] {
   const isMac = platform === 'darwin';
   const settings: MenuItemConstructorOptions = { id: 'settings', label: 'Settings…', accelerator: 'CmdOrCtrl+,', click: () => actions.command('settings') };
   const send = (cmd: MenuCommand) => () => actions.command(cmd);
   const editorView = view !== undefined ? view : projectOpen ? { sidebar: false, rightPanel: false, ai: false, mode: 'edit' as const } : null;
   const viewActive = editorView !== null;
   const modeAvailable = viewActive && editorView.mode !== 'other';
-  const aiAvailable = viewActive && viewMenuAiAvailable(guestRole);
+  // With AI features off (#3385), View has no AI Assistant at all.
+  const aiShown = aiFeatures;
+  const aiAvailable = viewActive && aiShown && viewMenuAiAvailable(guestRole);
   const aiAccelerator = shortcutAccelerator(askAiShortcut ?? DEFAULT_SHORTCUTS.askAi);
   // Electron's own Edit menu, with Undo and Redo routed through the editor.
   const editMenu: MenuItemConstructorOptions = {
@@ -112,7 +116,8 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
     submenu: [
       { id: 'view-sidebar', label: 'Sidebar', type: 'checkbox', checked: viewActive && editorView.sidebar, enabled: viewActive, accelerator: 'CmdOrCtrl+\\', registerAccelerator: false, click: actions.view('sidebar') },
       { id: 'view-right-panel', label: 'Right Panel', type: 'checkbox', checked: viewActive && editorView.rightPanel, enabled: viewActive, accelerator: 'Shift+CmdOrCtrl+\\', registerAccelerator: false, click: actions.view('right-panel') },
-      { id: 'view-ai', label: 'AI Assistant', type: 'checkbox', checked: aiAvailable && editorView.ai, enabled: aiAvailable, accelerator: aiAccelerator, registerAccelerator: false, click: actions.view('ai') },
+      // Left out altogether while AI features are off (#3385): a hidden item would still answer its key on macOS.
+      ...(aiShown ? ([{ id: 'view-ai', label: 'AI Assistant', type: 'checkbox', checked: aiAvailable && editorView.ai, enabled: aiAvailable, accelerator: aiAccelerator, registerAccelerator: false, click: actions.view('ai') }] satisfies MenuItemConstructorOptions[]) : []),
       { type: 'separator' },
       { id: 'view-edit', label: 'Edit', type: 'checkbox', checked: modeAvailable && editorView.mode === 'edit', enabled: modeAvailable, click: actions.view('edit') },
       { id: 'view-preview', label: 'Preview', type: 'checkbox', checked: modeAvailable && editorView.mode === 'preview', enabled: modeAvailable, click: actions.view('preview') },

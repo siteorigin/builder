@@ -43,6 +43,8 @@ export function HandoverCard() {
   const siteName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const providers = useStore((s) => s.providers);
   const chosen = useStore((s) => s.settings?.ai.provider);
+  // No AI card while AI features are off (#3385).
+  const aiOn = useStore((s) => s.settings?.ai.enabled !== false);
   const connected = !!providers.find((p) => p.id === chosen)?.configured;
   // Opened read-only (another window has it): nothing can be saved or exported from here, so those wait.
   const readOnly = useStore((s) => s.snapshot?.readOnly?.reason ?? null);
@@ -140,15 +142,17 @@ export function HandoverCard() {
             </span>
           </button>
           </Tooltip>
-          <button className="action-card" onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
-            <span className="ico">
-              <Bot size={18} aria-hidden="true" />
-            </span>
-            <span className="grow">
-              <strong>{connected ? 'AI provider settings' : 'Connect an AI provider'}</strong>
-              <span>{connected ? 'The AI assistant is ready to use' : 'To make changes by asking the AI assistant'}</span>
-            </span>
-          </button>
+          {aiOn && (
+            <button className="action-card" onClick={() => setState({ modal: { kind: 'settings', tab: 'ai' } })}>
+              <span className="ico">
+                <Bot size={18} aria-hidden="true" />
+              </span>
+              <span className="grow">
+                <strong>{connected ? 'AI provider settings' : 'Connect an AI provider'}</strong>
+                <span>{connected ? 'The AI assistant is ready to use' : 'To make changes by asking the AI assistant'}</span>
+              </span>
+            </button>
+          )}
           <Tooltip state={readOnly ?? undefined}>
           {published ? (
             // Where the note says the site is published (#3070): Publish to web, where that site is chosen, not Export files.

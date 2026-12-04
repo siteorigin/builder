@@ -180,10 +180,10 @@ export const SHORTCUT_REFERENCE_HEADING = 'settings-keyboard-shortcuts';
  * Every editor shortcut, read-only, under the Edit with AI recorder (#2267): a table per place it works, the keys as
  * this platform writes them, with Edit with AI's key as it is set now.
  */
-export function ShortcutReference({ askAi }: { askAi: string }) {
+export function ShortcutReference({ askAi, ai = true }: { askAi: string; ai?: boolean }) {
   return (
     <div className="settings-shortcut-reference">
-      {shortcutReference(api.platform, askAi).map((g) => (
+      {shortcutReference(api.platform, askAi, ai).map((g) => (
         <table key={g.title} className="settings-shortcut-table">
           <caption>{g.title}</caption>
           <thead className="sr-only">

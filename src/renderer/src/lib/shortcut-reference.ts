@@ -26,15 +26,20 @@ interface RowSource {
   id?: ShortcutId;
   /** A row of keys that each do their own thing (Move up or down) names each key, so a control can show its own. */
   each?: ShortcutId[];
+  /** The AI column's, which AI features off leave out (#3385). */
+  ai?: true;
 }
 
 /**
  * Every editor shortcut, for Settings → General → Keyboard shortcuts (#2267), grouped by where it works. `platform` as
  * Node names it (darwin, win32, linux); `askAi` is Edit with AI's binding in use. Keys are written once the Mac way and
  * read on Windows and Linux in their words (see shortcutLabel), and the few that differ by platform are chosen here.
+ * With AI features off (`ai` false, #3385) the AI column's keys are not listed: they do nothing then.
  */
-export function shortcutReference(platform: string, askAi: string): ShortcutGroup[] {
-  return referenceSource(platform, askAi).map((g) => ({ title: g.title, rows: g.rows.map((r) => ({ action: r.action, keys: r.hints.map((k) => shortcutLabel(k, platform)), join: r.join })) }));
+export function shortcutReference(platform: string, askAi: string, ai = true): ShortcutGroup[] {
+  return referenceSource(platform, askAi)
+    .map((g) => ({ title: g.title, rows: g.rows.filter((r) => ai || !r.ai) }))
+    .map((g) => ({ title: g.title, rows: g.rows.map((r) => ({ action: r.action, keys: r.hints.map((k) => shortcutLabel(k, platform)), join: r.join })) }));
 }
 
 function referenceSource(platform: string, askAi: string): { title: string; rows: RowSource[] }[] {
@@ -49,9 +54,9 @@ function referenceSource(platform: string, askAi: string): { title: string; rows
         named('commandMenu', 'Command menu', ['⌘K']),
         named('keyboardShortcuts', 'Keyboard shortcuts', ['⌘/']),
         named('appSettings', 'App settings', ['⌘,']),
-        named('askAi', 'Edit with AI', [shortcutHint(askAi)]),
+        { ...named('askAi', 'Edit with AI', [shortcutHint(askAi)]), ai: true },
         // The same key, pressed inside the AI column, hides it (#2895).
-        row('Hide AI, from inside it', [shortcutHint(askAi)]),
+        { ...row('Hide AI, from inside it', [shortcutHint(askAi)]), ai: true },
         named('findReplace', 'Find and replace', ['⇧⌘F']),
         row('Move to the next pane', ['F6']),
         row('Move to the previous pane', ['⇧F6']),

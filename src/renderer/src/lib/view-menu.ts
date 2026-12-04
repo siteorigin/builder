@@ -7,7 +7,7 @@ import { openDialogs, openMenus } from '../components/ui';
 import { editRunStatus, getState, openRunThread, setState, toast, toggleRightPanel, toggleSidebar, type State } from '../store';
 import { focusWritingShown } from './focus-writing';
 import { setMode } from './actions';
-import { aiChatUnavailable } from './remote-session';
+import { aiChatOffered, aiChatUnavailable } from './remote-session';
 import { aiShown, shownDockView } from './right-rail';
 import { runPhase } from './savestate';
 import { activeWorkspace, canvasCovered } from './workspace';
@@ -62,6 +62,8 @@ function focusAiIfStillCurrent(seq: number, opening: string, beforeFocus: Elemen
  */
 export function openAiFromViewMenu() {
   const s = getState();
+  // AI features off (#3385): View has no AI Assistant, and nothing opens the column.
+  if (!aiChatOffered(s) && !aiChatUnavailable(s)) return;
   const unavailable = aiChatUnavailable(s);
   if (unavailable) {
     toast(unavailable, 'info');

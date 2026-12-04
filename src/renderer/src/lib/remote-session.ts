@@ -19,7 +19,11 @@ import { endEditingHold, prepareToLeave } from './leave';
 import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pending';
 import { fieldKey } from './held';
 import { keptDraftsIn } from './kept-drafts';
+import { aiFeaturesOn } from './ai-features';
 import type { RemoteApi } from './transport';
+
+/** The AI features switch (#3385) every AI gate here reads; a state without settings counts as on. */
+type AiSwitch = { settings?: State['settings'] };
 
 /**
  * The editor's side of being a guest in another computer's live session: the remote shell (#766). The main process
@@ -127,7 +131,9 @@ function guestAi(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): NonNullabl
  * it is open read-only. In the remote shell, only to a collaborator the host has allowed AI editing, whose AI view takes
  * the request: a viewer and a copy editor have no AI view at all.
  */
-export function aiHandoffOffered(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): boolean {
+export function aiHandoffOffered(s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'> & AiSwitch): boolean {
+  // AI features off (#3385) offers none, over this computer's project or the host's.
+  if (!aiFeaturesOn(s)) return false;
   if (isRemoteShell(s)) return guestAi(s) !== null;
   return !!s.snapshot && !s.snapshot.readOnly;
 }
@@ -159,7 +165,7 @@ export const shellRole = (s: Pick<State, 'remote' | 'snapshot'>): GuestRole | nu
  * Whether the editor offers Edit with AI (#2778): over this computer's own project, or to a guest whose role has the
  * AI view (a collaborator, which says there when the host hasn't allowed it). A viewer and a copy editor have none.
  */
-export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteAiOffered(shellRole(s));
+export const aiChatOffered = (s: Pick<State, 'remote' | 'snapshot'> & AiSwitch): boolean => aiFeaturesOn(s) && (!isRemoteShell(s) || remoteAiOffered(shellRole(s)));
 /**
  * Whether the editor offers changes to the page's structure and styles (#2778): moving, dragging, duplicating,
  * wrapping, deleting, copying and pasting elements or styles. Over this computer's own project, or to a collaborator,
@@ -171,10 +177,11 @@ export const structureOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean
  * the host has allowed AI editing (aiHandoffOffered). The shortcut still opens a collaborator's AI view, which says
  * when the host hasn't allowed it.
  */
-export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'>): boolean => !isRemoteShell(s) || aiHandoffOffered(s);
+export const editWithAiOffered = (s: Pick<State, 'remote' | 'snapshot' | 'remoteAi'> & AiSwitch): boolean => aiFeaturesOn(s) && (!isRemoteShell(s) || aiHandoffOffered(s));
 /** Why Edit with AI isn't offered to the guest shown (aiChatOffered), or null when it is. */
 export function aiChatUnavailable(s: Pick<State, 'remote' | 'snapshot'>): string | null {
-  if (aiChatOffered(s)) return null;
+  // A guest's role, only: AI features turned off on this computer hide every way here instead (#3385).
+  if (!isRemoteShell(s) || remoteAiOffered(shellRole(s))) return null;
   return shellRole(s) === 'copy-editor' ? 'AI isn’t part of a copy editor’s role in this live session. Change the words and pictures in the Inspector, or on the page.' : 'AI isn’t part of a viewer’s role in this live session. Ask the host to make you a collaborator.';
 }
 /**
