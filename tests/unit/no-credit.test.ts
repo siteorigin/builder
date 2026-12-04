@@ -40,27 +40,53 @@ describe('an account with no credit', () => {
   });
 });
 
-describe('what a connection test claims', () => {
+describe('what a connection test claims (#3387)', () => {
   const answer = (status: number, data: unknown) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
-  const replies = (...list: Response[]) => ({ fetch: (async () => list.shift()!) as typeof globalThis.fetch });
+  /** Answers each request in turn, keeping what was asked, so a test can show the check sent one message and no more. */
+  const replies = (...list: Response[]) => {
+    const asked: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      asked.push({ url: String(input instanceof Request ? input.url : input), body: JSON.parse(String(init?.body ?? '{}')) });
+      return list.shift()!;
+    }) as typeof globalThis.fetch;
+    return { fetch, asked };
+  };
+  const anthropicReply = answer(200, { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: 'OK' }], stop_reason: 'max_tokens', stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } });
 
-  it('says a looked-up model was only looked up', async () => {
-    expect(await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', replies(answer(200, { id: 'claude-sonnet-5-5' })))).toMatchObject({ ok: true, checked: 'model' });
-    expect(await testOpenAI('sk-test', 'gpt-6.2-sol', replies(answer(200, { id: 'gpt-6.2-sol' })))).toMatchObject({ ok: true, checked: 'model' });
+  it('passes only once the model has answered one short message, which an account with no credit is refused', async () => {
+    const anthropic = replies(anthropicReply);
+    expect(await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', anthropic)).toMatchObject({ ok: true, message: expect.stringMatching(/replied/) });
+    expect(anthropic.asked).toHaveLength(1);
+    expect(anthropic.asked[0].url).toMatch(/\/v1\/messages$/);
+    expect(anthropic.asked[0].body).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 1 });
+    const openai = replies(answer(200, { id: 'r', status: 'incomplete', output: [] }));
+    expect(await testOpenAI('sk-test', 'gpt-6.2-sol', openai)).toMatchObject({ ok: true, message: expect.stringMatching(/replied/) });
+    expect(openai.asked).toHaveLength(1);
+    expect(openai.asked[0].url).toMatch(/\/responses$/);
   });
 
-  it('says so when the model answered', async () => {
-    const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', replies(answer(403, { error: { message: 'no' } }), answer(200, { id: 'r', status: 'completed', output: [] })));
-    expect(r).toMatchObject({ ok: true, checked: 'chat' });
+  it('sends an account with no credit to billing', async () => {
+    const r = await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', replies(answer(400, body)));
+    expect(r).toMatchObject({ ok: false, billing: true });
   });
 
   it('reads the quota a failed test request names only in its type', async () => {
-    const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', replies(answer(403, { error: { message: 'no' } }), answer(200, { id: 'r', status: 'failed', output: [], error: { code: null, type: 'insufficient_quota', message: 'x' } })));
+    const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', replies(answer(200, { id: 'r', status: 'failed', output: [], error: { code: null, type: 'insufficient_quota', message: 'x' } })));
     expect(r).toMatchObject({ ok: false, billing: true });
   });
 
   it('reports no credit from a test request that failed inside a 200', async () => {
-    const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', replies(answer(403, { error: { message: 'no' } }), answer(200, { id: 'r', status: 'failed', output: [], error: { code: 'insufficient_quota', message: 'You exceeded your current quota' } })));
+    const r = await testOpenAI('sk-proj-test', 'gpt-6.2-sol', replies(answer(200, { id: 'r', status: 'failed', output: [], error: { code: 'insufficient_quota', message: 'You exceeded your current quota' } })));
     expect(r).toMatchObject({ ok: false, billing: true, message: expect.stringMatching(/no remaining credit/) });
+  });
+
+  it('names the cause a person can act on: a refused key, a key without access, a missing model, a busy or unreachable provider', async () => {
+    const error = (type: string, message: string) => ({ type: 'error', error: { type, message } });
+    expect(await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', replies(answer(401, error('authentication_error', 'invalid x-api-key'))))).toMatchObject({ ok: false, reason: 'key' });
+    expect(await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', replies(answer(403, error('permission_error', 'not allowed'))))).toMatchObject({ ok: false, reason: 'access' });
+    expect(await testAnthropic('sk-ant-test', 'claude-nope', replies(answer(404, error('not_found_error', 'model: claude-nope'))))).toMatchObject({ ok: false, reason: 'model', message: expect.stringMatching(/claude-nope isn’t available/) });
+    expect(await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', replies(answer(529, error('overloaded_error', 'Overloaded'))))).toMatchObject({ ok: false, reason: 'busy' });
+    const offline = { fetch: (async () => Promise.reject(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND api.anthropic.com') }))) as typeof globalThis.fetch };
+    expect(await testAnthropic('sk-ant-test', 'claude-sonnet-5-5', offline)).toMatchObject({ ok: false, reason: 'offline' });
   });
 });

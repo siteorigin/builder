@@ -2264,7 +2264,7 @@ export interface ProviderTestResult {
   billing?: true;
   /**
    * Hosted failures a person can act on: `key`, the provider refused the key; `offline`, it could not be reached;
-   * `busy`, it is overloaded or limiting requests; `access`, the key was recognised but isn't allowed to send this
+   * `busy`, it is overloaded or limiting requests; `access`, the key was recognized but isn't allowed to send this
    * request (403); `model`, the model asked for isn't there for this key (404); `save`, the key passed but this
    * computer couldn't save it (Connect). Absent for anything else, which `message` describes.
    */

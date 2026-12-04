@@ -522,10 +522,10 @@ export function SettingsModal() {
     if (cause === 'offline') return { cause, title: `Couldn’t reach ${name}.`, detail: `Check your internet connection, then ${again} again${later}.` };
     if (cause === 'busy') return { cause, title: `${name} is busy right now.`, detail: `Wait a minute, then ${again} again${later}.` };
     if (cause === 'access')
-      return { cause, title: `This ${name} key isn’t allowed to send messages.`, detail: `${name} recognised the key, but its permissions, or its project’s, don’t allow messages to ${modelName}. Check them in your ${name} console, or create a key with full access${typed ? ' and paste it here' : ''}.` };
+      return { cause, title: `This ${name} key isn’t allowed to send messages.`, detail: `${name} recognized the key, but its permissions, or its project’s, don’t allow messages to ${modelName}. Check them in your ${name} console, or create a key with full access${typed ? ' and paste it here' : ''}.` };
     if (cause === 'model')
       return known
-        ? { cause, title: `This ${name} key can’t use ${modelLabel}.`, detail: `${name} recognised the key, but its account or project doesn’t have this model. Check the project’s model access in your ${name} console${typed ? ', or use a key from a project that has it' : ', or choose another model from the chat’s model menu'}.` }
+        ? { cause, title: `This ${name} key can’t use ${modelLabel}.`, detail: `${name} recognized the key, but its account or project doesn’t have this model. Check the project’s model access in your ${name} console${typed ? ', or use a key from a project that has it' : ', or choose another model from the chat’s model menu'}.` }
         : { cause, title: `${name} couldn’t find the model ${checked}.`, detail: 'Check the Model ID below for a typo, or choose a listed model from the chat’s model menu.' };
     if (cause === 'save') return { cause, title: unchecked ? `The ${name} key couldn’t be saved.` : `The ${name} key works, but it couldn’t be saved.`, detail: saveStep(r.message) };
     return { cause, title: `${name} couldn’t answer.`, detail: r.message };
@@ -1070,17 +1070,25 @@ export function SettingsModal() {
             {/* Every label is laid in the same cell and only the current one shows, so the button is always as wide as
                 its longest label; hidden ones are left out of its name. */}
             <span className="settings-key-connect-faces">
-              <span className={connectingNow ? undefined : 'is-hidden'}>
+              <span className={connectingNow ? undefined : 'is-hidden'} aria-hidden={!connectingNow || undefined}>
                 <Spinner decorative /> Checking…
               </span>
-              <span className={!connectingNow && failure ? undefined : 'is-hidden'}>Try again</span>
-              <span className={!connectingNow && !failure ? undefined : 'is-hidden'}>Connect</span>
+              <span className={!connectingNow && failure ? undefined : 'is-hidden'} aria-hidden={!(!connectingNow && failure) || undefined}>
+                Try again
+              </span>
+              <span className={!connectingNow && !failure ? undefined : 'is-hidden'} aria-hidden={!(!connectingNow && !failure) || undefined}>
+                Connect
+              </span>
               {/* Sized at the filled button's heavier weight, so filling it never widens it either. */}
-              <span className="is-hidden is-sizer">
+              <span className="is-hidden is-sizer" aria-hidden="true">
                 <Spinner decorative /> Checking…
               </span>
-              <span className="is-hidden is-sizer">Try again</span>
-              <span className="is-hidden is-sizer">Connect</span>
+              <span className="is-hidden is-sizer" aria-hidden="true">
+                Try again
+              </span>
+              <span className="is-hidden is-sizer" aria-hidden="true">
+                Connect
+              </span>
             </span>
           </button>
         </Tooltip>

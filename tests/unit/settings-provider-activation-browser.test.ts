@@ -41,12 +41,12 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(SettingsModal), h(ConfirmHost))));",
   '};',
   // What the Share menu says beside Allow AI editing, from the same store.
-  'window.so = { provider: () => useStore.getState().settings.ai.provider, enabled: () => useStore.getState().settings.ai.enabled !== false, shareProblem: () => { const s = useStore.getState(); return hostAiProblem(s.providers, s.settings); }, setProviders: (providers) => useStore.setState({ providers }) };'
+  'window.so = { open: () => !!useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, enabled: () => useStore.getState().settings.ai.enabled !== false, shareProblem: () => { const s = useStore.getState(); return hostAiProblem(s.providers, s.settings); }, setProviders: (providers) => useStore.setState({ providers }) };'
 ].join('\n');
 
 /** The preload bridge: settings writes and key saves are applied as main applies them, and every call is recorded. */
 const BRIDGE = `
-  window.bridge = { calls: [], test: { ok: true, message: 'Connected. first-model answered a test chat request.' } };
+  window.bridge = { calls: [], test: { ok: true, message: 'Connected. first-model answered a test chat request.' }, connect: { ok: true, message: 'Connected. claude-a replied.' } };
   const b = window.bridge;
   const answers = (b.answers = {
     'app.setSettings': (patch) => {
@@ -57,7 +57,22 @@ const BRIDGE = `
     'app.getSettings': () => b.settings,
     'ai.providers': () => b.providers,
     'ai.setKey': (id, key) => (b.providers = b.providers.map((p) => (p.id === id ? { ...p, configured: !!key, source: key ? 'stored' : null } : p))),
-    'ai.testProvider': () => b.test,
+    // A check of a saved hosted key is what its card shows until the key changes, as main records it (#3387).
+    'ai.testProvider': (id, key) => {
+      const r = b.test;
+      if (!key && id !== 'local' && r && typeof r.then !== 'function') {
+        const check = { ok: r.ok, message: r.message, ...(r.billing ? { billing: true } : {}), ...(r.reason ? { reason: r.reason } : {}) };
+        b.providers = b.providers.map((p) => (p.id === id ? { ...p, keyCheck: check } : p));
+      }
+      return r;
+    },
+    // Connect checks the typed key and saves it only once that passes (#3387).
+    'ai.connect': async (id, key) => {
+      const result = await b.connect;
+      if (!result.ok) return { result };
+      b.providers = b.providers.map((p) => (p.id === id ? { ...p, configured: true, source: 'stored', keyHint: key.slice(-4), keyCheck: { ok: true, message: result.message } } : p));
+      return { result, providers: b.providers };
+    },
     'ai.localModels': () => ({ ok: true, models: ['first-model'], server: 'http://127.0.0.1:9/v1' })
   });
   const any = (path) => new Proxy(function () {}, {
@@ -132,6 +147,9 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   const provider = () => page.evaluate('so.provider()');
   const shareProblem = () => page.evaluate('so.shareProblem()');
   const enabled = () => page.evaluate('so.enabled()');
+  const open = () => page.evaluate('so.open()');
+  const asked = (method: string) => page.evaluate((m) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === m).length, method);
+  const connect = () => page.getByRole('button', { name: /^(Connect|Try again)$/ }).click();
   const configured = (id: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { providers: ProviderStatus[] } }).bridge.providers.find((x) => x.id === p)?.configured, id);
 
   beforeEach(() => {
@@ -142,28 +160,31 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(errors).toEqual([]);
   });
 
-  it('switches Chat to Anthropic once its key is saved while OpenAI has none, so Share can allow AI editing', async () => {
+  it('switches Chat to Anthropic once its key connects while OpenAI has none, so Share can allow AI editing', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
     expect(await shareProblem()).toBe('Connect an AI provider in App settings to let collaborators use AI.');
     await active().filter({ hasText: 'Chat uses OpenAI, which isn’t set up yet.' }).waitFor();
 
     // Looking at Anthropic's setup switches nothing.
     await page.getByRole('tab', { name: 'Anthropic', exact: true }).click();
-    await active().filter({ hasText: 'Chat uses OpenAI, which isn’t set up. Set up Anthropic below to use it instead.' }).waitFor();
+    await active().filter({ hasText: 'Chat uses OpenAI, which isn’t set up. Connect Anthropic below to use it instead.' }).waitFor();
     expect(await providerWrites()).toEqual([]);
 
     await page.locator('#settings-api-key').fill(KEY);
-    await page.getByRole('button', { name: 'Save key', exact: true }).click();
+    await connect();
     await expect.poll(provider).toBe('anthropic');
     expect(await providerWrites()).toEqual(['anthropic']);
     await active().filter({ hasText: 'Chat uses Anthropic.' }).waitFor();
+    await page.locator('.settings-status').filter({ hasText: 'Connected to Anthropic' }).waitFor();
+    // Connect saves the key itself: nothing else writes it.
+    expect(await asked('ai.setKey')).toBe(0);
     expect(await shareProblem()).toBeNull();
   });
 
   it('leaves a provider in use that is set up alone, and switches only when Use is pressed', async () => {
     await mount([hosted('openai', true), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
-    await page.getByRole('button', { name: 'Save key', exact: true }).click();
+    await connect();
     const use = page.getByRole('button', { name: 'Use Anthropic', exact: true });
     await use.waitFor();
     expect(await providerWrites()).toEqual([]);
@@ -195,34 +216,47 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     await active().filter({ hasText: 'Chat uses Local model.' }).waitFor();
   });
 
-  it('claims only what a lookup showed, and sends an account with no credit to billing (#3388)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', true), local()], 'anthropic', 'anthropic');
+  it('says a saved key works only once the model has answered, and sends an account with no credit to billing (#3388, #3387)', async () => {
+    await mount([hosted('openai', false), { ...hosted('anthropic', true), keyHint: 'Ab3d' }, local()], 'anthropic', 'anthropic');
     const status = page.locator('.settings-status');
-    await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a is available.', checked: 'model' }");
-    await status.getByRole('button', { name: 'Test connection' }).click();
-    await status.filter({ hasText: 'The key is valid. Builder can’t see your credit until the first message.' }).waitFor();
-    expect(await status.textContent()).not.toContain('responded');
+    // Nothing is checked on open: a saved key is just saved until asked.
+    await status.filter({ hasText: 'Not checked since SiteOrigin Builder started.' }).waitFor();
+    await page.locator('.settings-key-saved').filter({ hasText: 'Anthropic key, ending in Ab3d' }).waitFor();
+    expect(await asked('ai.testProvider')).toBe(0);
 
     await page.evaluate("bridge.test = { ok: false, message: 'The provider account has no remaining credit or quota.', billing: true }");
     await status.getByRole('button', { name: 'Test connection' }).click();
-    await status.filter({ hasText: 'Check this account’s billing' }).waitFor();
-    await status.getByRole('button', { name: 'Open billing' }).click();
+    await status.filter({ hasText: 'Your Anthropic account needs credit' }).waitFor();
+    // An account with no credit can't take a message, and the line above says so.
+    await active().filter({ hasText: 'Chat uses Anthropic, whose account needs credit.' }).waitFor();
+    await status.getByRole('button', { name: /^Open billing/ }).click();
     const opened = await page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === 'app.openExternal').map((c) => c[1]));
     expect(opened).toEqual(['https://platform.claude.com/settings/billing']);
-    await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a answered.', checked: 'chat' }");
-    await status.getByRole('button', { name: 'Test again' }).click();
-    await status.filter({ hasText: 'responded.' }).waitFor();
+
+    await page.evaluate("bridge.test = { ok: true, message: 'Connected. claude-a replied.' }");
+    await status.getByRole('button', { name: 'Check again' }).click();
+    await status.filter({ hasText: 'Connected to Anthropic' }).waitFor();
+    await active().filter({ hasText: /^Chat uses Anthropic\.$/ }).waitFor();
   });
 
-  it('saves a key that failed its test without switching Chat to it, and still offers Use', async () => {
+  it('saves nothing the provider refused, and saves a key it couldn’t reach only by Save anyway, without switching Chat (#3387)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
-    await page.evaluate("bridge.test = { ok: false, message: 'Incorrect API key provided.' }");
-    await page.locator('.settings-status').getByRole('button', { name: 'Test this key' }).click();
-    await page.locator('#settings-connection').filter({ hasText: 'didn’t accept this key' }).waitFor();
-    await page.getByRole('button', { name: 'Save key', exact: true }).click();
+    await page.evaluate("bridge.connect = { ok: false, reason: 'key', message: 'Incorrect API key provided.' }");
+    await connect();
+    await page.locator('.settings-key-problem').filter({ hasText: 'Anthropic didn’t accept this key.' }).waitFor();
+    expect(await page.locator('#settings-api-key').getAttribute('aria-invalid')).toBe('true');
+    // A refused key is never offered for saving.
+    expect(await page.getByRole('button', { name: 'Save anyway', exact: true }).count()).toBe(0);
+    expect(await configured('anthropic')).toBe(false);
+    expect(await asked('ai.setKey')).toBe(0);
+
+    await page.evaluate("bridge.connect = { ok: false, reason: 'offline', message: 'Could not reach the provider. Check your network connection.' }");
+    await connect();
+    await page.getByRole('button', { name: 'Save anyway', exact: true }).click();
     await page.getByRole('button', { name: 'Use Anthropic', exact: true }).waitFor();
     expect(await configured('anthropic')).toBe(true);
+    await page.locator('.settings-status').filter({ hasText: 'Saved without a check.' }).waitFor();
     expect(await providerWrites()).toEqual([]);
     expect(await provider()).toBe('openai');
   });
@@ -287,26 +321,37 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await page.getByText('first-model answered a test chat request').count()).toBe(0);
   });
 
-  it('switches to the one key Save and close saves, and leaves the choice open when it saves two', async () => {
+  it('drops a Connect that AI features stopped, and keeps the key typed for when they are back (#3385, #3387)', async () => {
+    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
+    await page.evaluate("bridge.connect = new Promise((r) => (bridge.release = r)); 0");
+    await page.locator('#settings-api-key').fill(KEY);
+    await connect();
+    await expect.poll(() => asked('ai.connect')).toBe(1);
+    await page.getByRole('switch', { name: 'AI features' }).click();
+    await expect.poll(enabled).toBe(false);
+    await page.evaluate("bridge.release({ ok: false, message: 'AI features are off, so nothing was sent.' })");
+    await page.waitForTimeout(200);
+    await page.getByRole('switch', { name: 'AI features' }).click();
+    await expect.poll(enabled).toBe(true);
+    await active().waitFor();
+    expect(await page.locator('#settings-api-key').inputValue()).toBe(KEY);
+    expect(await page.locator('.settings-key-problem').count()).toBe(0);
+    expect(await providerWrites()).toEqual([]);
+  });
+
+  it('closes with a typed key only to discard it, never saving a key nothing checked (#3387)', async () => {
     await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
     await page.locator('button.btn', { hasText: /^Close$/ }).click();
-    await page.getByRole('button', { name: 'Save and close', exact: true }).click();
-    await expect.poll(provider).toBe('anthropic');
-    expect(await providerWrites()).toEqual(['anthropic']);
-    await context.close();
+    await page.getByRole('button', { name: 'Keep editing', exact: true }).click();
+    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe('settings-api-key');
+    expect(await open()).toBe(true);
 
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'anthropic');
-    // Local is in use and set up here, so this pass checks only that two saves choose nothing.
-    await page.evaluate("bridge.providers = bridge.providers.map((p) => p.id === 'local' ? { ...p, configured: false } : p)");
-    await page.evaluate("so.setProviders(bridge.providers)");
-    await page.locator('#settings-api-key').fill(KEY);
-    await page.getByRole('tab', { name: 'OpenAI', exact: true }).click();
-    await page.locator('#settings-api-key').fill(`sk-proj-${'NotARealKey0123456789'.repeat(2)}`);
     await page.locator('button.btn', { hasText: /^Close$/ }).click();
-    await page.getByRole('button', { name: 'Save and close', exact: true }).click();
-    await expect.poll(() => configured('openai')).toBe(true);
-    await expect.poll(() => configured('anthropic')).toBe(true);
+    await page.getByRole('button', { name: 'Discard and close', exact: true }).click();
+    await expect.poll(open).toBe(false);
+    expect(await asked('ai.setKey')).toBe(0);
+    expect(await asked('ai.connect')).toBe(0);
     expect(await providerWrites()).toEqual([]);
   });
 });
