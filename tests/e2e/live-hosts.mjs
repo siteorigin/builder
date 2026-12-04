@@ -6,8 +6,8 @@ import { randomBytes } from 'node:crypto';
 
 /** Each host the live check can publish to: where its token is read from, and the kind of target each way of publishing takes. */
 export const LIVE_HOSTS = [
-  { provider: 'cloudflare', label: 'Cloudflare', tokenVar: 'SITEORIGIN_LIVE_CLOUDFLARE_TOKEN', accountVar: 'SITEORIGIN_LIVE_CLOUDFLARE_ACCOUNT', kinds: { static: 'pages', full: 'worker' } },
-  { provider: 'netlify', label: 'Netlify', tokenVar: 'SITEORIGIN_LIVE_NETLIFY_TOKEN', accountVar: 'SITEORIGIN_LIVE_NETLIFY_ACCOUNT', kinds: { static: 'site', full: 'site' } },
+  { provider: 'cloudflare', label: 'Cloudflare', tokenVar: 'SITEORIGIN_LIVE_CLOUDFLARE_TOKEN', accountVar: 'SITEORIGIN_LIVE_CLOUDFLARE_ACCOUNT', kinds: { static: 'pages', full: 'worker' }, signInVar: 'SITEORIGIN_LIVE_CLOUDFLARE_SIGNIN', authorizeUrl: 'https://dash.cloudflare.com/oauth2/auth' },
+  { provider: 'netlify', label: 'Netlify', tokenVar: 'SITEORIGIN_LIVE_NETLIFY_TOKEN', accountVar: 'SITEORIGIN_LIVE_NETLIFY_ACCOUNT', kinds: { static: 'site', full: 'site' }, signInVar: 'SITEORIGIN_LIVE_NETLIFY_SIGNIN', authorizeUrl: 'https://app.netlify.com/authorize' },
   { provider: 'vercel', label: 'Vercel', tokenVar: 'SITEORIGIN_LIVE_VERCEL_TOKEN', accountVar: 'SITEORIGIN_LIVE_VERCEL_ACCOUNT', kinds: { static: 'site', full: 'site' } }
 ];
 
@@ -25,6 +25,15 @@ export function liveHosts(env) {
   }
   return { run, skipped };
 }
+
+/** Whether `env` asks for `host` to be connected through the app's own browser sign-in rather than with its token. */
+export const signsIn = (host, env) => !!host.signInVar && env[host.signInVar] === '1';
+
+/**
+ * What a deletion's `result` means for a target that was made. `gone` is taken at its word unless the app made it with a
+ * Netlify sign-in and the token deletes it: Netlify may answer 404 to a token that is merely not allowed that site.
+ */
+export const confirmedResult = (provider, signedIn, result) => (provider === 'netlify' && signedIn && result === 'gone' ? 'not found with the cleanup token: check at the host that it is deleted' : result);
 
 /**
  * A new target's name: lower-case letters, digits and hyphens, starting and ending with one of the first two, and at
@@ -150,6 +159,25 @@ async function envelope(res) {
     return { empty: false, success: body?.success === true, codes: Array.isArray(body?.errors) ? body.errors.map((e) => e?.code) : [] };
   } catch {
     return { empty: false, success: false, codes: [] };
+  }
+}
+
+/**
+ * Whether the Netlify `token` reaches the team `accountId`. A browser sign-in may reach a team the token does not (another
+ * user, or a team's single sign-on), whose targets would then answer the deletion HTTP 404 and pass for gone. False too
+ * when Netlify can't be asked; never throws, and never says anything it sent back.
+ */
+export async function netlifyReaches(token, accountId, get = fetch) {
+  try {
+    const res = await get(`${API.netlify}/accounts`, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) {
+      discard(res);
+      return false;
+    }
+    const list = await res.json();
+    return Array.isArray(list) && list.some((a) => a?.id === accountId);
+  } catch {
+    return false;
   }
 }
 

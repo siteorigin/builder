@@ -417,7 +417,7 @@ const HOSTING_BRIDGE = `
   };
   const base = new Proxy({}, { get: (_, key) =>
     // Browser sign-in (#2636) switched on for the hosts in window.__signIn; an account connected as window.__methods says.
-    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: window.__webServerTargets ?? { folder: { modes: ['static'], env: false, domains: false } } } }] })
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: [...['cloudflare', 'netlify', 'vercel'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), accounts: window.__connected.includes(provider) ? (window.__hostAccounts?.[provider] ?? [{ id: provider === 'cloudflare' ? 'hc_0f0123456789abcdef012345' : 'hc_0123456789abcdef01234567', name: 'Studio', method: window.__methods?.[provider] ?? 'token' }]) : [], ...((window.__signIn ?? []).includes(provider) ? { browserSignIn: true, ...(provider === 'netlify' ? { browserSignInNotice: 'Reaches your whole account.' } : {}) } : {}), capabilities: { targets: provider === 'cloudflare' ? (window.__cfTargets ?? { pages: { modes: ['static'], env: false, domains: false } }) : { site: { modes: ['static', 'full'], env: !window.__noEnv, domains: !!window.__domainsOn } } } })), { provider: 'web-server', available: true, connected: true, accounts: [], capabilities: { targets: window.__webServerTargets ?? { folder: { modes: ['static'], env: false, domains: false } } } }] })
     // A target for each way of publishing (#2530): window.__binding, the one chosen last, and window.__other, the other way's.
     : key === 'hostingBinding' ? async (mode) => ({ ok: true, binding: [window.__binding, window.__other].find((b) => b && (!mode || b.mode === mode)) ?? null })
     : key === 'hostingConnect' ? async (provider, token, replace) => (window.__calls.push(['connect', token, ...(replace ? [replace] : [])]), window.__connectAnswer ?? (window.__connected = ['netlify'], { ok: true, connection: { provider, available: true, connected: true, accounts: [], capabilities: { targets: {} } }, accounts: window.__teams, user: 'Sam Example' }))
@@ -6125,6 +6125,22 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await signInButton('vercel-host').count()).toBe(0);
     });
 
+    it('says what a Netlify sign-in gives away before the browser is opened, as the button’s description', async () => {
+      await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['cloudflare', 'netlify'];" });
+      await showHost('Netlify');
+      const nf = card('publish-netlify');
+      const notice = nf.getByTestId('netlify-sign-in-notice');
+      await notice.waitFor();
+      expect(await notice.innerText()).toBe('Reaches your whole account.');
+      const noticeId = await notice.getAttribute('id');
+      expect(noticeId).toBeTruthy();
+      expect(await signInButton('publish-netlify').getAttribute('aria-describedby')).toBe(noticeId);
+      // Cloudflare's sign-in asks only for what publishing needs, so its card says no such thing.
+      await showHost('Cloudflare');
+      await signInButton('host-panel-cloudflare').waitFor();
+      expect(await card('host-panel-cloudflare').getByTestId('cloudflare-sign-in-notice').count()).toBe(0);
+    });
+
     it('signs in to Cloudflare through the browser, waiting with Cancel, and says how it connected; Netlify’s stays off', async () => {
       await open({ setup: "window.__binding = null; window.__connected = []; window.__signIn = ['cloudflare'];" });
       await showHost('Cloudflare');
@@ -6476,6 +6492,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Signed out of Studio. The sign-in kept on this computer was forgotten, and Netlify revoked it.');
       expect(await nf.getByRole('alert').count()).toBe(0);
       expect(await calls('disconnect')).toEqual([['disconnect', 'netlify']]);
+      // The token's field is folded away, so the keyboard lands on the sign-in.
+      await expect.poll(() => page.evaluate(`document.activeElement?.textContent`)).toBe('Sign in with Netlify');
       // Signed in again: what was said of the sign-out goes.
       await button.click();
       await waitingForBrowser();
@@ -6512,6 +6530,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await nf.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
       expect(await nf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
       expect(await nf.getByRole('button', { name: 'Try again' }).count()).toBe(1);
+      // Signed in again from here, with what the sign-in gives away said first.
+      expect(await nf.getByTestId('netlify-sign-in-notice').innerText()).toBe('Reaches your whole account.');
+      await nf.getByRole('button', { name: 'Sign in again' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
     });
 
     it('still says a token’s disconnect changed nothing at Netlify', async () => {

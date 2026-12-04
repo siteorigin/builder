@@ -115,8 +115,8 @@ Register a separate Netlify OAuth application for local runs, with the redirect 
 
 Point the app at it with `SITEORIGIN_SIGNIN_URL=http://127.0.0.1:8788 npm run dev`. The app takes an `https` origin, or
 plain `http` only on `localhost` or `127.0.0.1`; an address it can't use turns browser sign-in off rather than falling
-back to another Worker (`src/main/hosting/netlify-oauth.ts`). Browser sign-in to Netlify also stays switched off in code
-(`NETLIFY_OAUTH.enabled`) until it has been checked live.
+back to another Worker (`src/main/hosting/netlify-oauth.ts`). `NETLIFY_OAUTH.enabled`, in the same file, switches browser
+sign-in to Netlify on or off for the whole app.
 
 ## Tests
 

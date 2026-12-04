@@ -658,6 +658,7 @@
   /* Signing in through the browser (#2636): the card's first way to connect, then waiting for the browser with Cancel. */
   .host-sign-in { display: flex; flex-direction: column; gap: 6px; }
   .host-sign-in-hint { font-size: 12px; color: var(--text-2); }
+  p.host-sign-in-hint { margin: 0; }
   .host-sign-in-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--text-2); }
   .publish-netlify-missing { margin: 0; }
   /* A Git repository as a destination (#2289): the connection named, or its form to connect. */

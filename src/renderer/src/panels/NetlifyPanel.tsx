@@ -275,7 +275,9 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     const site = () => root.current?.querySelector<HTMLInputElement>('.host-panel-create input') ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"])') ?? null;
     // Not before the sites are read: the first of them is where to go, not the new site's name.
     if (wantFocus.current === 'site' && sites === null) return;
-    const el = wantFocus.current === 'token' ? tokenField.current : wantFocus.current === 'site' ? site() : null;
+    // Where the browser sign-in leads, the token's field is folded away: the sign-in's button stands in for it.
+    const connectAt = () => tokenField.current ?? root.current?.querySelector<HTMLElement>('[data-testid="netlify-sign-in"] button') ?? null;
+    const el = wantFocus.current === 'token' ? connectAt() : wantFocus.current === 'site' ? site() : null;
     if (!el || (el as HTMLInputElement).disabled) return;
     wantFocus.current = null;
     const at = document.activeElement;
@@ -501,7 +503,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
       {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
-      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => tokenField.current?.focus()))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
+      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" notice={connection.browserSignInNotice} disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => tokenField.current?.focus()))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
       {(!connected || replacing || who.adding) && (!signIn || tokenFirst || replacing) && (
         <HostTokenForm
           inputId={`${ids}-token`}
@@ -543,8 +545,10 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
             // A refusal is said once, in the account row above (#3073): only what a list read said is said again here.
             <div className={`host-panel-failure${refused ? ' host-panel-refused' : ''}`}>
               {listProblem && <HostProblem>{listProblem.message}</HostProblem>}
+              {/* A refused sign-in is signed in again: the same Netlify user keeps this connection (#2633). */}
+              {(refused || listProblem?.code === 'auth-rejected') && method === 'oauth' && signIn && <HostSignIn provider="netlify" label="Sign in again" notice={connection.browserSignInNotice} disabled={off} onSignedIn={signedIn} onWaiting={setSigningIn} />}
               <div className="host-panel-actions">
-                {/* A browser sign-in is never replaced by a token: signed out, and signed in again, instead. */}
+                {/* A browser sign-in is never replaced by a token. */}
                 {(refused || listProblem?.code === 'auth-rejected') && !replacing && method !== 'oauth' && (
                   <button
                     type="button"

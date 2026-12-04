@@ -9,7 +9,7 @@
  * A sign-in still waiting when the card goes (the dialog closed, another host or project shown) is called off, so no
  * listener is left waiting for a browser no card is watching.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { HOSTING_PROVIDER_LABELS, namesInWords, type HostingConnectionMethod, type HostingConnectResult, type HostingPermissionNeed, type HostingProviderId, type HostingSignInRequest } from '@shared/hosting';
 import { api } from '../store';
@@ -63,9 +63,12 @@ export interface HostSignInProps {
   request?: HostingSignInRequest;
   /** The button's words, when it is not signing in for the first time (allowing more, say). */
   label?: string;
+  /** What signing in gives away beyond publishing (`HostingConnection.browserSignInNotice`): said before the browser is opened. */
+  notice?: string;
 }
 
-export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel }: HostSignInProps) {
+export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel, notice }: HostSignInProps) {
+  const noticeId = useId();
   const label = HOSTING_PROVIDER_LABELS[provider];
   const [waiting, setWaiting] = useState(false);
   const [problem, setProblem] = useState('');
@@ -149,7 +152,7 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
         </div>
       ) : (
         <div className="host-panel-actions">
-          <button type="button" className={secondary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} onClick={() => void start()}>
+          <button type="button" className={secondary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} aria-describedby={notice ? noticeId : undefined} onClick={() => void start()}>
             {buttonLabel ?? `Sign in with ${label}`}
           </button>
           <span className="host-sign-in-hint">Opens {label} in your browser.</span>
@@ -166,6 +169,11 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
             </button>
           )}
         </div>
+      )}
+      {notice && (
+        <p className="host-sign-in-hint" id={noticeId} data-testid={`${provider}-sign-in-notice`}>
+          {notice}
+        </p>
       )}
       {problem && (
         <p className="host-panel-problem" role="alert" data-testid={`${provider}-sign-in-problem`}>
