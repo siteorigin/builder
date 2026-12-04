@@ -148,6 +148,8 @@
   /* The AI button's icon keeps the accent: the one quiet mark that sets the assistant apart. */
   .rail-ai svg { color: var(--accent-text); }
   .ai-column-head .icon-btn { margin-left: auto; }
+  /* Only the first of the head's buttons takes the free room: the rest stand beside it. */
+  .ai-column-head .icon-btn ~ .icon-btn { margin-left: 0; }
   .ai-column-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .dock-tabs .spacer + .icon-btn { margin-left: auto; }
 

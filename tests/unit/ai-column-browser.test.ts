@@ -48,7 +48,10 @@ const BRIDGE = `
   });
   window.__saved = [];
   const project = new Proxy({}, { get: (_, key) => (key === 'saveLocalState' ? async (patch) => void window.__saved.push(patch) : key === 'then' ? undefined : any('project.' + String(key))) });
-  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
+  // App settings lists the providers as it opens (#3390): each one, none with a key.
+  const keyless = ['openai', 'anthropic', 'local'].map((id) => ({ id, label: id, configured: false, source: null, storage: 'local-file', models: [] }));
+  const ai = new Proxy({}, { get: (_, key) => (key === 'providers' ? async () => keyless : key === 'then' ? undefined : any('ai.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'ai' ? ai : key === 'project' ? project : key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(String(key))) });
 `;
 
 async function bundle(): Promise<{ script: string; styles: string }> {
@@ -463,6 +466,8 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
       if (offered) expect(await page!.locator('#editor-ai .remote-chat').count()).toBe(1);
       // The host's working notes are the host's (#2897): no way to them from a guest's AI column.
       expect(await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).count()).toBe(0);
+      // A guest's chat runs on the host's AI (#3390): no way from it to this computer's AI settings.
+      expect(await page!.locator('#editor-ai .ai-settings').count()).toBe(0);
     });
   it('steps the right panel aside for the SEO view and the writer, giving them its width, with focus kept off the toolbar (#2899)', async () => {
     await open(1728);
@@ -532,5 +537,39 @@ describe.skipIf(!browserInstalled)('the AI column (#2895)', { timeout: 120_000 }
     await page!.locator('#editor-ai').getByRole('button', { name: 'Working notes' }).click();
     expect(await state('[s.leftTab, s.workspace]')).toEqual(['site', 'site']);
     await expect.poll(focused).toBe('project-notes');
+  });
+
+  it('opens the AI assistant tab of App settings from the AI column’s gear, at the head’s end beside the notes (#3390)', async () => {
+    await open(1440, { aiOpen: true });
+    // A first run: no conversation yet and no key saved, so the conversation's own header isn't there.
+    await page!.evaluate(`(() => { const s = window.__store.getState(); window.__store.setState({ conversation: null, providers: [{ id: 'openai', label: 'OpenAI', configured: false, source: null, storage: 'local-file', models: [] }], settings: { ...s.settings, ai: { ...s.settings.ai, provider: 'openai', models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' } } } }); })()`);
+    await page!.locator('#editor-ai').getByRole('button', { name: 'Connect a provider' }).waitFor();
+    const gear = page!.locator('#editor-ai .ai-column-head').getByRole('button', { name: 'AI settings' });
+    // The two stand together at the head's end, the gear last.
+    const together = async () => {
+      const [head, notes, box] = await Promise.all([page!.locator('#editor-ai .ai-column-head').boundingBox(), page!.locator('#editor-ai .ai-notes').boundingBox(), gear.boundingBox()]);
+      expect(box!.x - (notes!.x + notes!.width)).toBeGreaterThanOrEqual(0);
+      expect(box!.x - (notes!.x + notes!.width)).toBeLessThanOrEqual(8);
+      expect(head!.x + head!.width - (box!.x + box!.width)).toBeLessThanOrEqual(12);
+    };
+    await together();
+    // The same with a run's state in words beside the name, in a narrower window.
+    await page!.setViewportSize({ width: 1180, height: 860 });
+    await page!.evaluate(`window.__store.setState({ runStatus: 'awaiting-input', runMode: 'edit', activeRunId: 'r1', runConversationId: 'c_1' })`);
+    await page!.locator('#editor-ai .col-status').waitFor();
+    await together();
+    await page!.evaluate(`window.__store.setState({ runStatus: null, activeRunId: null })`);
+    // Reached by Tab from the notes button, where its tooltip names it.
+    await page!.locator('#editor-ai .ai-notes').focus();
+    await page!.keyboard.press('Tab');
+    await expect.poll(focused).toBe('AI settings');
+    await expect.poll(() => page!.locator('.tip').allInnerTexts()).toEqual(['AI settings']);
+    await page!.keyboard.press('Enter');
+    expect(await state('s.modal')).toEqual({ kind: 'settings', tab: 'ai' });
+    await expect.poll(() => page!.getByRole('dialog').getByRole('tab', { name: 'AI assistant' }).getAttribute('aria-selected')).toBe('true');
+    // Closed again, it hands focus back to the gear.
+    await page!.keyboard.press('Escape');
+    await expect.poll(() => state('s.modal')).toBeNull();
+    await expect.poll(focused).toBe('AI settings');
   });
 });
