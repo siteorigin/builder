@@ -1632,7 +1632,7 @@ export async function restartWebServerApp(request: { target: WebServerTarget; de
   signal.addEventListener('abort', onAbort, { once: true });
   try {
     const looked = log?.stage('look at folder');
-    const root = await listApp(remote, folder);
+    const root = await remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? null : Promise.reject(e)));
     if (!root) throw new WebServerError('not-found', appFolderMissingMessage(folder), 'folder');
     const recordBytes = root.get(PUBLISH_RECORD)?.type === 'file' ? await readOrNull(remote, remoteOf(folder, PUBLISH_RECORD)) : null;
     const record = recordBytes ? parsePublishRecord(recordBytes) : null;

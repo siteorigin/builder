@@ -1088,9 +1088,24 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const selector = fakeSelector({ apps, username: at.host.username });
     at.host.exec = selector.exec;
     const builder = fixtureServerBuilder();
-    const live = fakeLiveSite((path) => (path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })));
+    // The live app restarts as the selector restarts it, reading the release named in its folder then (#3340).
+    const runtime: { running: AppRelease | null; restarts: number } = { running: null, restarts: 0 };
+    const live = fakeLiveSite(async (path, init) => {
+      const asked = selector.changes().filter((cmd) => cmd.startsWith('cloudlinux-selector restart ')).length;
+      if (asked !== runtime.restarts) {
+        runtime.restarts = asked;
+        const file = join(at.host.root, 'home/books', APP, NODE_APP_RELEASE_FILE);
+        runtime.running = readReleaseFile(existsSync(file) ? readFileSync(file) : null);
+      }
+      if (init?.method === 'OPTIONS') {
+        const question = new Headers(init.headers).get(NODE_APP_RELEASE_HEADER);
+        const signed = runtime.running && question ? releaseAnswer(runtime.running, question) : null;
+        return new Response(runtime.running ? null : 'It works!', { status: runtime.running ? 204 : 200, headers: signed ? { [NODE_APP_RELEASE_HEADER]: signed } : {} });
+      }
+      return path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    });
     at.c.hostingServerBuilder = builder;
-    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
+    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
     expect((await at.c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
     await trusted(at);
     const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, publicUrl: 'https://books.example', trustedFingerprint: at.host.fingerprint, password: undefined, ...extra });
@@ -1113,6 +1128,9 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     ]);
     expect(filesIn(root)).toEqual(expect.arrayContaining([WEB_SERVER_STARTUP_FILE, 'package.json', 'prerendered/index.html', '.siteorigin-publish.json']));
     expect(existsSync(join(root, NODE_APP_RESTART_FILE))).toBe(false);
+    // The release is named in the app's folder before the selector restarts it, and the app answered as it (#3340).
+    expect(r.ok && r.receipt.smoke?.checks[0]).toEqual({ kind: 'release', result: 'passed', path: '/' });
+    expect(readReleaseFile(readFileSync(join(root, NODE_APP_RELEASE_FILE)))).toMatchObject({ deployId: r.ok ? r.receipt.deployId : '' });
     // Published again: the app is found as the build needs it, and restarted.
     expect(await publishFull(c)).toMatchObject({ ok: true, firstPublish: false });
     expect(selector.changes().slice(2)).toEqual([`cloudlinux-selector restart --json --interpreter nodejs --app-root='${APP}'`]);
