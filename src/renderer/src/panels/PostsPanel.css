@@ -58,7 +58,7 @@
   /* One height for every button in a line (#2986): they grow with a Publish label that wraps. */
   .post-bar-actions .btn { height: auto; min-height: 26px; }
   /* The … button sits a little apart from the buttons it does not belong with. */
-  .post-bar-actions .icon-btn { width: 26px; height: auto; min-height: 26px; }
+  .post-bar-actions .icon-btn { width: 26px; height: auto; min-height: 26px; padding: 0; }
   .post-bar-actions .post-bar-more { margin-left: -2px; }
   /* Publish names the entry's noun, which a person types: a long one wraps inside the bar. */
   .post-bar-actions [data-testid='post-publish'] { max-width: 100%; padding-block: 2px; white-space: normal; overflow-wrap: anywhere; }

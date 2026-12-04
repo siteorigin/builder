@@ -86,7 +86,7 @@ function project(): { state: ProjectState; definition: string } {
   const definition = r.results[0].definitionId as string;
   state = structuredClone(r.state);
   const def = state.components[definition];
-  def.properties = { heading: { type: 'text', label: 'Heading', default: 'Hello' } };
+  def.properties = { heading: { type: 'string', label: 'Heading', default: 'Hello' } };
   def.variantAxes = { tone: { label: 'Tone', default: 'light', options: { light: { label: 'Light' }, dark: { label: 'Dark' } } } };
   def.state = {
     plan: { type: 'enum', label: 'Plan', options: [{ value: 'monthly', label: 'Monthly' }, { value: 'yearly', label: 'Yearly' }], initial: 'monthly' },

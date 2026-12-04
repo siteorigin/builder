@@ -16,9 +16,10 @@ const CONTROLS = 'button.btn, button.icon-btn, button.input, input:not([type="ch
 export const controlHeights = (row: Locator): Promise<number[]> =>
   row.evaluate(
     (el, selector) =>
-      [...(el as unknown as { querySelectorAll: (s: string) => Iterable<{ getBoundingClientRect: () => { width: number; height: number } }> }).querySelectorAll(selector)]
+      [...(el as unknown as { querySelectorAll: (s: string) => Iterable<{ getBoundingClientRect: () => { width: number; height: number }; checkVisibility: (o: object) => boolean }> }).querySelectorAll(selector)]
+        .filter((c) => c.checkVisibility({ visibilityProperty: true }))
         .map((c) => c.getBoundingClientRect())
-        // A control drawn only for assistive technology is a pixel, and one not shown has no box.
+        // A control drawn only for assistive technology is a pixel.
         .filter((r) => r.width > 1 && r.height > 1)
         .map((r) => Math.round(r.height * 10) / 10),
     CONTROLS
@@ -28,8 +29,9 @@ export const controlHeights = (row: Locator): Promise<number[]> =>
  * The app's stylesheets in its cascade order, for a test whose bundle leaves them out: the shared ones, then `files`
  * (paths under src/renderer/src). A page given them with `addStyleTag` draws controls at the sizes the app does.
  */
-export const appCss = (...files: string[]): string =>
-  [
-    '@layer tokens, reset, base, primitives, layout, components;',
-    ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', ...files].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))
-  ].join('\n');
+export const appCss = (...files: string[]): string => {
+  const read = (f: string) => readFileSync(resolve('src/renderer/src', f), 'utf8');
+  const layers = /^@layer [\w, ]+;$/m.exec(read('styles/index.css'))?.[0];
+  if (!layers) throw new Error('styles/index.css no longer declares the layer order');
+  return [layers, ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', ...files].map(read)].join('\n');
+};

@@ -203,9 +203,13 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
 
   it.each([null, 'collaborator'] as const)('draws every button of the writer’s bar at one height (#3389), for %s', async (role) => {
     await load(role, 'en_draft1');
-    const heights = await controlHeights(bar());
-    expect(heights.length).toBeGreaterThanOrEqual(3);
-    expect(new Set(heights)).toEqual(new Set([26]));
+    // Focus writing, Preview, the way to publish or save, and More.
+    expect(await controlHeights(bar())).toEqual([26, 26, 26, 26]);
+    // A label too long for its line wraps, and the buttons beside it grow with it.
+    await page.addStyleTag({ content: '.post-bar-actions .btn:not(.post-preview-btn) { width: 48px; white-space: normal; }' });
+    const wrapped = await controlHeights(bar());
+    expect(Math.max(...wrapped)).toBeGreaterThan(26);
+    expect(new Set(wrapped)).toEqual(new Set([wrapped[0]]));
   });
 
   it('offers the host everything as before', async () => {
