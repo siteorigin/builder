@@ -4189,7 +4189,7 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(dnsWrites()).toEqual([]);
     expect(attached()).toEqual([]);
 
-    expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toEqual({ ok: true, domain: { name: 'shop.books.example', status: 'verifying', records: [], needsManagedDns: false } });
+    expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toEqual({ ok: true, domain: { name: 'shop.books.example', status: 'verifying', records: [], needsManagedDns: false }, added: 'Added the record in the Cloudflare DNS of books.example (Bookshop Ltd).' });
     expect(attached()).toEqual(['shop.books.example']);
     expect(records()).toEqual([`CNAME ${PAGES_DEV} true 1`]);
     expect(dnsWrites()).toEqual(['POST /zones/zone/dns_records/batch']);
@@ -4324,6 +4324,7 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(www).toEqual({
       ok: true,
       domain: expect.objectContaining({ name: 'www.books.example' }),
+      added: 'Added the record in the Cloudflare DNS of books.example (Bookshop Ltd).',
       note: 'Adding www.books.example replaced its DNS records in Cloudflare, but SiteOrigin Builder could not keep it with this project, so removing www.books.example can’t put it back.'
     });
     expect(await kept()).not.toHaveProperty('www.books.example');
@@ -4412,7 +4413,34 @@ describe('records in a Cloudflare Pages domain’s way, replaced and put back th
     expect(await c.hostingAddDomain({ ...asking, replace: offer.confirm })).toEqual({
       ok: true,
       domain: { name: 'shop.books.example', status: 'verifying', records: [], needsManagedDns: false },
+      added: 'Added the record in the Cloudflare DNS of books.example (Bookshop Ltd).',
       note: 'Adding shop.books.example replaced an A record pointing at 192.0.2.10 and an AAAA record pointing at 2001:db8::1 (proxied), but SiteOrigin Builder could not keep them with this project, so removing shop.books.example can’t put them back. Note them down if you may need them again.'
     });
+  });
+
+  it('adds and removes the record with another connected Cloudflare token when the zone is on an account only it reaches (#3352)', async () => {
+    const { c, cf, zone, binding, attached } = await pages();
+    const AGENCY = 'a9e40fd2c1b847f0a3c5d6e7f8091a2b';
+    const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+    zone.account = AGENCY;
+    cf.accountNames.set(AGENCY, 'Agency Co');
+    cf.others.set(OTHER, { accounts: [AGENCY] });
+    const asking = { bindingId: binding.id, name: 'www.books.example' };
+    const made = () => zone.records.filter((r) => r.name === 'www.books.example').map((r) => `${r.type} ${r.content}`);
+
+    // Not connected yet: the zone is out of reach, and the record is given to add by hand.
+    expect(await c.hostingAddDomain(asking)).toEqual({ ok: true, domain: { name: 'www.books.example', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.books.example', value: PAGES_DEV }], needsManagedDns: false } });
+    expect(made()).toEqual([]);
+
+    await c.hostingCredentials.connect('cloudflare', 'Agency Co', { kind: 'token', token: OTHER });
+    // Attached already, so Cloudflare has moved it on: its record is what is new.
+    expect(await c.hostingAddDomain(asking)).toEqual({ ok: true, domain: expect.objectContaining({ name: 'www.books.example', records: [] }), added: 'Added the record in the Cloudflare DNS of books.example (Agency Co).' });
+    expect(made()).toEqual([`CNAME ${PAGES_DEV}`]);
+    expect(cf.requests.filter((r) => r.path.startsWith('/zones/') && r.method !== 'GET').map((r) => [r.method, r.auth === OTHER])).toEqual([['POST', true]]);
+
+    expect(await c.hostingDomainDns(asking)).toEqual({ ok: true, dns: { record: 'made', www: 'kept' } });
+    expect(await c.hostingRemoveDomain(asking)).toEqual({ ok: true });
+    expect(attached()).toEqual([]);
+    expect(made()).toEqual([]);
   });
 });
