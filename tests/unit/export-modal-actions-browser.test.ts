@@ -431,6 +431,8 @@ const HOSTING_BRIDGE = `
     : key === 'hostingCreateSite' ? (...args) => new Promise((resolve) => { window.__calls.push(['create', ...args]); window.__settleCreate = resolve; })
     : key === 'hostingSetBinding' ? (target, options) => new Promise((resolve) => { window.__calls.push(['bind', target, ...(options ? [options] : [])]); window.__settleBind = (answer) => resolve(answer ?? { ok: true, binding: (window.__bind({ id: 'hb_fedcba9876543210fedcba98', ...target, receipt: null }), window.__binding) }); })
     : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__builtWith.push(window.__getProject().site.baseUrl ?? null); window.__settlePublish = resolve; })
+    // A web server's Node.js app restarted and checked again (#3340), settled as a publish is.
+    : key === 'hostingRestartApp' ? (request) => new Promise((resolve) => { (window.__restarts ??= []).push(request); window.__settlePublish = resolve; })
     // Who the target is open to (#2815): window.__visitorAccess.
     : key === 'hostingVisitorAccess' ? async (mode, bindingId) => ((window.__visitorCalls ??= []).push(['visitorAccess', mode, bindingId]), { ok: true, access: window.__visitorAccess ?? 'unknown' })
     : key === 'hostingProductionUrl' ? async (bindingId) => {
@@ -2657,6 +2659,83 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await next.getByRole('listitem').allInnerTexts()).toEqual([expect.stringContaining('Look through the live site'), expect.stringContaining('Share your website’s address')]);
     expect(await next.innerText()).not.toContain('own domain');
     expect(await next.getByRole('button', { name: 'Set the website’s address in Site settings' }).count()).toBe(0);
+  });
+
+  it('offers to restart a Node.js app that still runs the release before, holding back the first publish’s steps until it answers as the new one (#3340)', async () => {
+    const state = blank('https://books.example');
+    state.site.deployTarget = 'node';
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt: null, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: null }, app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.17.0' } };
+    await open({ state, setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__binding = ${JSON.stringify(app)};` });
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('books.example');
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+    const receipt = { url: 'https://books.example/', revision: 3, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {} };
+    const waiting = { ...receipt, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: still, receipt: waiting, receiptSaved: true, firstPublish: true, form: null, formTests: [], warnings: [], notes: [] })})`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('smoke-failed');
+    expect(await outcome.getByTestId('publish-unverified').innerText()).toBe(still);
+    // Not live for visitors yet: no steps to share it, and the restart is what to do next.
+    expect(await page.getByTestId('publish-next').count()).toBe(0);
+    const restart = outcome.getByRole('button', { name: 'Restart app and check again' });
+    expect(await restart.getAttribute('class')).toContain('btn-primary');
+    expect(await restart.getAttribute('aria-describedby')).toBe(await outcome.getByTestId('publish-unverified').getAttribute('id'));
+    await restart.click();
+    await expect.poll(() => page.evaluate('window.__restarts?.length ?? 0')).toBe(1);
+    const asked = await page.evaluate<{ bindingId: string; id: string }>('window.__restarts[0]');
+    expect(asked).toEqual({ bindingId: app.id, id: expect.any(String) });
+    // Nothing is published: the restart is its own run, in the publish's place, and says so.
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+    await expect.poll(() => page.getByTestId('publish-target-progress').innerText()).toContain('Restarting the app…');
+    expect(await page.getByTestId('publish-target-progress').innerText()).toContain('Nothing is built or sent');
+    // The server's identity changed since: trusting it restarts the app again, and never publishes the project.
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 shows another host key.', identity: { kind: 'host-key', fingerprint: 'SHA256:${'b'.repeat(43)}', changed: true }, warnings: [] })`);
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    expect(await outcome.getByRole('button', { name: 'Don’t restart' }).count()).toBe(1);
+    await outcome.getByRole('button', { name: 'Trust the new identity and restart the app' }).click();
+    await expect.poll(() => page.evaluate('window.__restarts.length')).toBe(2);
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "trust").length')).toBe(1);
+    expect(await page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: true, receipt: { ...receipt, smoke: { status: 'passed', checks: [{ kind: 'release', result: 'passed', path: '/' }, { kind: 'page', result: 'passed', path: '/' }] } }, receiptSaved: true, firstPublish: false, form: null, formTests: [], warnings: [], notes: [] })})`);
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
+    expect(await outcome.getByRole('button', { name: 'Restart app and check again' }).count()).toBe(0);
+    expect(await outcome.getByTestId('publish-unverified').count()).toBe(0);
+    // The first publish's steps, held back until now, show once the app runs it.
+    expect(await page.getByTestId('publish-next').innerText()).toContain('Share your website’s address');
+  });
+
+  it('restarts a Node.js app from its target, trusting a changed identity on the way, while a link to a draft stops publishing (#3340)', async () => {
+    // Home links to a draft page: the website waits on it.
+    const start = blank('https://books.example');
+    start.site.deployTarget = 'node';
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Internal bridge plan', route: '/bridge-plan/' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
+    ]);
+    const receipt = { url: 'https://books.example/', revision: 3, publishedAt: '2026-12-04T10:00:00.000Z', deployId: 'ws_0123456789abcdef', kind: 'app', mode: 'full', forms: {}, smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } };
+    const app = { id: 'hb_5a5a5a5a5a5a5a5a5a5a5a5a', connectionId: 'hc_5a5a5a5a5a5a5a5a5a5a5a5a', provider: 'web-server', accountId: 'sftp://books@ftp.example.com:22', kind: 'app', siteId: 'apps/books', siteName: 'books.example', mode: 'full', receipt, server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'a'.repeat(43) } };
+    const still = 'The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.';
+    await open({ state, setup: `window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: false, domains: false } }; window.__binding = ${JSON.stringify(app)};` });
+    await page.evaluate(`window.__store.setState((s) => ({ snapshot: { ...s.snapshot, publishStatus: { state: 'live', by: 'host', host: 'Your web server', site: 'books.example', address: 'https://books.example/', hostTarget: { bindingId: '${app.id}', host: 'Your web server', site: 'books.example', provider: 'web-server', state: 'live', checkFailed: ${JSON.stringify(still)} } } } }))`);
+    // The draft link stops publishing, not the restart: nothing of the project is sent.
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    const restart = page.getByTestId('publish-restart-app');
+    await expect.poll(() => restart.count()).toBe(1);
+    expect(await restart.getAttribute('aria-disabled')).toBeNull();
+    await restart.click();
+    await expect.poll(() => page.evaluate('window.__restarts?.length ?? 0')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 shows another host key.', identity: { kind: 'host-key', fingerprint: 'SHA256:${'b'.repeat(43)}', changed: true }, warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('trust');
+    const trust = outcome.getByRole('button', { name: 'Trust the new identity and restart the app' });
+    expect(await trust.getAttribute('aria-disabled')).toBeNull();
+    await trust.click();
+    await expect.poll(() => page.evaluate('window.__restarts.length')).toBe(2);
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
   });
 
   it('browses the server’s folders from the account’s home, asks about its identity first, and saves the folder and the identity accepted (#2660)', async () => {

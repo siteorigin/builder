@@ -87,7 +87,7 @@ import { createCloudflareAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf, siteAddress } from './hosting/publish';
 import { checkTarget, TARGET_CHECK_MS } from './hosting/target-check';
 import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
-import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
+import { smokeAsks, smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import { connectWebServer } from './hosting/web-server-connect';
 import { publicUrl, siteMount } from '@shared/public-url';
 import { credentialSecrets, listWebServerFolders, MissingFolderError, reasonOf, testWebServer, WebServerError, type WebServerConnector } from './hosting/web-server';
@@ -96,6 +96,7 @@ import { createWebServerCredentialStore, WEB_SERVER_CREDENTIALS_FILE, webServerC
 import { openWebServerLog, type WebServerLog, type WebServerLogWrite } from './hosting/web-server-log';
 import { createWebServerHost, WEB_SERVER_CAPABILITIES, WEB_SERVER_OUTCOME_UNKNOWN, webServerTarget, type WebServerHostAdapter } from './hosting/web-server-host';
 import { nodeAppWanted } from './hosting/web-server-node-app';
+import type { AppRelease } from './hosting/web-server-release';
 import {
   ownDeployIds,
   receiptDeployIds,
@@ -159,6 +160,7 @@ import {
   type HostingPublishRequest,
   type HostingPublishResult,
   type HostingReceipt,
+  type HostingRestartAppRequest,
   type HostingSmoke,
   type HostingSite,
   type HostingSignInResult,
@@ -166,6 +168,7 @@ import {
   type HostingSitesResult,
   type HostingStage,
   type HostingStatusResult,
+  appRestartPending,
   ENV_VALUE_WARNING_TEXT,
   WEB_SERVER_DEFAULT_PORTS,
   WEB_SERVER_BROWSE_MAX,
@@ -9457,7 +9460,7 @@ export class Controller {
   hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal }) => buildProject(projectDir, signal, provider === 'web-server' ? { bundlePackages: true } : { host: provider });
 
   /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
-  hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs'> = {};
+  hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs' | 'releaseBudgetMs'> = {};
   /** Who runs a domain's DNS (hosting/dns-manager.ts): asked of DNS unless a test says, and never by an automated run. */
   hostingDns: { managerOf: (names: readonly string[]) => Promise<DnsManager | null> } = { managerOf: (names) => dnsManagerOf(names) };
   /** How long a publish waits for the host to say whether the token still reaches the target (#2652): tests shorten it. */
@@ -11094,6 +11097,8 @@ export class Controller {
         // can make it private to the team, and visitors then get Netlify's sign-in page.
         const visitorCheck = !built && !locked && !behindHost && bound.provider === 'netlify';
         const checkAtHost = !!built || locked || !!behindHost || visitorCheck;
+        // Listed from the build before anything is sent: once the host has it, its receipt is kept without a wait (#3340).
+        const endpoints = checkAtHost && built ? await listEndpoints(built.within).catch(() => []) : [];
         // Read again as the files are handed over: a secret saved while the website was built is searched for too.
         const fresh = await this.publicationSecrets(s);
         if ('failed' in fresh) {
@@ -11315,7 +11320,11 @@ export class Controller {
         // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
         // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
         let smoke: HostingSmoke | undefined;
-        const interrupted: HostingSmoke = { status: 'interrupted', checks: [] };
+        // A Node.js app on a web server (#3340) is checked once it answers as the release just put there: what is still to
+        // ask is kept from the start, so a project closed while the app restarts can still restart it and check it again.
+        const release = checkAtHost ? web?.release : undefined;
+        const pendingAsks = release ? smokeAsks(live, endpoints, { unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}) }) : null;
+        const interrupted: HostingSmoke = { status: 'interrupted', checks: [], ...(pendingAsks ? { asks: pendingAsks } : {}) };
         say(checkAtHost ? 'smoke' : 'finalize');
         receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, checkAtHost ? { ...confirmed, smoke: interrupted } : confirmed);
         // The receipt shows the address visitors use (#2640), which a host's deployment may not say: a custom domain the
@@ -11338,8 +11347,7 @@ export class Controller {
         await this.refreshPublishing(s);
         let receipt = confirmed;
         if (checkAtHost) {
-          const endpoints = built ? await listEndpoints(built.within).catch(() => []) : [];
-          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), ...(visitorCheck ? { pageOnly: true } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: confirmed.url, live, endpoints, unavailable, locked, ...(behindHost ? { hostProtected: behindHost } : {}), ...(visitorCheck ? { pageOnly: true } : {}), ...(release ? { release } : {}), signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
           // Kept with what it expected, so it is said the same way when the project is opened again.
           receipt = { ...confirmed, smoke: { ...smoke, ...(unavailable ? { expect: 'unavailable' as const } : locked ? { expect: 'locked' as const } : {}) } };
           say('finalize');
@@ -11407,9 +11415,17 @@ export class Controller {
   /**
    * The adapter a publish to `binding`'s web server folder goes through (#2659), signed in to with the credential kept
    * for it; or why there is none (none kept for this target, in this folder: a copy of the project, say). The publish's
-   * log is opened with it, as `logged.log`.
+   * log is opened with it, as `logged.log`. `operation`: what the log names it (#3334), a publish unless it is the
+   * app's restart (#3340).
    */
-  private async webServerHostFor(s: ProjectSession, binding: HostingBinding, replaceSite: boolean, logged: { log?: WebServerLog }, replaceApp: string | null = null): Promise<WebServerHostAdapter | HostingFailure> {
+  private async webServerHostFor(
+    s: ProjectSession,
+    binding: HostingBinding,
+    replaceSite: boolean,
+    logged: { log?: WebServerLog },
+    replaceApp: string | null = null,
+    operation = 'publish'
+  ): Promise<WebServerHostAdapter | HostingFailure> {
     if (!binding.server) return { ok: false, code: 'invalid', message: 'That is not a web server folder.' };
     let credential: WebServerCredential | null;
     try {
@@ -11418,7 +11434,7 @@ export class Controller {
       return { ok: false, code: 'failed', message: (e as Error).message };
     }
     if (!credential) return { ok: false, code: 'not-connected', message: `No password is saved for ${binding.siteName} on this computer. Enter it again under Web server, then publish.` };
-    logged.log = openWebServerLog(this.webServerLog, 'publish', webServerTarget(binding.server, credential));
+    logged.log = openWebServerLog(this.webServerLog, operation, webServerTarget(binding.server, credential));
     return createWebServerHost({
       server: binding.server,
       credential,
@@ -12261,6 +12277,91 @@ export class Controller {
     if (run.finalizing) return 'too-late';
     run.abort.abort(STOPPED);
     return 'requested';
+  }
+
+  /**
+   * Restart the Node.js app the open project's site with a server was last published to on a web server, and check it
+   * again (#3340): for a receipt whose app didn't answer as the release that publish put there. Nothing is built or
+   * sent: once the app's folder still holds just that publish, only its restart file is written, then the app is asked
+   * whether it runs that release, and the site is checked as that publish would have checked it, whatever the project
+   * has become since. The receipt is kept with what that found. As a publish, it holds the publish slot, says its
+   * stages with `id`, and is called off by hostingCancel(id) until the app has been asked to restart.
+   */
+  hostingRestartApp(request: unknown): Promise<HostingPublishResult> {
+    const logged: { log?: WebServerLog } = {};
+    const restart = async () => {
+      const r = await this.hostingRestartAppNow(request, logged);
+      logged.log?.note(r.ok ? 'done: the app answers as the release published' : `${'receipt' in r ? 'restarted, but' : 'not restarted'} (${r.code})`, r.ok ? undefined : r.message);
+      return r;
+    };
+    return timed('controller.hostingRestartApp', restart, (r) => ({ ok: r?.ok ?? false, ...(r && !r.ok ? { code: r.code } : {}) }))();
+  }
+
+  private async hostingRestartAppNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishResult> {
+    const fail = (code: HostingFailure['code'], message: string): HostingPublishResult => ({ ok: false, code, message, warnings: [] });
+    const r = (request && typeof request === 'object' ? request : {}) as Partial<Record<keyof HostingRestartAppRequest, unknown>>;
+    if (typeof r.bindingId !== 'string' || !DEPLOY_BINDING_ID_RE.test(r.bindingId)) return fail('invalid', 'Choose the app to restart.');
+    if (r.id !== undefined && !(typeof r.id === 'string' && r.id.length > 0 && r.id.length <= 64)) return fail('invalid', 'That is not a publish ID.');
+    if (this.hostingRun) return fail('busy', 'A publish is already under way.');
+    const s = this.session;
+    if (s && this.webServerSaving.has(s)) return fail('busy', 'The web server is being saved. Restart the app once it is done.');
+    if (!s || this.closing) return fail('closed', 'No project open.');
+    if (s.readOnly) return fail('read-only', READ_ONLY);
+    const run: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } = { id: (r.id as string | undefined) ?? '', abort: new AbortController(), closed: new AbortController(), provider: 'web-server', finalizing: false };
+    this.hostingRun = run;
+    const say = (stage: HostingStage) => {
+      logged.log?.note(`restart stage: ${stage}`);
+      if (run.id && this.hostingRun === run && this.session === s && (!run.abort.signal.aborted || run.finalizing)) this.send('hosting:progress', { id: run.id, stage });
+    };
+    const stopped = () => (run.abort.signal.reason === STOPPED ? fail('cancelled', HOSTING_CANCELLED) : fail('closed', 'The project was closed before the app was restarted.'));
+    try {
+      say('restart');
+      const owner = this.deployOwner(s);
+      let binding: HostingBinding | null;
+      try {
+        binding = await readDeployBinding(s.dir, owner, 'full');
+      } catch (e) {
+        return fail('failed', (e as Error).message);
+      }
+      if (!binding || binding.id !== r.bindingId) return fail('not-bound', 'The site this project publishes to has changed. Check it, then try again.');
+      const receipt = binding.receipt;
+      const asks = receipt?.smoke?.asks;
+      if (binding.provider !== 'web-server' || binding.kind !== 'app' || !receipt || !appRestartPending(receipt) || !asks) return fail('invalid', 'The last publish there has no app waiting to restart. Publish to put the website there.');
+      const web = await this.webServerHostFor(s, binding, false, logged, null, 'restart app');
+      if ('ok' in web) return fail(web.code, web.message);
+      const redact = (text: string) => redactSecrets(text, web.secrets);
+      if (run.abort.signal.aborted || this.session !== s) return stopped();
+      let release: AppRelease;
+      try {
+        release = await web.restartApp(receipt.deployId, run.abort.signal);
+      } catch (e) {
+        if (run.abort.signal.aborted || this.session !== s) return stopped();
+        if (web.question) return this.webServerAsked(s, binding, web, redact, []);
+        return e instanceof HostingError ? fail(e.code, redact(e.message)) : fail('failed', redact(`The app could not be restarted: ${e instanceof Error ? e.message : String(e)}`));
+      }
+      // Asked to restart: from here on it is checked, and only the project closing stops that.
+      run.finalizing = true;
+      say('smoke');
+      const bound = binding;
+      const smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: receipt.url, asks, release, signal: run.closed.signal }), (c) => ({ status: c?.status ?? 'failed' }))();
+      // Closed during the check: the receipt stays as it was, with its restart still to check.
+      if (smoke.status === 'interrupted') return fail('closed', 'The project was closed before the app could be checked. The app was asked to restart: check it again once the project is open.');
+      say('finalize');
+      const expect = receipt.smoke?.expect;
+      const checked: HostingReceipt = { ...receipt, smoke: { ...smoke, ...(expect ? { expect } : {}) } };
+      // Kept only over the receipt it was asked for: a publish since has its own.
+      const same = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && b.receipt?.deployId === receipt.deployId;
+      const receiptSaved = await this.recordHostingReceipt(s, owner, same, checked);
+      await this.refreshPublishing(s);
+      // A check that couldn't be recorded is said, as a publish's is: the project shows the one before until the next.
+      const unrecorded = receiptSaved ? [] : [{ message: 'The project could not record this check, so it still shows the one before until the app is checked again or published to.' }];
+      const kept = { receipt: checked, receiptSaved, firstPublish: false, form: null, formTests: [], warnings: unrecorded.map((n) => n.message), notes: unrecorded };
+      return smoke.status === 'passed' ? { ok: true, ...kept } : { ok: false, code: 'smoke-failed', message: smokeMessage(checked.smoke!, expect === 'unavailable', false, undefined, HOSTING_PROVIDER_LABELS[bound.provider]), ...kept };
+    } catch (e) {
+      return fail('failed', `The app could not be restarted: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      if (this.hostingRun === run) this.hostingRun = null;
+    }
   }
 
 
@@ -13582,7 +13683,8 @@ export class Controller {
         siteName: host.siteName,
         url: host.receipt?.url ?? null,
         last: host.receipt && { delivery: host.receipt.deployId, at: host.receipt.publishedAt },
-        ...(host.receipt?.smoke?.status === 'failed' ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
+        // A Node.js app still to be restarted (#3340) is said too, though the project was closed before its check said so.
+        ...(host.receipt?.smoke && (host.receipt.smoke.status === 'failed' || appRestartPending(host.receipt)) ? { checkFailed: smokeMessage(host.receipt.smoke, host.receipt.smoke.expect === 'unavailable', host.receipt.smoke.expect === 'locked', host.receipt.hostProtected && isPasswordHost(host.provider) ? host.provider : undefined, HOSTING_PROVIDER_LABELS[host.provider]) } : {})
       },
       git: git && { bindingId: git.binding.id, url: git.binding.url, branch: git.binding.branch, last: git.acknowledged && { delivery: git.acknowledged.commit, at: git.acknowledged.at } }
     };

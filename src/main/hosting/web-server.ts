@@ -18,8 +18,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import { HOSTING_CANCELLED, type HostingErrorCode } from '@shared/hosting';
-import { NODE_APP_RESTART_FILE, NODE_SERVER_RESERVED, WEB_SERVER_STARTUP_FILE, type WebServerHostReport } from '@shared/web-server-app';
+import { NODE_APP_RELEASE_FILE, NODE_APP_RESTART_FILE, NODE_SERVER_RESERVED, WEB_SERVER_STARTUP_FILE, type WebServerHostReport } from '@shared/web-server-app';
 import { HostingError, type DeployFile } from './provider';
+import { newReleaseKey, readReleaseFile, releaseFileText, type AppRelease } from './web-server-release';
 import type { WebServerLog } from './web-server-log';
 import { finishNodeApp, nodeAppHost, nodeAppProgress, planNodeApp, prepareNodeApp, appChangeMessage, ownApp, type NodeAppSetup, type NodeAppWanted } from './web-server-node-app';
 import { hostReportText, logHostReport, probeWebServer, type HostProbe, type PROBE_TIMEOUTS } from './web-server-probe';
@@ -242,6 +243,12 @@ export interface WebServerUploadRequest {
   nodeApp?: NodeAppSetup;
   /** How long the selector's commands may take: tests shorten them. */
   selectorTimeouts?: Partial<typeof PROBE_TIMEOUTS> & { change?: number };
+  /**
+   * With `app`, the release this publish names (#3340): its value and the publish's ID, written with the record once the
+   * files are in place, and in the release file (NODE_APP_RELEASE_FILE) with the key the app's folder keeps, just before
+   * the app is asked to restart (by the restart file, or through the selector with `nodeApp`).
+   */
+  release?: { release: string; deployId: string };
 }
 
 export interface WebServerUploadResult {
@@ -256,6 +263,8 @@ export interface WebServerUploadResult {
    * not Builder's any more, so they were left, and are no longer in its record.
    */
   kept: string[];
+  /** The release the app's folder now names, and the key it keeps (#3340): with `release`, once the app was asked to restart. */
+  release?: AppRelease;
 }
 
 /** The record of what Builder put in the target folder, at its root. */
@@ -318,6 +327,11 @@ interface PublishRecord {
   files: Record<string, RecordedFile>;
   pending?: { phase: 'staging' | 'applying'; puts: Record<string, PendingPut> };
   leftovers?: string[];
+  /**
+   * In a Node.js app's folder, the publish whose files these are (#3340): a restart asked for later is for that publish
+   * only while the record and the release file both still name it.
+   */
+  deployId?: string;
 }
 
 /** A path below the target folder as Builder writes one: forward slashes, no empty, `.` or `..` part, nothing absolute. */
@@ -371,15 +385,20 @@ export function parsePublishRecord(bytes: Buffer): PublishRecord | string {
   if (r.leftovers !== undefined) {
     if (!Array.isArray(r.leftovers) || !r.leftovers.every((t) => pathOk(t) && TEMP_NAME.test(posix.basename(t)))) return 'its left-over files are not ones Builder writes';
   }
+  if (r.deployId !== undefined && !(typeof r.deployId === 'string' && WEB_SERVER_DEPLOY_ID.test(r.deployId))) return 'it names a publish that is not one Builder writes';
   return {
     version: 1,
     ...(r.owner !== undefined ? { owner: r.owner } : {}),
     ...(r.app ? { app: true as const } : {}),
     files: byPath(r.files),
     ...(r.pending ? { pending: { phase: r.pending.phase, puts: byPath(r.pending.puts) } } : {}),
-    ...(r.leftovers?.length ? { leftovers: r.leftovers } : {})
+    ...(r.leftovers?.length ? { leftovers: r.leftovers } : {}),
+    ...(r.deployId !== undefined ? { deployId: r.deployId } : {})
   };
 }
+
+/** A publish's ID on a web server, as its adapter names it (web-server-host.ts). */
+export const WEB_SERVER_DEPLOY_ID = /^ws_[0-9a-f]{16}$/;
 
 const remoteOf = (folder: string, path: string) => (folder === '.' ? path : posix.join(folder, path));
 
@@ -841,6 +860,8 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
    * to ask for: whatever stops the upload now, the new version is on the server, and the app may run the old one.
    */
   let inPlace = false;
+  /** The key the release file names (#3340), once one was written: the same on a connection made again. */
+  let releaseKey: string | undefined;
   const restartFailed = (why: string) =>
     new WebServerError('failed', `The new version is on the server, but SiteOrigin Builder couldn’t ask the app to restart (${why.replace(/\.$/, '')}), so it may still be running the old one. Publish again to restart it, or restart the app in cPanel’s Setup Node.js App.`, 'restart', undefined, { live: true });
   const stopped = () =>
@@ -872,11 +893,17 @@ export async function uploadToWebServer(request: WebServerUploadRequest, connect
       // The app as the build needs it, looked at afresh on each connection: what an attempt before did is found, never done again.
       if (request.app && request.nodeApp) say('app');
       const ready = request.app && request.nodeApp ? await prepareNodeApp(remote, target, request.nodeApp, appProgress, log, request.selectorTimeouts) : null;
-      const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true, ready);
+      const done = await uploadOnce(remote, folder, files, signal, progress, say, state, target, request.existingSite, log, request.app === true, ready, request.app ? request.release?.deployId : undefined);
       if (request.app) {
         inPlace = true;
+        // Where the selector keeps the app, the release file is written here and the selector restarts it (#3341).
+        // The key is held as soon as it is chosen: a connection lost as the release file is written leaves it unfinished.
+        const named =
+          !ready || request.release
+            ? await restartApp(remote, folder, signal, log, request.release && { ...request.release, ...(releaseKey ? { key: releaseKey } : {}), chosen: (key) => (releaseKey = key) }, !ready)
+            : null;
         if (ready) await finishNodeApp(remote, target, ready, appProgress, log, request.selectorTimeouts);
-        else await restartApp(remote, folder, signal, log);
+        if (named) return { ...done, release: named };
       }
       return done;
     } catch (e) {
@@ -923,7 +950,8 @@ async function uploadOnce(
   log?: WebServerLog,
   app = false,
   /** The app as the Node.js selector keeps it for this publish (#3341): its record says so, and the file it starts from until then stays. */
-  managed: { hold: string | null } | null = null
+  managed: { hold: string | null } | null = null,
+  deployId?: string
 ): Promise<WebServerUploadResult> {
   const hold = managed?.hold ?? null;
   const at = (path: string) => remoteOf(folder, path);
@@ -1344,9 +1372,9 @@ async function uploadOnce(
   progress.total = putCount;
   progress.done = putCount - toSend.length;
   say('upload');
-  if (putCount === 0 && deletes.length === 0 && leftovers.size === 0 && !record.pending) {
-    return { uploaded: placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
-  }
+  const nothingToChange = putCount === 0 && deletes.length === 0 && leftovers.size === 0 && !record.pending;
+  // A Node.js app's record names the publish its files are (#3340): one that changes no file still names itself there.
+  if (nothingToChange && record.deployId === deployId) return { uploaded: placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
 
   const step = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
     if (signal.aborted) throw new ConnectionLost('canceled');
@@ -1403,6 +1431,19 @@ async function uploadOnce(
     await replace(PUBLISH_RECORD_TEMP, PUBLISH_RECORD, PUBLISH_RECORD_ASIDE, recordThere);
     recordThere = true;
   };
+  /** What the record says once every file is in place: each file's digest and size, and for an app, this publish. */
+  const final = (): PublishRecord => {
+    const next = byPath<RecordedFile>();
+    for (const f of files) next[f.path] = { sha256: f.sha256, size: f.size };
+    if (hold !== null && owned[hold] && !next[hold]) next[hold] = owned[hold];
+    return { version: 1, files: next, ...(deployId ? { deployId } : {}) };
+  };
+  if (nothingToChange) {
+    const named = log?.stage('write record');
+    await step('The record of the upload could not be written to the server', () => writeRecord(final()));
+    named?.();
+    return { uploaded: placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
+  }
 
   // 1. Say what is about to be written, before writing any of it.
   const recorded = log?.stage('write record');
@@ -1519,10 +1560,7 @@ async function uploadOnce(
 
   // 4. The record of what is there now.
   const finished = log?.stage('write record');
-  const next = byPath<RecordedFile>();
-  for (const f of files) next[f.path] = { sha256: f.sha256, size: f.size };
-  if (hold !== null && owned[hold] && !next[hold]) next[hold] = owned[hold];
-  await step('The record of the upload could not be written to the server', () => writeRecord({ version: 1, files: next }));
+  await step('The record of the upload could not be written to the server', () => writeRecord(final()));
   finished?.();
   return { uploaded: putCount + placedBefore, unchanged, deleted: state.deleted, kept: [...state.kept] };
 }
@@ -1531,10 +1569,21 @@ async function uploadOnce(
  * Ask the Node.js app in `folder` to restart (#3339): its restart file (NODE_APP_RESTART_FILE) written afresh, in a tmp/
  * folder made when there is none, so its new modification time has Passenger (or LiteSpeed's lsnode.js) start the app
  * again at its next request, from the files just put in place. Never in Builder's record: the host's to keep.
+ *
+ * With `release`, the release file (NODE_APP_RELEASE_FILE) beside it is written first (#3340), naming that release with
+ * the key the app's folder already keeps (one is made when it has none), so the app that starts reads it. Gives back
+ * what it names; null without `release`.
  */
-async function restartApp(remote: RemoteFolder, folder: string, signal: AbortSignal, log?: WebServerLog): Promise<void> {
+async function restartApp(
+  remote: RemoteFolder,
+  folder: string,
+  signal: AbortSignal,
+  log?: WebServerLog,
+  release?: { release: string; deployId: string; key?: string; chosen?: (key: string) => void },
+  /** Whether the restart file is written: not where the server's Node.js selector restarts the app (#3341). */
+  touch = true
+): Promise<AppRelease | null> {
   if (signal.aborted) throw new ConnectionLost('canceled');
-  const asked = log?.stage('restart app', NODE_APP_RESTART_FILE);
   const dir = posix.dirname(NODE_APP_RESTART_FILE);
   const root = await remote.list(folder);
   if (!root) throw new Error(`the app’s folder ${folder} can’t be opened any more`);
@@ -1542,16 +1591,74 @@ async function restartApp(remote: RemoteFolder, folder: string, signal: AbortSig
   if (entry && entry.type !== 'dir') throw new Error(`${dir} in the app’s folder is not a plain folder`);
   if (!entry) await remote.mkdir(remoteOf(folder, dir));
   else {
-    // Written only as a file of its own, in any case the server spells it: a link there would have the write go wherever
-    // it points. A folder that won't list it can't show it isn't one.
+    // Written only as files of their own, in any case the server spells them: a link there would have the write go
+    // wherever it points. A folder that won't list them can't show they aren't.
     const listed = await remote.list(remoteOf(folder, dir));
     if (!listed) throw new Error(`${dir} in the app’s folder can’t be listed`);
-    const name = posix.basename(NODE_APP_RESTART_FILE);
-    if ([...listed].some(([n, e]) => n.toLowerCase() === name && e.type !== 'file')) throw new Error(`${NODE_APP_RESTART_FILE} in the app’s folder is not a plain file`);
+    for (const file of [...(release ? [NODE_APP_RELEASE_FILE] : []), ...(touch ? [NODE_APP_RESTART_FILE] : [])]) {
+      const name = posix.basename(file).toLowerCase();
+      if ([...listed].some(([n, e]) => n.toLowerCase() === name && e.type !== 'file')) throw new Error(`${file} in the app’s folder is not a plain file`);
+    }
   }
+  let named: AppRelease | null = null;
+  if (release) {
+    if (signal.aborted) throw new ConnectionLost('canceled');
+    const releasing = log?.stage('name release', NODE_APP_RELEASE_FILE);
+    // The key the app running now holds, so it can say it runs another release; any other file there is replaced.
+    const key = release.key ?? readReleaseFile(await readOrNull(remote, remoteOf(folder, NODE_APP_RELEASE_FILE)))?.key ?? newReleaseKey();
+    release.chosen?.(key);
+    await remote.write(remoteOf(folder, NODE_APP_RELEASE_FILE), Buffer.from(releaseFileText({ key, release: release.release, deployId: release.deployId })));
+    named = { key, release: release.release };
+    releasing?.();
+  }
+  if (!touch) return named;
   if (signal.aborted) throw new ConnectionLost('canceled');
+  const asked = log?.stage('restart app', NODE_APP_RESTART_FILE);
   await remote.write(remoteOf(folder, NODE_APP_RESTART_FILE), Buffer.from(`SiteOrigin Builder published a new version at ${new Date().toISOString()}.\n`));
   asked?.();
+  return named;
+}
+
+/**
+ * Ask the Node.js app in the target folder to restart again (#3340), for the publish `deployId` only: once its files'
+ * record and its release file both still name that publish, with no upload under way since, only the restart file is
+ * written, and the release the app is to answer as is given back. Throws WebServerError, naming the step it failed at.
+ */
+export async function restartWebServerApp(request: { target: WebServerTarget; deployId: string; signal: AbortSignal; log?: WebServerLog }, connect: WebServerConnector): Promise<AppRelease> {
+  const { target, deployId, signal, log } = request;
+  const folder = normalizeFolder(target.folder);
+  const remote = await openRemote(connect, target, signal, log);
+  const onAbort = () => remote.close();
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    const looked = log?.stage('look at folder');
+    const root = await remote.list(folder).catch((e: unknown) => (e instanceof FolderRefused ? null : Promise.reject(e)));
+    if (!root) throw new WebServerError('not-found', appFolderMissingMessage(folder), 'folder');
+    const recordBytes = root.get(PUBLISH_RECORD)?.type === 'file' ? await readOrNull(remote, remoteOf(folder, PUBLISH_RECORD)) : null;
+    const record = recordBytes ? parsePublishRecord(recordBytes) : null;
+    // Read only as a file of its own, in any case the server spells it: a link there names whatever it points at.
+    const dir = posix.dirname(NODE_APP_RELEASE_FILE);
+    const listed = root.get(dir)?.type === 'dir' ? await remote.list(remoteOf(folder, dir)) : null;
+    const name = posix.basename(NODE_APP_RELEASE_FILE).toLowerCase();
+    const entries = listed ? [...listed].filter(([n]) => n.toLowerCase() === name) : [];
+    const plain = entries.length === 1 && entries[0][1].type === 'file';
+    const file = plain ? readReleaseFile(await readOrNull(remote, remoteOf(folder, NODE_APP_RELEASE_FILE))) : null;
+    looked?.();
+    // Another publish since, finished or not, or files changed by hand under Builder's record: restarting would start
+    // them, and the check would take them for this publish's.
+    if (!record || typeof record === 'string' || record.pending || record.deployId !== deployId || file?.deployId !== deployId)
+      throw new WebServerError('failed', `The app’s folder ${folder} no longer holds just what this publish put there, so the app wasn’t asked to restart. Publish again to put the website there and restart it.`, 'folder');
+    await restartApp(remote, folder, signal, log);
+    return { key: file.key, release: file.release };
+  } catch (e) {
+    log?.stopped(signal.aborted ? 'canceled' : e);
+    if (signal.aborted) throw new WebServerError('cancelled', HOSTING_CANCELLED, 'restart');
+    if (e instanceof WebServerError) throw e;
+    throw new WebServerError('failed', `SiteOrigin Builder couldn’t ask the app to restart (${reasonOf(e, credentialSecrets(target)).replace(/\.$/, '')}). Try again, or restart the app in cPanel’s Setup Node.js App.`, 'restart');
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    remote.close();
+  }
 }
 
 const total = <T>(items: readonly T[], size: (item: T) => number): number => items.reduce((sum, item) => sum + size(item), 0);

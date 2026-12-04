@@ -482,9 +482,12 @@ export const ownDeployIds = (b: HostingBinding): string[] => (b.receipt ? receip
 /** The most forms a receipt keeps the fingerprints of. */
 export const HOSTING_RECEIPT_FORMS = 500;
 
-/** What a full site's check at the host asked for: a page, an address it does not have, an old address, an endpoint. */
-export type HostingSmokeKind = 'page' | 'not-found' | 'redirect' | 'endpoint';
-export const HOSTING_SMOKE_KINDS: readonly HostingSmokeKind[] = ['page', 'not-found', 'redirect', 'endpoint'];
+/**
+ * What a full site's check at the host asked for: a page, an address it does not have, an old address, an endpoint;
+ * and first, for a Node.js app on a web server (#3340), whether the app answers as the release just published.
+ */
+export type HostingSmokeKind = 'release' | 'page' | 'not-found' | 'redirect' | 'endpoint';
+export const HOSTING_SMOKE_KINDS: readonly HostingSmokeKind[] = ['release', 'page', 'not-found', 'redirect', 'endpoint'];
 
 /**
  * One request of the check: `passed`, `failed` with what the host answered instead (`HTTP 500`, `no answer`, `a
@@ -508,7 +511,43 @@ export interface HostingSmoke {
   checks: HostingSmokeCheck[];
   /** What the site was expected to answer when checked: its holding page (`unavailable`) or its password (`locked`). */
   expect?: 'unavailable' | 'locked';
+  /**
+   * What is still to be asked of the site once its app answers as the release published (#3340): kept while the
+   * release check failed, so the check made after the app restarts is the one the publish would have made, whatever the
+   * project has become since.
+   */
+  asks?: HostingSmokeAsks;
 }
+
+/**
+ * The requests of a full site's check besides its release (#3340), as the site that went live has them: each address
+ * is the site's own, under its base path (`mount`). Absent: nothing of that kind to ask.
+ */
+export interface HostingSmokeAsks {
+  mount: string;
+  /** The page asked for: the home page, or the first the site has. */
+  page?: string;
+  /** The site is held (Coming soon or Maintenance, #2616): its page is the holding page. */
+  held?: true;
+  /** In Maintenance on a host that says so (#2617): every address answers HTTP 503 with the holding page. */
+  unavailable?: true;
+  /** An old address that sends visitors on for good, and the address it is to lead to. */
+  redirect?: { path: string; to: string };
+  /** One of the site's own endpoints. */
+  endpoint?: string;
+}
+
+/**
+ * Whether `receipt` is a Node.js app's that is to be restarted and checked again (#3340), with what is still to ask
+ * kept: the files are on the server, but the app didn't answer as them when checked (a failed release check), or the
+ * project was closed before it did (a check interrupted before its release passed).
+ */
+export const appRestartPending = (receipt: HostingReceipt | null | undefined): boolean => {
+  const smoke = receipt?.kind === 'app' ? receipt.smoke : undefined;
+  if (!smoke?.asks) return false;
+  const release = smoke.checks.find((c) => c.kind === 'release');
+  return smoke.status === 'failed' ? release?.result === 'failed' : smoke.status === 'interrupted' && release?.result !== 'passed';
+};
 
 /**
  * Where a project publishes to, and how: a target of a kind in an account at a provider, for a static or a full site.
@@ -714,9 +753,12 @@ export interface HostingLiveDeployment {
 export type HostingBindings = Record<HostingPublishMode, HostingBinding | null>;
 
 /** The stages of a publish run, in order. */
-export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'smoke' | 'finalize';
-/** `smoke`: a full site, live at the host, being checked there (#2524). */
-export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'build', 'verify', 'upload', 'smoke', 'finalize'];
+export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'restart' | 'smoke' | 'finalize';
+/**
+ * `restart`: a web server's Node.js app asked to restart again, with nothing built or sent (#3340). `smoke`: a full
+ * site, live at the host, being checked there (#2524).
+ */
+export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'build', 'verify', 'upload', 'restart', 'smoke', 'finalize'];
 
 /** A `hosting:progress` event: a stage of the publish run asked for with `id`; the browser check and the upload count. */
 export interface HostingProgress {
@@ -1023,6 +1065,15 @@ export type HostingPublishResult =
   | (HostingLiveFailure & { warnings: string[] })
   /** A web server's identity needs the author's word, or its folder holds a website already (#2659): nothing was sent. */
   | ((WebServerTrustFailure | WebServerExistingSiteFailure) & { warnings: string[]; backup?: WebServerBackup });
+
+/**
+ * Restart the Node.js app a site with a server was last published to on a web server, and check it again (#3340): the
+ * target the author confirmed (its binding's ID), and as a publish's, `id` for its stages and for calling it off.
+ */
+export interface HostingRestartAppRequest {
+  bindingId: string;
+  id?: string;
+}
 
 /**
  * What a publish asks for: the target the author confirmed (its binding's ID) and the way of publishing they chose,

@@ -54,7 +54,10 @@ const { WEB_SERVER_CREDENTIALS_FILE } = await import('../../src/main/hosting/web
 const { fakeLiveSite, fixtureServerBuilder } = await import('./fixtures/fake-hosting');
 const { fakeSelector } = await import('./fixtures/cloudlinux-selector');
 const { appFolderMissingMessage } = await import('../../src/main/hosting/web-server');
-const { NODE_APP_RESTART_FILE, WEB_SERVER_STARTUP_FILE } = await import('@shared/web-server-app');
+const { NODE_APP_RELEASE_FILE, NODE_APP_RELEASE_HEADER, NODE_APP_RESTART_FILE, WEB_SERVER_STARTUP_FILE } = await import('@shared/web-server-app');
+const { readReleaseFile, releaseAnswer } = await import('../../src/main/hosting/web-server-release');
+type AppRelease = import('../../src/main/hosting/web-server-release').AppRelease;
+const { appRestartPending } = await import('@shared/hosting');
 const { NODE_SERVER_MIN_VERSION } = await import('@shared/deploy-target');
 type WebServerBindingRequest = import('@shared/hosting').WebServerBindingRequest;
 
@@ -756,18 +759,37 @@ describe('browsing the folders on the author’s own web server (#2660)', () => 
  */
 describe('publishing a site with a server to a Node.js app on the author’s own web server', () => {
   const APP = 'apps/books';
-  /** The site with a server, built by the fixture's adapter-node and checked live by a fake, with the app's folder made as cPanel makes it. */
+  /**
+   * The site with a server, built by the fixture's adapter-node and checked live by a fake, with the app's folder made as
+   * cPanel makes it. The live app restarts as Passenger does, at the first request after its restart file is written,
+   * reading the release named in its folder then (as the startup file does), and answers a release check as the
+   * startup file does; until it first restarts, cPanel's stub answers. `runtime.stuck` keeps it from restarting: a
+   * restart asked for meanwhile is lost, as Passenger never saw it. `runtime.hold` holds a release check's answer.
+   */
   async function appSite() {
     const at = await site();
     const builder = fixtureServerBuilder();
     // Each request the check of the live site makes, with whether the app had been asked to restart by then.
     const restartedAtCheck: boolean[] = [];
-    const live = fakeLiveSite((path) => {
+    const runtime: { stuck: boolean; running: AppRelease | null; restarts: number; hold: Promise<void> | null } = { stuck: false, running: null, restarts: 0, hold: null };
+    const live = fakeLiveSite(async (path, init) => {
       restartedAtCheck.push(existsSync(join(at.host.root, APP, NODE_APP_RESTART_FILE)));
+      const asked = at.host.requests.filter((rq) => rq === `OPEN w /${APP}/${NODE_APP_RESTART_FILE}`).length;
+      if (asked !== runtime.restarts) {
+        runtime.restarts = asked;
+        const file = join(at.host.root, APP, NODE_APP_RELEASE_FILE);
+        if (!runtime.stuck) runtime.running = readReleaseFile(existsSync(file) ? readFileSync(file) : null);
+      }
+      if (init?.method === 'OPTIONS') {
+        await runtime.hold;
+        const question = new Headers(init.headers).get(NODE_APP_RELEASE_HEADER);
+        const signed = runtime.running && question ? releaseAnswer(runtime.running, question) : null;
+        return new Response(runtime.running ? null : 'It works!', { status: runtime.running ? 204 : 200, headers: signed ? { [NODE_APP_RELEASE_HEADER]: signed } : {} });
+      }
       return path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
     });
     at.c.hostingServerBuilder = builder;
-    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
+    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
     expect((await at.c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
     mkdirSync(join(at.host.root, APP), { recursive: true });
     // cPanel's own: the startup file's stub, and the link to the app's packages.
@@ -775,7 +797,7 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     mkdirSync(join(at.host.root, APP, 'node_modules'));
     writeFileSync(join(at.host.root, APP, 'node_modules', 'kept.js'), 'cPanel’s');
     const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, publicUrl: 'https://books.example', trustedFingerprint: at.host.fingerprint, ...extra });
-    return { ...at, builder, live, restartedAtCheck, app };
+    return { ...at, builder, live, restartedAtCheck, runtime, app };
   }
   /** Publish the site with a server to its target, as the editor confirms it. */
   const publishFull = async (c: Opened['c'], extra: { replaceSite?: true } = {}) => {
@@ -841,14 +863,139 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     expect(await c.hostingSetWebServer({ ...at.request(), password: undefined })).toMatchObject({ ok: true, binding: { kind: 'folder' } });
     expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { id: saved.binding!.id, receipt: { deployId: r.receipt.deployId } } });
 
-    // Again, with nothing changed: no file sent again, and the app still asked to restart.
+    // The app answered as the release this publish named in its folder, before anything else was asked of it.
+    expect(live.calls[0].init?.method).toBe('OPTIONS');
+    expect(r.receipt.smoke?.checks[0]).toEqual({ kind: 'release', result: 'passed', path: '/' });
+    const named = readReleaseFile(readFileSync(join(root, NODE_APP_RELEASE_FILE)));
+    expect(named).toMatchObject({ deployId: r.receipt.deployId });
+    // Named once the record of the files is final, and before the app is asked to restart.
+    const named_at = host.requests.indexOf(`OPEN w /${APP}/${NODE_APP_RELEASE_FILE}`);
+    expect(host.requests.findLastIndex((rq) => rq.startsWith('RENAME ') && rq.endsWith(` -> /${APP}/.siteorigin-publish.json`))).toBeGreaterThan(-1);
+    expect(named_at).toBeGreaterThan(host.requests.findLastIndex((rq) => rq.startsWith('RENAME ') && rq.endsWith(` -> /${APP}/.siteorigin-publish.json`)));
+    expect(named_at).toBeLessThan(host.requests.indexOf(`OPEN w /${APP}/${NODE_APP_RESTART_FILE}`));
+
+    // Again, with nothing changed: no file sent again, and the app still asked to restart, as a release of its own
+    // with the key the folder keeps.
     const restarted = statSync(join(root, NODE_APP_RESTART_FILE)).mtimeMs;
     const before = host.requests.length;
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(await publishFull(c)).toMatchObject({ ok: true, firstPublish: false });
+    const again = await publishFull(c);
+    expect(again).toMatchObject({ ok: true, firstPublish: false, receipt: { smoke: { status: 'passed' } } });
     const opened = host.requests.slice(before).filter((rq) => rq.startsWith('OPEN w '));
-    expect(opened.filter((rq) => !rq.includes('.siteorigin-publish.json'))).toEqual([`OPEN w /${APP}/${NODE_APP_RESTART_FILE}`]);
+    expect(opened.filter((rq) => !rq.includes('.siteorigin-publish.json'))).toEqual([`OPEN w /${APP}/${NODE_APP_RELEASE_FILE}`, `OPEN w /${APP}/${NODE_APP_RESTART_FILE}`]);
     expect(statSync(join(root, NODE_APP_RESTART_FILE)).mtimeMs).toBeGreaterThan(restarted);
+    const renamed = readReleaseFile(readFileSync(join(root, NODE_APP_RELEASE_FILE)));
+    expect(renamed).toMatchObject({ key: named!.key, deployId: again.ok ? again.receipt.deployId : '' });
+    expect(renamed!.release).not.toBe(named!.release);
+    // The record of the files names the publish they are now, though none was sent.
+    expect(JSON.parse(readFileSync(join(root, '.siteorigin-publish.json'), 'utf8'))).toMatchObject({ deployId: again.ok ? again.receipt.deployId : '' });
+  });
+
+  it('says the upload finished while the app still runs the release before, and restarts it to check again with nothing sent (#3340)', async () => {
+    const at = await appSite();
+    const { c, host, runtime } = at;
+    const root = join(host.root, APP);
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok || !saved.binding) throw new Error('not bound');
+    const first = await publishFull(c);
+    if (!first.ok) throw new Error(first.message);
+    const before = runtime.running;
+
+    // Changed and published again, but Passenger hasn't restarted the app: the release before still answers.
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Harbour Lane Books' }] })).ok).toBe(true);
+    runtime.stuck = true;
+    const calls = at.live.calls.length;
+    const r = await publishFull(c);
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { kind: 'app', smoke: { status: 'failed', checks: [{ kind: 'release', result: 'failed', path: '/', answer: 'the previous version' }], asks: { mount: '', page: '/' } } } });
+    if (r.ok || !('receipt' in r) || !r.receipt) throw new Error('no receipt');
+    expect(r.message).toBe('The upload finished, but the app hasn’t restarted yet: it still runs the previous version, so visitors don’t get the new one. Restart the app and check again.');
+    // Nothing else was asked of the release before: a check of it would pass for the new one.
+    expect(at.live.calls.slice(calls).every((call) => call.init?.method === 'OPTIONS')).toBe(true);
+    expect(runtime.running).toBe(before);
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { receipt: { deployId: r.receipt.deployId, smoke: { status: 'failed', asks: { mount: '', page: '/' } } } } });
+    expect(c.snapshot()!.publishStatus?.hostTarget?.checkFailed).toContain('hasn’t restarted yet');
+    // Edited since: an old address added, which that publish never had. It is no part of checking that publish.
+    expect((await c.apply({ operations: [{ type: 'redirect.add', from: '/old/', to: '/' }] })).ok).toBe(true);
+
+    // Restarted and checked again while it still hasn't: only the restart file is written, and it is said again.
+    const sent = host.requests.length;
+    const still = await c.hostingRestartApp({ bindingId: saved.binding.id, id: 'restart-1' });
+    expect(still).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { deployId: r.receipt.deployId, smoke: { status: 'failed', checks: [{ kind: 'release', answer: 'the previous version' }] } } });
+    expect(host.requests.slice(sent).filter((rq) => rq.startsWith('OPEN w ') || rq.startsWith('RENAME') || rq.startsWith('REMOVE') || rq.startsWith('MKDIR'))).toEqual([`OPEN w /${APP}/${NODE_APP_RESTART_FILE}`]);
+    // The restart asked for while it was stuck is lost: the next one asks again.
+    expect(runtime.running).toBe(before);
+
+    // Once it restarts, it answers as that publish's release, and the site is checked as that publish would have.
+    runtime.stuck = false;
+    const checked = await c.hostingRestartApp({ bindingId: saved.binding.id, id: 'restart-2' });
+    expect(checked).toMatchObject({ ok: true, firstPublish: false, receipt: { deployId: r.receipt.deployId, revision: r.receipt.revision, publishedAt: r.receipt.publishedAt, smoke: { status: 'passed' } } });
+    if (!checked.ok) throw new Error(checked.message);
+    expect(checked.receipt.smoke?.checks.map((ch) => `${ch.kind} ${ch.result}`)).toEqual(['release passed', 'page passed', 'not-found passed', 'redirect skipped', 'endpoint skipped']);
+    expect(runtime.running?.release).toBe(readReleaseFile(readFileSync(join(root, NODE_APP_RELEASE_FILE)))?.release);
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { receipt: { deployId: r.receipt.deployId, smoke: { status: 'passed' } } } });
+    expect(c.snapshot()!.publishStatus?.hostTarget?.checkFailed).toBeUndefined();
+    // With no app waiting to restart, nothing is asked of the server.
+    const idle = host.requests.length;
+    expect(await c.hostingRestartApp({ bindingId: saved.binding.id })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(host.requests.length).toBe(idle);
+  });
+
+  it('keeps what is still to ask before the app is asked, so a project closed while it restarts can restart it and check again (#3340)', async () => {
+    const at = await appSite();
+    const { c, runtime } = at;
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok || !saved.binding) throw new Error('not bound');
+    let answer = () => undefined as void;
+    runtime.hold = new Promise<void>((resolve) => (answer = resolve));
+    const publishing = publishFull(c);
+    await vi.waitFor(() => expect(at.live.calls.length).toBeGreaterThan(0), { timeout: 30_000 });
+    // As the project has it while the app is asked: not checked yet, with what is still to ask, and a restart to offer.
+    const kept = await readDeployBinding(at.dir, { projectId: c.snapshot()!.state.manifest.projectId, dir: canonicalDir(at.dir) }, 'full');
+    expect(kept?.receipt?.smoke).toEqual({ status: 'interrupted', checks: [], asks: { mount: '', page: '/' } });
+    expect(appRestartPending(kept?.receipt)).toBe(true);
+    answer();
+    expect(await publishing).toMatchObject({ ok: true, receipt: { smoke: { status: 'passed' } } });
+    expect(await c.hostingBinding('full')).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'passed' } } } });
+    const after = await c.hostingBinding('full');
+    expect(after.ok && appRestartPending(after.binding?.receipt)).toBe(false);
+  });
+
+  it('never restarts an app whose folder no longer holds just what the publish that is waiting put there (#3340)', async () => {
+    const at = await appSite();
+    const { c, host, runtime } = at;
+    const root = join(host.root, APP);
+    await trusted(at);
+    const saved = await c.hostingSetWebServer({ ...at.app(), password: undefined });
+    if (!saved.ok || !saved.binding) throw new Error('not bound');
+    runtime.stuck = true;
+    const r = await publishFull(c);
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receipt: { smoke: { checks: [{ kind: 'release', answer: 'HTTP 200' }] } } });
+    const restartFile = join(root, NODE_APP_RESTART_FILE);
+    const restartedAt = statSync(restartFile).mtimeMs;
+    const named = readFileSync(join(root, NODE_APP_RELEASE_FILE));
+    // Another publish (of another copy of the project, say) has named its own release there since.
+    writeFileSync(join(root, NODE_APP_RELEASE_FILE), JSON.stringify({ ...JSON.parse(named.toString('utf8')), deployId: 'ws_0123456789abcdef' }));
+    const touched = () => host.requests.filter((rq) => /^(OPEN w|RENAME|REMOVE|MKDIR|TRUNCATE) /.test(rq)).length;
+    const untouched = touched();
+    const refused = await c.hostingRestartApp({ bindingId: saved.binding.id, id: 'restart-1' });
+    expect(refused).toMatchObject({ ok: false, code: 'failed', message: expect.stringContaining('wasn’t asked to restart') });
+    expect(statSync(restartFile).mtimeMs).toBe(restartedAt);
+    expect(touched()).toBe(untouched);
+    // Nor once its release file is gone, or its record of the files is unfinished.
+    rmSync(join(root, NODE_APP_RELEASE_FILE));
+    expect(await c.hostingRestartApp({ bindingId: saved.binding.id })).toMatchObject({ ok: false, code: 'failed' });
+    writeFileSync(join(root, NODE_APP_RELEASE_FILE), named);
+    const record = JSON.parse(readFileSync(join(root, '.siteorigin-publish.json'), 'utf8'));
+    writeFileSync(join(root, '.siteorigin-publish.json'), JSON.stringify({ ...record, pending: { phase: 'staging', puts: {} } }));
+    expect(await c.hostingRestartApp({ bindingId: saved.binding.id })).toMatchObject({ ok: false, code: 'failed' });
+    expect(statSync(restartFile).mtimeMs).toBe(restartedAt);
+    expect(touched()).toBe(untouched);
+    // As it was: restarted.
+    writeFileSync(join(root, '.siteorigin-publish.json'), JSON.stringify(record));
+    runtime.stuck = false;
+    expect(await c.hostingRestartApp({ bindingId: saved.binding.id })).toMatchObject({ ok: true, receipt: { smoke: { status: 'passed' } } });
   });
 
   it('says a publish whose app couldn’t be asked to restart as unconfirmed, with the new version on the server', async () => {
@@ -941,9 +1088,24 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     const selector = fakeSelector({ apps, username: at.host.username });
     at.host.exec = selector.exec;
     const builder = fixtureServerBuilder();
-    const live = fakeLiveSite((path) => (path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })));
+    // The live app restarts as the selector restarts it, reading the release named in its folder then (#3340).
+    const runtime: { running: AppRelease | null; restarts: number } = { running: null, restarts: 0 };
+    const live = fakeLiveSite(async (path, init) => {
+      const asked = selector.changes().filter((cmd) => cmd.startsWith('cloudlinux-selector restart ')).length;
+      if (asked !== runtime.restarts) {
+        runtime.restarts = asked;
+        const file = join(at.host.root, 'home/books', APP, NODE_APP_RELEASE_FILE);
+        runtime.running = readReleaseFile(existsSync(file) ? readFileSync(file) : null);
+      }
+      if (init?.method === 'OPTIONS') {
+        const question = new Headers(init.headers).get(NODE_APP_RELEASE_HEADER);
+        const signed = runtime.running && question ? releaseAnswer(runtime.running, question) : null;
+        return new Response(runtime.running ? null : 'It works!', { status: runtime.running ? 204 : 200, headers: signed ? { [NODE_APP_RELEASE_HEADER]: signed } : {} });
+      }
+      return path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    });
     at.c.hostingServerBuilder = builder;
-    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
+    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, releaseBudgetMs: 0, backoffMs: [0] };
     expect((await at.c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
     await trusted(at);
     const app = (extra: Partial<WebServerBindingRequest> = {}) => at.request({ mode: 'full', folder: APP, appRoot: APP, publicUrl: 'https://books.example', trustedFingerprint: at.host.fingerprint, password: undefined, ...extra });
@@ -966,6 +1128,9 @@ describe('publishing a site with a server to a Node.js app on the author’s own
     ]);
     expect(filesIn(root)).toEqual(expect.arrayContaining([WEB_SERVER_STARTUP_FILE, 'package.json', 'prerendered/index.html', '.siteorigin-publish.json']));
     expect(existsSync(join(root, NODE_APP_RESTART_FILE))).toBe(false);
+    // The release is named in the app's folder before the selector restarts it, and the app answered as it (#3340).
+    expect(r.ok && r.receipt.smoke?.checks[0]).toEqual({ kind: 'release', result: 'passed', path: '/' });
+    expect(readReleaseFile(readFileSync(join(root, NODE_APP_RELEASE_FILE)))).toMatchObject({ deployId: r.ok ? r.receipt.deployId : '' });
     // Published again: the app is found as the build needs it, and restarted.
     expect(await publishFull(c)).toMatchObject({ ok: true, firstPublish: false });
     expect(selector.changes().slice(2)).toEqual([`cloudlinux-selector restart --json --interpreter nodejs --app-root='${APP}'`]);

@@ -7,7 +7,7 @@
  * Run as `node <loader> <startup file> <socket>`.
  */
 import { spawn } from 'node:child_process';
-import { request } from 'node:http';
+import { request, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:net';
 
 export const PASSENGER_LOADER = `'use strict';
@@ -31,14 +31,17 @@ if (!installed && app && typeof app.listen === 'function') {
 /** A socket a loader can bind, unique to `name`: a Unix socket in `dir`, or a named pipe on Windows. */
 export const loaderSocket = (dir: string, name: string): string => (process.platform === 'win32' ? `\\\\.\\pipe\\so-${name}-${process.pid}-${Date.now()}` : `${dir}/${name}.sock`);
 
-/** What a server bound to `socket` answers at `path`, as the host's web server would ask it, within five seconds. */
-export function askSocket(socket: string, path: string): Promise<{ status: number; type: string | undefined; body: string }> {
+/**
+ * What a server bound to `socket` answers at `path`, as the host's web server would ask it, within five seconds: a GET,
+ * or `ask`'s method with its headers, and the response's headers too.
+ */
+export function askSocket(socket: string, path: string, ask: { method?: string; headers?: Record<string, string> } = {}): Promise<{ status: number; type: string | undefined; body: string; headers: IncomingHttpHeaders }> {
   return new Promise((resolve, reject) => {
-    const req = request({ socketPath: socket, path, headers: { host: 'books.example' }, signal: AbortSignal.timeout(5_000) }, (res) => {
+    const req = request({ socketPath: socket, path, method: ask.method ?? 'GET', headers: { host: 'books.example', ...ask.headers }, signal: AbortSignal.timeout(5_000) }, (res) => {
       let body = '';
       res.setEncoding('utf8');
       res.on('data', (d) => (body += d));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, type: res.headers['content-type'], body }));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, type: res.headers['content-type'], body, headers: res.headers }));
       res.on('error', reject);
     });
     req.on('error', reject);

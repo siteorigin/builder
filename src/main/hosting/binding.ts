@@ -17,7 +17,7 @@ import { isIPv4, isIPv6 } from 'node:net';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_REPLACED_DOMAINS_MAX, HOSTING_REPLACED_RECORDS_MAX, HOSTING_SMOKE_KINDS, hostingDomainName, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingSmoke, type WebServerFolder } from '@shared/hosting';
+import { HOSTING_CONNECTION_ID_RE, HOSTING_PUBLISH_MODES, HOSTING_RECEIPT_FORMS, HOSTING_REPLACED_DOMAINS_MAX, HOSTING_REPLACED_RECORDS_MAX, HOSTING_SMOKE_KINDS, hostingDomainName, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, webServerAccountId, webServerFolderOk, webServerSiteName, type HostingBinding, type HostingBindings, type HostingProviderId, type HostingPublishMode, type HostingReceipt, type HostingReplacedDns, type HostingReplacedDnsRecord, type HostingSmoke, type HostingSmokeAsks, type WebServerFolder } from '@shared/hosting';
 import { webServerAppAddress, webServerNodeAppOk, type WebServerNodeApp } from '@shared/web-server-app';
 
 /** The file, relative to the project's folder. */
@@ -68,6 +68,34 @@ export function publicHttpsUrl(v: unknown): v is string {
 const smokePathOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.startsWith('/') && v.length <= 2048 && /^[\x21-\x7e]+$/.test(v));
 const smokeAnswerOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.length <= 120 && /^[\x20-\x7e]+$/.test(v));
 
+/**
+ * What a check still has to ask of a Node.js app once it restarts (#3340), as the check made it: the site's own
+ * addresses as asked (encoded, with any query), and a redirect's answer as the site gives it, which may be another
+ * site's address as the author wrote it. Kept whole or not at all, so a check asked again never skips one silently: up to
+ * SMOKE_ASK_MAX characters each, with no control characters.
+ */
+const SMOKE_ASK_MAX = 16_384;
+const smokeAskText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= SMOKE_ASK_MAX && !/[\x00-\x1f\x7f]/.test(v);
+const smokeAskPath = (v: unknown) => smokeAskText(v) && v.startsWith('/');
+/** A site's base path: empty at the domain's root, else `/` and its folders. */
+const smokeMountOk = (v: unknown) => v === '' || (smokeAskPath(v) && !(v as string).endsWith('/'));
+
+/** Whether `v` is what a check still has to ask once a Node.js app restarts, as the app writes it (#3340). */
+function smokeAsksOk(v: unknown): v is HostingSmokeAsks {
+  if (!isRecord(v) || !smokeMountOk(v.mount)) return false;
+  const { page, held, unavailable, redirect, endpoint } = v;
+  const address = (a: unknown) => a === undefined || smokeAskPath(a);
+  const kept = redirect === undefined || (isRecord(redirect) && smokeAskPath(redirect.path) && smokeAskText(redirect.to));
+  return address(page) && address(endpoint) && kept && (held === undefined || held === true) && (unavailable === undefined || unavailable === true);
+}
+
+/** `asks` as the app keeps them: only what they are made of, or none when any of it can't be kept (the app is then published again). */
+export function keptSmokeAsks(asks: HostingSmokeAsks): HostingSmokeAsks | null {
+  if (!smokeAsksOk(asks)) return null;
+  const { mount, page, held, unavailable, redirect, endpoint } = asks;
+  return { mount, ...(page !== undefined ? { page } : {}), ...(held ? { held: true as const } : {}), ...(unavailable ? { unavailable: true as const } : {}), ...(redirect ? { redirect: { path: redirect.path, to: redirect.to } } : {}), ...(endpoint !== undefined ? { endpoint } : {}) };
+}
+
 /** Whether `v` is a full site's check at the host as the app writes it (shared/hosting.ts, HostingSmoke). */
 export function smokeOk(v: unknown): v is HostingSmoke {
   return (
@@ -75,8 +103,11 @@ export function smokeOk(v: unknown): v is HostingSmoke {
     (v.status === 'passed' || v.status === 'failed' || v.status === 'interrupted') &&
     Array.isArray(v.checks) &&
     (v.expect === undefined || v.expect === 'unavailable' || v.expect === 'locked') &&
+    (v.asks === undefined || smokeAsksOk(v.asks)) &&
     v.checks.length <= HOSTING_SMOKE_KINDS.length &&
-    v.checks.every((c) => isRecord(c) && HOSTING_SMOKE_KINDS.includes(c.kind as never) && (c.result === 'passed' || c.result === 'failed' || c.result === 'skipped') && smokePathOk(c.path) && smokeAnswerOk(c.answer))
+    v.checks.every((c) => isRecord(c) && HOSTING_SMOKE_KINDS.includes(c.kind as never) && (c.result === 'passed' || c.result === 'failed' || c.result === 'skipped') && smokePathOk(c.path) && smokeAnswerOk(c.answer)) &&
+    // One check of each kind, as a check writes them.
+    new Set(v.checks.map((c) => (c as { kind: unknown }).kind)).size === v.checks.length
   );
 }
 
@@ -109,8 +140,11 @@ export function receiptOk(r: unknown): r is HostingReceipt {
   );
 }
 
-/** Only the fields a check has. */
-const plainSmoke = (s: HostingSmoke): HostingSmoke => ({ status: s.status, checks: s.checks.map((c) => ({ kind: c.kind, result: c.result, ...(c.path !== undefined ? { path: c.path } : {}), ...(c.answer !== undefined ? { answer: c.answer } : {}) })) });
+/** Only the fields a check has: what it expected, and what is still to ask (#3340) as it can be kept. */
+const plainSmoke = (s: HostingSmoke): HostingSmoke => {
+  const asks = s.asks && keptSmokeAsks(s.asks);
+  return { status: s.status, checks: s.checks.map((c) => ({ kind: c.kind, result: c.result, ...(c.path !== undefined ? { path: c.path } : {}), ...(c.answer !== undefined ? { answer: c.answer } : {}) })), ...(s.expect ? { expect: s.expect } : {}), ...(asks ? { asks } : {}) };
+};
 
 /** A host name a CNAME record can point at: lower case, labels of letters, digits, hyphens or underscores. */
 const CNAME_TARGET_LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
