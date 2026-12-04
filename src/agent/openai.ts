@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import type { AdapterNote, AdapterOptions, AgentModelAdapter, CanonicalModelRequest, ModelCapabilities, ModelEvent, StopReason, ToolCall } from './types';
 import { classifyHttpError, classifyProviderCode, errorCodes, systemParts, withoutEnv } from './types';
+import type { ProviderTestResult } from '@shared/api';
 import { wireSchema } from './wire-schema';
 import { modelInfo, modelSees } from './models';
 
@@ -187,17 +188,19 @@ export class OpenAIAdapter implements AgentModelAdapter {
  * Check a key and model. Project keys restricted to the Responses API cannot read model metadata (403),
  * so a refused lookup falls back to the smallest possible request, which is what the assistant needs.
  */
-export async function testOpenAI(apiKey: string, model: string, opts: AdapterOptions = {}): Promise<{ ok: boolean; message: string }> {
+export async function testOpenAI(apiKey: string, model: string, opts: AdapterOptions = {}): Promise<ProviderTestResult> {
   const c = client(apiKey, 30_000, opts);
   try {
     await c.models.retrieve(model);
-    return { ok: true, message: `Connected. ${model} is available.` };
+    return { ok: true, message: `Connected. ${model} is available.`, checked: 'model' };
   } catch (e) {
-    if ((e as { status?: number }).status === 403) {
+    if ((e as { status?: number }).status === 403 && !classifyHttpError(e).billing) {
       try {
         const r = await c.responses.create({ model, input: 'Reply with OK.', max_output_tokens: PING_TOKENS, store: false });
         // A tiny budget usually ends "incomplete", which still proves the key can use the model.
-        if (r.status === 'completed' || r.status === 'incomplete') return { ok: true, message: `Connected. ${model} responded.` };
+        if (r.status === 'completed' || r.status === 'incomplete') return { ok: true, message: `Connected. ${model} responded.`, checked: 'chat' };
+        const known = classifyProviderCode(r.error?.code, r.error?.message);
+        if (known?.billing) return { ok: false, message: known.message, billing: true };
         return { ok: false, message: r.error?.message ? `${model}: ${r.error.message}` : `${model} did not respond.` };
       } catch (e2) {
         return failure(e2, model);
@@ -207,7 +210,8 @@ export async function testOpenAI(apiKey: string, model: string, opts: AdapterOpt
   }
 }
 
-function failure(e: unknown, model: string): { ok: false; message: string } {
+function failure(e: unknown, model: string): ProviderTestResult {
   const err = classifyHttpError(e);
+  if (err.billing) return { ok: false, message: err.message, billing: true };
   return { ok: false, message: err.code === 'invalid_request' && (e as { status?: number }).status === 404 ? `The model ${model} is not available to this key.` : err.code === 'invalid_request' ? `${model}: ${err.message}` : err.message };
 }

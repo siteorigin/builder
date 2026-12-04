@@ -7,6 +7,7 @@
  */
 import type { AdapterOptions, AgentModelAdapter } from '@agent/types';
 import { errorText } from './main-errors';
+import type { ProviderTestResult } from '@shared/api';
 
 export type CloudProvider = 'openai' | 'anthropic';
 
@@ -45,7 +46,7 @@ export function createCloudProviders(modules: CloudModules = IMPORTS) {
       return 'error' in m ? m : { adapter: new m.module.AnthropicAdapter(key, model) };
     },
     /** Settings' connection test of this key and model. */
-    async test(provider: CloudProvider, key: string, model: string, opts: AdapterOptions = {}): Promise<{ ok: boolean; message: string }> {
+    async test(provider: CloudProvider, key: string, model: string, opts: AdapterOptions = {}): Promise<ProviderTestResult> {
       if (provider === 'openai') {
         const m = await load('openai');
         return 'error' in m ? { ok: false, message: m.error } : m.module.testOpenAI(key, model, opts);

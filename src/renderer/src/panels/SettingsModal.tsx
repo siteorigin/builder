@@ -1,7 +1,8 @@
 import './SettingsModal.css';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert, Check, CircleAlert, CircleDashed, Cloud, ExternalLink, Eye, History, Info, KeyRound, Laptop, Monitor, Moon, Server, Palette, Settings, Shield, SlidersHorizontal, Sparkles, Sun, Trash2 } from 'lucide-react';
-import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderId } from '@shared/api';
+import type { AppSettings, CredentialProtection, GitRuntimeInfo, SettingsPatch, ProviderId, ProviderTestResult } from '@shared/api';
+import { PROVIDER_BILLING_URLS } from '@shared/links';
 import { api, getState, setState, toast, useStore, confirmDialog, refreshProviders, saveSettings, setProviders } from '../store';
 import { providerToActivate } from '../lib/modelPicker';
 import { Modal, Segmented, Spinner, SwitchRow, Tabs } from '../components/ui';
@@ -15,7 +16,7 @@ import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 
 /** A connection test's outcome, shown only while what it tested is still what is on screen. */
-type TestResult = { signature: string; provider: ProviderId; edits: number; ok: boolean; message: string; draft: boolean; stage?: 'server' | 'chat' };
+type TestResult = ProviderTestResult & { signature: string; provider: ProviderId; edits: number; draft: boolean };
 type KeyNotice = { provider: ProviderId; kind: 'saved' | 'removed' | 'failed'; message?: string };
 type ConnectionView = { tone: 'neutral' | 'ready' | 'problem' | 'busy'; icon: ReactNode; title: string; detail?: string };
 
@@ -392,9 +393,10 @@ export function SettingsModal() {
     const edits = keyEdits[provider];
     const outcome = { provider, edits, draft };
     // A result for a setup that changed while it ran describes nothing on screen.
-    const settle = (ok: boolean, message: string, stage?: TestResult['stage']) => {
+    const settle = (result: ProviderTestResult) => {
       if (run !== testRun.current) return;
-      setTest({ ...outcome, signature, ok, message, stage });
+      const { ok } = result;
+      setTest({ ...outcome, signature, ...result });
       if (draft) setFailedDrafts((f) => ({ ...f, [provider]: ok ? undefined : edits }));
       // A saved setup that passed counts as set up: for a local server, whose address alone says little, it is the proof.
       else if (ok) activateSetUp([provider]);
@@ -402,7 +404,7 @@ export function SettingsModal() {
     let signature = signatureFor(server);
     // A key this app refuses is never sent anywhere; the test says why instead.
     if (keyProblem) {
-      settle(false, keyProblem);
+      settle({ ok: false, message: keyProblem });
       setTesting(null);
       return;
     }
@@ -414,11 +416,11 @@ export function SettingsModal() {
       if (run !== testRun.current) return;
       // What is on screen is what gets tested: a typed but unsaved key, and a typed model ID.
       const r = await api.ai.testProvider(provider, keys[provider].trim() || undefined, custom && !isLocal ? modelDraft.trim() || undefined : undefined);
-      settle(r.ok, r.message, r.stage);
+      settle(r);
       // A local test of the saved setup is what Chat goes by too.
       if (server && !draft) void refreshProviders();
     } catch (e) {
-      settle(false, errorText(e));
+      settle({ ok: false, message: errorText(e) });
     } finally {
       if (run === testRun.current) setTesting(null);
     }
@@ -460,9 +462,12 @@ export function SettingsModal() {
     // What happened, in the provider's words; what to do about the key is said at the key. A model the server lists
     // can still fail to chat, which is why a local test sends a request rather than reading the list.
     const failedTitle = result?.stage === 'chat' ? 'The model did not answer' : result?.draft ? 'This key didn’t pass the test' : 'Connection failed';
+    if (result?.billing) return problem('This account needs credit', result.message);
     if (result && !result.ok) return problem(result.draft && keyRejected(result.message) ? `${isLocal ? 'The server' : label} didn’t accept this key` : failedTitle, result.message);
-    if (result?.ok && result.draft) return passed('This key works', status?.keysProblem ? 'It can’t be saved until your saved keys can be read.' : 'Save it to use it in chat.');
-    if (result?.ok) return passed('Connection test passed', server ? result.message.replace(/^Connected\.\s*/, '') : `${testedName} responded.`);
+    // A looked-up model proves the key, not that a message would be answered: that takes credit, which nothing here reads.
+    const unseen = result?.checked === 'model' ? 'Builder can’t see your credit until the first message.' : '';
+    if (result?.ok && result.draft) return passed(unseen ? 'This key is valid' : 'This key works', [unseen, status?.keysProblem ? 'It can’t be saved until your saved keys can be read.' : 'Save it to use it in chat.'].filter(Boolean).join(' '));
+    if (result?.ok) return passed('Connection test passed', server ? result.message.replace(/^Connected\.\s*/, '') : unseen ? `The key is valid. ${unseen}` : `${testedName} responded.`);
     if (keyProblem) return problem('This key cannot be used here', keyProblem);
     // A server that is not there, or has nothing loaded, outranks a typed key: the key cannot help with either.
     const serverBlocked = server?.phase === 'empty' || (server?.phase === 'unreachable' && server.reason !== 'auth');
@@ -502,6 +507,8 @@ export function SettingsModal() {
     const refused = draftFailed && !!test && keyRejected(test.message);
     // With no key yet, the next step is getting one.
     const getKey = { label: `Get ${withArticle(label)} key`, run: () => void api.app.openExternal(keyUrl), external: true };
+    // No credit on the account: the next step is the provider's billing page, with a retest kept beside it.
+    const unpaid = !server && provider !== 'local' && test?.signature === signatureFor(server) && test.billing ? PROVIDER_BILLING_URLS[provider] : undefined;
     // The one action that moves this state forward, if there is one.
     const action: { label: string; run?: () => void; external?: boolean } | null = !server
       ? // A new key can't be saved over keys that can't be read: only a typed one can still be tested.
@@ -509,7 +516,9 @@ export function SettingsModal() {
         ? null
         : !(status?.configured || unsavedKey)
           ? getKey
-          : refused
+          : unpaid
+            ? { label: 'Open billing', run: () => void api.app.openExternal(unpaid), external: true }
+            : refused
             ? pasteNew
             : testAction
       : // An address waiting to be completed or confirmed is answered first: its question is the status's title.
@@ -544,6 +553,7 @@ export function SettingsModal() {
     const primary = !busy && view.tone !== 'ready' && (!unsavedKey || blocked) && server?.phase !== 'invalid';
     // A switch to another machine is a question with two answers, kept together.
     const keep = server?.phase === 'pending' && server.proposedHost ? { label: 'Keep current server', run: () => (server.revert(), focusById('settings-local-url')) } : null;
+    const second = keep ?? (unpaid ? { label: testingNow ? 'Testing…' : 'Test again', run: () => void (testingNow || runTest(server)) } : null);
     return (
       <div className={`settings-status ${view.tone}${keep ? ' choice' : ''}`}>
         <span className="settings-status-icon" aria-hidden="true">
@@ -572,9 +582,9 @@ export function SettingsModal() {
                 {action.external && <ExternalLink aria-hidden="true" />}
               </button>
             </Tooltip>
-            {keep && (
-              <button className="btn" aria-describedby="settings-connection" onClick={keep.run}>
-                {keep.label}
+            {second && (
+              <button className="btn" aria-describedby="settings-connection" onClick={second.run}>
+                {second.label}
               </button>
             )}
           </div>
@@ -606,7 +616,7 @@ export function SettingsModal() {
         // A failed test is not proof the key is wrong (the network or the model can fail too), so this is a note.
         draftFailed ? (
           <>
-            <span className="settings-note-strong">{keyRejected(test.message) ? 'Paste a new key, then test it.' : 'Paste a corrected key, or test again if the problem was the connection.'}</span>
+            <span className="settings-note-strong">{test.billing ? 'The key can stay. Add credit, then test again.' : keyRejected(test.message) ? 'Paste a new key, then test it.' : 'Paste a corrected key, or test again if the problem was the connection.'}</span>
             {replacing[provider] && status.source === 'stored' && ' Saving replaces the key stored now, which can’t be recovered.'}
           </>
         ) : isLocal

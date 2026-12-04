@@ -60,3 +60,9 @@ export function externalLink(raw: unknown): ExternalLink | null {
   }
   return null;
 }
+
+/** Where each hosted AI provider's account buys credit and sets its spending limits. */
+export const PROVIDER_BILLING_URLS = {
+  anthropic: 'https://platform.claude.com/settings/billing',
+  openai: 'https://platform.openai.com/settings/organization/billing/overview'
+} as const;

@@ -94,7 +94,8 @@ export type ModelEvent =
   | { type: 'tool_call'; call: ToolCall }
   | { type: 'done'; stopReason: StopReason; text: string; toolCalls: ToolCall[]; providerData?: unknown; usage?: TokenUsage }
   /** `setup`: the server or model is not usable as set up (not this request's fault), so the fix is in AI settings. */
-  | { type: 'error'; code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ContextOverflow; setup?: 'server' | 'chat' };
+  /** `billing`: the provider account has no credit or quota left, so the fix is on the provider's billing page. */
+  | { type: 'error'; code: ModelErrorCode; message: string; retryAfterMs?: number; context?: ContextOverflow; setup?: 'server' | 'chat'; billing?: true };
 
 /**
  * Something an adapter did within one request that its events do not show (#1566): the request sent to the server
@@ -117,7 +118,12 @@ export interface AdapterOptions {
   baseURL?: string;
 }
 
-const QUOTA = 'The provider account has no remaining credit or quota. Check billing for this API key.';
+/** Never says "API key": the key is fine, and the account behind it is what needs credit (#3388). */
+const NO_CREDIT = 'The provider account has no remaining credit or quota. A new account needs prepaid credit, added on the provider’s billing page, before its key can be used.';
+const noCredit = () => ({ code: 'invalid_request' as const, message: NO_CREDIT, billing: true as const });
+/** OpenAI says it with a code; Anthropic with an ordinary `invalid_request_error` that only its words tell apart. */
+const NO_CREDIT_CODES = /insufficient_quota|billing/i;
+const NO_CREDIT_WORDS = /credit balance is too low/i;
 export const redact = (s: string) => s.replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-…');
 
 /**
@@ -139,11 +145,11 @@ export function withoutEnv<T>(names: string[], make: () => T): T {
  * Classify a provider error code or type that arrived without an HTTP status, such as an SSE `error` or
  * `response.failed` event after a 200 response. Returns null when the code says nothing useful.
  */
-export function classifyProviderCode(code: unknown, message?: string, retryAfterMs?: number): { code: ModelErrorCode; message: string; retryAfterMs?: number } | null {
+export function classifyProviderCode(code: unknown, message?: string, retryAfterMs?: number): { code: ModelErrorCode; message: string; retryAfterMs?: number; billing?: true } | null {
   const c = String(code ?? '').toLowerCase();
   const msg = redact(String(message ?? ''));
+  if (NO_CREDIT_CODES.test(c) || NO_CREDIT_WORDS.test(msg)) return noCredit();
   if (!c) return null;
-  if (/insufficient_quota|billing/.test(c)) return { code: 'invalid_request', message: QUOTA };
   if (/rate_limit|too_many_requests/.test(c)) return { code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs };
   if (/overloaded|server_error|internal_error|api_error|service_unavailable|timeout|unavailable/.test(c)) return { code: 'overloaded', message: 'The provider is temporarily unavailable.', retryAfterMs };
   if (/authentication|permission|invalid_api_key|unauthorized/.test(c)) return { code: 'auth', message: 'The API key was rejected. Check it in Settings.' };
@@ -164,7 +170,7 @@ export function isAbort(e: unknown): boolean {
   return err?.name === 'AbortError' || err?.name === 'APIUserAbortError' || /^(request was aborted|this operation was aborted|the operation was aborted)/i.test(String(err?.message ?? ''));
 }
 
-export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: string; retryAfterMs?: number } {
+export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: string; retryAfterMs?: number; billing?: true } {
   const err = e as { status?: number; message?: string; name?: string; headers?: Record<string, string> | Headers };
   if (isAbort(e)) return { code: 'cancelled', message: 'Canceled' };
   const status = err?.status;
@@ -177,9 +183,10 @@ export function classifyHttpError(e: unknown): { code: ModelErrorCode; message: 
   const retryAfter = Number(header('retry-after'));
   const retryAfterMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined;
   const msg = redact(String(err?.message ?? e));
-  if (status === 401 || status === 403) return { code: 'auth', message: 'The API key was rejected. Check it in Settings.' };
   const codes = errorCodes(e);
-  if (status === 429 && /insufficient_quota/.test(`${codes} ${msg}`)) return { code: 'invalid_request', message: QUOTA };
+  // Ahead of the status: no credit arrives as a 400, 402, 403 or 429, or inside a stream with none.
+  if (status === 402 || NO_CREDIT_CODES.test(codes) || ((!status || status === 400) && NO_CREDIT_WORDS.test(msg)) || (status === 429 && /insufficient_quota/.test(msg))) return noCredit();
+  if (status === 401 || status === 403) return { code: 'auth', message: 'The API key was rejected. Check it in Settings.' };
   if (status === 429) return { code: 'rate_limit', message: 'The provider is rate limiting requests.', retryAfterMs };
   if (status === 529 || (status && status >= 500)) return { code: 'overloaded', message: 'The provider is temporarily unavailable.', retryAfterMs };
   if (status === 400 || status === 404 || status === 413 || status === 422) return { code: 'invalid_request', message: msg };

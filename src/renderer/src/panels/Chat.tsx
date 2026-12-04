@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, ExternalLink, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, choiceDescription, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatQuestion, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { entryLabel, inSentence, postEntryNoun } from '@shared/collections';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
@@ -42,7 +42,7 @@ import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@sha
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { textBlocks, textSpans, type TextBlock, type TextSpan } from '../lib/model-text';
 import { perfCount, perfOn, perfWork } from '../lib/perf';
-import { externalLink } from '@shared/links';
+import { externalLink, PROVIDER_BILLING_URLS } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { DisclosureMark, openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -3760,11 +3760,11 @@ function ResultCard({
   const undone = failedOrStopped || reverted;
   /** The turn's own changes: a History step it took for the author (#2012) stays in History when they are undone. */
   const ownChanges = turnOwnChanges(r.changes);
-  // Results saved before `repair` existed name a rejected key only in their wording.
   // Only the latest turn asks for a repair: once a later request has gone through, the setup it named works again.
-  const repair = latest ? (r.repair ?? (r.error && /API key/i.test(r.summary) ? 'key' : undefined)) : undefined;
-  // A rejected key is the failed turn's provider's: Settings opens at that one's setup.
+  const repair = latest ? r.repair : undefined;
+  // A rejected key, or an account with no credit, is the failed turn's provider's, whatever is chosen now.
   const failedProvider = turnRecipient(m)?.provider;
+  const billingUrl = repair === 'billing' && failedProvider && failedProvider !== 'local' ? PROVIDER_BILLING_URLS[failedProvider] : undefined;
   const openAiSettings = () => setState({ modal: { kind: 'settings', tab: 'ai', ...(failedProvider ? { provider: failedProvider } : {}) } });
   const { issues, unverified, passes } = checksOf(r);
   const locations = storedLocations(r.locations);
@@ -3793,7 +3793,8 @@ function ResultCard({
   // Passed checks are routine: they are counted on the card's last row and listed with its steps.
   const passedText = passes.length ? `${passes.length} ${passes.length === 1 ? 'check' : 'checks'} passed` : '';
   // A failed, stopped or undone turn can be tried again from its original request, while there is a composer to write in.
-  const retryable = (failedOrStopped || reverted) && canCompose;
+  // Not beside Open billing: rewording the request cannot add credit, and Try again sends it once there is some.
+  const retryable = (failedOrStopped || reverted) && canCompose && !billingUrl;
   const retry = () => putRequestBack(m);
   // Copy is for what the AI wrote: not the app's own words for a request stopped before it said anything, and not an
   // undone turn's report until it is opened.
@@ -3988,6 +3989,11 @@ function ResultCard({
           {repair === 'key' && (
             <button className="btn btn-sm btn-primary" onClick={openAiSettings}>
               <KeyRound /> Update API key
+            </button>
+          )}
+          {billingUrl && (
+            <button className="btn btn-sm btn-primary" onClick={() => void api.app.openExternal(billingUrl)}>
+              <ExternalLink /> Open billing
             </button>
           )}
           {repair === 'settings' && (

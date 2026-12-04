@@ -4212,7 +4212,7 @@ export class Orchestrator {
       `Links to ${route} on other pages are still waiting, because this request may change only ${authority.kind === 'page' ? authority.label : 'one page'}. To connect them, choose Whole site and reply "continue".`;
 
     /** `repair`: the AI setup failed, not the request, and the card offers the way to fix it and send it again. */
-    const revertAndFinish = async (status: RunStatus, summary: string, error?: string, repair?: 'settings' | 'key', evidence: ChatCheck[] = []) => {
+    const revertAndFinish = async (status: RunStatus, summary: string, error?: string, repair?: NonNullable<ChatMessage['result']>['repair'], evidence: ChatCheck[] = []) => {
       // A question holds nothing and changed nothing, so it just ends.
       if (ask) {
         await finish(status, summary, { error, usage, repair });
@@ -4734,8 +4734,9 @@ export class Orchestrator {
             await failForContext(system, tools, failed.message, failed.context);
             return;
           }
-          // A rejected key, or a server or model that is not usable as set up, is fixed in AI settings.
-          const repair = failed.code === 'auth' ? 'key' : failed.setup ? 'settings' : undefined;
+          // A rejected key, or a server or model that is not usable as set up, is fixed in AI settings; an account with
+          // no credit, on the provider's billing page.
+          const repair = failed.billing ? 'billing' : failed.code === 'auth' ? 'key' : failed.setup ? 'settings' : undefined;
           await revertAndFinish('failed', failed.code === 'auth' ? 'The AI provider rejected the API key. Update it in Settings.' : `The AI request failed: ${failed.message}`, failed.message, repair);
           return;
         }

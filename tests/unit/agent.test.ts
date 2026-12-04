@@ -283,6 +283,12 @@ describe('agent orchestrator', () => {
     expect(result?.usage).toEqual({ ...used, turns: [used] });
   });
 
+  it('sends an account with no credit to billing, with nothing about the key (#3388)', async () => {
+    const env = await setup([() => [{ type: 'error', code: 'invalid_request', message: 'The provider account has no remaining credit or quota.', billing: true }]]);
+    const { result } = await env.run('Rename the site');
+    expect(result).toMatchObject({ status: 'failed', repair: 'billing', summary: 'The AI request failed: The provider account has no remaining credit or quota. Nothing in the site was changed.' });
+  });
+
   it('completes a multi-tool run as one history group that can be undone (A02, A09)', async () => {
     const { session, run } = await setup([
       () => [call('c1', 'read_project', {})],
