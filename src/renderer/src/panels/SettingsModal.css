@@ -4,8 +4,9 @@
      Settings are grouped into cards (a soft hairline and a lift) whose rows are split by straight dividers: an
      inline row puts a compact control beside its label, a stacked row puts a full-width field under it. The AI
      assistant's card leads with the connection status, whose action is the page's one primary when it is the
-     next step. */
-  .modal:has(.settings-body) { width: min(600px, calc(100vw - 48px)); }
+     next step. It keeps one height whichever section is open and whatever it says, as History does, so the title,
+     the tabs and Close never move. */
+  .modal:has(.settings-body) { width: min(600px, calc(100vw - 48px)); height: min(640px, max(240px, calc(89vh - max(32px, var(--toast-band, 0px))))); }
   .modal:has(.settings-body) .modal-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 0; overflow: hidden; }
   .settings-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
   .settings-body > .tabs { flex: none; margin: 0; padding: 0 12px; }
@@ -106,8 +107,8 @@
   .settings-foot-note { font-size: 12px; color: var(--text-3); }
   /* A short window keeps more of the open section in view. */
   @media (max-height: 680px) {
-    .overlay-backdrop:has(> .modal .settings-body) { padding-top: 24px; }
-    .modal:has(.settings-body) { max-height: calc(100vh - 48px); }
+    .overlay-backdrop:has(> .modal .settings-body) { padding-block: 24px max(24px, var(--toast-band, 0px)); }
+    .modal:has(.settings-body) { height: max(240px, calc(100vh - 24px - max(24px, var(--toast-band, 0px)))); max-height: none; }
     .modal:has(.settings-body) .modal-head { padding-block: 12px 8px; }
     .modal:has(.settings-body) .modal-foot { padding-block: 8px; }
     .settings-panel:not([hidden]) { gap: 10px; padding-block: 12px 14px; }

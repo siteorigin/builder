@@ -4,6 +4,9 @@
      is in the footer. Red is a blocker or a failure (CircleAlert), amber is an
      advisory (TriangleAlert), neutral is information. Wide enough that a reviewed detail and its actions share a row. */
   .modal:has(> .modal-body > .export-dialog) { width: min(600px, calc(100vw - 48px)); }
+  /* One height whichever tab is open and whatever it says, so the centred dialog's title and footer never move; a short
+     window gives it all the room a dialog may take. */
+  .modal:has(> .modal-body > .export-dialog) { height: min(840px, max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px))))); }
   /* The title glyph names the dialog quietly; accent is for selection, focus and the primary action. */
   .modal:has(> .modal-body > .export-dialog) > .modal-head > svg { color: var(--text-2); }
   /* A short window keeps the task in view: the intro goes, and the export cards sit side by side where there is width. */
@@ -33,7 +36,7 @@
      the header, that strip and the footer don't all fit (zoomed in), the whole dialog scrolls too. */
   .modal:has(> .modal-body > .export-dialog) { overflow-y: auto; }
   .modal:has(> .modal-body > .export-dialog) > :is(.modal-head, .modal-foot) { flex: none; }
-  .modal:has(> .modal-body > .export-dialog) > .modal-body { flex: 1 1 auto; min-height: 120px; }
+  .modal:has(> .modal-body > .export-dialog) > .modal-body { flex: 1 1 auto; min-height: 120px; scrollbar-gutter: stable; }
   .export-dialog { display: flex; flex-direction: column; gap: 12px; }
   .export-intro { margin: 0; color: var(--text-2); }
   .export-note-body { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
