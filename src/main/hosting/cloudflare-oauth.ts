@@ -44,15 +44,15 @@ export interface CloudflareOAuthConfig {
 }
 
 /**
- * The app's Cloudflare client. Switched off, with no client ID, until #2627 registers it; the ports are the redirects
- * it is to be registered with. The scopes are those #2628 records from Cloudflare's `GET /oauth/scopes` as covering
+ * The app's Cloudflare client, registered in #2627 as a public client (PKCE, no secret) with the exact redirects
+ * `http://127.0.0.1:<port>/oauth/cloudflare/callback` on these five ports. Switched off until checked live (#2637). The scopes are those #2628 records from Cloudflare's `GET /oauth/scopes` as covering
  * what the Cloudflare adapters ask of the API (accounts, Pages projects and uploads, Workers scripts, routes and
  * secrets, the workers.dev subdomain, and a custom domain's zone and DNS records), with `offline_access`: none until
  * then, so sign-in cannot be switched on with scopes no one has checked.
  */
 export const CLOUDFLARE_OAUTH: CloudflareOAuthConfig = {
   enabled: false,
-  clientId: '',
+  clientId: '2c6412b8b0d3cbaddcb1523903636c1f',
   ports: [45890, 45891, 45892, 45893, 45894],
   scopes: []
 };

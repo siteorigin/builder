@@ -50,7 +50,7 @@ enabled = false
 # NETLIFY_CLIENT_ID, NETLIFY_CLIENT_SECRET, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET and STATS_TOKEN are secrets:
 # signin/.dev.vars locally (see .dev.vars.example), `wrangler secret put … --env production` for the deployed Worker
 # (README.md).
-# SIGNIN_ORIGIN (the Worker's public origin, e.g. "https://signin.example.com") belongs in production only.
+# SIGNIN_ORIGIN (the Worker's public origin) belongs in production only.
 # `npm run signin:dev` (scripts/signin-dev.mjs) also turns off Wrangler's local request traces and debug log files,
 # which would otherwise hold callback addresses on disk.
 
@@ -59,19 +59,20 @@ ip = "127.0.0.1"
 port = 8788
 local_protocol = "http"
 
-# The deployed Worker (README.md, Deploying), `npm run signin:deploy`. Bindings and vars are not inherited from the top
-# level, so they are repeated here; migrations are.
+# The deployed Worker (README.md, Deploying), `npm run signin:deploy`, served only on its Custom Domain,
+# oauth.siteorigin.com (#2627): Cloudflare makes its DNS record and certificate. Bindings and vars are not inherited
+# from the top level, so they are repeated here; migrations are.
 [env.production]
 name = "siteorigin-builder-signin"
-workers_dev = true
+workers_dev = false
 preview_urls = false
-# routes = [{ pattern = "signin.example.com", custom_domain = true }]
+routes = [{ pattern = "oauth.siteorigin.com", custom_domain = true }]
 
 [env.production.observability]
 enabled = false
 
-# [env.production.vars]
-# SIGNIN_ORIGIN = "https://signin.example.com"
+[env.production.vars]
+SIGNIN_ORIGIN = "https://oauth.siteorigin.com"
 
 [[env.production.durable_objects.bindings]]
 name = "ATTEMPTS"

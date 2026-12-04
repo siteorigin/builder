@@ -489,9 +489,9 @@ describe('the sign-in Worker’s address', () => {
     expect(signInWorkerUrl({ [SIGNIN_URL_ENV]: SIGNIN_DEV_URL })).toBe('http://127.0.0.1:8788');
     expect(signInWorkerUrl({ [SIGNIN_URL_ENV]: ' https://SignIn.Example.com/ ' })).toBe('https://signin.example.com');
     expect(signInWorkerUrl({ [SIGNIN_URL_ENV]: 'http://signin.example.com' })).toBe('');
-    // None set: the production Worker, which has no address until it is deployed (#2627).
-    expect(signInWorkerUrl({})).toBe('');
-    expect(signInWorkerUrl({ [SIGNIN_URL_ENV]: '  ' })).toBe('');
+    // None set: the production Worker (#2627).
+    expect(signInWorkerUrl({})).toBe('https://oauth.siteorigin.com');
+    expect(signInWorkerUrl({ [SIGNIN_URL_ENV]: '  ' })).toBe('https://oauth.siteorigin.com');
   });
 
   it.each([

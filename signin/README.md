@@ -130,6 +130,9 @@ type-checks the Worker with the Workers types, as part of `npm run typecheck`.
 You need a checkout of this repository with dependencies installed (`npm ci`), a Cloudflare account, and a Netlify
 account to own the OAuth application.
 
+SiteOrigin's own Worker answers at `https://oauth.siteorigin.com` (#2627), and `signin/wrangler.toml` is set up for it.
+The steps below use `signin.example.com` for the host of a Worker of your own.
+
 1. **Choose its address.** A subdomain is fine, for example `signin.example.com` on a zone already on Cloudflare. In
    `signin/wrangler.toml`, under `[env.production]`, uncomment `routes` with your host (a Custom Domain, so Cloudflare
    makes its DNS record and certificate), set `workers_dev = false`, and uncomment `SIGNIN_ORIGIN` with the same origin.
