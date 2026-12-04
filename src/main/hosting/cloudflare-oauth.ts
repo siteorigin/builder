@@ -250,24 +250,37 @@ export function createCloudflareOAuth(config: CloudflareOAuthConfig, opts: Cloud
         url: url.href,
         state,
         async finish(code, signal) {
-          let body: unknown;
-          const asked = now();
-          try {
-            body = await post(CLOUDFLARE_OAUTH_TOKEN_URL, { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: config.clientId, code_verifier: verifier }, signal);
-          } catch (e) {
-            if (signal.aborted) throw e;
-            if (e instanceof OAuthRefused && e.status < 500 && e.status !== 429) throw new HostingError('auth-rejected', 'Cloudflare did not accept the sign-in. Sign in to Cloudflare again.');
-            throw new HostingError('failed', 'Cloudflare could not finish the sign-in just now. Try again in a few minutes.');
-          }
-          const t = tokensOf(body, true, asked);
-          const unread = new HostingError('failed', 'Cloudflare’s answer to the sign-in could not be read. Sign in to Cloudflare again.');
-          if (!t) throw unread;
-          if (!t.grantedScopes) {
-            // Tokens whose grant can't be told are not kept, and the grant they hold is ended (best effort, never waited on).
+          /** A grant this sign-in will not keep, ended at Cloudflare: best effort, never waited on, never said. */
+          const end = (t: { accessToken: string; refreshToken?: string; expiresAt: number }) =>
             void revoke({ kind: 'cloudflare-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt, grantedScopes: [] }, AbortSignal.timeout(opts.requestMs ?? CLOUDFLARE_OAUTH_REQUEST_MS)).catch(() => undefined);
-            throw unread;
-          }
-          return { kind: 'cloudflare-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt, grantedScopes: t.grantedScopes };
+          // Traded on its own time, never cut off by Cancel: Cloudflare may have issued the grant before its answer came,
+          // and an answer read after the sign-in was called off is ended at once rather than left live (#2637).
+          const exchange = (async (): Promise<HostingAuth> => {
+            let body: unknown;
+            const asked = now();
+            try {
+              body = await post(CLOUDFLARE_OAUTH_TOKEN_URL, { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: config.clientId, code_verifier: verifier }, new AbortController().signal);
+            } catch (e) {
+              if (e instanceof OAuthRefused && e.status < 500 && e.status !== 429) throw new HostingError('auth-rejected', 'Cloudflare did not accept the sign-in. Sign in to Cloudflare again.');
+              throw new HostingError('failed', 'Cloudflare could not finish the sign-in just now. Try again in a few minutes.');
+            }
+            const t = tokensOf(body, true, asked);
+            const unread = new HostingError('failed', 'Cloudflare’s answer to the sign-in could not be read. Sign in to Cloudflare again.');
+            if (!t) throw unread;
+            // Tokens whose grant can't be told are not kept, and the grant they hold is ended.
+            if (!t.grantedScopes) throw (end(t), unread);
+            if (signal.aborted) throw (end(t), new HostingError('cancelled', 'The sign-in was called off.'));
+            return { kind: 'cloudflare-oauth', accessToken: t.accessToken, refreshToken: t.refreshToken!, expiresAt: t.expiresAt, grantedScopes: t.grantedScopes };
+          })();
+          exchange.catch(() => undefined);
+          // Called off: said at once, whatever the exchange comes to (ended above, should it bring a grant).
+          const calledOff = new Promise<never>((_, reject) => {
+            const off = () => reject(new HostingError('cancelled', 'The sign-in was called off.'));
+            if (signal.aborted) off();
+            else signal.addEventListener('abort', off, { once: true });
+          });
+          calledOff.catch(() => undefined);
+          return Promise.race([exchange, calledOff]);
         }
       };
     }

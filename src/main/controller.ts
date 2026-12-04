@@ -9909,28 +9909,7 @@ export class Controller {
     if (!signIn) return fallback(`Signing in to ${label} through the browser isn’t available yet. Connect with an API token instead.`);
     if (this.hostingSigningIn) return { ok: false, code: 'busy', message: 'A sign-in is already waiting for the browser. Finish or cancel it first.' };
     if (this.hostingRun?.provider === provider) return { ok: false, code: 'busy', message: 'Wait for the publish under way to finish, then connect again.' };
-    // What to ask the host for (#2637): what the features need, and on an upgrade what the sign-in allows already, so
-    // allowing more never takes away what it had.
-    const grants = adapter.grants;
-    let scopes: string[] = [];
-    let upgrade: string | undefined;
-    if (grants) {
-      let held: readonly string[] = [];
-      if (asked.connectionId !== undefined) {
-        let connections: HostingConnectionInfo[];
-        try {
-          connections = await this.hostingCredentials.list();
-        } catch (e) {
-          return { ok: false, code: 'failed', message: (e as Error).message };
-        }
-        const old = connections.find((c) => c.id === asked.connectionId && c.provider === provider);
-        if (!old) return { ok: false, code: 'not-connected', message: `That ${label} account is no longer connected. Sign in to connect it again.` };
-        if (old.method !== 'oauth') return { ok: false, code: 'invalid', message: `${old.accountName} is connected with an API token. Edit the token in ${label} to give it the permission, then try again.` };
-        held = (old.grantedScopes ?? []).filter((id) => grants.known.has(id) && !grants.base.includes(id));
-        upgrade = old.id;
-      }
-      scopes = [...new Set([...held, ...grants.scopesFor(asked.features)])];
-    }
+    // Taken before anything is awaited: two sign-ins (two upgrades of one connection, say) never overlap.
     const attempt = { provider, abort: new AbortController(), saving: false };
     this.hostingSigningIn = attempt;
     const signal = attempt.abort.signal;
@@ -9939,6 +9918,29 @@ export class Controller {
     // Whether the browser was sent to the host's page: a failure before that offers the host's other way of connecting.
     let sent = false;
     try {
+      // What to ask the host for (#2637): what the features need, and on an upgrade what the sign-in allows already, so
+      // allowing more never takes away what it had.
+      const grants = adapter.grants;
+      let scopes: string[] = [];
+      let upgrade: string | undefined;
+      if (grants) {
+        let held: readonly string[] = [];
+        if (asked.connectionId !== undefined) {
+          let connections: HostingConnectionInfo[];
+          try {
+            connections = await this.hostingCredentials.list();
+          } catch (e) {
+            return { ok: false, code: 'failed', message: (e as Error).message };
+          }
+          if (signal.aborted) return cancelled;
+          const old = connections.find((c) => c.id === asked.connectionId && c.provider === provider);
+          if (!old) return { ok: false, code: 'not-connected', message: `That ${label} account is no longer connected. Sign in to connect it again.` };
+          if (old.method !== 'oauth') return { ok: false, code: 'invalid', message: `${old.accountName} is connected with an API token. Edit the token in ${label} to give it the permission, then try again.` };
+          held = (old.grantedScopes ?? []).filter((id) => grants.known.has(id) && !grants.base.includes(id));
+          upgrade = old.id;
+        }
+        scopes = [...new Set([...held, ...grants.scopesFor(asked.features)])];
+      }
       try {
         loopback = await startLoopback({ ports: signIn.ports, path: signIn.callbackPath, hostLabel: label, timeoutMs: this.hostingSignInTimeoutMs, signal });
       } catch (e) {
@@ -9989,7 +9991,7 @@ export class Controller {
         return result;
       } finally {
         // A sign-in that was not kept is ended at the host (#2637), once nothing can keep it any more: never waited on.
-        if (!result.ok && auth.kind === 'cloudflare-oauth') void this.hostingDiscard(provider, auth, kept);
+        if (!result.ok && auth.kind === 'cloudflare-oauth') void this.hostingDiscard(provider, auth, kept, () => attempt.saving);
       }
     } catch (e) {
       if (signal.aborted || (e instanceof LoopbackError && e.reason === 'cancelled')) return cancelled;
@@ -10022,11 +10024,14 @@ export class Controller {
    * End a sign-in through the browser that was not kept (#2637), once `kept` has settled and the credential file holds
    * none of it: one kept after all is never revoked, and one that can't be told is left.
    */
-  private async hostingDiscard(provider: HostingProviderId, auth: HostingAuth, kept: Promise<unknown>): Promise<void> {
+  private async hostingDiscard(provider: HostingProviderId, auth: HostingAuth, kept: Promise<unknown>, saved: () => boolean): Promise<void> {
     await kept.catch(() => undefined);
     if (auth.kind !== 'cloudflare-oauth') return;
-    const held = await this.hostingCredentials.values().catch(() => null);
-    if (!held || held.includes(auth.refreshToken) || held.includes(auth.accessToken)) return;
+    // Never written (refused, called off or failed before it was saved): nothing holds it, whatever the file says now.
+    if (saved()) {
+      const held = await this.hostingCredentials.values().catch(() => null);
+      if (!held || held.includes(auth.refreshToken) || held.includes(auth.accessToken)) return;
+    }
     await this.hostingRevoke(provider, auth);
   }
 
@@ -10242,7 +10247,13 @@ export class Controller {
     try {
       const listed = await access.adapter.listSites(access.token);
       const sites = (Array.isArray(listed?.sites) ? listed.sites : []).map((site) => this.shownSite(access.adapter.id, site, access.secrets)).filter((site): site is HostingSite => !!site);
-      return { ok: true, connectionId: access.connectionId, accounts: this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets), sites, ...this.shownUser(listed?.user, access.secrets), ...(listed?.partial === true ? { partial: true as const } : {}) };
+      // What the sign-in lacks for each kind (#2637), so a kind it may not use is told from one the account's role refuses.
+      const permissions = HOSTING_PROVIDER_KINDS[access.adapter.id].flatMap((k) => {
+        const feature = Controller.kindFeature(k);
+        const need = feature ? access.lacks(feature)?.permission : undefined;
+        return need ? [need] : [];
+      });
+      return { ok: true, connectionId: access.connectionId, accounts: this.shownAccounts(access.adapter.id, listed?.accounts, access.secrets), sites, ...this.shownUser(listed?.user, access.secrets), ...(listed?.partial === true ? { partial: true as const } : {}), ...(permissions.length ? { permissions } : {}) };
     } catch (e) {
       return this.hostingFailed(e, access.secrets);
     }

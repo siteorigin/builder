@@ -465,6 +465,18 @@ describe('the hosting credential store', () => {
     }
   });
 
+  it('never keeps a sign-in for more accounts than it reads back, so one never hides every connection (#2637)', async () => {
+    const { file, store } = storeWith();
+    await store.connect('netlify', 'Studio', { kind: 'token', token: NETLIFY });
+    const before = readFileSync(file, 'utf8');
+    const many = Array.from({ length: 1001 }, (_, i) => `acc${String(i).padStart(4, '0')}`);
+    await expect(store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: many })).rejects.toThrow(/more than 1000 Cloudflare accounts/);
+    expect(readFileSync(file, 'utf8')).toBe(before);
+    // As many as it reads back are kept, and read back.
+    const kept = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: many.slice(0, 1000) });
+    expect((await store.list()).find((c) => c.id === kept.id)?.accounts).toHaveLength(1000);
+  });
+
   it('puts a sign-in in another’s place, under its ID, only for the same accounts, and says what it replaced (#2637)', async () => {
     const { store } = storeWith();
     const first = await store.connect('cloudflare', 'Studio', cloudflare(T0 + HOUR), { accounts: ['b2', 'a1', 'a1'] });

@@ -130,6 +130,8 @@ const ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const idsOk = (v: unknown, max = 64): v is string[] => Array.isArray(v) && v.length <= max && v.every((x, i) => typeof x === 'string' && ID_RE.test(x) && (i === 0 || (v[i - 1] as string) < x));
 /** `v` as kept: sorted, each once, only IDs. */
 const idsOf = (v: readonly unknown[]): string[] => [...new Set(v.filter((x): x is string => typeof x === 'string' && ID_RE.test(x)))].sort();
+/** The most Cloudflare accounts a sign-in is kept for: more than any author reaches, and a bound on the file. */
+const MAX_ACCOUNTS = 1000;
 
 function authOk(provider: HostingProviderId, a: unknown): a is HostingAuth {
   if (!isRecord(a)) return false;
@@ -149,7 +151,7 @@ const storedOk = (v: unknown): v is Stored =>
   isRecord(v) &&
   (keysAre(v, ['id', 'provider', 'accountName', 'auth']) ||
     (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'grant']) && typeof v.grant === 'string' && GRANT_RE.test(v.grant) && isRecord(v.auth) && v.auth.kind === 'netlify-oauth') ||
-    (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'accounts']) && idsOk(v.accounts, 1000) && isRecord(v.auth) && v.auth.kind === 'cloudflare-oauth')) &&
+    (keysAre(v, ['id', 'provider', 'accountName', 'auth', 'accounts']) && idsOk(v.accounts, MAX_ACCOUNTS) && isRecord(v.auth) && v.auth.kind === 'cloudflare-oauth')) &&
   typeof v.id === 'string' && HOSTING_CONNECTION_ID_RE.test(v.id) && isHostingProvider(v.provider) && opaqueOk(v.accountName) && authOk(v.provider, v.auth);
 
 /** Every secret `auth` holds. */
@@ -358,6 +360,8 @@ export function createHostingCredentialStore(file: () => string, opts: { renew?:
       const kept = plainAuth(auth);
       const grant = kept.kind === 'netlify-oauth' && typeof o.grant === 'string' && GRANT_RE.test(o.grant) ? o.grant : undefined;
       const accounts = kept.kind === 'cloudflare-oauth' && Array.isArray(o.accounts) ? idsOf(o.accounts) : undefined;
+      // Never more than the file takes back (storedOk): one entry it refuses to read would hide every saved connection.
+      if (accounts && !idsOk(accounts, MAX_ACCOUNTS)) return Promise.reject(new HostingCredentialError(`That sign-in reaches more than ${MAX_ACCOUNTS} Cloudflare accounts, so it was not kept. Connect with an API token for the accounts to publish to instead.`));
       return change((all) => {
         // The same sign-in (its refresh token), or else the same token, is the same connection: two would rotate one grant.
         const ofProvider = all.connections.filter((c) => c.provider === provider);

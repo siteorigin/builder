@@ -1781,4 +1781,25 @@ describe('Cloudflare Pages custom domains with a browser sign-in (#2637)', () =>
     // Allowed: made.
     expect(await signedIn(adapter, [...withDns, 'dynamic-redirect.write'].sort()).redirectWww(TOKEN, TARGET, 'example.com')).toEqual({ status: 'made' });
   });
+
+  it('leaves a zone another connection also reaches to that connection, rather than asking the sign-in for more', async () => {
+    const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+    // A token connected beside the sign-in reaches the project's own account, and may change its DNS.
+    cf.others.set(OTHER, { accounts: [ACCOUNT] });
+    const dns = async () => [OTHER];
+    await adapter.addDomain(TOKEN, TARGET, 'www.example.com');
+    expect(cf.zones[0].records).toHaveLength(1);
+    // The sign-in may read no records there; the token may.
+    cf.dnsDenied.add(cf.zones[0].id);
+    cf.requests.length = 0;
+    expect(await signedIn(adapter, PAGES).removeDomain(TOKEN, TARGET, 'www.example.com', undefined, undefined, dns)).toBeUndefined();
+    expect(attached()).toEqual([]);
+    expect(cf.zones[0].records).toEqual([]);
+    expect(cf.requests.filter((r) => r.method === 'DELETE' && r.path.includes('/dns_records/')).map((r) => r.auth)).toEqual([OTHER]);
+    // Nor is its www redirect refused before Cloudflare is asked about the zone.
+    cf.requests.length = 0;
+    await signedIn(adapter, PAGES).redirectWww(TOKEN, TARGET, 'example.com', undefined, dns);
+    expect(cf.requests.some((r) => r.path.includes('/dns_records'))).toBe(true);
+  });
 });

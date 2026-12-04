@@ -452,13 +452,23 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       () => false
     );
 
-  /** Whether `name`, or a name above it, is an active zone the project's own token reaches: read from the zones alone. */
-  async function onCloudflare(t: Tokens, name: string, signal?: AbortSignal): Promise<boolean> {
+  /**
+   * Whether `name`, or a name above it, is an active zone the project's own token reaches and no other connection's does:
+   * read from the zones alone, as a sign-in without DNS Write may read no records (a child the zone hands to other name
+   * servers among them, which is taken as the zone's).
+   */
+  async function onlyOwnZone(t: Tokens, name: string, signal?: AbortSignal): Promise<boolean> {
     const labels = name.split('.');
     for (let i = 0; i < labels.length - 1; i++) {
-      const found = await zonesNamed(t, t.own, labels.slice(i).join('.'), signal).catch(() => []);
-      if (found.some((z) => z.active)) return true;
+      const found = (await zonesNamed(t, t.own, labels.slice(i).join('.'), signal).catch(() => [])).find((z) => z.active);
+      if (found) return !(await othersReach(t, found.zone, signal));
     }
+    return false;
+  }
+
+  /** Whether another connection's token reaches `zone`: the one to change it where the project's sign-in may not. */
+  async function othersReach(t: Tokens, zone: Zone, signal?: AbortSignal): Promise<boolean> {
+    for (const token of await t.others(signal).catch(() => [])) if (token !== t.own && (await reaches(t, token, zone, signal))) return true;
     return false;
   }
 
@@ -1053,9 +1063,10 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
   async function removeDomain(token: string, target: EnvTarget, name: string, signal?: AbortSignal, restore?: HostingReplacedDns, dns?: HostingDnsTokens): Promise<{ left: string; listed?: true } | void> {
     const path = pathOf(target, name);
     const t = tokensOf(token, dns);
-    // A sign-in that does not allow DNS changes (#2637) never takes off a domain whose DNS is on Cloudflare, as the record
-    // made for it would be left sending visitors to an error: the author is asked to allow it first, with nothing changed.
-    if (signInGrant() && permissionNeed('pages-dns') && (await onCloudflare(t, name, signal))) throw permissionError('pages-dns', '');
+    // A sign-in that does not allow DNS changes (#2637) never takes off a domain whose DNS is on a zone only it reaches, as
+    // the record made for it would be left sending visitors to an error: the author is asked to allow it first, with
+    // nothing changed. Another connection that reaches the zone makes the change instead, as it would for a token.
+    if (signInGrant() && permissionNeed('pages-dns') && (await onlyOwnZone(t, name, signal))) throw permissionError('pages-dns', '');
     // Detached first: a domain still attached is never left without its record. One the project does not have goes on
     // too, as a detach whose reply was lost is answered that way when it is asked again.
     try {
@@ -1245,8 +1256,9 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
       where = await place(t, name, true, signal);
       if (!where.zone) return where.apex ? skipped(`Cloudflare sends it there only once the DNS of ${name} is on Cloudflare. Add ${name} again once it is.`) : null;
       if (where.zone.name !== name) return null;
-      // A sign-in that does not allow the redirect (#2637) asks nothing more of Cloudflare: the author is told what to allow.
-      if (signInGrant() && permissionNeed('www-redirect')) return lacking(REDIRECT_EDIT_PERMISSION, where.zone.name);
+      // A sign-in that does not allow the redirect (#2637) asks nothing more of a zone it reaches itself: the author is told
+      // what to allow. A zone another connection reaches is that connection's to change.
+      if (where.zone.token === t.own && signInGrant() && permissionNeed('www-redirect') && !(await othersReach(t, where.zone, signal))) return lacking(REDIRECT_EDIT_PERMISSION, where.zone.name);
       zoneOfWww = (await locate(t, www, true, signal)).zone;
     } catch (e) {
       return failed(e, `read the zone of ${name}`);

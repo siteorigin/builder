@@ -30,6 +30,7 @@ const { createCloudflareAdapter } = await import('../../src/main/hosting/cloudfl
 const { CLOUDFLARE_OAUTH, CLOUDFLARE_OAUTH_CALLBACK_PATH, CLOUDFLARE_OAUTH_REVOKE_URL, CLOUDFLARE_OAUTH_SCOPES, CLOUDFLARE_OAUTH_TOKEN_URL, cloudflareOAuthReady, createCloudflareOAuth } = await import('../../src/main/hosting/cloudflare-oauth');
 const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/credentials');
 const { fakeCloudflare, refusal } = await import('./fake-cloudflare');
+const { HostingError } = await import('../../src/main/hosting/provider');
 type CloudflareOAuthConfig = import('../../src/main/hosting/cloudflare-oauth').CloudflareOAuthConfig;
 
 const CLIENT_ID = 'b6c1e0f4-2d3a-4c5b-9e8f-7a6b5c4d3e2f';
@@ -340,23 +341,26 @@ describe('signing in to Cloudflare through the browser', () => {
     expect(await c.hostingSignIn('cloudflare')).toMatchObject({ ok: true });
   });
 
-  it('can be called off while the code is traded, keeping nothing', async () => {
+  it('can be called off while the code is traded, keeping nothing, and ends a grant Cloudflare issued meanwhile (#2637)', async () => {
     const ports = await freePorts(1);
     const { c, oauth } = await signInController(ports);
     let aborted = false;
-    // Cloudflare never answers: only the sign-in's own signal ends the request.
+    let answer!: (r: Response) => void;
+    // Cloudflare has redeemed the code, and its answer is still on its way as the author calls the sign-in off.
     oauth.tokenHook = (_form, signal) =>
-      new Promise((_, reject) =>
-        signal?.addEventListener('abort', () => {
-          aborted = true;
-          reject(new DOMException('aborted', 'AbortError'));
-        })
-      );
+      new Promise((resolve) => {
+        answer = resolve;
+        signal?.addEventListener('abort', () => (aborted = true));
+      });
     const waiting = c.hostingSignIn('cloudflare');
     await vi.waitFor(() => expect(oauth.tokenRequests).toHaveLength(1));
     expect(await c.hostingSignInCancel()).toBe('requested');
+    // Called off at once, without waiting on Cloudflare.
     expect(await waiting).toMatchObject({ ok: false, code: 'cancelled' });
-    expect(aborted).toBe(true);
+    // The exchange is never cut off: a grant it brings is ended rather than left live.
+    expect(aborted).toBe(false);
+    answer(new Response(JSON.stringify({ access_token: 'cfat_late_0123456789abcdef', refresh_token: 'cfrt_late_0123456789abcdef', expires_in: 3600, token_type: 'bearer', scope: BASE }), { status: 200 }));
+    await vi.waitFor(() => expect(oauth.revoked).toEqual([{ token: 'cfrt_late_0123456789abcdef', token_type_hint: 'refresh_token', client_id: CLIENT_ID }]));
     expect(await c.hostingCredentials.list()).toEqual([]);
   });
 
@@ -643,7 +647,18 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
     expect(scopeOf(oauth.opened[0])).toBe(`${BASE} page.write workers-scripts.edit`);
     expect(keptAuth()[0].scopes).toEqual(['account-settings.read', 'offline_access']);
     oauth.api.requests.length = 0;
-    expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, connectionId: expect.any(String), accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd', denied: ['pages', 'worker'] }], sites: [] });
+    const id = (r as { connectionId: string }).connectionId;
+    // What it lacks for each, so the editor offers to allow it rather than blame the account.
+    expect(await c.hostingListSites('cloudflare')).toEqual({
+      ok: true,
+      connectionId: id,
+      accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd', denied: ['pages', 'worker'] }],
+      sites: [],
+      permissions: [
+        { feature: 'pages', permissions: ['Pages Write'], connectionId: id },
+        { feature: 'workers', permissions: ['Workers Scripts Edit'], connectionId: id }
+      ]
+    });
     // Only the accounts were read: nothing was asked of Pages or Workers the sign-in does not allow.
     expect(oauth.api.requests.map((x) => x.path.split('?')[0])).toEqual(['/accounts']);
     // Making a site of a kind it does not allow asks nothing of Cloudflare, and says what to allow.
@@ -659,11 +674,14 @@ describe('asking Cloudflare for the least each workflow needs (#2637)', () => {
     oauth.declined = new Set(['workers-scripts.edit']);
     await c.hostingSignIn('cloudflare', { features: ['pages'] });
     oauth.api.requests.length = 0;
-    expect(await c.hostingListSites('cloudflare')).toMatchObject({ ok: true, accounts: [{ id: ACCOUNT, denied: ['worker'] }], sites: [{ id: 'shop', kind: 'pages' }] });
+    expect(await c.hostingListSites('cloudflare')).toMatchObject({ ok: true, accounts: [{ id: ACCOUNT, denied: ['worker'] }], sites: [{ id: 'shop', kind: 'pages' }], permissions: [{ feature: 'workers' }] });
     expect(oauth.api.requests.some((x) => x.path.includes('/workers/'))).toBe(false);
     // Granted, but the account refuses it: denied there, as for a token.
     oauth.api.denied.add(ACCOUNT);
-    expect(await c.hostingListSites('cloudflare')).toMatchObject({ ok: true, accounts: [{ id: ACCOUNT, denied: ['pages', 'worker'] }], sites: [] });
+    const roleRefused = await c.hostingListSites('cloudflare');
+    expect(roleRefused).toMatchObject({ ok: true, accounts: [{ id: ACCOUNT, denied: ['pages', 'worker'] }], sites: [] });
+    // Pages is the account's role refusing it, which signing in again would not change: nothing to allow for it.
+    expect((roleRefused as { permissions: { feature: string }[] }).permissions.map((n) => n.feature)).toEqual(['workers']);
   });
 
   it('goes by what the token answer says was granted, never the callback’s scope', async () => {
@@ -903,7 +921,14 @@ describe('a Cloudflare sign-in’s secrets never leave the main process (#2637)'
         const asked = form.grant_type === 'refresh_token' ? 'account-settings.read offline_access page.write' : new URL(oauth.opened.at(-1)!).searchParams.get('scope')!;
         return new Response(JSON.stringify({ access_token: next.access, refresh_token: next.refresh, expires_in: 3600, token_type: 'bearer', scope: next.scope ?? asked }), { status: 200 });
       };
-      oauth.api.hook = (req) => (req.method === 'POST' ? refusal(403, 10000, `Authentication error for ${req.auth} ${secrets.join(' ')}`) : undefined);
+      // A failing Cloudflare's diagnostic, once, as the sites are first listed: every secret repeated, the code and verifier too.
+      let failedOnce = false;
+      oauth.api.hook = (req) =>
+        req.method === 'POST'
+          ? refusal(403, 10000, `Authentication error for ${req.auth} ${secrets.join(' ')}`)
+          : req.path.includes('/pages/projects') && !failedOnce && (failedOnce = true)
+            ? refusal(500, 10001, `Internal error for ${req.auth} ${secrets.join(' ')}`)
+            : undefined;
       oauth.nextCode = S.code;
 
       // A sign-in Cloudflare refuses, repeating the code, verifier and redirect it was sent.
@@ -915,6 +940,7 @@ describe('a Cloudflare sign-in’s secrets never leave the main process (#2637)'
       if (!first.ok) throw new Error(first.message);
       secrets.push(new URL(oauth.opened[1]).searchParams.get('state')!);
       await said(c.hostingListSites('cloudflare'));
+      expect(failedOnce).toBe(true);
       expect(await said(c.hostingCreateSite('cloudflare', ACCOUNT, 'shop', 'pages'))).toMatchObject({ ok: false });
       // Renewed, rotating both tokens.
       expect(await c.hostingCredentials.access(first.connectionId!, { minValidMs: 2 * 3_600_000 })).toMatchObject({ ok: true, token: S.accessRotated });
@@ -937,5 +963,34 @@ describe('a Cloudflare sign-in’s secrets never leave the main process (#2637)'
     for (const f of walk(env.userData)) outside.push(readFileSync(f, 'utf8'));
     expect(secrets.length).toBeGreaterThanOrEqual(12);
     for (const secret of secrets) for (const [i, text] of outside.entries()) expect(text.includes(secret), `${secret} in ${['results', 'events', 'pages', 'logs', 'trace'][i] ?? 'a file'}`).toBe(false);
+  });
+});
+
+describe('a Cloudflare sign-in that is not kept (#2637)', () => {
+  it('runs one sign-in at a time from the moment it is asked, so two upgrades of one connection never overlap', async () => {
+    const ports = await freePorts(1);
+    const { c, oauth } = await signInController(ports);
+    const first = await c.hostingSignIn('cloudflare', { features: ['pages'] });
+    if (!first.ok) throw new Error(first.message);
+    oauth.browser = 'ignore';
+    // Both asked before either has read the connection it upgrades.
+    const dns = c.hostingSignIn('cloudflare', { features: ['pages-dns'], connectionId: first.connectionId });
+    const workers = c.hostingSignIn('cloudflare', { features: ['workers'], connectionId: first.connectionId });
+    expect(await workers).toMatchObject({ ok: false, code: 'busy' });
+    await vi.waitFor(() => expect(oauth.opened).toHaveLength(2));
+    expect(await c.hostingSignInCancel()).toBe('requested');
+    expect(await dns).toMatchObject({ ok: false, code: 'cancelled' });
+  });
+
+  it('ends a sign-in that was never saved even when the saved connections cannot be read', async () => {
+    const ports = await freePorts(1);
+    const { c, oauth } = await signInController(ports);
+    const cf = c.hostingProviders.cloudflare!;
+    cf.verifyToken = async () => {
+      throw new HostingError('failed', 'Cloudflare could not be reached.');
+    };
+    c.hostingCredentials.values = () => Promise.reject(new Error('The saved connections could not be read.'));
+    expect(await c.hostingSignIn('cloudflare', { features: ['pages'] })).toMatchObject({ ok: false });
+    await vi.waitFor(() => expect(oauth.revoked.map((f) => f.token)).toEqual(['cfrt_issued_1_f9e8d7c6b5a4f3e2d1c0']));
   });
 });
