@@ -1291,6 +1291,14 @@ describe('Cloudflare Pages: a domain whose zone is on another Cloudflare account
     expect(await adapter.addDomain(TOKEN, TARGET, 'shop.branch.example.com')).toEqual({ name: 'shop.branch.example.com', status: 'waiting-dns', records: [], needsManagedDns: true });
   });
 
+  it('gives the record to add by hand, as before, when a zone not active yet sits below a parent whose DNS the token may not read', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', records: [{ id: 'ns1', type: 'NS', name: 'branch.example.com', content: 'ns1.elsewhere.example', proxied: false }] }] });
+    cf.zones.push({ id: 'pendingzone'.padEnd(32, '0'), name: 'branch.example.com', account: ACCOUNT, status: 'pending', records: [] });
+    cf.dnsDenied.add(cf.zones[0].id);
+    expect(await adapter.addDomain(TOKEN, TARGET, 'shop.branch.example.com')).toEqual({ name: 'shop.branch.example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'shop.branch.example.com', value: PAGES_DEV }], needsManagedDns: false });
+    expect(attached()).toEqual(['shop.branch.example.com']);
+  });
+
   it('says the record could not be checked, rather than nothing, when the connection that reaches the zone did not answer', async () => {
     const { adapter, cf, dns, zone, attached } = across('other');
     await adapter.addDomain(TOKEN, TARGET, 'shop.example.com', undefined, undefined, dns);

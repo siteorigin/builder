@@ -390,7 +390,11 @@ export function cloudflareDomains(api: CloudflareClient, projectPath: (accountId
         // A zone not active yet that the walk passed on the way (the name's own, or one between) still says whether it is an apex.
         return cut ? { zone: null, apex: nearest !== found && nearest ? nearest.zone.name === name : cut.name === name } : { zone, apex: false };
       } catch (e) {
-        if (strict || (e instanceof HostingError && e.code === 'cancelled')) throw e;
+        if (e instanceof HostingError && e.code === 'cancelled') throw e;
+        // A parent whose delegations can't be read is passed over for the zone not active yet the walk found first:
+        // the name is taken as kept elsewhere, as it was before the walk went on to the parent.
+        if (nearest && nearest !== found) return { zone: null, apex: nearest.zone.name === name };
+        if (strict) throw e;
         return { zone: null, apex: false };
       }
     }
