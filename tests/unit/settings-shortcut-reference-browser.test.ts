@@ -129,6 +129,10 @@ describe.skipIf(!browserInstalled)('the keyboard shortcuts reference in Settings
     await newline.click();
     await expect.poll(() => page.evaluate('window.bridge.saved')).toEqual([{ ai: { sendOnEnter: false } }]);
     await expect.poll(() => newline.getAttribute('aria-checked')).toBe('true');
+    // The arrow keys choose too, and back again.
+    await newline.press('ArrowLeft');
+    await expect.poll(() => page.evaluate('window.bridge.saved')).toEqual([{ ai: { sendOnEnter: false } }, { ai: { sendOnEnter: true } }]);
+    await expect.poll(() => send.getAttribute('aria-checked')).toBe('true');
     // Gone from the provider settings.
     await page.getByRole('tab', { name: 'AI assistant' }).click();
     expect(await page.getByText('press Enter', { exact: false }).filter({ visible: true }).count()).toBe(0);

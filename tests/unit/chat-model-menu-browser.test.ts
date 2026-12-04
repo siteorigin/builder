@@ -43,7 +43,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { running: (conversationId) => useStore.setState({ runStatus: "running", activeRunId: "run_1", runConversationId: conversationId }), sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -252,5 +252,12 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     expect(await box.inputValue()).toBe('One\n');
     await box.press('Meta+Enter');
     await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    // While a request runs here, the same keys queue, and a screen reader hears the hint with the box.
+    await page.evaluate("so.running('c_m')");
+    await expect.poll(() => hint.innerText()).toBe('⌘↩ to queue');
+    expect((await box.getAttribute('aria-describedby'))?.split(' ')).toContain(await hint.getAttribute('id'));
+    // A request in another conversation only lets the message be kept, so no key is offered.
+    await page.evaluate("so.running('c_other')");
+    await expect.poll(() => hint.textContent()).toBe('');
   });
 });

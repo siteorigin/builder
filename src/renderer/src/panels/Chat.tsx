@@ -2751,7 +2751,7 @@ export function Chat() {
                         : 'What would you like to change?'
             }
             aria-label={asking ? 'Your answer' : 'Message'}
-            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}` : [`${headroomId}-sends`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '', msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''].filter(Boolean).join(' ')}
+            aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''}${askingHint ? ' ai-question-hint' : ''}` : [`${headroomId}-sends`, `${headroomId}-keys`, headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : '', msgs.length === 0 && privacyLead ? `${headroomId}-privacy` : ''].filter(Boolean).join(' ')}
             rows={1}
             // The `@` menu (#1999) lists what can be named; the cursor stays in the text while its rows are chosen.
             aria-autocomplete={asking ? undefined : 'list'}
@@ -2872,7 +2872,7 @@ export function Chat() {
             {asking ? (
               <span className="grow" />
             ) : (
-              <span className="composer-keys">
+              <span className="composer-keys" id={`${headroomId}-keys`}>
                 <span>{composerKeyHint(api.platform, sendOnEnter, runHere ? (queued || waiting ? null : 'queue') : running ? null : 'send')}</span>
               </span>
             )}

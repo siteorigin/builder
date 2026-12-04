@@ -364,8 +364,10 @@
   .composer-foot { display: flex; align-items: center; gap: 2px; padding: 2px 6px 6px; cursor: default; }
   /* The faint line by Send: one line of the room the controls leave. Words too wide for it wrap below the zero-width
      first item, out of sight, so they are never cut. */
-  .composer-keys { display: flex; flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; min-width: 0; height: 1lh; margin-right: 4px; overflow: hidden; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--text-3); }
+  .composer-keys { display: flex; flex: 1 1 0; flex-wrap: wrap; justify-content: flex-end; min-width: 0; height: 1lh; overflow: hidden; font-size: 11px; line-height: 16px; white-space: nowrap; color: var(--text-3); }
   .composer-keys::before { content: ''; height: 1lh; }
+  /* The space before Send goes with the words, so a hint out of sight takes none from the model's name. */
+  .composer-keys > span { padding-right: 4px; }
   /* Answering a question: the reply and its Send on one row, with no empty footer under it. */
   .composer.file-over { border-color: var(--accent); background: var(--accent-soft); }
   .composer.answering { display: flex; align-items: flex-end; }
