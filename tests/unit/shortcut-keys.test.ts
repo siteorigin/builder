@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sendOnEnterHint, shortcutLabel } from '../../src/renderer/src/lib/shortcut-keys';
+import { composerKeyHint, sendKeyDetail, shortcutLabel } from '../../src/renderer/src/lib/shortcut-keys';
 
 describe('shortcut hints for each platform', () => {
   it('keeps the Mac glyphs on a Mac', () => {
@@ -44,8 +44,16 @@ describe('shortcut hints for each platform', () => {
     for (const k of hints) expect(shortcutLabel(k, 'win32')).not.toMatch(/[⌘⇧⌥⌃⌫]/);
   });
 
-  it('names this platform’s send key in the chat setting hint', () => {
-    expect(sendOnEnterHint('darwin')).toBe('When off, ⌘↩ sends and Enter starts a new line.');
-    for (const platform of ['win32', 'linux']) expect(sendOnEnterHint(platform)).toBe('When off, Ctrl+Enter sends and Enter starts a new line.');
+  it('names this platform’s send key under the new-line choice', () => {
+    expect(sendKeyDetail('darwin')).toBe('⌘↩ sends');
+    for (const platform of ['win32', 'linux']) expect(sendKeyDetail(platform)).toBe('Ctrl+Enter sends');
+  });
+
+  it('hints at the key the Enter choice leaves to be learned', () => {
+    expect(composerKeyHint('darwin', true, 'send')).toBe('⇧↩ for a new line');
+    expect(composerKeyHint('darwin', false, 'send')).toBe('⌘↩ to send');
+    expect(composerKeyHint('win32', true, null)).toBe('Shift+Enter for a new line');
+    expect(composerKeyHint('linux', false, 'queue')).toBe('Ctrl+Enter to queue');
+    expect(composerKeyHint('linux', false, null)).toBe('');
   });
 });

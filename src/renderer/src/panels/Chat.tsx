@@ -37,6 +37,7 @@ import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
+import { composerKeyHint } from '../lib/shortcut-keys';
 import { insertMention, mentionMenuShows, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
 import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
@@ -598,6 +599,7 @@ export function Chat() {
   // A model chosen in the composer is saved before the next message can go: sent sooner, it would still name the model
   // before, and the main process would refuse it as moved (#954).
   const switching = useStore((s) => s.settingsSaving > 0);
+  const sendOnEnter = useStore((s) => s.settings?.ai.sendOnEnter ?? true);
   const [localListing, setLocalListing] = useState<LocalListing>({ state: 'loading' });
   const listingSeq = useRef(0);
   const [announce, setAnnounce] = useState('');
@@ -2865,7 +2867,15 @@ export function Chat() {
           )}
           <div className="composer-foot">
             {!asking && modelButton}
-            <span className="grow" />
+            {/* The key to learn, as the Enter choice in App settings has it. It takes only the room left over, and goes
+                whole where it does not fit. An answer's row has no room for it. */}
+            {asking ? (
+              <span className="grow" />
+            ) : (
+              <span className="composer-keys">
+                <span>{composerKeyHint(api.platform, sendOnEnter, runHere ? (queued || waiting ? null : 'queue') : running ? null : 'send')}</span>
+              </span>
+            )}
             {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
               // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.
               <Tooltip label="Answer with an image">

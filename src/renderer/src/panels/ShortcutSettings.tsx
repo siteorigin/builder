@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DEFAULT_SHORTCUTS, MAC_SYSTEM_HINT, shortcutConflict, shortcutHint } from '@shared/shortcuts';
-import { recordedPress, shortcutLabel } from '../lib/shortcut-keys';
+import { recordedPress, sendKeyDetail, shortcutLabel } from '../lib/shortcut-keys';
 import { shortcutReference } from '../lib/shortcut-reference';
+import { Segmented } from '../components/ui';
 import { api, setState } from '../store';
 import { InlineRow } from './LocalModelSettings';
 
@@ -145,6 +146,30 @@ export function AskAiShortcut({ binding, save }: { binding: string; save: (askAi
         <span key={announced.n}>{announced.text}</span>
       </span>
     </>
+  );
+}
+
+/**
+ * Settings → General → Keyboard shortcuts: what Enter does while a message is written (`ai.sendOnEnter`). It is a
+ * typing habit, so it sits with the keys rather than with any AI provider's settings.
+ */
+export function SendKeyChoice({ sendOnEnter, save }: { sendOnEnter: boolean; save: (sendOnEnter: boolean) => void }) {
+  return (
+    <div className="settings-row settings-send-key">
+      <div className="settings-row-label" id="settings-send-key-label">
+        When writing a message, press Enter to:
+      </div>
+      <Segmented<'send' | 'newline'>
+        cards
+        labelledBy="settings-send-key-label"
+        value={sendOnEnter ? 'send' : 'newline'}
+        onChange={(v) => save(v === 'send')}
+        options={[
+          { value: 'send', label: 'Send the message' },
+          { value: 'newline', label: 'Start a new line', detail: sendKeyDetail(api.platform) }
+        ]}
+      />
+    </div>
   );
 }
 

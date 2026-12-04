@@ -43,7 +43,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  'window.so = { modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
+  'window.so = { sendOnEnter: (on) => useStore.setState((s) => ({ settings: { ...s.settings, ai: { ...s.settings.ai, sendOnEnter: on } } })), modal: () => useStore.getState().modal, provider: () => useStore.getState().settings.ai.provider, toasts: () => useStore.getState().toasts.map((t) => t.text), providers: (list) => { window.bridge.providers = list; useStore.setState({ providers: list }); } };'
 ].join('\n');
 
 /**
@@ -236,5 +236,21 @@ describe.skipIf(!browserInstalled)('the composer’s model menu (#954)', { timeo
     await page.getByRole('menuitemradio', { name: 'Claude A, Anthropic', exact: true }).click();
     await page.evaluate('bridge.release()');
     await expect.poll(() => page.evaluate('so.provider()')).toBe('anthropic');
+  });
+
+  it('hints by Send at the key the Enter choice leaves to be learned, as the setting changes', async () => {
+    await mount([hosted('openai', true)], 'openai');
+    const hint = page.locator('.composer-keys');
+    await expect.poll(() => hint.innerText()).toBe('⇧↩ for a new line');
+    await page.evaluate('so.sendOnEnter(false)');
+    await expect.poll(() => hint.innerText()).toBe('⌘↩ to send');
+    // Enter writes a line and ⌘↩ sends, as the hint says.
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await box.press('End');
+    await box.press('Enter');
+    expect(await calls('ai.send')).toEqual([]);
+    expect(await box.inputValue()).toBe('Which pages need images?\n');
+    await box.press('Meta+Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
   });
 });
