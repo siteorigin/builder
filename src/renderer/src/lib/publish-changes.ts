@@ -58,10 +58,12 @@ async function readTarget(bindingId: string, mode: NonNullable<ReturnType<typeof
 /**
  * A full site's variables, read again just before it is published, as the dialog's review reads them (#2526): one the
  * host doesn't have, or an answer that couldn't say, is reviewed in the dialog first, where its warning would ask.
+ * Names alone, where a web server's app can't be asked (#3342), ask nothing, as the dialog's review doesn't.
  */
 async function envMissing(bindingId: string): Promise<boolean> {
   const r = await api.project.hostingEnv(bindingId).catch(() => null);
-  return !r?.ok || r.variables.some((v) => !v.host);
+  if (!r?.ok) return true;
+  return 'variables' in r && r.variables.some((v) => !v.host);
 }
 
 /**

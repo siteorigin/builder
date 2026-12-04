@@ -281,7 +281,7 @@ export function readSelectorReply(run: RemoteRun): SelectorReply {
 const unanswered = (e: unknown): string => (e instanceof CommandTimedOut ? 'no answer in time' : e instanceof CommandRefused ? 'the server refused to run it' : 'it failed');
 
 /** Run `command` (one of the selector's), saying it and how it went in the log. A lost connection throws; any other failure is a reply. */
-async function runChange(remote: RemoteFolder, command: string, what: string, log: WebServerLog | undefined, timeoutMs: number): Promise<SelectorReply> {
+export async function runChange(remote: RemoteFolder, command: string, what: string, log: WebServerLog | undefined, timeoutMs: number): Promise<SelectorReply> {
   const said = log?.stage(`Node.js selector: ${what}`, command);
   try {
     const reply = readSelectorReply(await remote.run!(command, { timeoutMs, maxBytes: REPLY_MAX_BYTES }));
