@@ -4340,6 +4340,72 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     });
   });
 
+  describe('a full site’s variables on a web server’s Node.js app (#3342)', () => {
+    const APP_BINDING = {
+      id: 'hb_6a6a6a6a6a6a6a6a6a6a6a6a',
+      provider: 'web-server',
+      accountId: 'sftp://books@ftp.example.com:22',
+      kind: 'app',
+      siteId: 'apps/books',
+      siteName: 'books.example',
+      mode: 'full',
+      receipt: null,
+      replaces: null,
+      server: { protocol: 'sftp', host: 'ftp.example.com', port: 22, username: 'books', folder: 'apps/books', publicUrl: 'https://books.example', auth: 'password', trustedFingerprint: 'SHA256:' + 'k'.repeat(43) },
+      app: { root: 'apps/books', startupFile: 'app.cjs', minNode: '22.12.0' }
+    };
+    // Bound with no account, as a web server's target is: signed in to with the password kept for it.
+    const APP = `window.__binding = null; window.__bind(${JSON.stringify(APP_BINDING)}); window.__webServerTargets = { folder: { modes: ['static'], env: false, domains: false }, app: { modes: ['full'], env: true, domains: false } };`;
+    const section = () => page.getByTestId('publish-env');
+    const row = (name: string) => section().locator(`[data-name="${name}"]`);
+
+    it('names each variable and says to add it under the app in cPanel’s Setup Node.js App where SiteOrigin Builder can’t set it, and publishes without asking', async () => {
+      await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'cpanel', names: ['API_KEY', 'PUBLIC_MAP_KEY'] };` });
+      await expect.poll(() => section().getAttribute('data-setup')).toBe('cpanel');
+      expect(await section().locator('h4').innerText()).toBe('Variables on your web server');
+      expect(await section().getByTestId('publish-env-setup').innerText()).toBe('The site’s code reads these. SiteOrigin Builder can’t set them on this server: add each one under the app in cPanel’s Setup Node.js App, then restart the app there.');
+      expect(await section().getByTestId('publish-env-setup').locator('strong').innerText()).toBe('Setup Node.js App');
+      expect(await section().getByTestId('publish-env-row').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name))).toEqual(['API_KEY', 'PUBLIC_MAP_KEY']);
+      expect(await row('PUBLIC_MAP_KEY').innerText()).toContain('Public');
+      // Nothing to set or remove here, and nothing said to be missing that couldn't be checked.
+      expect(await section().getByRole('button').count()).toBe(0);
+      expect(await section().locator('[data-missing], [data-place]').count()).toBe(0);
+      await publishButton().click();
+      await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+      expect(await page.getByRole('dialog', { name: /on your web server|couldn’t say/ }).count()).toBe(0);
+    });
+
+    it('says to publish first where the app isn’t set up for the site yet', async () => {
+      await open({ state: full(), setup: `${APP} window.__envAnswer = { ok: true, setup: 'publish-first', names: ['API_KEY'] };` });
+      await expect.poll(() => section().getAttribute('data-setup')).toBe('publish-first');
+      expect(await section().getByTestId('publish-env-setup').innerText()).toBe('The site’s code reads these. SiteOrigin Builder sets them on the app once it has published the site to it: publish the site, then set them here.');
+      expect(await section().getByRole('button').count()).toBe(0);
+    });
+
+    it('sets and removes one on the app, saying the app is restarted, and what to do when it couldn’t be', async () => {
+      await open({ state: full(), setup: `${APP} window.__env = [{ name: 'API_KEY', host: true, local: false }, { name: 'MAIL_KEY', host: false, local: false }];` });
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('host');
+      expect(await section().locator('.publish-env-intro').first().innerText()).toContain('restarts the app after each change so the live site uses it');
+      expect(await row('API_KEY').textContent()).toContain('Set on your web server');
+      await row('API_KEY').getByRole('button', { name: 'Remove API_KEY from your web server' }).click();
+      const question = page.getByRole('dialog', { name: 'Remove API_KEY from your web server?' });
+      await question.waitFor();
+      expect(await question.innerText()).toContain('SiteOrigin Builder restarts the app without it straight away.');
+      await question.getByRole('button', { name: 'Remove variable' }).click();
+      await expect.poll(() => row('API_KEY').getAttribute('data-place')).toBe('none');
+
+      // Set, but the app couldn't be restarted: said in its row, as what to do.
+      await page.evaluate('window.__setHold = true');
+      await row('MAIL_KEY').getByRole('button', { name: 'Set the value of MAIL_KEY' }).click();
+      await row('MAIL_KEY').getByLabel('Value for MAIL_KEY on your web server').fill('mail-secret');
+      await row('MAIL_KEY').getByRole('button', { name: 'Save on your web server' }).click();
+      const notice = 'MAIL_KEY is set on the server, but the app couldn’t be restarted, so the live site doesn’t use it yet. Restart the app in cPanel’s Setup Node.js App.';
+      await page.evaluate(`window.__env[1].host = true; window.__setHold = false; window.__settleSet({ ok: true, variable: { name: 'MAIL_KEY', host: true, local: false }, notice: ${JSON.stringify(notice)} })`);
+      await expect.poll(() => row('MAIL_KEY').getAttribute('data-place')).toBe('host');
+      expect(await row('MAIL_KEY').getByTestId('publish-env-failure').innerText()).toBe(notice);
+    });
+  });
+
   it('says above the cards that the website export waits while the way it publishes is saved (#2752)', async () => {
     await open({ developer: true, setup: 'window.__applyHeld = true;' });
     await radio('Site with server').click();
