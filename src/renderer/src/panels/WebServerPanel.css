@@ -6,20 +6,40 @@
   .web-server-head-text { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text-2); }
   .web-server-head-text strong { color: var(--text); }
   .web-server-head > .btn { flex: none; }
-  .web-server-form { display: flex; flex-direction: column; gap: 8px; margin: 0; }
-  .web-server-row { display: flex; align-items: flex-end; gap: 8px; }
+  /* The form in three groups (connection, sign in, where the site goes), told apart by a quiet legend and the space between
+     them rather than by boxes: it stays flat in the card. Fields sit closer together inside a group than groups do. */
+  .web-server-form { display: flex; flex-direction: column; gap: 20px; margin: 0; }
+  .web-server-group { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .web-server-legend { margin: 0 0 6px; padding: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+  /* Editing a saved target: its summary above, the form under a hairline, so the summary doesn't read as a fourth legend. */
+  /* The full site's lead-in paragraph sits apart from the first group as the groups do from each other. */
+  .web-server-note + .web-server-form { margin-top: 6px; }
+  .web-server-head ~ .web-server-form { padding-top: 14px; border-top: 1px solid var(--border); }
+  /* Under the password, the note reads as the password's; under a key and passphrase, it keeps the group's spacing. */
+  .web-server-kept.is-tight { margin-top: -4px; }
+  .web-server-kept:not(.is-tight) { margin-top: 4px; }
+  /* Hints wrap without a lone last word; scoped here rather than changed for every .field-hint. */
+  .web-server-form .field-hint { text-wrap: pretty; }
+  .web-server-group .field-error { margin: 0; }
+  /* Top-aligned, so an error under one field (Server) leaves the field beside it (Port) where it is. */
+  .web-server-row { display: flex; align-items: flex-start; gap: 8px; }
   .web-server-grow { flex: 1; min-width: 0; }
   .web-server-port { flex: none; width: 76px; }
   .web-server-key { min-height: 72px; resize: vertical; font-family: var(--mono); font-size: 11.5px; }
   .web-server-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .web-server-actions > .btn { display: inline-flex; align-items: center; gap: 4px; }
+  /* What Test and connect does, said quietly beside it before it runs. */
+  .web-server-actions-note { flex: 1 1 200px; align-self: center; min-width: 0; font-size: 12px; color: var(--text-3); text-wrap: pretty; }
+  .web-server-callout:focus-visible, .web-server-trust:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .web-server-callout:focus:not(:focus-visible), .web-server-trust:focus:not(:focus-visible) { outline: none; }
   .web-server-note { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .web-server-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--red-ink); overflow-wrap: anywhere; }
   .web-server-problem > svg { flex: none; margin-top: 2px; }
   .web-server-status { display: flex; align-items: center; gap: 6px; color: var(--text-2); }
-  .web-server-status:empty { display: none; }
+  /* An empty live region stays in the accessibility tree, so what it says next is announced, and out of the layout. */
+  .web-server-status:empty, .web-server-report-said:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* The server's folders (#2660), one folder at a time. */
-  .web-server-browser { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 10px; border-radius: var(--r-sm); background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); }
+  .web-server-browser { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); }
   .web-server-browser-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .web-server-trail { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); }
   .web-server-folders { display: flex; flex-direction: column; max-height: 180px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
@@ -27,7 +47,11 @@
   .web-server-folder:hover, .web-server-folder:focus-visible { background: var(--hover); }
   .web-server-folder > span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .web-server-folder > svg { flex: none; color: var(--text-2); }
-  .web-server-suggested { flex: none; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-size: 11px; }
+  .web-server-folder > .web-server-folder-go { color: var(--text-3); }
+  .web-server-browser:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .web-server-browser:focus:not(:focus-visible) { outline: none; }
+  /* A neutral tag, as Recommended is on the destination line: accent is for selection, focus and the primary action. */
+  .web-server-suggested { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); color: var(--text); font-size: 11px; font-weight: 600; }
   /* What Test and connect found the server can run (#3336), as a host report to copy. */
   /* The host report (#3336), on the saved target's card: a quiet line with its Copy button. */
   .web-server-report { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; }
@@ -37,10 +61,12 @@
   .web-server-report-text { flex: 1 1 100%; min-height: 120px; resize: vertical; font-family: var(--mono); font-size: 11.5px; white-space: pre; }
   /* The Setup Node.js App step (#3343): cPanel's fields, each with this site's value and its Copy button. */
   .web-server-app-setup { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+  /* The cPanel values under the form's fields, set apart as the step they are. */
+  .web-server-form > .web-server-app-setup { padding-top: 14px; border-top: 1px solid var(--border); }
   .web-server-app-setup > p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .web-server-app-setup > p strong { color: var(--text); }
   .web-server-app-steps { display: flex; flex-direction: column; gap: 6px; }
-  .web-server-app-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+  .web-server-app-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; margin: 0; }
   .web-server-app-field { display: contents; }
   .web-server-app-field dt { padding-top: 3px; color: var(--text-2); }
   .web-server-app-field dd { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin: 0; }
@@ -48,7 +74,20 @@
   .web-server-app-value code { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
   .web-server-app-hint { color: var(--text-2); font-size: 11.5px; text-wrap: pretty; }
   .web-server-trust { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
-  .web-server-trust code { font-family: var(--mono); font-size: 11.5px; }
+  .web-server-trust-title { display: flex; align-items: center; gap: 6px; color: var(--text); }
+  .web-server-trust-title > svg { flex: none; color: var(--amber); }
+  .web-server-trust-help { color: var(--text-2); text-wrap: pretty; }
+  /* The fingerprint on a line of its own, whole, to compare or copy. */
+  .web-server-fingerprint { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; color: var(--text-2); }
+  .web-server-fingerprint > span { font-size: 11.5px; font-weight: 500; }
+  .web-server-fingerprint-value { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .web-server-fingerprint code { font-family: var(--mono); font-size: 11.5px; color: var(--text); user-select: all; }
+  .web-server-trust > .web-server-actions { margin-top: 4px; }
+  /* A question the form asks of its own (the server's identity after Test and connect, a folder to make): the same quiet
+     inset as the folder browser, so each reads as one thing to answer. */
+  .web-server-callout { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--panel); box-shadow: inset 0 0 0 1px var(--border); color: var(--text); overflow-wrap: anywhere; }
+  /* A changed identity is a warning wherever it is asked: on its own inset, or in the folder browser's. */
+  .web-server-callout.is-changed, .web-server-browser:has(> .web-server-trust.is-changed) { box-shadow: inset 0 0 0 1px var(--amber); }
   @media (max-width: 480px) {
     .web-server-row { flex-direction: column; align-items: stretch; }
     .web-server-port { width: auto; }

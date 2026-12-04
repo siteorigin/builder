@@ -2538,7 +2538,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('sets up the author’s own web server, accepts its host key, and replaces an old site there with a backup (#2659)', async () => {
     const key = 'SHA256:' + 'h'.repeat(43);
-    // Test and connect (#3161): the server's host key is asked about first, and a wrong password is said under the button.
+    // Test and connect (#3161): the server's host key is asked about first, and a wrong password is said at the sign-in fields.
     await open({
       setup: `window.__binding = null; window.__setAnswer = (r) => !r.trustedFingerprint ? { ok: false, code: 'untrusted-server', message: 'The server at ftp.example.com:22 is new to Builder.', identity: { kind: 'host-key', fingerprint: '${key}', changed: false } } : r.password === 'wrong' ? { ok: false, code: 'auth-rejected', message: 'The server at ftp.example.com:22 refused the username, password or key.' } : null;`
     });
@@ -2575,8 +2575,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await panel.locator('input[type="password"]').fill('wrong');
     expect(await trust.count()).toBe(1);
     await trust.getByRole('button', { name: 'Trust this server' }).click();
-    // A refused password is said under the button, and nothing is saved.
-    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('refused the username, password or key');
+    // A refused password is said at the sign-in fields, which are marked, and nothing is saved.
+    await expect.poll(() => panel.getByTestId('web-server-refused').innerText()).toContain('refused this user name or password');
+    expect(await panel.locator('input[type="password"]').getAttribute('aria-invalid')).toBe('true');
     expect(await page.evaluate('window.__binding')).toBeNull();
     // The identity accepted is kept: the right password connects without asking again.
     await panel.locator('input[type="password"]').fill('s3cret-password');
@@ -2652,9 +2653,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => panel.getByRole('alert').innerText()).toContain('The server has no folder elsewhere/new-site');
     await panel.getByLabel('Folder', { exact: true }).fill('public_html/new-site');
     await panel.getByLabel('User name').fill('someone-else');
+    // Another account has no saved password: one is asked for at its field before the server is.
+    await panel.getByRole('button', { name: 'Save changes' }).click();
+    await expect.poll(() => panel.getByRole('alert').innerText()).toContain('Enter the password for this account.');
+    expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(4);
+    await panel.locator('input[type="password"]').fill('another-password');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(5);
     await panel.getByLabel('User name').fill('books');
+    await panel.locator('input[type="password"]').fill('');
     await panel.getByRole('button', { name: 'Save changes' }).click();
     await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").length')).toBe(6);
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").slice(3).map((c) => [c[1].username, c[1].folder, c[1].makeFolder])')).toEqual([
@@ -2788,9 +2795,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // The account's home, with public_html suggested.
     await expect.poll(() => browser.getByTestId('web-server-folders').innerText()).toContain('public_html');
     expect(await browser.getByTestId('web-server-trail').innerText()).toBe('Home');
-    expect(await browser.getByRole('button', { name: /public_html/ }).innerText()).toContain('Suggested');
+    expect(await browser.getByTestId('web-server-folders').getByRole('button', { name: /public_html/ }).innerText()).toContain('Suggested');
     expect(await browser.getByRole('button', { name: 'Up one folder' }).getAttribute('aria-disabled')).toBe('true');
-    await browser.getByRole('button', { name: /public_html/ }).click();
+    await browser.getByTestId('web-server-folders').getByRole('button', { name: /public_html/ }).click();
     await expect.poll(() => browser.getByTestId('web-server-trail').innerText()).toBe('Home / public_html');
     expect(await browser.getByTestId('web-server-folders').innerText()).toContain('blog');
     // Into blog and back up again.
@@ -2859,7 +2866,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const changed = 'SHA256:' + 'n'.repeat(43);
     await page.evaluate(`window.__setAnswer = (r) => r.trustedFingerprint ? null : { ok: false, code: 'untrusted-server', message: 'The server shows a certificate that does not verify.', identity: { kind: 'certificate', fingerprint: '${changed}', changed: true } }`);
     await offer.getByRole('button', { name: 'Make it and connect' }).click();
-    await panel.getByRole('button', { name: 'Trust this server' }).click();
+    await panel.getByRole('button', { name: 'Trust the new identity' }).click();
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to books.example/ftps-test on Web server');
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].folder, c[1].makeFolder])')).toEqual([
       ['public_html/ftps-test', undefined],
@@ -3114,8 +3121,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.evaluate('window.__calls.filter((c) => c[0] === "setWebServer").map((c) => [c[1].protocol, c[1].username, c[1].folder, c[1].appRoot])')).toEqual([
       ['sftp', 'nonode', '.', 'apps/shop'],
       ['sftp', 'nonode', '.', 'apps/shop'],
-      // The saved home folder, as the form shows it again: empty.
-      ['sftp', 'nonode', '', 'apps/shop']
+      // The saved home folder, as the form shows it again.
+      ['sftp', 'nonode', '.', 'apps/shop']
     ]);
   });
 

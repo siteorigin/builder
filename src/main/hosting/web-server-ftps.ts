@@ -141,7 +141,7 @@ async function signIn(target: WebServerTarget, signal: AbortSignal, known: Conne
             'untrusted-server',
             changed
               ? `The server at ${where} shows a different certificate from the one accepted for it, and it does not verify, so Builder did not sign in.`
-              : `The certificate of the server at ${where} does not verify (${reason}). Check its fingerprint with your host before accepting it.`,
+              : `The certificate of the server at ${where} does not verify (${reason}).`,
             'connect',
             { kind: 'certificate', fingerprint, changed, reason }
           );
