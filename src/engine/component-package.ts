@@ -923,7 +923,7 @@ export interface PackageReuse {
  * reused too, as the very component it names here, so nothing reused places a component landing new or another than
  * the one reused for it. Two packaged components are never one here. `replacing`, the component an update replaces, is
  * never reused, nor is the package's own. `inside` is the component whose design the import places it in, which
- * nothing reused may be or render: the placement would render itself.
+ * nothing reused that the placed component renders may be or render: the placement would render itself.
  */
 export function reusedDefinitions(state: ProjectState, pkg: PackageView, replacing?: string, inside?: string): PackageReuse {
   const packaged = packagedDefinitions(pkg.definitions);
@@ -940,16 +940,15 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
     if (!now.has(key)) now.set(key, fingerprintHere(state, id, portable));
     return now.get(key);
   };
-  const same = (d: ComponentDefinition, incoming: string) => {
+  const same = (d: ComponentDefinition, incoming: string, packagedId: string) => {
     const p = d.provenance;
+    // One this project made, or the very one this package was exported from: the same as its package would carry it
+    // now, as what only this project has (a link to one of its pages) can't travel in any package.
+    if ((!p?.importedFrom || (pkg.projectId === here && packagedId === d.id)) && fingerprintNow(d.id, true) === incoming) return true;
     // One imported here: changed on neither side since it landed, or the same as the package now, a link only this
     // project has counting as a change.
-    if (p?.importedHash) {
-      const at = fingerprintNow(d.id, false);
-      return at !== undefined && (at === incoming || (p.importedHash === incoming && p.landedHash === at));
-    }
-    // One this project made, which the package came from: the same as its package would carry it now.
-    return fingerprintNow(d.id, true) === incoming;
+    const at = fingerprintNow(d.id, false);
+    return at !== undefined && (at === incoming || (p?.importedHash === incoming && p.landedHash === at));
   };
   const named = namedHere(state);
   /** Whether a component here is `inside`, or renders it however deep. */
@@ -967,6 +966,20 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
   }
   for (const d of pkg.definitions) if (!order.includes(d.id)) order.push(d.id);
   const defs = new Map(pkg.definitions.map((d) => [d.id, d]));
+  // What the placed component renders, however deep: only those could render the design it is placed in. What a slot
+  // only allows is checked with the rest of what it names, below.
+  const rendered = new Set<string>();
+  if (inside !== undefined) {
+    const byFile = new Map(pkg.definitions.map((d) => [normalizePath(defFile(d)), d.id]));
+    const queue = [pkg.rootId];
+    while (queue.length) {
+      const id = queue.shift()!;
+      const d = defs.get(id);
+      if (!d || rendered.has(id)) continue;
+      rendered.add(id);
+      queue.push(...needsOf(d, byFile));
+    }
+  }
   for (const id of order) {
     const def = defs.get(id)!;
     if (fromTheme.has(id) || (replacing !== undefined && id === pkg.rootId)) continue;
@@ -974,7 +987,7 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
     const taken = new Set(fromProject.values());
     const candidates = origin === undefined ? [] : mine.filter((d) => d.kind === def.kind && !taken.has(d.id) && originOf(d, here) === origin);
     const incoming = candidates.length ? fingerprint(id) : undefined;
-    const matches = incoming === undefined ? [] : candidates.filter((d) => same(d, incoming) && !rendersInside(d.id));
+    const matches = incoming === undefined ? [] : candidates.filter((d) => same(d, incoming, id) && !(rendered.has(id) && rendersInside(d.id)));
     if (!matches.length) continue;
     const placed = new Set(packaged.filter((p) => p.needs.includes(id) && fromProject.has(p.id)).flatMap((p) => [...named(fromProject.get(p.id)!)]));
     const rank = (d: ComponentDefinition) => (placed.has(d.id) ? 1 : 0);

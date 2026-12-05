@@ -1763,6 +1763,10 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     const copy = landed(ok(await insertInto(dest, path)));
     expect(copy).not.toBe(first);
     expect(dest.state.components[copy].name).toBe('Pricing card 2');
+    // Its own export, which leaves the link out, is still it here: never offered as an update that would drop the link.
+    const own = await exportTo(dest, first);
+    expect(updatableComponent(dest.state, await readComponentPackage(own.path))).toBeUndefined();
+    expect(landed(ok(await insertInto(dest, own.path)))).toBe(first);
     await Promise.all([src.s.close(), dest.close()]);
   });
 
@@ -1808,6 +1812,25 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     expect(deeper.has(pkg.rootId)).toBe(false);
     expect(deeper.has(titleId)).toBe(false);
     expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
+    await Promise.all([src.s.close(), dest.close()]);
+  });
+
+  it('uses a component a slot of the placed one only allows, inside that component’s own design', async () => {
+    const src = await pricingCard();
+    // The card's slot takes the Badge, which the card itself never renders.
+    const badge = ok(await src.s.apply({ operations: [{ type: 'component.upsert', name: 'Badge', insertAs: 'element', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] } as never] }, { label: 'Badge' })).results![0].definitionId as string;
+    ok(await src.s.apply({ operations: [{ type: 'component.setSlot', definitionId: src.rootId, slot: 'extra', label: 'Extra', componentIds: [badge] }] }, { label: 'Slot' }));
+    const { path } = await exportTo(src.s, src.rootId);
+    const pkg = await readComponentPackage(path);
+    const dest = await blank('Destination');
+    const rootId = landed(ok(await importInto(dest, path)));
+    const badgeHere = named(dest, 'Badge')[0].id;
+    const reuse = reusedDefinitions(dest.state, pkg, undefined, badgeHere).fromProject;
+    expect(reuse.get(pkg.rootId)).toBe(rootId);
+    expect(reuse.get(badge)).toBe(badgeHere);
+    // The card inside Plan title's design renders it, so neither is used there.
+    const title = placedIn(dest, rootId, 'Plan title').id;
+    expect(reusedDefinitions(dest.state, pkg, undefined, title).fromProject.has(pkg.rootId)).toBe(false);
     await Promise.all([src.s.close(), dest.close()]);
   });
 
