@@ -4,11 +4,12 @@
 	 * a button to try it again. The placement's own words come first, then the site's: a Product details' own product that
 	 * could not be read is the store not answering. The region is always in the page, so what changes in it is announced.
 	 */
-	import { readsProduct } from './shop.svelte.js';
+	import { productRetry } from './shop.svelte.js';
 	import { visitorText } from './visitor-text.js';
 	let { status = 'ready', empty = false, sampled = false, loadingMessage = '', emptyMessage = '', errorMessage = '', retryLabel = '', retry, class: className = '' } = $props();
 	const text = visitorText();
-	const product = readsProduct(retry);
+	const own = productRetry();
+	const product = $derived(!!retry && retry === own);
 	const message = $derived(
 		status === 'loading'
 			? loadingMessage || text().browseLoading
