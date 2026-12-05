@@ -243,7 +243,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     await expect.poll(() => changes.locator('strong').innerText()).toBe('1 changed');
     await changes.getByRole('button', { name: 'Review' }).click();
     const row = page.locator('.ss-review li', { hasText: 'Motion' });
-    expect(await row.innerText()).toContain('no entrance, Brisk speed · theme Lift, Standard speed');
+    expect(await row.innerText()).toContain('None, Brisk speed · theme Lift, Standard speed');
     await page.evaluate('window.calls.length = 0');
     await page.getByRole('button', { name: 'Reset all to Foundation' }).click();
     await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);

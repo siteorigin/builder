@@ -49,7 +49,7 @@ function choose(change: Partial<SiteMotion> | null, label: string): Promise<bool
 export const resetSiteMotion = () => choose(null, 'Use the theme’s motion');
 
 /** A motion style as Site styles words it ("Lift, Standard speed"). */
-export const describe = (m: SiteMotion) => (m.entrance === 'none' ? `no entrance, ${SPEED_LABELS[m.speed]} speed` : `${APPEAR_LABELS[m.entrance]}, ${SPEED_LABELS[m.speed]} speed`);
+export const describe = (m: SiteMotion) => (m.entrance === 'none' ? `None, ${SPEED_LABELS[m.speed]} speed` : `${APPEAR_LABELS[m.entrance]}, ${SPEED_LABELS[m.speed]} speed`);
 
 /** The reset mark Site styles puts on a changed value, as it draws it there. */
 export type MotionReset = (props: { label: string; theme: string; onReset: () => Promise<boolean> }) => ReactNode;
