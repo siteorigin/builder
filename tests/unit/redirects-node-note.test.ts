@@ -1,4 +1,4 @@
-/** The Redirects panel of a Node.js server site says its server answers old addresses with HTTP 301 (#2162), never 200. */
+/** The Redirects panel of a Node.js server site says its server answers old addresses itself, with 301 or 302 (#2162), never 200. */
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -13,12 +13,11 @@ beforeAll(async () => {
 });
 
 describe('Redirects note for a Node.js server', () => {
-  it('names the permanent redirect the server sends', () => {
+  it('names the redirects the server sends', () => {
     const state = createStarterState('business', 'Kloof Studio', false);
     const node = { ...state, site: { ...state.site, deployTarget: 'node' as const } };
     const out = renderToStaticMarkup(createElement(RedirectsFields, { state: node, problems: [] }));
-    expect(out).toContain('answers each old address with a permanent redirect (HTTP 301)');
-    expect(out).not.toContain('temporary');
+    expect(out).toContain('the website itself answers every redirect it includes, permanent (301) or temporary (302)');
     expect(out).not.toContain('HTTP 200');
   });
 });
