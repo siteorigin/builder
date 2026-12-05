@@ -428,8 +428,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const updates = updating?.posts ?? 0;
   const pageUpdates = updating?.pages ?? 0;
   const drafts = fresh.filter((p) => p.draft).length;
-  // Published at the source, kept as drafts here: each says why in its row.
-  const heldBack = fresh.filter((p) => p.draft && p.draftReason).length;
+  // Kept as drafts here for a reason, each said in its row: from WordPress, only those published on the old site (#3646).
+  const heldBack = fresh.filter((p) => p.draft && (preview.kind === 'wordpress' ? p.wasLive : p.draftReason)).length;
   const problems = chosen.problems;
   const blocked = problems.length > 0;
   // Every post and page is already here, and the posts are skipped: importing would do nothing.

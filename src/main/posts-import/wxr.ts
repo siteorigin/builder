@@ -42,11 +42,13 @@ export function wordpressDay(...dates: string[]): string | null {
   return null;
 }
 
-/** Why a WordPress status keeps a post a draft, or null for a published post. Undefined: the item is not imported. */
-function statusDraft(status: string, password: string): { draft: boolean; reason?: string } | undefined {
+/**
+ * Why a WordPress status keeps a post a draft, and whether it was published on the old site (`live`), with or without a
+ * password. Undefined: the item is not imported. A password counts only for a published post: any other status says why.
+ */
+function statusDraft(status: string, password: string): { draft: boolean; reason?: string; live?: true } | undefined {
   if (status === 'trash' || status === 'auto-draft' || status === 'inherit') return undefined;
-  if (password) return { draft: true, reason: 'it was password-protected' };
-  if (status === 'publish') return { draft: false };
+  if (status === 'publish') return password ? { draft: true, reason: 'it was password-protected', live: true } : { draft: false, live: true };
   if (status === 'draft') return { draft: true };
   if (status === 'future') return { draft: true, reason: 'it was scheduled, not yet published' };
   if (status === 'pending') return { draft: true, reason: 'it was waiting for review' };
@@ -277,7 +279,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       return {};
     }
   };
-  type Accepted = { item: XmlElement; key: string; status: { draft: boolean; reason?: string } };
+  type Accepted = { item: XmlElement; key: string; status: { draft: boolean; reason?: string; live?: true } };
   const accepted: Accepted[] = [];
   const unpublished: string[] = [];
   let over = 0;
@@ -546,7 +548,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const read = readText(item);
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
-      add({ ...failed, ...shared.keys, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
+      add({ ...failed, ...(status.live ? { wasLive: true as const } : {}), ...shared.keys, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
       continue;
     }
     const thumb = metaValue(item, '_thumbnail_id');
@@ -567,6 +569,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       date,
       draft: status.draft || !date,
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
+      ...(status.live ? { wasLive: true as const } : {}),
       ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
       ...(() => {
         // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.

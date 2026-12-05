@@ -80,6 +80,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       draft: p.draft,
       ...(p.existing ? { draftHere: p.existing.draft } : {}),
       ...(p.draftReason ? { draftReason: p.draftReason } : {}),
+      ...(p.wasLive ? { wasLive: true as const } : {}),
       route: p.route,
       ...(p.wantedSlug ? { wantedSlug: p.wantedSlug } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),

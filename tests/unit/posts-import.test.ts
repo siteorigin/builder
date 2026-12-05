@@ -1231,6 +1231,41 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     ]);
   });
 
+  it('issue 3646: records only the posts published on the old site, and gives a status its own reason before a password', async () => {
+    const source = await readWordPress(
+      wxr([
+        item(1, { title: 'Open', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }),
+        item(2, { title: 'Locked', 'wp:status': 'publish', 'wp:post_date': '2020-01-02 00:00:00', 'wp:post_password': 'secret' }),
+        item(3, { title: 'No date', 'wp:status': 'publish', 'wp:post_date': '0000-00-00 00:00:00' }),
+        item(4, { title: 'Scheduled', 'wp:status': 'future', 'wp:post_date': '2999-01-04 00:00:00' }),
+        item(5, { title: 'Scheduled locked', 'wp:status': 'future', 'wp:post_date': '2999-01-05 00:00:00', 'wp:post_password': 'secret' }),
+        item(6, { title: 'Pending', 'wp:status': 'pending', 'wp:post_date': '2020-01-06 00:00:00' }),
+        item(7, { title: 'Pending locked', 'wp:status': 'pending', 'wp:post_date': '2020-01-07 00:00:00', 'wp:post_password': 'secret' }),
+        item(8, { title: 'Draft locked', 'wp:status': 'draft', 'wp:post_date': '2020-01-08 00:00:00', 'wp:post_password': 'secret' }),
+        item(9, { title: 'Private', 'wp:status': 'private', 'wp:post_date': '2020-01-09 00:00:00' }),
+        item(10, { title: 'Odd', 'wp:status': 'odd', 'wp:post_date': '2020-01-10 00:00:00', 'wp:post_password': 'secret' }),
+        item(11, { title: 'Unread', 'wp:status': 'publish', 'wp:post_date': '2020-01-11 00:00:00' }, '<b></b>'.repeat(200_001))
+      ]),
+      {}
+    );
+    expect(source.posts.map((p) => [p.title, p.draft, p.draftReason, !!p.wasLive])).toEqual([
+      ['Open', false, undefined, true],
+      ['Locked', true, 'it was password-protected', true],
+      ['No date', true, 'it has no publication date', true],
+      ['Scheduled', true, 'it was scheduled, not yet published', false],
+      ['Scheduled locked', true, 'it was scheduled, not yet published', false],
+      ['Pending', true, 'it was waiting for review', false],
+      ['Pending locked', true, 'it was waiting for review', false],
+      ['Draft locked', true, undefined, false],
+      ['Private', true, 'it was private', false],
+      ['Odd', true, 'its status (odd) is not one the import knows', false],
+      ['Unread', true, 'its text could not be read', true]
+    ]);
+    // The review hears which drafts were live: only those are said to have been published on the old site.
+    const { plan } = commit(site(), source);
+    expect(postImportPreview('r1', plan).posts.filter((p) => p.wasLive).map((p) => p.title)).toEqual(['Open', 'Locked', 'No date', 'Unread']);
+  });
+
   it('refuses an export whose root is not an RSS feed', async () => {
     const dir = mkdtempSync(join(scratch, 'root-'));
     writeFileSync(join(dir, 'x.xml'), '<feed><channel><wp:wxr_version>1.2</wp:wxr_version></channel></feed>');

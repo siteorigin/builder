@@ -61,8 +61,10 @@ export interface SourcePost {
   /** YYYY-MM-DD, or null when the source has no date the import can read. */
   date: string | null;
   draft: boolean;
-  /** Why a post published at the source arrives as a draft (scheduled, private, password-protected...). */
+  /** Why it arrives as a draft when it isn't one at the source alone (scheduled, private, password-protected...). */
   draftReason?: string;
+  /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
+  wasLive?: true;
   author?: string;
   /** YYYY-MM-DD it was last revised, when the source says. */
   updatedAt?: string;
