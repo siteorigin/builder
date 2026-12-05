@@ -1,7 +1,7 @@
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { selectedVariants } from '@shared/variants';
 import { generateTokensCss } from '@generator/index';
-import { getTheme } from '@catalogue/index';
+import { findTheme, getTheme } from '@catalogue/index';
 import { agentProps, inheritedProps } from './context';
 
 /**
@@ -34,7 +34,9 @@ const allowance = (key: keyof typeof REFERENCE_ALLOWANCE, scale = 1) => Math.flo
  */
 export function releasedSource(state: ProjectState, def: ComponentDefinition | undefined): { source: string; differs: boolean } | null {
   if (!def || def.kind !== 'code' || def.owner !== 'theme') return null;
-  const released = getTheme(state.site.themeId).components.find((c) => c.id === def.id);
+  // From the theme it came with: a pattern of another installed theme places its components in this site too.
+  const packs = [def.provenance?.pack ? findTheme(def.provenance.pack) : undefined, getTheme(state.site.themeId)];
+  const released = packs.map((p) => p?.components.find((c) => c.id === def.id)).find((c) => !!c);
   if (!released || released.kind !== 'code' || released.owner !== 'theme' || typeof released.source !== 'string') return null;
   return { source: released.source, differs: def.source !== released.source };
 }
@@ -113,8 +115,10 @@ export function declaredVars(css: string): { name: string; value: string; where:
       if (!css.slice(mark, i).trim()) mark = stop;
       i = stop - 1;
     } else if (ch === '"' || ch === "'") {
-      const close = css.indexOf(ch, i + 1);
-      i = close < 0 ? css.length : close;
+      // To its closing quote, past any escaped one.
+      let j = i + 1;
+      while (j < css.length && css[j] !== ch) j += css[j] === '\\' ? 2 : 1;
+      i = j;
     } else if (ch === '(') depth++;
     else if (ch === ')') depth = Math.max(0, depth - 1);
     else if (depth) continue;
@@ -122,7 +126,8 @@ export function declaredVars(css: string): { name: string; value: string; where:
       stack.push(css.slice(mark, i).replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/\s+/g, ' '));
       mark = i + 1;
     } else if (ch === '}' || ch === ';') {
-      const m = /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(css.slice(mark, i));
+      // A comment between the name and its colon is no part of either.
+      const m = /^\s*(--[\w-]+)\s*(?:\/\*[\s\S]*?\*\/\s*)*:([\s\S]*)$/.exec(css.slice(mark, i));
       if (m && stack.length) out.push({ name: m[1], value: m[2].trim(), where: [...stack] });
       if (ch === '}') stack.pop();
       mark = i + 1;

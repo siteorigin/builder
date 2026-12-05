@@ -279,7 +279,9 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
   if (read.name === 'read_component') {
     const part = typeof args.section === 'string' ? ` (${args.section} from ${Number(args.offset ?? 0)})` : '';
     const placement = typeof args.placement === 'string' ? ` and placement ${args.placement.slice(0, 80)}` : '';
-    return `read_component ${body?.definitionId ?? args.definitionId ?? args.componentId}${args.structure ? ` with structure${part}${placement}` : ''}. Read it again if you need it.`;
+    // Named as the read named it: a catalogue component not yet installed is read by its componentId alone.
+    const named = typeof args.componentId === 'string' ? `componentId ${args.componentId}` : `definitionId ${args.definitionId ?? body?.definitionId}`;
+    return `read_component ${named}${args.structure ? ` with structure${part}${placement}` : ''}. Read it again if you need it.`;
   }
   // The hash is left out: only a fresh read gives one a patch can use.
   if (read.name === 'read_source') {

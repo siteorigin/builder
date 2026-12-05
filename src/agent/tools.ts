@@ -2687,7 +2687,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A placement named with the design, by its node ID: one of this component, wherever the run may read.
       let placed: { node: InstanceNode; owner: OwnerRef } | undefined;
       if (a.placement !== undefined) {
-        if (a.offset) return toolError('INVALID_ARGUMENT', 'placement comes with the first part of a design: leave offset out.');
+        if (a.offset !== undefined || a.section !== undefined) return toolError('INVALID_ARGUMENT', 'placement comes with the first part of a design: leave section and offset out.');
         // A run limited to a collection's layout reads that layout alone, never the page behind it.
         const layout = host.layoutLimit?.() ?? null;
         const trees = allTrees(state).filter((t) => !layout || (t.owner.kind === layout.owner.kind && t.owner.id === layout.owner.id));

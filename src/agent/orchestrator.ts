@@ -3784,7 +3784,8 @@ export class Orchestrator {
       entryLimit: () => (!ask && authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId, label: authority.label } : null),
       layoutLimit: () => (authority.kind === 'template' ? { owner: authority.owner, label: authority.label } : null),
       // A small window takes a theme section's design reference in smaller parts (#3447), as a few reads would fill it.
-      designScale: () => designReferenceScale(capabilities.contextWindowTokens),
+      // The window as the adapter knows it now: a local server may report a smaller one part way through the run.
+      designScale: () => designReferenceScale(Math.min(capabilities.contextWindowTokens, ad.adapter.capabilities().contextWindowTokens)),
       // A question changes nothing, whatever it was sent with.
       siteWide: () => !ask && authority.kind === 'site',
       // What the run may change, asked of edits a tool plans before it sends them (replace_site_text keeps only matches in reach).

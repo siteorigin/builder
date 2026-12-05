@@ -499,7 +499,7 @@ describe('read_component with structure on a theme code section: a read-only des
     await refused({ componentId: 'features.grid', structure: true, placement: 'n_gone' }, /No placement "n_gone"/);
     await refused({ componentId: 'features.grid', placement: node.id }, /go with structure/);
     await refused({ componentId: 'features.grid', structure: true, offset: 40 }, /offset goes with section/);
-    await refused({ componentId: 'features.grid', structure: true, section: 'css', offset: 40, placement: node.id }, /leave offset out/);
+    await refused({ componentId: 'features.grid', structure: true, section: 'css', offset: 40, placement: node.id }, /leave section and offset out/);
     // The same node ID on another page: neither is named for certain.
     const other = s.site.pageOrder.find((id) => id !== s.site.homePageId)!;
     s.pages[other].nodes[node.id] = { ...structuredClone(node), overrides: { heading: { base: { color: { token: 'color.brand' } } } } };
@@ -535,11 +535,14 @@ describe('read_component with structure on a theme code section: a read-only des
     expect(textPage('😀😀😀', 0, 3)).toMatchObject({ text: '😀', next: 2 });
     // A quote takes two characters of JSON.
     expect(textPage('"'.repeat(3), 0, 4)).toMatchObject({ text: '"'.repeat(2), next: 2 });
-    const css = `/* a; b { */ :root { --a: "A;B", serif; --b: url("data:x{y}"); --c: 'A  B', sans-serif }\n@media screen { :root[data-x="1"] { --d: var(--a) } }`;
+    const css = `/* a; b { */ :root { --a: "A;B", serif; --b: url("data:x{y}"); --c: 'A  B', sans-serif; --e: "A\\"B;", serif; --f/**/: url(data:x{y;z}); --g: green }\n@media screen { :root[data-x="1"] { --d: var(--a) } }`;
     expect(declaredVars(css)).toEqual([
       { name: '--a', value: '"A;B", serif', where: [':root'] },
       { name: '--b', value: 'url("data:x{y}")', where: [':root'] },
       { name: '--c', value: "'A  B', sans-serif", where: [':root'] },
+      { name: '--e', value: '"A\\"B;", serif', where: [':root'] },
+      { name: '--f', value: 'url(data:x{y;z})', where: [':root'] },
+      { name: '--g', value: 'green', where: [':root'] },
       { name: '--d', value: 'var(--a)', where: ['@media screen', ':root[data-x="1"]'] }
     ]);
   });
@@ -567,6 +570,9 @@ describe('read_component with structure on a theme code section: a read-only des
     applyContextBudget(items, { system: 'sys', tools: [], capabilities: { contextWindowTokens: 12_000, maxOutputTokens: 500 }, isMutation: () => false });
     const results = items.filter((i) => i.kind === 'tool_result') as Array<{ content: string }>;
     const superseded = results.map((r) => !r.content.includes(pad));
+    // A read given up says how to read it again: by the ID it was read with, and which part.
+    expect(results[0].content).toContain('read_component componentId features.grid.');
+    expect(results[3].content).toContain('read_component componentId features.grid with structure (css from 100)');
     // Only a read of the same part, by catalogue or definition ID alike, stands in for an earlier one (the last two
     // turns are kept as they are).
     expect(superseded).toEqual([true, false, false, true, false, false, false, false, false, false]);
@@ -595,13 +601,24 @@ describe('read_component with structure on a theme code section: a read-only des
     expect((await run(s, { componentId: 'features.grid', structure: true, placement: node.id })).ok).toBe(false);
   });
 
+  it("shows a section of another installed theme from that theme's own release", async () => {
+    const s = createStarterState('business', 'Expo', false);
+    const alt = getTheme('foundation-alt').components.find((c) => c.id === 'foundation-alt.hero.centered')!;
+    expect(alt.kind).toBe('code');
+    s.components[alt.id] = structuredClone(alt);
+    const out = await read(s, { definitionId: alt.id, structure: true });
+    expect(out.structure.markup.text.length).toBeGreaterThan(0);
+    expect(out.structure.markup.text).toBe(splitComponentSource(alt.source!).markup.slice(0, out.structure.markup.text.length));
+    expect(out.structure.css.text).toBe(splitComponentSource(alt.source!).css.slice(0, out.structure.css.text.length));
+  });
+
   it("shows a theme section's release, never what a project changed in its installed copy", async () => {
     const s = createStarterState('business', 'Expo', false);
     const marker = 'EDITED_INSTALLED_MARKER_3447';
     const release = s.components['foundation.features.grid'];
     const installed = { ...structuredClone(release), source: release.source!.replace('features__inner', `${marker} features__inner`).replace('.features {', `.features { --x-${marker}: 1;`) };
     s.components[installed.id] = installed;
-    for (const args of [{ componentId: 'features.grid', structure: true }, { definitionId: installed.id, structure: true }, { definitionId: installed.id, structure: true, section: 'markup', offset: 1 }]) {
+    for (const args of [{ componentId: 'features.grid', structure: true }, { definitionId: installed.id, structure: true }, { definitionId: installed.id, structure: true, section: 'markup', offset: 1 }, { definitionId: installed.id, structure: true, section: 'css', offset: 0 }]) {
       const out = await read(s, args);
       expect(JSON.stringify(out)).not.toContain(marker);
     }
