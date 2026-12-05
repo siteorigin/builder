@@ -72,6 +72,11 @@ export interface ComponentBlueprint {
   id: string;
   /** Words in a request that make this blueprint relevant. */
   keywords: string[];
+  /**
+   * Words, or phrases of adjacent words, that ask for this blueprint's shape outright: a request using one gets it
+   * ahead of every blueprint it only shares keywords with ("a comparison table like the Features section").
+   */
+  intent?: string[];
   description: string;
   args: Omit<ManagedComponentArgs, 'definitionId' | 'placeOnPage' | 'repair'>;
 }
@@ -213,6 +218,51 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
       ],
       variantAxes: [toneAxis([{ nodeId: 'heading', property: 'color', value: t('color.on-inverse') }])]
     }
+  },
+  {
+    id: 'table',
+    keywords: ['schedule', 'schedules', 'timetable', 'hours', 'specs', 'specifications', 'rates', 'fees'],
+    intent: ['table', 'tables', 'compare', 'comparison', 'comparisons', 'versus', 'price list', 'price lists'],
+    description:
+      "A heading and introduction above a table (a comparison, schedule, opening hours, specifications or a price list): a table property shown by the theme's Table block (block.table, placed by componentId) bound to it, never cells built from divs",
+    args: {
+      name: 'Comparison table',
+      description: 'A heading and a short introduction above a table authors edit cell by cell.',
+      category: 'content',
+      properties: [
+        { type: 'string', name: 'heading', label: 'Heading', default: 'Compare plans' },
+        { type: 'string', name: 'intro', label: 'Introduction', default: 'See what each plan includes.', multiline: true },
+        {
+          type: 'table',
+          name: 'comparison',
+          label: 'Table',
+          // Placeholder rows for the author to replace, marked as sample content until they do.
+          sampleDefault: true,
+          default: {
+            columns: ['Feature', 'Basic', 'Plus'],
+            rows: [
+              ['Projects', '3', 'Unlimited'],
+              ['Storage', '10 GB', '100 GB'],
+              ['Support', 'Email', 'Priority email and phone']
+            ]
+          }
+        }
+      ],
+      nodes: [
+        { kind: 'element', id: 'root', tag: 'section', children: ['inner'], styles: shellRoot },
+        { kind: 'element', id: 'inner', children: ['heading', 'intro', 'table'], styles: [...shellInner.filter((s) => s.property !== 'gap'), { property: 'gap', value: t('space.lg') }, { property: 'gap', value: t('space.xl'), scope: 'desktop' }] },
+        { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' }, when: { $prop: 'heading' }, styles: [{ property: 'textStyle', value: t('text.h2') }] },
+        { kind: 'text', id: 'intro', tag: 'p', text: { $prop: 'intro' }, when: { $prop: 'intro' }, styles: [{ property: 'color', value: t('color.muted') }] },
+        // The theme's Table block shows the whole table: its cells, column headings, scrolling on a phone and search. The
+        // first column names each row, and stays in view while a narrow screen scrolls the plans past it.
+        { kind: 'instance', id: 'table', componentId: 'block.table', props: [{ name: 'table', value: { $prop: 'comparison' } }, { name: 'rowHeaders', value: true }] }
+      ],
+      parts: [
+        { id: 'heading', nodeId: 'heading', label: 'Heading', styleControls: ['textStyle', 'color'] },
+        { id: 'intro', nodeId: 'intro', label: 'Introduction', styleControls: ['textStyle', 'color'] }
+      ],
+      variantAxes: [toneAxis([{ nodeId: 'intro', property: 'color', value: t('color.on-inverse') }])]
+    }
   }
 ];
 
@@ -220,18 +270,49 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
 const blueprintTokens = (b: ComponentBlueprint): string[] => [...JSON.stringify(b.args).matchAll(/\{"token":"([^"]+)"\}/g)].map((m) => m[1]);
 
 /**
+ * Whether the site can place every theme block a blueprint places by componentId, with each property it sets, and each
+ * of the blueprint's properties it binds of the same type: the installed copy when the site has one (the copy the
+ * engine places), otherwise the theme's.
+ */
+function blocksPlaceable(state: ProjectState, b: ComponentBlueprint): boolean {
+  const own = new Map((b.args.properties ?? []).map((p) => [p.name, p.type]));
+  return (b.args.nodes ?? []).every((n) => {
+    if (n.kind !== 'instance' || n.componentId === undefined) return true;
+    const themed = catalogueComponent(state.site.themeId, n.componentId);
+    const def = themed && Object.hasOwn(state.components, themed.id) ? state.components[themed.id] : themed;
+    return (
+      !!def &&
+      (n.props ?? []).every((p) => {
+        if (!Object.hasOwn(def.properties, p.name)) return false;
+        const bound = p.value && typeof p.value === 'object' && '$prop' in p.value ? own.get(String(p.value.$prop)) : undefined;
+        return bound === undefined || def.properties[p.name].type === bound;
+      })
+    );
+  });
+}
+
+/** Whether `phrase` (a word, or words separated by spaces) is in `seq`, its words adjacent and in order within a clause. */
+function hasPhrase(seq: string[], phrase: string): boolean {
+  const want = phrase.split(' ');
+  return seq.some((_, i) => want.every((w, j) => seq[i + j] === w));
+}
+
+/**
  * The blueprints worth showing for a component request: the one or two whose keywords it uses, best first, or the first
- * one when it uses none, so a model always has one worked call to follow. Only blueprints whose every token the site
- * has are offered.
+ * one when it uses none, so a model always has one worked call to follow. One the request asks for outright (by its
+ * intent) comes before those it only shares keywords with, so "pricing" alone keeps the plan cards and "compare plans"
+ * gets the table. Only blueprints whose every token the site has, and whose theme blocks it can place, are offered.
  */
 export function retrieveBlueprints(state: ProjectState, request: string, limit = 2): ComponentBlueprint[] {
-  const asked = words(request);
+  // Words, with the punctuation between clauses kept so a phrase never spans two ("Price. List the plans").
+  const seq = request.toLowerCase().match(/[a-z0-9]+|[.;:!?,()]/g) ?? [];
+  const asked = new Set(seq);
   const tokens = new Set(declaredTokens(state).map((tk) => tk.id));
-  const usable = COMPONENT_BLUEPRINTS.filter((b) => blueprintTokens(b).every((id) => tokens.has(id)));
+  const usable = COMPONENT_BLUEPRINTS.filter((b) => blueprintTokens(b).every((id) => tokens.has(id)) && blocksPlaceable(state, b));
   const scored = usable
-    .map((b, order) => ({ b, order, score: b.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .map((b, order) => ({ b, order, intent: (b.intent ?? []).some((p) => hasPhrase(seq, p)), score: b.keywords.reduce((n, k) => n + (asked.has(k) ? 1 : 0), 0) }))
+    .filter((x) => x.intent || x.score > 0)
+    .sort((a, b) => Number(b.intent) - Number(a.intent) || b.score - a.score || a.order - b.order)
     .slice(0, limit)
     .map((x) => x.b);
   return scored.length ? scored : usable.slice(0, 1);
