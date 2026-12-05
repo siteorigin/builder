@@ -15,6 +15,7 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, isBinding, isImageAppearPreset, slotFallback } from '@shared/types';
 import { entranceCapable } from '@engine/tree';
+import { codeAxisProps, selectedVariants } from '@shared/variants';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
@@ -73,7 +74,6 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.stats.row': ['c826e415e3747af69aa3eb25d8978e00bfb575464e3da5635df90eeb5c517c03', 'f98a3c002f2c3bca7687389a7231a6b4096f3d00c57ec3244c5315cbd51bc628'],
   'foundation.testimonials.grid': ['ec8c331b18014c645a2c73b38847a9361603acb10addd92653265ba59a72c5eb', 'b39b21255059b07315fcde969c648d2c471a0a1a69028ff879617b1fc6636a91'],
   'foundation.team.grid': ['7400a0d885bb5ef1329cbce23f2facaed16fb317ba1062641c5124c10f02391d', '37b1396c6af8fc6827b8898156c7d9b669c43d810c0db9ba9c52b3c714f8f2a7'],
-  'foundation.logos.strip': ['14d2b218928d3b8f205421606cf5ac70414ad1138777473f190edd2489be7422', '308aa615e8a61c8330b5bc56813af6855238e33966bfb287f7777da99d1219e2'],
   'foundation.cta.banner': ['6dba03e4207aafd56eb24da692afc5c06b99fcf19fdf7200d4a69248359382cd', '357e95224d6fc5911edf70a28b09ca86a832e60f8de74b871ab5d7d6ff19e3dd'],
   'foundation.contact.details': ['956aba552117445a69aedf504f5573e05fe21f7cb904642706bb1f91dc13581f', '62da62a2c7a33ae49d12fd56f90417f04d8eb9950f54874f9160e80944ac2e60'],
   'foundation.pricing.plans': ['9d5b746053d6cfcbeb8cc20dbd7533af45d1999c99e756f47b6f255a5cc57319', '33e47a687f74aace8f72966a643c4c2249ba190f93e573bc5b6893fcf8641c16'],
@@ -121,7 +121,18 @@ export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unm
  */
 export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const t=e.target instanceof Element?e.target:null;const h=t?.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header');if(h)close(h);const a=t?.closest('.so-header__sub a[href*="#"]:not([target],[download])');if(a?.pathname===location.pathname)a.blur();});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
 
+/**
+ * Foundation's Logo strip, checked like STATIC_CODE: plain HTML while it wraps. Its Ticker layout moves only once its
+ * script has measured the logos against the strip, and only its script gives visitors the button that pauses it, so
+ * a placement passes only while it wraps (tickerLayout). Without scripts a ticker shows the wrapping row, so a page
+ * kept off plain HTML for it still reads the same where they never run.
+ */
+export const TICKER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
+  'foundation.logos.strip': ['ac49c42ed3467cddc9419e8c507834127a67576eaa3c356b0b5035d91cc53abe', 'd0c4e0078f4fde7dffb01033501244d323dc2b18f5b4dc518da80221a5db9352']
+};
+
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
+const TICKER_DIGESTS: ReadonlySet<string> = new Set(Object.values(TICKER_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());
 
 /** Digests of code already read, by source (a few dozen components; cleared rather than grown without end). */
@@ -135,6 +146,8 @@ function digestOf(source: string): string {
   return digest;
 }
 const checkedCode = (source: string): boolean => STATIC_DIGESTS.has(digestOf(source));
+/** Whether a component is the checked Logo strip (TICKER_CODE), under whatever ID and name. */
+const checkedTicker = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && TICKER_DIGESTS.has(digestOf(def.source));
 /** Whether a component is the checked header (HEADER_CODE), under whatever ID and name. */
 const checkedHeader = (def: ComponentDefinition): boolean => def.kind === 'code' && typeof def.source === 'string' && HEADER_DIGESTS.has(digestOf(def.source));
 
@@ -175,6 +188,24 @@ function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'n
   return 'none';
 }
 
+/**
+ * Whether a placement of the checked Logo strip wraps, as its code reads the layout the generator passes it: only
+ * `ticker` moves. That is the option the placement chose, the axis's default without a choice, and for a choice its axis
+ * no longer offers either nothing (the code's own wrapping row) or, in a design's file called as the design, the
+ * default, so it wraps only where both do. A bound layout could be the Ticker, and so could a manifest that passes
+ * `variant_layout` some other way than its layout axis: either counts as one.
+ */
+function tickerLayout(def: ComponentDefinition, node: InstanceNode): 'wrap' | 'ticker' {
+  const axis = codeAxisProps(def).find(([, prop]) => prop === 'variant_layout')?.[0];
+  if (axis === undefined) return Object.hasOwn(def.properties ?? {}, 'variant_layout') ? 'ticker' : 'wrap';
+  const variants: unknown = node.variants;
+  if (variants !== undefined && variants !== null && (typeof variants !== 'object' || Array.isArray(variants))) return 'ticker';
+  const own: unknown = variants && Object.hasOwn(variants, axis) ? (variants as Record<string, unknown>)[axis] : undefined;
+  if (own !== undefined && own !== null && typeof own !== 'string') return 'ticker';
+  const chosen = selectedVariants(def, node.variants)[axis];
+  return chosen === 'ticker' ? 'ticker' : 'wrap';
+}
+
 /** What keeps a page's scripts, the first found in the order the page shows things. */
 export type StaticHtmlBlocker =
   /** A draft is not part of the website. */
@@ -201,6 +232,8 @@ export type StaticHtmlBlocker =
   /** A list of a collection's entries that compares a date with today, kept to each visitor's date by its script (#2266). */
   | 'today'
   | 'carousel'
+  /** The checked Logo strip as a ticker: only its script moves it and gives visitors its pause button. */
+  | 'ticker'
   | 'image-viewer'
   | 'appear'
   /** Content that names a node or component the project no longer has. */
@@ -374,6 +407,10 @@ class Checker {
             this.header = true;
             return null;
           }
+          // So does the checked Logo strip, by the layout this placement chose.
+          if (checkedTicker(def)) {
+            return tickerLayout(def, n) === 'wrap' ? null : { blocker: 'ticker', name: placed };
+          }
           return this.definition(def, choice === 'none');
         }
         default:
@@ -494,6 +531,8 @@ export function staticHtmlReason(v: Blocked): string {
       return `${who} needs JavaScript to keep its list to each visitor’s date.`;
     case 'carousel':
       return `${who} needs JavaScript for its carousel.`;
+    case 'ticker':
+      return `${who} needs JavaScript to move as a ticker.`;
     case 'image-viewer':
       return `${who} needs JavaScript to open its images.`;
     case 'appear':

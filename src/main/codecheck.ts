@@ -1134,10 +1134,10 @@ export async function codeAxisPropProblems(source: string, variantAxes: Componen
 /**
  * The props a placement passes a code component besides its declared properties (see the generator's emitInstance):
  * its part classes and root class, its anchor, its content, and what the site's page lists, eager images and forms
- * hand on, and in the editor's preview the hook its marked text is edited through. Its slots arrive as `slot_<name>` and
- * its axes in the props they name.
+ * hand on, and in the editor's preview the hook its marked text is edited through and whether the page shows in Edit
+ * (`so_editing`, see the generator's takesEditing). Its slots arrive as `slot_<name>` and its axes in the props they name.
  */
-const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_id', 'so_webmcp', 'so_pages', 'so_eager', CODE_TEXT_HOOK]);
+const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_id', 'so_webmcp', 'so_pages', 'so_eager', 'so_editing', CODE_TEXT_HOOK]);
 
 /**
  * Whether a placement passes the code `name` besides its declared properties: one of the editor's own props, a slot,

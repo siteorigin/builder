@@ -12,6 +12,7 @@ import { embedHiddenProps } from '@shared/embed';
 import { headerHiddenProps } from '@shared/header-logo';
 import { videoHiddenProps } from '@shared/video';
 import { postsHiddenProps } from '@shared/posts-section';
+import { logoStripHiddenProps } from '@shared/logo-strip';
 
 /** Issue #203: answers name the Inspector's own labels, worked out the way the Inspector draws them. */
 
@@ -278,6 +279,35 @@ describe('locateField', () => {
     videoCopy.properties.playback = { type: 'string', label: 'Caption', default: '' } as typeof videoCopy.properties.playback;
     expect(videoHiddenProps(videoCopy, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual([]);
     expect(embedHiddenProps(undefined, {})).toEqual([]);
+  });
+
+  it('offers the Logo strip’s ticker speed and direction only while it is a ticker (#3496)', () => {
+    const { state, pageNamed } = business();
+    const about = pageNamed('About');
+    const owner = { kind: 'page' as const, id: about.id };
+    const def = state.components[installComponent(state, 'logos.strip')];
+    const strip = makeInstance(def, {});
+    about.nodes[strip.id] = strip;
+    about.rootIds.push(strip.id);
+    const offered = () => ({ speed: locateField(state, { owner, nodeId: strip.id, prop: 'speed' }).ok, direction: locateField(state, { owner, nodeId: strip.id, prop: 'direction' }).ok });
+    // The wrapping row, by default or chosen, or a choice the axis no longer offers: neither changes anything.
+    expect(offered()).toEqual({ speed: false, direction: false });
+    strip.variants = { layout: 'wrap' };
+    expect(offered()).toEqual({ speed: false, direction: false });
+    strip.variants = { layout: 'marquee' };
+    expect(offered()).toEqual({ speed: false, direction: false });
+    // The ticker, or a layout bound to data that could be it, offers both; each keeps its value across a switch.
+    strip.props.speed = 'slow';
+    strip.variants = { layout: 'ticker' };
+    expect(offered()).toEqual({ speed: true, direction: true });
+    strip.variants = { layout: { $prop: 'layout' } };
+    expect(offered()).toEqual({ speed: true, direction: true });
+    expect(strip.props.speed).toBe('slow');
+    // So does one that follows UI state of the design around it.
+    expect(logoStripHiddenProps(def, { layout: { $state: 'view' } })).toEqual([]);
+    // Another component, or none, hides nothing.
+    expect(logoStripHiddenProps(state.components[installComponent(state, 'blog.posts')], { layout: 'grid' })).toEqual([]);
+    expect(logoStripHiddenProps(undefined, undefined)).toEqual([]);
   });
 
   it('offers the Posts section’s columns, image shape and Read more wording only where its layout and settings use them (#2626)', () => {

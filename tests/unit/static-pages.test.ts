@@ -18,7 +18,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { GenerationCache } from '@generator/cache';
 import { SCRIPTS_CLASS, defFile, generateProject, pageFile } from '@generator/index';
-import { HEADER_CODE, HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_CODE, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
+import { HEADER_CODE, HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_CODE, STATIC_HTML_DATA, STATIC_PAGE_JS, TICKER_CODE, staticHeaderPageIds, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
 import { sha256Hex } from '@shared/sha256';
 import { withoutCodeMarkers } from '../../src/main/codecheck';
 import { ownRouteFiles } from '../../src/main/project/page-module';
@@ -323,9 +323,84 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(withSection('media.video'))).toMatchObject({ blocker: 'video' });
     for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel']) expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
     // With the centred hero, the footer and the seven blocks below, every checked component is listed here; the header
-    // is checked by its placement alone.
-    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length + 9);
+    // and the Logo strip are checked by their placement alone.
+    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length - 1 + 9);
+    expect(Object.keys(TICKER_CODE)).toEqual(['foundation.logos.strip']);
     expect(Object.keys(HEADER_CODE)).toEqual(['foundation.shell.header']);
+  });
+
+  it('passes the Logo strip while it wraps, and keeps the scripts of a page with it as a ticker (#3496)', () => {
+    const strip = withSection('logos.strip');
+    const nodeId = (s: ProjectState) => Object.values(s.pages[LANDING].nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId].componentId === 'logos.strip')!.id;
+    const choose = (s: ProjectState, variants: unknown) => {
+      const copy = structuredClone(s);
+      (copy.pages[LANDING].nodes[nodeId(s)] as InstanceNode).variants = variants as InstanceNode['variants'];
+      return copy;
+    };
+    // Without a choice it takes the axis default, the wrapping row; so does a choice the axis no longer offers.
+    expect(blocked(strip)).toBeNull();
+    expect(blocked(run(strip, { type: 'instance.setVariant', owner: page(LANDING), nodeId: nodeId(strip), axis: 'layout', variant: 'wrap' } as EditOperation))).toBeNull();
+    expect(blocked(choose(strip, { layout: 'marquee' }))).toBeNull();
+    // The ticker, or a layout bound to data that could be it, keeps the page's scripts, with its own reason.
+    const ticker = run(strip, { type: 'instance.setVariant', owner: page(LANDING), nodeId: nodeId(strip), axis: 'layout', variant: 'ticker' } as EditOperation);
+    const verdict = blocked(ticker);
+    expect(verdict).toMatchObject({ blocker: 'ticker', name: 'Logo strip' });
+    expect(staticHtmlReason(verdict!)).toBe('‘Logo strip’ needs JavaScript to move as a ticker.');
+    expect(blocked(choose(strip, { layout: { $prop: 'layout' } }))).toMatchObject({ blocker: 'ticker' });
+    // Its code moves only for `ticker`: a choice the axis no longer offers takes the axis default, so with a manifest
+    // whose default is the Ticker it moves; and a manifest that passes `variant_layout` other than through its axis may.
+    const def = strip.components[(strip.pages[LANDING].nodes[nodeId(strip)] as InstanceNode).definitionId];
+    const manifest = (s: ProjectState, change: (d: ComponentDefinition) => void) => {
+      const copy = structuredClone(s);
+      change(copy.components[def.id]);
+      return copy;
+    };
+    expect(blocked(manifest(choose(strip, { layout: 'marquee' }), (d) => (d.variantAxes!.layout.default = 'ticker')))).toMatchObject({ blocker: 'ticker' });
+    expect(blocked(manifest(choose(strip, { layout: 'compact' }), (d) => (d.variantAxes!.layout.options.compact = { label: 'Compact' })))).toBeNull();
+    expect(
+      blocked(
+        manifest(strip, (d) => {
+          delete d.variantAxes!.layout;
+          d.properties.variant_layout = { type: 'enum', label: 'Layout', default: 'wrap', options: [{ value: 'wrap', label: 'Wrap' }, { value: 'ticker', label: 'Ticker' }] } as ComponentDefinition['properties'][string];
+        })
+      )
+    ).toMatchObject({ blocker: 'ticker' });
+    expect(blocked(manifest(strip, (d) => delete d.variantAxes!.layout))).toBeNull();
+    // The verdict is the placement's, never the component's: a wrapping strip and a ticker of the same component on two
+    // pages each get their own, in either order.
+    const other = 'pg_other';
+    const two = (first: 'wrap' | 'ticker') => {
+      let s = run(ticker, { type: 'page.create', pageId: other, title: 'Other', route: '/other/' }, { type: 'page.update', pageId: other, showHeader: false, preferStaticHtml: true });
+      const def = s.pages[LANDING].nodes[nodeId(s)] as InstanceNode;
+      s = run(s, { type: 'node.insert', owner: page(other), componentId: 'logos.strip', index: 0 } as EditOperation);
+      const placed = Object.values(s.pages[other].nodes).find((n) => n.kind === 'instance') as InstanceNode;
+      expect(placed.definitionId).toBe(def.definitionId);
+      s = run(s, { type: 'instance.setVariant', owner: page(LANDING), nodeId: def.id, axis: 'layout', variant: first }, { type: 'instance.setVariant', owner: page(other), nodeId: placed.id, axis: 'layout', variant: first === 'wrap' ? 'ticker' : 'wrap' } as EditOperation);
+      // The landing page is checked first: the wrapping strip before the ticker, then the ticker before the wrapping one.
+      s = { ...s, site: { ...s.site, pageOrder: [LANDING, other, ...s.site.pageOrder.filter((id) => id !== LANDING && id !== other)] } };
+      return staticPageIds(s);
+    };
+    expect(two('wrap')).toEqual([LANDING]);
+    expect(two('ticker')).toEqual([other]);
+  });
+
+  it('holds the Logo strip’s ticker to its checked code: an edited copy is code it cannot vouch for, whatever its layout', () => {
+    const strip = withSection('logos.strip');
+    const node = Object.values(strip.pages[LANDING].nodes).find((n) => n.kind === 'instance' && strip.components[n.definitionId].componentId === 'logos.strip') as InstanceNode;
+    const def = strip.components[node.definitionId];
+    const edited = { ...strip, components: { ...strip.components, [def.id]: { ...def, source: def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>') } } };
+    expect(blocked(edited)).toMatchObject({ blocker: 'code', name: def.name });
+  });
+
+  it('passes the Logo strip as both exports read it, without the editor’s markers, still by its layout', async () => {
+    const strip = withSection('logos.strip');
+    const node = Object.values(strip.pages[LANDING].nodes).find((n) => n.kind === 'instance' && strip.components[n.definitionId].componentId === 'logos.strip') as InstanceNode;
+    const def = strip.components[node.definitionId];
+    const unmarked = await withoutCodeMarkers(def.source!);
+    expect(unmarked).not.toBe(def.source);
+    const plain = { ...strip, components: { ...strip.components, [def.id]: { ...def, source: unmarked } } };
+    expect(blocked(plain)).toBeNull();
+    expect(blocked(run(plain, { type: 'instance.setVariant', owner: page(LANDING), nodeId: node.id, axis: 'layout', variant: 'ticker' } as EditOperation))).toMatchObject({ blocker: 'ticker' });
   });
 
   it('passes the theme’s blocks in a layout’s slot, and finds one that needs scripts there', () => {
@@ -464,7 +539,7 @@ describe('what keeps a page’s scripts', () => {
 
   it('holds each checked component to the code the theme ships, with and without the editor’s markers', async () => {
     const pack = JSON.parse(readFileSync('resources/packs/foundation/pack.json', 'utf8')) as { components: ComponentDefinition[] };
-    for (const [id, [shipped, unmarked]] of Object.entries({ ...STATIC_CODE, ...HEADER_CODE })) {
+    for (const [id, [shipped, unmarked]] of Object.entries({ ...STATIC_CODE, ...TICKER_CODE, ...HEADER_CODE })) {
       const source = pack.components.find((c) => c.id === id)!.source!;
       // A theme update that changes one of them fails here: look at the new code again before it counts.
       expect(sha256Hex(source), id).toBe(shipped);
