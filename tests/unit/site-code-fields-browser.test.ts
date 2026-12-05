@@ -302,6 +302,18 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(['Umami']);
   });
 
+  it('keeps a row held by unsaved text in view when its save lands', async () => {
+    await mount('integrations', site({ integrations: { fathom: { siteId: 'ABCDEFGH' } } }));
+    await page.getByRole('textbox', { name: 'Site ID' }).fill('HGFEDCBA');
+    await page.locator('#elsewhere').click();
+    await searchBox().fill('umami');
+    expect(await listed()).toEqual(['Fathom Analytics', 'Umami']);
+    await page.evaluate((next) => (globalThis as unknown as { update(s: unknown): void }).update(next), site({ integrations: { fathom: { siteId: 'HGFEDCBA' } } }));
+    // Gone now, it would move the rows under a click already on its way.
+    await page.waitForTimeout(100);
+    expect(await listed()).toEqual(['Fathom Analytics', 'Umami']);
+  });
+
   it('takes focus with a service as adding or removing it moves its row', async () => {
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Umami' }).click();
