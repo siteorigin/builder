@@ -25,6 +25,7 @@ const SIZED = 'Rooms with light from morning until evening, a kitchen at the hea
 const ARABIC = 'منازل مبنية حول طريقة عيشك مع ضوء في كل غرفة';
 const WIDE = 'A calm studio for homes and the people who live in them';
 const JUSTIFIED = 'Homes built around the way you live, with light in every room and a garden';
+const HEBREW = 'Homes built around שלום and the way you live';
 const SPACER = '<div style="height: 1400px"></div>';
 /** Each heading below the screen, far enough from the next that each enters alone. */
 const BODY = [
@@ -34,6 +35,9 @@ const BODY = [
   `<h2 id="wide" data-appear="lines" style="width: auto">${WIDE}</h2>`,
   `<h2 id="justified" data-appear="lines" style="text-align: justify">${JUSTIFIED}</h2>`,
   '<h2 id="linked" data-appear="lines">Read <a href="#guide">the guide</a> first</h2>',
+  `<h2 id="hebrew" data-appear="lines">${HEBREW}</h2>`,
+  // Lines set far tighter than the font: each row's words reach well into the next.
+  `<h2 id="tight" data-appear="lines" style="line-height: 12px">${JUSTIFIED}</h2>`,
   `<h2 id="sized" data-appear="lines">${SIZED}</h2>`
 ]
   .map((h) => SPACER + h)
@@ -51,22 +55,25 @@ const q = (sel: string) => `document.querySelector(${JSON.stringify(sel)})`;
 type Read = { state: string | null; lines: string[]; words: number; split: boolean; text: string; opacity: string; animation: string; delays: string[]; height: number };
 const READ = (sel: string) =>
   `(() => { const el = ${q(sel)}; const cs = getComputedStyle(el); const masks = [...el.querySelectorAll('[data-so-line]')]; return { state: el.getAttribute('data-appear-state'), lines: masks.map((m) => m.textContent.trim()), words: el.querySelectorAll('[data-so-word]').length, split: el.hasAttribute('data-appear-lines'), text: el.textContent, opacity: cs.opacity, animation: cs.animationName, delays: masks.map((m) => getComputedStyle(m.firstChild).animationDelay), height: el.getBoundingClientRect().height }; })()`;
-/** The rows a whole heading's words sit on, as drawn now, each as its words. */
+/** The rows a whole heading's words sit on, as drawn now, each as its words: words in one font on one row share a top. */
 const ROWS = (sel: string) =>
   `(() => { const t = ${q(sel)}.firstChild; const r = document.createRange(); const rows = []; let row = null;
-    for (const m of t.nodeValue.matchAll(/\\S+/g)) { r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const b = r.getBoundingClientRect(); const mid = (b.top + b.bottom) / 2;
-      if (row && mid < row.bottom) { row.words.push(m[0]); row.bottom = Math.max(row.bottom, b.bottom); } else { row = { words: [m[0]], bottom: b.bottom }; rows.push(row); } }
+    for (const m of t.nodeValue.matchAll(/\\S+/g)) { r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const b = r.getBoundingClientRect();
+      if (row && Math.abs(b.top - row.top) < 0.5) row.words.push(m[0]); else { row = { words: [m[0]], top: b.top }; rows.push(row); } }
     return rows.map((x) => x.words.join(' ')); })()`;
 /** The rows a copy of a heading's text would sit on in the given font, beside it and unseen. */
 const ROWS_IN = (sel: string, family: string) =>
   `(() => { const el = ${q(sel)}; const c = document.createElement('h2'); c.id = 'probe'; c.textContent = el.textContent; c.style.cssText = ${JSON.stringify(`position: absolute; top: 0; left: 0; visibility: hidden; font-family: ${family}`)};
     document.body.append(c); const out = ${ROWS('#probe')}; c.remove(); return out; })()`;
-/** Each word's place on the page: in the whole heading, or once split, inside its line with the line held still. */
+/**
+ * Each word's place on the page: in the whole heading, or once split, inside its line less the line's rise so far
+ * (read from its transform, so the animation is left running).
+ */
 const PLACES = (sel: string) =>
   `(() => { const el = ${q(sel)}; const r = document.createRange(); const out = [];
-    const texts = el.querySelector('[data-so-line]') ? [...el.querySelectorAll('[data-so-line] > span')].map((s) => { s.style.animation = 'none'; return s.firstChild; }) : [el.firstChild];
-    for (const t of texts) for (const m of t.nodeValue.matchAll(/\\S+/g)) { r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const b = r.getBoundingClientRect(); out.push({ left: b.left, top: b.top + scrollY }); }
-    for (const s of el.querySelectorAll('[data-so-line] > span')) s.style.animation = '';
+    const rise = (s) => { const t = getComputedStyle(s).transform; return t === 'none' ? 0 : new DOMMatrix(t).m42; };
+    const texts = el.querySelector('[data-so-line]') ? [...el.querySelectorAll('[data-so-line] > span')].map((s) => [s.firstChild, rise(s)]) : [[el.firstChild, 0]];
+    for (const [t, dy] of texts) for (const m of t.nodeValue.matchAll(/\\S+/g)) { r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const b = r.getBoundingClientRect(); out.push({ left: b.left, top: b.top - dy + scrollY }); }
     return out; })()`;
 const stateOf = (sel: string) => `${q(sel)}.getAttribute('data-appear-state')`;
 const SLOW = '[data-so-line] > span, [data-so-word], [data-appear-state="running"] { animation-duration: 20s !important; }';
@@ -148,7 +155,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       // The lines as the heading was drawn, the heading the same size, read as one heading with its words.
       expect(now).toMatchObject({ state: 'running', split: true, lines: drawn, words: 0, text: LONG, opacity: '1', animation: 'none', height: waiting.height });
       expect(await named(page, LONG)).toBe(1);
-      expect(await page.getByRole('heading', { level: 2 }).count()).toBe(7);
+      expect(await page.getByRole('heading', { level: 2 }).count()).toBe(9);
       // Every word sits where it was written (its line's rise is held still to measure it).
       const after = await places(page, '#long');
       expect(after).toHaveLength(before.length);
@@ -165,6 +172,14 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(looks.every((l) => l.clip.startsWith('inset('))).toBe(true);
       expect(looks[0].transform).not.toBe('none');
       expect(looks.at(-1)!.top).toBeGreaterThanOrEqual(looks.at(-1)!.lineBottom);
+      // Nothing of the waiting line can be found below its own line: its mask clips it away (and without the mask, it
+      // would be there).
+      const hit = (unclipped: boolean) =>
+        page.evaluate<boolean>(
+          `(() => { const m = [...${q('#long')}.querySelectorAll('[data-so-line]')].at(-1); const s = m.firstChild; m.style.clipPath = ${unclipped ? "'none'" : "''"}; const b = s.getBoundingClientRect(); const at = document.elementFromPoint(b.left + 24, (b.top + b.bottom) / 2); m.style.clipPath = ''; return !!at && s.contains(at); })()`
+        );
+      expect(await hit(false)).toBe(false);
+      expect(await hit(true)).toBe(true);
     } finally {
       await close();
     }
@@ -214,6 +229,25 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       // Past the wait (2.5s), it simply shows.
       await page.waitForFunction(`${stateOf('#long')} === null`, undefined, { timeout: 4_000 });
       expect(await read(page, '#long')).toMatchObject({ split: false, lines: [], text: LONG, opacity: '1', animation: 'none' });
+    } finally {
+      await close();
+    }
+  });
+
+  it('starts a heading whose font came while it was off screen the next time it scrolls into view', async () => {
+    const { page, release, close } = await open({ extraCss: SLOW, hold: true });
+    try {
+      await scrollTo(page, '#long');
+      await page.waitForTimeout(300);
+      expect(await read(page, '#long')).toMatchObject({ state: 'waiting', split: false });
+      await page.evaluate('scrollTo(0, 0)');
+      await page.waitForTimeout(100);
+      await release();
+      await page.waitForTimeout(300);
+      // Not spent unseen: still waiting, whole.
+      expect(await read(page, '#long')).toMatchObject({ state: 'waiting', split: false, lines: [], text: LONG });
+      await enter(page, '#long');
+      expect(await read(page, '#long')).toMatchObject({ split: true, lines: await page.evaluate<string[]>(ROWS_IN('#long', "'Jakarta', monospace")) });
     } finally {
       await close();
     }
@@ -283,6 +317,11 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       await page.waitForFunction(`${stateOf('#wide')} === null`, undefined, { timeout: 3_000 });
       await page.setViewportSize({ width: 560, height: 720 });
       await page.waitForTimeout(200);
+      // Nor when it scrolls away and back: its entrance is spent.
+      await page.evaluate('scrollTo(0, 0)');
+      await page.waitForTimeout(100);
+      await scrollTo(page, '#wide');
+      await page.waitForTimeout(200);
       expect(await read(page, '#wide')).toMatchObject({ state: null, lines: [], split: false, text: WIDE, opacity: '1', animation: 'none' });
       expect(await page.evaluate<boolean>(`${q('#wide')}.firstChild === window.__text && ${q('#wide')}.childNodes.length === 1`)).toBe(true);
     } finally {
@@ -290,7 +329,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
     }
   });
 
-  it('brings a right-to-left heading’s lines up in reading order, and a one-line heading as one line', async () => {
+  it('brings a right-to-left heading’s lines up in reading order, a one-line heading as one line, and lines set tighter than the font', async () => {
     const { page, close } = await open({ extraCss: SLOW });
     try {
       const drawn = await rows(page, '#rtl');
@@ -302,6 +341,14 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(await named(page, ARABIC)).toBe(1);
       await enter(page, '#short');
       expect(await read(page, '#short')).toMatchObject({ split: true, lines: ['Welcome home'] });
+      // Lines set tighter than the font still come apart as drawn, each word where it was.
+      const tight = await rows(page, '#tight');
+      expect(tight).toHaveLength(2);
+      const before = await places(page, '#tight');
+      await enter(page, '#tight');
+      expect(await read(page, '#tight')).toMatchObject({ split: true, lines: tight });
+      const after = await places(page, '#tight');
+      expect(after.every((a, i) => Math.abs(a.left - before[i].left) <= 0.5 && Math.abs(a.top - before[i].top) <= 0.5)).toBe(true);
     } finally {
       await close();
     }
@@ -318,6 +365,9 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       await enter(page, '#linked');
       expect(await read(page, '#linked')).toMatchObject({ split: false, lines: [], words: 0, animation: 'so-appear-fade' });
       expect(await named(page, 'Read the guide first')).toBe(1);
+      // Right-to-left words in a left-to-right heading: a line on its own could order them differently.
+      await enter(page, '#hebrew');
+      expect(await read(page, '#hebrew')).toMatchObject({ split: false, lines: [], words: HEBREW.split(' ').length, text: HEBREW });
     } finally {
       await close();
     }

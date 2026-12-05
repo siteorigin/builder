@@ -260,7 +260,10 @@ function waits(el) {
 	return Number.isInteger(n) && n > 0 ? Math.min(n, ${MAX_DELAY}) : 0;
 }
 /** Characters that set the direction of a stretch of text, which may run on past the end of a line. */
-const BIDI_CONTROL = /[\u202a-\u202e\u2066-\u2069]/;
+const BIDI_CONTROL = /[\\u202a-\\u202e\\u2066-\\u2069]/;
+/** Letters written right to left: Hebrew, Arabic, Syriac, Thaana, N'Ko and their neighbours. */
+const RTL = /[\\u0590-\\u08ff\\ufb1d-\\ufdff\\ufe70-\\ufefc\\u{10800}-\\u{10fff}\\u{1e800}-\\u{1efff}]/u;
+const RTL_ALL = new RegExp(RTL.source, 'gu');
 /** Where a line may break between words: every space but those that keep words together (no-break spaces). */
 const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
 
@@ -315,14 +318,16 @@ export function observeAppear() {
 	// Headings in view whose lines wait for the page's fonts, each with the time its first line may start: lines are
 	// only found once the fonts that draw them are in, or the heading would be split where they no longer fall.
 	const fontWait = new Map();
-	// The width each heading whose lines are coming in had when they were set apart (from its first report here).
+	// The size each heading whose lines are coming in had when they were set apart (from its first report here): one
+	// that changes width (its column did) or height (a line no longer fits its mask: a font swapped in) shows whole.
 	const widths = typeof ResizeObserver === 'function'
 		? new ResizeObserver((entries) => {
 				for (const e of entries) {
 					const run = runs.get(e.target);
 					if (!run || !run.lines) continue;
-					if (run.width === undefined) run.width = e.contentRect.width;
-					else if (Math.abs(e.contentRect.width - run.width) > ${LINE_SLACK}) clear(e.target);
+					const { width, height } = e.contentRect;
+					if (!run.size) run.size = { width, height };
+					else if (width !== run.size.width || height !== run.size.height) clear(e.target);
 				}
 			})
 		: null;
@@ -413,7 +418,12 @@ export function observeAppear() {
 		const value = text.nodeValue;
 		const words = [...value.matchAll(WORD)].map((m) => [m.index, m.index + m[0].length]);
 		if (!words.length) return false;
-		if (BIDI_CONTROL.test(value) || getComputedStyle(text.parentNode).writingMode !== 'horizontal-tb') return split(el, start);
+		// Text whose order across a line break depends on its neighbours (both directions, or directional controls), or
+		// lines that run down the page, comes in word by word: a line on its own could read differently.
+		const look = getComputedStyle(text.parentNode);
+		const rtl = look.direction === 'rtl';
+		const against = rtl ? /\\p{L}/u.test(value.replace(RTL_ALL, '')) : RTL.test(value);
+		if (against || BIDI_CONTROL.test(value) || look.writingMode !== 'horizontal-tb') return split(el, start);
 		const range = document.createRange();
 		const rectsOf = (node, a, b) => {
 			range.setStart(node, a);
@@ -423,14 +433,16 @@ export function observeAppear() {
 		const before = words.map(([a, b]) => rectsOf(text, a, b));
 		// A word broken across lines has no one line to rise with.
 		if (before.some((rects) => rects.length !== 1)) return split(el, start);
-		// Rows from the top down: a word whose middle sits below the row so far starts the next.
+		// Rows from the top down: a word starts the next when its middle sits below the row so far, or (lines set tighter
+		// than the font) when it goes back to where lines start instead of on from the word before.
 		const rows = [];
 		for (let i = 0; i < words.length; i++) {
 			const r = before[i][0];
 			const row = rows[rows.length - 1];
 			const middle = (r.top + r.bottom) / 2;
-			if (row && middle < row.bottom) {
-				if (middle < row.top) return split(el, start);
+			const back = i > 0 && (rtl ? r.right > before[i - 1][0].right + ${LINE_SLACK} : r.left < before[i - 1][0].left - ${LINE_SLACK});
+			if (row && middle < row.top) return split(el, start);
+			if (row && middle < row.bottom && !back) {
 				row.top = Math.min(row.top, r.top);
 				row.bottom = Math.max(row.bottom, r.bottom);
 				continue;
@@ -451,7 +463,7 @@ export function observeAppear() {
 			inners.push(inner);
 		}
 		const parent = text.parentNode;
-		const run = { text, parent, nodes: masks, spans: inners, watch: new MutationObserver(() => clear(el)), timer: 0, lines: true, width: undefined };
+		const run = { text, parent, nodes: masks, spans: inners, watch: new MutationObserver(() => clear(el)), timer: 0, lines: true, size: null, fonts: null };
 		runs.set(el, run);
 		text.before(...masks);
 		text.remove();
@@ -494,43 +506,62 @@ export function observeAppear() {
 		else if (preset === 'lines') splitLines(el, start);
 	};
 	const fontsLoading = () => !!document.fonts && document.fonts.status === 'loading';
-	// The page's fonts, as they were when they were last all in, for each heading waiting on them; one subscription
-	// for each round of loading, however many wait on it.
+	// The round of font loading the waiting headings are subscribed to (one subscription each round, however many
+	// wait), and whether it has ended. A round can end while another has already begun and kept its promise (fonts
+	// asked for as the last ones came in): the fonts are then looked at again a moment later, never at once, which
+	// would never let the page draw.
 	let ready = null;
+	let settled = false;
+	let recheck = 0;
 	const afterFonts = () => {
-		if (document.fonts.ready === ready) return;
-		ready = document.fonts.ready;
-		ready.then(fontsIn, fontsIn);
+		const round = document.fonts.ready;
+		if (round !== ready) {
+			ready = round;
+			settled = false;
+			const done = () => {
+				if (ready === round) settled = true;
+				fontsIn();
+			};
+			round.then(done, done);
+		} else if (settled && !recheck) {
+			recheck = setTimeout(() => {
+				recheck = 0;
+				fontsIn();
+			}, 100);
+		}
 	};
 	const holdForFonts = (el, due) => {
 		fontWait.set(el, due);
-		inView.add(el);
 		// Fonts that never come (a slow or failed source): it simply shows, as written in the fonts it has.
 		if (!limits.has(el)) limits.set(el, setTimeout(() => fontWait.has(el) && clear(el), ${FONT_WAIT_MS}));
 		afterFonts();
 	};
-	// The fonts are in (or another round has started, which is waited for in turn): each heading still in view starts,
-	// its first line when it would have, and one that has left starts the next time it scrolls into view.
+	// The fonts are in: each heading still on screen (measured now, not as last reported) starts, its first line when it
+	// would have (or, left whole, after its place in a list), and one that has left starts the next time it scrolls
+	// into view, as any entrance does.
 	const fontsIn = () => {
-		ready = null;
 		if (!fontWait.size) return;
 		if (fontsLoading()) return afterFonts();
 		const now = performance.now();
 		for (const [el, due] of [...fontWait]) {
-			const shown = inView.has(el);
 			fontWait.delete(el);
-			inView.delete(el);
 			clearTimeout(limits.get(el));
 			limits.delete(el);
-			if (!shown) continue;
+			const box = el.getBoundingClientRect();
+			if (!el.getClientRects().length || box.bottom <= 0 || box.top >= innerHeight) continue;
 			io.unobserve(el);
-			reveal(el, Math.max(0, Math.round(due - now)));
+			const rest = Math.max(0, Math.round(due - now));
+			const step = Math.min(Math.round(rest / ${STEP_MS}), ${MAX_STEP});
+			if (step) el.setAttribute('data-appear-step', String(step));
+			reveal(el, rest);
 			el.setAttribute('data-appear-state', 'running');
 		}
 	};
-	// Fonts arriving while lines rise wrap the heading anew, so it shows whole: lines that began once the fonts before
-	// were in are held to those fonts, so the end of the round they waited for (told late) never ends them.
+	// Fonts arriving while lines rise wrap the heading anew, so it shows whole once the round is over: lines that began
+	// once the fonts before were in are held to those fonts, so the end of the round they waited for (told late) never
+	// ends them.
 	const fontsChanged = () => {
+		if (fontsLoading()) return;
 		for (const [el, run] of [...runs]) if (run.lines && run.fonts !== document.fonts.ready) clear(el);
 	};
 	const clear = (el) => {
@@ -548,7 +579,7 @@ export function observeAppear() {
 	const io = new IntersectionObserver((entries) => {
 		// The last report for each element is where it is now.
 		const now = new Map(entries.map((e) => [e.target, e.isIntersecting]));
-		for (const [el, seen] of now) if (loading.has(el) || fontWait.has(el)) seen ? inView.add(el) : inView.delete(el);
+		for (const [el, seen] of now) if (loading.has(el)) seen ? inView.add(el) : inView.delete(el);
 		const entering = [...now].filter(([el, seen]) => seen && marked.has(el) && el.getAttribute('data-appear-state') === 'waiting').map(([el]) => el);
 		entering.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 		// How much later each step of a list starts, as the site's stylesheet says at its speed.
@@ -707,7 +738,11 @@ export function observeAppear() {
 	const stop = () => {
 		on = false;
 		mo.disconnect();
+		// Reports already queued are dropped with the rest, so none reaches an element armed afresh later.
+		io.takeRecords();
 		io.disconnect();
+		clearTimeout(recheck);
+		recheck = 0;
 		clearTimeout(timer);
 		timer = 0;
 		removeEventListener('scroll', quiet);

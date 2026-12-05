@@ -327,6 +327,8 @@ describe('a heading’s word reveal in the selection tool (#3495)', () => {
     expect((await executeTool('update_selected_props', JSON.stringify({ appear: 'lines' }), host, 'c4')).ok).toBe(true);
     expect((state().pages[s.site.homePageId].nodes[heading] as TextNode).appear).toBe('lines');
     expect(compactNode(state(), state().pages[s.site.homePageId], heading)).toMatchObject({ kind: 'text', appear: 'lines' });
+    expect((await executeTool('update_selected_props', JSON.stringify({ appear: '' }), host, 'c5')).ok).toBe(true);
+    expect(Object.hasOwn(state().pages[s.site.homePageId].nodes[heading], 'appear')).toBe(false);
   });
 
   it('offers body text no entrance', async () => {
