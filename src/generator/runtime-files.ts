@@ -2,6 +2,7 @@ import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { ofFrozen } from '@engine/draft';
 import { ICONS } from '@shared/icons';
 import { assetIconPath, parseAssetIcon, resolveAssetIcon } from '@shared/asset-icons';
+import { PAGE_CHANGE_EVENT } from '@shared/integrations';
 import { derived } from './cache';
 
 /**
@@ -1569,6 +1570,32 @@ export function rememberSearch(control, search) {
 	return () => {
 		if (searches.get(control) === search) searches.delete(control);
 	};
+}
+`;
+
+/** The runtime file that tells integrations of page changes (PAGE_CHANGES_JS). */
+export const PAGE_CHANGES_FILE = 'page-changes.js';
+/**
+ * Tells the website's integrations that ask (Integration.pageChanges) of each page a visitor moves to without a reload
+ * (#3607). Written, and called once by the published layout, only while one of them is added; never in the editor's
+ * preview, nor under `vite dev`.
+ */
+export const PAGE_CHANGES_JS = `/**
+ * Some analytics services count only the page a visitor first opens. After each page the visitor moves to without
+ * a reload (a link, Back, Forward, a search), once it is in place and its title set, the window hears
+ * "${PAGE_CHANGE_EVENT}" with the address as the visitor sees it and the page's title, for the tags of those services
+ * (Site settings > Integrations), which listen only once they may run: on a site that asks, once the visitor accepts.
+ * The first page is never told, as each service's own script counts it, nor a navigation that ends where it began.
+ */
+import { afterNavigate } from '$app/navigation';
+
+const address = (url) => url.pathname + url.search;
+
+export function tellPageChanges() {
+	afterNavigate(({ type, from, to }) => {
+		if (type === 'enter' || !from || !to || address(from.url) === address(to.url)) return;
+		dispatchEvent(new CustomEvent(${JSON.stringify(PAGE_CHANGE_EVENT)}, { detail: { url: location.href, title: document.title } }));
+	});
 }
 `;
 
