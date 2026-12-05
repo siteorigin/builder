@@ -374,6 +374,9 @@ describe('Copy component', () => {
     expect([copyId, key, again]).toEqual([held.id, opening, undefined]);
     expect(place).toMatchObject({ owner: contact(), parentId: first, slot: expect.any(String) });
     await vi.waitFor(() => expect(placementsOf(definitionId, contactId())).toHaveLength(1));
+    // The stand-in's answer, once the editor has been shown the change: the session holds the placement before it
+    // has saved it, and the stand-in's refresh (this project's own snapshot) must not land after another one's below.
+    await vi.mocked(bridge.project.pasteComponent).mock.results[0].value;
     const pasted = placementsOf(definitionId, contactId())[0].id;
     // Selected, with what main said; never a note that it took another name.
     another(true);
