@@ -21,7 +21,7 @@ import { darkValue, hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import { normalizeColorText } from '@shared/color-names';
 import { slugify } from '@shared/routes';
 import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
-import { entryQuery, listsEntries } from '@shared/entry-feed';
+import { codeEntryQueries, entryQuery, listsEntries } from '@shared/entry-feed';
 import { originFields, originOf } from '@shared/component-lineage';
 import { newId } from '@shared/ids';
 import { codeAxisProblems } from '@shared/variants';
@@ -459,6 +459,8 @@ export function collectionsRead(state: ProjectState, defs: readonly ComponentDef
   // that placement chose, its default only where it chose nothing.
   feed(byId.get(rootId), {}, byId.get(rootId)?.name ?? '');
   for (const def of defs) {
+    // Code converted from a design keeps its feeds' reads in its source, each naming what its placement chose.
+    if (typeof def.source === 'string') for (const { query } of codeEntryQueries(def.source)) named(query.collection || undefined, def.name);
     for (const n of Object.values(def.tree?.nodes ?? {})) {
       if (n?.kind === 'repeat' && isRecord(n.list) && Object.hasOwn(n.list, '$query')) add((n.list as { $query: unknown }).$query, def.name);
       if (n?.kind !== 'instance') continue;

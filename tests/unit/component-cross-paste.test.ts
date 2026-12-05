@@ -355,5 +355,12 @@ describe('the collections a copied design reads (#3475)', () => {
     const wrapper = { ...card, tree: { rootIds: ['news'], nodes: { news: { ...card.tree.nodes.news, definitionId: 'pinned' } } } };
     expect(collectionsRead(state, [wrapper, pinned] as never, 'card')).toEqual([{ id: 'news', name: 'news', by: 'Card' }]);
     expect(collectionsRead(state, [pinned] as never, 'pinned')).toEqual([{ id: 'team', name: 'People', by: 'Team list' }]);
+    // One it places with nothing set reads that default.
+    const unset = { ...card, tree: { rootIds: ['any'], nodes: { any: { ...card.tree.nodes.any, definitionId: 'pinned' } } } };
+    expect(collectionsRead(state, [unset, pinned] as never, 'card')).toEqual([{ id: 'team', name: 'People', by: 'Card' }]);
+    // Converted to code, its feed's read is in its source, under a key naming what its placement chose.
+    const key = (collection: string) => JSON.stringify(JSON.stringify([collection, '', '', '', null, null]));
+    const code = { id: 'code', name: 'Coded list', kind: 'code', properties: {}, source: `{#each so_pages?.entries?.[${key('team')}] ?? [] as p}{/each}{#each so_pages?.entries?.[${key('')}] ?? [] as p}{/each}` };
+    expect(collectionsRead(state, [code, pinned] as never, 'code')).toEqual([{ id: 'team', name: 'People', by: 'Coded list' }]);
   });
 });

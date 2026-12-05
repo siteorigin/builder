@@ -1148,7 +1148,8 @@ function registerIpc() {
     const at = readInsertPlace(place);
     if (typeof copyId !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'Nothing to paste.' };
     const beside = again && typeof again === 'object' && typeof (again as { definitionId?: unknown }).definitionId === 'string' ? readInsertPlace((again as { place?: unknown }).place) : null;
-    if (again !== undefined && !beside) return { ok: false, message: 'Nothing to paste.' };
+    // The other place is in the same tree: where it goes decides nothing of what lands.
+    if (again !== undefined && (!beside || beside.owner.kind !== at.owner.kind || beside.owner.id !== at.owner.id)) return { ok: false, message: 'Nothing to paste.' };
     const rev = revision as number;
     const held = appClipboard.component(copyId);
     if (!held) return { ok: false, gone: true, message: 'Nothing was pasted. Something else has been copied since. Paste again to paste it.' };

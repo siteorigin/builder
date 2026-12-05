@@ -34,7 +34,7 @@ const bridge = {
       ),
     // A paste into another project (#3475), as the app takes it: only the copy it holds, here placed as a node.insert of
     // the same definition stands in for the package import that lands it (main/controller.ts pasteComponent).
-    pasteComponent: vi.fn(async (copyId: string, place: SavedInsertPlace, key: string, revision: number) => {
+    pasteComponent: vi.fn(async (copyId: string, place: SavedInsertPlace, key: string, revision: number, _again?: { definitionId: string; place: SavedInsertPlace }) => {
       const held = app.component(copyId);
       if (!held) return { ok: false, gone: true, message: 'Nothing was pasted. Something else has been copied since. Paste again to paste it.' };
       if (key !== opening) return { ok: false, message: 'The project was closed before the component could be pasted.' };
