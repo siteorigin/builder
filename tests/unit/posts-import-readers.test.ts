@@ -77,6 +77,39 @@ describe('the HTML reader', () => {
     ]);
   });
 
+  it('reads a quote as one block, its paragraphs and attribution on lines of their own (#3644)', () => {
+    const quote = (text: string) => [{ type: 'blockquote', spans: [{ text }] }];
+    // A block-editor Quote, its citation under the words.
+    expect(htmlToRichText('<blockquote class="wp-block-quote"><p>A garden is never finished.</p><cite>A gardener</cite></blockquote>', opts())).toEqual(quote('A garden is never finished.\nA gardener'));
+    // A Pullquote: a figure with no picture around the same quote.
+    expect(htmlToRichText('<figure class="wp-block-pullquote"><blockquote><p>A garden is never finished.</p><cite>A gardener</cite></blockquote></figure>', opts())).toEqual(quote('A garden is never finished.\nA gardener'));
+    // A quote of two paragraphs, and one written in a classic post, paragraphs made by autop.
+    expect(htmlToRichText('<blockquote><p>First paragraph of the quote.</p><p>Second paragraph.</p></blockquote>', opts())).toEqual(quote('First paragraph of the quote.\nSecond paragraph.'));
+    expect(htmlToRichText('<blockquote>First paragraph.\n\nSecond paragraph.</blockquote>\n\nAfter.', opts({ autop: true }))).toEqual([
+      ...quote('First paragraph.\nSecond paragraph.'),
+      { type: 'p', spans: [{ text: 'After.' }] }
+    ]);
+    // A line break the writer made inside a paragraph stays one, and marks stay on their words.
+    expect(htmlToRichText('<blockquote><p>One<br>two</p><p><em>Three</em></p><footer>— <cite>Someone</cite></footer></blockquote>', opts())).toEqual([
+      { type: 'blockquote', spans: [{ text: 'One\ntwo\n' }, { text: 'Three', em: true }, { text: '\n— Someone' }] }
+    ]);
+    // A Markdown quote of two paragraphs.
+    expect(htmlToRichText(markdownToHtml('> First paragraph.\n>\n> Second paragraph.\n\nAfter.'), opts())).toEqual([
+      ...quote('First paragraph.\nSecond paragraph.'),
+      { type: 'p', spans: [{ text: 'After.' }] }
+    ]);
+    // Empty paragraphs and a paragraph's closing break add no lines.
+    expect(htmlToRichText('<blockquote><p></p><p>One<br></p><p>&nbsp;</p><p><br></p><p> Two </p></blockquote>', opts())).toEqual(quote('One\nTwo'));
+    // Two quotes stay two.
+    expect(htmlToRichText('<blockquote><p>One</p></blockquote><blockquote><p>Two</p></blockquote>', opts())).toEqual([...quote('One'), ...quote('Two')]);
+    // A quote holding more than words keeps its blocks, read as before.
+    expect(htmlToRichText('<blockquote><p>Steps:</p><ul><li>One</li></ul><cite>A gardener</cite></blockquote>', opts())).toEqual([
+      ...quote('Steps:'),
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      ...quote('A gardener')
+    ]);
+  });
+
   it('drops scripts, styles, frames, forms and event handlers, and counts them', () => {
     const report = emptyReport();
     const blocks = htmlToRichText(
