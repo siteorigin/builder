@@ -272,7 +272,8 @@ describe('reachOf through a collection’s layouts (#3460)', () => {
 
 describe('componentReachText (#3471)', () => {
   it('counts placements and the pages they show on', () => {
-    const { s, home, defId, pageIds } = made(['About', 'Contact']);
+    // A fourth page it is never placed on is never counted.
+    const { s, home, defId, pageIds } = made(['About', 'Contact', 'Elsewhere']);
     expect(componentReachText(s, defId)).toBe('1 placement on 1 page');
     const wide = place(place(place(place(s, home, defId), page(pageIds[0]), defId), page(pageIds[1]), defId), page(pageIds[1]), defId);
     expect(componentReachText(wide, defId)).toBe('5 placements on 3 pages');
@@ -295,6 +296,15 @@ describe('componentReachText (#3471)', () => {
     const onHome = Object.values(s.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!.id;
     const unused = applyOperations(s, [{ type: 'node.remove', owner: home, nodeId: onHome }]).state;
     expect(componentReachText(unused, defId)).toBe('not placed anywhere yet');
+    // Placed nowhere but needed by code that is.
+    const coded = applyOperations(unused, [{ type: 'component.createCode', name: 'Badge', source: '<span>New</span>\n' }]);
+    const needed = structuredClone(coded.state);
+    needed.components[coded.results[0].definitionId as string].dependencies = [defId];
+    expect(componentReachText(needed, defId)).toBe('needed by code');
+    // A storefront template shows on every page of its kind without a placement of its own.
+    const template = structuredClone(unused);
+    template.site.storefront = { ...template.site.storefront, productTemplate: defId } as never;
+    expect(componentReachText(template, defId)).toBe('every product page');
   });
 
   it('says how often nesting shows a design placed once', () => {

@@ -1818,8 +1818,16 @@ export function askAiAboutComponent(definitionId: string): boolean {
   if (!aiChatOffered(s) && !aiChatUnavailable(s)) return false;
   const unavailable = aiChatUnavailable(s);
   if (unavailable) return (toast(unavailable, 'info'), false);
-  const there = s.definitionMode?.definitionId === definitionId && !!s.definitionMode.studio;
-  if (!there && !openComponentStudio(definitionId)) return false;
+  // A read-only project takes no edit: the request would only be refused once written.
+  if (s.snapshot?.readOnly) return (toast('This project is read-only, so the AI can’t change its components.', 'info'), false);
+  // Already in the studio, unless the post writer covers it: the chat would then be about the post, not the component.
+  const there = s.definitionMode?.definitionId === definitionId && !!s.definitionMode.studio && !activeWorkspace(s);
+  // The control pressed (a card in the sidebar) may close with the studio's panels in a compact window, which would hand
+  // focus to the sidebar's rail button after the message box took it: focus is let go first, and given back if the
+  // studio doesn't open.
+  const from = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  from?.blur();
+  if (!there && !openComponentStudio(definitionId)) return (from?.focus(), false);
   const now = getState();
   if (!now.snapshot || now.definitionMode?.definitionId !== definitionId) return false;
   // Asked from the studio's Preview, what Edit would select again is let go too: back in Edit, the request stays about

@@ -1028,6 +1028,8 @@ export function Editor() {
   const studio = useStore((s) => !!s.definitionMode?.studio);
   // Edit with AI from the studio's band (#3471), as from the component's card: the chat, ready for a request about all of it.
   const askComponent = useStore(editWithAiOffered);
+  const devMode = useStore((s) => !!s.settings?.developerMode);
+  const projectReadOnly = useStore((s) => !!s.snapshot?.readOnly);
   const doneRef = useRef<HTMLButtonElement>(null);
   const studied = useStore((s) => (s.definitionMode && s.snapshot && Object.hasOwn(s.snapshot.state.components, s.definitionMode.definitionId) ? s.snapshot.state.components[s.definitionMode.definitionId] : undefined));
   // Entering and leaving the mode is announced from a region that is always mounted, so it is heard.
@@ -1099,9 +1101,10 @@ export function Editor() {
               </button>
             </Tooltip>
           )}
-          {studio && studied?.owner === 'project' && askComponent && (
-            <Tooltip state="Ask the AI to change this component, wherever it is used">
-              <button className="btn btn-sm mode-band-ai" data-mode-band-ai onClick={() => askAiAboutComponent(studied.id)}>
+          {/* A code component's source is the AI's to change only in Developer mode, as on its card. */}
+          {studio && studied?.owner === 'project' && (studied.kind === 'managed' || devMode) && askComponent && (
+            <Tooltip state={projectReadOnly ? 'Not while the project is read-only' : 'Ask the AI to change this component, wherever it is used'}>
+              <button className="btn btn-sm mode-band-ai" data-mode-band-ai disabled={projectReadOnly} onClick={() => askAiAboutComponent(studied.id)}>
                 <Sparkles aria-hidden="true" />
                 Edit with AI
               </button>

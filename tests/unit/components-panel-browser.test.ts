@@ -220,13 +220,15 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
 
   it('offers Edit with AI on the author’s own designs, which opens the studio with the chat ready and the draft kept (#3471)', async () => {
     await load(withComponents());
-    const ai = () => page.locator('.cmp-row').evaluateAll((rows) => rows.filter((r) => r.querySelector('.cmp-ai')).map((r) => r.querySelector('.cmp-card strong')?.textContent));
+    const ai = () => page.evaluate<string[]>('[...document.querySelectorAll(".cmp-row")].filter((r) => r.querySelector(".cmp-ai")).map((r) => r.querySelector(".cmp-card strong").textContent)');
     // Managed designs of the project's own only: never a code one outside Developer mode, the theme's or a saved one.
     await expect.poll(ai).toEqual(['Hero band', 'Promo']);
     const promo = page.getByRole('button', { name: 'Edit Promo with AI', exact: true });
-    // Reachable by Tab though it shows only for the card pointed at or focused.
-    await promo.focus();
-    await expect.poll(() => promo.evaluate((b) => getComputedStyle(b).opacity)).toBe('1');
+    // Reachable by Tab, from its card, though it shows only for the card pointed at or focused.
+    await page.locator('.cmp-card', { hasText: 'Promo' }).focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate('document.activeElement?.getAttribute("aria-label")')).toBe('Edit Promo with AI');
+    await expect.poll(() => page.evaluate('getComputedStyle(document.activeElement).opacity')).toBe('1');
     const def = await page.evaluate<string>('Object.values(window.store.getState().snapshot.state.components).find((d) => d.name === "Promo").id');
     // A draft already written, and the chat last left in Ask on the whole site.
     await page.evaluate('window.store.setState({ chatDrafts: { c1: "Make it warmer" }, chatMode: "ask", chatTargetSite: "x", aiOpen: false })');
