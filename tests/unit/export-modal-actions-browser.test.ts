@@ -2474,6 +2474,41 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await card.innerText()).toMatch(new RegExp(`Your site’s published pages and entries as an editable project, [^.]+\\. ${line.replace(/\./g, '\\.')} Drafts, unused library files and the originals of cropped images are left out\\.`));
   });
 
+  // A host already chosen is the shortest Publish to web gets, and Export files the tallest (#3430).
+  it('fits the tab it opens on, keeps the title and tabs where they are, and never shrinks while open (#3430)', async () => {
+    await open();
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
+    const at = () =>
+      page.evaluate<{ top: number; height: number; tabs: number; close: number; slack: number }>(`(() => {
+        const body = document.querySelector('.modal-body');
+        const modal = document.querySelector('.modal').getBoundingClientRect();
+        return {
+          top: modal.top,
+          height: modal.height,
+          tabs: document.querySelector('[role="tablist"]').getBoundingClientRect().top,
+          close: document.querySelector('.modal-foot > button').getBoundingClientRect().top,
+          slack: body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom) - document.querySelector('.export-dialog').getBoundingClientRect().bottom
+        };
+      })()`);
+    const first = await at();
+    // No band of empty body under what the tab holds.
+    expect(Math.abs(first.slack)).toBeLessThan(1);
+    await tab('Export files').click();
+    const files = await at();
+    expect(Math.abs(files.slack)).toBeLessThan(1);
+    // Taller, from the same top edge: only Close moves, down.
+    expect(files.height).toBeGreaterThan(first.height + 100);
+    expect([files.top, files.tabs]).toEqual([first.top, first.tabs]);
+    expect(files.close).toBeGreaterThan(first.close);
+    // Held once it has been drawn at that height.
+    await expect.poll(() => page.evaluate<string>(`document.querySelector('.modal').style.getPropertyValue('--dialog-held')`)).toBe(`${files.height}px`);
+    // Back on the shorter tab, nothing moves: not the title, the tabs or Close.
+    await tab('Publish to web').click();
+    const back = await at();
+    expect([back.top, back.tabs, back.height, back.close]).toEqual([files.top, files.tabs, files.height, files.close]);
+    expect(back.slack).toBeGreaterThan(100);
+  });
+
   it('says how a publish goes, locks the tabs while it runs, and calls it off with Escape', async () => {
     await open();
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
