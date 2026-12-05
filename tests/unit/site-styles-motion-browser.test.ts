@@ -237,6 +237,19 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect((await page.evaluate<Call>('window.calls[0]'))[0].operations).toEqual([{ type: 'token.setMotion', motion: null }]);
   });
 
+  it('lists the site’s own motion in Review, beside the styles Reset all puts back (#3510)', async () => {
+    await show(onTheme('foundation', { entrance: 'none', speed: 'brisk' }));
+    const changes = page.locator('.ss-changes');
+    await expect.poll(() => changes.locator('strong').innerText()).toBe('1 changed');
+    await changes.getByRole('button', { name: 'Review' }).click();
+    const row = page.locator('.ss-review li', { hasText: 'Motion' });
+    expect(await row.innerText()).toContain('no entrance, Brisk speed · theme Lift, Standard speed');
+    await page.evaluate('window.calls.length = 0');
+    await page.getByRole('button', { name: 'Reset all to Foundation' }).click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    expect((await page.evaluate<Call>('window.calls[0]'))[0].operations).toEqual([{ type: 'token.resetAll' }]);
+  });
+
   it('keeps a choice made before the one before it is saved', async () => {
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
     await show(session.state);
