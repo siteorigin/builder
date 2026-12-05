@@ -10,6 +10,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { designAppear } from '@engine/tree';
+import { resolveEntrance } from '@engine/entrance';
 import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject } from '@generator/index';
 import { APPEAR_FILE, usesAppear } from '@generator/appear';
 import { staticHtmlVerdict } from '@generator/static-pages';
@@ -210,8 +211,19 @@ describe('a heading’s word reveal in the generated site', () => {
     const src = generateProject(next).get(defFile(next.components[def.id]))!;
     expect(src).toMatch(/<h2 [^>]*data-appear=\{so_appear === 'none' \? undefined : so_appear \?\? "words"\}/);
     expect(usesAppear(next)).toBe(true);
-    // Turned off by its only placement, nothing on the site enters.
-    expect(usesAppear(apply(next, [appear(owner(s), placed.id, 'none')]))).toBe(false);
+    expect(staticHtmlVerdict(next, next.site.homePageId)).toMatchObject({ blocker: 'appear' });
+    // Turned off by its only placement, nothing on the site enters, and the page needs no script for it.
+    const off = apply(next, [appear(owner(s), placed.id, 'none')]);
+    expect(usesAppear(off)).toBe(false);
+    expect(staticHtmlVerdict(off, off.site.homePageId)).not.toMatchObject({ blocker: 'appear' });
+  });
+
+  it('keeps a heading root’s words as its design’s choice over the site’s motion style', () => {
+    const { s, def, placed } = withHeadingRoot();
+    const next = apply(s, [appear(def, 'root', 'words'), { type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]);
+    expect(resolveEntrance(next, owner(s), placed.id)).toEqual({ preset: 'words', source: 'design' });
+    // Without the words, the site's style reaches the placement as it does any top-level section.
+    expect(resolveEntrance(apply(s, [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]), owner(s), placed.id)).toEqual({ preset: 'lift', source: 'site' });
   });
 
   it('writes nothing, and needs no script, for words left on text that is no longer a heading', () => {

@@ -27,12 +27,12 @@ const BODY = [
   '<h2 id="hyphen" data-appear="words" style="width: 5em">Design long-running projects</h2>',
   '<h2 id="mixed" dir="rtl" data-appear="words">منازل Hello World اليوم</h2>',
   '<h2 id="dated" data-appear="words"><time datetime="2026-12-05">Fifth of December</time></h2>',
-  '<div id="pair"><h3 data-appear="words" data-appear-stagger="a">One two</h3><h3 data-appear="words" data-appear-stagger="b">Three four</h3></div>',
+  '<div id="pair"><h3 data-appear="words" data-appear-stagger=".pair a">One two</h3><h3 data-appear="words" data-appear-stagger=".pair b">Three four</h3></div>',
   // Text the page shows only while something holds, as Svelte renders a block: marked with comments around it.
   '<h2 id="block" data-appear="words"><!--[-1-->Shown while it holds<!--]--></h2>',
-  '<div id="cards"><div data-appear="lift" data-appear-stagger="c1">First card</div><div data-appear="lift" data-appear-stagger="c2"><h3 id="carded" data-appear="words">Card heading here</h3></div></div>',
+  '<div id="cards"><div data-appear="lift" data-appear-stagger=".cards c1">First card</div><div data-appear="lift" data-appear-stagger=".cards c2"><h3 id="carded" data-appear="words">Card heading here</h3></div></div>',
   // A tall card whose heading, at its foot, comes into view only after the card has started showing.
-  '<div id="tall"><div data-appear="lift" data-appear-stagger="t1">Short card</div><div id="tall-card" data-appear="lift" data-appear-stagger="t2"><div style="height: 1000px"></div><h3 id="footed" data-appear="words">Late heading here</h3></div></div>'
+  '<div id="tall"><div data-appear="lift" data-appear-stagger=".tall t1">Short card</div><div id="tall-card" data-appear="lift" data-appear-stagger=".tall t2"><div style="height: 1000px"></div><h3 id="footed" data-appear="words">Late heading here</h3></div></div>'
 ]
   .map((h) => SPACER + h)
   .join('\n');
