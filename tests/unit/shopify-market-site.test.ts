@@ -268,12 +268,11 @@ describe('a static website', () => {
   type Answer = { product: { title: string; priceRange: { minVariantPrice: { currencyCode: string } } } };
   type Ask = { page: (kind: string, e: unknown) => Promise<{ storefront: Answer | null; foreign?: boolean }>; ask: (kind: string, o: unknown) => Promise<Answer | null> };
   const s = site();
-  const cookie = marketCookieName(s);
 
   /** ask.js in a visitor's browser that arrived at `arrived`, a page the build made, with the buyer's market in its cookie. */
-  async function browser(arrived: string, market: string | null) {
-    const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${cookie}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)} };\n`;
-    return built<Ask>(s, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = false;', '@sveltejs/kit': KIT }, { prelude });
+  async function browser(arrived: string, market: string | null, state = s) {
+    const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${marketCookieName(state)}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)} };\n`;
+    return built<Ask>(state, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = false;', '@sveltejs/kit': KIT }, { prelude });
   }
   const load = (ask: Ask, path: string) => {
     const e = event(path);
@@ -321,6 +320,21 @@ describe('a static website', () => {
     expect(sent.map((x) => [x.variables.country, x.variables.language])).toEqual([
       ['US', 'EN'],
       ['US', 'EN']
+    ]);
+  });
+
+  it('asks for the page the visitor arrived at as the build did on a site with no market of its own, whatever the buyer’s cookie says (#3625)', async () => {
+    const own = site({ shopify: { ...LIVE, market: undefined } });
+    const ask = await browser('/products/candle/', 'ZA-EN', own);
+    const sent = storefront();
+    await load(ask, '/products/candle/');
+    // The build asked with no market (the store's own default), so the request SvelteKit replays from the HTML has none.
+    expect(sent.map((x) => [x.variables.country, x.variables.language])).toEqual([[undefined, undefined]]);
+    // Every later page asks in the buyer's market.
+    await load(ask, '/products/lamp/');
+    expect(sent.map((x) => [x.variables.country, x.variables.language])).toEqual([
+      [undefined, undefined],
+      ['ZA', 'EN']
     ]);
   });
 });
