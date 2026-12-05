@@ -204,6 +204,51 @@ describe('a managed component built and placed by a run, applied to copies of th
   });
 });
 
+describe('who made a component (#3461)', () => {
+  const createdBy = (state: ProjectState, name: string) => Object.values(state.components).find((d) => d.owner === 'project' && d.name === name)?.provenance?.createdBy;
+
+  it("records 'ai' on every component a run creates, 'user' on one made by hand, and keeps it through either one's edits", async () => {
+    const site = { kind: 'site', targetIds: [] };
+    const env = await setup(
+      [
+        (req) => [
+          call('c1', 'apply_operations', {
+            expectedRevision: 1,
+            scope: site,
+            operations: [
+              // What the model says of the component is no part of it: the session knows the run made it.
+              { type: 'component.create', name: 'Pricing', provenance: { createdBy: 'user' } },
+              { type: 'component.createCode', name: 'Greeting', source: '<p>Hi</p>\n', properties: {} },
+              { type: 'component.rename', definitionId: 'proj.byhand-a1b2c', name: 'By hand, renamed' }
+            ]
+          })
+        ],
+        () => [call('c2', 'upsert_managed_component', COMPONENT_BLUEPRINTS[0].args)],
+        () => finish('Made the components.')
+      ],
+      { codeEnabled: true }
+    );
+    const { session } = env;
+    const byHand = await session.apply({ operations: [{ type: 'component.create', definitionId: 'proj.byhand-a1b2c', name: 'By hand' }] as EditOperation[] }, { label: 'Component', source: 'user' });
+    expect(byHand.ok, JSON.stringify(byHand.error)).toBe(true);
+    expect(createdBy(session.state, 'By hand')).toBe('user');
+    const { result } = await env.run('Make a pricing component, a Greeting code component and feature cards, and rename By hand');
+    expect(result?.status).toBe('completed');
+    const errors = env.adapter.requests.flatMap((r) => r.items).filter((i) => (i as { isError?: boolean }).isError);
+    expect(errors, JSON.stringify(errors)).toEqual([]);
+    expect(createdBy(session.state, 'Pricing')).toBe('ai');
+    expect(createdBy(session.state, 'Greeting')).toBe('ai');
+    expect(createdBy(session.state, COMPONENT_BLUEPRINTS[0].args.name as string)).toBe('ai');
+    // The run's edit to a component made by hand leaves it the author's.
+    expect(createdBy(session.state, 'By hand, renamed')).toBe('user');
+    // And the author's edit to one the run made leaves it the run's.
+    const pricing = Object.values(session.state.components).find((d) => d.name === 'Pricing')!;
+    const renamed = await session.apply({ operations: [{ type: 'component.rename', definitionId: pricing.id, name: 'Pricing, renamed' }] as EditOperation[] }, { label: 'Rename', source: 'user' });
+    expect(renamed.ok, JSON.stringify(renamed.error)).toBe(true);
+    expect(createdBy(session.state, 'Pricing, renamed')).toBe('ai');
+  });
+});
+
 describe('agent orchestrator', () => {
   it('keeps a rename of a page that already had a problem, which the run did not bring in (#205)', async () => {
     let applied: { error?: unknown } = {};
