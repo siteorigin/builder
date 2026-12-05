@@ -219,9 +219,9 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     await mount(site, preview(true, { missing, missingCount: 1 }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
-    expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 more was left out during review, so 2 posts show without them.');
+    expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing, so 2 posts show without them.');
     const said = await page.getByRole('dialog').textContent();
-    expect(said).toContain('1 picture left out during review');
+    expect(said).toContain('1 missing picture left out');
     expect(said).toContain('Find the picture, add it to Assets, then place it in each post it names.');
   });
 
