@@ -33,21 +33,26 @@ export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinitio
   // placementRows lists the placements of one place together, in the order they appear there.
   for (const r of placementRows(state, def.id)) {
     const last = out.at(-1);
-    if (last && last.owner.kind === r.owner.kind && last.owner.id === r.owner.id) {
+    // The shared header and footer keep a row per placement: each may be in another language's version of it, shown
+    // on other pages, so the first one is not a way to the rest.
+    if (last && r.owner.kind !== 'shell' && last.owner.kind === r.owner.kind && last.owner.id === r.owner.id) {
       last.count++;
       last.label = `${r.place} · ${last.count} placements`;
       continue;
     }
     const settings = r.owner.kind === 'archive' && Object.hasOwn(state.collections ?? {}, r.owner.id) ? state.collections[r.owner.id].settings : undefined;
-    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.place, count: 1, ...(r.owner.kind === 'archive' && !(settings && hasArchivePages(settings)) ? { unavailable: 'Archive pages are off, so no page shows this layout.' } : {}) });
+    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.owner.kind === 'shell' && r.where ? `${r.place} · ${r.where}` : r.place, count: 1, ...(r.owner.kind === 'archive' && !(settings && hasArchivePages(settings)) ? { unavailable: 'Archive pages are off, so no page shows this layout.' } : {}) });
   }
   return out;
 }
 
-/** The project's code components whose source places `def`: they have no node for it, so they are listed apart. */
+/**
+ * The project's code components whose source places `def`: they have no node for it, so they are listed apart. Code
+ * converted from `def`'s own generated file needs it for its shared styles, not as a placement, and is left out.
+ */
 export function codeParents(state: ProjectState, def: Pick<ComponentDefinition, 'id'>): ComponentDefinition[] {
   return dependentsOf(state, def.id)
-    .filter((d) => d.owner === 'project')
+    .filter((d) => d.owner === 'project' && d.generatedFrom !== def.id)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
 

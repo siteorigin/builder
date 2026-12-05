@@ -102,6 +102,19 @@ describe('where a component is used, in Component Studio’s overview', () => {
     const s = { ...c.s, components: { ...c.s.components, [coder.id]: coder } };
     expect(overview.codeParents(s, { id: c.id }).map((d) => d.id)).toEqual(['c_coder']);
     expect(overview.codeParents(c.s, { id: c.id })).toEqual([]);
+    // Code converted from its own generated file only takes its styles: no placement.
+    const converted = { ...coder, id: 'c_converted', generatedFrom: c.id };
+    expect(overview.codeParents({ ...s, components: { ...s.components, [converted.id]: converted } }, { id: c.id }).map((d) => d.id)).toEqual(['c_coder']);
+  });
+
+  it('keeps a row for each placement in the shared footer, which may be in another language’s version', () => {
+    const c = site();
+    const more = run(c.s, { type: 'node.insert', owner: FOOTER, parentId: null, definitionId: c.id });
+    const second = more.results[0].nodeId as string;
+    expect(overview.overviewPlaces(more.state, { id: c.id }).filter((p) => p.owner.kind === 'shell').map((p) => [p.nodeId, p.label, p.count])).toEqual([
+      [c.inFooter, 'Shared footer · after Footer · 1 of 2', 1],
+      [second, `Shared footer · after Offer card · 2 of 2`, 1]
+    ]);
   });
 
   it('marks a placement in an archive layout no page shows as one it can’t go to', () => {
