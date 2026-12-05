@@ -2846,7 +2846,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A list or loop is connected through its own tool, whose query is checked closed.
       if (ops.some((o) => o.type === 'instance.setListSource' || o.type === 'node.setRepeatSource'))
         return toolError('INVALID_ARGUMENT', 'instance.setListSource and node.setRepeatSource are not available here. Connect a list, or change a collection loop\'s entries, with connect_collection_list.');
-      if (ops.some((o) => o.type === 'token.setMotion')) return toolError('INVALID_ARGUMENT', 'token.setMotion is not available here. Set the site\'s motion style with update_site_brand motionEntrance and motionSpeed. A section\'s own entrance is node.setContent with field "appear".');
+      if (ops.some((o) => o.type === 'token.setMotion')) return toolError('INVALID_ARGUMENT', 'token.setMotion is not available here. Set the site\'s motion style with update_site_brand motionEntrance and motionSpeed, and its page transition with pageTransition. A section\'s own entrance is node.setContent with field "appear".');
       // A theme update is one component the request needs, through its own tool: never every outdated one at once.
       if (ops.some((o) => o.type === 'theme.refresh'))
         return toolError('INVALID_ARGUMENT', 'theme.refresh is not available here. Update one installed theme component the request needs with update_theme_component, then make the change.');

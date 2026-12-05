@@ -39,8 +39,8 @@ import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
-import { repeatProp, APPEAR_DELAYS, APPEAR_FROMS, isAppearDelay, isAppearFrom, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isImageAppearPreset, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isHeadingTag, isTextAppearPreset, TEXT_APPEAR_PRESETS, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
-import { isMotionSpeed } from '@shared/motion';
+import { repeatProp, APPEAR_DELAYS, APPEAR_FROMS, isAppearDelay, isAppearFrom, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isImageAppearPreset, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, PAGE_TRANSITIONS, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isHeadingTag, isTextAppearPreset, TEXT_APPEAR_PRESETS, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type SiteMotion, type TextTag } from '@shared/types';
+import { isMotionSpeed, isPageTransition } from '@shared/motion';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { editedPoint, editProblem, editSourceOf, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
 import { moveImageFocus } from './focus-remap';
@@ -4088,14 +4088,17 @@ function tokenSetMotion(state: ProjectState, op: Op<'token.setMotion'>): OpResul
     return {};
   }
   if (!m || typeof m !== 'object' || Array.isArray(m)) fail('Give the site\'s motion style an entrance and a speed, or null to remove it.');
-  const { entrance, speed, ...extra } = m as Record<string, unknown>;
-  if (Object.keys(extra).length) fail(`A motion style has an entrance and a speed only, not ${Object.keys(extra).join(', ')}.`);
+  const { entrance, speed, pageTransition, ...extra } = m as Record<string, unknown>;
+  if (Object.keys(extra).length) fail(`A motion style has an entrance, a speed and a page transition only, not ${Object.keys(extra).join(', ')}.`);
   if (!(entrance === 'none' || isAppearPreset(entrance))) fail(`A site's entrance is none, ${APPEAR_PRESETS.join(', ')}.`);
   if (!isMotionSpeed(speed)) fail(`A site's motion speed is ${MOTION_SPEEDS.join(', ')}.`);
+  if (pageTransition !== undefined && !isPageTransition(pageTransition)) fail(`A site's page transition is ${PAGE_TRANSITIONS.join(', ')}.`);
+  // Pages change at once unless the style says otherwise, so only a cross-fade is stored.
+  const next: SiteMotion = { entrance, speed, ...(pageTransition === 'cross-fade' ? { pageTransition } : {}) };
   // The style it has already (stored in any key order) is no change, so it records no History step.
   const was = state.tokens.motion as Record<string, unknown> | undefined;
-  if (was && Object.keys(was).length === 2 && was.entrance === entrance && was.speed === speed) return {};
-  state.tokens.motion = { entrance, speed };
+  if (was && Object.keys(was).length === Object.keys(next).length && was.entrance === entrance && was.speed === speed && was.pageTransition === next.pageTransition) return {};
+  state.tokens.motion = next;
   return {};
 }
 

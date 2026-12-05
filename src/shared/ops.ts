@@ -5,7 +5,7 @@ import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
 import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
 import { sha256Hex } from './sha256';
-import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION_SPEEDS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile, type AppearPreset, type MotionSpeed } from './types';
+import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, MOTION_SPEEDS, OVERLAY_MODES, PAGE_TRANSITIONS, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES, isImportedFile, type AppearPreset, type MotionSpeed, type PageTransition } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { HOVER_PRESETS, HOVER_PRESET_WORDS } from './hover-presets';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
@@ -997,7 +997,11 @@ export const OPERATION_SCHEMAS = {
           entrance: z
             .enum(['none', ...APPEAR_PRESETS] as ['none', ...AppearPreset[]])
             .describe('The entrance the top-level sections of every page and collection layout take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'),
-          speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).describe('How quickly entrances play: "brisk", "standard" (the presets\' own timing) or "leisurely".')
+          speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).describe('How quickly entrances play: "brisk", "standard" (the presets\' own timing) or "leisurely".'),
+          pageTransition: z
+            .enum(PAGE_TRANSITIONS as [PageTransition, ...PageTransition[]])
+            .optional()
+            .describe('How one page gives way to the next as a visitor follows a link: "none" (at once, the default) or "cross-fade" (a short fade). Back and Forward, links within a page and visitors who ask for reduced motion always change at once.')
         })
         .strict()
         .nullable()
