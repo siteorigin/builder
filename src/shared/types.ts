@@ -1645,6 +1645,11 @@ export interface SiteIntegrations {
    * `autocapture` on let the project's own settings record sessions and clicks (absent: off).
    */
   posthog?: { apiKey: string; region?: 'us' | 'eu'; host?: string; storage?: 'memory' | 'cookies'; recordings?: 'off' | 'on'; autocapture?: 'off' | 'on' };
+  /**
+   * Matomo, by the site ID Matomo gives the website; `host` is its Matomo Cloud address or the author's own Matomo's
+   * (https://example.com/matomo); `cookies` on lets it set cookies (absent: off, it runs without them).
+   */
+  matomo?: { siteId: string; host: string; cookies?: 'off' | 'on' };
 }
 
 /**

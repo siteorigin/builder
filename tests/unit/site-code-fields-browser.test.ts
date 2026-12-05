@@ -226,6 +226,46 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { host: 'https://stats.riverside.example' } } });
   });
 
+  it('adds Matomo from its site ID, address and cookie choice, saves a later choice alone, and warns of its cookies only when it sets them (#3622)', async () => {
+    const cookies = () => page.getByRole('radiogroup', { name: 'Cookie use' });
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Matomo' }).click();
+    // Without cookies until the author chooses them.
+    expect(await cookies().getByRole('radio', { checked: true }).textContent()).toBe('Without cookies');
+    await page.getByRole('textbox', { name: 'Site ID' }).fill(' 7 ');
+    await page.getByRole('textbox', { name: 'Matomo address' }).fill('http://stats.riverside.example/matomo/');
+    await page.getByRole('button', { name: 'Add Matomo' }).click();
+    expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the https:\/\/ address of your Matomo/);
+    expect(await patches()).toEqual([]);
+    await page.getByRole('textbox', { name: 'Matomo address' }).fill('stats.riverside.example/matomo/');
+    await page.getByRole('button', { name: 'Add Matomo' }).click();
+    expect(await patches()).toEqual([{ integrations: { matomo: { siteId: '7', host: 'https://stats.riverside.example/matomo', cookies: 'off' } } }]);
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Matomo' }).click();
+    await page.getByRole('textbox', { name: 'Site ID' }).fill('7');
+    await page.getByRole('textbox', { name: 'Matomo address' }).fill('https://riverside.matomo.cloud');
+    await cookies().getByRole('radio', { name: 'With cookies' }).click();
+    await page.getByRole('button', { name: 'Add Matomo' }).click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } });
+    // Added: the choice saves alone as it is made, and the cookie warning follows it.
+    await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud' } } }));
+    expect(await page.getByText('It sets cookies').count()).toBe(0);
+    await cookies().getByRole('radio', { name: 'With cookies' }).click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { matomo: { cookies: 'on' } } });
+    await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } }));
+    expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    await mount('integrations', site({ privacyConsent: true, integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'on' } } }));
+    expect(await page.getByText('It sets cookies').count()).toBe(0);
+    // A hand edit's value is none of the choices: said, and replaced by choosing one.
+    await mount('integrations', site({ integrations: { matomo: { siteId: '7', host: 'https://riverside.matomo.cloud', cookies: 'yes' } } }));
+    expect(await page.getByText('Added, but left out of the website until its cookie use is corrected.').count()).toBe(1);
+    expect(await cookies().getByRole('radio', { checked: true }).count()).toBe(0);
+    const described = await cookies().getAttribute('aria-describedby');
+    expect(await page.locator(`[id="${described!.split(' ')[0]}"]`).textContent()).toBe('Choose Without cookies or With cookies.');
+    await cookies().getByRole('radio', { name: 'Without cookies' }).click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { matomo: { cookies: 'off' } } });
+  });
+
   const SCRIPT_ID = 'pa-AbC123xyz';
   /** Pastes as an author does: through the clipboard, over whatever the field holds. */
   const paste = async (field: Locator, text: string) => {
