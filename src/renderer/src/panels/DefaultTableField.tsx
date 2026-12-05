@@ -24,7 +24,8 @@ export function DefaultTableField({ state, def, prop }: { state: ProjectState; d
     // first: the mark is then planned once more on the project's own copy, with that cell in it.
     let snap = getState().snapshot;
     const workspace = snap?.workspaceKey;
-    for (let tries = 0; snap && snap.workspaceKey === workspace && tries < 2; tries++) {
+    // Only ever sent to the project it was planned on: a project opened meanwhile could share its IDs and revision.
+    for (let tries = 0; snap && snap.workspaceKey === workspace && getState().snapshot?.workspaceKey === workspace && tries < 2; tries++) {
       const now = snap.state.components[def.id];
       const op = now && tableMarkOp(now, prop, 'sampleDefault', on);
       if (!op) return;

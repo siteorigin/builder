@@ -47,7 +47,7 @@ export function tableSnippet(prop: string): string {
 
 /** Whether a property name can be the snippet's prop: one the schema accepts, and never the Table import's name. */
 function usableName(prop: string): boolean {
-  if (prop === 'Table') return false;
+  if (prop === 'Table' || prop === 'prototype') return false;
   try {
     checkPropName(prop);
     return true;

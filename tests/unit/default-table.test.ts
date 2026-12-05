@@ -99,7 +99,7 @@ describe('editing a design’s default table by step', () => {
     ]);
     // The cell keeps its formatting, not only its words.
     const done = tableOf(s, definitionId);
-    expect(done.rows.find((x) => x.id === t.rows[1].id)!.cells[t.columns[1].id]).toEqual([{ text: 'Two', bold: true }, { text: ' cups' }]);
+    expect(done.rows.find((x) => x.id === t.rows[1].id)!.cells[t.columns[1].id]).toEqual([{ text: 'Two', strong: true }, { text: ' cups' }]);
   });
 
   it('leaves a placement with its own table as it is', () => {
@@ -217,7 +217,7 @@ describe('the default table’s controls', () => {
   it('gives a code component a snippet that shows the property with the runtime Table', () => {
     expect(tableSnippet('hours')).toBe("<script>\n  import Table from '../runtime/Table.svelte';\n\n  let { hours } = $props();\n</script>\n\n<Table table={hours} />\n");
     // Names that would not compile, or would shadow the import, give the generic one.
-    for (const bad of ['default', 'Table', 'class', '2col']) expect(tableSnippet(bad)).toContain('<Table table={table} />');
+    for (const bad of ['default', 'Table', 'class', '2col', 'prototype']) expect(tableSnippet(bad)).toContain('<Table table={table} />');
     // A name that is not yet a valid one still gives code that compiles.
     expect(tableSnippet('')).toContain('<Table table={table} />');
   });
