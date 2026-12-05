@@ -18,12 +18,12 @@ export type { ComponentLineage };
 /**
  * Where a component comes from: the author's own (`own`, the assistant's included), the shared header and footer
  * (`shell`, the theme's and the project's own copies), the theme components the site has installed (`theme`), the rest
- * of the active theme's catalogue (`catalogue`), and the personal library, saved across projects (`saved`).
+ * of the active theme's catalogue (`catalog`), and the personal library, saved across projects (`saved`).
  */
-export type LibrarySource = 'own' | 'shell' | 'theme' | 'catalogue' | 'saved';
+export type LibrarySource = 'own' | 'shell' | 'theme' | 'catalog' | 'saved';
 
 /** The groups, in the order the library lists them. */
-export const LIBRARY_SOURCES: readonly LibrarySource[] = ['own', 'shell', 'theme', 'catalogue', 'saved'];
+export const LIBRARY_SOURCES: readonly LibrarySource[] = ['own', 'shell', 'theme', 'catalog', 'saved'];
 
 /** How often a component is placed, in the Inspector's words: "once", "3 times". */
 export const usedTimes = (n: number) => (n === 1 ? 'once' : `${n} times`);
@@ -82,7 +82,7 @@ export interface InstalledEntry extends EntryBase {
 
 /** A component of the active theme the project has not installed: placed nowhere yet. */
 export interface CatalogueEntry extends EntryBase {
-  source: 'catalogue';
+  source: 'catalog';
   /** The theme's own definition. */
   def: ComponentDefinition;
 }
@@ -163,9 +163,9 @@ export function componentLibrary(st: ProjectState, input: LibraryInput = {}): Li
     .sort(byName);
   const out: LibraryEntry[] = (['own', 'shell', 'theme'] as const).flatMap((source) => defs.filter((d) => sourceOf(d) === source).map((d) => installed(st, d, input.updates)));
   // The site's own theme only: one that isn't installed here (the project opens read-only) has no catalogue to offer.
-  if (want.has('catalogue'))
+  if (want.has('catalog'))
     for (const def of (findTheme(st.site.themeId)?.components ?? []).filter((c) => c.category !== 'shell' && !Object.hasOwn(st.components, c.id)).sort(byName))
-      out.push({ key: `theme:${def.id}`, source: 'catalogue', name: def.name, description: def.description ?? '', kind: def.kind, def, lineage: {} });
+      out.push({ key: `theme:${def.id}`, source: 'catalog', name: def.name, description: def.description ?? '', kind: def.kind, def, lineage: {} });
   if (want.has('saved'))
     for (const saved of input.saved ?? []) out.push({ key: `saved:${saved.id}`, source: 'saved', name: saved.name, description: saved.description ?? '', kind: saved.kind, saved, lineage: saved.lineage ?? {} });
   return out;
@@ -197,9 +197,9 @@ export interface LibraryRow<E extends LibraryEntry = LibraryEntry> {
  * can be further back than the one its lineage names, when that one is not listed.
  */
 export function forkFamilies<E extends LibraryEntry>(entries: readonly E[], st: ProjectState): LibraryRow<E>[] {
-  const listed = new Map(entries.filter((e) => e.source !== 'catalogue' && e.source !== 'saved').map((e) => [(e as InstalledEntry).def.id, e]));
+  const listed = new Map(entries.filter((e) => e.source !== 'catalog' && e.source !== 'saved').map((e) => [(e as InstalledEntry).def.id, e]));
   const parentOf = (e: E) => {
-    if (e.source === 'catalogue' || e.source === 'saved') return undefined;
+    if (e.source === 'catalog' || e.source === 'saved') return undefined;
     const seen = new Set<string>();
     for (let f = (e as InstalledEntry).def.provenance?.forkedFrom; f && !seen.has(f); f = Object.hasOwn(st.components, f) ? st.components[f].provenance?.forkedFrom : undefined) {
       if (listed.get(f)?.source === e.source) return f;
@@ -220,7 +220,7 @@ export function forkFamilies<E extends LibraryEntry>(entries: readonly E[], st: 
     if (shown.has(e)) return;
     shown.add(e);
     out.push({ entry: e, depth });
-    const own = e.source === 'catalogue' || e.source === 'saved' ? [] : (copies.get((e as InstalledEntry).def.id) ?? []);
+    const own = e.source === 'catalog' || e.source === 'saved' ? [] : (copies.get((e as InstalledEntry).def.id) ?? []);
     for (const c of [...own].sort(byName)) visit(c, 1);
   };
   for (const source of LIBRARY_SOURCES) {

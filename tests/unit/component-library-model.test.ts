@@ -48,7 +48,7 @@ const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name
 const SAVED = [saved({ id: 'sc_zebra0001', name: 'Zebra band' }), saved({ id: 'sc_alpha0001', name: 'Alpha card', kind: 'managed', code: true }), saved({ id: 'sc_coded0001', name: 'Coded badge', kind: 'code', code: true })];
 
 const names = (entries: readonly LibraryEntry[]) => entries.map((e) => e.name);
-const installedIn = (entries: readonly LibraryEntry[], id: string) => entries.find((e): e is InstalledEntry => e.source !== 'catalogue' && e.source !== 'saved' && e.def.id === id)!;
+const installedIn = (entries: readonly LibraryEntry[], id: string) => entries.find((e): e is InstalledEntry => e.source !== 'catalog' && e.source !== 'saved' && e.def.id === id)!;
 
 /** A copy of `from` the way Make unique or Duplicate leaves one: a definition of the project's, made from it. */
 function copyOf(s: ProjectState, from: string, id: string, name: string, over: Partial<ComponentDefinition> = {}) {
@@ -72,7 +72,7 @@ describe('componentLibrary groups (#3460)', () => {
     const rest = getTheme(s.site.themeId).components.filter((c) => c.category !== 'shell' && !Object.hasOwn(s.components, c.id));
     expect(rest.length).toBeGreaterThan(0);
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
-    expect(of('catalogue').map((e) => e.key)).toEqual(rest.sort(byName).map((c) => `theme:${c.id}`));
+    expect(of('catalog').map((e) => e.key)).toEqual(rest.sort(byName).map((c) => `theme:${c.id}`));
     // The personal library keeps the order it was listed in, each with its own kind.
     expect(of('saved').map((e) => [e.name, e.kind])).toEqual([
       ['Zebra band', 'managed'],
@@ -97,7 +97,7 @@ describe('componentLibrary groups (#3460)', () => {
     const { s } = site();
     const elsewhere = structuredClone(s);
     elsewhere.site.themeId = 'not-installed-here';
-    expect(componentLibrary(elsewhere).filter((e) => e.source === 'catalogue')).toEqual([]);
+    expect(componentLibrary(elsewhere).filter((e) => e.source === 'catalog')).toEqual([]);
   });
 
   it('works out only the groups asked for', () => {
@@ -265,8 +265,8 @@ describe('filterLibrary (#3460)', () => {
     expect(filterLibrary(lib, { sources: ['own'], kinds: ['managed'], usage: ['unused', 'needed'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([spare]);
     expect(filterLibrary(lib, { sources: ['own'], kinds: ['code'], usage: ['used', 'unused'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([badge]);
     // Nothing of the theme's catalogue or the personal library is placed here.
-    expect(filterLibrary(lib, { sources: ['catalogue', 'saved'], usage: ['unused'] })).toHaveLength(lib.filter((e) => e.source === 'catalogue' || e.source === 'saved').length);
-    expect(filterLibrary(lib, { sources: ['catalogue', 'saved'], usage: ['used', 'needed'] })).toEqual([]);
+    expect(filterLibrary(lib, { sources: ['catalog', 'saved'], usage: ['unused'] })).toHaveLength(lib.filter((e) => e.source === 'catalog' || e.source === 'saved').length);
+    expect(filterLibrary(lib, { sources: ['catalog', 'saved'], usage: ['used', 'needed'] })).toEqual([]);
     // A kind of the theme's: the Section is placed, inside Promo.
     expect(filterLibrary(lib, { sources: ['theme'], usage: ['used'] }).map((e) => (e as InstalledEntry).def.componentId)).toContain('layout.section');
     // An empty choice matches nothing; a filter left out narrows nothing.
