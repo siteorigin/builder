@@ -15,7 +15,7 @@ import { cancelAdding, confirmDisconnect, connectedAs, HostAccounts, useHostAcco
 import { RefreshCw } from 'lucide-react';
 import { disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import type { HostPanelProps } from './PublishPanel';
-import { connectedHow, focusTokenSteps, HeadMark, HostBlocked, HostHead, HostLink, HostProblem, HostSiteList, HostStatus, HostTokenForm, leadsWithHandedOver, refusedCause, refusedStatus, replaceIntro } from './HostPanelParts';
+import { connectedHow, HeadMark, HostBlocked, HostHead, HostLink, HostProblem, HostSiteList, HostStatus, HostTokenForm, leadsWithHandedOver, refusedCause, refusedStatus, replaceIntro } from './HostPanelParts';
 
 interface Problem {
   code: HostingErrorCode;
@@ -540,7 +540,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
       {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} add={false} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
-      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" notice={connection.browserSignInNotice} disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={(w) => (setSigningIn(w), w && setTokenFirst(false))} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => focusTokenSteps(root.current, tokenField.current)))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
+      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" notice={connection.browserSignInNotice} disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={(w) => (setSigningIn(w), w && setTokenFirst(false))} onUseToken={() => (setTokenFirst(true), (wantFocus.current = 'steps'))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
       {(!connected || replacing || who.adding) && (!signIn || tokenFirst || replacing) && (
         <HostTokenForm
           inputId={`${ids}-token`}
@@ -574,7 +574,19 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                 // A refused sign-in is signed in again: the same Netlify user keeps this connection (#2633). A browser
                 // sign-in is never replaced by a token.
                 method === 'oauth' && signIn ? (
-                  <HostSignIn provider="netlify" label="Sign in again" notice={connection.browserSignInNotice} disabled={off} onSignedIn={signedIn} onWaiting={setSigningIn} />
+                  <HostSignIn
+                    provider="netlify"
+                    label="Sign in again"
+                    notice={connection.browserSignInNotice}
+                    disabled={off}
+                    onSignedIn={signedIn}
+                    onWaiting={setSigningIn}
+                    beside={
+                      <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={checkAgain}>
+                        <RefreshCw size={13} aria-hidden /> Check again
+                      </button>
+                    }
+                  />
                 ) : (
                   <span className="host-panel-actions host-panel-refused">
                     {method !== 'oauth' && (

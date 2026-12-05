@@ -173,10 +173,11 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   const account = () => page.getByTestId('vercel-account').innerText();
   const button = (name: string) => card().getByRole('button', { name, exact: true });
   /**
-   * A listed project's own button, Use this site (one published to before) or Replace this site…: the list is folded
+   * A listed project's own button, Use this site (one published to before) or Replace this site…, named with its project
+   * (#2866 design pass): the list is folded
    * under Use a site already on Vercel, since making a new site leads (#2866). Counted whether or not the fold is open.
    */
-  const useButton = (name: string) => projects().locator('li', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).getByRole('button', { name: /^(Use this site|Replace this site…)$/, includeHidden: true });
+  const useButton = (name: string) => projects().locator('li', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) }).getByRole('button', { name: new RegExp(`^(Use this site|Replace this site…) ${name}$`), includeHidden: true });
   /** Opens the fold of the projects already on Vercel, if it is closed. */
   const openProjects = async () => {
     const fold = card().getByTestId('vercel-projects-fold');
@@ -220,12 +221,12 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('connects a token with Enter, links to Vercel’s token settings, and says who is connected', async () => {
     await open();
     expect(await account()).toBe('Not connected');
-    await button('Create a token in Vercel').click();
+    await button('Create an access token in Vercel').click();
     expect(await calls('open')).toEqual([['https://vercel.com/account/tokens']]);
     await button('Test and connect').click();
     expect(await card().getByRole('alert').innerText()).toContain('Paste your Vercel access token, then test it.');
     expect(await calls('connect')).toEqual([]);
-    const token = card().getByLabel('Access token');
+    const token = card().getByLabel('Access token', { exact: true });
     expect(await token.getAttribute('type')).toBe('password');
     await token.fill(TOKEN);
     await token.press('Enter');
@@ -287,12 +288,15 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await projects().getByTestId('vercel-was-published').count()).toBe(0);
   });
 
-  it('keeps a refused token in the field and says why', async () => {
+  it('empties the field as a refused token is sent, says why, and puts the focus back in it', async () => {
     await open("window.__connectFails = { ok: false, code: 'auth-rejected', message: 'Vercel refused the token: it may have expired or been revoked.' };");
-    await card().getByLabel('Access token').fill(TOKEN);
+    await card().getByLabel('Access token', { exact: true }).fill(TOKEN);
     await button('Test and connect').click();
     await expect.poll(() => card().getByRole('alert').innerText()).toContain('Vercel refused the token');
-    expect(await card().getByLabel('Access token').inputValue()).toBe(TOKEN);
+    // Never kept once sent (#2866), whatever Vercel answers: the field is empty, and has the focus for another.
+    expect(await card().getByLabel('Access token', { exact: true }).inputValue()).toBe('');
+    await expect.poll(() => page.evaluate('document.activeElement?.id')).toBe(await card().getByLabel('Access token', { exact: true }).getAttribute('id'));
+    expect(await card().getByLabel('Access token', { exact: true }).getAttribute('aria-invalid')).toBe('true');
     expect(await account()).toBe('Not connected');
   });
 
@@ -367,15 +371,15 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   it('connects another account beside the first, and says a browser sign-in would use the account signed in there', async () => {
     await open(CONNECTED + "window.__hostAccounts = [{ id: 'hc_0e0123456789abcdef012345', name: 'ada', method: 'oauth' }]; window.__nextAccount = { id: '" + CLIENT_ID + "', name: 'Client Co', method: 'token' };");
     await card().getByLabel('Account or team').waitFor();
-    expect(await card().getByLabel('Access token').count()).toBe(0);
-    await button('Paste a token for another account').click();
-    expect(await card().getByTestId('host-account-signin').innerText()).toBe('Signing in through the browser uses the account the browser is already signed in to at Vercel. To connect another account, sign out of Vercel in the browser first, or paste an API token for it.');
+    expect(await card().getByLabel('Access token', { exact: true }).count()).toBe(0);
+    await button('Add another account').click();
+    expect(await card().getByTestId('host-account-signin').innerText()).toBe('Signing in through the browser uses the account the browser is already signed in to at Vercel. To connect another account, sign out of Vercel in the browser first, or paste a token for it.');
     // One heading, the token made before it is pasted, and Cancel beside Test and connect (#3082).
     expect(await card().locator('.host-accounts-heading').innerText()).toBe('Add another Vercel account');
     expect(await card().innerText()).not.toMatch(/the other account|stays connected/i);
     const steps = card().getByRole('list', { name: 'Add another Vercel account', exact: true }).locator(':scope > li');
     expect(await steps.count()).toBe(2);
-    expect(await steps.nth(0).getByRole('button', { name: /Create a token in Vercel/ }).count()).toBe(1);
+    expect(await steps.nth(0).getByRole('button', { name: /Create an access token in Vercel/ }).count()).toBe(1);
     expect(await steps.nth(1).getByLabel('Access token', { exact: true }).count()).toBe(1);
     expect(await card().locator('.host-panel-row > button').allInnerTexts()).toEqual(['Test and connect', 'Cancel']);
     // Cancelled: closed, with nothing typed kept or said of it, and focus back on what opened it.
@@ -386,7 +390,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await expect.poll(() => card().getByLabel('Access token', { exact: true }).count()).toBe(0);
     await expect.poll(() => page.evaluate('document.activeElement?.dataset.testid')).toBe('host-account-add');
     expect(await card().getByRole('alert').count()).toBe(0);
-    await button('Paste a token for another account').click();
+    await button('Add another account').click();
     expect(await card().getByLabel('Access token', { exact: true }).inputValue()).toBe('');
     await card().getByLabel('Access token', { exact: true }).fill(TOKEN);
     await card().getByLabel('Access token', { exact: true }).press('Enter');
@@ -394,7 +398,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await calls('connect')).toEqual([['vercel', TOKEN]]);
     await expect.poll(() => accountPicker().locator('option').allInnerTexts()).toEqual(['ada', 'Client Co']);
     expect(await accountPicker().inputValue()).toBe(CLIENT_ID);
-    expect(await card().getByLabel('Access token').count()).toBe(0);
+    expect(await card().getByLabel('Access token', { exact: true }).count()).toBe(0);
   });
 
   it('opens on the account of the project in use, and says when the token no longer reaches it', async () => {
@@ -417,20 +421,22 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
   const ADDRESS = "window.__address = 'https://harbour-lane.vercel.app';";
   const REFUSED = { code: 'auth-rejected', message: 'Vercel refused the token: it may have expired or been revoked.' };
 
-  it('says a refused token once, in the account row with Replace token and Try again, never as connected (#3073)', async () => {
+  it('says a refused token once, in the account row with Replace token and Check again, never as connected (#3073)', async () => {
     await open(CONNECTED + BOUND + ADDRESS, false);
     await publishStopped(REFUSED);
-    await expect.poll(account).toBe('Vercel refused the saved token');
+    await expect.poll(account).toBe('Vercel refused the saved token for ada');
     expect(await card().locator('.host-panel-state.is-connected').count()).toBe(0);
     expect(await publish().getAttribute('aria-disabled')).toBe('true');
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
     expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
     expect(await card().innerText()).not.toContain('revoked');
-    expect(await button('Try again').count()).toBe(1);
+    expect(await button('Check again').count()).toBe(1);
+    // Replace token leads: the one filled button on the card.
+    expect(await card().locator('.btn-primary').allInnerTexts()).toEqual(['Replace token']);
     // A new token takes the refused one's place, for the same account: nothing of the refusal is left.
     await button('Replace token').click();
     // Two steps (#3082): the token is made, then pasted; no other account is added meanwhile.
-    expect(await card().locator('.host-steps > li').nth(0).getByRole('button', { name: /Create a token in Vercel/ }).count()).toBe(1);
+    expect(await card().locator('.host-steps > li').nth(0).getByRole('button', { name: /Create an access token in Vercel/ }).count()).toBe(1);
     expect(await card().locator('.host-steps > li').nth(1).getByLabel('Access token', { exact: true }).count()).toBe(1);
     expect(await card().locator('.host-steps > li').count()).toBe(2);
     expect(await card().getByTestId('host-account-add').count()).toBe(0);
@@ -442,16 +448,19 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
   });
 
-  it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
+  it('leaves no word of a refused token once Check again finds it works again (#3073)', async () => {
     await open(CONNECTED + BOUND + ADDRESS, false);
     await publishStopped(REFUSED);
-    await expect.poll(account).toBe('Vercel refused the saved token');
+    await expect.poll(account).toBe('Vercel refused the saved token for ada');
     await page.evaluate(`window.__listFails = ${JSON.stringify({ ok: false, ...REFUSED })}`);
-    await button('Try again').click();
-    await expect.poll(() => card().getByRole('alert').innerText()).toContain('revoked');
+    await button('Check again').click();
+    // Still refused: said, so a check that changed nothing is not silent, and the token is still to be replaced.
+    await expect.poll(() => card().getByRole('status').innerText()).toBe('Checked again: Vercel still refuses the saved token.');
+    expect(await account()).toBe('Vercel refused the saved token for ada');
+    expect(await button('Replace token').count()).toBe(1);
     expect(await publish().getAttribute('aria-disabled')).toBe('true');
     await page.evaluate('window.__listFails = undefined');
-    await button('Try again').click();
+    await button('Check again').click();
     await expect.poll(() => publish().getAttribute('aria-disabled')).toBeNull();
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
     expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|revoked/);
@@ -494,15 +503,31 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     expect(await calls('bind')).toEqual([]);
   });
 
-  it('says why the projects could not be listed, and tries again', async () => {
-    await open(CONNECTED + "window.__listFails = { ok: false, code: 'auth-rejected', message: 'Vercel did not let this token do that.' };");
-    await expect.poll(() => card().getByRole('alert').innerText()).toContain('did not let this token');
+  it('says why the projects could not be listed, and checks again', async () => {
+    await open(CONNECTED + "window.__listFails = { ok: false, code: 'failed', message: 'Vercel could not list the projects (error 503). Try again in a few minutes.' };");
+    await expect.poll(() => card().getByRole('alert').innerText()).toContain('could not list the projects');
     expect(await button('Disconnect').count()).toBe(1);
+    // Not a refusal: the token is not offered for replacing, and the head still says who is connected.
+    expect(await button('Replace token').count()).toBe(0);
+    expect(await account()).toBe('Connected as ada');
     await page.evaluate('window.__listFails = undefined');
-    await button('Try again').click();
+    await button('Check again').click();
     await card().getByLabel('Account or team').waitFor();
     expect(await card().getByRole('alert').count()).toBe(0);
     expect(await calls('list')).toEqual([['vercel', 'hc_0e0123456789abcdef012345'], ['vercel', 'hc_0e0123456789abcdef012345']]);
+  });
+
+  it('says a token a read of the projects found refused as refused, with Replace token beside Check again', async () => {
+    await open(CONNECTED + "window.__listFails = { ok: false, code: 'auth-rejected', message: 'Vercel did not let this token do that.' };");
+    await expect.poll(account).toBe('Vercel refused the saved token for ada');
+    expect(await card().getByRole('alert').innerText()).toBe('The token may have been deleted or have expired at Vercel. Replace it to keep publishing.');
+    expect(await card().locator('.btn-primary').allInnerTexts()).toEqual(['Replace token']);
+    expect(await button('Check again').count()).toBe(1);
+    await page.evaluate('window.__listFails = undefined');
+    await button('Check again').click();
+    await card().getByLabel('Account or team').waitFor();
+    await expect.poll(account).toBe('Connected as ada');
+    expect(await card().getByRole('alert').count()).toBe(0);
   });
 
   it('reads the projects again when asked, for one made at Vercel meanwhile', async () => {
@@ -515,9 +540,10 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
 
   it('leaves the focus where the author moved it while the projects are read', async () => {
     await open("window.__hold = ['list'];");
-    await card().getByLabel('Access token').fill(TOKEN);
-    await card().getByLabel('Access token').press('Enter');
-    await expect.poll(account).toBe('Connected');
+    await card().getByLabel('Access token', { exact: true }).fill(TOKEN);
+    await card().getByLabel('Access token', { exact: true }).press('Enter');
+    // The head names the account connected as soon as it is, without waiting on the projects.
+    await expect.poll(account).toBe('Connected as ada');
     await button('Disconnect').focus();
     await page.evaluate("window.__release('list')");
     await card().getByLabel('Account or team').waitFor();
@@ -587,7 +613,7 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
 
   it('shows a connection that finishes after the dialog is closed and opened again', async () => {
     await open("window.__hold = ['connect'];");
-    await card().getByLabel('Access token').fill(TOKEN);
+    await card().getByLabel('Access token', { exact: true }).fill(TOKEN);
     await button('Test and connect').click();
     await page.evaluate('window.__reopen()');
     // No second token is sent while the first is still being checked: the dialog opened again holds every destination,
@@ -631,6 +657,10 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
 
   it('takes no second change, and shows no other host, while a choice is still being saved', async () => {
     await open(CONNECTED + BOUND + "window.__hold = ['bind'];");
+    // Already publishing to a site here: the address starts empty rather than a name that is taken.
+    const address = card().getByLabel('Your website’s address', { exact: true });
+    expect(await address.inputValue()).toBe('');
+    await address.fill('harbour-lane-studio');
     await button('Create site').click();
     await expect.poll(() => calls('bind').then((c) => c.length)).toBe(1);
     // No other destination can be shown meanwhile, so the card is never shown again with the choice still on its way.
@@ -680,7 +710,8 @@ describe.skipIf(!browserInstalled)('Vercel on Publish to web (#2501)', { timeout
     await page.evaluate("window.__release('status')");
     await expect.poll(account).toBe('Not connected');
     expect(await calls('disconnect')).toEqual([['vercel', 'hc_0e0123456789abcdef012345']]);
-    await expect.poll(focused).toBe('Access token');
+    // The step to do next: making a token, as none is left to paste.
+    await expect.poll(async () => String(await focused()).trim()).toBe('Create an access token in Vercel');
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Connect Vercel below');
     expect(await publish().getAttribute('aria-disabled')).toBe('true');
   });

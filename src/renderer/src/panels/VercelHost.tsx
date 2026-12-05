@@ -155,7 +155,8 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
     // Only when the focus went with the control that had it (or is still on the Test and connect that just ran): never
     // taken from wherever the author moved it.
     const at = document.activeElement;
-    if (!at || at === document.body || at.getAttribute('role') === 'dialog' || (at as HTMLElement).matches('.host-panel-test, .host-panel-create button, .host-panel-head button')) to.focus();
+    if (!at || at === document.body || at.getAttribute('role') === 'dialog' || (at as HTMLElement).matches('.host-panel-test, .host-panel-create button') || (disconnected.current && (at as HTMLElement).matches('.host-panel-head button'))) to.focus();
+    disconnected.current = false;
   });
 
   /** One change at a time, with Publish held until it is done. */
@@ -215,6 +216,8 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
   // What Disconnect's answer is checked against: the question may be open while a publish starts or another account is shown.
   const disconnectNow = useRef({ disabled, connectionId });
   disconnectNow.current = { disabled, connectionId };
+  // Disconnect just done here: the focus it still holds is taken on to what is left, never otherwise.
+  const disconnected = useRef(false);
   const disconnect = async () => {
     // Asked first (#3080): projects that publish with the account then ask for another.
     if (working.current || disabled) return;
@@ -230,6 +233,7 @@ export function VercelHost({ connection, binding, bindings, mode, disabled, refr
         // Another account still connected is shown next; with none, the token field.
         // Another account still connected is shown next, its team picker first; with none, the steps to connect one.
         focusNext.current = who.accounts.length > 1 ? 'scope' : 'steps';
+        disconnected.current = true;
         if (connectionId) who.forget(connectionId);
         who.choose('');
         setReplacing(false);

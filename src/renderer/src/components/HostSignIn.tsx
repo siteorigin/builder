@@ -9,7 +9,7 @@
  * A sign-in still waiting when the card goes (the dialog closed, another host or project shown) is called off, so no
  * listener is left waiting for a browser no card is watching.
  */
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { HOSTING_PROVIDER_LABELS, namesInWords, type HostingConnectionMethod, type HostingConnectResult, type HostingPermissionNeed, type HostingProviderId, type HostingSignInRequest } from '@shared/hosting';
 import { api } from '../store';
@@ -78,9 +78,11 @@ export interface HostSignInProps {
   notice?: string;
   /** Drawn as the primary even though it is not the first sign-in (allowing what a blocked publish needs, say). */
   primary?: boolean;
+  /** Another action beside the button, in the same row (Check again in a refused block): the button needs no hint then. */
+  beside?: ReactNode;
 }
 
-export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel, notice, primary }: HostSignInProps) {
+export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaiting, onUseToken, onCancel, request, label: buttonLabel, notice, primary, beside }: HostSignInProps) {
   const noticeId = useId();
   // Focus follows the control that had it: to Cancel while the browser is open, back to the sign-in button after.
   const startRef = useRef<HTMLButtonElement>(null);
@@ -133,7 +135,9 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
     try {
       const r = await api.project.hostingSignIn(provider, request);
       if (n !== runs.current) return;
-      if (cancelRef.current && document.activeElement === cancelRef.current) focusNext.current = 'start';
+      // Back to the start button, unless a failure hands over to the token steps: the panel moves the focus there.
+      const handedOver = !r.ok && r.code !== 'cancelled' && r.code !== 'busy' && !request?.connectionId && !!callbacks.current.onUseToken;
+      if (!handedOver && cancelRef.current && document.activeElement === cancelRef.current) focusNext.current = 'start';
       setWaitingBoth(false);
       if (r.ok) return callbacks.current.onSignedIn(r);
       // Called off here, or by a token connected or a sign-out meanwhile: nothing more to say, nor of a Cancel retried.
@@ -204,7 +208,7 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
         </div>
       ) : (
         <div className="host-panel-actions">
-          <button type="button" ref={startRef} className={secondary && !primary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} aria-describedby={[adding ? '' : `${noticeId}-hint`, notice ? noticeId : ''].filter(Boolean).join(' ') || undefined} onClick={() => void start()}>
+          <button type="button" ref={startRef} className={secondary && !primary ? 'btn' : 'btn btn-primary'} aria-disabled={disabled || undefined} aria-describedby={[adding || request?.connectionId || beside ? '' : `${noticeId}-hint`, notice ? noticeId : ''].filter(Boolean).join(' ') || undefined} onClick={() => void start()}>
             {buttonLabel ?? `Sign in with ${label}`}
           </button>
           {/* Calling off another account being added: beside the action it calls off. */}
@@ -214,7 +218,8 @@ export function HostSignIn({ provider, disabled, secondary, onSignedIn, onWaitin
             </button>
           )}
           {/* Allowing more, or signing in again, from a block whose other action sits beside it: the button says it. */}
-          {!adding && !request?.connectionId && hint}
+          {beside}
+          {!adding && !request?.connectionId && !beside && hint}
           {tokenLink && (
             <button type="button" className="link-btn host-sign-in-token" aria-disabled={disabled || undefined} onClick={() => !disabled && onUseToken?.()}>
               Paste a token instead
