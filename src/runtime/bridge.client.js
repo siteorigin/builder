@@ -3932,7 +3932,7 @@ function pastedHref(raw) {
 /** The relationships an author can declare on a link (LINK_RELS in the editor), in their order. */
 const LINK_RELS = ['nofollow', 'sponsored', 'ugc'];
 /** What a link whose clicks are counted carries (LINK_EVENT_ATTR in the editor): the event's name, or empty for its words. */
-const LINK_EVENT_ATTR = 'data-so-event';
+const LINK_EVENT_ATTR = 'data-click-event';
 /** The authored relationships an anchor's rel holds: the security tokens a new tab adds are the site's, not the author's. */
 function authoredRels(a) {
   const has = new Set(String(a.getAttribute('rel') || '').toLowerCase().split(/[ \t\n\f\r]+/));
