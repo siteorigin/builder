@@ -7,7 +7,7 @@
  * limited to that post.
  */
 import type { ChatContext, ChatMention } from '@shared/api';
-import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { entryLabel, entryNoun, entryNounLower, keptPublishedAddresses, POSTS_COLLECTION_ID, postEntryNoun } from '@shared/collections';
 import type { EditOperation, OperationType } from '@shared/ops';
@@ -582,7 +582,8 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'source.upsert': 'wider',
   'source.remove': 'wider',
   // So is the Shopify connection (#3218): the session refuses it from an AI run, apart from the one change a Shopify
-  // tool's grant allows (#3222), which a whole-site run alone is offered.
+  // tool's grant allows (#3222), which a whole-site run alone is offered. A bind tool's remap of what one placement
+  // shows is judged by a page or a selection as the property write it amounts to (remapAsSetProp, #3604).
   'shopify.connect': 'wider',
   'shopify.disconnect': 'wider',
   'shopify.remapBinding': 'wider'
@@ -788,6 +789,32 @@ function checkLayoutOne(state: ProjectState, op: EditOperation, authority: Extra
   }
 }
 
+/**
+ * A Shopify bind tool's change of what a placement shows (#3604), as the property write it amounts to: a placement's own
+ * property, or one field of an item of its list, on a page or in the shell. A page or a selection judges it as that
+ * write, so a run limited to either may choose again what one of its own placements shows. Null for any other place
+ * (a component's starting value, a collection layout, a deeper path): that reaches every placement, so it stays wider.
+ */
+function remapAsSetProp(state: ProjectState, op: Extract<EditOperation, { type: 'shopify.remapBinding' }>, grants: AuthorityGrants): EditOperation | null {
+  // Only a bind tool's own change, whose grant the session checks again: never a remap the model wrote itself.
+  if (grants.shopifyWrite?.kind !== 'bind') return null;
+  const p = op.place as ValuePlace | undefined;
+  if (!p || typeof p !== 'object' || !Array.isArray(p.path) || 'definitionId' in p || !p.owner || (p.owner.kind !== 'page' && p.owner.kind !== 'shell') || p.path[0] !== 'props' || typeof p.path[1] !== 'string') return null;
+  const prop = p.path[1];
+  if (p.path.length === 2) return { type: 'instance.setProp', owner: p.owner, nodeId: p.nodeId, prop, value: op.to } as EditOperation;
+  if (p.path.length !== 4 || typeof p.path[2] !== 'number' || typeof p.path[3] !== 'string') return null;
+  let node: GraphNode | undefined;
+  try {
+    const nodes = getTree(state, p.owner).nodes;
+    node = Object.hasOwn(nodes, p.nodeId) ? nodes[p.nodeId] : undefined;
+  } catch {
+    return null;
+  }
+  const list = node?.kind === 'instance' && Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;
+  const item = Array.isArray(list) ? (list[p.path[2]] as { id?: unknown } | null | undefined) : undefined;
+  return typeof item?.id === 'string' && item.id ? ({ type: 'instance.setProp', owner: p.owner, nodeId: p.nodeId, prop, itemId: item.id, field: p.path[3], value: op.to } as EditOperation) : null;
+}
+
 function checkPageOne(state: ProjectState, op: EditOperation, authority: Extract<Authority, { kind: 'page' }>, grants: AuthorityGrants): string | null {
   const { label } = authority;
   if (!Object.hasOwn(state.pages, authority.pageId)) return `${label[0].toUpperCase()}${label.slice(1)} is no longer in the site.`;
@@ -816,6 +843,10 @@ function checkPageOne(state: ProjectState, op: EditOperation, authority: Extract
       break;
     case 'theme.refresh':
       return themeRefreshWithin(state, op, grants, label, (o) => mine(o));
+    case 'shopify.remapBinding': {
+      const write = remapAsSetProp(state, op, grants);
+      return write ? checkPageOne(state, write, authority, grants) : `${op.type} changes more than ${label}.`;
+    }
   }
   switch (OP_REACH[op.type] ?? 'wider') {
     case 'node':
@@ -885,6 +916,11 @@ function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Aut
   // Gone since it was selected (or never there): nothing is limited to it, not even an addition to its contract.
   if (!allowed.size) return 'The selected element no longer exists.';
   const sameOwner = (o: OwnerRef) => o.kind === authority.owner.kind && o.id === authority.owner.id;
+  // What a selected placement shows from the store, chosen again, is the property write it amounts to (#3604).
+  if (op.type === 'shopify.remapBinding') {
+    const write = remapAsSetProp(state, op, grants);
+    return write ? checkOne(state, write, authority, grants) : `${op.type} changes more than ${authority.label}.`;
+  }
   const part = selectedPart(state, authority);
   // A selected part reaches only what that part shows, never the component's design.
   if (op.type === 'theme.refresh') return authority.part ? `theme.refresh changes the design of the component the selected part is in, which is more than the part.` : themeRefreshWithin(state, op, grants, authority.label, (o, id) => sameOwner(o) && allowed.has(id));
