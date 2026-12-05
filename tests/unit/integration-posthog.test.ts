@@ -113,6 +113,9 @@ describe('PostHog', () => {
       // PostHog's snippet would rewrite the address to load its code from elsewhere, and its code would take it for the Cloud.
       [{ apiKey: KEY, host: 'https://us.i.posthog.com.example.org/ingest' }, /PostHog Cloud’s own address/],
       [{ apiKey: KEY, host: 'https://app.posthog.com' }, /PostHog Cloud’s own address/],
+      [{ apiKey: KEY, host: 'https://eu.posthog.com' }, /PostHog Cloud’s own address/],
+      [{ apiKey: KEY, host: 'https://ph.i.posthog.com-proxy.example' }, /PostHog Cloud’s own address/],
+      [{ apiKey: KEY, host: 'https://ph.example.com/x.i.posthog.com' }, /PostHog Cloud’s own address/],
       [{ apiKey: KEY, host: 'https://ph.example.com#x' }, /answers at/],
       [{ apiKey: KEY, host: 'https://' }, /answers at/]
     ] as const)

@@ -130,7 +130,20 @@ export function consentScript(key: string, policy: string, posthog: string | nul
 	// those this page can see wherever they may have been set, on the host or a domain above it, at the root or along the
 	// page's path, so none is sent once the page reloads. Another PostHog project's on the same host is left alone.
 	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/;
-	const posthogs = (name) => PH !== '' && (name.startsWith('ph_' + PH + '_') || name === '__ph_opt_in_out_' + PH);
+	const posthogs = (name) => PH !== '' && name.startsWith('ph_' + PH + '_');
+	// Where the site's PostHog keeps being told to stop: kept from a withdrawal until consent is given again, so it
+	// sends nothing more while the page goes (PostHog captures whenever it is absent).
+	const OPT_OUT = '__ph_opt_in_out_' + PH;
+	// Expires a cookie this page can see wherever it may have been set, on the host or a domain above it, at the root or
+	// along the page's path.
+	const expire = (...names) => {
+		if (!names.length) return;
+		const paths = ['/'], domains = [''], parts = location.hostname.split('.');
+		let at = '';
+		for (const segment of location.pathname.split('/').filter(Boolean)) paths.push((at += '/' + segment), at + '/');
+		for (let i = 0; i < parts.length - 1; i++) domains.push('; domain=' + parts.slice(i).join('.'));
+		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
+	};
 	const forget = () => {
 		if (PH) {
 			// The site's PostHog, while it runs, stops first: it sends nothing more (the page leaving included) and
@@ -139,7 +152,7 @@ export function consentScript(key: string, policy: string, posthog: string | nul
 				window.posthog?.opt_out_capturing?.();
 				window.posthog?.set_config?.({ disable_persistence: true });
 			} catch {}
-			// Its visitor's ID in local and session storage, under its project key, and the opt-out just written.
+			// Its visitor's ID in local and session storage, under its project key.
 			for (const name of ['localStorage', 'sessionStorage']) {
 				try {
 					const store = window[name];
@@ -147,13 +160,7 @@ export function consentScript(key: string, policy: string, posthog: string | nul
 				} catch {}
 			}
 		}
-		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n) || posthogs(n)));
-		if (!names.size) return;
-		const paths = ['/'], domains = [''], parts = location.hostname.split('.');
-		let at = '';
-		for (const segment of location.pathname.split('/').filter(Boolean)) paths.push((at += '/' + segment), at + '/');
-		for (let i = 0; i < parts.length - 1; i++) domains.push('; domain=' + parts.slice(i).join('.'));
-		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
+		expire(...new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n) || posthogs(n))));
 	};
 	let choice = read(), started = false, reopened = false, opener = null;
 	// What a form's Turnstile check goes by: the choice, on <html>, and word of each change to it.
@@ -207,6 +214,12 @@ export function consentScript(key: string, policy: string, posthog: string | nul
 		}
 		if (started || choice !== 'accept') return;
 		started = true;
+		// The site's PostHog was told to stop when consent was last withdrawn, and keeps that until it is told otherwise:
+		// with consent given, it starts free of it.
+		if (PH) {
+			try { localStorage.removeItem(OPT_OUT); } catch {}
+			expire(OPT_OUT);
+		}
 		const held = d.getElementById(${scriptString(CONSENT_TEMPLATE_ID)});
 		let ordered = [];
 		// The stylesheets still loading that a script after them would wait for in the page, so it does here too, though

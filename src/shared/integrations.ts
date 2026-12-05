@@ -215,9 +215,9 @@ function posthogProxyProblem(v: string): string | null {
   const problem = 'Enter the https:// address your PostHog proxy answers at, such as https://ph.example.com or https://www.example.com/ingest, or leave it empty.';
   try {
     const url = new URL(v);
-    // PostHog Cloud's own, or a host PostHog's snippet and code would take for it (it rewrites .i.posthog.com in the
-    // address, wherever it is): choosing the region says the same.
-    if (/(?:^|\.)posthog\.com$|\.i\.posthog\.com(?:\.|$)/.test(url.hostname)) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
+    // PostHog Cloud's own, or an address PostHog's snippet and code would take for it (the snippet rewrites
+    // .i.posthog.com wherever it is in the address): choosing the region says the same.
+    if (/(?:^|\.)posthog\.com$/.test(url.hostname) || v.includes('.i.posthog.com')) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
     const path = url.pathname.replace(/\/$/, '');
     return url.protocol === 'https:' && HOST.test(url.hostname) && /^(?:\/[A-Za-z0-9._~-]+)*$/.test(path) && `${url.origin}${path}` === v ? null : problem;
   } catch {
@@ -402,7 +402,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         { value: 'off', label: 'Off' },
         { value: 'on', label: 'On' }
       ]),
-      choice('autocapture', 'Autocapture', 'Off: PostHog records no clicks, form changes or heatmaps, only the pages seen and when they are left. On: it records those too, as your PostHog project allows.', [
+      choice('autocapture', 'Autocapture', 'Off: PostHog records no clicks, form changes or heatmaps. On: it records them, as your PostHog project allows. Pages seen and left are counted either way.', [
         { value: 'off', label: 'Off' },
         { value: 'on', label: 'On' }
       ])

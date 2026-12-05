@@ -228,7 +228,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_gat_checkout', 'session']);
   });
 
-  it('forgets the ID the site’s PostHog kept, in its cookie and in storage, once it has stopped, and keeps the rest (#3611)', async () => {
+  it('stops the site’s PostHog and forgets the ID it kept, in its cookie and in storage, keeps the rest, and starts it again on a yes (#3611)', async () => {
     const PH = 'phc_AbCdEf0123456789';
     const withPosthog = applyOperations(state, [{ type: 'site.update', integrations: { posthog: { apiKey: PH } } } as EditOperation]).state;
     await open({ head: publishedHead(withPosthog) });
@@ -250,19 +250,25 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       sessionStorage.setItem(`ph_${ph}_window_id`, 'w1');
       sessionStorage.setItem('step', 'keep');
       const told: string[] = [];
-      (window as unknown as { posthog: unknown }).posthog = {
+      (globalThis as unknown as { posthog: unknown }).posthog = {
         opt_out_capturing: () => (told.push(`opt out, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`), localStorage.setItem(`__ph_opt_in_out_${ph}`, '0')),
         set_config: (c: unknown) => told.push(`${JSON.stringify(c)}, ID ${localStorage.getItem(id) ? 'kept' : 'gone'}`)
       };
-      addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(told)));
+      (globalThis as unknown as Pick<Window, 'addEventListener'>).addEventListener('pagehide', () => sessionStorage.setItem('told', JSON.stringify(told)));
     }, [ID, OTHER, PH]);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
     expect((await context.cookies()).map((c) => c.name).sort()).toEqual([OTHER, 'session']);
     const [local, session, told] = await tab.evaluate(() => [Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort(), Object.keys(sessionStorage).sort(), JSON.parse(sessionStorage.getItem('told') ?? '[]')]);
-    expect(local).toEqual(['cart', OTHER]);
+    // Told to stop, it stays stopped while the page goes: PostHog captures whenever that is absent.
+    expect(local).toEqual([`__ph_opt_in_out_${PH}`, 'cart', OTHER]);
     expect(session).toEqual(['step', 'told']);
     expect(told).toEqual(['opt out, ID kept', '{"disable_persistence":true}, ID kept']);
+    // A yes again starts it free of that.
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    expect(await tab.evaluate(() => Object.keys(localStorage).filter((k) => !k.startsWith('so-consent')).sort())).toEqual(['cart', OTHER]);
   });
 
   it('expires them too in another tab that a withdrawal reloads, on its own path', async () => {
