@@ -27,10 +27,15 @@
  *   It follows page changes made without a reload itself, unless that is turned off in the site's Rybbit settings.
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
+ * - Microsoft Clarity: its tag with the project ID, as https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup
+ *   describes. It records sessions and sets cookies, and on a site that asks for consent it hears the visitor's choice
+ *   through Clarity's Consent API v2 (`consentv2`), as
+ *   https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2 describes: yes once they
+ *   accept (Integration.consent), no before a withdrawal reloads the page (generator/privacy-consent.ts). It follows page
+ *   changes made without a reload itself.
  * - Google Analytics: the Google tag (gtag.js) with the measurement ID, as
- *   https://developers.google.com/tag-platform/gtagjs/install describes. It is the one that sets cookies, and it tells
- *   Google the visitor's choice in Consent Mode v2 (googleTag). Every Google service on the page shares the one Google
- *   tag.
+ *   https://developers.google.com/tag-platform/gtagjs/install describes. It sets cookies, and it tells Google the
+ *   visitor's choice in Consent Mode v2 (googleTag). Every Google service on the page shares the one Google tag.
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -44,7 +49,7 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'googleAnalytics'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -85,6 +90,15 @@ interface IntegrationBase {
   fields: readonly IntegrationField[];
   /** The names of the cookies it sets, matched whole: a withdrawal of consent expires these (and only these) on the site's pages. */
   cookies?: RegExp;
+  /** What the handover README adds about it, after who holds its data. */
+  handover?: string;
+  /**
+   * For a service with a consent API of its own (the Google tag's signals are googleTag's), on a site that asks
+   * visitors for consent: `granted`, a script that follows its tags and waits with them, so it runs once the visitor
+   * accepts and tells the service so; `denied`, a script statement the consent script runs while the service is loaded,
+   * when the visitor's yes no longer holds, before the page reloads (consentDenials).
+   */
+  consent?: { granted: string; denied: string };
   /**
    * For a service that counts only the page a visitor first opens: a JavaScript function expression, called with
    * `{ url, title }` (the address bar's address and the document's title, once the page has changed) for each page the
@@ -265,6 +279,20 @@ const UMAMI_REPORTS = ['https://gateway.umami.is', 'https://api-gateway.umami.de
 /** Cloudflare's beacon, and where it reports visits. */
 export const CLOUDFLARE_BEACON = 'https://static.cloudflareinsights.com/beacon.min.js';
 const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
+/** Where Clarity's tag is served from (with the project ID after it), and the addresses it loads from and reports to. */
+export const CLARITY_TAG = 'https://www.clarity.ms/tag/';
+const CLARITY_REPORTS = ['https://scripts.clarity.ms', ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms`), 'https://c.bing.com'];
+/** A Clarity project ID: letters and digits, ten lower-case ones in the projects made today. */
+const CLARITY_ID = /^[A-Za-z0-9]{6,16}$/;
+/**
+ * What is typed for Clarity's project, as kept: an address pasted for it (its tag's, or the project's own in Clarity's
+ * dashboard) reduced to the ID in it, which keeps its case.
+ */
+function clarityIdText(v: unknown): string {
+  const t = trimmed(v);
+  const id = /^(?:https:\/\/)?(?:www\.clarity\.ms\/tag\/|clarity\.microsoft\.com\/projects\/view\/)([A-Za-z0-9]+)(?:[/?#]|$)/i.exec(t)?.[1];
+  return id ?? t;
+}
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 /** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
@@ -567,6 +595,40 @@ export const INTEGRATIONS: readonly Integration[] = [
     origins: [new URL(CLOUDFLARE_BEACON).origin, CLOUDFLARE_REPORTS]
   },
   {
+    id: 'clarity',
+    name: 'Microsoft Clarity',
+    summary: 'Heatmaps and recordings of visitors’ sessions. Sets cookies.',
+    links: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
+    // Its own on the site's domain, as Clarity's cookie list names them: _clck (its user ID) and _clsk (the session).
+    cookies: /^_cl(?:ck|sk)$/,
+    handover: 'it records visitors’ sessions',
+    fields: [
+      {
+        key: 'projectId',
+        label: 'Project ID',
+        info: 'The ID in your Clarity project’s Settings > Overview, also at the end of its tracking code’s clarity.ms/tag/ address.',
+        placeholder: 'abcde12345',
+        // Room for an address pasted for it, which is kept as the ID alone; the ID itself is at most 16 (CLARITY_ID).
+        max: ADDRESS_MAX,
+        missing: 'Enter the project ID from your Clarity project’s settings.',
+        text: clarityIdText,
+        problem: (v) => (CLARITY_ID.test(v) ? null : 'A Clarity project ID is a short code of letters and digits, such as abcde12345.')
+      }
+    ],
+    // The ID is letters and digits alone, so it needs no escaping. Clarity's queue first, so a call made before its tag
+    // has loaded (the consent signal, a sent form) waits for it, as Microsoft's own snippet sets it up.
+    tags: (s) =>
+      `<script>window.clarity = window.clarity || function () { (clarity.q = clarity.q || []).push(arguments); };</script>\n<script async src="${CLARITY_TAG}${s.projectId}"></script>`,
+    // Builder's banner asks about analytics alone: advertising storage stays denied.
+    consent: {
+      granted: `<script>clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });</script>`,
+      denied: `if (typeof window.clarity === 'function') window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });`
+    },
+    origins: [new URL(CLARITY_TAG).origin, ...CLARITY_REPORTS],
+    // An event of Clarity's (its client API's clarity('event', name)) is a name alone, so the form's name goes in it.
+    formEvent: () => ({ ready: 'window.clarity', send: `(form) => window.clarity('event', ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` })
+  },
+  {
     id: 'googleAnalytics',
     name: 'Google Analytics',
     summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
@@ -800,6 +862,17 @@ export function googleTag(ids: readonly string[], consent: boolean): string {
 export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean => usableIntegrations(site).some(({ integration: i }) => i.googleTagId);
 
 /**
+ * What the services the website runs hear when a visitor's yes no longer holds, before the page reloads
+ * (generator/privacy-consent.ts), one script statement each: every consent signal denied on the Google tag's queue (a
+ * command on it is a call's arguments, as gtag() pushes them; only a queue the tag made hears it), and each service with
+ * a consent API of its own told no (Integration.consent).
+ */
+export function consentDenials(site: Pick<SiteDoc, 'integrations'>): string[] {
+  const google = usesGoogleTag(site) ? [`if (Array.isArray(window.dataLayer)) window.dataLayer.push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));`] : [];
+  return [...google, ...usableIntegrations(site).flatMap(({ integration: i }) => (i.consent ? [i.consent.denied] : []))];
+}
+
+/**
  * The window event the published website's layout sends after each page a visitor moves to without a reload, for the
  * integrations that ask to hear of it (Integration.pageChanges), with `{ url, title }` as its detail
  * (generator/runtime-files.ts, PAGE_CHANGES_JS).
@@ -838,7 +911,8 @@ function pageChangeListener(id: IntegrationId, code: string, consent: boolean): 
  * What the integrations add to the published website's <head>, one tag per line: first the scripts that hand page
  * changes to the integrations that ask for them, so that on a site that asks for consent they are there as soon as
  * the visitor accepts, before any service's own code has loaded; then every integration's own tags, the Google
- * services together, as one Google tag where the first of them stands.
+ * services together, as one Google tag where the first of them stands. On a site that asks, a service with a consent
+ * API of its own has what tells it the visitor agreed (Integration.consent) after its tags, as all of it waits for that.
  */
 export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
   const usable = usableIntegrations(site);
@@ -847,7 +921,7 @@ export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyCon
   const google = [...new Set(usable.flatMap(({ integration: i, settings }) => (i.googleTagId ? [i.googleTagId(settings)] : [])))];
   let googled = false;
   const tags = usable.flatMap(({ integration: i, settings }) => {
-    if (!i.googleTagId) return [i.tags(settings)];
+    if (!i.googleTagId) return consent && i.consent ? [i.tags(settings), i.consent.granted] : [i.tags(settings)];
     if (googled) return [];
     googled = true;
     return [googleTag(google, consent)];

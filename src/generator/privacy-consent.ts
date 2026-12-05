@@ -1,5 +1,5 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { CONSENT_CHOICE_ATTR, GOOGLE_CONSENT_DENIED, asksConsent, integrationHead } from '@shared/integrations';
+import { CONSENT_CHOICE_ATTR, asksConsent, integrationHead } from '@shared/integrations';
 import { siteMount } from '@shared/crawler-policy';
 import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
@@ -22,8 +22,9 @@ import { formEventsScript } from './form-events';
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
  * or changing one, asks again. Opened again from its button, the banner shows the choice in force and closes without
- * changing it. Withdrawing consent tells the Google tag every consent signal is denied, expires the cookies its
- * integrations set (Integration.cookies) and reloads the page, so what loaded stops. The editor's preview has
+ * changing it. Withdrawing consent tells the Google tag every consent signal is denied and Microsoft Clarity no
+ * (consentDenials), expires the cookies its integrations set (Integration.cookies) and reloads the page, so what loaded
+ * stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
 
@@ -79,12 +80,12 @@ const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g
  * What waits is added as the page would have run it: the scripts that block the page in their order, then the deferred
  * ones and modules in theirs, with async ones left to run when they arrive. A withdrawal the browser will not store is
  * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer. A withdrawal
- * expires the cookies named by `cookies`, the integrations' own (integrationCookies), and no others. On a site with
- * the Google tag (`google`, see usesGoogleTag), a page whose trackers run tells Google every consent signal is denied
- * before a withdrawal, or a choice cleared elsewhere, reloads it: straight onto Google's queue, whatever the page's
- * other code made of its gtag().
+ * expires the cookies named by `cookies`, the integrations' own (integrationCookies), and no others. A page whose
+ * trackers run tells each service with consent signals no (`denials`, see consentDenials: the Google tag's, straight
+ * onto Google's queue whatever the page's other code made of its gtag(), and Microsoft Clarity's) before a withdrawal,
+ * or a choice cleared elsewhere, reloads it.
  */
-export function consentScript(key: string, policy: string, cookies: string, google = false): string {
+export function consentScript(key: string, policy: string, cookies: string, denials: readonly string[] = []): string {
   return `<script>(() => {
 	const d = document, root = d.documentElement, KEY = ${scriptString(key)}, POLICY = ${scriptString(policy)}, DAYS = ${CONSENT_DAYS};
 	const mark = Symbol.for('so-consent');
@@ -143,14 +144,9 @@ export function consentScript(key: string, policy: string, cookies: string, goog
 		for (let i = 0; i < parts.length - 1; i++) domains.push('; domain=' + parts.slice(i).join('.'));
 		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
 	};
-	// What the Google tag hears when the visitor's yes no longer holds, before the page reloads: a command on its queue
-	// is a call's arguments, as gtag() pushes them. Only a queue the tag made hears it, and nothing the page's other code
-	// did to it ever keeps the withdrawal from going ahead.
-	const deny = ${google ? `() => {
-		try {
-			if (Array.isArray(window.dataLayer)) window.dataLayer.push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));
-		} catch {}
-	}` : '() => {}'};
+	// What the services with consent signals hear when the visitor's yes no longer holds, before the page reloads: each
+	// on its own, and nothing the page's other code did to them ever keeps the withdrawal from going ahead.
+	const deny = ${denials.length ? `() => {${denials.map((statement) => `\n\t\ttry {\n\t\t\t${statement}\n\t\t} catch {}`).join('')}\n\t}` : '() => {}'};
 	let choice = read(), started = false, reopened = false, opener = null;
 	// What a form's Turnstile check goes by: the choice, on <html>, and word of each change to it.
 	const tell = () => {

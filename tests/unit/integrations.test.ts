@@ -225,7 +225,7 @@ describe('the analytics services', () => {
   });
 
   it('knows which services count the forms the website sends, and says where Plausible needs a goal to show them (#3613)', () => {
-    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'googleAnalytics']);
+    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics']);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
 
@@ -400,6 +400,7 @@ describe('what Site settings says of an added service (#3616)', () => {
       umami: { service: 'https://cloud.umami.is/', setting: 'https://docs.umami.is/docs/collect-data' },
       rybbit: { service: 'https://app.rybbit.io/', setting: 'https://rybbit.com/docs/script' },
       cloudflare: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
+      clarity: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
       googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
@@ -508,6 +509,92 @@ describe('Simple Analytics, Pirsch and Rybbit (#3609)', () => {
   });
 });
 
+describe('Microsoft Clarity (#3610)', () => {
+  const ID = 'abcde12345';
+  const TAG = `<script>window.clarity = window.clarity || function () { (clarity.q = clarity.q || []).push(arguments); };</script>\n<script async src="https://www.clarity.ms/tag/${ID}"></script>`;
+  const GRANTED = `<script>clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });</script>`;
+
+  it('keeps the project ID, from the ID or an address pasted for it, and refuses anything else', () => {
+    for (const typed of [` ${ID} `, `https://www.clarity.ms/tag/${ID}`, `WWW.Clarity.ms/tag/${ID}`, `https://clarity.microsoft.com/projects/view/${ID}/dashboard?date=Last%203%20days`])
+      expect(run(fresh(), integrations({ clarity: { projectId: typed } })).site.integrations, typed).toEqual({ clarity: { projectId: ID } });
+    // Its case is its own.
+    expect(run(fresh(), integrations({ clarity: { projectId: 'AbCdE12345' } })).site.integrations).toEqual({ clarity: { projectId: 'AbCdE12345' } });
+    // An address pasted for it passes the operation's own check too, as Site settings and the assistant send it.
+    expect(validateOperation({ type: 'site.update', integrations: { clarity: { projectId: `https://clarity.microsoft.com/projects/view/${ID}/dashboard` } } }).ok).toBe(true);
+    for (const ok of ['abc123', 'a'.repeat(16)]) expect(run(fresh(), integrations({ clarity: { projectId: ok } })).site.integrations, ok).toEqual({ clarity: { projectId: ok } });
+    for (const bad of ['abc12', 'abcde-12345', 'G-AB12CD34EF', '<script>', 'a'.repeat(17), 'https://www.clarity.ms/tag/', `http://www.clarity.ms/tag/${ID}`, `https://evil.example/tag/${ID}`])
+      expect(refusal(fresh(), integrations({ clarity: { projectId: bad } })), bad).toMatch(/^Microsoft Clarity: A Clarity project ID is a short code/);
+    expect(refusal(fresh(), integrations({ clarity: {} }))).toMatch(/^Microsoft Clarity: Enter the project ID/);
+    expect(validateOperation({ type: 'site.update', integrations: { clarity: { projectId: ID, extra: '1' } } }).ok).toBe(false);
+    // Edited, and removed, like any other.
+    const added = run(fresh(), integrations({ clarity: { projectId: ID } }));
+    expect(run(added, integrations({ clarity: { projectId: 'zyxwv98765' } })).site.integrations).toEqual({ clarity: { projectId: 'zyxwv98765' } });
+    expect(addedIntegrations(run(added, integrations({ clarity: null })).site)).toEqual([]);
+  });
+
+  it('loads its tag on every page at once while the site does not ask, with no consent signal', () => {
+    const s = run(fresh(), integrations({ clarity: { projectId: ID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }));
+    const head = integrationHead(s.site);
+    expect(head.startsWith(`${TAG}\n<script async src="https://www.googletagmanager.com/gtag/js`)).toBe(true);
+    expect(head).not.toContain('consentv2');
+    expect(publishedHead(s)).toContain(TAG);
+    expect(publishedHead(s)).not.toContain('consentv2');
+    expect(publishedHead(s)).not.toContain('<template');
+  });
+
+  it('waits for the visitor’s yes while the site asks, and tells Clarity the analytics yes once it is given', () => {
+    const s = run(fresh(), integrations({ clarity: { projectId: ID } }), { type: 'site.update', privacyConsent: true });
+    const { now, waits } = publishedHeadParts(s.site);
+    expect(now).toBe('');
+    expect(waits).toBe(`${TAG}\n${GRANTED}\n${formEventsScript(s.site)}`);
+    expect(showsConsent(s)).toBe(true);
+    const head = publishedHead(s);
+    expect(head.slice(0, head.indexOf('<template')).includes('clarity')).toBe(false);
+    expect(head).toContain(`<template id="${CONSENT_TEMPLATE_ID}">\n${TAG}\n${GRANTED}\n<script>`);
+    // The script that runs the choice tells it no and expires its cookies, and only its own, on a withdrawal.
+    expect(head).toContain(`window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' })`);
+    expect(head).not.toContain('dataLayer.push');
+    const names = new RegExp(`^(?:${integrationCookies(s.site)})$`);
+    expect(['_clck', '_clsk'].filter((n) => names.test(n))).toHaveLength(2);
+    expect(['_cl', '_clckx', '_ga', 'CLID', 'MUID'].filter((n) => names.test(n))).toEqual([]);
+    expect(head).toContain(`const TRACKED = new RegExp(${JSON.stringify(`^(?:${integrationCookies(s.site)})$`)});`);
+  });
+
+  it('tells Clarity and the Google tag no alike on a withdrawal, each on its own, beside Google Analytics', () => {
+    const s = run(fresh(), integrations({ clarity: { projectId: ID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }), { type: 'site.update', privacyConsent: true });
+    const head = publishedHead(s);
+    const deny = head.slice(head.indexOf('const deny = '), head.indexOf('let choice = '));
+    expect(deny.match(/try \{/g)).toHaveLength(2);
+    expect(deny).toContain(`window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }));`);
+    expect(deny).toContain(`window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });`);
+    // Both say yes once the visitor accepts, from what waits: Clarity after its tag, Google before gtag.js loads.
+    const { waits } = publishedHeadParts(s.site);
+    expect(waits).toContain(`${TAG}\n${GRANTED}\n<script>window.dataLayer`);
+    expect(waits).toContain("gtag('consent', 'update', { analytics_storage: 'granted' });");
+    // Their cookies both go on a withdrawal.
+    const names = new RegExp(`^(?:${integrationCookies(s.site)})$`);
+    expect(['_clck', '_clsk', '_ga', '_gid'].filter((n) => names.test(n))).toHaveLength(4);
+  });
+
+  it('counts a form sent as a Clarity custom event named for it', () => {
+    const s = run(fresh(), integrations({ clarity: { projectId: ID } }));
+    expect(integration('clarity').formEvent!({ projectId: ID })).toEqual({ ready: 'window.clarity', send: `(form) => window.clarity('event', "Form submitted: " + form)` });
+    expect(publishedHeadParts(s.site).now).toBe(`${TAG}\n${formEventsScript(s.site)}`);
+  });
+
+  it('says in Site settings’ text and the AI’s summary what it does', () => {
+    const s = run(fresh(), integrations({ clarity: { projectId: ID } }));
+    expect(projectSummary(s, 1).site).toMatchObject({ integrations: { clarity: { projectId: ID } } });
+    expect(integrationProblem(s.site, 'clarity')).toBeNull();
+    expect(integrationSettings(s.site, 'clarity')).toEqual({ projectId: ID });
+    // A hand edit it cannot use is reported, and left out of the website and the AI's summary.
+    s.site.integrations = { clarity: { projectId: 'not an id' } };
+    expect(integrationProblem(s.site, 'clarity')).toMatch(/^Project ID: A Clarity project ID is a short code/);
+    expect(integrationHead(s.site)).toBe('');
+    expect(projectSummary(s, 1).site).not.toHaveProperty('integrations');
+  });
+});
+
 describe('Builder’s hidden windows', () => {
   beforeEach(forgetOwnIntegrations);
   afterEach(forgetOwnIntegrations);
@@ -528,7 +615,11 @@ describe('Builder’s hidden windows', () => {
       'https://api.pirsch.io/hit?code=x',
       `https://app.rybbit.io/api/script.js`,
       `https://app.rybbit.io/api/site/tracking-config/${RYBBIT}`,
-      'https://app.rybbit.io/api/track'
+      'https://app.rybbit.io/api/track',
+      'https://www.clarity.ms/tag/abcde12345',
+      'https://scripts.clarity.ms/0.8.9/clarity.js',
+      ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms/collect`),
+      'https://c.bing.com/c.gif'
     ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
     expect(quietRequest('https://www.google.com/maps/embed', 'subFrame')).toBe(false);

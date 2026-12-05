@@ -185,6 +185,18 @@ describe('the handover section of an exported README', () => {
     for (const leak of ['zddEQ4e6', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
   });
 
+  it('says Microsoft Clarity records sessions, and that it sets cookies and waits for a yes on a site that asks (#3610)', () => {
+    const s = handoverSite();
+    s.site.integrations = { clarity: { projectId: 'abcde12345' } };
+    const off = projectHandover(s, trees(s));
+    expect(off).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions\n');
+    expect(off).not.toContain('abcde12345');
+    s.site.privacyConsent = true;
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions; it sets cookies, and loads only after a visitor agrees\n');
+    expect(text).not.toContain('abcde12345');
+  });
+
   it('leaks no credential from an address, a token or a name, and survives odd settings', () => {
     const base = handoverSite();
     const owner: OwnerRef = { kind: 'page', id: base.site.homePageId };

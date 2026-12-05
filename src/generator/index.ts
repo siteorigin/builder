@@ -177,7 +177,7 @@ import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSe
 import { webMcpOn } from '@shared/webmcp';
 import { siteGlobalCss } from '@shared/site-code';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_KEYS, CONSENT_SETTINGS, CONSENT_TEMPLATE_ID, consentPolicy, consentScript, consentStorageKey, publishedHeadParts, showsConsent } from './privacy-consent';
-import { integrationCookies, usesGoogleTag } from '@shared/integrations';
+import { consentDenials, integrationCookies } from '@shared/integrations';
 import { verificationHead } from '@shared/site-verification';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, searchPageRoute, searchPageRoutes, treeShowsBreadcrumb } from './structured-data';
@@ -5699,7 +5699,7 @@ export function globalCssFile(css: string): string {
  */
 export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
-  const held = showsConsent(state) ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state)), integrationCookies(state.site), usesGoogleTag(state.site))}` : '';
+  const held = showsConsent(state) ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state)), integrationCookies(state.site), consentDenials(state.site))}` : '';
   return [verificationHead(state.site), now, held].filter(Boolean).join('\n');
 }
 
