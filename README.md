@@ -202,7 +202,7 @@ Turn on **Developer mode** in Settings and the **Code workspace** opens the proj
 | **Images and fonts** | AVIF and WebP copies made on import, a list of where each image is used, replace everywhere, and your own fonts, with TTF and OTF converted to WOFF2. |
 | **Languages** | Pages linked to their translations, right-to-left text, and `hreflang` in the export. |
 | **Imports** | Posts and pages from a WordPress export, with Yoast, Rank Math and SEOPress search settings and the old addresses kept working, or posts from a folder of Markdown (Jekyll, Hugo, Eleventy and Astro front matter). |
-| **Site settings** | Business details for contact sections, the footer and structured data, site search, analytics (Fathom, Plausible, Simple Analytics, Pirsch, Umami, Rybbit, Cloudflare Web Analytics and Google Analytics) with an optional consent banner, and your own `<head>` code and CSS in Developer mode. |
+| **Site settings** | Business details for contact sections, the footer and structured data, site search, analytics (Fathom, Plausible, Simple Analytics, Pirsch, Umami, Rybbit, Cloudflare Web Analytics, Microsoft Clarity and Google Analytics) with an optional consent banner, and your own `<head>` code and CSS in Developer mode. |
 | **Client review** | Chosen pages captured at desktop and phone widths into one HTML file a client can open without Builder. |
 | **Everyday tools** | Find and replace across pages and posts, a command menu (Cmd/Ctrl+K) and right-click spelling suggestions. |
 

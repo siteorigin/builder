@@ -53,6 +53,10 @@ const SCRIPTS: Record<string, string> = {
   'https://cloud.umami.is/script.js': `window.umami = { track: (name, data) => (calls.push(['umami', name, data]), Promise.resolve({ ok: true })) };`,
   'https://app.rybbit.io/api/script.js': `window.rybbit = { event: (name, properties) => { calls.push(['rybbit', name, properties]); } };`,
   'https://static.cloudflareinsights.com/beacon.min.js': `window.cloudflareLoaded = true;`,
+  // Clarity's tag takes over the queue its snippet set up, then hears each call made after it.
+  'https://www.clarity.ms/tag/abcde12345': `const queued = window.clarity.q || [];
+window.clarity = (...a) => { if (a[0] === 'event') calls.push(['clarity', a[1]]); };
+for (const a of queued) window.clarity(...a);`,
   'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': `const run = (a) => { if (a[0] !== 'event') return; const { event_callback, ...params } = a[2]; calls.push(['ga', a[1], params]); setTimeout(event_callback, 10); };
 for (const a of dataLayer) run(a);
 dataLayer.push = (a) => run(a);`
@@ -85,13 +89,13 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
-    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com)\//, async (route) => {
+    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms)\//, async (route) => {
       if (delay) await new Promise((done) => setTimeout(done, delay));
       const body = SCRIPTS[route.request().url()];
       await (body === undefined ? route.abort() : route.fulfill({ contentType: 'text/javascript', body }));
     });
     // Anything the stand-ins do not answer (a report) never leaves.
-    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com)/, (route) => route.abort());
+    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms)/, (route) => route.abort());
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
 
@@ -129,6 +133,12 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await sent({ name: 'Ada' });
     expect(((await calls()) as unknown[][]).filter((c) => JSON.stringify(c).includes('newsletter'))).toHaveLength(7);
     expect(await calls()).toHaveLength(14);
+  });
+
+  it('records a sent form as a Clarity event named for it, queued until its tag has loaded (#3610)', async () => {
+    await open(publishedHead(site({ clarity: { projectId: 'abcde12345' } })), 300);
+    expect(await sent('contact')).toBe(1);
+    await expect.poll(calls).toEqual([['clarity', 'Form submitted: contact']]);
   });
 
   it('waits for a service whose script is still loading, and calls nothing once consent is withdrawn meanwhile', async () => {

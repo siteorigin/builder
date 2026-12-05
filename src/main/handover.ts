@@ -183,7 +183,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
     for (const { integration } of analytics) {
       // A site that asks holds every integration for the visitor's yes (publishedHeadParts), cookieless ones included.
       const held = asksConsent(site) ? `; it sets ${integration.cookies ? '' : 'no '}cookies, and loads only after a visitor agrees` : '';
-      lines.push(`- ${integration.name}: the service’s own account holds the data${held}`);
+      lines.push(`- ${integration.name}: the service’s own account holds the data${integration.handover ? `; ${integration.handover}` : ''}${held}`);
     }
     for (const name of verified) lines.push(`- ${name}: verification tag on every page; the site is verified under the account that set it up`);
   }

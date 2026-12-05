@@ -195,6 +195,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
   // Each of the twelve sections is in Site settings (#2896), in the group that holds it.
   it.each([
     ['Plausible', 'code', 'site-integrations'],
+    ['heatmaps', 'code', 'site-integrations'],
     ['Google Search Console', 'visibility', 'site-verification'],
     ['msvalidate', 'visibility', 'site-verification'],
     ['Head HTML', 'code', 'site-code'],

@@ -176,6 +176,35 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByRole('textbox', { name: 'Domain or script ID' }).getAttribute('aria-describedby')).toMatch(/^integration-plausible-setup /);
   });
 
+  it('adds Microsoft Clarity from an address pasted for its project, refuses a bad ID, changes it, and removes it (#3610)', async () => {
+    await mount('integrations', site());
+    await page.getByRole('button', { name: 'Add Microsoft Clarity' }).click();
+    const id = page.getByRole('textbox', { name: 'Project ID' });
+    await id.fill('abc-123');
+    await page.keyboard.press('Enter');
+    expect(await page.getByRole('alert').textContent()).toMatch(/^A Clarity project ID is a short code of letters and digits/);
+    expect(await patches()).toEqual([]);
+    await id.fill('https://clarity.microsoft.com/projects/view/abcde12345/dashboard');
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { clarity: { projectId: 'abcde12345' } } }]);
+    await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
+    await page.getByRole('textbox', { name: 'Project ID' }).fill('not an id');
+    await page.locator('#elsewhere').click();
+    expect(await page.getByText('A Clarity project ID is a short code of letters and digits').count()).toBe(1);
+    expect(await patches()).toHaveLength(1);
+    await page.getByRole('textbox', { name: 'Project ID' }).fill('https://www.clarity.ms/tag/zyxwv98765');
+    await page.locator('#elsewhere').click();
+    expect(await patches()).toHaveLength(2);
+    expect((await patches()).at(-1)).toEqual({ integrations: { clarity: { projectId: 'zyxwv98765' } } });
+    await page.getByRole('button', { name: 'Remove Microsoft Clarity' }).click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { clarity: null } });
+    // It says it sets cookies until visitors are asked, and then that it waits for them.
+    await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
+    expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    await mount('integrations', site({ privacyConsent: true, integrations: { clarity: { projectId: 'abcde12345' } } }));
+    expect(await page.getByText('Waits until a visitor accepts: Microsoft Clarity.').count()).toBe(1);
+  });
+
   it('adds Plausible from its two settings, sends each later change alone, and says what a bad address needs', async () => {
     await mount('integrations', site({ baseUrl: 'https://riverside.example/' }));
     await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
@@ -314,6 +343,12 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    // Microsoft Clarity says what it records, before it is added and once it is (#3610).
+    expect(await page.getByText('Heatmaps and recordings of visitors’ sessions. Sets cookies.').count()).toBe(1);
+    await mount('integrations', site({ integrations: { clarity: { projectId: 'abcde12345' } } }));
+    expect(await page.locator('#integration-clarity-summary').textContent()).toBe('Set up. Its code is on every page of the published website, never in the editor’s preview. It sets cookies: where visitors must agree first, turn on Ask visitors for consent.');
+    expect(await page.getByRole('textbox', { name: 'Project ID' }).inputValue()).toBe('abcde12345');
+    await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     await page.getByRole('switch', { name: 'Ask visitors for consent' }).click();
     expect(await patches()).toEqual([{ privacyConsent: true }]);
     await mount('integrations', site({ privacyConsent: true, headCode: '<script>1</script>', integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
