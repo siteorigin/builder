@@ -3227,9 +3227,11 @@ describe('page scope (#513)', () => {
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
     const createsCode = (req: CanonicalModelRequest) => JSON.stringify(req.tools.find((t) => t.name === 'apply_operations')?.parameters ?? {}).includes('"component.createCode"');
     const create = { type: 'component.createCode', name: 'Countdown', source: '<p>Soon</p>\n' };
+    // How code draws a table (#3444) is only a large model's: a focused run has no room for it in its window.
+    const drawsTables = (req: CanonicalModelRequest) => req.system.includes('Table.svelte') || JSON.stringify(req.tools).includes('Table.svelte');
     for (const answer of ['yes', 'no'] as const) {
-      const seen: Array<{ offered: boolean; runes: boolean }> = [];
-      const note = (req: CanonicalModelRequest) => seen.push({ offered: createsCode(req), runes: req.system.includes('Svelte 5 runes mode') });
+      const seen: Array<{ offered: boolean; runes: boolean; table: boolean }> = [];
+      const note = (req: CanonicalModelRequest) => seen.push({ offered: createsCode(req), runes: req.system.includes('Svelte 5 runes mode'), table: drawsTables(req) });
       const env = await setup(
         [
           (req) => {
@@ -3252,7 +3254,10 @@ describe('page scope (#513)', () => {
       env.orch.answer(r.runId!, asked(env)!.id!, asked(env)!.choices[answer === 'yes' ? 0 : 1]);
       while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
       const result = env.events.findLast((e) => e.message?.result)?.message?.result;
-      expect(seen, JSON.stringify(result)).toEqual([{ offered: false, runes: false }, { offered: answer === 'yes', runes: answer === 'yes' }]);
+      expect(seen, JSON.stringify(result)).toEqual([
+        { offered: false, runes: false, table: false },
+        { offered: answer === 'yes', runes: answer === 'yes', table: answer === 'yes' && !capabilities }
+      ]);
       expect(Object.values(env.session.state.components).some((d) => d.name === 'Countdown' && d.kind === 'code')).toBe(answer === 'yes');
     }
   });

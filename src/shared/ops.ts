@@ -580,6 +580,12 @@ const SITE_VERIFICATION_PATCH = z
   .strict()
   .describe('Google and Bing verification: the code or its <meta> tag. No Developer mode; "" removes one.');
 
+/** What component.createCode's properties take, and how each type reaches the code. */
+export const CODE_PROPERTIES_HELP =
+  'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included).';
+/** How code draws a table property (#3444, #3453): left out of a focused run's component.createCode, which has no room for it. */
+export const CODE_TABLE_HELP = ` ${TABLE_CODE_CONTRACT}`;
+
 export const OPERATION_SCHEMAS = {
   'page.create': z.object({
     type: z.literal('page.create'),
@@ -1371,9 +1377,7 @@ export const OPERATION_SCHEMAS = {
     properties: z
       .record(z.string(), z.unknown())
       .optional()
-      .describe(
-        'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included). ' + TABLE_CODE_CONTRACT
-      )
+      .describe(CODE_PROPERTIES_HELP + CODE_TABLE_HELP)
   }),
   'component.updateSource': z.object({
     type: z.literal('component.updateSource'),

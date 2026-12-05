@@ -1142,7 +1142,9 @@ const componentBuildGuidance = (inspect: boolean): string => `Making a new reusa
  * What new source must be to compile (the checks compile in runes mode), said before the first draft so it is not
  * learned from a refused one (#1113). In the instructions, since a grammar-constrained model reads no schema descriptions.
  */
-const CODE_SOURCE_GUIDANCE = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click. ${TABLE_CODE_CONTRACT} ${CODE_TEXT_NOTE}`;
+const CODE_SOURCE_BASICS = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click.`;
+/** How code draws a table property (#3444, #3453) and what data-so-text is for: left out of a small site run widened for a component, which has no room for it. */
+const CODE_SOURCE_GUIDANCE = `${CODE_SOURCE_BASICS} ${TABLE_CODE_CONTRACT} ${CODE_TEXT_NOTE}`;
 
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every
@@ -1488,7 +1490,7 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
   if (run.focused) {
     const text = focusedPrompt(state, run.mode, run.tools.some((t) => t.name === 'search_assets'), constrained, run.mode === 'definition' && run.tools.some((t) => t.name === 'inspect_element'), run.tools.some((t) => t.name === 'upsert_managed_component'), !!run.code);
     // A small site run offered code (widened from a page for a component) is told how new source must be written.
-    return run.mode === 'site' && offersCreateCode(run.tools) ? `${text}\n\nOnly when the user asks for code, write the component with apply_operations component.createCode. ${CODE_SOURCE_GUIDANCE}` : text;
+    return run.mode === 'site' && offersCreateCode(run.tools) ? `${text}\n\nOnly when the user asks for code, write the component with apply_operations component.createCode. ${CODE_SOURCE_BASICS}` : text;
   }
   const theme = getTheme(state.site.themeId);
   const preferred =

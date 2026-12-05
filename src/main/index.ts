@@ -197,8 +197,8 @@ async function reloadPacks(): Promise<void> {
 }
 /** Photographs component previews for Insert's thumbnails, in a hidden window of its own, while the editor is open. */
 const thumbCapturer = createThumbCapturer();
-controller.thumbCapture = (server, path) =>
-  win && !win.isDestroyed() ? thumbCapturer.capture(server, path) : Promise.resolve({ ok: false as const, message: 'The editor is closed.', transient: true });
+controller.thumbCapture = (server, path, frame) =>
+  win && !win.isDestroyed() ? thumbCapturer.capture(server, path, frame) : Promise.resolve({ ok: false as const, message: 'The editor is closed.', transient: true });
 /** Photographs the pages of a review edition (#1133), each in a hidden window of its own, while the editor is open. */
 const reviewShooter = createReviewShooter();
 controller.reviewShoot = (url, width, signal) =>
@@ -1161,6 +1161,9 @@ function registerIpc() {
   );
   handle('project:reviewAiTurn', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string' ? controller.reviewAiTurn(entryId, key) : { ok: false, message: 'Nothing to review.' }
+  );
+  handle('project:aiTurnCaptures', (entryId: unknown, key: unknown) =>
+    typeof entryId === 'string' && typeof key === 'string' ? controller.aiTurnCaptures(entryId, key) : { state: 'unavailable', message: 'Nothing to show.' }
   );
   handle('project:revertAiTurn', (entryId: unknown, expected: unknown, key: unknown) => {
     const { revision, history } = (expected ?? {}) as { revision?: unknown; history?: unknown };
