@@ -27,7 +27,7 @@ import { englishLanguageName } from '@shared/shell-languages';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { indexName, publishedEntryAt } from '@shared/inspect-target';
-import { MOTION_ENTRANCE_WORDS } from '@shared/motion';
+import { MOTION_ENTRANCE_WORDS, siteMotion } from '@shared/motion';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -333,6 +333,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
   /** Each list source as the run's earlier operations left it, so a later one is compared with that (#2870). */
   const sources = new Map<string, unknown>();
   const sourceBefore = (key: string, stored: () => unknown) => (sources.has(key) ? sources.get(key) : stored());
+  // The site's motion style as the run's operations so far have left it (token.setMotion).
+  let motionSoFar = siteMotion(before.tokens);
   ops.forEach((op, i) => {
     const res = (results[i] ?? {}) as Record<string, string | undefined>;
     switch (op.type) {
@@ -649,12 +651,19 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           op.mode === 'single' ? 'Gave the site one color palette' : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : ' that follows the visitor\'s device'}${op.regenerate ? ', made afresh' : ''}`,
           view({ kind: 'siteStyles', section: 'tok-color', ...(op.mode === 'single' ? {} : { scheme: 'dark' as const }) })
         );
-      case 'token.setMotion':
-        return plain(
-          op,
-          !op.motion ? 'Removed the site\'s motion style' : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed${op.motion.pageTransition === 'cross-fade' ? ', with pages that cross-fade' : ''}`,
-          view({ kind: 'siteStyles', section: 'tok-motion' })
-        );
+      case 'token.setMotion': {
+        // Said against the style as the run's earlier edits of it left it, so a change of the page transition alone says so.
+        const was = motionSoFar ?? { entrance: 'none', speed: 'standard' };
+        const fades = op.motion?.pageTransition === 'cross-fade';
+        const turned = fades !== (was.pageTransition === 'cross-fade');
+        motionSoFar = op.motion ? siteMotion({ motion: op.motion }) : undefined;
+        const sentence = !op.motion
+          ? 'Removed the site\'s motion style'
+          : turned && op.motion.entrance === was.entrance && op.motion.speed === was.speed
+            ? `Made the site's pages ${fades ? 'cross-fade into one another' : 'change at once'}`
+            : `Set the site's default section entrance to ${op.motion.entrance === 'none' ? 'none' : MOTION_ENTRANCE_WORDS[op.motion.entrance]}, at a ${op.motion.speed} speed${fades ? ', with pages that cross-fade' : turned ? ', with pages that change at once' : ''}`;
+        return plain(op, sentence, view({ kind: 'siteStyles', section: 'tok-motion' }));
+      }
       case 'token.resetAll':
         return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.create':

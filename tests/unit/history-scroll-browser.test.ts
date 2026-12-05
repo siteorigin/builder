@@ -10,7 +10,7 @@
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { HISTORY_SCROLL_JS, PAGE_FADE_ATTR, PAGE_FADE_MS, PAGE_TRANSITION_CSS, PAGE_TRANSITION_FILE, PAGE_TRANSITION_JS } from '@generator/runtime-files';
+import { HISTORY_SCROLL_JS, PAGE_FADE_ATTR, PAGE_TRANSITION_CSS, PAGE_TRANSITION_FILE, PAGE_TRANSITION_JS } from '@generator/runtime-files';
 import { RUNTIME_DIR, STYLES_DIR, generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { applyOperations } from '@engine/apply';
@@ -460,8 +460,8 @@ ${PAGE_TRANSITION_CSS}</style>
 <script type="module">import { keepHistoryScroll } from '/history-scroll.js'; import { crossFadePages } from '/${PAGE_TRANSITION_FILE}'; keepHistoryScroll(); crossFadePages(); startRouter(); window.started = true;</script>
 </head><body><main id="page" data-page="/">
 <h1 id="title">/</h1>
-<a id="to-other" data-route href="/other/">Another page</a><a id="to-third" data-route href="/third/">A third page</a>
-<div class="tall"></div>
+<a id="to-other" data-route href="/other/">Another page</a><a id="to-third" data-route href="/third/">A third page</a><a id="to-end" href="#end">To the end</a>
+<div class="tall"></div><h2 id="end">The end</h2>
 </main></body></html>`;
 
 describe.skipIf(!browserInstalled)('pages that cross-fade into one another, in Chromium (#3511)', () => {
@@ -505,7 +505,7 @@ describe.skipIf(!browserInstalled)('pages that cross-fade into one another, in C
   it('fades the page left behind out over the next, which is in place at the top and answers clicks at once', async () => {
     await tab.evaluate(`scrollTo({ top: 900, behavior: 'instant' })`);
     // Read as the fade starts, in the same task.
-    const during = await tab.evaluate<{ marker: string | null; hit: string | undefined; top: number; running: Array<{ on: string; name: string; duration: number }> }>(`(async () => {
+    const during = await tab.evaluate<{ marker: string | null; hit: string | undefined; top: number; running: Array<{ on: string; name: string; duration: number; to: string }> }>(`(async () => {
       await window.navigate('/other/');
       await document.activeViewTransition.ready;
       const r = document.getElementById('title').getBoundingClientRect();
@@ -513,7 +513,7 @@ describe.skipIf(!browserInstalled)('pages that cross-fade into one another, in C
         marker: document.documentElement.getAttribute('${PAGE_FADE_ATTR}'),
         hit: document.elementFromPoint(r.x + 5, r.y + 5)?.id,
         top: Math.round(scrollY),
-        running: document.getAnimations().map((a) => ({ on: a.effect.pseudoElement, name: a.animationName, duration: a.effect.getTiming().duration }))
+        running: document.getAnimations().map((a) => ({ on: a.effect.pseudoElement, name: a.animationName, duration: a.effect.getTiming().duration, to: a.effect.getKeyframes().at(-1).opacity }))
       };
     })()`);
     expect(await transitions()).toBe(1);
@@ -522,7 +522,7 @@ describe.skipIf(!browserInstalled)('pages that cross-fade into one another, in C
       hit: 'title',
       top: 0,
       // Only the page left behind is a picture, fading out at the site's ease over a quarter of a second.
-      running: [{ on: '::view-transition-old(root)', name: 'so-page-fade', duration: PAGE_FADE_MS }]
+      running: [{ on: '::view-transition-old(root)', name: 'so-page-fade', duration: 250, to: '0' }]
     });
     expect(await shown()).toBe('/other/');
     // SvelteKit was held only until the browser had its picture of the page.
@@ -543,6 +543,31 @@ describe.skipIf(!browserInstalled)('pages that cross-fade into one another, in C
     expect(await transitions()).toBe(1);
     await settled();
     expect(await moves()).toEqual([expect.objectContaining({ to: '/other/' }), expect.objectContaining({ to: '/third/' })]);
+  });
+
+  it('ends a fade at once when the visitor follows a link to a section mid-fade', async () => {
+    await tab.addStyleTag({ content: `html[${PAGE_FADE_ATTR}]::view-transition-old(root) { animation-duration: 5s !important; }` });
+    await tab.evaluate(`window.navigate('/other/').then(() => document.activeViewTransition.ready)`);
+    expect(await tab.evaluate('!!document.activeViewTransition')).toBe(true);
+    // The browser's own move to the section, which SvelteKit leaves alone: no onNavigate, only its popstate.
+    const section = await tab.evaluate<{ x: number; y: number }>(`(() => { const r = document.getElementById('to-end').getBoundingClientRect(); return { x: r.x + 20, y: r.y + 20 }; })()`);
+    await tab.mouse.click(section.x, section.y);
+    await tab.waitForFunction(`location.hash === '#end' && !document.activeViewTransition && !document.documentElement.hasAttribute('${PAGE_FADE_ATTR}')`, undefined, { timeout: 1000 });
+    expect(await transitions()).toBe(1);
+  });
+
+  it('fades the page as one picture, whatever names the site gives its own parts', async () => {
+    await tab.addStyleTag({ content: '#to-other, #to-third { view-transition-name: so-own-part; } #to-third { view-transition-name: so-other-part; }' });
+    const running = await tab.evaluate<string[]>(`(async () => {
+      await window.navigate('/other/');
+      await document.activeViewTransition.ready;
+      return document.getAnimations().map((a) => a.effect.pseudoElement);
+    })()`);
+    expect(running).toEqual(['::view-transition-old(root)']);
+    // The next page's named link is live under the fade.
+    const third = await tab.evaluate<string | undefined>(`(() => { const r = document.getElementById('to-third').getBoundingClientRect(); return document.elementFromPoint(r.x + 5, r.y + 5)?.id; })()`);
+    expect(third).toBe('to-third');
+    await settled();
   });
 
   it('puts the page back at once on Back and Forward, without a fade', async () => {
@@ -666,6 +691,7 @@ describe('the generated root layout', () => {
     expect(fadeCss(site)).toBe(true);
     // After the history keeper, so Back and Forward are held at once whatever the fade does.
     const layout = site.get('src/routes/+layout.svelte') ?? '';
+    expect(layout).toMatch(/^\tkeepHistoryScroll\(\);$/m);
     expect(layout.indexOf('crossFadePages();')).toBeGreaterThan(layout.indexOf('keepHistoryScroll();'));
     const preview = generateProject(on, { instrument: true });
     expect(fades(preview)).toBe(false);

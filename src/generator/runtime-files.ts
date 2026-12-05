@@ -1794,11 +1794,13 @@ export const PAGE_FADE_MS = 250;
  * and scroll from the first frame. Over an opaque page that is the same picture as fading one into the other.
  */
 export const PAGE_TRANSITION_CSS = `/* Pages cross-fade into one another (runtime/${PAGE_TRANSITION_FILE}): the page left behind fades out over the next. */
+html[${PAGE_FADE_ATTR}]::view-transition { pointer-events: none; }
+/* One picture of the whole page: nothing on it fades on its own, and the next page is never captured. */
+html[${PAGE_FADE_ATTR}] * { view-transition-name: none !important; }
+html[${PAGE_FADE_ATTR}="arrived"] { view-transition-name: none; }
+html[${PAGE_FADE_ATTR}]::view-transition-group(root) { animation: none; }
 @media (prefers-reduced-motion: no-preference) {
-  html[${PAGE_FADE_ATTR}]::view-transition { pointer-events: none; }
-  html[${PAGE_FADE_ATTR}]::view-transition-group(root) { animation: none; }
   html[${PAGE_FADE_ATTR}]::view-transition-old(root) { animation: so-page-fade ${PAGE_FADE_MS}ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-  html[${PAGE_FADE_ATTR}="arrived"] { view-transition-name: none; }
 }
 @keyframes so-page-fade { to { opacity: 0; } }
 `;
