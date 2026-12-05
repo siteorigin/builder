@@ -16,7 +16,7 @@ import { defFile, generateComponentsCss, generateManagedComponent, nestedOverrid
 import { renderedContent } from '@generator/checks';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
-import { managedComponentSchema, MANAGED_COMPONENT_ARGS } from '@agent/managed-component';
+import { managedComponentSchema, MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_FOCUSED_DESCRIPTION } from '@agent/managed-component';
 import { COMPONENT_BLUEPRINTS, blueprintSection, retrieveBlueprints } from '@agent/examples';
 import { findForbiddenShapes, OPEN_VALUE_KEY, toStrictSchema } from '@agent/strict-schema';
 import { envelopeInstructions, envelopeSchema } from '@agent/constrained';
@@ -1281,5 +1281,15 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     const strict = toStrictSchema(managedComponentSchema());
     expect(accepts(strict, JSON.parse(JSON.stringify(band())))).toBe(true);
     expect(accepts(strict, JSON.parse(JSON.stringify(band({ componentId: undefined, definitionId: BLOCK }))))).toBe(true);
+  });
+
+  it("keeps theme blocks and part styles out of a focused model's schema, which places only the site's components", () => {
+    const focused = toStrictSchema(managedComponentSchema(true));
+    const whole = band({ componentId: undefined, definitionId: BLOCK, styles: [{ property: 'marginBlockStart', value: tok('space.md') }] });
+    expect(accepts(focused, JSON.parse(JSON.stringify(whole)))).toBe(true);
+    expect(accepts(focused, JSON.parse(JSON.stringify(band())))).toBe(false);
+    expect(accepts(focused, JSON.parse(JSON.stringify({ ...whole, nodes: whole.nodes.map((n) => (n.id === 'stat' ? { ...n, styles: [{ part: 'value', property: 'color', value: tok('color.text') }] } : n)) })))).toBe(false);
+    expect(JSON.stringify(managedComponentSchema(true))).not.toContain('componentId (search_components)');
+    expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).not.toContain('componentId');
   });
 });

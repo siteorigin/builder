@@ -3221,7 +3221,7 @@ describe('page scope (#513)', () => {
     ['a small model', { toolCalling: 'constrained-json' as const }],
     // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
     // and page settings the focused macro tools carry (#1950), and request_tools' menu of what the request may ask for (#2342).
-    ['a native model with a small window', { contextWindowTokens: 27_600 }],
+    ['a native model with a small window', { contextWindowTokens: 27_500 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
