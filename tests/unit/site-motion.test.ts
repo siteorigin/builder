@@ -3,15 +3,18 @@
  * and undone in one step, and the one answer to which entrance a section or container gets and where it comes from: its
  * own choice, then its design's, then the site's, which reaches only the top-level sections of a page or of a
  * collection's entry or archive layout. `none` at each level, the shared header and footer, and the edits that move a
- * turned-off entrance around.
+ * turned-off entrance around. A theme's default style (#3510), which a site without its own shows, until it chooses
+ * another or turns it off.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ComponentDefinition, ElementNode, InstanceNode, OwnerRef, ProjectState, SiteMotion } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { siteMotion } from '@shared/motion';
+import { resolveSiteMotion, themeMotion } from '@catalogue/motion';
+import { findTheme, listThemes, registerPacks, type ThemePack } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { inheritedEntrance, resolveEntrance } from '@engine/entrance';
@@ -20,10 +23,10 @@ import { RUNTIME_DIR, STYLES_DIR, entryFile, generateProject, pageFile, publishe
 import { archiveFile } from '@generator/archive';
 import { siteEntries } from '@shared/collections';
 import { archivePages } from '@shared/archives';
-import { APPEAR_FILE, APPEAR_TIMING, usesAppear } from '@generator/appear';
+import { APPEAR_FILE, APPEAR_TIMING, siteEntrances, usesAppear } from '@generator/appear';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
-import { projectDesign } from './fixtures/packs';
+import { projectDesign, withoutThemeMotion } from './fixtures/packs';
 import { BANNER, HERO } from './fixtures/appear-designs';
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
@@ -58,6 +61,8 @@ const codeSection = (s: ProjectState, componentId = 'hero.split') =>
   })!;
 
 describe('the site’s motion style', () => {
+  // The site's own style, apart from the one Foundation gives a site without one (below).
+  withoutThemeMotion();
   it('validates the operation: an entrance and a speed it knows, or null', () => {
     expect(validateOperation({ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'brisk' } }).ok).toBe(true);
     expect(validateOperation({ type: 'token.setMotion', motion: { entrance: 'none', speed: 'leisurely' } }).ok).toBe(true);
@@ -176,6 +181,8 @@ describe('the site’s motion style', () => {
 });
 
 describe('the site’s motion style in the generated site (#3497)', () => {
+  // The site's own style, apart from the one Foundation gives a site without one (below).
+  withoutThemeMotion();
   const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
   /** What a page passes or puts on each of its top-level sections, in order: the placement's `so_appear`, or the container's `data-appear`. */
   const given = (files: Map<string, string>, s: ProjectState, pageId = s.site.homePageId) => (files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g) ?? []).map((m) => m.replace(/=\{("[^"]*")\}$/, '=$1'));
@@ -342,6 +349,8 @@ describe('the site’s motion style in the generated site (#3497)', () => {
 });
 
 describe('the site’s motion style on a collection’s layouts (#3506)', () => {
+  // The site's own style, apart from the one Foundation gives a site without one (below).
+  withoutThemeMotion();
   const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
   const plays = (files: Map<string, string>) => {
     const parts = [files.has(runtime), files.get('src/routes/+layout.svelte')!.includes('observeAppear'), files.get(`${STYLES_DIR}/site.css`)!.includes('so-appear-wait')];
@@ -483,6 +492,8 @@ describe('the site’s motion style on a collection’s layouts (#3506)', () => 
 });
 
 describe('the entrance a section or container gets', () => {
+  // The site's own style, apart from the one Foundation gives a site without one (below).
+  withoutThemeMotion();
   it('takes the placement’s choice, then its design’s, then the site’s, for a section built in the editor', () => {
     const { s: start, hero, design, def } = withHero();
     const root = def.tree!.rootIds[0];
@@ -692,5 +703,103 @@ describe('the entrance a section or container gets', () => {
     // The choice is that placement's: another placement of the new design takes the site's.
     const second = place(made.state, page(s), { id: (home(made.state).nodes[placement] as InstanceNode).definitionId });
     expect(resolveEntrance(second.s, page(s), second.id)).toEqual({ preset: 'lift', source: 'site' });
+  });
+});
+
+describe('a theme’s default motion style (#3510)', () => {
+  const LIFT: SiteMotion = { entrance: 'lift', speed: 'standard' };
+  const css = (s: ProjectState) => generateProject(s).get(`${STYLES_DIR}/site.css`)!;
+  const duration = (s: ProjectState) => Number(css(s).match(/--so-appear-duration: (\d+)ms/)?.[1]);
+  const homeGets = (s: ProjectState) => home(s).rootIds.map((id) => resolveEntrance(s, page(s), id));
+
+  it('is Lift at the standard speed for Foundation and its fixture, which every starter and kit follows without a style of its own', () => {
+    expect(findTheme('foundation')!.defaults?.motion).toEqual(LIFT);
+    expect(themeMotion('foundation-alt')).toEqual(LIFT);
+    const starters = ['blank', ...findTheme('foundation')!.siteKits!.map((k) => k.id)];
+    expect(starters.length).toBeGreaterThan(2);
+    for (const id of starters) {
+      const s = createStarterState(id, 'Motion Studio', id !== 'blank');
+      expect(Object.hasOwn(s.tokens, 'motion'), id).toBe(false);
+      expect(resolveSiteMotion(s), id).toEqual({ motion: LIFT, source: 'theme' });
+    }
+  });
+
+  it('plays on the top-level sections of a new site’s pages, from the site, as a style of its own would', () => {
+    const { s, hero } = withHero();
+    expect(homeGets(s).every((r) => r.preset === 'lift' && r.source === 'site')).toBe(true);
+    expect(siteEntrances(s, page(s))[hero]).toBe('lift');
+    expect(usesAppear(s)).toBe(true);
+    const files = generateProject(s);
+    expect(files.get(pageFile(home(s)))).toContain('so_appear={"lift"}');
+    expect(files.has(`${RUNTIME_DIR}/${APPEAR_FILE}`)).toBe(true);
+    // The same site with that style as its own generates the same files.
+    expect([...generateProject(apply(s, motion(LIFT)))]).toEqual([...files]);
+    // A section's own choice and its design's still come first.
+    expect(resolveEntrance(apply(s, appear(page(s), hero, 'none')), page(s), hero)).toEqual({ preset: undefined, source: 'off' });
+  });
+
+  it('gives way to the site’s own style, `none` included, and comes back once the site’s own is removed', () => {
+    const { s: start, hero } = withHero();
+    expect(duration(start)).toBe(600);
+    // Another entrance and speed of its own.
+    const fade = apply(start, motion({ entrance: 'fade', speed: 'brisk' }));
+    expect(resolveSiteMotion(fade)).toEqual({ motion: { entrance: 'fade', speed: 'brisk' }, source: 'site' });
+    expect(resolveEntrance(fade, page(fade), hero)).toEqual({ preset: 'fade', source: 'site' });
+    expect(duration(fade)).toBe(400);
+    // Turned off: the site's `none`, at the speed its sections' own entrances play.
+    const off = apply(start, motion({ entrance: 'none', speed: 'leisurely' }));
+    expect(homeGets(off).every((r) => r.preset === undefined && r.source === 'site')).toBe(true);
+    expect(siteEntrances(off, page(off))).toEqual({});
+    expect(usesAppear(off)).toBe(false);
+    expect(duration(apply(off, appear(page(off), hero, 'fade')))).toBe(800);
+    // Removed: the theme's again.
+    const back = apply(off, motion(null));
+    expect(resolveSiteMotion(back)).toEqual({ motion: LIFT, source: 'theme' });
+    expect(siteEntrances(back, page(back))[hero]).toBe('lift');
+  });
+
+  it('follows the theme through cached runs as the site sets and removes its own style', () => {
+    const cache = new GenerationCache();
+    const { s: start, hero } = withHero();
+    const run = (s: ProjectState, preset: string | null) => {
+      for (const opts of [{}, { instrument: true }]) {
+        const files = generateProject(s, opts, cache);
+        expect([...files]).toEqual([...generateProject(s, opts)]);
+        expect(files.get(pageFile(home(s)))!.includes(`so_appear={"${preset}"}`), String(preset)).toBe(preset !== null);
+        expect(files.has(`${RUNTIME_DIR}/${APPEAR_FILE}`)).toBe(preset !== null);
+      }
+    };
+    run(start, 'lift');
+    run(apply(start, motion({ entrance: 'none', speed: 'standard' })), null);
+    run(apply(start, motion({ entrance: 'scale-subtle', speed: 'standard' })), 'scale-subtle');
+    run(start, 'lift');
+    expect(siteEntrances(start, page(start))[hero]).toBe('lift');
+  });
+
+  describe('on a theme that declares none', () => {
+    // Foundation under another ID, without a default motion style: what a pack without one gives.
+    let kept: ThemePack[] = [];
+    beforeAll(() => {
+      kept = [...listThemes()];
+      const foundation = findTheme('foundation')!;
+      registerPacks([...kept, { ...foundation, id: 'still', name: 'Still', defaults: { siteKit: foundation.defaults?.siteKit } }]);
+    });
+    afterAll(() => registerPacks(kept));
+    const still = (s: ProjectState): ProjectState => ({ ...s, site: { ...s.site, themeId: 'still' } });
+
+    it('shows no style until the site chooses one, and the site’s own applies as on any theme', () => {
+      const { s: start, hero } = withHero();
+      const s = still(start);
+      expect(themeMotion('still')).toBeUndefined();
+      expect(resolveSiteMotion(s)).toBeUndefined();
+      expect(resolveEntrance(s, page(s), hero)).toEqual(NOTHING);
+      expect(homeGets(s).filter((r) => r.source === 'site')).toEqual([]);
+      expect(siteEntrances(s, page(s))).toEqual({});
+      const own = still(apply(start, motion({ entrance: 'scale-subtle', speed: 'brisk' })));
+      expect(resolveSiteMotion(own)).toEqual({ motion: { entrance: 'scale-subtle', speed: 'brisk' }, source: 'site' });
+      expect(homeGets(own).filter((r) => r.source === 'site').every((r) => r.preset === 'scale-subtle')).toBe(true);
+      // A theme ID no installed pack has declares nothing either.
+      expect(resolveSiteMotion({ ...s, site: { ...s.site, themeId: 'gone' } })).toBeUndefined();
+    });
   });
 });
