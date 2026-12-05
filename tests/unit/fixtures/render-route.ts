@@ -11,8 +11,11 @@ import { build, type Rolldown } from 'vite';
 
 const GEN = '\0gen:';
 
-/** The page's body HTML as the exported site prerenders it, without hydration comments. */
-export async function renderRoute(files: Map<string, string>, route: string): Promise<string> {
+/**
+ * The page's body HTML as the exported site prerenders it, without hydration comments unless `keep.comments` asks for
+ * them (as a browser meets the page). `keep.css` collects each compiled component's scoped styles.
+ */
+export async function renderRoute(files: Map<string, string>, route: string, keep: { comments?: boolean; css?: string[] } = {}): Promise<string> {
   const entry = `export { render } from 'svelte/server';\nexport { default as Page } from ${JSON.stringify(GEN + route)};`;
   const out = (await build({
     configFile: false,
@@ -39,8 +42,10 @@ export async function renderRoute(files: Map<string, string>, route: string): Pr
           if (!id.startsWith(GEN)) return null;
           const path = id.slice(GEN.length);
           const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
-          return { code, moduleType: 'js' };
+          if (!path.endsWith('.svelte')) return { code: source, moduleType: 'js' };
+          const compiled = compile(source, { filename: path, generate: 'server', runes: true });
+          if (compiled.css?.code) keep.css?.push(compiled.css.code);
+          return { code: compiled.js.code, moduleType: 'js' };
         }
       }
     ],
@@ -53,7 +58,8 @@ export async function renderRoute(files: Map<string, string>, route: string): Pr
     const file = join(dir, 'route.mjs');
     writeFileSync(file, chunk.code);
     const mod = (await import(pathToFileURL(file).href)) as { render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string }; Page: unknown };
-    return mod.render(mod.Page, { props: {} }).body.replace(/<!--[\s\S]*?-->/g, '');
+    const body = mod.render(mod.Page, { props: {} }).body;
+    return keep.comments ? body : body.replace(/<!--[\s\S]*?-->/g, '');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
