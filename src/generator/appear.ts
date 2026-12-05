@@ -429,7 +429,7 @@ const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'
  * records. Read in one pass, it may also count a value that never reaches a gate (`<p class="words">`), which only
  * ships the observer; a comparison (`=== 'words'`, `<= 'words'`) passes nothing.
  */
-const PASSES_GATED = /(?:(?<![=!<>])=(?!=)\s*\{?|:)\s*(["'`])(?:words|settle)\1/;
+const PASSES_GATED = /(?:(?<![=!<>])=(?!=)\s*(?:\{\s*)?|:\s*)(["'`])(?:words|settle)\1/;
 
 /** A code component's entrance its placements choose: the property, and the preset it shows when set to it. */
 export type CodeGate = { prop: string; preset: string };
