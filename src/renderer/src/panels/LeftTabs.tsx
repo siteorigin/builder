@@ -1,4 +1,4 @@
-import { FileText, Images, Layers, Library, Plus, SearchCheck, Settings2 } from 'lucide-react';
+import { Component, FileText, Images, Layers, Library, Plus, SearchCheck, Settings2 } from 'lucide-react';
 
 /** The rail's two groups (#2893), top first: the tools that open beside the page, then the workspaces that take the centre of the window. */
 export const RAIL_GROUPS = [
@@ -11,6 +11,9 @@ export const LEFT_TABS = [
   { id: 'pages', group: 'tools', label: 'Pages', icon: <FileText /> },
   { id: 'layers', group: 'tools', label: 'Layers', icon: <Layers /> },
   { id: 'insert', group: 'tools', label: 'Insert', icon: <Plus /> },
+  // Every component the site has or can use, in one place (#3469): its own, the header and footer, its theme's and the
+  // personal library's. The host's alone: no live-session guest has it.
+  { id: 'components', group: 'tools', label: 'Components', icon: <Component /> },
   { id: 'assets', group: 'tools', label: 'Assets', icon: <Images /> },
   // The Content workspace (#675): every collection's entries (a blog's posts, a team, projects), and the writer.
   { id: 'posts', group: 'workspaces', label: 'Content', icon: <Library /> },
@@ -20,10 +23,13 @@ export const LEFT_TABS = [
   { id: 'site', group: 'workspaces', label: 'Site settings', icon: <Settings2 /> }
 ] as const;
 
+/** The views Content mode (#2403) leaves out: Insert, whose changes it refuses, and Components, the site's design library. */
+export const DESIGN_TABS: ReadonlySet<string> = new Set(['insert', 'components']);
+
 /**
  * The views offered here, in the rail's order: for a live session's guest, those their role opens (`guest`, from
- * lib/remote-session); in Content mode (#2403), all but Insert, whose changes it refuses. Site settings stays, with only
+ * lib/remote-session); in Content mode (#2403), all but the design views (DESIGN_TABS). Site settings stays, with only
  * its Project group (#2897).
  */
 export const offeredTabs = (guest: ReadonlySet<string> | null, contentOn: boolean) =>
-  guest ? LEFT_TABS.filter((t) => guest.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => t.id !== 'insert') : LEFT_TABS;
+  guest ? LEFT_TABS.filter((t) => guest.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => !DESIGN_TABS.has(t.id)) : LEFT_TABS;

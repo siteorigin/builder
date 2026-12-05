@@ -29,6 +29,7 @@ import { SiteSettingsPanel, SiteSettingsView } from './panels/SiteSettings';
 import { LayersPanel } from './panels/LayersPanel';
 import { InsertPanel } from './panels/InsertPanel';
 import { AssetsPanel } from './panels/AssetsPanel';
+import { ComponentsPanel } from './panels/ComponentsPanel';
 import { Inspector } from './panels/Inspector';
 import { SiteStyles } from './panels/SiteStyles';
 import { HandoverCard, useHandoverWelcome } from './components/HandoverCard';
@@ -43,7 +44,7 @@ import { CodeWorkspace, ExportModal, NewCodeComponentModal, PageSourceModal, Sou
 import './panels/FindReplace.css';
 import './panels/ExportModal.css';
 import { CommandMenu } from './panels/CommandMenu';
-import { LEFT_TABS, offeredTabs } from './panels/LeftTabs';
+import { DESIGN_TABS, LEFT_TABS, offeredTabs } from './panels/LeftTabs';
 import { RightRail } from './panels/RightRail';
 import { shownDockView } from './lib/right-rail';
 import { Rail } from './panels/Rail';
@@ -597,7 +598,7 @@ export function Editor() {
   useEffect(() => {
     if (!contentOn) return;
     const s = getState();
-    if (s.leftTab === 'insert') setState({ leftTab: 'pages' });
+    if (s.leftTab && DESIGN_TABS.has(s.leftTab)) setState({ leftTab: 'pages' });
     // Site settings stays: its Project group, the design lock among it, is still the author's (#2897).
     if (s.rightTab === 'styles') setState({ rightTab: 'inspect' });
     if (s.definitionMode) setState({ definitionMode: null });
@@ -1142,6 +1143,7 @@ export function Editor() {
                     {t === 'posts' && <PostsPanel />}
                     {t === 'layers' && <LayersPanel />}
                     {t === 'insert' && <InsertPanel />}
+                    {t === 'components' && <ComponentsPanel />}
                     {t === 'assets' && <AssetsPanel narrow={shown.left < 240} />}
                     {t === 'seo' && <SeoPanel />}
                     {t === 'site' && <SiteSettingsPanel />}

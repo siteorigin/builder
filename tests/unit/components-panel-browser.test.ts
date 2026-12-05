@@ -1,0 +1,267 @@
+/**
+ * The Components tab (#3469), in a real browser with the editor's stylesheets: its four groups, search, each filter
+ * (Code only in Developer mode), both empty states, and selecting a card, which selects nothing on the page.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { SavedComponent } from '@shared/api';
+import type { OwnerRef, ProjectState } from '@shared/types';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://components-panel.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  `import ${renderer('styles/index.css')};`,
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { ComponentsPanel } from ${renderer('panels/ComponentsPanel')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  'registerPacks(window.__packs);',
+  "const snapshot = { state: window.__project, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], readOnly: null };",
+  "flushSync(() => useStore.setState({ screen: 'editor', snapshot, pageId: window.__project.site.homePageId, leftTab: 'components', modal: null, selection: null, settings: { ...(useStore.getState().settings ?? {}), developerMode: window.__dev, ai: { enabled: true } } }));",
+  'window.store = useStore;',
+  "flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'side-panel', style: { width: '320px', height: '100vh', display: 'flex' } }, h(ComponentsPanel))));"
+].join('\n');
+
+/**
+ * The preload bridge: every call answers nothing, as a function or a promise alike, except the personal library,
+ * which answers what the test saved.
+ */
+const BRIDGE = `
+  const answer = (path) => (path === 'project.savedComponents' ? window.__saved : null);
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => { const p = Promise.resolve(answer(path)); const r = () => undefined; r.then = p.then.bind(p); r.catch = p.catch.bind(p); r.finally = p.finally.bind(p); return r; }
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<{ script: string; styles: string }> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [{ name: 'components-panel', enforce: 'pre', resolveId: (id) => (id === '\0entry' ? id : null), load: (id) => (id === '\0entry' ? ENTRY : null) }],
+    build: { write: false, minify: false, cssCodeSplit: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const files = (Array.isArray(out) ? out[0] : out).output;
+  const chunk = files.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('the panel did not bundle');
+  return { script: chunk.code, styles: files.map((o) => (o.type === 'asset' && o.fileName.endsWith('.css') ? String(o.source) : '')).join('\n') };
+}
+
+const page$ = (id: string): OwnerRef => ({ kind: 'page', id });
+
+/** A business site with a Promo design placed on Home, an AI-made Hero band placed nowhere, and a Badge code component. */
+function withComponents(): ProjectState {
+  const s0 = createStarterState('business', 'Acme', false);
+  const home = page$(s0.site.homePageId);
+  let r = applyOperations(s0, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+  r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Promo' }]);
+  const promo = r.results[0].definitionId as string;
+  r = applyOperations(r.state, [{ type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' }]);
+  const s = structuredClone(r.state);
+  s.components.pc_ai = { ...structuredClone(s.components[promo]), id: 'pc_ai', name: 'Hero band', description: 'A tall opening band', tags: ['banner'], provenance: { createdBy: 'ai' } };
+  return s;
+}
+
+const SAVED: SavedComponent[] = [{ id: 'sc_zebra0001', digest: 'a'.repeat(24), name: 'Zebra band', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Old site', category: 'commerce', tags: ['zebrine'] }];
+
+describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page;
+  let errors: string[];
+  const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const load = async (state: ProjectState, { dev = false, saved = SAVED }: { dev?: boolean; saved?: SavedComponent[] } = {}) => {
+    page = await (await browser.newContext({ viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({
+        contentType: 'text/html; charset=utf-8',
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__saved = ${json(saved)}; window.__dev = ${json(dev)};</script><script src="/app.js"></script>`
+      });
+    });
+    await page.goto(`${SITE}/`);
+    // A page that never draws the panel says why.
+    await page
+      .getByRole('heading', { name: 'Components', exact: true })
+      .waitFor({ timeout: 15_000 })
+      .catch((e: Error) => {
+        throw new Error(`${e.message}\n${errors.join('\n')}`);
+      });
+  };
+
+  const groupNames = () => page.locator('.cmp-group h4').allTextContents();
+  const cards = (group: string) => page.getByRole('list', { name: group, exact: true }).locator('.cmp-card strong').allTextContents();
+  const filter = (name: string) => page.getByRole('group', { name: 'Show', exact: true }).getByRole('button', { name, exact: true });
+  const themeToggle = () => page.locator('.cmp-group[data-group="theme"]').getByRole('button', { name: 'In use', exact: true });
+  const search = () => page.getByRole('searchbox', { name: 'Search components' });
+
+  it('lists the four groups, each card with its reach and at most one badge', async () => {
+    await load(withComponents());
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    expect(await cards('Your components')).toEqual(['Badge', 'Hero band', 'Promo']);
+    expect(await cards('Header and footer')).toEqual(['Footer', 'Header']);
+    expect((await cards('Theme components')).length).toBeGreaterThan(5);
+    expect(await cards('Saved across projects')).toEqual(['Zebra band']);
+    const card = (name: string) => page.locator('.cmp-card', { has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
+    await expect.poll(() => card('Promo').locator('.cmp-reach').textContent()).toBe('1 placement on 1 page');
+    expect(await card('Promo').locator('.badge').count()).toBe(0);
+    expect(await card('Hero band').locator('.badge').allTextContents()).toEqual(['Made with AI']);
+    expect(await card('Badge').locator('.badge').allTextContents()).toEqual(['Code']);
+    expect(await card('Zebra band').locator('.cmp-reach').textContent()).toBe('Saved from Old site');
+    // Every card has one badge at most.
+    for (const n of await page.evaluate<number[]>('[...document.querySelectorAll(".cmp-card")].map((c) => c.querySelectorAll(".badge").length)')) expect(n).toBeLessThanOrEqual(1);
+    // Pictures: a project component's thumbnail, the theme's preview (or its sketch) for the theme's.
+    expect(await card('Promo').locator('.component-thumb[data-definition-id]').count()).toBe(1);
+    expect(await page.getByRole('list', { name: 'Theme components' }).locator('.component-thumb').count()).toBeGreaterThan(0);
+  });
+
+  it('searches names, descriptions, tags and categories, the personal library’s included', async () => {
+    await load(withComponents());
+    await search().fill('promo');
+    await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
+    expect(await cards('Your components')).toEqual(['Promo']);
+    await search().fill('opening band');
+    await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
+    expect(await cards('Your components')).toEqual(['Hero band']);
+    await search().fill('zebrine');
+    await expect.poll(groupNames).toEqual(['Theme components', 'Saved across projects']);
+    expect(await cards('Saved across projects')).toEqual(['Zebra band']);
+    // Its category, by the word the editor shows for it (commerce is Shop).
+    await search().fill('shop');
+    await expect.poll(() => cards('Saved across projects')).toEqual(['Zebra band']);
+    expect(await cards('Your components')).toEqual([]);
+  });
+
+  it('filters by In use, Unused and Made with AI, and offers Code only in Developer mode', async () => {
+    await load(withComponents());
+    expect(await page.getByRole('group', { name: 'Show', exact: true }).getByRole('button').allTextContents()).toEqual(['All', 'In use', 'Unused', 'Made with AI']);
+    await filter('In use').click();
+    await expect.poll(() => filter('In use').getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(() => cards('Your components')).toEqual(['Promo']);
+    expect(await groupNames()).not.toContain('Saved across projects');
+    await filter('Unused').click();
+    await expect.poll(() => cards('Your components')).toEqual(['Badge', 'Hero band']);
+    expect(await cards('Saved across projects')).toEqual(['Zebra band']);
+    await filter('Made with AI').click();
+    await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
+    expect(await cards('Your components')).toEqual(['Hero band']);
+    expect(await page.locator('.cmp-group[data-group="theme"] .cmp-note').textContent()).toBe('None of the theme’s components match.');
+    await filter('All').click();
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    await page.context().close();
+
+    await load(withComponents(), { dev: true });
+    await filter('Code').click();
+    // Every code component, the theme's among them; nothing saved here is code.
+    await expect.poll(() => cards('Your components')).toEqual(['Badge']);
+    expect(await groupNames()).not.toContain('Saved across projects');
+  });
+
+  it('narrows the theme’s components to those in use with the group’s own toggle', async () => {
+    await load(withComponents());
+    const all = (await cards('Theme components')).length;
+    const toggle = themeToggle();
+    await toggle.click();
+    await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(async () => (await cards('Theme components')).length).toBeLessThan(all);
+    expect((await cards('Theme components')).length).toBeGreaterThan(0);
+    expect(await page.locator('.cmp-group[data-group="theme"] .cmp-card[data-source="catalog"]').count()).toBe(0);
+    // The other groups stay as they were.
+    expect(await cards('Your components')).toEqual(['Badge', 'Hero band', 'Promo']);
+  });
+
+  it('selects a card, and nothing on the page', async () => {
+    await load(withComponents());
+    // Something selected on the page stays selected.
+    const onPage = await page.evaluate<unknown>('(() => { const s = window.store.getState(); const st = s.snapshot.state; const home = st.pages[st.site.homePageId]; const ref = { owner: { kind: "page", id: home.id }, instancePath: [], nodeId: home.rootIds[0] }; window.store.setState({ selection: ref }); return ref; })()');
+    const promo = page.locator('.cmp-card[data-source="own"]', { hasText: 'Promo' });
+    await promo.click();
+    await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.locator('.cmp-card[aria-pressed="true"]').count()).toBe(1);
+    expect(await page.evaluate('window.store.getState().selection')).toEqual(onPage);
+    // Kept through a search that hides it, and there again after.
+    await search().fill('zebra');
+    await expect.poll(() => promo.count()).toBe(0);
+    await search().fill('');
+    await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('offers New component and Ask the AI when the site has none of its own', async () => {
+    await load(createStarterState('business', 'Acme', false), { saved: [] });
+    const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
+    await expect.poll(() => empty.isVisible()).toBe(true);
+    expect(await groupNames()).toEqual(['Your components', 'Header and footer', 'Theme components']);
+    // Ask the AI opens Create component to build one with the AI; New component opens it to start blank.
+    await empty.getByRole('button', { name: 'Ask the AI to build one' }).click();
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'new-component', build: true });
+    await page.evaluate('window.store.setState({ modal: null })');
+    await empty.getByRole('button', { name: 'New component' }).click();
+    expect(await page.evaluate('window.store.getState().modal')).toEqual({ kind: 'new-component' });
+    // The theme group's own toggle narrows the theme alone: the offer stays.
+    await page.evaluate('window.store.setState({ modal: null })');
+    await themeToggle().click();
+    await expect.poll(() => themeToggle().getAttribute('aria-pressed')).toBe('true');
+    expect(await empty.isVisible()).toBe(true);
+  });
+
+  it('says when a search finds nothing, and Clear brings everything back', async () => {
+    await load(withComponents());
+    await themeToggle().click();
+    await filter('Made with AI').click();
+    await search().fill('nothing like this');
+    const empty = page.locator('.cmp-empty[data-empty="search"]');
+    await expect.poll(() => empty.textContent()).toContain('No components match “nothing like this”.');
+    // The theme's own toggle stays beside it, to be turned off on its own.
+    expect(await groupNames()).toEqual(['Theme components']);
+    expect(await themeToggle().getAttribute('aria-pressed')).toBe('true');
+    await empty.getByRole('button', { name: 'Clear' }).click();
+    await expect.poll(() => search().inputValue()).toBe('');
+    await expect.poll(() => filter('All').getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    // The theme's toggle is cleared too: its whole catalogue is back.
+    expect(await themeToggle().getAttribute('aria-pressed')).toBe('false');
+    expect(await page.locator('.cmp-group[data-group="theme"] .cmp-card[data-source="catalog"]').count()).toBeGreaterThan(0);
+    // Turned off on its own, the toggle leaves the search as it was.
+    await themeToggle().click();
+    await search().fill('nothing like this');
+    await expect.poll(groupNames).toEqual(['Theme components']);
+    await themeToggle().focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => themeToggle().getAttribute('aria-pressed')).toBe('false');
+    expect(await search().inputValue()).toBe('nothing like this');
+    expect(await page.locator('.cmp-empty[data-empty="search"]').count()).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => themeToggle().getAttribute('aria-pressed')).toBe('true');
+    // The toggle keeps focus throughout, never dropping it to the page (where Delete would act on the canvas).
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('In use');
+  });
+});

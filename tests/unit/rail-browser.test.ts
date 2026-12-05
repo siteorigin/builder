@@ -88,7 +88,7 @@ interface Shown {
   centre: string | null;
 }
 
-const TOOLS = ['Pages', 'Layers', 'Insert', 'Assets'];
+const TOOLS = ['Pages', 'Layers', 'Insert', 'Components', 'Assets'];
 // Site settings (#2894) is a workspace too, a viewer's and a collaborator's as Site details in Site styles was.
 const WORKSPACES = ['Content', 'SEO', 'Site settings'];
 const spring = { collectionId: 'posts', entryId: 'en_spring' };
@@ -160,6 +160,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
     ['a collaborator', 'collaborator', false, ['Pages', 'Layers', 'Insert'], WORKSPACES],
     ['a copy editor', 'copy-editor', false, ['Pages', 'Layers'], ['Content', 'SEO']],
     // Site settings stays in Content mode, with only its Project group (#2897).
+    // Components (#3469) is the host's alone, and a design view Content mode leaves out with Insert.
     ['Content mode', null, true, ['Pages', 'Layers', 'Assets'], WORKSPACES]
   ] as const)('keeps what %s has today, in its group', async (_who, role, contentOn, tools, spaces) => {
     await offer(role, contentOn);
@@ -319,7 +320,7 @@ describe.skipIf(!browserInstalled)('the left rail', () => {
   it('is one Tab stop, with the arrows, Home and End moving through both groups', async () => {
     expect(await stops()).toEqual(['Pages']);
     await item('Pages').focus();
-    for (const next of ['Layers', 'Insert', 'Assets', 'Content', 'SEO', 'Site settings', 'Pages']) {
+    for (const next of ['Layers', 'Insert', 'Components', 'Assets', 'Content', 'SEO', 'Site settings', 'Pages']) {
       await page.keyboard.press('ArrowDown');
       expect(await focused()).toBe(next);
       expect(await stops()).toEqual([next]);

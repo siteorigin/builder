@@ -8,7 +8,7 @@ import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
 import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
-import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
+import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
 import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
 import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
@@ -1751,6 +1751,9 @@ export interface SavedComponent {
   description?: string;
   /** How it goes into a page: as one of the page's sections, or as an element inside a layout. */
   role: 'section' | 'element';
+  /** Its category and tags, as the project it was saved from had them (#3469). Absent on a card saved without them. */
+  category?: ComponentCategory;
+  tags?: string[];
   /** Its own kind, as it was saved: a managed design can still bring code components with it (`code`). */
   kind: 'managed' | 'code';
   /** Where it came from, as the project it was saved from knew it (#3460). Absent: nothing known. */
