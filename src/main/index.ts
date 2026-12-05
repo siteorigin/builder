@@ -49,7 +49,7 @@ import { defKey, designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
-import { setToolsCheck, stopWarmers } from './runtime/manager';
+import { setSlowStartLog, setToolsCheck, stopWarmers } from './runtime/manager';
 import { stopToolsChecks, toolsChecker } from './runtime/tools-process';
 import { readInsertPlace } from './saved-components';
 import { stopPostReads } from './posts-import/process';
@@ -2392,6 +2392,8 @@ if (logging) {
   captureMainErrors(mainLog, { console, process });
   mainLog.write('start', launchLine());
   controller.webServerLog = (entry) => mainLog.write('web-server', entry);
+  // A preview start that worked but took its time, with how long each step took (#3416).
+  setSlowStartLog((line) => mainLog.write('preview', line));
   // A developer's trace holds this launch alone (trace.ts): the last launch's goes now, whether or not this one traces.
   // A build run from the source traces from here; a packaged one once its settings say Developer mode is on.
   if (app.isPackaged) clearTrace(TRACE_FILE);

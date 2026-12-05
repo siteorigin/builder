@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
 import { bundlePackages } from './bundle-packages';
+import { createTimer, formatMs, formatParts } from './create-timing';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
@@ -208,12 +209,15 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   // Starting is work too: nothing is collected before the server listens, and nothing at all if it never does.
   const starting = quiet.begin();
   try {
+    // Its parts are traced as each begins, and their times sent on with the server created (create-timing.ts, #3416).
+    const timer = createTimer((message) => post({ type: 'trace', message }));
     const s = await vite.createServer({
       root: dir,
       configFile: join(dir, 'vite.config.js'),
       logLevel: 'warn',
       clearScreen: false,
       plugins: [
+        ...timer.plugins,
         devPlugin(dir, marks ? count : undefined, marks ? { pageAsked: () => mark('runtime.previewPageAsked'), pageAnswered: () => mark('runtime.previewPageAnswered'), moduleLoaded: () => mark('runtime.previewModuleLoaded') } : undefined),
         clientManifestPlugin(dir),
         framePolicyPlugin(frameAncestorsCsp(packaged)),
@@ -248,8 +252,10 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
       }
     } as never);
     mark('runtime.serverCreated');
+    const parts = timer.done();
+    post({ type: 'create-parts', parts });
     step('listening');
-    post({ type: 'trace', message: 'server created; listening' });
+    post({ type: 'trace', message: `server created in ${formatMs(parts.reduce((all, p) => all + p.ms, 0))} (${formatParts(parts)}); listening` });
     held.attach(s as unknown as GateServer);
     gate = held;
     const ws = (s as unknown as { ws: Ws }).ws;
