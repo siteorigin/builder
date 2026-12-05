@@ -372,6 +372,8 @@
   .ss-btn-sample-btn.secondary { border-color: color-mix(in srgb, currentColor 52%, transparent); }
   .ss-btn-note { margin: -4px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
   .ss-motion { gap: 10px; }
+  .ss-motion-source { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .ss-motion-source > span { color: var(--text); }
   .ss-btn-fields { display: flex; flex-direction: column; gap: 10px; }
   .ss-btn-fields .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
   /* Fonts start their own part of Basics, after the brand colour and what it says. */
