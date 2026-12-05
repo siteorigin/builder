@@ -1589,16 +1589,11 @@ function findParallaxNodes(state: ProjectState): readonly string[] {
 
 /**
  * How a node's picture is framed for parallax, when some style gives it parallax: an image always, and a box (an
- * element) unless it is a carousel's track, whose children are its slides. A code component placed in a design frames
- * its root as its manifest says (codeFrameKind) when the design's rules give that node parallax (its look, or a
- * placement's override of the part it is), or the placement's own override of its root does. Undefined for every other node.
+ * element) unless it is a carousel's track, whose children are its slides. A component placed in a design is framed
+ * as the code component at the root of it is, through any designs between (see instanceFrame). Undefined for every other node.
  */
 function parallaxFrame(state: ProjectState, def: ComponentDefinition | null | undefined, node: GraphNode | undefined): ParallaxFrame | undefined {
-  if (node?.kind === 'instance') {
-    const placed = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-    const kind = placed?.kind === 'code' && !designCalled(state, placed) ? codeFrameKind(placed, 'root') : undefined;
-    return kind && (setsParallax(node.overrides?.root) || parallaxNodes(state).has(`${def?.id ?? ''}/${node.id}`)) ? kind : undefined;
-  }
+  if (node?.kind === 'instance') return instanceFrame(state, node);
   if (!node || (node.kind !== 'image' && node.kind !== 'element')) return undefined;
   if (!parallaxNodes(state).has(`${def?.id ?? ''}/${node.id}`)) return undefined;
   return node.kind === 'image' ? 'image' : isCarouselTrack(node) ? undefined : 'box';
@@ -1614,6 +1609,24 @@ function codeFrameKind(def: ComponentDefinition, partId: string): ParallaxFrame 
   const list = Object.hasOwn(def.parts, partId) ? def.parts[partId].styleControls : undefined;
   if (def.kind !== 'code' || !list?.includes('parallax')) return undefined;
   return list.includes('backgroundImage') ? 'box' : 'image';
+}
+
+/**
+ * How a placed component's root is framed: as the code component it is, or that the designs it places at their roots
+ * lead to, frames its root where that code's own placement turns Parallax on for it. A design passes nothing on to the
+ * code it places, so only that placement can; a placement of a design around it styles the same root, and its picture
+ * (a background image it puts in place of the code's own) moves in the same frame rather than lying still beneath it.
+ */
+function instanceFrame(state: ProjectState, node: InstanceNode): ParallaxFrame | undefined {
+  const seen = new Set<string>();
+  for (let at: InstanceNode | undefined = node; at && !seen.has(at.definitionId); ) {
+    seen.add(at.definitionId);
+    const placed = Object.hasOwn(state.components, at.definitionId) ? state.components[at.definitionId] : undefined;
+    if (placed?.kind === 'code') return designCalled(state, placed) ? undefined : codeParallaxFrame(placed, 'root', at.overrides?.root);
+    const root = placed?.kind === 'managed' && placed.tree ? placed.tree.nodes[placed.tree.rootIds[0]] : undefined;
+    at = root?.kind === 'instance' ? root : undefined;
+  }
+  return undefined;
 }
 
 /** How a part of a code component's placement is framed, where the placement's own override turns Parallax on for it. */
@@ -1981,7 +1994,7 @@ function addOverrideRules(
     // A code component's own styles are scoped, so its inner parts are reached only by the classes it is given.
     if (def.kind === 'code' && partId !== 'root') {
       const cls = nestedOverrideClass(owner, inst.id, partId);
-      addRules(rules, `.${cls}.${cls}.${cls}`, inst.overrides![partId], { ...overrideOpts(state, def, inst, partId, files, owner), wrap, grouped });
+      addRules(rules, `.${cls}.${cls}.${cls}`, inst.overrides![partId], { ...overrideOpts(state, def, inst, partId, files), wrap, grouped });
       continue;
     }
     // Doubled root selector: nested overrides must beat the nested definition's variant rules.
@@ -1991,7 +2004,7 @@ function addOverrideRules(
     // placed inside this one (in its slot). Its state rules name the class the part takes for this override instead,
     // as strong as the resting rule.
     const marker = nestedStateMarker(owner, def, inst, partId);
-    addRules(rules, sel, inst.overrides![partId], { ...overrideOpts(state, def, inst, partId, files, owner), wrap, grouped, ...(marker ? { stateSelector: `.${marker}`.repeat(3) } : {}) });
+    addRules(rules, sel, inst.overrides![partId], { ...overrideOpts(state, def, inst, partId, files), wrap, grouped, ...(marker ? { stateSelector: `.${marker}`.repeat(3) } : {}) });
   }
 }
 
@@ -2023,7 +2036,7 @@ function stylesCode(state: ProjectState, placed: ComponentDefinition, partId: st
   return false;
 }
 
-function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: InstanceNode, partId: string, files?: Map<string, string>, owner?: ComponentDefinition): RuleOpts {
+function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: InstanceNode, partId: string, files?: Map<string, string>): RuleOpts {
   const nodeId = def.parts[partId]?.nodeId ?? def.tree?.rootIds[0] ?? '';
   return {
     link: def.tree?.nodes[nodeId]?.kind === 'link',
@@ -2032,8 +2045,7 @@ function overrideOpts(state: ProjectState, def: ComponentDefinition, inst: Insta
     under: [def.tree?.nodes[nodeId]?.styles, ...selectedVariantStyles(def, inst.variants, nodeId)].filter(Boolean) as ResponsiveStyles[],
     important: stylesCode(state, def, partId),
     media: mediaFor(state, designMedia(state, def, nodeId) || hasBackgroundImage(inst.overrides?.[partId]), files),
-    // A code root placed in a design is framed wherever the design frames it (see parallaxFrame), so every rule on it agrees.
-    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]) ?? codeParallaxFrame(def, partId, inst.overrides?.[partId]) ?? (owner && partId === 'root' ? parallaxFrame(state, owner, inst) : undefined)
+    frame: parallaxFrame(state, def, def.tree?.nodes[nodeId]) ?? codeParallaxFrame(def, partId, inst.overrides?.[partId])
   };
 }
 
@@ -4453,12 +4465,10 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
   if (takesEager(ctx.state, def)) {
     if (!ctx.items.length && (ctx.def || ctx.firstSection)) attrs.push(ctx.def ? 'so_eager={so_eager}' : 'so_eager={true}');
   }
-  // A code placement that turns Parallax on for a part its code frames tells the code which, on a page or in a design,
-  // where the design's own rules can frame its root too (see parallaxFrame).
+  // A code placement that turns Parallax on for a part its code frames tells the code which, on a page or in a design.
   if (def.kind === 'code') {
-    const drifting = new Set(Object.keys(node.overrides ?? {}).filter((pid) => codeParallaxFrame(calledFor(def, design, pid), pid, node.overrides![pid])));
-    if (ctx.def && parallaxFrame(ctx.state, ctx.def, node)) drifting.add('root');
-    if (drifting.size) attrs.push(`so_px={${js(Object.fromEntries([...drifting].sort().map((pid) => [pid, true])))}}`);
+    const drifting = Object.keys(node.overrides ?? {}).filter((pid) => codeParallaxFrame(calledFor(def, design, pid), pid, node.overrides![pid])).sort();
+    if (drifting.length) attrs.push(`so_px={${js(Object.fromEntries(drifting.map((pid) => [pid, true])))}}`);
   }
   // Instance overrides at page level are applied through generated override classes. Code components get the
   // same map, and their root override also through `class`, which every code component places on its root.

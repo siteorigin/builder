@@ -211,28 +211,39 @@ describe("Foundation's centred hero inside a design", () => {
     expect(framed(await route(s, files)).boxes).toHaveLength(1);
   });
 
-  it('frames it where a placement of the design turns Parallax on for the part the hero is, so its photograph moves', async () => {
-    const { s: base, design, placed } = wrapped({});
-    expect(partStyleControls(design, 'root')).toContain('parallax');
-    let s = parallax(base, placed.id, 'root', 'subtle');
-    s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
-    const files = generateProject(s);
-    expect(files.get(defFileOf(design))).toContain(`so_px={${JSON.stringify({ root: true })}}`);
-    const css = allCss(files);
-    expect(css).toContain(PARALLAX_CSS);
-    // The placement's photograph goes to the moving layer, and the box paints it only while the layer is hidden.
-    expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
-    expect(css).toMatch(/--so-bg-image: var\(--so-px-hide, url\("\/assets\/field\.jpg"\)\)/);
-    expect(framed(await route(s, files)).boxes).toHaveLength(1);
+  it('offers no Parallax on the design’s own root: its placements pass nothing on to the hero’s code', () => {
+    const { design } = wrapped({});
+    expect(partStyleControls(design, 'root')).toEqual(expect.arrayContaining(['background', 'backgroundImage']));
+    expect(partStyleControls(design, 'root')).not.toContain('parallax');
   });
 
-  it('moves the photograph a placement of the design puts in place of the design’s own', () => {
+  it('moves the photograph a placement of the design puts in place of the design’s own, never painting it still beneath', async () => {
     const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
     const s = apply(base, [{ type: 'node.setStyle', owner: pageOwner(base), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
     const css = allCss(generateProject(s));
-    // Never painted still on the box while the design's photograph moves over it.
     expect(css).not.toMatch(/--so-bg-image: url\("\/assets\/field\.jpg"\)/);
     expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
+    // Still, it is the box's own picture, where the moving one would be.
+    expect(css).toMatch(/--so-bg-image: var\(--so-px-hide, url\("\/assets\/field\.jpg"\)\)/);
+  });
+
+  it('does the same through a design made around that design', () => {
+    const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
+    const made = applyOperations(base, [{ type: 'component.createFromNode', owner: pageOwner(base), nodeId: placed.id, name: 'Outer hero' } as EditOperation]);
+    let s = made.state;
+    const outer = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && n.definitionId === made.results[0].definitionId) as InstanceNode;
+    s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: outer.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
+    const css = allCss(generateProject(s));
+    expect(css).not.toMatch(/--so-bg-image: url\("\/assets\/field\.jpg"\)/);
+    expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
+  });
+
+  it('leaves a design’s photograph still where the hero it places has no Parallax of its own', () => {
+    const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' } });
+    const s = apply(base, [{ type: 'node.setStyle', owner: pageOwner(base), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
+    const files = generateProject(s);
+    expect(allCss(files)).not.toContain('--so-px-image');
+    expect([...files.values()].some((v) => v.includes('so_px='))).toBe(false);
   });
 });
 

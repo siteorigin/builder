@@ -5190,10 +5190,14 @@ function withControls(node: GraphNode): { styleControls?: string[] } {
   return controls ? { styleControls: controls } : {};
 }
 
-/** A component placed at the root of a new one: the root offers what that component's own root offers. */
+/**
+ * A component placed at the root of a new one: the root offers what that component's own root offers, but Parallax,
+ * which the code that frames the picture is told of by its own placement only (the generator's codeFrameKind): the new
+ * component's placements pass nothing on to it.
+ */
 function rootControls(state: ProjectState, node: InstanceNode): { styleControls?: string[] } {
   const def = own(state.components, node.definitionId);
-  const controls = def ? partStyleControls(def, 'root') : undefined;
+  const controls = def ? partStyleControls(def, 'root')?.filter((c) => c !== 'parallax') : undefined;
   // Kept as listed, an empty list included: it offers only Hidden on a placement, never every property.
   return controls ? { styleControls: [...controls] } : {};
 }
