@@ -12,6 +12,7 @@ import { z } from 'zod';
 import type { EditOperation, Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
+import { linkCount, withCount } from '@shared/link-count';
 import { APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
 import { TABLE_LIMITS } from '@engine/table';
 import { MAX_CHOICES } from '@engine/values';
@@ -428,12 +429,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 /**
  * A link a rebuild sends back in the string form read_component shows keeps what that form cannot say (a new tab, a
- * web address's relationships) while it still goes to the same place.
+ * web address's relationships, whether its clicks are counted) while it still goes to the same place.
  */
 function keptLinkOptions(link: LinkValue, was: unknown): LinkValue {
   const term = (t: unknown) => (isRecord(t) ? `${String(t.taxonomy)}/${String(t.id)}` : undefined);
   if (!isRecord(was) || was.type !== link.type || was.target !== link.target || (was.anchor || undefined) !== link.anchor || term(was.term) !== term(link.term)) return link;
-  return withRels(was.newTab === true ? { ...link, newTab: true } : link, linkRels(was));
+  return withCount(withRels(was.newTab === true ? { ...link, newTab: true } : link, linkRels(was)), linkCount(was));
 }
 
 /** A zod issue path as the arguments are written: `nodes[3].text`. */
