@@ -155,7 +155,7 @@ import { FOLLOWING_MOVE_NOTE } from '../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../components/HeaderMenuOrder';
 import { appliesLanded } from '../lib/pending';
 import { DefaultTableField } from './DefaultTableField';
-import { BindingControl, PartSection, PropertiesSection, SlotsSection, StyleTargetField, TagBindingControl, VariantsSection, styleVariant, useVariantStyle } from './ContractControls';
+import { BindingControl, PartSection, PropertiesSection, SlotsSection, StyleTargetField, TableExposeControl, TagBindingControl, VariantsSection, styleVariant, useVariantStyle } from './ContractControls';
 import { PlacedSlotsSection } from './PlacedSlotsSection';
 import { LivePreview } from './InsertPanel';
 import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
@@ -3536,8 +3536,10 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
   const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
   if (!fields.length) return null;
+  // An input the design passes one of its own properties to is filled in on each placement (a table exposed, #3455).
+  const forwards = Object.keys(placedDef.properties).some((key) => !hidden.includes(key) && forwardedBinding(node.props[key]));
   return (
-    <Section title="Content" id="content" level={LEVEL} scope="Same in every placement">
+    <Section title="Content" id="content" level={LEVEL} scope={forwards ? undefined : 'Same in every placement'}>
       <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
         <FieldGroups
           groups={fields}
@@ -3558,7 +3560,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                   <FeedQueryField prop={key as FeedQueryPick} label={label ?? schema.label} value={raw ?? schema.default} query={entryQuery(placedDef.properties, node.props as Record<string, unknown>)} state={state} onChange={(v) => void claim(key, {}, () => applyWith(undefined, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))} />
                 </FieldHome>
               );
-            return (
+            const input = (
               <PropField
                 key={key}
                 name={key}
@@ -3583,6 +3585,14 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 everywhere
                 pickImages={pickImagesField(placedDef, key, schema)}
               />
+            );
+            // A table the placement holds itself can become one each placement of the design fills in (#3455).
+            if (schema.type !== 'table') return input;
+            return (
+              <Fragment key={key}>
+                {input}
+                <TableExposeControl def={def} node={node} prop={key} />
+              </Fragment>
             );
           }}
         />
