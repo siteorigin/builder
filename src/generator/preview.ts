@@ -179,7 +179,7 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): Comp
   files.set(icons, iconsJs(shown, node.props));
   files.set(PREVIEW_MODULE, module);
   // What the preview's page needs to know of the site: the language its text is in, and the way that text runs.
-  files.set(PREVIEW_META, JSON.stringify({ lang: siteLanguage(shown.site), dir: siteDirection(shown.site) }));
+  files.set(PREVIEW_META, JSON.stringify({ lang: siteLanguage(shown.site), dir: spec.dir ?? siteDirection(shown.site) }));
   return { files, definitionId: def.id, name: def.name };
 }
 

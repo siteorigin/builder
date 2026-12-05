@@ -9,8 +9,8 @@
 export type PreviewPreset = 'desktop' | 'tablet' | 'phone';
 export type PreviewSchemeChoice = 'system' | 'light' | 'dark';
 export type PreviewModeChoice = 'edit' | 'preview';
-/** Component Studio's sample content: its starting content, long copy, or empty fields. */
-export type PreviewStudioSample = 'defaults' | 'long' | 'empty';
+/** Component Studio's sample content: its starting content, long copy, empty fields, or a right-to-left or largest table. */
+export type PreviewStudioSample = 'defaults' | 'long' | 'empty' | 'rtl' | 'largest';
 export type PreviewStudioStateValue = boolean | string | number;
 
 /** What Component Studio's preview bar shows, as a call asks for it: each part it names, the rest left as they are. */

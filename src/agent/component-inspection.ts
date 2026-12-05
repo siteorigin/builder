@@ -1,7 +1,7 @@
 /**
  * inspect_component: one component shown on its own in the isolated preview (see @shared/component-preview) at phone
  * and desktop widths, in every variant option and with stress content (long text with a long unbroken word, links
- * and optional text left empty, one and five list items), and what those measurements found, deduplicated across
+ * and optional text left empty, one and five list items, stress tables), and what those measurements found, deduplicated across
  * the cases. Planning and digesting are pure, so they are tested without a preview; the project is never changed.
  */
 import type { ComponentPreviewResult, ComponentPreviewSpec, ComponentPreviewStep } from '@shared/component-preview';
@@ -12,6 +12,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { defaultProps } from '@engine/install';
 import { declaredState } from '@engine/schema';
 import { enclosingRepeatProp, findParent, getTree } from '@engine/tree';
+import { tableSamples, type TableFixture } from '@engine/table-fixtures';
 
 /** The widths a component is measured at, as inspect_layout names them. */
 export const INSPECT_WIDTHS = { phone: 390, desktop: 1280 } as const;
@@ -34,6 +35,13 @@ const SAMPLE_LINK = { type: 'url', target: 'https://example.com/' } as const;
 const NO_LINK = { type: 'none', target: '' } as const;
 /** List lengths tried. */
 const ITEM_COUNTS = [1, 5];
+/** The stress tables tried, as their cases are named. The largest is measured once, in the starting variant options. */
+const TABLE_CASES: Array<[TableFixture, string]> = [
+  ['empty', 'empty table'],
+  ['long', 'long table'],
+  ['rtl', 'right-to-left table'],
+  ['largest', 'largest table']
+];
 
 /** A gap between two stacked elements at least this wide that falls to `COLLAPSED_PX` or less counts as collapsed. */
 const SPACED_PX = 8;
@@ -138,6 +146,8 @@ export interface InspectCase {
   control?: string;
   /** The UI state the preview starts at, by name, where it is not the one the design declares (a tab chosen). */
   states?: Record<string, boolean | string | number>;
+  /** For the right-to-left table: the preview's page reads that way too. */
+  dir?: 'rtl';
 }
 
 /** Each scalar value in `values` (top-level, object fields, list item fields), with its schema, to read or replace. */
@@ -225,7 +235,7 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
   const byKey = new Map<string, InspectCase & { controlOf?: InspectCase }>();
   /** The case kept: `c`, or the one already planned that shows the same thing, now also named for `c`. */
   const add = (c: InspectCase & { controlOf?: InspectCase }) => {
-    const key = JSON.stringify([c.variants, c.props, c.states ?? {}]);
+    const key = JSON.stringify([c.variants, c.props, c.states ?? {}, c.dir ?? '']);
     const same = byKey.get(key);
     if (!same) {
       cases.push(c);
@@ -288,6 +298,12 @@ export function planComponentInspection(target: InspectTarget): InspectCase[] {
     add({ label: `${count} item${count === 1 ? '' : 's'}${limited ? ' (within limits)' : ''}`, variants: { ...target.variants }, props });
   }
 
+  // The stress tables, in every table property at once, the rest of the content filled.
+  for (const [fixture, label] of TABLE_CASES) {
+    const tables = tableSamples(def, shown, fixture);
+    if (Object.keys(tables).length) add({ label, variants: { ...target.variants }, props: { ...shown, ...tables }, ...(fixture === 'rtl' ? { dir: 'rtl' as const } : {}) });
+  }
+
   // Each other option of each axis, the rest as they start, with the content filled.
   for (const [axis, a] of axesOf(def)) {
     const current = target.variants[axis] ?? a.default;
@@ -339,7 +355,7 @@ function selectedLooks(def: ComponentDefinition): { styled: boolean; variants: A
 /** The preview requests for `cases`: each case at phone width and then desktop, in one frame, so it is prepared once. */
 export function inspectionSteps(target: InspectTarget, cases: InspectCase[]): ComponentPreviewStep[] {
   return cases.flatMap((c) => {
-    const spec: ComponentPreviewSpec = { ...target.select, ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), ...(c.states ? { states: c.states } : {}), props: c.props };
+    const spec: ComponentPreviewSpec = { ...target.select, ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), ...(c.states ? { states: c.states } : {}), ...(c.dir ? { dir: c.dir } : {}), props: c.props };
     return VIEWPORTS.map((v) => ({ spec, width: INSPECT_WIDTHS[v], frame: 0 }));
   });
 }
