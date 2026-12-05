@@ -165,8 +165,17 @@ describe('gated entrances read per placement', () => {
       s.components[outer.id] = { ...outer, source: `<script>import H from "./h.svelte";</script>\n${pass}`, dependencies: undefined };
       expect(usesAppear(s), pass).toBe(true);
     }
+    // Nested braces and a > before the preset, read in one pass.
+    s.components[outer.id] = { ...outer, source: `<script>import H from "./h.svelte";</script>\n<H heading={count > 1 ? title({ plural: true }) : 'Welcome'} headingEntrance="words" />`, dependencies: undefined };
+    expect(usesAppear(s)).toBe(true);
+    // A long tag with no preset is read at once, not one way after another.
+    const long = `<Panel ${Array.from({ length: 40 }, (_, i) => `p${i}={${i}}`).join(' ')} {...{ a: { b: 1 } }} />`;
+    s.components[outer.id] = { ...outer, source: `<script>let { look = 'none' } = $props();</script>\n${long}`, dependencies: undefined };
+    const t0 = performance.now();
+    expect(usesAppear(s)).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(200);
     // Comparing with it, or saying the word in text, passes nothing.
-    for (const quiet of ["<p>{look === 'words' ? 'yes' : 'no'}</p>", "<p>{look == 'words' ? 'yes' : 'no'}</p>", "<p>{look !== 'words' ? 'yes' : 'no'}</p>", '<p>A few words</p>', '<p class="words">Copy</p>', "<input value={'words'} />", "<p>{look <= 'words'}</p>", "<script>const kind = 'words';</script>"]) {
+    for (const quiet of ["<p>{look === 'words' ? 'yes' : 'no'}</p>", "<p>{look == 'words' ? 'yes' : 'no'}</p>", "<p>{look !== 'words' ? 'yes' : 'no'}</p>", '<p>A few words</p>', "<p>{look <= 'words'}</p>"]) {
       s.components[outer.id] = { ...outer, source: `<script>let { look = 'none' } = $props();</script>\n${quiet}`, dependencies: undefined };
       expect(usesAppear(s), quiet).toBe(false);
     }
@@ -198,6 +207,23 @@ describe('gated entrances read per placement', () => {
     expect(usesAppear(s)).toBe(false);
     def.source = def.source!.replace(GATE, 'data-appear="words"');
     expect(codeEntrances(def).always).toBe(true);
+    expect(usesAppear(s)).toBe(true);
+  });
+
+  it('counts a hero inside a design that code places, and reads each hero once however many ways it is reached', () => {
+    const { s, def, hero } = withHero('hero.centered');
+    const home = s.pages[s.site.homePageId];
+    home.rootIds = home.rootIds.filter((id) => id !== hero.id);
+    delete home.nodes[hero.id];
+    // A design holding the hero, placed twice by another design, which code places.
+    const inner: ComponentDefinition = { id: 'cmp_inner', kind: 'managed', componentId: 'project.inner', name: 'Inner', owner: 'project', properties: {}, parts: {}, tree: { rootIds: ['h'], nodes: { h: { ...structuredClone(hero), id: 'h' } } } } as unknown as ComponentDefinition;
+    const twice: ComponentDefinition = { ...inner, id: 'cmp_twice', componentId: 'project.twice', tree: { rootIds: ['a', 'b'], nodes: { a: { id: 'a', kind: 'instance', definitionId: inner.id, props: {} }, b: { id: 'b', kind: 'instance', definitionId: inner.id, props: {} } } } } as unknown as ComponentDefinition;
+    const outer: ComponentDefinition = { ...def, id: 'cmp_outer', componentId: 'project.outer', properties: {}, source: '<script>import T from "./t.svelte";</script>\n<T />', dependencies: [twice.id] };
+    Object.assign(s.components, { [inner.id]: inner, [twice.id]: twice, [outer.id]: outer });
+    home.nodes.n_outer = { id: 'n_outer', kind: 'instance', definitionId: outer.id, props: {} } as InstanceNode;
+    home.rootIds.push('n_outer');
+    expect(usesAppear(s)).toBe(false);
+    (inner.tree!.nodes.h as InstanceNode).props.headingEntrance = 'words';
     expect(usesAppear(s)).toBe(true);
   });
 

@@ -424,12 +424,12 @@ const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s
 const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'])(words|settle)\2\s*\?\s*(["'])\3\4\s*:\s*undefined\s*\}/g;
 
 /**
- * A gated preset handed to a component the code places, in that component's tag (`<Hero headingEntrance="words" />`,
- * `<heroes.Centered …>`,
- * `={'words'}`, or a spread `{...{ headingEntrance: 'words' }}`), which no placement here records. Compared with
- * (`=== 'words'`), or set on an element (`<p class="words">`), it passes nothing.
+ * A gated preset written as a value rather than compared with: handed on to a component the code places
+ * (`<Hero headingEntrance="words" />`, `={'words'}`, `{...{ headingEntrance: 'words' }}`), which no placement here
+ * records. Read in one pass, it may also count a value that never reaches a gate (`<p class="words">`), which only
+ * ships the observer; a comparison (`=== 'words'`, `<= 'words'`) passes nothing.
  */
-const PASSES_GATED = /<(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[\w$]+)+|svelte:component)\b(?:\{[^{}]*\}|[^>])*?(?:(?<![=!<>])=(?!=)\s*\{?\s*|:\s*)(["'`])(?:words|settle)\1/;
+const PASSES_GATED = /(?:(?<![=!<>])=(?!=)\s*\{?|:)\s*(["'`])(?:words|settle)\1/;
 
 /** A code component's entrance its placements choose: the property, and the preset it shows when set to it. */
 export type CodeGate = { prop: string; preset: string };
@@ -528,7 +528,7 @@ function appearScan(state: ProjectState): true | GateRef[] {
   const seen = new Map<string, true | GateRef[]>();
   const holds = (tree: NodeTree | undefined, at: TreeAt, rootOff = false, def?: ComponentDefinition): true | GateRef[] => {
     const rootId = rootOff ? tree?.rootIds[0] : undefined;
-    const gates: GateRef[] = [];
+    const gates = new Map<string, GateRef>();
     for (const n of Object.values(tree?.nodes ?? {})) {
       if (((n.kind === 'element' && isAppearPreset(n.appear)) || showsWords(def, n)) && n.id !== rootId) return true;
       // An image settles in by its own choice, at a design's root too: no placement turns it off.
@@ -539,12 +539,12 @@ function appearScan(state: ProjectState): true | GateRef[] {
       if (isAppearPreset(choice) && entranceCapable(state, entranceTaker(state, n.definitionId))) return true;
       // A code component's gated entrance is this placement's own choice, so it is asked of the placement, not once per design.
       const placed = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-      if (placed?.kind === 'code' && codeEntrances(placed).gates.length) gates.push({ at, nodeId: n.id, defId: n.definitionId });
+      if (placed?.kind === 'code' && codeEntrances(placed).gates.length) add(gates, { at, nodeId: n.id, defId: n.definitionId });
       const inner = placesAppear(n.definitionId, choice === 'none');
       if (inner === true) return true;
-      gates.push(...inner);
+      for (const ref of inner) add(gates, ref);
     }
-    return gates;
+    return [...gates.values()];
   };
   // Code placing code passes its own props, which nothing here reads: a gated entrance there may be open.
   const placedByCode = (defId: string): boolean => {
@@ -559,19 +559,33 @@ function appearScan(state: ProjectState): true | GateRef[] {
     seen.set(key, []);
     const def = state.components[defId];
     if (!def) return [];
-    const found: true | GateRef[] =
-      def.kind === 'code'
-        ? codeEntrances(def).always || (def.dependencies ?? []).some((d) => placesAppear(d, false) === true || placedByCode(d)) || []
-        : holds(def.tree, { kind: 'component', id: defId }, rootOff, def);
+    let found: true | GateRef[];
+    if (def.kind !== 'code') found = holds(def.tree, { kind: 'component', id: defId }, rootOff, def);
+    else if (codeEntrances(def).always) found = true;
+    else {
+      // What a design it places holds is that design's own (its gated placements included); code it places is given
+      // props nothing here reads.
+      const refs = new Map<string, GateRef>();
+      let on = false;
+      for (const d of def.dependencies ?? []) {
+        const inner = placesAppear(d, false);
+        if (inner === true || placedByCode(d)) {
+          on = true;
+          break;
+        }
+        for (const ref of inner) add(refs, ref);
+      }
+      found = on ? true : [...refs.values()];
+    }
     seen.set(key, found);
     return found;
   };
-  const gates: GateRef[] = [];
+  const gates = new Map<string, GateRef>();
   /** Whether a tree shows an entrance whatever its placements choose; its gated placements are kept when `shown`. */
   const shows = (tree: NodeTree | undefined, at: TreeAt, shown: () => boolean = () => true): boolean => {
     const found = holds(tree, at);
     if (found === true) return shown();
-    if (found.length && shown()) gates.push(...found);
+    if (found.length && shown()) for (const ref of found) add(gates, ref);
     return false;
   };
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
@@ -594,7 +608,11 @@ function appearScan(state: ProjectState): true | GateRef[] {
     return hasArchivePages(settings) && hasArchiveLayout(settings) && shows(settings.archiveTemplate, { kind: 'archive', id }, () => withArchives().has(id));
   });
   if (inLayout || parts.some((part) => !onPages.includes(part) && shows(state.site.shell[part], { kind: 'shell', id: part }, () => withEntries().size > 0 || withArchives().size > 0))) return true;
-  // Each placement once, however many ways it was reached.
-  const unique = new Map(gates.map((g) => [`${g.at.kind}:${g.at.id}:${g.nodeId}`, g]));
-  return [...unique.values()];
+  return [...gates.values()];
+}
+
+/** Keeps each placement once, however many ways it was reached. */
+function add(into: Map<string, GateRef>, ref: GateRef): void {
+  const key = `${ref.at.kind}:${ref.at.id}:${ref.nodeId}`;
+  if (!into.has(key)) into.set(key, ref);
 }
