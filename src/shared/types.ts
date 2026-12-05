@@ -587,7 +587,7 @@ export interface ResolvedLink {
   download?: string;
   /**
    * Present when each click is counted in the site's analytics (LinkValue.count): the event's name, or "" for the
-   * link's own words. A component that draws its own anchor gives it as `data-so-event={link.event}`.
+   * link's own words. A component that draws its own anchor gives it as `data-click-event={link.event}`.
    */
   event?: string;
 }

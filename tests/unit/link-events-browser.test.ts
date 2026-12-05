@@ -37,18 +37,18 @@ const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g,
 const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 /** The links a page has: counted under a name, under their words in every form they come in, and not at all. */
-const LINKS = `<p><a id="named" href="${AWAY}/book" data-so-event="Book a call">Book now</a></p>
-<p><a id="words" href="${AWAY}/guide" data-so-event="">Read   the
+const LINKS = `<p><a id="named" href="${AWAY}/book" data-click-event="Book a call">Book now</a></p>
+<p><a id="words" href="${AWAY}/guide" data-click-event="">Read   the
  guide</a></p>
-<p><a id="split-a" href="${AWAY}/deal" data-so-event=""><strong>Big</strong></a><a href="${AWAY}/deal" data-so-event=""> </a><a id="split-b" href="${AWAY}/deal" data-so-event=""><em>deal</em></a> <a id="other" href="${AWAY}/deal" data-so-event="Other">x</a></p>
-<p><a id="spaced-a" href="${AWAY}/menu" data-so-event="">Lunch</a> <!-- a marker --> <a id="spaced-b" href="${AWAY}/menu" data-so-event=""><b>menu</b></a></p>
-<p><a id="picture" href="${AWAY}/pic" data-so-event=""><img alt="Our menu" src="${PIXEL}" width="20" height="20"></a>
-<a id="file" href="${AWAY}/files/menu.pdf" download="menu.pdf" data-so-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
-<a id="host" href="${AWAY}/x" data-so-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
-<a id="aria" href="${AWAY}/y" data-so-event="" aria-label="Instagram"><svg width="20" height="20"><rect width="20" height="20"/></svg></a></p>
-<p><a id="plain" href="${AWAY}/plain">Plain</a> <a id="tab" href="${AWAY}/tab" target="_blank" data-so-event="New tab">Tab</a></p>
-<div onclick="event.stopPropagation()"><a id="stopped" href="${AWAY}/stopped" data-so-event="Stopped">Stopped</a></div>
-<p><a id="routed" href="${AWAY}/routed" data-so-event="Routed">Routed</a></p>
+<p><a id="split-a" href="${AWAY}/deal" data-click-event=""><strong>Big</strong></a><a href="${AWAY}/deal" data-click-event=""> </a><a id="split-b" href="${AWAY}/deal" data-click-event=""><em>deal</em></a> <a id="other" href="${AWAY}/deal" data-click-event="Other">x</a></p>
+<p><a id="spaced-a" href="${AWAY}/menu" data-click-event="">Lunch</a> <!-- a marker --> <a id="spaced-b" href="${AWAY}/menu" data-click-event=""><b>menu</b></a></p>
+<p><a id="picture" href="${AWAY}/pic" data-click-event=""><img alt="Our menu" src="${PIXEL}" width="20" height="20"></a>
+<a id="file" href="${AWAY}/files/menu.pdf" download="menu.pdf" data-click-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
+<a id="host" href="${AWAY}/x" data-click-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
+<a id="aria" href="${AWAY}/y" data-click-event="" aria-label="Instagram"><svg width="20" height="20"><rect width="20" height="20"/></svg></a></p>
+<p><a id="plain" href="${AWAY}/plain">Plain</a> <a id="tab" href="${AWAY}/tab" target="_blank" data-click-event="New tab">Tab</a></p>
+<div onclick="event.stopPropagation()"><a id="stopped" href="${AWAY}/stopped" data-click-event="Stopped">Stopped</a></div>
+<p><a id="routed" href="${AWAY}/routed" data-click-event="Routed">Routed</a></p>
 <script>document.getElementById('routed').addEventListener('click', (e) => e.preventDefault());</script>`;
 
 const page = (head: string, consent: boolean) =>
@@ -233,14 +233,14 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
     const body: RichText = [{ type: 'p', spans: [{ text: 'See ' }, { text: 'the shop', link: shop }, { text: ', ' }, { text: 'Read', strong: true, link: guide }, { text: 'me', em: true, link: guide }, { text: ' or ' }, { text: 'about', link: { type: 'page', target: 'about' } }] }];
     await tab.setContent(`<!doctype html><div id="body" contenteditable="true"></div><script>${script}</script><script>window.state = ${JSON.stringify(state)}; postDom.renderArticle(document.getElementById('body'), ${JSON.stringify(body)}, window.state, null);</script>`);
     const read = () => tab.evaluate<RichText>(`postDom.readArticle(document.getElementById('body'), window.state)`);
-    expect(await tab.evaluate(() => [...document.querySelectorAll('#body a')].map((a) => a.getAttribute('data-so-event')))).toEqual(['Shop', '', '', null]);
+    expect(await tab.evaluate(() => [...document.querySelectorAll('#body a')].map((a) => a.getAttribute('data-click-event')))).toEqual(['Shop', '', '', null]);
     expect(await read()).toEqual(body);
     // The dialog takes the count off one, and names another.
     await tab.evaluate(() => {
       const [a, b, c] = document.querySelectorAll('#body a');
-      a.removeAttribute('data-so-event');
-      b.setAttribute('data-so-event', ' Guide ');
-      c.setAttribute('data-so-event', ' Guide ');
+      a.removeAttribute('data-click-event');
+      b.setAttribute('data-click-event', ' Guide ');
+      c.setAttribute('data-click-event', ' Guide ');
     });
     const named = { ...guide, count: { event: 'Guide' } };
     expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the shop', link: { type: 'url', target: 'https://shop.example/' } }, { text: ', ' }, { text: 'Read', strong: true, link: named }, { text: 'me', em: true, link: named }, { text: ' or ' }, { text: 'about', link: { type: 'page', target: 'about' } }] }]);

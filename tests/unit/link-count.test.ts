@@ -1,7 +1,7 @@
 /**
  * Counting clicks on a chosen link (#3614): a web address or a document link marked `count` (with an event name, or
  * none for the link's own words) is stored as such through every edit that carries links, written in the text form
- * after its destination, read back from the page's anchors, and rendered with `data-so-event` on the published site,
+ * after its destination, read back from the page's anchors, and rendered with `data-click-event` on the published site,
  * whose head holds the script that records the click (generator/link-events.ts, its browser test beside this one).
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -268,9 +268,9 @@ describe('a counted link on the published site', () => {
     ] as EditOperation[]);
     state = r.state;
     const body = await renderHome(state);
-    expect(body).toMatch(/<a [^>]*href="https:\/\/book\.example\/"[^>]*data-so-event="Book a call"|<a [^>]*data-so-event="Book a call"[^>]*href="https:\/\/book\.example\/"/);
-    expect(body).toMatch(/<a [^>]*href="https:\/\/guide\.example\/"[^>]*data-so-event=""|<a [^>]*data-so-event=""[^>]*href="https:\/\/guide\.example\/"/);
-    expect(body).not.toMatch(/<a [^>]*href="https:\/\/menu\.example\/"[^>]*data-so-event/);
+    expect(body).toMatch(/<a [^>]*href="https:\/\/book\.example\/"[^>]*data-click-event="Book a call"|<a [^>]*data-click-event="Book a call"[^>]*href="https:\/\/book\.example\/"/);
+    expect(body).toMatch(/<a [^>]*href="https:\/\/guide\.example\/"[^>]*data-click-event=""|<a [^>]*data-click-event=""[^>]*href="https:\/\/guide\.example\/"/);
+    expect(body).not.toMatch(/<a [^>]*href="https:\/\/menu\.example\/"[^>]*data-click-event/);
   });
 
   it('is recorded by a script in every published page’s head while a service the site added records events, never in the preview', () => {

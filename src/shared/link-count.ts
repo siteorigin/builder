@@ -14,7 +14,7 @@ export const COUNTED_LINK_TYPES: readonly LinkType[] = ['url', 'document'];
  * The attribute a counted link's anchor carries on the website: the event's name, or empty for the link's own words.
  * The site's click listener (generator/link-events.ts) reads it; the editor's preview has no listener.
  */
-export const LINK_EVENT_ATTR = 'data-so-event';
+export const LINK_EVENT_ATTR = 'data-click-event';
 
 /** The longest event name kept, in characters: Umami's limit, the shortest of the services that take any name. */
 export const LINK_EVENT_MAX = 50;
