@@ -274,7 +274,7 @@ function tabs(key) {
 	};
 }
 
-const KINDS = new Set(['aborted', 'timeout', 'network', 'throttled', 'security-rejection', 'unauthorized', 'shop-unavailable', 'not-found', 'server', 'http', 'graphql', 'invalid-response']);
+const KINDS = new Set(['aborted', 'timeout', 'network', 'throttled', 'security-rejection', 'unauthorized', 'shop-unavailable', 'storefront-locked', 'not-found', 'server', 'http', 'graphql', 'invalid-response']);
 
 /** The cart's commands, sent to the website's own endpoint, which keeps the cart's ID. */
 function endpointRunner(endpoint) {

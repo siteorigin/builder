@@ -35,6 +35,7 @@ const FAILED: Partial<Record<StorefrontErrorKind, string>> = {
   throttled: 'The store is busy. Wait a moment and try again.',
   unauthorized: 'The store refused the request. Check the connection’s public token.',
   'shop-unavailable': 'The store is not available right now.',
+  'storefront-locked': 'The store is password-protected. Add its public token to the connection.',
   'not-found': 'There is no store at the connection’s address.'
 };
 

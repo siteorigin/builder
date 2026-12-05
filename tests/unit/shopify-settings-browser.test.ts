@@ -12,7 +12,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
-import type { ShopifyCheck } from '@shared/shopify-setup';
+import { CHECKOUT_LOCKED_NOTICE, type ShopifyCheck } from '@shared/shopify-setup';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -232,6 +232,31 @@ describe.skipIf(!browserInstalled)('Site settings > Shopify (#3218)', { timeout:
     // The site's own connection is tested: no draft is sent.
     expect(await calls('project.shopifyTest')).toEqual([[{}, 'w1']]);
     expect(await button('Test again').count()).toBe(1);
+  });
+
+  it('says a working store with its password page still on sends checkout to that page, on a draft and on the saved store (#3551)', async () => {
+    const NOTICE = CHECKOUT_LOCKED_NOTICE;
+    await mount(connected(LIVE));
+    expect(await page.getByText(NOTICE).count()).toBe(0);
+    await answer('project.shopifyTest', { ok: true, check: { ...LIVE_CHECK, checkoutNotice: NOTICE } });
+    await button('Test connection').click();
+    await expect.poll(() => page.locator('.shopify-state').textContent()).toBe('Connected');
+    await expect.poll(() => page.getByText(NOTICE, { exact: true }).count()).toBe(1);
+
+    await mount(blank());
+    await page.getByRole('radio', { name: 'My store' }).click();
+    await page.getByRole('textbox', { name: 'Store address' }).fill('harbour-lane.myshopify.com');
+    await page.getByRole('textbox', { name: 'Public access token' }).fill('ffffffffffffffffffffffffffffffff');
+    await answer('project.shopifyTest', { ok: true, check: { ...LIVE_CHECK, checkoutNotice: NOTICE } });
+    await button('Test connection').click();
+    await expect.poll(() => page.locator('.shopify-result').getByText(NOTICE, { exact: true }).count()).toBe(1);
+    // Announced with the pass, and again once the store is saved.
+    expect(await page.getByRole('status').filter({ hasText: NOTICE }).count()).toBe(1);
+    await answer('project.shopifySave', { ok: true, revision: 2, check: { ...LIVE_CHECK, checkoutNotice: NOTICE }, connection: LIVE });
+    await button('Connect').click();
+    await show(connected(LIVE));
+    await expect.poll(() => page.getByRole('status').filter({ hasText: `Connected: Harbour Lane. ${NOTICE}` }).count()).toBe(1);
+    expect(await page.locator('.shopify-checkout-notice.is-saved').getByText(NOTICE, { exact: true }).count()).toBe(1);
   });
 
   it('chooses again, from this store and by its exact ID, a product a component chose from the demo store', async () => {

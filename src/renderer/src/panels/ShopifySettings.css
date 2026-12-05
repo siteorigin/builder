@@ -276,6 +276,20 @@
   .shopify-remedies li {
     position: relative;
   }
+  /* A working store whose checkout still opens its password page: said plainly, with the warning tint beside it. */
+  .shopify-checkout-notice {
+    margin-top: 2px;
+    border-left: 2px solid var(--amber);
+    padding-left: 8px;
+    color: var(--text);
+  }
+  .shopify-result .shopify-checkout-notice {
+    margin-left: 21px;
+  }
+  .shopify-checkout-notice.is-saved {
+    margin-top: 6px;
+    font-size: 12px;
+  }
   .shopify-result-note {
     margin-top: 2px;
     color: var(--text-2);
