@@ -187,6 +187,47 @@ describe('agent instructions match the tool definitions (#815)', () => {
       expect(req.system.split('Svelte 5 runes mode').length - 1, `${i} said once`).toBe(offered[i] ? 1 : 0);
     });
   });
+
+  it('gives every run offered component.createCode the table contract and what data-so-text is for (#3453)', async () => {
+    const runs = await Promise.all([
+      firstRequest('Write a code component that shows our workshop timetable'),
+      firstRequest('Write a code component that shows our workshop timetable', () => ({ task: 'component' })),
+      // A small model reads no schema descriptions: only the instructions say it.
+      firstRequest('Write a code component that shows our workshop timetable', () => ({ task: 'component' }), true, 'constrained-json'),
+      firstRequest('Write a code component that shows our workshop timetable', () => ({}), false)
+    ]);
+    const offered = runs.map((req) => JSON.stringify(req.tools).includes('"component.createCode"'));
+    expect(offered).toEqual([true, true, true, false]);
+    const contract = [
+      // The runtime Table, its import and its props.
+      '<Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class)',
+      // The stored shape, with its links as stored, and the shape the component receives.
+      '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] } }] }',
+      'col_ or row_ then up to 32 lowercase letters or digits',
+      'spans { text, strong?, em?, link? } with links { type, target }',
+      'each link { href, newTab?, rel?, download? } or dropped',
+      'never the default',
+      // The published mark, set unless the component shows only part of the table.
+      'Set published: true on a table property by default',
+      'omit it when the component filters rows, hides columns or puts the table behind a toggle',
+      // Edits by ID.
+      'by row and column ID (instance.editTable)'
+    ];
+    runs.forEach((req, i) => {
+      for (const words of contract) expect(req.system.includes(words), `${i} ${words}`).toBe(offered[i]);
+      // data-so-text is for typing on the canvas, and promises nothing more.
+      expect(req.system.includes("data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property"), `${i} data-so-text`).toBe(offered[i]);
+      expect(req.system.includes('only lets an author type over that text on the canvas'), `${i} canvas only`).toBe(offered[i]);
+      expect(req.system.includes('it makes nothing searchable'), `${i} not searchable`).toBe(offered[i]);
+    });
+    // A native model reads the same contract in createCode's own properties schema.
+    const apply = runs[0].tools.find((t) => t.name === 'apply_operations')!;
+    const createCode = JSON.stringify(apply.parameters).match(/\{[^{}]*"const":"component\.createCode"[\s\S]*?"additionalProperties"/)?.[0] ?? '';
+    expect(createCode).not.toBe('');
+    // Its own schema, not another operation's.
+    expect(createCode).not.toMatch(/"const":"component\.(?!createCode")/);
+    for (const words of contract) expect(createCode.includes(JSON.stringify(words).slice(1, -1)), words).toBe(true);
+  });
 });
 
 describe('a new component asked for in page scope (#1143)', () => {

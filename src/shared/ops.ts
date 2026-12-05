@@ -47,6 +47,15 @@ function integrationOp(id: IntegrationId, describe: Record<string, string>) {
 const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
 const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
+/**
+ * How a code component takes a table property (#3453), for models writing its source: the site runtime's Table, the
+ * stored and the resolved value, the published mark (TableProp.published) and edits by ID. Said in the instructions as
+ * well as the createCode schema, since the runtime's source is not one read_source can read.
+ */
+export const TABLE_CODE_CONTRACT =
+  'Tables: draw a table property with <Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class). Stored, as its default: { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] } }] }, ids unique, col_ or row_ then up to 32 lowercase letters or digits (or leave them out, or write the short form { "columns": ["Day"], "rows": [["Monday"]] }), spans { text, strong?, em?, link? } with links { type, target }. The prop arrives resolved, each link { href, newTab?, rel?, download? } or dropped: pass it, never the default. Set published: true on a table property by default (its cells are page content); omit it when the component filters rows, hides columns or puts the table behind a toggle. Placed tables are edited by row and column ID (instance.editTable): key loops by id.';
+/** What `data-so-text` is for, so a model never relies on it for anything else (#3453). */
+export const CODE_TEXT_NOTE = "data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property only lets an author type over that text on the canvas; it makes nothing searchable.";
 
 export const OPS_VERSION = 1;
 
@@ -574,8 +583,8 @@ const SITE_VERIFICATION_PATCH = z
 /** What component.createCode's properties take, and how each type reaches the code. */
 export const CODE_PROPERTIES_HELP =
   'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included).';
-/** How code draws a table property (#3444): left out of a focused run's component.createCode, which has no room for it. */
-export const CODE_TABLE_HELP = ' A table property arrives with its links resolved: draw it with <Table table={...} caption="..." /> from "../runtime/Table.svelte".';
+/** How code draws a table property (#3444, #3453): left out of a focused run's component.createCode, which has no room for it. */
+export const CODE_TABLE_HELP = ` ${TABLE_CODE_CONTRACT}`;
 
 export const OPERATION_SCHEMAS = {
   'page.create': z.object({
