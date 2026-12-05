@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { Diagnostic, ExportBrowserCheck } from '@shared/api';
-import type { PageDoc, ProjectState } from '@shared/types';
+import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
+import type { ShopifyConnection } from '@shared/shopify/connection';
 import type { SeoFinding } from '@shared/seo';
 import type { EditOperation } from '@shared/ops';
 import { siteEntries, type SiteEntry } from '@shared/collections';
@@ -12,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
-import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, storePagesOf, builtStore, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
@@ -143,6 +144,70 @@ describe('the words of the summary', () => {
     });
     // Only entries are left out: the note about hiding a page from search engines has nothing to say.
     expect(pagesSummaryText({ published: pages('Home'), drafts: [], publishedEntries: [], draftEntries: entriesOf(s, true) }).drafts).toEqual({ lead: '1 draft entry from Posts is left out.', rest: ' Drafts stay in the editable project.' });
+  });
+});
+
+describe('a connected store’s pages in the summary (#3605)', () => {
+  const STORE: ShopifyConnection = { connectionId: 'demo', provider: 'shopify', mode: 'mock', shopDomain: 'candles.mock.shop', apiVersion: '2026-10' };
+  const shopSite = (more: Partial<SiteDoc> = {}) => ({ ...createStarterState('business', 'Riverside Studio', false).site, shopify: STORE, ...more }) as SiteDoc;
+  const three = pages('Home', 'About', 'Contact');
+  const none = { publishedEntries: [] as SiteEntry[], draftEntries: [] as SiteEntry[] };
+  const counted = (products: number, collections: number, more: { products?: boolean; collections?: boolean } = {}) => ({ products: { count: products, more: !!more.products }, collections: { count: collections, more: !!more.collections } });
+  const summary = (site: SiteDoc, counts: ReturnType<typeof counted> | null, published = three, entries: SiteEntry[] = []) => pagesSummaryText({ published, drafts: [], ...none, publishedEntries: entries }, storePagesOf(site, published, counts)).published;
+
+  it('counts the products and collections a static website’s build makes pages of', () => {
+    expect(summary(shopSite(), counted(48, 7))).toEqual({ lead: 'The website publishes 3 pages:', rest: ' Home, About and Contact. It also publishes the shop, with pages for 48 products and 7 collections.' });
+    expect(summary(shopSite({ storefront: {} }), counted(1, 0)).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for 1 product.');
+    expect(summary(shopSite(), counted(0, 0)).rest).toBe(' Home, About and Contact. It also publishes the shop.');
+    // After the entries, as one list.
+    expect(summary(shopSite(), counted(48, 7), three, entriesOf(blog(), false)).rest).toBe(' Home, About and Contact. It also publishes 2 entries from Posts and the shop, with pages for 48 products and 7 collections.');
+  });
+
+  it('says the rest load in visitors’ browsers past the 500 the build makes', () => {
+    expect(summary(shopSite(), counted(500, 7, { products: true })).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for the first 500 products and 7 collections. The store’s other products load in visitors’ browsers.');
+    expect(summary(shopSite(), counted(500, 500, { products: true, collections: true })).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for the first 500 products and the first 500 collections. The store’s other products and collections load in visitors’ browsers.');
+  });
+
+  it('names the store’s pages while it is not counted, or didn’t answer', () => {
+    expect(summary(shopSite(), null).rest).toBe(' Home, About and Contact. It also publishes the shop, with pages for the store’s products and collections, up to 500 of each.');
+  });
+
+  it('says the pages load in visitors’ browsers when the build doesn’t make them', () => {
+    expect(summary(shopSite({ storefront: { prerender: false } }), counted(48, 7)).rest).toBe(' Home, About and Contact. It also publishes the shop. The store’s product and collection pages load in visitors’ browsers.');
+  });
+
+  it('says a Node.js server makes the pages as visitors open them', () => {
+    expect(summary(shopSite({ deployTarget: 'node' }), counted(48, 7)).rest).toBe(' Home, About and Contact. It also publishes the shop. The Node.js server makes the store’s product and collection pages as visitors open them.');
+  });
+
+  it('keeps an author’s own shop page among the pages', () => {
+    const own = [page('Home'), page('Shop', '/shop/')];
+    expect(summary(shopSite(), counted(48, 7), own).rest).toBe(' Home and Shop. It also publishes pages for 48 products and 7 collections from the store.');
+    expect(summary(shopSite({ storefront: { prerender: false } }), null, own).rest).toBe(' Home and Shop. The store’s product and collection pages load in visitors’ browsers.');
+  });
+
+  it('says nothing of a store the site isn’t connected to', () => {
+    expect(storePagesOf(createStarterState('business', 'Riverside Studio', false).site, three, counted(48, 7))).toBeNull();
+    expect(summary(createStarterState('business', 'Riverside Studio', false).site, counted(48, 7)).rest).toBe(' Home, About and Contact.');
+  });
+
+  it('reads the store’s pages a build made from its built pages', () => {
+    const built = ['index.html', 'about/index.html', 'shop/index.html', 'search/index.html', 'products/linen-throw/index.html', 'products/oak-board/index.html', 'products/index.html', 'products/a/b/index.html', 'collections/summer/index.html', 'collections/summer/page.html', '404.html'];
+    expect(builtStore(shopSite(), ['/', '/about/'], built)).toEqual({ shop: true, products: 2, collections: 1 });
+    // An author’s page at a product’s address, or at the shop’s, is one of the site’s pages.
+    expect(builtStore(shopSite(), ['/', '/shop/', '/products/oak-board/'], built)).toEqual({ shop: false, products: 1, collections: 1 });
+    // A Node.js server builds none of them.
+    expect(builtStore(shopSite({ deployTarget: 'node' }), ['/'], ['index.html'])).toEqual({ shop: true, products: 0, collections: 0 });
+    expect(builtStore(createStarterState('business', 'Riverside Studio', false).site, ['/'], built)).toBeNull();
+  });
+
+  it('counts in an export’s result the store’s pages the build made', () => {
+    expect(exportedCounts(3, [], { shop: true, products: 48, collections: 7 })).toBe('3 pages and the shop, with pages for 48 products and 7 collections');
+    expect(exportedCounts(3, entriesOf(blog(), false), { shop: true, products: 2, collections: 0 })).toBe('3 pages and 2 entries from Posts, and the shop, with pages for 2 products');
+    // A Node.js server, or a build that makes none.
+    expect(exportedCounts(3, [], { shop: true, products: 0, collections: 0 })).toBe('3 pages and the shop');
+    expect(exportedCounts(2, [], { shop: false, products: 48, collections: 7 })).toBe('2 pages and pages for 48 products and 7 collections from the store');
+    expect(exportedCounts(2, [], { shop: false, products: 0, collections: 0 })).toBe('2 pages');
   });
 });
 

@@ -67,6 +67,14 @@ export type ShopifyCatalogueResult =
   | { ok: true; connectionId: string; items: Array<{ id: string; handle: string; title: string }>; cursor: string | null }
   | { ok: false; message: string; /** The asker called it off. */ stopped?: true };
 
+/**
+ * How many of the store's products and collections a static website's build would make pages of (#3605): at most 500
+ * of each, `more` when the store has more than that. `connectionId` is the store it came from.
+ */
+export type ShopifyCatalogueCount =
+  | { ok: true; connectionId: string; products: { count: number; more: boolean }; collections: { count: number; more: boolean } }
+  | { ok: false; message: string; /** The asker called it off. */ stopped?: true };
+
 export interface RecentProject {
   dir: string;
   name: string;
@@ -2737,6 +2745,8 @@ export interface BuilderApi {
     shopifyCatalogue(req: ShopifyCatalogueRequest, opening: string, id?: string): Promise<ShopifyCatalogueResult>;
     /** Call off the store's listing asked for with `id`. */
     stopShopifyCatalogue(id: string): Promise<void>;
+    /** Count the store's products and collections a static website's build would make pages of (#3605); `id` names it to stop with stopShopifyCatalogue. */
+    shopifyCatalogueCount(opening: string, id?: string): Promise<ShopifyCatalogueCount>;
     /** The endpoints' environment variables: their names and whether each has a local value in .env, never a value. */
     endpointEnvironment(opening: string): Promise<{ ok: true; environment: EndpointEnvironment } | { ok: false; message: string }>;
     /** Declare a variable or take it away, and set or remove its local value; the preview starts again after a change. */
