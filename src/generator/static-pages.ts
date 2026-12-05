@@ -277,10 +277,12 @@ class Checker {
   }
 
   /** The first thing in a tree that needs scripts, from its roots down, with the component it is in. */
-  private tree(tree: NodeTree | undefined, name: string | undefined): { blocker: StaticHtmlBlocker; name?: string } | null {
+  private tree(tree: NodeTree | undefined, name: string | undefined, rootOff = false): { blocker: StaticHtmlBlocker; name?: string } | null {
     if (tree === undefined) return null;
     if (!tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object') return { blocker: 'missing', name };
     const nodes = tree.nodes;
+    /** The design's root, whose own entrance its placement turned off (`none`): it shows none, whatever the design says. */
+    const rootId = rootOff ? tree.rootIds[0] : undefined;
     /** The nodes on the way down to the one being looked at: one met again on the way is inside itself. */
     const path = new Set<string>();
     /** Nodes already looked at, by ID: a node two parents name is looked at once. */
@@ -318,7 +320,7 @@ class Checker {
           // its image in the viewer.
           if (n.action !== undefined && n.action !== null && n.action !== 'none' && n.action !== 'link') return no('image-viewer');
           if (n.overlay !== undefined && n.overlay !== null) return no('state');
-          if (isAppearPreset(n.appear)) return no('appear');
+          if (isAppearPreset(n.appear) && id !== rootId) return no('appear');
           return all(n.children, at);
         }
         case 'text':
@@ -342,7 +344,9 @@ class Checker {
           if (!def || typeof def !== 'object') return no('missing');
           // A placement goes by its component's name, inside another component by that one's.
           const placed = at ?? defName(def) ?? here;
-          if (isAppearPreset(n.appear)) return { blocker: 'appear', name: placed };
+          // A design's root takes its placement's choice first: turned off, what it places is placed with its own root off.
+          const choice = id === rootId ? 'none' : n.appear;
+          if (isAppearPreset(choice)) return { blocker: 'appear', name: placed };
           // A list connected to a collection that visitors browse gets the browse controls, which run in its script.
           const sources: unknown = n.listSources;
           if (sources !== undefined && sources !== null) {
@@ -366,7 +370,7 @@ class Checker {
             this.header = true;
             return null;
           }
-          return this.definition(def);
+          return this.definition(def, choice === 'none');
         }
         default:
           return no('unknown');
@@ -376,29 +380,31 @@ class Checker {
   }
 
   /** What in a component needs scripts, whoever places it. */
-  private definition(def: ComponentDefinition): { blocker: StaticHtmlBlocker; name?: string } | null {
+  private definition(def: ComponentDefinition, rootOff = false): { blocker: StaticHtmlBlocker; name?: string } | null {
     const name = defName(def);
-    if (this.entering.has(def.id)) return { blocker: 'cycle', name };
-    if (this.defs.has(def.id)) {
-      if (this.headers.get(def.id)) this.header = true;
-      return this.defs.get(def.id)!;
+    // Each design once for each way it is reached: with its root's entrance turned off by its placement, or not.
+    const key = rootOff ? `off:${def.id}` : def.id;
+    if (this.entering.has(key)) return { blocker: 'cycle', name };
+    if (this.defs.has(key)) {
+      if (this.headers.get(key)) this.header = true;
+      return this.defs.get(key)!;
     }
-    this.entering.add(def.id);
+    this.entering.add(key);
     // What this component shows is found apart from what its placement's tree showed before it.
     const before = this.header;
     this.header = false;
     try {
-      const found = this.definitionNow(def, name);
-      this.defs.set(def.id, found);
-      this.headers.set(def.id, this.header);
+      const found = this.definitionNow(def, name, rootOff);
+      this.defs.set(key, found);
+      this.headers.set(key, this.header);
       return found;
     } finally {
       this.header ||= before;
-      this.entering.delete(def.id);
+      this.entering.delete(key);
     }
   }
 
-  private definitionNow(def: ComponentDefinition, name: string | undefined): { blocker: StaticHtmlBlocker; name?: string } | null {
+  private definitionNow(def: ComponentDefinition, name: string | undefined, rootOff: boolean): { blocker: StaticHtmlBlocker; name?: string } | null {
     if (def.kind === 'code') {
       // A design's file edited and converted is code too: it is called as the design, but what it runs is its own.
       if (typeof def.source === 'string' && checkedCode(def.source)) return null;
@@ -408,7 +414,7 @@ class Checker {
     if (def.kind !== 'managed') return { blocker: 'unknown', name };
     if (def.state && typeof def.state === 'object' && Object.keys(def.state).length) return { blocker: 'state', name };
     if (!def.tree) return { blocker: 'missing', name };
-    return this.tree(def.tree, name);
+    return this.tree(def.tree, name, rootOff);
   }
 }
 
