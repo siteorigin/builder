@@ -11,6 +11,7 @@ import { perf } from '../perf';
 import { stampOf, statTrusted } from '../project/stable-read';
 import { realFileInside } from '../../runtime/policy';
 import { ISOLATED_DIR } from '@shared/component-preview';
+import { shareNatives } from './native-store';
 
 const DEV_CACHE = ['.siteorigin', 'cache', 'dev'];
 /** Caches the copy builds for itself instead of carrying them over. */
@@ -25,8 +26,11 @@ const STAGE_RE = /^preview-(\d+)-/;
 /** Every copy carries this mark: only a folder with it is ever cleared as a copy. */
 const STAGE_MARK = ['.siteorigin', 'preview-copy.json'];
 
-/** Make a private copy of `project` inside `root` to run its preview from. Nothing is left behind on failure. */
-export async function createPreviewStage(project: string, root: string): Promise<string> {
+/**
+ * Make a private copy of `project` inside `root` to run its preview from, its native modules linked to the copies in
+ * `natives` (the store every project shares, macOS only: copyProjectTools). Nothing is left behind on failure.
+ */
+export async function createPreviewStage(project: string, root: string, natives: string | null = null): Promise<string> {
   await fs.mkdir(root, { recursive: true });
   const stage = mkdtempSync(join(root, `preview-${process.pid}-`));
   try {
@@ -34,7 +38,7 @@ export async function createPreviewStage(project: string, root: string): Promise
     await fs.writeFile(join(stage, ...STAGE_MARK), JSON.stringify({ pid: process.pid }));
     await copyProjectSource(project, stage);
     await copyDevCache(project, stage);
-    await copyProjectTools(project, stage);
+    await copyProjectTools(project, stage, natives);
     return stage;
   } catch (e) {
     await removePreviewStage(stage);
@@ -45,11 +49,14 @@ export async function createPreviewStage(project: string, root: string): Promise
 /**
  * Copy the project's installed tools into `dest`, so whatever they write stays in the copy. Files are cloned where the
  * disk supports it. The links npm makes inside node_modules are relative and stay within it, so they resolve within
- * the copy; a link that leads anywhere else is left out rather than followed back.
+ * the copy; a link that leads anywhere else is left out rather than followed back. With `natives` (the store of native
+ * modules every project shares, macOS only), the copy's native modules are links to the stored ones, as a project's
+ * are, so macOS does not check a copy of each again (#3436).
  */
-export async function copyProjectTools(project: string, dest: string): Promise<void> {
+export async function copyProjectTools(project: string, dest: string, natives: string | null = null): Promise<void> {
   const from = await fs.realpath(join(project, 'node_modules'));
   await copyTree(from, join(dest, 'node_modules'), toolsKept(from));
+  if (natives) await shareNatives(dest, natives);
 }
 
 /** The entries of the tools in `from` (a real path) that a copy of them carries. */

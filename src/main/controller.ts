@@ -247,6 +247,7 @@ import type { CompiledBatch } from './compile-client';
 import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileList, type CodeFileRefusal, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
+import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from './runtime/warm-preview';
 import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureResult } from './runtime/component-thumbs';
@@ -2149,7 +2150,7 @@ export class Controller {
         const setUp = (line: string) => progress({ step: 'dependencies', message: 'Setting up website tools…', detail: line.slice(0, 160) });
         const installed = tools as StagedDependencies | null;
         if (installed) await installed.adopt(setUp, { mayWrite: () => staged.stillOwner(), whileOwner: (fn) => staged.whileOwner(fn) }).finally(() => settingUp?.());
-        else await timed('create.dependencies', () => prepareDependencies(dir, setUp, signal, () => staged.stillOwner()))();
+        else await timed('create.dependencies', () => prepareDependencies(dir, setUp, signal, () => staged.stillOwner(), async () => isTrusted(dir, await configHash(dir))))();
       } catch (e) {
         // The tools needed a download and the registry could not be reached (offline, say). The project itself is
         // complete and this app's, so it opens for editing, its preview saying what is missing, with Try again. A
@@ -3380,7 +3381,15 @@ export class Controller {
       const abort = (this.prepareAbort = new AbortController());
       const done = this.changingTools();
       try {
-        await prepareDependencies(session.dir, (line) => this.status({ state: 'preparing', message: line.slice(0, 120) }), abort.signal, async () => this.session === session && (await session.stillOwner()));
+        await prepareDependencies(
+          session.dir,
+          (line) => this.status({ state: 'preparing', message: line.slice(0, 120) }),
+          abort.signal,
+          async () => this.session === session && (await session.stillOwner()),
+          // Their native modules are loaded once in the background (which runs their code) only while the package
+          // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
+          async () => isTrusted(session.dir, await configHash(session.dir))
+        );
       } catch (e) {
         // Taken over by another app or closed: a restart already queued previews it from a copy instead.
         if (abort.signal.aborted) return;
@@ -3531,7 +3540,7 @@ export class Controller {
     let stage: string;
     try {
       await sweepPreviewStages(root);
-      stage = await createPreviewStage(session.dir, root);
+      stage = await createPreviewStage(session.dir, root, nativeStore(app.getPath('userData')));
     } catch (e) {
       return fail('The read-only preview could not be prepared.', (e as Error).message);
     }
