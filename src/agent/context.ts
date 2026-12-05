@@ -497,9 +497,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       direction: { runs: siteDirection(state.site), automatic: state.site.direction !== 'ltr' && state.site.direction !== 'rtl' },
       // Whether pages with linked translations show visitors a language selector (site.update languageSelector).
       ...(state.site.languageSelector === true ? { languageSelector: true } : {}),
-      // The site's motion style (update_site_brand motionEntrance, motionSpeed): the entrance the top-level sections of
-      // its pages and collection layouts take unless they or their designs choose one, and how quickly every entrance
-      // plays.
+      // The site's motion style (update_site_brand motionEntrance, motionSpeed, pageTransition): the entrance the
+      // top-level sections of its pages and collection layouts take unless they or their designs choose one, how quickly
+      // every entrance plays, and whether pages cross-fade into one another (absent: they change at once).
       ...(siteMotion(state.tokens) ? { motion: siteMotion(state.tokens) } : {}),
       baseUrl: state.site.baseUrl ?? null,
       seo: siteSeoSummary(state),
