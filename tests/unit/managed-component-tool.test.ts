@@ -1206,6 +1206,9 @@ describe('upsert_managed_component: placing and styling a theme block the projec
       expect(css).toContain(owned(s.state, definitionId, part));
       expect(code).toContain(owned(s.state, definitionId, part));
     }
+    // The label's rule is the desktop's alone: the base styles never name its class.
+    const base = css.slice(0, css.indexOf('@media'));
+    expect(base).not.toContain(owned(s.state, definitionId, 'label'));
 
     expect(s.historyInfo().entries.length).toBe(entries + 1);
     const built = structuredClone(s.state);
@@ -1260,11 +1263,16 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     expect(made.ok, JSON.stringify(made.content)).toBe(true);
     const definitionId = made.content.definitionId as string;
     // Sent again by its definitionId now that the site has it, with one rule changed and the others left out.
-    const again = await call(band({ componentId: undefined, definitionId: BLOCK, props: undefined, styles: [{ part: 'value', property: 'color', value: tok('color.text') }] }, { definitionId }));
+    // An explicit root part is the placement as a whole, as a row with no part is.
+    const again = await call(
+      band({ componentId: undefined, definitionId: BLOCK, props: undefined, styles: [{ part: 'value', property: 'color', value: tok('color.text') }, { part: 'root', property: 'paddingBlock', value: tok('space.sm') }] }, { definitionId })
+    );
     expect(again.ok, JSON.stringify(again.content)).toBe(true);
     const inst = s.state.components[definitionId].tree!.nodes.stat as InstanceNode;
     expect(inst.props.value).toBe('12');
-    expect(inst.overrides).toEqual({ root: { base: { marginBlockStart: tok('space.md') } }, value: { base: { color: tok('color.text') } }, label: { desktop: { color: tok('color.brand') } } });
+    expect(inst.overrides).toEqual({ root: { base: { marginBlockStart: tok('space.md'), paddingBlock: tok('space.sm') } }, value: { base: { color: tok('color.text') } }, label: { desktop: { color: tok('color.brand') } } });
+    const rootBound = await call(band({ styles: [{ part: 'root', property: 'color', value: { $prop: 'heading' } }] }, { definitionId }));
+    expect(fields(rootBound.content)).toEqual(['nodes[2].styles[0].value']);
     // By its componentId again: the same placement, so it keeps what it holds.
     const byTheme = await call(band({ props: undefined, styles: undefined }, { definitionId }));
     expect(byTheme.ok, JSON.stringify(byTheme.content)).toBe(true);
