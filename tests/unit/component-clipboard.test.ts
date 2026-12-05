@@ -6,6 +6,7 @@ import type { ElementRef, InstanceNode, OwnerRef } from '@shared/types';
 import type { ComponentCopy } from '@shared/api';
 import type { ProjectSnapshot, SavedInsertPlace } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
+import { listThemes } from '@catalogue/index';
 import { ProjectSession } from '../../src/main/project/session';
 import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
 
@@ -95,7 +96,10 @@ function refresh<T>(r: T): T {
 }
 
 async function loadEditor() {
+  const packs = listThemes();
   vi.resetModules();
+  // The editor has the app's theme packs, as main.tsx registers them: its own catalogue once the modules load again.
+  (await load('../../src/catalogue/index')).registerPacks(packs);
   actions = await load('../../src/renderer/src/lib/actions');
   store = await load('../../src/renderer/src/store');
   clipboard = await load('../../src/renderer/src/lib/clipboard');
@@ -332,18 +336,47 @@ describe('Copy component', () => {
     expect(lastToast()).toMatchObject({ kind: 'info', text: 'This project already has a different Pricing card, so it was added as Pricing card 2. A link was left out.' });
   });
 
-  it('says why a theme’s component, or a copy the app no longer holds, is not pasted into another project (#3475)', async () => {
+  it('pastes a theme’s component into another project through the app, placed as that project’s version of it (#3480)', async () => {
     const gallery = sectionOf('media.gallery');
     const definitionId = nodeOf(homeId(), gallery).definitionId;
-    await copyComponent(definitionId, 'Gallery');
+    expect(clipboard.copyComponent(definitionId)).toBe(true);
+    await vi.waitFor(() => expect(lastToast()?.text).toBe('Copied Gallery. Paste it on any page with ⌘V, in this project or another using the Foundation theme.'));
+    const held = app.get() as ComponentCopy;
+    expect(held.theme).toMatchObject({ packId: 'foundation', componentId: 'media.gallery' });
+    // Another project using the theme, which hasn't placed Gallery yet: on offer, and planned for the theme's own.
     clipboard.forgetCopy();
-    setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot });
+    const another = (installed: boolean) =>
+      setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' }, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => installed || id !== definitionId)) } } as ProjectSnapshot });
     actions.selectPage(contactId());
-    // A theme's component: not on offer, and ⌘V says why.
-    expect(items().paste).toMatchObject({ label: 'Paste', disabled: true });
+    another(false);
+    expect(items().paste).toMatchObject({ label: 'Paste Gallery', disabled: false });
+    const first = roots(contactId())[0];
+    setState({ selection: ref(contact(), first) });
     expect(clipboard.pasteCopy()).toBe(true);
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/^Nothing was pasted\. Gallery comes with the theme/) }));
-    expect(bridge.project.pasteComponent).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
+    // Where Insert puts the theme's Gallery, a section: after the one selected, with no other place to choose from.
+    expect(vi.mocked(bridge.project.pasteComponent).mock.calls[0]).toEqual([held.id, { owner: contact(), parentId: null, index: 1 }, opening, expect.any(Number), undefined]);
+    await vi.waitFor(() => expect(nodeOf(contactId(), roots(contactId())[1]).definitionId).toBe(definitionId));
+    // Selected, with what main said; never a note that it took another name.
+    another(true);
+    await vi.waitFor(() => expect(getState().selection).toEqual(ref(contact(), roots(contactId())[1])));
+    expect(lastToast()).toMatchObject({ kind: 'info', text: 'A link was left out.' });
+    // A refusal (another theme, say) is said where it was pasted, and nothing lands.
+    bridge.project.pasteComponent.mockResolvedValueOnce({ ok: false, message: 'Nothing was pasted. Gallery comes with the Foundation theme, which this project doesn’t use.' } as never);
+    const count = roots(contactId()).length;
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: 'Nothing was pasted. Gallery comes with the Foundation theme, which this project doesn’t use.' }));
+    expect(roots(contactId())).toHaveLength(count);
+    // Taken up again when the editor loads, still on offer elsewhere.
+    await loadEditor();
+    setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: contactId(), definitionMode: null, templateMode: null, mode: 'edit' });
+    refresh(null);
+    another(true);
+    clipboard.restoreHeldCopy();
+    await vi.waitFor(() => expect(clipboard.copiedHere()).toMatchObject({ kind: 'component', label: 'Gallery', travels: true }));
+  });
+
+  it('says why a copy the app no longer holds is not pasted into another project (#3475)', async () => {
     // The app took another copy meanwhile (another window's, say): what it says is said, and nothing lands.
     const { definitionId: card } = await pricingCard();
     await copyComponent(card, 'Pricing card');
