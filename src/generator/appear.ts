@@ -5,11 +5,13 @@ import { hasArchivePages, hasDetailPages, siteEntries } from '@shared/collection
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { derived } from './cache';
 import { entranceCapable } from '@engine/tree';
+import { showsWords } from '@engine/schema';
 
 /**
  * Entrances: a section or container with an `appear` preset fades, lifts or scales in the first time it scrolls into
- * view, and an image that settles in fades in while it eases to its size inside its own frame. The markup only names the preset (`data-appear`); a site that uses one also gets a small observer, started by
- * its layout, and the rules below in its site stylesheet. Content is never hidden until the observer arms it, so a
+ * view, an image that settles in fades in while it eases to its size inside its own frame, and a heading with `words`
+ * brings its words in one after another. The markup only names the preset (`data-appear`); a site that uses one also
+ * gets a small observer, started by its layout, and the rules below in its site stylesheet. Content is never hidden until the observer arms it, so a
  * page without JavaScript (or before it runs), a printout, a visitor who asks for reduced motion and the editor's
  * Edit mode all show everything as designed. A site without entrances gets none of it.
  */
@@ -22,6 +24,9 @@ const IMAGE_WAIT_MS = 2500;
 /** The longest stagger, in steps: later items that enter together start with the last of them. */
 const MAX_STEP = 4;
 const STEP_MS = 90;
+/** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
+const WORD_GAP_MS = 70;
+const WORD_SPREAD_MS = 350;
 
 /**
  * The rules, appended to site.css. Each one applies only to an element the observer has armed, and only on a screen
@@ -30,7 +35,10 @@ const STEP_MS = 90;
  * can show it early), without moving the box the observer watches; coming in starts the entrance afresh, after its
  * stagger delay. (Delaying the waiting animation itself would send it back to before its start, which ends it.) Lift
  * and scale animate `transform`, which the editor's own shift, scale and turn styles (`translate`, `scale`, `rotate`)
- * never use, so a moved card lands where it was placed. Keyboard focus inside shows an element at once.
+ * never use, so a moved card lands where it was placed. Keyboard focus inside shows an element at once. A heading
+ * whose words the observer split (`data-appear-words`) does not fade itself: each word rises and fades in after its own
+ * delay, as an inline block (a transform needs one) only while it does, so the heading lays out as written before and
+ * after.
  *
  * An image that settles in sits in a frame (SoImage's <picture class="so-img so-img-frame">, whose own rules lay it
  * out wherever SoImage draws it), which takes the image's place, size and styles, while the image fills it. Only the
@@ -43,6 +51,7 @@ export const APPEAR_CSS = `/* Entrances (runtime/${APPEAR_FILE}): only what that
 @keyframes so-appear-lift { from { transform: translateY(1.25rem); } }
 @keyframes so-appear-scale { from { transform: scale(0.96); } }
 @keyframes so-appear-settle { from { transform: scale(1.03); } }
+@keyframes so-appear-word { from { opacity: 0; transform: translateY(0.75rem); } }
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
   [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
@@ -50,6 +59,9 @@ export const APPEAR_CSS = `/* Entrances (runtime/${APPEAR_FILE}): only what that
   [data-appear="scale-subtle"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-scale; }
   .so-img-frame > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }
 ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state="running"][data-appear-step="${i + 1}"] { animation-delay: ${(i + 1) * STEP_MS}ms; }`).join('\n')}
+  [data-appear-words][data-appear-state] [data-so-word] { display: inline-block; }
+  [data-appear-words][data-appear-state="running"]:not(:focus-within) { animation: none; }
+  [data-appear-words][data-appear-state="running"]:not(:focus-within) [data-so-word] { animation: so-appear-word 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--so-word-delay, 0ms) backwards; }
 }
 `;
 
@@ -75,9 +87,31 @@ export function appearJs(instrument = false): string {
  * visitors who ask for reduced motion: the site's stylesheet only animates what this script arms (data-appear-state),
  * and only on screens where motion is welcome. Items of a list marked data-appear-stagger (with the item's ID) that
  * come into view together start one after another, each list counting its own. The attribute names the list, then
- * after a space the item.
+ * after a space the item. A heading marked data-appear="words" brings its words in one after another: its text is
+ * split into words only while they come in, and only where that moves nothing (see split).
  */
-const PRESETS = ['fade', 'lift', 'scale-subtle', 'settle'];
+const PRESETS = ['fade', 'lift', 'scale-subtle', 'settle', 'words'];
+/** Where a line may break between words: every space but those that keep words together (no-break spaces). */
+const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
+
+/**
+ * The heading's text, when it is one run of text (or one inside a <time> it holds alone): a heading holding anything
+ * else (a link, emphasis) comes in whole. So does text the page shows only while something holds (Svelte marks such a
+ * block with comments around it), which the page may take away and replace while the words come in.
+ */
+function headingText(el) {
+	let host = el;
+	for (let depth = 0; depth < 2; depth++) {
+		if ([...host.childNodes].some((n) => n.nodeType === Node.COMMENT_NODE)) return null;
+		const parts = [...host.childNodes].filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
+		if (parts.length !== 1) return null;
+		const [only] = parts;
+		if (only.nodeType === Node.TEXT_NODE) return only;
+		if (only.localName !== 'time') return null;
+		host = only;
+	}
+	return null;
+}
 
 /** Starts watching the page, and gives back what stops it. */
 export function observeAppear() {
@@ -95,6 +129,79 @@ export function observeAppear() {
 	let pending = [];
 	let timer = 0;
 	let on = false;
+	// Headings whose words are coming in, each with the page's own text it took out and what stands in for it.
+	const runs = new Map();
+	// When each entrance coming in starts to show (after its place in a list), so words inside one wait for it.
+	const starts = new WeakMap();
+	// The page's own text goes back where it was (unless the page has replaced what stood there), so the heading is as
+	// it was written, and the page's updates to that text (a list item changed) show in it again.
+	const unsplit = (el) => {
+		const run = runs.get(el);
+		if (!run) return;
+		runs.delete(el);
+		run.watch.disconnect();
+		clearTimeout(run.timer);
+		el.removeAttribute('data-appear-words');
+		const first = run.nodes.find((n) => n.parentNode === run.parent);
+		if (first && !run.text.parentNode) run.parent.insertBefore(run.text, first);
+		for (const n of run.nodes) if (n.parentNode === run.parent) n.remove();
+	};
+	/**
+	 * Splits a heading's words, each starting \`start\` ms in plus its place in turn, or leaves it whole (to fade in as
+	 * one) and says so. Each word is measured where it is written first, and again once split: a heading whose words
+	 * would move (a word broken across lines, text that mixes directions, a script written without spaces) stays whole,
+	 * so splitting never changes how a heading wraps or reads. The words stay the heading's own text, so its name to
+	 * assistive technology is the same.
+	 */
+	const split = (el, start) => {
+		const text = headingText(el);
+		if (!text) return false;
+		const value = text.nodeValue;
+		const words = [...value.matchAll(WORD)].map((m) => [m.index, m.index + m[0].length]);
+		if (words.length < 2) return false;
+		const range = document.createRange();
+		const before = words.map(([a, b]) => {
+			range.setStart(text, a);
+			range.setEnd(text, b);
+			return range.getClientRects();
+		});
+		if (before.some((rects) => rects.length !== 1)) return false;
+		const nodes = [];
+		const spans = [];
+		let at = 0;
+		for (const [a, b] of words) {
+			if (a > at) nodes.push(document.createTextNode(value.slice(at, a)));
+			const span = document.createElement('span');
+			span.setAttribute('data-so-word', '');
+			span.textContent = value.slice(a, b);
+			nodes.push(span);
+			spans.push(span);
+			at = b;
+		}
+		if (at < value.length) nodes.push(document.createTextNode(value.slice(at)));
+		const parent = text.parentNode;
+		const run = { text, parent, nodes, spans, watch: new MutationObserver(() => clear(el)), timer: 0 };
+		runs.set(el, run);
+		text.before(...nodes);
+		text.remove();
+		el.setAttribute('data-appear-words', '');
+		const moved = spans.some((span, i) => {
+			const was = before[i][0];
+			const now = span.getBoundingClientRect();
+			return Math.abs(was.left - now.left) > 1 || Math.abs(was.right - now.right) > 1 || Math.abs(was.top + was.bottom - now.top - now.bottom) / 2 > was.height / 2;
+		});
+		if (moved) {
+			unsplit(el);
+			return false;
+		}
+		const gap = Math.min(${WORD_GAP_MS}, ${WORD_SPREAD_MS} / (spans.length - 1));
+		spans.forEach((span, i) => span.style.setProperty('--so-word-delay', Math.round(start + i * gap) + 'ms'));
+		// The page changing the text while its words come in (a list item updated) ends the entrance, showing the change.
+		run.watch.observe(text, { characterData: true });
+		// However its animations end (or never start), the heading is whole again soon after its last word.
+		run.timer = setTimeout(() => clear(el), start + ${WORD_SPREAD_MS} + 2000);
+		return true;
+	};
 	const clear = (el) => {
 		marked.delete(el);
 		loading.delete(el);
@@ -102,6 +209,7 @@ export function observeAppear() {
 		clearTimeout(limits.get(el));
 		limits.delete(el);
 		io.unobserve(el);
+		unsplit(el);
 		el.removeAttribute('data-appear-state');
 		el.removeAttribute('data-appear-step');
 	};
@@ -145,6 +253,18 @@ export function observeAppear() {
 				step = Math.min(items.indexOf(item), ${MAX_STEP});
 			}
 			if (step) el.setAttribute('data-appear-step', String(step));
+			// A heading's words start with its place in a list, and never before every entrance around it has started
+			// to show (an item further down a list waits out its delay, unseen); one left whole fades in as other
+			// entrances do.
+			const now = performance.now();
+			if (el.getAttribute('data-appear') === 'words') {
+				let wait = step * ${STEP_MS};
+				for (let up = el.parentElement && el.parentElement.closest('[data-appear-state="running"]'); up; up = up.parentElement && up.parentElement.closest('[data-appear-state="running"]')) {
+					if (starts.has(up)) wait = Math.max(wait, starts.get(up) - now);
+				}
+				split(el, Math.round(wait));
+			}
+			starts.set(el, now + step * ${STEP_MS});
 			el.setAttribute('data-appear-state', 'running');
 		}
 	});
@@ -215,9 +335,20 @@ export function observeAppear() {
 		for (const el of marked) if (!el.isConnected) clear(el);
 		later(found);
 	});
-	// An entrance is over when it ends, or when it stops early (the element was hidden).
+	// An entrance is over when it ends, or when it stops early (the element was hidden). A heading's words are over when
+	// the last of them ends, or when any stops early.
 	const done = (e) => {
 		if (e.animationName === 'so-appear-fade' && marked.has(e.target) && e.target.getAttribute('data-appear-state') === 'running') clear(e.target);
+		if (e.animationName !== 'so-appear-word') return;
+		for (const [el, run] of runs) if (run.spans.includes(e.target) && (e.type === 'animationcancel' || e.target === run.spans[run.spans.length - 1])) clear(el);
+	};
+	// A heading laid out afresh while its words come in (the window made narrower or wider) could wrap differently split:
+	// it shows whole. Only the width counts: a phone's address bar showing and hiding as it scrolls changes the height.
+	let width = innerWidth;
+	const resized = () => {
+		if (innerWidth === width) return;
+		width = innerWidth;
+		for (const el of [...runs.keys()]) clear(el);
 	};
 	// Keyboard focus moving inside shows it at once, and for good: it never comes in again behind the visitor's back.
 	// So does focus on a link or button around an image (a photo that opens full size).
@@ -249,7 +380,8 @@ export function observeAppear() {
 	document.addEventListener('animationcancel', done, true);
 	document.addEventListener('focusin', focused, true);
 	document.addEventListener('load', loaded, true);
-	document.addEventListener('error', loaded, true);${watchMode}
+	document.addEventListener('error', loaded, true);
+	addEventListener('resize', resized);${watchMode}
 	update();
 	return () => {
 		motion.removeEventListener('change', update);
@@ -257,7 +389,8 @@ export function observeAppear() {
 		document.removeEventListener('animationcancel', done, true);
 		document.removeEventListener('focusin', focused, true);
 		document.removeEventListener('load', loaded, true);
-		document.removeEventListener('error', loaded, true);${instrument ? '\n\t\tmode.disconnect();' : ''}
+		document.removeEventListener('error', loaded, true);
+		removeEventListener('resize', resized);${instrument ? '\n\t\tmode.disconnect();' : ''}
 		stop();
 	};
 }
@@ -292,10 +425,10 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
 export function usesAppear(state: ProjectState): boolean {
   // Each design once for each way it is reached: with its root's own entrance turned off by its placement, or not.
   const seen = new Map<string, boolean>();
-  const holds = (tree: NodeTree | undefined, rootOff = false): boolean => {
+  const holds = (tree: NodeTree | undefined, rootOff = false, def?: ComponentDefinition): boolean => {
     const rootId = rootOff ? tree?.rootIds[0] : undefined;
     for (const n of Object.values(tree?.nodes ?? {})) {
-      if (n.kind === 'element' && isAppearPreset(n.appear) && n.id !== rootId) return true;
+      if (((n.kind === 'element' && isAppearPreset(n.appear)) || showsWords(def, n)) && n.id !== rootId) return true;
       // An image settles in by its own choice, at a design's root too: no placement turns it off.
       if (n.kind === 'image' && isImageAppearPreset(n.appear)) return true;
       if (n.kind !== 'instance') continue;
@@ -317,7 +450,7 @@ export function usesAppear(state: ProjectState): boolean {
     const found =
       def.kind === 'code'
         ? (typeof def.source === 'string' && CODE_ENTRANCE.test(def.source)) || (def.dependencies ?? []).some((d) => placesAppear(d, false))
-        : holds(def.tree, rootOff);
+        : holds(def.tree, rootOff, def);
     seen.set(key, found);
     return found;
   };

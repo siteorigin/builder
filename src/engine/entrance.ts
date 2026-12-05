@@ -7,7 +7,7 @@
  * only a page's own top-level sections: never the shared header or footer, a design's nodes, a collection's layouts,
  * or anything nested (cards, list items, a section's containers).
  */
-import type { AppearPreset, ComponentDefinition, ElementNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { AppearPreset, ComponentDefinition, ElementNode, EntranceEffect, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
 import { siteMotion } from '@shared/motion';
 import { EngineError, designEntrance, entranceCapable, getTree } from './tree';
@@ -21,10 +21,11 @@ export type EntranceSource = 'node' | 'off' | 'design' | 'site';
 /**
  * A node's entrance and its source. A design or the site can choose `none` too: no preset, from there. Neither field
  * set: nothing chooses one (or the node can't take one: not a section or container, or a placement whose component
- * places no entrance).
+ * places no entrance). A design whose root is a heading can choose its word reveal (`words`), which only it can.
  */
 export type EntranceResolution =
-  | { preset: AppearPreset; source: 'node' | 'design' | 'site' }
+  | { preset: AppearPreset; source: 'node' | 'site' }
+  | { preset: EntranceEffect; source: 'design' }
   | { preset: undefined; source: 'off' | 'design' | 'site' | undefined };
 
 const NOTHING: EntranceResolution = { preset: undefined, source: undefined };

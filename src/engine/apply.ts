@@ -37,7 +37,7 @@ import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
-import { repeatProp, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isImageAppearPreset, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
+import { repeatProp, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isImageAppearPreset, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isHeadingTag, isTextAppearPreset, TEXT_APPEAR_PRESETS, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { isMotionSpeed } from '@shared/motion';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { editedPoint, editProblem, editSourceOf, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
@@ -120,7 +120,7 @@ import { clone, definitionHash, freshListIds, installComponent, installedDefinit
 import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { iconProblem, normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
-import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
+import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState, wordsCapable } from './schema';
 import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, missingScrimColor, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
 import { deriveDarkPalette, hasDarkPalette } from '@shared/color-scheme';
 import { slotAccepts, slotDecl, slotFill, slotLandingProblem, takesComponent } from './slots';
@@ -3620,8 +3620,11 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       // paragraph) is judged once the whole batch is applied, so a list and its items can change together.
       const problem = tagKindProblem(node, v);
       if (problem) fail(problem);
-      if (node.kind === 'text') node.tag = v as TextTag;
-      else node.tag = v as ElementTag;
+      if (node.kind === 'text') {
+        node.tag = v as TextTag;
+        // Only a heading reveals its words: text that stops being one simply shows.
+        if (!isHeadingTag(node.tag)) delete node.appear;
+      } else node.tag = v as ElementTag;
       return {};
     }
     case 'anchor': {
@@ -3674,8 +3677,16 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
         else fail(`An image's entrance is ${IMAGE_APPEAR_PRESETS.join(', ')}, or none.`);
         return {};
       }
-      if (node.kind !== 'element' && node.kind !== 'instance') fail('Only sections, containers and images have an entrance.');
+      if (node.kind !== 'element' && node.kind !== 'instance' && node.kind !== 'text') fail('Only sections, containers, images and headings have an entrance.');
       const a = v === null || v === undefined || v === '' ? null : v;
+      // A heading reveals its words, or simply shows. One left behind when it stopped being a heading can be cleared.
+      if (node.kind === 'text') {
+        if (a === null || a === 'none') delete node.appear;
+        else if (!isTextAppearPreset(a)) fail(`A heading’s entrance is ${TEXT_APPEAR_PRESETS.join(', ')} or none: sections and containers fade, lift or scale.`);
+        else if (!wordsCapable(def, node)) fail('Only a heading (h1 to h6, or rich text that is one heading) can reveal its words, never body text.');
+        else node.appear = a;
+        return {};
+      }
       // A section's entrance lands on its component's root element, which managed components place, and code where
       // its markup puts data-appear={so_appear}. One left behind when the component changed can still be cleared.
       if (a !== null && node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId])) fail('Entrances can only be set on sections built in the editor, or on code components whose markup places data-appear={so_appear}.');

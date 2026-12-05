@@ -8,10 +8,11 @@
  * which neither tool reaches; upsert_managed_component sets it.
  */
 import { z } from 'zod';
-import { APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState } from '@shared/types';
+import { APPEAR_PRESETS, TEXT_APPEAR_PRESETS, type ComponentDefinition, type GraphNode, type OwnerRef, type ProjectState } from '@shared/types';
 import { isWebMcpForm, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX } from '@shared/webmcp';
 import type { EditOperation } from '@shared/ops';
 import { anchorCapable, entranceCapable } from '@engine/tree';
+import { wordsCapable } from '@engine/schema';
 import type { JsonSchema } from './propschema';
 import type { FieldIssue } from './macros';
 
@@ -19,6 +20,8 @@ export const PLACEMENT_FIELDS = ['anchor', 'appear', 'webmcpToolName', 'webmcpTo
 export type PlacementField = (typeof PLACEMENT_FIELDS)[number];
 
 const APPEAR_CHOICES = ['', ...APPEAR_PRESETS, 'none'] as const;
+/** A heading's: its words rise in one after another, or it simply shows. */
+const TEXT_APPEAR_CHOICES = ['', ...TEXT_APPEAR_PRESETS] as const;
 
 const DESCRIPTIONS: Record<PlacementField, string> = {
   anchor: 'The #id links jump to, such as "pricing".',
@@ -49,6 +52,8 @@ export const PLACEMENT_ARGS = {
 };
 export type PlacementArgs = Partial<Record<PlacementField, string>>;
 
+const TEXT_APPEAR_SCHEMA: JsonSchema = { type: 'string', enum: [...TEXT_APPEAR_CHOICES], description: 'A heading\'s entrance: "words" brings its words in one after another as it first scrolls into view.' };
+
 const SCHEMAS: Record<PlacementField, JsonSchema> = {
   anchor: { type: 'string', description: DESCRIPTIONS.anchor },
   appear: { type: 'string', enum: [...APPEAR_CHOICES], description: DESCRIPTIONS.appear },
@@ -66,7 +71,9 @@ export function placementFields(state: ProjectState, def: ComponentDefinition | 
   if (node && node.kind !== 'instance') {
     const anchored = node.kind !== 'repeat' && node.kind !== 'slot';
     out.set('anchor', anchored ? null : 'a list or slot has no anchor');
-    out.set('appear', node.kind === 'element' ? null : node.kind === 'image' ? 'an image\'s entrance is one of its props (props.appear)' : 'only sections, containers and images have an entrance');
+    // A heading reveals its words; one left behind when it stopped being a heading can still be cleared.
+    const heading = node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined);
+    out.set('appear', node.kind === 'element' || heading ? null : node.kind === 'image' ? 'an image\'s entrance is one of its props (props.appear)' : 'only sections, containers and images have an entrance, and plain-text headings (h1 to h6)');
     for (const f of ['webmcpToolName', 'webmcpToolDescription'] as const) out.set(f, 'only a contact or signup form has a WebMCP tool');
     return out;
   }
@@ -81,8 +88,8 @@ export function placementFields(state: ProjectState, def: ComponentDefinition | 
 }
 
 /** The JSON schema of the fields a node can take, for the selection tool, built for the one element selected. */
-export function placementFieldsSchema(fields: Map<PlacementField, string | null>): Record<string, JsonSchema> {
-  return Object.fromEntries(PLACEMENT_FIELDS.filter((f) => fields.get(f) === null).map((f) => [f, SCHEMAS[f]]));
+export function placementFieldsSchema(fields: Map<PlacementField, string | null>, node?: GraphNode): Record<string, JsonSchema> {
+  return Object.fromEntries(PLACEMENT_FIELDS.filter((f) => fields.get(f) === null).map((f) => [f, f === 'appear' && node?.kind === 'text' ? TEXT_APPEAR_SCHEMA : SCHEMAS[f]]));
 }
 
 /**
@@ -104,7 +111,8 @@ export const PLACEMENT_LIST = z.array(z.object({ index: z.number().int().min(0),
  * issue at `at` + its name; what the value must be (an anchor's form, a name's letters, one anchor per page) is the
  * engine's to check, as for an edit in the Inspector.
  */
-export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArgs, fields: Map<PlacementField, string | null>, at: string, issues: FieldIssue[]): EditOperation[] {
+export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArgs, fields: Map<PlacementField, string | null>, at: string, issues: FieldIssue[], node?: GraphNode): EditOperation[] {
+  const heading = node?.kind === 'text';
   const ops: EditOperation[] = [];
   for (const field of PLACEMENT_FIELDS) {
     const v = sent[field];
@@ -116,7 +124,11 @@ export function placementOps(owner: OwnerRef, nodeId: string, sent: PlacementArg
       issues.push({ field: `${at}${field}`, message: why });
       continue;
     }
-    if (field === 'appear' && !(APPEAR_CHOICES as readonly string[]).includes(v)) {
+    if (field === 'appear' && heading && !(TEXT_APPEAR_CHOICES as readonly string[]).includes(v)) {
+      issues.push({ field: `${at}${field}`, message: `a heading's entrance is ${TEXT_APPEAR_PRESETS.join(', ')}, or "" for none` });
+      continue;
+    }
+    if (field === 'appear' && !heading && !(APPEAR_CHOICES as readonly string[]).includes(v)) {
       issues.push({ field: `${at}${field}`, message: `must be one of ${APPEAR_PRESETS.join(', ')}, none, or "" for the design's own` });
       continue;
     }

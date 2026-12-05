@@ -7,8 +7,8 @@
  * contract can no longer take.
  */
 import { isBackgroundImageValue } from '@shared/background-image';
-import type { Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
-import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isImageAppearPreset, isBinding, isStateRef, parseStyleScopeKey } from '@shared/types';
+import type { Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextAppear, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
+import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isImageAppearPreset, isBinding, isHeadingTag, isRichHeading, isTextAppearPreset, isStateRef, parseStyleScopeKey } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
@@ -43,6 +43,7 @@ import {
   stateRefProblem,
   stateUsers,
   itemStateProblems,
+  wordsCapable,
   type BindingSite
 } from './schema';
 import { dropPartOverrides, removeSlot, removeVariant, replaceProperties, setSlot } from './definitions';
@@ -100,7 +101,11 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   // A filter, a button's state action or a dialog that would not work is refused here, where load validation would
   // only report it.
   for (const n of Object.values(tree.nodes)) {
-    const problem = repeatFilterProblem(candidate, n) ?? (n.kind === 'link' && n.stateAction !== undefined ? actionProblem(candidate, n.stateAction, n.id) : null) ?? overlayProblem(candidate, n);
+    const problem =
+      repeatFilterProblem(candidate, n) ??
+      (n.kind === 'link' && n.stateAction !== undefined ? actionProblem(candidate, n.stateAction, n.id) : null) ??
+      overlayProblem(candidate, n) ??
+      (n.kind === 'text' && n.appear !== undefined && !wordsCapable(candidate, n) ? 'reveals its words, which only a heading can: its choice of tags must all be headings (h1 to h6).' : null);
     if (problem) fail(`${describeNode(n)} ${problem}`);
   }
 
@@ -497,10 +502,22 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
         n.rich = true;
         if (s.tag !== undefined && s.tag !== 'div') refuse('rich text keeps its paragraph structure, so it takes no tag.');
         n.text = bound(s.text) ? clone(s.text) : normalizeRichText(s.text, state, label);
+        // Rich text that is one heading (with a link in it) fades in whole; other rich text is body text.
+        if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
+          if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words or none.');
+          if (!isRichHeading(n.text)) refuse('only rich text that is one heading takes an entrance; other rich text is body text.');
+          n.appear = s.appear as TextAppear;
+        }
         if (s.datetime !== undefined) refuse('rich text cannot state a date; only plain text can.');
         return n;
       }
       if (s.tag !== undefined) n.tag = (bound(s.tag) ? clone(s.tag) : tagged(n, s.tag, refuse)) as TextNode['tag'];
+      // Whether a choice of tags holds only headings is checked against the finished component's properties.
+      if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
+        if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words or none.');
+        if (!bound(n.tag) && !isHeadingTag(n.tag)) refuse('only a heading (h1 to h6) can reveal its words, never body text.');
+        n.appear = s.appear as TextAppear;
+      }
       const plain = s.text;
       if (bound(plain)) n.text = clone(plain);
       else if (typeof plain === 'string') n.text = plain;
