@@ -21,7 +21,7 @@ import { CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTur
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
  * or changing one, asks again. Opened again from its button, the banner shows the choice in force and closes without
- * changing it. Withdrawing consent expires Google Analytics' cookies and reloads the page, so what loaded stops. The editor's preview has
+ * changing it. Withdrawing consent expires the cookies its integrations set (Integration.cookies) and reloads the page, so what loaded stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
 
@@ -75,9 +75,10 @@ const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g
  * (storage), and a page coming back from the back-forward cache (pageshow), which a withdrawal made meanwhile reloads.
  * What waits is added as the page would have run it: the scripts that block the page in their order, then the deferred
  * ones and modules in theirs, with async ones left to run when they arrive. A withdrawal the browser will not store is
- * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer.
+ * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer. A withdrawal
+ * expires the cookies named by `cookies`, the integrations' own (integrationCookies), and no others.
  */
-export function consentScript(key: string, policy: string): string {
+export function consentScript(key: string, policy: string, cookies: string): string {
   return `<script>(() => {
 	const d = document, root = d.documentElement, KEY = ${scriptString(key)}, POLICY = ${scriptString(policy)}, DAYS = ${CONSENT_DAYS};
 	const mark = Symbol.for('so-consent');
@@ -122,10 +123,12 @@ export function consentScript(key: string, policy: string): string {
 			if (value === 'reject') cookie(NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
 		}
 	};
-	// Google Analytics' cookies: a withdrawal expires those this page can see wherever they may have been set, on the
-	// host or a domain above it, at the root or along the page's path, so none is sent once the page reloads.
-	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/;
+	// The cookies of the services this site loads (integrationCookies): a withdrawal expires those this page can see
+	// wherever they may have been set, on the host or a domain above it, at the root or along the page's path, so none is
+	// sent once the page reloads. A site whose services set none touches none: a like name is another app's.
+	const TRACKED = ${cookies ? `new RegExp(${scriptString(`^(?:${cookies})$`)})` : 'null'};
 	const forget = () => {
+		if (!TRACKED) return;
 		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n)));
 		if (!names.size) return;
 		const paths = ['/'], domains = [''], parts = location.hostname.split('.');
