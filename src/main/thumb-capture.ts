@@ -6,7 +6,7 @@
  * window photographs the top of what it measured and scales that down.
  */
 import { BrowserWindow, session as electronSession } from 'electron';
-import { THUMB_SIZE, THUMB_VIEW, thumbCrop, type Box, type CaptureResult } from './runtime/component-thumbs';
+import { THUMB_SIZE, THUMB_VIEW, VIEW_SHOT_SIZE, thumbCrop, type Box, type CaptureFrame, type CaptureResult } from './runtime/component-thumbs';
 import { sameOrigin } from './player-frames';
 import { parseReads, STILL_CSS, thumbReads, THUMB_READS_WORLD } from './runtime/thumb-reads';
 import { previewKeyOf } from '@shared/component-preview';
@@ -57,8 +57,11 @@ async function reads(w: BrowserWindow, phase: 'before' | 'after'): Promise<strin
 }
 
 export interface ThumbCapturer {
-  /** Photograph the prepared preview at `path` on the preview server at `server`. */
-  capture(server: string, path: string): Promise<CaptureResult>;
+  /**
+   * Photograph the prepared preview at `path` on the preview server at `server`, framed as `frame` says (around the
+   * component by default). Photographs asked for together are taken one after another, in the order asked.
+   */
+  capture(server: string, path: string, frame?: CaptureFrame): Promise<CaptureResult>;
   /** Close the window, ending a photograph under way. */
   dispose(): void;
 }
@@ -146,7 +149,15 @@ export function createThumbCapturer(): ThumbCapturer {
     return w;
   };
 
-  const capture = async (server: string, path: string): Promise<CaptureResult> => {
+  /** The photographs asked for, one at a time: the window shows one page, and its next load would end this one's. */
+  let line: Promise<unknown> = Promise.resolve();
+  const queued = (server: string, path: string, frame: CaptureFrame = 'component'): Promise<CaptureResult> => {
+    const run = line.then(() => capture(server, path, frame));
+    line = run.catch(() => undefined);
+    return run;
+  };
+
+  const capture = async (server: string, path: string, frame: CaptureFrame): Promise<CaptureResult> => {
     let url: string;
     let origin: string;
     try {
@@ -179,7 +190,8 @@ export function createThumbCapturer(): ThumbCapturer {
       }
       // A font or image still on its way would be pictured missing, and kept so.
       if (measured.loaded !== true) return { ok: false, message: 'The component was still loading.', transient: true };
-      const crop = thumbCrop(measured.bounds ?? null, measured.ink ?? null);
+      // A picture of the whole width shows the page as it is, a component that paints nothing included.
+      const crop = frame === 'view' ? { x: 0, y: 0, ...THUMB_VIEW } : thumbCrop(measured.bounds ?? null, measured.ink ?? null);
       if (!crop) return { ok: false, message: 'The component shows nothing to picture.' };
       // Which of the site's custom properties the picture can show, read just before and just after it is taken: a
       // page that changed meanwhile, or what it reads, is not told apart by them (null).
@@ -188,7 +200,7 @@ export function createThumbCapturer(): ThumbCapturer {
       if (image.isEmpty()) return { ok: false, message: 'The component could not be pictured.', transient: true };
       const after = before ? await reads(w, 'after') : null;
       const same = !!before && !!after && before.length === after.length && before.every((n, i) => n === after[i]);
-      return { ok: true, png: image.resize({ ...THUMB_SIZE, quality: 'best' }).toPNG(), reads: same ? before : null };
+      return { ok: true, png: image.resize({ ...(frame === 'view' ? VIEW_SHOT_SIZE : THUMB_SIZE), quality: 'best' }).toPNG(), reads: same ? before : null };
     };
     try {
       const result = await Promise.race([shoot().catch((e: unknown): CaptureResult => ({ ok: false, message: `The component could not be pictured: ${e instanceof Error ? e.message : String(e)}`, transient: true })), ended]);
@@ -208,7 +220,7 @@ export function createThumbCapturer(): ThumbCapturer {
   };
 
   return {
-    capture,
+    capture: queued,
     dispose() {
       abort?.('The component preview was closed.');
       close();

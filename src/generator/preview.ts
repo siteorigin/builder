@@ -5,7 +5,7 @@
  */
 import type { ComponentDefinition, InstanceNode, ListItem, ProjectState, UiStateSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { PREVIEW_COMPONENT_STYLES, PREVIEW_META, PREVIEW_MODULE, PREVIEW_NODE_ID, previewCtx, type ComponentPreviewSpec } from '@shared/component-preview';
+import { PREVIEW_COMPONENT_STYLES, PREVIEW_META, PREVIEW_MODULE, PREVIEW_NODE_ID, PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES, previewCtx, type ComponentPreviewSpec } from '@shared/component-preview';
 import { axesOf } from '@shared/variants';
 import { siteDirection, siteLanguage } from '@shared/languages';
 import { catalogueComponent, getTheme } from '@catalogue/index';
@@ -54,6 +54,19 @@ function settleRows(def: ComponentDefinition, props: Record<string, unknown>): R
 
 export type ComponentPreview = { files: FileMap; definitionId: string; name: string } | { error: string };
 
+/** How a preview is made, beyond what it shows. */
+export interface ComponentPreviewOptions {
+  /**
+   * The site's stylesheets (tokens, the theme's base styles and the Custom CSS) made from `state` and kept in the
+   * preview's own folder, in place of the project's files as they are now: a picture of an earlier revision shows that
+   * revision's brand (#3466). What they load by address (a font's file) still comes from the project.
+   */
+  ownStyles?: boolean;
+}
+
+/** The site's stylesheets a preview made with `ownStyles` keeps in its own folder, each where the project has it. */
+export const OWN_STYLE_FILES: readonly string[] = [...PREVIEW_PROJECT_STYLES, PREVIEW_SITE_STYLES];
+
 /**
  * Every file a preview of `spec` needs, by its path inside the preview's folder (which mirrors the project's): the
  * preview module, which places one instance of the component, and a copy of what it imports of the generated library
@@ -64,11 +77,11 @@ export type ComponentPreview = { files: FileMap; definitionId: string; name: str
  * any way, so a preview that reaches a code component has the whole library. The site's tokens and base styles come
  * from the project itself (see PREVIEW_PROJECT_STYLES), with the fonts they load. `state` is never changed.
  */
-export function generateComponentPreview(state: ProjectState, spec: ComponentPreviewSpec): ComponentPreview {
-  return inGenerationRun(() => componentPreview(state, spec));
+export function generateComponentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts: ComponentPreviewOptions = {}): ComponentPreview {
+  return inGenerationRun(() => componentPreview(state, spec, opts));
 }
 
-function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): ComponentPreview {
+function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts: ComponentPreviewOptions): ComponentPreview {
   const named = [spec.definitionId, spec.componentId].filter((v) => v !== undefined);
   if (named.length !== 1 || typeof named[0] !== 'string') return { error: 'Name one component to preview: a component definition ID, or a catalog component ID.' };
   let shown = state;
@@ -178,9 +191,75 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): Comp
   }
   files.set(icons, iconsJs(shown, node.props));
   files.set(PREVIEW_MODULE, module);
+  if (opts.ownStyles)
+    for (const path of OWN_STYLE_FILES) {
+      const css = library.get(path)?.();
+      if (typeof css === 'string') files.set(path, rootedUrls(css, path));
+    }
   // What the preview's page needs to know of the site: the language its text is in, and the way that text runs.
   files.set(PREVIEW_META, JSON.stringify({ lang: siteLanguage(shown.site), dir: spec.dir ?? siteDirection(shown.site) }));
   return { files, definitionId: def.id, name: def.name };
+}
+
+/**
+ * `css`, the stylesheet at project path `file`, with each address relative to it (`url('../fonts/…')`) made one from
+ * the project's root, so a copy of it kept elsewhere still loads the project's file.
+ */
+export function rootedUrls(css: string, file: string): string {
+  const dir = file.split('/').slice(0, -1);
+  return css.replace(/url\(\s*(['"]?)(\.{1,2}\/[^'")]*)\1\s*\)/g, (_m, quote: string, rel: string) => {
+    const parts = [...dir];
+    for (const seg of rel.split('/')) {
+      if (seg === '..') parts.pop();
+      else if (seg !== '.' && seg !== '') parts.push(seg);
+    }
+    return `url(${quote}/${parts.join('/')}${quote})`;
+  });
+}
+
+/**
+ * What to show of definition `definitionId` in pictures of it before a change (`before`) and after it (`after`), so
+ * both show the same variant and sample content (#3466). On each variant axis both have: the option the earlier one
+ * started on, or else the first of its options the later still has. On each property both have: the earlier one's
+ * starting value, or else the later one's, whichever both take as the same value. An axis or property only one of them
+ * has shows that one's own start. An error when either has no such definition, or an axis or property both have has no
+ * option or value both take: the two could not show the same thing.
+ */
+export function comparisonSpecs(before: ProjectState, after: ProjectState, definitionId: string): { before: ComponentPreviewSpec; after: ComponentPreviewSpec } | { error: string } {
+  const was = Object.hasOwn(before.components, definitionId) ? before.components[definitionId] : undefined;
+  const now = Object.hasOwn(after.components, definitionId) ? after.components[definitionId] : undefined;
+  if (!was || !now) return { error: 'The component is not there both before and after the change.' };
+  const variants: Record<string, string> = {};
+  const later = new Map(axesOf(now));
+  for (const [axis, a] of axesOf(was)) {
+    const other = later.get(axis);
+    if (!other) continue;
+    const option = [a.default, ...Object.keys(a.options)].find((o) => Object.hasOwn(other.options, o));
+    if (option === undefined) return { error: `Its ${a.label || axis} variant has no option both before and after the change.` };
+    variants[axis] = option;
+  }
+  const props: Record<string, unknown> = {};
+  const [then, next] = [defaultProps(was), defaultProps(now)];
+  for (const [name, schema] of Object.entries(was.properties)) {
+    const other = Object.hasOwn(now.properties, name) ? now.properties[name] : undefined;
+    // A list of a collection's entries takes no sample value: each shows the entries its own revision lists.
+    if (!other || (schema.type === 'list' && schema.feed) || (other.type === 'list' && other.feed)) continue;
+    const both = (value: unknown) => {
+      if (value === undefined || isBinding(value)) return false;
+      try {
+        return JSON.stringify(normalizeProp(schema, value, before, name)) === JSON.stringify(normalizeProp(other, value, after, name));
+      } catch {
+        return false;
+      }
+    };
+    // Neither starts with a value: both show the property empty.
+    if (then[name] === undefined && next[name] === undefined) continue;
+    const value = [then[name], next[name]].find(both);
+    if (value === undefined) return { error: `Its ${schema.label || name} property has no sample value both before and after the change take.` };
+    props[name] = value;
+  }
+  const spec = (): ComponentPreviewSpec => ({ definitionId, ...(Object.keys(variants).length ? { variants: { ...variants } } : {}), ...(Object.keys(props).length ? { props: structuredClone(props) } : {}) });
+  return { before: spec(), after: spec() };
 }
 
 /**

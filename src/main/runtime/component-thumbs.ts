@@ -330,7 +330,15 @@ async function pruneThumbs(dir: string, kept: number, ext: 'png' | 'json' = 'png
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const isPng = (b: Buffer) => b.length > PNG_SIGNATURE.length && b.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
 
-/** What a photograph of a prepared preview came to. */
+/**
+ * How a photograph is framed: around what the component paints (`component`), as Insert's thumbnails are, or the top
+ * of the page at its whole width (`view`), as the pictures of a component before and after an AI turn are (#3466), so
+ * both show it at one scale, wherever it paints.
+ */
+export type CaptureFrame = 'component' | 'view';
+/** The size of a `view` photograph's picture, in pixels: half the page's, in its 16:10 shape. */
+export const VIEW_SHOT_SIZE = { width: THUMB_VIEW.width / 2, height: THUMB_VIEW.height / 2 };
+
 /**
  * What a photograph of a prepared preview came to. A failure is `transient` when it may not be the component's
  * doing (the page did not load, its renderer stopped, it timed out): such a version is tried once more.
