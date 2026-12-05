@@ -128,9 +128,8 @@ function CheckResult({ check, mode, domain, draft, note, id, tokenRemedy }: { ch
             <strong>{head}</strong>
             {named && (
               <span className="shopify-result-shop">
-                {' · '}
                 {named}
-                {shop?.currency ? ` · ${shop.currency}` : ''}
+                {shop?.currency ? <span className="shopify-result-currency">Prices in {shop.currency}</span> : null}
               </span>
             )}
           </span>
@@ -169,7 +168,7 @@ function Catalogue({ shop }: { shop: ShopifyShop }): ReactNode {
       {shop.products.length > 0 && (
         <>
           <p className="shopify-catalog-label">
-            Products <span>{shop.moreProducts ? `· the first ${shop.products.length}` : `· ${shop.products.length}`}</span>
+            Products <span>{shop.moreProducts ? `(the first ${shop.products.length})` : `(${shop.products.length})`}</span>
           </p>
           <ul className="shopify-sample">
             {shop.products.map((p) => (
@@ -456,7 +455,10 @@ function ConnectForm({ opening, current, currentName, purpose, onDone, onCancel,
           <Field
             label={
               <>
-                Storefront public access token{purpose !== 'token' && <span className="shopify-optional"> · Optional</span>}
+                Storefront public access token{purpose !== 'token' && <>
+                    {' '}
+                    <span className="shopify-optional">Optional</span>
+                  </>}
               </>
             }
             action={<ShopifyLink url={TOKEN_HELP_URL}>Where to find it</ShopifyLink>}
@@ -632,7 +634,8 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
                 <code>
                   {x.method} {x.route}
                 </code>
-                {e.changed.some((f) => f.includes(`${x.route}/`)) ? ' · changed by you' : e.missing.some((f) => f.includes(`${x.route}/`)) ? ' · not there' : ''}
+                {' '}
+                {e.changed.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">changed by you</span> : e.missing.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">not there</span> : null}
               </li>
             ))}
           </ul>
@@ -918,8 +921,7 @@ export function ShopifySettings(): ReactNode {
       currency ? `Prices in ${currency}` : null,
       shownCheck ? testedAt(shownCheck.checkedAt) : null
     ]
-      .filter(Boolean)
-      .join(' · ');
+      .filter((fact): fact is string => !!fact);
     const problem = shownCheck && !(shownCheck.state === 'connected-demo' || shownCheck.state === 'connected-live') ? shownCheck : null;
     // What fixes a saved store's problem is its one primary: a refused token, Replace token; no store at the address, Switch
     // store; anything else, or a store not tested yet, Test.
@@ -932,15 +934,12 @@ export function ShopifySettings(): ReactNode {
         <div className="shopify-summary">
         <div className="shopify-head">
           <p className="shopify-head-title" ref={head} tabIndex={-1}>
+            <strong className="shopify-name">{name}</strong>
+            {demo && <span className="badge">Demo</span>}
             <span className={`shopify-state is-${shownCheck ? t : 'untested'}`}>
               {testing ? <Spinner decorative /> : <StateGlyph tone={t} />}
               <span>{testing ? 'Testing…' : stateText}</span>
             </span>
-            <span className="shopify-sep" aria-hidden>
-              ·
-            </span>
-            <strong className="shopify-name">{name}</strong>
-            {demo && <span className="badge">Demo</span>}
           </p>
           {!readOnly && !editing && (
             <button type="button" className="btn btn-sm btn-ghost" aria-disabled={testing || undefined} onClick={() => !testing && void disconnect(connection)}>
@@ -948,7 +947,11 @@ export function ShopifySettings(): ReactNode {
             </button>
           )}
         </div>
-        <p className="shopify-meta">{meta}</p>
+        <ul className="shopify-meta">
+          {meta.map((fact) => (
+            <li key={fact}>{fact}</li>
+          ))}
+        </ul>
         </div>
 
         {editing ? (

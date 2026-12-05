@@ -4,7 +4,7 @@
  * one product never change each other, and nothing is shared between visitors on a server.
  *
  * The store is only read in the browser. A page is written with a loading state, and the first render in the browser is
- * the same.
+ * the same, except on a storefront product's page, where Product details starts with the product its route read.
  */
 import { getContext, onDestroy, setContext, untrack } from 'svelte';
 import { resolve } from '$app/paths';
@@ -92,7 +92,9 @@ function keep(key, value) {
  * showing what was read before meanwhile: a price or stock is not trusted for long.
  *
  * What was read is dropped the moment the key changes, so one product's answer is never used for another. `hold` keeps
- * it on screen, marked as loading, while a new view of the same thing is read.
+ * it on screen, marked as loading, while a new view of the same thing is read. `seed` is what the page already holds for
+ * the first question, in the market it was first asked in: shown from the first render, on a server too, and read again
+ * like anything read before.
  *
  * `status` is `idle`, `loading`, `ready`, `none` (the store has no such thing) or `error`.
  */
@@ -110,9 +112,12 @@ export function storeRead(ask, { hold = false } = {}) {
 		const q = ask();
 		if (!q) return NOTHING;
 		if (!asksStore(q)) return sampleFor(q);
-		const value = recall(keyFor(q));
+		const value = recall(keyFor(q)) ?? q.seed;
 		return { ...NOTHING, status: value === undefined ? 'loading' : 'ready', value };
 	});
+	/** The question a seed answers: the first, in the market it was asked in, and no other; and the seed as it was then. */
+	const seeded = untrack(() => key);
+	const seed = untrack(() => ask()?.seed);
 	let now = $state.raw({ ...start, key: untrack(() => key), market: untrack(marketOf) });
 	let tries = $state(0);
 
@@ -124,7 +129,7 @@ export function storeRead(ask, { hold = false } = {}) {
 			const q = asked === null ? null : ask();
 			if (!q) return void (now = { ...NOTHING, key: asked, market: at });
 			if (!asksStore(q)) return void (now = { ...sampleFor(q), key: asked, market: at });
-			const before = recall(asked);
+			const before = recall(asked) ?? (asked === seeded ? seed : undefined);
 			if (before !== undefined) {
 				now = { ...NOTHING, status: 'ready', value: before, key: asked, market: at };
 				if (!q.fresh) return;
@@ -533,6 +538,8 @@ export function productSearch(props) {
 // ---------------------------------------------------------------------------
 
 const PRODUCT = Symbol('shop product');
+/** A storefront product page's own product, as its route read it (generator/storefront.ts, StorefrontPage). */
+const PAGE_PRODUCT = Symbol.for('siteorigin.storefront-product');
 
 /**
  * A product, the options chosen and the variant they make. `props()` gives `product`, a binding; without one it is the
@@ -541,7 +548,14 @@ const PRODUCT = Symbol('shop product');
  * a product sold only as a subscription.
  */
 export function productDetails(props) {
-	const details = storeRead(() => productAsked(props));
+	const page = getContext(PAGE_PRODUCT);
+	// Left unchosen on a product's own page, it starts with the product the page read for its address, so the first
+	// answer the server or the build gives has it; the browser then reads it again, as it reads any product.
+	const details = storeRead(() => {
+		const asked = productAsked(props);
+		const own = props().product == null ? page?.product : undefined;
+		return asked && !asked.sampled && own ? { ...asked, seed: own } : asked;
+	});
 	/** The visitor's choices, for the product they were made on only. */
 	let chosen = $state.raw({ id: '', values: {} });
 

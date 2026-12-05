@@ -784,6 +784,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overrides) base.styleOverrides = n.overrides;
       if (n.itemOverrides) base.itemStyleOverrides = n.itemOverrides;
       if (n.appear) base.appear = n.appear;
+      if (n.appearFrom) base.appearFrom = n.appearFrom;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       // A contact form's questions whose choices are a collection's entries (instance.setChoiceSource), by question ID:
       // their own options wait unused while connected.
       if (n.choiceSources && typeof n.choiceSources === 'object' && Object.keys(n.choiceSources).length) base.choiceSources = n.choiceSources;
@@ -809,6 +811,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       if (n.overlay) base.overlay = n.overlay;
       if (n.styles) base.styles = n.styles;
       if (n.appear) base.appear = n.appear;
+      if (n.appearFrom) base.appearFrom = n.appearFrom;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       if (depth < 5) base.children = n.children.map((c) => compactNode(state, tree, c, depth + 1));
       break;
     case 'text':
@@ -816,6 +820,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.tag = n.tag;
       base.text = isBinding(n.text) ? n.text : summarizeValue(n.text, state.pages);
       if (n.appear) base.appear = n.appear;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       if (n.styles) base.styles = n.styles;
       break;
     case 'image':
@@ -823,6 +828,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.image = n.image;
       if (n.styles) base.styles = n.styles;
       if (n.appear) base.appear = n.appear;
+      if (n.appearDelay !== undefined) base.appearDelay = n.appearDelay;
       break;
     case 'link':
       base.kind = 'button';

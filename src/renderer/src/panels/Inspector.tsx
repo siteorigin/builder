@@ -90,7 +90,7 @@ import { templateKindOf } from '@engine/storefront-templates';
 import { stateActionRuns, wordsCapable } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
 import { previewedState, studioChoices, studioVariants } from '../lib/studio';
-import { codeParents, componentLineage, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
+import { codeParents, componentLineage, importedNote, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
 import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
@@ -155,7 +155,7 @@ import { FOLLOWING_MOVE_NOTE } from '../lib/header-menu-order';
 import { HeaderMenuOrderSelect } from '../components/HeaderMenuOrder';
 import { appliesLanded } from '../lib/pending';
 import { DefaultTableField } from './DefaultTableField';
-import { BindingControl, PartSection, PropertiesSection, SlotsSection, StyleTargetField, TagBindingControl, VariantsSection, styleVariant, useVariantStyle } from './ContractControls';
+import { BindingControl, PartSection, PropertiesSection, SlotsSection, StyleTargetField, TableExposeControl, TagBindingControl, VariantsSection, styleVariant, useVariantStyle } from './ContractControls';
 import { PlacedSlotsSection } from './PlacedSlotsSection';
 import { LivePreview } from './InsertPanel';
 import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
@@ -1520,6 +1520,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // The component itself, for a Paste to add another placement of it (#3467). Not the shared header or footer, which
   // no page places, nor for a live session's guest.
   const copyable = def.category !== 'shell' && !guest;
+  // Brought in from another site (#3475): said in the Component section, which then shows even with nothing to offer.
+  const imported = importedNote(def);
   // Whether the Component section has anything to offer beyond its name and use count.
   const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
@@ -2007,8 +2009,13 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
         </Section>
       )}
       {/* Only when there is something to do with the component; what it is, on demand beside the section's name. */}
-      {componentActions && (
+      {(componentActions || imported) && (
       <Section title="Component" id="component" defaultOpen={false} level={LEVEL} scope={shell ? undefined : `Used ${uses === 1 ? 'once' : `${uses} times`}`} actions={def.description ? <InfoTip label={def.name}>{def.description}</InfoTip> : undefined}>
+        {imported && (
+          <p className="insp-note muted" data-component-imported>
+            {imported}
+          </p>
+        )}
         <div className="action-grid">
           {def.kind === 'managed' && (
             <button className="btn btn-sm" onClick={editEverywhere}>
@@ -2068,7 +2075,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           </Field>
         )}
         {/* One left from before the component changed shows, so it can be cleared. */}
-        {(entrance || node.appear !== undefined) && <EntranceField state={state} owner={owner} node={node} />}
+        {(entrance || node.appear !== undefined || node.appearFrom !== undefined || node.appearDelay !== undefined) && <EntranceField state={state} owner={owner} node={node} />}
         {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>
@@ -2407,6 +2414,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                     state={state}
                     hint={mixedReach ? `Same in every ${itemLabel}.` : everywhere ? undefined : siteNameHint(state, inst, b.prop, () => void applyOps([{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, value: state.site.name }], `Use the site name in ${subjectWords(state, refTo(instOwner, instNodeId))}`))}
                     everywhere={!!everywhere}
+                    template={everywhere && instOwner.kind === 'component' && instOwner.id === everywhere.id ? templateKindOf(state, everywhere.id) : null}
                     onChange={(v, edit) => void claim(b.prop!, {}, () => applyWith(edit, [{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, value: v }], fieldLabel(state, schema.label, refTo(instOwner, instNodeId)), `${keyAt}:${b.prop}`))}
                     onField={(field, v, edit) => void claim(b.prop!, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner: instOwner, nodeId: instNodeId, prop: b.prop!, field, value: v }], fieldLabel(state, schema.label, refTo(instOwner, instNodeId)), `${keyAt}:${b.prop}:${field}`))}
                     onList={(op) => claim(b.prop!, op.kind === 'field' ? { itemId: op.itemId, field: op.field } : {}, () => applyListOp(instOwner, instNodeId, b.prop!, op, fieldLabel(state, schema.label, refTo(instOwner, instNodeId)), undefined, !!everywhere))}
@@ -2872,7 +2880,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const kind = elementKind(node);
   const iconId = useId();
   // A plain-text heading can reveal its words; one left with it after it stopped being a heading can still clear it.
-  const headingEntrance = node.kind === 'text' && (wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) || node.appear !== undefined);
+  const headingEntrance = node.kind === 'text' && (wordsCapable(owner.kind === 'component' ? state.components[owner.id] : undefined, node) || node.appear !== undefined || node.appearDelay !== undefined);
   // A button with no link is left out of the site: say so under its link, and offer to remove it.
   const unlinked = node.kind === 'link' && unlinkedAt(state, owner, node.id).some((b) => !b.defNodeId);
   // A button with an anchor may be where another link goes: removing it would take that target away.
@@ -3029,7 +3037,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
         {(node.kind === 'element' || headingEntrance) && <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />}
-        {node.kind === 'image' && <ImageEntranceField owner={owner} node={node} />}
+        {node.kind === 'image' && <ImageEntranceField state={state} owner={owner} node={node} />}
       </Section>
     </>
   );
@@ -3528,9 +3536,13 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
   // The settings that change nothing as the others stand are left out here too, as on a page (#2176).
   const hidden = contentHiddenProps(state, placedDef, node.props, node.variants);
   const fields = groupFields(contentEntries(placedDef.properties, Object.keys(placedDef.properties).filter((key) => !hidden.includes(key))));
+  // In a storefront template, a product or collection left empty is each page's own (#3533).
+  const template = templateKindOf(state, def.id);
   if (!fields.length) return null;
+  // An input the design passes one of its own properties to is filled in on each placement (a table exposed, #3455).
+  const forwards = Object.keys(placedDef.properties).some((key) => !hidden.includes(key) && forwardedBinding(node.props[key]));
   return (
-    <Section title="Content" id="content" level={LEVEL} scope="Same in every placement">
+    <Section title="Content" id="content" level={LEVEL} scope={forwards ? undefined : 'Same in every placement'}>
       <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
         <FieldGroups
           groups={fields}
@@ -3551,7 +3563,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                   <FeedQueryField prop={key as FeedQueryPick} label={label ?? schema.label} value={raw ?? schema.default} query={entryQuery(placedDef.properties, node.props as Record<string, unknown>)} state={state} onChange={(v) => void claim(key, {}, () => applyWith(undefined, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: v }], fieldLabel(state, schema.label, refTo(owner, node.id)), `${def.id}:${node.id}:${key}`))} />
                 </FieldHome>
               );
-            return (
+            const input = (
               <PropField
                 key={key}
                 name={key}
@@ -3574,8 +3586,17 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 linkPairs={schema.type === 'list' ? itemLinkPairs(placedDef, key) : undefined}
                 openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                 everywhere
+                template={template}
                 pickImages={pickImagesField(placedDef, key, schema)}
               />
+            );
+            // A table the placement holds itself can become one each placement of the design fills in (#3455).
+            if (schema.type !== 'table') return input;
+            return (
+              <Fragment key={key}>
+                {input}
+                <TableExposeControl def={def} node={node} prop={key} />
+              </Fragment>
             );
           }}
         />
@@ -3844,7 +3865,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           <FormToolFields state={state} owner={owner} node={node} def={placedDef} />
         </Section>
       )}
-      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined)) || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined))) && (
+      {(node.kind === 'element' || node.kind === 'repeat' || node.kind === 'image' || (node.kind === 'text' && (wordsCapable(def, node) || node.appear !== undefined || node.appearDelay !== undefined)) || (node.kind === 'instance' && (entranceCapable(state, placedDef) || node.appear !== undefined || node.appearFrom !== undefined || node.appearDelay !== undefined))) && (
         <Section
           title="Entrance"
           id="def-entrance"
@@ -3855,7 +3876,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           {node.kind === 'repeat' ? (
             <StaggerSwitch owner={owner} node={node} />
           ) : node.kind === 'image' ? (
-            <ImageEntranceField owner={owner} node={node} />
+            <ImageEntranceField state={state} owner={owner} node={node} />
           ) : (
             <EntranceField state={state} owner={owner} node={node} />
           )}

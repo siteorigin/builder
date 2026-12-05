@@ -8,6 +8,8 @@ import type {
   CollectionFieldSchema,
   ComponentDefinition,
   ElementNode,
+  ImageNode,
+  TextNode,
   GraphNode,
   ImageValue,
   InstanceNode,
@@ -37,7 +39,7 @@ import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
-import { repeatProp, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isImageAppearPreset, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isHeadingTag, isTextAppearPreset, TEXT_APPEAR_PRESETS, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
+import { repeatProp, APPEAR_DELAYS, APPEAR_FROMS, isAppearDelay, isAppearFrom, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isImageAppearPreset, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isHeadingTag, isTextAppearPreset, TEXT_APPEAR_PRESETS, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { isMotionSpeed } from '@shared/motion';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { editedPoint, editProblem, editSourceOf, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
@@ -48,7 +50,7 @@ import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropR
 import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { newPageAt, pageParents, pageRows, parentFirstOrder, planRouteMove, routeFolder, routeWithin, sectionEnd as sectionEndOf, type RouteMove } from '@shared/page-tree';
 import { CACHE_SECONDS } from '@shared/storefront/cache';
-import { customTemplate, defaultTemplate, hasStorefront, setTemplate } from './storefront-templates';
+import { customTemplate, customizedDefault, hasStorefront, setTemplate } from './storefront-templates';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
 import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
@@ -107,7 +109,7 @@ import { collectionSourceProblems, instanceSetChoiceSource, instanceSetListSourc
 import { takesChoiceSources } from '@shared/form-choice-sources';
 import { HOVER_PRESET_LABELS, hoverPresetHeld, hoverPresetProblem, hoverPresetRules } from '@shared/hover-presets';
 import { hoverPresetTarget } from './hover-presets';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, entranceModifiers, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { lockableOwner, lockedAt, lockedViews, refuseLocked, refuseLockedDrift } from './locks';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -2574,6 +2576,10 @@ function instanceSwap(state: ProjectState, op: Op<'instance.swapComponent'>): Op
   if (plan.listSources) node.listSources = plan.listSources;
   else delete node.listSources;
   if (!plan.keepAppear) delete node.appear;
+  // Its lift direction and wait stay only where the new component places each.
+  const takes = entranceModifiers(state, state.components[node.definitionId]);
+  if (!takes.from) delete node.appearFrom;
+  if (!takes.delay) delete node.appearDelay;
   // A form's tool name and description stay with it when it becomes another form, and go when it becomes something else.
   if (!isWebMcpForm(target)) delete node.webmcp;
   // So do the questions that take their choices from a collection: those the new form still asks, as dropdowns or
@@ -3623,7 +3629,10 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       if (node.kind === 'text') {
         node.tag = v as TextTag;
         // Only a heading reveals its words: text that stops being one simply shows.
-        if (!isHeadingTag(node.tag)) delete node.appear;
+        if (!isHeadingTag(node.tag)) {
+          delete node.appear;
+          delete node.appearDelay;
+        }
       } else node.tag = v as ElementTag;
       return {};
     }
@@ -3695,6 +3704,28 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       // sections (engine/entrance.ts). Clearing it goes back to what the design or the site chooses.
       if (a === null) delete node.appear;
       else node.appear = a as AppearPreset | 'none';
+      return {};
+    }
+    case 'appearFrom':
+    case 'appearDelay': {
+      const from = op.field === 'appearFrom';
+      const clear = v === null || v === undefined || v === '';
+      if (from ? node.kind !== 'element' && node.kind !== 'instance' : node.kind !== 'element' && node.kind !== 'instance' && node.kind !== 'text' && node.kind !== 'image') fail(from ? 'Only sections and containers choose which way their lift travels.' : 'Only sections, containers, images and headings have an entrance to delay.');
+      // A section's options land with its entrance on its component's root element: managed components place both,
+      // code each one its markup places. One left behind when the component changed can still be cleared.
+      if (!clear && node.kind === 'instance' && !entranceModifiers(state, state.components[node.definitionId])[from ? 'from' : 'delay'])
+        fail(from ? 'A lift’s direction can only be set on sections built in the editor, or on code components whose markup places data-appear-from={so_appear_from}.' : 'A delay can only be set on sections built in the editor, or on code components whose markup places data-appear-delay={so_appear_delay}.');
+      if (!clear && node.kind === 'text' && !wordsCapable(def, node)) fail('Only a heading (h1 to h6, or rich text that is one heading) has an entrance to delay, never body text.');
+      if (from) {
+        if (clear) delete (node as ElementNode | InstanceNode).appearFrom;
+        else if (isAppearFrom(v)) (node as ElementNode | InstanceNode).appearFrom = v;
+        else fail(`A lift comes from ${APPEAR_FROMS.join(' or ')}.`);
+        return {};
+      }
+      const target = node as ElementNode | InstanceNode | TextNode | ImageNode;
+      if (clear) delete target.appearDelay;
+      else if (isAppearDelay(v)) target.appearDelay = v;
+      else fail(`A delay is ${APPEAR_DELAYS.join(', ')} steps.`);
       return {};
     }
     case 'overlay': {
@@ -4768,7 +4799,7 @@ function storefrontCustomize(state: ProjectState, op: Op<'storefront.customize'>
   if (!hasStorefront(state.site)) fail('The site is not connected to a Shopify store, so it has no storefront templates.');
   const own = customTemplate(state, op.kind);
   if (own) return { definitionId: own.id, rootNodeId: own.tree!.rootIds[0] };
-  const def = defaultTemplate(op.kind);
+  const def = customizedDefault(state, op.kind);
   do def.id = projectDefId(def.name);
   while (Object.hasOwn(state.components, def.id));
   state.components[def.id] = def;
@@ -4926,7 +4957,14 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   delete rootNode.language;
   // The root's entrance stays with the placement too, so the section enters as before and the next one chooses its own.
   const appear = rootNode.kind === 'element' || rootNode.kind === 'instance' ? rootNode.appear : undefined;
-  if (rootNode.kind === 'element' || rootNode.kind === 'instance') delete rootNode.appear;
+  // Its lift direction and wait go with it, so the placement shows the entrance the element had.
+  const appearFrom = rootNode.kind === 'element' || rootNode.kind === 'instance' ? rootNode.appearFrom : undefined;
+  const appearDelay = rootNode.kind === 'element' || rootNode.kind === 'instance' ? rootNode.appearDelay : undefined;
+  if (rootNode.kind === 'element' || rootNode.kind === 'instance') {
+    delete rootNode.appear;
+    delete rootNode.appearFrom;
+    delete rootNode.appearDelay;
+  }
   // A section made into a component (with the content in its slots) is still called what it was, and its placements
   // offer the styles the section's own root offers.
   const named = root.name ?? (root.kind === 'instance' ? displayName(state, root) : undefined);
@@ -5050,6 +5088,8 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   if (anchor) inst.anchor = anchor;
   if (language) inst.language = language;
   if (appear) inst.appear = appear;
+  if (appearFrom) inst.appearFrom = appearFrom;
+  if (appearDelay !== undefined) inst.appearDelay = appearDelay;
   if (Object.keys(instSlots).length) inst.slots = instSlots;
   const removed = new Set(subtreeIds(tree, op.nodeId));
   if (ownerDef) {
@@ -5170,7 +5210,9 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
   const forSource = { ...clone(work), properties: Object.fromEntries(Object.entries(work.properties).map(([k, schema]) => [k, sourceFallback(schema)])) } as ComponentDefinition;
   // The copy takes no entrance from its placement: the placement's own is written into its source.
   const appear = node.appear === 'none' || isAppearPreset(node.appear) ? node.appear : undefined;
-  const source = generateStandaloneComponent(state, forSource, appear).replace(
+  const from = isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
+  const delay = isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
+  const source = generateStandaloneComponent(state, forSource, { appear, from, delay }).replace(
     /^<!-- Generated by[^\n]*\n/,
     `<!-- Code component converted from "${def.name}". Edit freely; declared properties stay editable in SiteOrigin Builder. -->\n`
   );
@@ -5198,6 +5240,8 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
   state.components[copy.id] = copy;
   node.definitionId = copy.id;
   delete node.appear;
+  delete node.appearFrom;
+  delete node.appearDelay;
   return { definitionId: copy.id, sourcePath: copy.sourcePath };
 }
 

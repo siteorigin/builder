@@ -42,13 +42,26 @@ const MB = 1024 * 1024;
  * project folder and must still be the file its library record names. Fails, saying why, when it can't be made.
  */
 export async function buildComponentPackage(projectDir: string, state: ProjectState, definitionId: string, app?: string): Promise<{ text: string; notes: string[]; pkg: ComponentPackage }> {
-  const { pkg, images, notes } = planComponentPackage(state, definitionId, app);
+  const { text, notes, pkg } = await packComponent(projectDir, state, definitionId, app);
+  // Only a package this app can read again is written, and only one another project can import (#1417): code the
+  // author's project saves with warnings may be what an import, holding a package's code to a stricter policy, refuses.
+  await trialImport(decodeComponentPackage(text), state.site.themeId, await readIfExists(join(projectDir, 'package.json')).catch(() => null));
+  return { text, notes, pkg };
+}
+
+/**
+ * The package for one project component as it is now, without the check that a blank project would take it: what Copy
+ * component holds for a Paste into another project (#3475), whose own import checks it against that project. `links`
+ * counts the links to this site's own pages it left out. Fails, saying why, as buildComponentPackage does.
+ */
+export async function packComponent(projectDir: string, state: ProjectState, definitionId: string, app?: string): Promise<{ text: string; notes: string[]; pkg: ComponentPackage; links: number }> {
+  const { pkg, images, notes, links } = planComponentPackage(state, definitionId, app);
   const files = await packageFilesOf(projectDir, pkg.definitions);
   if (files.length) pkg.files = files;
   let total = 0;
   for (const a of images) {
     const buf = await readRegularFile(safeJoin(projectDir, a.file), MAX_PACKAGE_IMAGE_BYTES).catch(() => null);
-    if (!buf || sha(buf) !== a.hash) throw new Error(`The image “${a.name}” is missing from the project folder or has changed since it was added. Locate it in Assets, then export again.`);
+    if (!buf || sha(buf) !== a.hash) throw new Error(`The image “${a.name}” is missing from the project folder or has changed since it was added. Locate it in Assets, then try again.`);
     total += buf.length;
     if (total > MAX_PACKAGE_IMAGES_BYTES) throw new Error(`Its images add up to more than ${MAX_PACKAGE_IMAGES_BYTES / MB} MB, more than one package carries. Use smaller images first.`);
     pkg.images.push({
@@ -63,10 +76,7 @@ export async function buildComponentPackage(projectDir: string, state: ProjectSt
   }
   const text = `${JSON.stringify(pkg, null, 2)}\n`;
   if (Buffer.byteLength(text) > MAX_PACKAGE_BYTES) throw new Error(`The package would be larger than ${MAX_PACKAGE_BYTES / MB} MB. Use smaller images first.`);
-  // Only a package this app can read again is written, and only one another project can import (#1417): code the
-  // author's project saves with warnings may be what an import, holding a package's code to a stricter policy, refuses.
-  await trialImport(decodeComponentPackage(text), state.site.themeId, await readIfExists(join(projectDir, 'package.json')).catch(() => null));
-  return { text, notes, pkg };
+  return { text, notes, pkg, links };
 }
 
 /** Scripts read token by token (moduleSpecifiers); anything else (Svelte, CSS, JSON) by its import statements' shape. */

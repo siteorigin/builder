@@ -1,5 +1,5 @@
-import type { ComponentDefinition, EntranceEffect, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
-import { repeatProp, STYLE_SCOPES, isAppearPreset, isBinding, revealsWords, slotFallback } from '@shared/types';
+import type { AppearDelay, AppearFrom, ComponentDefinition, EntranceEffect, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
+import { repeatProp, STYLE_SCOPES, isAppearDelay, isAppearFrom, isAppearPreset, isBinding, revealsWords, slotFallback } from '@shared/types';
 import { pageParents } from '@shared/page-tree';
 import { collectionLanguage, isHomeVersion, pageLanguage, siteLanguage } from '@shared/languages';
 import { hasArchivePages, hasDetailPages, isDraftEntry } from '@shared/collections';
@@ -864,6 +864,54 @@ export function designEntrance(state: ProjectState, def: ComponentDefinition | u
   if (root?.kind !== 'element' && root?.kind !== 'instance') return undefined;
   if (root.appear === 'none' || isAppearPreset(root.appear)) return root.appear;
   return root.kind === 'instance' ? designEntrance(state, state.components[root.definitionId], depth + 1) : undefined;
+}
+
+/** Code that places its placement's lift direction (`so_appear_from`) beside its entrance, as `data-appear-from`. */
+export const SO_APPEAR_FROM_ATTR = /(?<![\w-])data-appear-from\s*=\s*\{\s*so_appear_from\s*\}/;
+/** Code that places its placement's wait (`so_appear_delay`) beside its entrance, as `data-appear-delay`. */
+export const SO_APPEAR_DELAY_ATTR = /(?<![\w-])data-appear-delay\s*=\s*\{\s*so_appear_delay\s*\}/;
+
+/**
+ * Which of an entrance's options (`appearFrom`, the way a lift travels; `appearDelay`, its wait) a placement of `def`
+ * can set: both wherever its entrance reaches the page through a design, and on code only those its markup places
+ * beside `data-appear={so_appear}` (`data-appear-from={so_appear_from}`, `data-appear-delay={so_appear_delay}`).
+ */
+export function entranceModifiers(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): { from: boolean; delay: boolean } {
+  if (!def || depth > 10 || !entranceCapable(state, def)) return { from: false, delay: false };
+  if (def.kind === 'code') return { from: placedBeside(def.source, SO_APPEAR_FROM_ATTR), delay: placedBeside(def.source, SO_APPEAR_DELAY_ATTR) };
+  const root = def.tree?.nodes[def.tree.rootIds[0]];
+  // A root heading takes its placement's entrance as any root does, a lift and its direction included.
+  return root?.kind === 'instance' ? entranceModifiers(state, state.components[root.definitionId], depth + 1) : { from: true, delay: true };
+}
+
+/**
+ * Whether code places `attr` on the same element as its placement's entrance (`data-appear={so_appear}`): the
+ * observer reads an entrance's options only from the element it animates.
+ */
+function placedBeside(source: string | undefined, attr: RegExp): boolean {
+  // An opening tag, its attribute expressions (`{a > b}`) included; markup commented out places nothing.
+  const markup = (source ?? '').replace(/<!--[\s\S]*?-->/g, '');
+  return [...markup.matchAll(/<[A-Za-z](?:[^<>{}]|\{(?:[^{}]|\{[^{}]*\})*\})*>/g)].some(([tag]) => SO_APPEAR_ATTR.test(tag) && attr.test(tag));
+}
+
+/** Whether code places its placement's lift direction (`so_appear_from`) beside its entrance. */
+export const codeTakesFrom = (source: string | undefined): boolean => placedBeside(source, SO_APPEAR_FROM_ATTR);
+/** Whether code places its placement's wait (`so_appear_delay`) beside its entrance. */
+export const codeTakesDelay = (source: string | undefined): boolean => placedBeside(source, SO_APPEAR_DELAY_ATTR);
+
+/**
+ * What a design chooses for its root's lift direction and wait, which a placement shows unless it chooses its own:
+ * its root's own, else, for a root that places another design, that placement's or its design's, each on its own.
+ */
+export function designModifiers(state: ProjectState, def: ComponentDefinition | undefined, depth = 0): { from?: AppearFrom; delay?: AppearDelay } {
+  if (!def || def.kind !== 'managed' || !def.tree || depth > 10) return {};
+  const root = def.tree.nodes[def.tree.rootIds[0]];
+  if (root?.kind === 'text') return isAppearDelay(root.appearDelay) ? { delay: root.appearDelay } : {};
+  if (root?.kind !== 'element' && root?.kind !== 'instance') return {};
+  const below = root.kind === 'instance' ? designModifiers(state, state.components[root.definitionId], depth + 1) : {};
+  const from = isAppearFrom(root.appearFrom) ? root.appearFrom : below.from;
+  const delay = isAppearDelay(root.appearDelay) ? root.appearDelay : below.delay;
+  return { ...(from ? { from } : {}), ...(delay !== undefined ? { delay } : {}) };
 }
 
 /** The entrance a design gives its root (see designEntrance), or none: what its placements show unless they choose their own. */

@@ -69,6 +69,7 @@ const api: BuilderApi = {
     keepPlace: invoke('project:keepPlace'),
     copy: invoke('project:copy'),
     copyComponent: invoke('project:copyComponent'),
+    pasteComponent: invoke('project:pasteComponent'),
     undo: invoke('project:undo'),
     undoEntry: invoke('project:undoEntry'),
     reviewAiTurn: invoke('project:reviewAiTurn'),

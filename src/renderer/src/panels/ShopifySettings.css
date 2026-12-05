@@ -55,9 +55,6 @@
     font-weight: 600;
     color: var(--text);
   }
-  .shopify-sep {
-    color: var(--text-3);
-  }
   .shopify-state {
     display: inline-flex;
     align-items: center;
@@ -93,6 +90,8 @@
     color: var(--text-2);
   }
   .shopify-meta {
+    list-style: none;
+    padding: 0;
     font-size: 12px;
     color: var(--text-2);
     overflow-wrap: anywhere;
@@ -115,6 +114,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+  }
+  /* The pair reads as one set: the filled primary carries a 1px edge of its own, as the outlined button beside it does, so
+     neither looks the larger. An unavailable button keeps the shared face and its edge. */
+  .shopify-actions > .btn-primary:not(:disabled, [aria-disabled='true']) {
+    border-color: color-mix(in srgb, var(--accent-fill) 78%, var(--text));
   }
   .shopify-actions .input {
     flex: 1 1 160px;
@@ -248,7 +252,15 @@
     font-weight: 600;
   }
   .shopify-result-shop {
+    display: flex;
+    flex-direction: column;
     color: var(--text-2);
+    font-size: 12px;
+  }
+  .shopify-file-note {
+    margin-left: 8px;
+    color: var(--text-3);
+    font-size: 12px;
   }
   .shopify-result-text,
   .shopify-remedies {

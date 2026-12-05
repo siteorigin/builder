@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { customTemplate, storefrontTemplate, TEMPLATE_KINDS } from '@engine/storefront-templates';
+import { customTemplate, storefrontTemplate, TEMPLATE_KINDS, withStorefrontTemplates } from '@engine/storefront-templates';
+import { listThemes, registerPacks } from '@catalogue/index';
 import { normalizeLink } from '@engine/values';
 import { holdingState } from '@generator/holding';
 import { defFile, draftOnlyComponents, generateProject } from '@generator/index';
@@ -19,7 +20,7 @@ import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { choosesDeployTarget, publishDeployTarget } from '@shared/deploy-target';
 import type { EditOperation } from '@shared/ops';
 import type { ShopifyConnection } from '@shared/shopify/connection';
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 
 const TOKEN = '0123456789abcdef0123456789abcdef';
 const LIVE: ShopifyConnection = { connectionId: 'store', provider: 'shopify', mode: 'live', shopDomain: 'harbour-lane.myshopify.com', apiVersion: '2026-10', publicToken: TOKEN };
@@ -132,6 +133,76 @@ describe('the templates', () => {
 
   it('need a connected store', () => {
     expect(() => run(site({ shopify: undefined }), { type: 'storefront.customize', kind: 'product' })).toThrow(/not connected to a Shopify store/);
+  });
+});
+
+describe('the default Product template (#3533)', () => {
+  /** The Product details a product's page places, and what it is given. */
+  const placed = (def: ComponentDefinition) => Object.values(def.tree!.nodes).filter((n): n is InstanceNode => n.kind === 'instance');
+
+  it('sells from every product’s page: it is built around Product details, left to show the page’s product', () => {
+    const s = site();
+    // A business site that has placed nothing of the shop yet.
+    expect(Object.keys(s.components).filter((id) => id.includes('product-details'))).toEqual([]);
+    const shown = withStorefrontTemplates(s);
+    const template = storefrontTemplate(s, 'product');
+    expect(shown.components[template.id]).toBe(template);
+    const [details] = placed(template);
+    expect(details).toMatchObject({ definitionId: 'foundation.shop.product-details', props: { product: null, showVendor: true } });
+    // The website has the section it places, and is a valid project with it.
+    expect(shown.components[details.definitionId]?.componentId).toBe('shop.product-details');
+    expect(shown.themeLock.components[details.definitionId]).toBeDefined();
+    expect(s.components[details.definitionId]).toBeUndefined();
+    expect(validateState(shown).filter((i) => i.severity === 'error')).toEqual([]);
+    // Its breadcrumb stays, as a part of the design.
+    const trail = template.tree!.nodes[template.parts.trail.nodeId];
+    expect(trail).toMatchObject({ kind: 'element', tag: 'nav' });
+    expect(trail.kind === 'element' && trail.children.map((id) => template.tree!.nodes[id])).toEqual([expect.objectContaining({ kind: 'repeat', list: { $prop: 'trail' } })]);
+    const files = generateProject(s) as Map<string, string>;
+    const page = text(files, defFile(template));
+    const file = defFile(shown.components[details.definitionId]);
+    expect(files.has(file)).toBe(true);
+    expect(page).toContain(file.split('/').at(-1)!);
+  });
+
+  it('is made the project’s own with the Product details it places', () => {
+    const s = site();
+    const own = run(s, { type: 'storefront.customize', kind: 'product' });
+    const def = customTemplate(own, 'product')!;
+    const [details] = placed(def);
+    expect(own.components[details.definitionId]?.componentId).toBe('shop.product-details');
+    expect(own.themeLock.components[details.definitionId]).toBeDefined();
+    expect(validateState(own).filter((i) => i.severity === 'error')).toEqual([]);
+    // The default the website shows is not the copy the author edits.
+    expect(def).not.toBe(storefrontTemplate(s, 'product'));
+    expect(def.tree).not.toBe(storefrontTemplate(s, 'product').tree);
+    expect(def.tree!.nodes).not.toBe(storefrontTemplate(s, 'product').tree!.nodes);
+    expect(def.tree).toEqual(storefrontTemplate(s, 'product').tree);
+  });
+
+  it('places the site’s own theme’s Product details, else the default theme’s, else shows the product without buying it', () => {
+    const alt = site({ themeId: 'foundation-alt' });
+    expect(placed(storefrontTemplate(alt, 'product'))[0].definitionId).toBe('foundation-alt.shop.product-details');
+    expect(withStorefrontTemplates(alt).components['foundation-alt.shop.product-details']?.provenance?.pack).toBe('foundation-alt');
+    expect(placed(storefrontTemplate(site(), 'product'))[0].definitionId).toBe('foundation.shop.product-details');
+    const packs = listThemes();
+    try {
+      // A theme without the section borrows the default theme's.
+      registerPacks(packs.map((p) => (p.id === 'foundation-alt' ? { ...p, components: p.components.filter((c) => c.componentId !== 'shop.product-details') } : p)));
+      expect(placed(storefrontTemplate(alt, 'product'))[0].definitionId).toBe('foundation.shop.product-details');
+      // With none loaded, the page still shows the product.
+      registerPacks(packs.map((p) => ({ ...p, components: p.components.filter((c) => c.componentId !== 'shop.product-details') })));
+      const plain = storefrontTemplate(site(), 'product');
+      expect(placed(plain)).toEqual([]);
+      expect(Object.values(plain.tree!.nodes).some((n) => n.kind === 'text' && n.tag === 'h1')).toBe(true);
+      expect(withStorefrontTemplates(site()).components[plain.id]).toBe(plain);
+    } finally {
+      registerPacks(packs);
+    }
+  });
+
+  it('leaves the Collection template as it was', () => {
+    expect(placed(storefrontTemplate(site(), 'collection'))).toEqual([]);
   });
 });
 
