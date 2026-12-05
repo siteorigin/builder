@@ -1,14 +1,22 @@
 <script>
 	/**
 	 * What a shop component says in place of, or over, what it shows: loading, nothing found, or a read that failed, with
-	 * a button to try it again. The placement's own words come first, then the site's. The region is always in the page,
-	 * so what changes in it is announced.
+	 * a button to try it again. The placement's own words come first, then the site's: a Product details' own product that
+	 * could not be read is the store not answering. The region is always in the page, so what changes in it is announced.
 	 */
+	import { readsProduct } from './shop.svelte.js';
 	import { visitorText } from './visitor-text.js';
 	let { status = 'ready', empty = false, sampled = false, loadingMessage = '', emptyMessage = '', errorMessage = '', retryLabel = '', retry, class: className = '' } = $props();
 	const text = visitorText();
+	const product = readsProduct(retry);
 	const message = $derived(
-		status === 'loading' ? loadingMessage || text().browseLoading : status === 'error' ? errorMessage || text().browseFailed : status === 'none' || (status === 'ready' && empty) ? emptyMessage || text().browseNone : ''
+		status === 'loading'
+			? loadingMessage || text().browseLoading
+			: status === 'error'
+				? errorMessage || (product ? text().storeFailed : text().browseFailed)
+				: status === 'none' || (status === 'ready' && empty)
+					? emptyMessage || text().browseNone
+					: ''
 	);
 	const quiet = $derived(status === 'loading');
 </script>

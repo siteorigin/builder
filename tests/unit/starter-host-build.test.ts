@@ -28,6 +28,7 @@ import { chromium } from 'playwright';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
+import { marketCookieName } from '@generator/shopify-cart';
 import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
 import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
@@ -688,6 +689,7 @@ describe('a Shopify storefront', () => {
     for (const [path, body] of generateProject(state) as Map<string, string>) put(path, body);
     // The icons the app draws beside the generator's files: the pages link to them, so the build looks for them.
     for (const icon of ['apple-touch-icon.png', 'favicon.ico', 'favicon.svg', 'icon-192.png', 'icon-512.png']) if (!existsSync(join(site, 'static', icon))) put(`static/${icon}`, 'icon');
+    return state as ProjectState;
   }
 
   beforeAll(async () => {
@@ -896,6 +898,84 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
       await page.reload();
       await page.getByRole('heading', { level: 1, name: 'Deep Orange Soy Candle' }).waitFor({ timeout: 20_000 });
       expect(await page.title()).toBe('Deep Orange Soy Candle · Harbour Lane');
+    } finally {
+      await browser.close();
+    }
+  }, CASE_MS);
+
+  it.skipIf(!browserInstalled)('keeps a product it built on screen when the browser cannot reach the store, arrived at or followed, and only its title in another market (#3625)', async () => {
+    const state = write('static');
+    const { code, out } = await npmBuild(withStore());
+    expect(code, out).toBe(0);
+    // What the build was answered, beside the page, with the market it asked in; the page's HTML holds it, not a question to the store.
+    expect(JSON.parse(read('build/products/deep-orange-soy-candle/built.json'))).toMatchObject({ kind: 'product', handle: 'deep-orange-soy-candle', market: { country: 'GB', language: 'EN' }, storefront: { product: { title: 'Deep Orange Soy Candle' } } });
+    const html = read('build/products/deep-orange-soy-candle/index.html');
+    expect(html).toMatch(/<script[^>]*data-sveltekit-fetched[^>]*data-url="[^"]*deep-orange-soy-candle\/built\.json"/);
+    expect(html).not.toMatch(/data-sveltekit-fetched[^>]*myshopify/);
+    const store = JSON.parse(readFileSync(join(__dirname, 'fixtures/shopify/product.multi-variant.json'), 'utf8'));
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext();
+      let down = true;
+      // What the browser asked for: the store's products, by the market they were asked in, and the files beside pages.
+      const heard: string[] = [];
+      // The folder as a host serves it, and a store the browser cannot reach until it is let through.
+      await context.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        if (url.hostname.endsWith('myshopify.com')) {
+          const sent = route.request().method() === 'POST' ? (route.request().postDataJSON() as { query: string; variables?: { country?: string } }) : null;
+          if (sent?.query.includes('GetProduct')) heard.push(`GetProduct ${sent.variables?.country ?? ''}`);
+          return down ? route.abort('failed') : route.fulfill({ json: store, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+        }
+        if (url.pathname.endsWith('/built.json')) heard.push(`file ${url.pathname}`);
+        const file = join(site, 'build', decodeURIComponent(url.pathname.replace(/^\/venue/, '').replace(/\/$/, '/index.html')));
+        const there = url.pathname.startsWith('/venue/') && existsSync(file) && lstatSync(file).isFile();
+        return route.fulfill({ status: there ? 200 : 404, path: there ? file : join(site, 'build/404.html') });
+      });
+      const page = await context.newPage();
+      const market = (value: string) => context.addCookies([{ name: marketCookieName(state), value, url: 'https://harbour.example/' }]);
+      const kept = async () => {
+        await page.getByRole('heading', { level: 1, name: 'Deep Orange Soy Candle' }).waitFor({ timeout: 20_000 });
+        // Long enough for the page and Product details to have asked again, and failed.
+        await page.waitForTimeout(1500);
+        expect(await page.getByRole('heading', { level: 1, name: 'Deep Orange Soy Candle' }).count()).toBe(1);
+        expect(await page.locator('.shop-buy__button:not([disabled])').innerText()).toBe('Add to cart');
+        expect(await page.getByText('The store could not be reached').count()).toBe(0);
+        expect(await page.title()).toBe('Deep Orange Soy Candle · Harbour Lane');
+      };
+      // Arrived at with no market chosen, then with the site's own.
+      await page.goto(`https://harbour.example${PRODUCT}`);
+      await kept();
+      await market('GB-EN');
+      await page.goto(`https://harbour.example${PRODUCT}`);
+      await kept();
+      // Followed from the shop's page, whose product links lead to it: in the same page, which asks the store, then reads the file.
+      await page.goto('https://harbour.example/venue/shop/');
+      await page.evaluate('window.stayed = true');
+      heard.length = 0;
+      await page.locator('a[href$="/products/deep-orange-soy-candle/"]').first().click();
+      await page.waitForURL(`**${PRODUCT}`);
+      await kept();
+      expect(await page.evaluate('window.stayed')).toBe(true);
+      // The store, asked (and asked again, as the client does) in the buyer's market, then the file.
+      const read = heard.indexOf(`file ${PRODUCT}built.json`);
+      expect(read, heard.join(', ')).toBeGreaterThan(0);
+      expect(new Set(heard.slice(0, read))).toEqual(new Set(['GetProduct GB']));
+      // A buyer in another market is never shown the build's prices: the product's title stays above the note.
+      await market('US-EN');
+      await page.goto(`https://harbour.example${PRODUCT}`);
+      await page.getByText('The store could not be reached. Try again in a moment.').waitFor({ timeout: 20_000 });
+      expect(await page.getByRole('heading', { level: 1 }).allInnerTexts()).toEqual(['Deep Orange Soy Candle']);
+      expect(await page.title()).toBe('Deep Orange Soy Candle · Harbour Lane');
+      expect(await page.locator('.shop-buy__button').count()).toBe(0);
+      expect(await page.locator('script[type="application/ld+json"]').allInnerTexts()).not.toContainEqual(expect.stringContaining('"Offer"'));
+      // Once the store answers again, Try again shows the product, asked for in the buyer's market.
+      down = false;
+      heard.length = 0;
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await page.locator('.shop-buy__button:not([disabled])').waitFor({ timeout: 20_000 });
+      expect(await page.getByText('The store could not be reached').count()).toBe(0);
+      expect(heard[0]).toBe('GetProduct US');
     } finally {
       await browser.close();
     }

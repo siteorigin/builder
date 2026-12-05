@@ -57,6 +57,48 @@ describe('the starter’s vite.config.js', () => {
     }
   });
 
+  it('builds a static storefront in the market the store answers in when the site has none of its own, and says so (#3625)', async () => {
+    const asked: Array<{ query: string; variables?: Record<string, unknown> }> = [];
+    let says = true;
+    let sells = true;
+    vi.stubEnv('SITEORIGIN_CATALOG', undefined);
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { query: string };
+      asked.push(body);
+      if (body.query.includes('localization')) return Response.json({ data: says ? { localization: { country: { isoCode: 'ZA' }, language: { isoCode: 'EN' } } } : {} });
+      const field = body.query.includes('{ products(') ? 'products' : 'collections';
+      return Response.json({ data: { [field]: { nodes: field === 'products' && sells ? [{ handle: 'candle', updatedAt: '2026-12-01T00:00:00Z' }] : [], pageInfo: { hasNextPage: false, endCursor: null } } } });
+    });
+    const storefront = { endpoint: 'https://harbour-lane.myshopify.com/api/2026-10/graphql.json', token: 'public' };
+    const catalog = async (paths: object) => {
+      kit.paths = JSON.stringify({ deployTarget: 'static', ...paths });
+      return JSON.parse(String((await resolve({ command: 'build', mode: 'production' })).resolved.define?.__SO_CATALOG__));
+    };
+    try {
+      expect(await catalog({ storefront })).toEqual({ products: ['candle'], collections: [], market: { country: 'ZA', language: 'EN' } });
+      // Asked once, in no market, so the store answers with its own default.
+      const lookups = asked.filter((a) => a.query.includes('localization'));
+      expect(lookups).toHaveLength(1);
+      expect(lookups[0]!.query).not.toContain('@inContext');
+      expect(lookups[0]!.variables).toBeUndefined();
+      // A site with a market of its own is built in it, and the store is not asked what its default is.
+      asked.length = 0;
+      expect((await catalog({ storefront: { ...storefront, market: { country: 'GB', language: 'EN' } } })).market).toEqual({ country: 'GB', language: 'EN' });
+      expect(asked.some((a) => a.query.includes('localization'))).toBe(false);
+      // A store that does not say: built all the same, in a market no buyer's choice is taken for.
+      says = false;
+      expect(await catalog({ storefront })).toEqual({ products: ['candle'], collections: [], market: null });
+      // A build with no pages to make does not ask.
+      says = true;
+      sells = false;
+      asked.length = 0;
+      expect(await catalog({ storefront })).toEqual({ products: [], collections: [], market: null });
+      expect(asked.some((a) => a.query.includes('localization'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps the tests’ generated SvelteKit files apart from the preview’s and the build’s', async () => {
     expect((await resolve({ command: 'serve', mode: 'test' })).kit.outDir).toBe('.svelte-kit/vitest');
     expect((await resolve({ command: 'serve', mode: 'development' })).kit).not.toHaveProperty('outDir');
