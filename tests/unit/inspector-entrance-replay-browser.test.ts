@@ -115,10 +115,11 @@ describe.skipIf(!browserInstalled)('Replay beside the Entrance field (#3500)', {
     expect(errors).toEqual([]);
   });
 
-  /** The section selected in the Inspector over `state`, the canvas showing reduced motion or not. */
-  const show = async (state: ProjectState, reduced = false) => {
+  /** The section selected in the Inspector over `state`; `reduced` says how the canvas shows reduced motion, if it does. */
+  const show = async (state: ProjectState, reduced?: 'page' | 'preview') => {
     const selection = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: section };
-    await page.evaluate(([st, sel, r]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, { leftTab: null, selection: sel, canvasReducedMotion: r }), [state, selection, reduced] as const);
+    const patch = { leftTab: null, selection, canvasReducedMotion: reduced === 'page', previewReducedMotion: reduced === 'preview' };
+    await page.evaluate(([st, p]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(st, p), [state, patch] as const);
     await page.getByLabel('Layer name').waitFor();
     await page.getByLabel('Entrance', { exact: true }).waitFor();
   };
@@ -144,12 +145,17 @@ describe.skipIf(!browserInstalled)('Replay beside the Entrance field (#3500)', {
     expect(await replay().count()).toBe(0);
   });
 
-  it('is off while the canvas shows reduced motion, and says why', async () => {
-    await show(own, true);
-    await expect.poll(() => replay().isDisabled()).toBe(true);
-    expect(await replay().getAttribute('title')).toContain('reduced motion');
-    expect(await page.locator('#dock-panel-inspect').innerText()).toContain('Replay is off: the canvas shows reduced motion');
-    await replay().click({ force: true });
-    expect(await heard()).toEqual([]);
+  it('is off while the canvas shows reduced motion, as its page says or as the author previews it, and says why', async () => {
+    for (const reduced of ['page', 'preview'] as const) {
+      await show(own, reduced);
+      await expect.poll(() => replay().isDisabled()).toBe(true);
+      expect(await replay().getAttribute('title')).toContain('reduced motion');
+      expect(await page.locator('#dock-panel-inspect').innerText()).toContain('Replay is off while the canvas shows reduced motion.');
+      await replay().click({ force: true });
+      expect(await heard()).toEqual([]);
+    }
+    await show(own);
+    await expect.poll(() => replay().isDisabled()).toBe(false);
+    expect(await page.locator('#dock-panel-inspect').innerText()).not.toContain('Replay is off');
   });
 });
