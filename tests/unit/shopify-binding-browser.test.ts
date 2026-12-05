@@ -58,6 +58,8 @@ root.render(h(Host));
 // The whole Inspector, over a project of the test's own.
 window.__project = (state, revision, selection) => flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision, state }, ...(selection ? { pageId: state.site.homePageId, selection, leftTab: null, mode: 'edit' } : {}) }));
 window.__inspect = () => flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));
+// One node of a component's design selected in Component Studio.
+window.__studio = (state, definitionId, nodeId) => flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'opening-1', revision: 1, state }, pageId: state.site.homePageId, definitionMode: { definitionId, returnPageId: state.site.homePageId }, selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId }, leftTab: null, mode: 'edit' }));
 `;
 
 /** The app's side: each listing waits in __asked until the test answers it. */
@@ -271,6 +273,31 @@ describe.skipIf(!browserInstalled)('the Inspector’s Shopify product field (#32
     await status.getByText('3 products', { exact: true }).waitFor();
     await focusOn(page.getByRole('button', { name: /^Night Lamp/ }));
     expect(await page.getByRole('alert').count()).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  it('says, in the Product template, that Product details left empty shows each page’s own product (#3533)', async () => {
+    const s = createStarterState('business', 'Harbour Lane', false);
+    s.site.shopify = STORE as ProjectState['site']['shopify'];
+    const own = applyOperations(s, [{ type: 'storefront.customize', kind: 'product' }]);
+    const definitionId = own.results[0].definitionId as string;
+    const details = Object.values(own.state.components[definitionId].tree!.nodes).find((n): n is InstanceNode => n.kind === 'instance')!;
+    const studio = (state: ProjectState) => page.evaluate(([st, id, node]) => (globalThis as unknown as { __studio: (...a: unknown[]) => void }).__studio(st, id, node), [state, definitionId, details.id] as const);
+    await page.evaluate((list) => (globalThis as unknown as { __packs: (l: unknown) => void }).__packs(list), listThemes() as unknown);
+    await studio(own.state);
+    await page.evaluate('window.__inspect()');
+    await page.getByText('Shows the product of the page: each product’s page shows its own.').waitFor();
+    expect(await page.getByText('Each placement chooses its own product in the Inspector.').count()).toBe(0);
+    // One chosen in the template shows on every product's page instead.
+    const fixed = structuredClone(own.state);
+    (fixed.components[definitionId].tree!.nodes[details.id] as InstanceNode).props.product = { kind: 'product', connectionId: 'demo', id: 'gid://shopify/Product/9', handle: 'old-lamp' };
+    await studio(fixed);
+    await page.getByText('Shows old-lamp on every product’s page, in place of the page’s own product.').waitFor();
+    // The same design, no longer the site's template, is placed like any other.
+    const plain = structuredClone(own.state);
+    delete plain.site.storefront;
+    await studio(plain);
+    await page.getByText('Each placement chooses its own product in the Inspector.').waitFor();
     expect(errors).toEqual([]);
   });
 

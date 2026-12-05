@@ -114,7 +114,7 @@ const HEAD_SVELTE = `${PAGE_NOTE}<script>
 
 /** One storefront page: its data as the route's loader gave it, and on a static website what the store says now. */
 const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script>
-	import { onMount } from 'svelte';
+	import { onMount, setContext } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import NotFound from '../runtime/NotFound.svelte';
@@ -135,6 +135,13 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	const shown = $derived(asked && asked.of === data ? asked.now : data.storefront);
 	const missing = $derived(!!asked && asked.of === data && asked.now === null && !asked.failed);
 	const failed = $derived(!shown && (data.failed || (!!asked && asked.of === data && asked.failed)));
+	// A Product details left unchosen in the template shows this page's product from the first answer, without asking the
+	// store again. Not one built in another market than the buyer's, which it asks for in theirs instead.
+	setContext(Symbol.for('siteorigin.storefront-product'), {
+		get product() {
+			return shown?.kind === 'product' && !(shown === data.storefront && data.foreign) ? shown.product : undefined;
+		}
+	});
 
 	const stop = new AbortController();
 	onMount(() => () => stop.abort());

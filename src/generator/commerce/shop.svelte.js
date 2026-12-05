@@ -533,6 +533,8 @@ export function productSearch(props) {
 // ---------------------------------------------------------------------------
 
 const PRODUCT = Symbol('shop product');
+/** A storefront product page's own product, as its route read it (generator/storefront.ts, StorefrontPage). */
+const PAGE_PRODUCT = Symbol.for('siteorigin.storefront-product');
 
 /**
  * A product, the options chosen and the variant they make. `props()` gives `product`, a binding; without one it is the
@@ -541,7 +543,26 @@ const PRODUCT = Symbol('shop product');
  * a product sold only as a subscription.
  */
 export function productDetails(props) {
-	const details = storeRead(() => productAsked(props));
+	const page = getContext(PAGE_PRODUCT);
+	// Left unchosen on a product's own page, the product is the one the page read for its address: there in the first
+	// answer the server or the build gives, and asked for again with the page.
+	const fromPage = () => (props().product == null ? page?.product : undefined);
+	const read = storeRead(() => (fromPage() ? null : productAsked(props)));
+	const details = {
+		get status() {
+			return fromPage() ? 'ready' : read.status;
+		},
+		get value() {
+			return fromPage() ?? read.value;
+		},
+		get sampled() {
+			return fromPage() ? false : read.sampled;
+		},
+		get unreached() {
+			return fromPage() ? false : read.unreached;
+		},
+		retry: () => read.retry()
+	};
 	/** The visitor's choices, for the product they were made on only. */
 	let chosen = $state.raw({ id: '', values: {} });
 

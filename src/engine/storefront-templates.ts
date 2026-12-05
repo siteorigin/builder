@@ -10,8 +10,10 @@
  * A template's properties are what the website gives it of the product or collection (shared/storefront/pages.ts,
  * productProps and collectionProps); their defaults are only the sample the editor shows.
  */
-import type { ComponentDefinition, ProjectState, PropSchema, SiteDoc } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, ProjectState, PropSchema, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
+import { defaultTheme, findTheme, type ThemePack } from '@catalogue/index';
+import { installComponent } from './install';
 import { isShopifyConnection } from '@shared/shopify/connection';
 import type { CatalogueKind } from '@shared/storefront/routes';
 import { P, TreeBuilder, item, prop, tok } from '@catalogue/dsl';
@@ -31,7 +33,7 @@ export function customTemplate(state: Pick<ProjectState, 'site' | 'components'>,
 }
 
 /** The design a kind's pages show: the project's, else the default. */
-export const storefrontTemplate = (state: Pick<ProjectState, 'site' | 'components'>, kind: CatalogueKind): ComponentDefinition => customTemplate(state, kind) ?? shownDefault(kind);
+export const storefrontTemplate = (state: Pick<ProjectState, 'site' | 'components'>, kind: CatalogueKind): ComponentDefinition => customTemplate(state, kind) ?? shownDefault(kind, buyControls(state, kind)?.def);
 
 /** The template a component is, or null when the site uses it as none. */
 export const templateKindOf = (state: Pick<ProjectState, 'site' | 'components'>, definitionId: string): CatalogueKind | null => TEMPLATE_KINDS.find((k) => customTemplate(state, k)?.id === definitionId) ?? null;
@@ -79,34 +81,101 @@ const collectionProperties: Record<string, PropSchema> = {
   moreLink: P.link('Next products link')
 };
 
+/**
+ * A product's page around Product details: the breadcrumb lined up with its content, then the section itself, which
+ * leaves its product unchosen so it shows the one the page's address names.
+ */
+function productPage(b: TreeBuilder, details: ComponentDefinition): string {
+  const trailRow = b.el('trail-row', 'div', { styles: { paddingInline: tok('container.gutter'), paddingBlockStart: tok('space.lg'), maxWidth: tok('container.content'), marginInline: 'auto', width: '100%' } }, [crumb(b)]);
+  const node: InstanceNode = { id: 'product-details', kind: 'instance', definitionId: details.id, props: { product: null, ...(details.properties.showVendor?.type === 'boolean' ? { showVendor: true } : {}) } };
+  b.nodes[node.id] = node;
+  return b.el('root', 'div', { styles: { layout: 'stack' } }, [trailRow, node.id]);
+}
+
 /** The ID of a kind's default design: never a project component's, so it takes the place of none. */
 export const templateId = (kind: CatalogueKind): string => `storefront.${kind}-template`;
 
-const defaults = new Map<CatalogueKind, ComponentDefinition>();
+/** What a product's page is built around: the section with its options, quantity and Add to cart (#3533). */
+const BUY_CONTROLS = 'shop.product-details';
 
-/** The default design of a kind as the website is made from it: one object, the same for every state. */
-export function shownDefault(kind: CatalogueKind): ComponentDefinition {
-  let def = defaults.get(kind);
-  if (!def) defaults.set(kind, (def = defaultTemplate(kind)));
+/** A Product details a template can place unbound: one whose product, left empty, is the one the page's address names. */
+const takesPageProduct = (def: ComponentDefinition | undefined): def is ComponentDefinition => {
+  const product = def?.properties.product;
+  return product?.type === 'shopify' && product.bindingKind === 'product' && product.default == null;
+};
+
+/**
+ * The Product details the default Product template places, and the theme it is installed from: the site's own theme's,
+ * else the default theme's (a site may place any installed theme's components), else none, and the template shows the
+ * product without buying it. Null for the Collection template, which has none.
+ */
+function buyControls(state: Pick<ProjectState, 'site'>, kind: CatalogueKind): { pack: ThemePack; def: ComponentDefinition } | null {
+  if (kind !== 'product') return null;
+  let fallback: ThemePack | undefined;
+  try {
+    fallback = defaultTheme();
+  } catch {
+    // No packs are loaded: there is nothing to place.
+  }
+  for (const pack of [findTheme(state.site.themeId), fallback]) {
+    const def = pack?.components.find((c) => c.componentId === BUY_CONTROLS);
+    if (pack && takesPageProduct(def)) return { pack, def };
+  }
+  return null;
+}
+
+/** Installs what a kind's default design places into `state`, as the author's first edit and the website both need it. */
+function installBuyControls(state: ProjectState, kind: CatalogueKind): ComponentDefinition | undefined {
+  const found = buyControls(state, kind);
+  return found ? state.components[installComponent(state, found.def.componentId, found.pack.id)] : undefined;
+}
+
+const defaults = new Map<string, ComponentDefinition>();
+
+/** The default design of a kind as the website is made from it: one object for each kind and Product details placed. */
+export function shownDefault(kind: CatalogueKind, details?: ComponentDefinition): ComponentDefinition {
+  const key = `${kind}\u0000${details?.id ?? ''}`;
+  let def = defaults.get(key);
+  if (!def) defaults.set(key, (def = defaultTemplate(kind, details)));
   return def;
 }
 
 /**
  * The components the website is made from: the project's, with the default design of each storefront template the
- * author has not made their own. The project itself when there is nothing to add.
+ * author has not made their own, and what that design places. The project itself when there is nothing to add.
  */
 export function withStorefrontTemplates(state: ProjectState): ProjectState {
   if (!hasStorefront(state.site)) return state;
-  const added = TEMPLATE_KINDS.filter((kind) => !customTemplate(state, kind)).map(shownDefault);
-  return added.length ? { ...state, components: { ...state.components, ...Object.fromEntries(added.map((def) => [def.id, def])) } } : state;
+  const kinds = TEMPLATE_KINDS.filter((kind) => !customTemplate(state, kind));
+  if (!kinds.length) return state;
+  const site: ProjectState = { ...state, components: { ...state.components }, themeLock: { ...state.themeLock, components: { ...state.themeLock.components } } };
+  for (const kind of kinds) {
+    const def = shownDefault(kind, installBuyControls(site, kind));
+    site.components[def.id] = def;
+  }
+  return site;
 }
 
-/** The default design of a kind, as the author's first edit puts it in the project. */
-export function defaultTemplate(kind: CatalogueKind): ComponentDefinition {
+/**
+ * A kind's default design made the project's own (storefront.customize): a fresh copy, with what it places installed
+ * in the project beside it.
+ */
+export function customizedDefault(state: ProjectState, kind: CatalogueKind): ComponentDefinition {
+  return defaultTemplate(kind, installBuyControls(state, kind));
+}
+
+/**
+ * The default design of a kind. A product's page is built around `details`, an installed Product details that shows
+ * the page's product with its options, quantity and Add to cart (or Sold out), under the breadcrumb. Without one it is
+ * the product's picture, title, price and description, which a visitor can read but not buy.
+ */
+export function defaultTemplate(kind: CatalogueKind, details?: ComponentDefinition): ComponentDefinition {
   const b = new TreeBuilder();
   const container = { paddingInline: tok('container.gutter'), paddingBlock: tok('space.section'), maxWidth: tok('container.content'), marginInline: 'auto', width: '100%', layout: 'stack', gap: tok('space.lg') };
   const root =
-    kind === 'product'
+    kind === 'product' && details
+      ? productPage(b, details)
+      : kind === 'product'
       ? b.el('root', 'section', { styles: container }, [
           crumb(b),
           b.el('layout', 'div', { styles: { base: { layout: 'grid', columns: 2, gap: tok('space.xl') }, phone: { columns: 1 } } }, [
@@ -154,7 +223,7 @@ export function defaultTemplate(kind: CatalogueKind): ComponentDefinition {
     tags: ['custom', 'project', 'shopify'],
     icon: 'component',
     properties: kind === 'product' ? productProperties : collectionProperties,
-    parts: Object.fromEntries((kind === 'product' ? [['root', 'Page'], ['picture', 'Picture'], ['title', 'Title'], ['price', 'Price'], ['description', 'Description']] : [['root', 'Page'], ['title', 'Title'], ['products', 'Products'], ['product', 'Product'], ['more', 'Next products']]).map(([id, label]) => [id, { nodeId: id, label }])),
+    parts: Object.fromEntries((kind === 'product' && details ? [['root', 'Page'], ['trail', 'Breadcrumb']] : kind === 'product' ? [['root', 'Page'], ['picture', 'Picture'], ['title', 'Title'], ['price', 'Price'], ['description', 'Description']] : [['root', 'Page'], ['title', 'Title'], ['products', 'Products'], ['product', 'Product'], ['more', 'Next products']]).map(([id, label]) => [id, { nodeId: id, label }])),
     tree: { rootIds: [root], nodes: b.nodes },
     provenance: { createdBy: 'user' },
     license: 'Project'
