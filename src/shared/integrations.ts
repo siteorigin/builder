@@ -64,6 +64,13 @@ export interface Integration {
   origins: readonly string[];
   /** Its script's and reports' addresses at the author's own address (a self-hosted one), without their queries. */
   ownRequests?(settings: Readonly<Record<string, string>>): string[];
+  /**
+   * How it records an event a visitor's action names, such as a click on a counted link (#3614): the source of a
+   * JavaScript function `(name, url) => …` the site's event script calls with the event's name and the address it is
+   * about, best effort (it may return a promise, and its service's script may not have loaded, or never will). None
+   * for a service without events (Cloudflare Web Analytics).
+   */
+  event?(settings: Readonly<Record<string, string>>): string;
 }
 
 /** Text typed for a setting, without the space around it. */
@@ -169,6 +176,8 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     // The ID is letters and digits alone, so it needs no escaping.
     tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" defer></script>`,
+    // https://usefathom.com/docs/events/overview: only once its script has loaded, which keeps no queue before.
+    event: () => '(name) => window.fathom?.trackEvent?.(name)',
     origins: [new URL(FATHOM_SCRIPT).origin]
   },
   {
@@ -207,6 +216,9 @@ export const INTEGRATIONS: readonly Integration[] = [
       const options = s.host ? `{ endpoint: ${JSON.stringify(`${s.host}/api/event`)} }` : '';
       return `<script async src="${host}/js/${s.site}.js"></script>\n<script>window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); };\nplausible.init = plausible.init || function (i) { plausible.o = i || {}; };\nplausible.init(${options});</script>`;
     },
+    // https://plausible.io/docs/custom-event-goals: the queue its snippet sets up, which either script reads once it
+    // loads, so an event before then still counts. It shows once the site has a custom event goal of that name.
+    event: () => '(name, url) => (window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); })(name, { props: { url } })',
     origins: [PLAUSIBLE_HOST],
     ownRequests: (s) => (s.host ? [`${s.host}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`, `${s.host}/api/event`] : [])
   },
@@ -238,6 +250,8 @@ export const INTEGRATIONS: readonly Integration[] = [
       }
     ],
     tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}"></script>`,
+    // https://docs.umami.is/docs/tracker-functions: only once its script has loaded.
+    event: () => '(name, url) => window.umami?.track?.(name, { url })',
     origins: [UMAMI_HOST, ...UMAMI_REPORTS],
     ownRequests: (s) => (s.host ? [`${s.host}/script.js`, `${s.host}/api/send`] : [])
   },
@@ -283,6 +297,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     // The ID is G- and letters and digits alone, so it needs no escaping, in the address or the script.
     tags: (s) =>
       `<script async src="${GTAG_SCRIPT}?id=${s.measurementId}"></script>\n<script>window.dataLayer = window.dataLayer || [];\nfunction gtag() { dataLayer.push(arguments); }\ngtag('js', new Date());\ngtag('config', '${s.measurementId}');</script>`,
+    // https://developers.google.com/tag-platform/gtagjs/reference: through its queue once the tag above has set it up,
+    // to this stream, under a name Google Analytics takes (googleEventName).
+    event: (s) => `(name, url) => window.gtag?.('event', googleEventName(name), { send_to: '${s.measurementId}', link_url: url })`,
     origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
   }
 ];

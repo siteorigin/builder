@@ -175,6 +175,7 @@ import { languageSwitch, type LanguageSwitch } from './language-switcher';
 import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes, shippedCode } from './checks';
 import { webMcpOn } from '@shared/webmcp';
 import { siteGlobalCss } from '@shared/site-code';
+import { linkEventsScript } from './link-events';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_KEYS, CONSENT_SETTINGS, CONSENT_TEMPLATE_ID, consentPolicy, consentScript, consentStorageKey, publishedHeadParts, showsConsent } from './privacy-consent';
 import { verificationHead } from '@shared/site-verification';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
@@ -5693,12 +5694,14 @@ export function globalCssFile(css: string): string {
  * What the published website adds to every page's <head>: its search engine verification tags, which never wait for
  * a visitor's consent (a search engine checking the page must find them), then its integrations' tags and the author's
  * head code without its comments (see headCodeWithoutComments). On a site that asks visitors for consent, what waits
- * for it is held in a <template> instead, with the script that adds it once they accept (./privacy-consent).
+ * for it is held in a <template> instead, with the script that adds it once they accept (./privacy-consent). Last, the
+ * script that counts clicks on the site's counted links, while a service it has added records events (./link-events).
  */
 export function publishedHead(state: ProjectState): string {
   const { now, waits } = publishedHeadParts(state.site);
   const held = showsConsent(state) ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits, showsTurnstile(state)))}` : '';
-  return [verificationHead(state.site), now, held].filter(Boolean).join('\n');
+  // Clicks on counted links, recorded only while the visitor accepts when the site asks (./link-events).
+  return [verificationHead(state.site), now, held, linkEventsScript(state.site)].filter(Boolean).join('\n');
 }
 
 /**
