@@ -853,7 +853,10 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
                   OPERATION_SCHEMAS[t].omit({ translationUpToDate: true, liveAddress: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
-                : OPERATION_SCHEMAS[t]
+                : t === 'component.setPropDefault'
+                  ? // A table default's grid steps are the editor's; the model sends the new default whole.
+                    OPERATION_SCHEMAS[t].omit({ tableEdit: true })
+                  : OPERATION_SCHEMAS[t]
     )
     // The layout tool names its layout once, for every operation it sends.
     .map((o) => (ownerless && 'owner' in (o as z.ZodObject).shape ? (o as z.ZodObject).omit({ owner: true }) : o));

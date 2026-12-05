@@ -21,7 +21,7 @@ import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, refusedDraftNote, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, tableStep, typedText, whereOf } from './lib/held';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -2262,7 +2262,7 @@ async function writeTyped(
     }
     if (r.ok) {
       const [op] = operations;
-      const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
+      const text = operations.length === 1 && tableStep(op)?.action === 'setCell' ? typed.text : null;
       ownSaves.set(field, { revision: r.revision, text, control: typed.control });
       // Read again only for a save sent on `snap`'s own revision (never one of the caller's).
       lastTypedSave = expected === undefined ? { field, revision: r.revision, from: snap.state, operations } : null;

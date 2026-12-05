@@ -3,7 +3,7 @@
  * property bindings. Every operation keeps instances consistent with the definition it changes.
  */
 import { parseAssetIcon } from '@shared/asset-icons';
-import type { Collection, ComponentDefinition, Comparison, EntryBinding, GraphNode, InstanceNode, ListItem, ListProp, NodeTree, ObjectProp, OwnerRef, ProjectState, PropSchema, ScalarPropSchema, SlotDef, StateAction } from '@shared/types';
+import type { Collection, ComponentDefinition, Comparison, EntryBinding, GraphNode, InstanceNode, ListItem, ListProp, NodeTree, ObjectProp, OwnerRef, ProjectState, PropSchema, ScalarPropSchema, SlotDef, StateAction, TableValue } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from './slots';
 import { propBindingName, propBindingSchema } from '@shared/bindings';
 import { isCalendarDate } from '@shared/dates';
@@ -23,7 +23,8 @@ import { EngineError, fail, findParent, getNode, getTree, instancesOf, subtreeId
 import { clone, placedDefaultItems, placedItemId } from './install';
 import { bindingSource, requiredValueProblems } from './required';
 import { REQUIRED_REFUSAL, isEmptyPropValue, optionalSchema, requiredGap, shownValue } from '@shared/required';
-import { normalizeProp } from './values';
+import { normalizeProp, tableCell } from './values';
+import { editTable } from './table';
 import { releaseKept } from '@shared/site-name';
 import { dropDetailKeeps, renameDetailKeeps } from './business-details';
 import {
@@ -474,8 +475,17 @@ export function orderProperties(state: ProjectState, op: Op<'component.orderProp
 export function setPropDefault(state: ProjectState, op: Op<'component.setPropDefault'>): OpResult {
   const def = projectDef(state, op.definitionId);
   const schema = own(def.properties, op.prop) ?? fail(`"${def.name}" has no property "${op.prop}".`);
+  const label = `${def.name} → ${schema.label}`;
+  if (op.tableEdit) {
+    // One step of the table editor's, by row and column ID, on the default as it is saved now.
+    if (op.value !== undefined) fail(`${label}: send a new default or one table step, not both.`);
+    if (schema.type !== 'table') fail(`"${op.prop}" is not a table property.`);
+    const r = editTable(schema.default, op.tableEdit, label, tableCell(state));
+    schema.default = normalizeDefault(schema, r.value, state, label) as TableValue;
+    return r.rowId ? { rowId: r.rowId } : r.columnId ? { columnId: r.columnId } : {};
+  }
   // An object's default can change one field at a time; the fields left out keep theirs.
-  (schema as { default: unknown }).default = normalizeDefault(schema, op.value, state, `${def.name} → ${schema.label}`, schema.type === 'object' ? schema.default : undefined);
+  (schema as { default: unknown }).default = normalizeDefault(schema, op.value, state, label, schema.type === 'object' ? schema.default : undefined);
   return {};
 }
 

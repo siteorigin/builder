@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Braces, ChevronDown, CircleAlert, CircleDot, Clapperboard, Hash, Image, Info, Link2, List, ListChecks, Pilcrow, Plus, Shapes, SlidersHorizontal, SwatchBook, Table, ToggleRight, Trash2, TriangleAlert, Type, Undo2 } from 'lucide-react';
+import { Braces, Check, ChevronDown, CircleAlert, Copy, CircleDot, Clapperboard, Hash, Image, Info, Link2, List, ListChecks, Pilcrow, Plus, Shapes, SlidersHorizontal, SwatchBook, Table, ToggleRight, Trash2, TriangleAlert, Type, Undo2 } from 'lucide-react';
 import { checkPropName } from '@engine/schema';
 import { declaredTokens } from '@engine/tokens';
 import { tokenVar } from '@shared/styles';
@@ -9,6 +9,7 @@ import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { CutTip } from '../components/CutTip';
 import { Tooltip } from '../components/Tooltip';
 import { DraftInput, Field } from '../components/ui';
+import { tableSnippet } from '../lib/default-table';
 import './PropSchemaEditor.css';
 import {
   MAX_ITEM_FIELDS,
@@ -514,6 +515,20 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
             </Field>
           </div>
         )}
+        {type === 'table' && (
+          <>
+            <label className="schema-check">
+              <input type="checkbox" checked={s.published === true} onChange={(e) => set({ published: e.target.checked ? true : undefined })} aria-describedby={`${uid}-published`} /> Shown to visitors in full
+            </label>
+            <span className="field-hint" id={`${uid}-published`}>
+              On when your code shows every column and row, so checks, search and the Markdown export read the table as page content.
+            </span>
+            <label className="schema-check">
+              <input type="checkbox" checked={s.sampleDefault === true} onChange={(e) => set({ sampleDefault: e.target.checked ? true : undefined })} /> Its starting rows are sample content
+            </label>
+            <TableCodeNote name={row.name} />
+          </>
+        )}
         {type === 'list' && (
           <>
             <div className="schema-pair schema-pair-list">
@@ -537,6 +552,36 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
         </div>
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * What a code component receives for a table property, and a start to copy: the site runtime's Table shows it in
+ * full, with its links already resolved.
+ */
+function TableCodeNote({ name }: { name: string }) {
+  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
+  const snippet = tableSnippet(name.trim());
+  const copy = () =>
+    void (navigator.clipboard?.writeText(snippet) ?? Promise.reject(new Error('No clipboard'))).then(
+      () => setCopied('copied'),
+      () => setCopied('failed')
+    );
+  return (
+    <div className="schema-code-note" data-table-code-note>
+      <span className="field-hint">Your code receives the table with its columns and rows, each cell’s links already resolved. Pass it to the site’s Table to show it:</span>
+      <pre className="schema-snippet mono">{snippet}</pre>
+      <span className="schema-copy">
+        <button type="button" className="btn btn-sm" onClick={copy}>
+          {copied === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {copied === 'copied' ? 'Copied' : 'Copy snippet'}
+        </button>
+        <span className="sr-only" role="status">
+          {copied === 'copied' ? 'Copied.' : copied === 'failed' ? 'Couldn’t copy. Select the snippet instead.' : ''}
+        </span>
+        {copied === 'failed' && <span className="field-hint">Couldn’t copy. Select the snippet instead.</span>}
+      </span>
+    </div>
   );
 }
 
