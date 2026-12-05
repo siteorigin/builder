@@ -4839,7 +4839,10 @@ describe('tool definitions', () => {
   describe("a theme code section's design reference without Developer mode (#3447)", () => {
     const marker = 'PROJECT_ONLY_MARKER_3447';
     /** A project's own code component, made from Foundation's grid, whose source carries a marker no read may show. */
-    const ownCode = (s: ProjectState) => {
+    const prepare = (s: ProjectState) => {
+      // The header styled where it is placed: its overrides come with its design.
+      const header = Object.values(s.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.shell.header')!;
+      header.overrides = { ...header.overrides, root: { base: { background: { token: 'color.accent' } } } };
       const grid = s.components['foundation.features.grid'];
       s.components['proj.grid-abcde'] = { ...structuredClone(grid), id: 'proj.grid-abcde', componentId: 'project.grid', name: 'Our grid', owner: 'project', source: grid.source!.replace('features__inner', `${marker} features__inner`) };
     };
@@ -4854,12 +4857,13 @@ describe('tool definitions', () => {
           let offered: ToolDefinition | undefined;
           let names: string[] = [];
           let read: Array<{ content: string; isError?: boolean }> = [];
+          let header: InstanceNode | undefined;
           const env = await setup(
             [
               (req) => {
                 offered = req.tools.find((t) => t.name === 'read_component');
                 names = req.tools.map((t) => t.name);
-                const header = Object.values(env.session.state.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.shell.header')!;
+                header = Object.values(env.session.state.site.shell.header.nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === 'foundation.shell.header')!;
                 return [
                   calls(
                     ['r1', 'read_component', { componentId: 'features.grid', structure: true }],
@@ -4874,23 +4878,29 @@ describe('tool definitions', () => {
               },
               () => finish('A table like the Features section: bordered panel, hairline rules.')
             ],
-            { codeEnabled: false, capabilities, prepare: ownCode }
+            { codeEnabled: false, capabilities, prepare }
           );
           const before = env.session.revision;
           await env.run('Make a comparison table like the Features section', { mode });
           // Offered with structure, a section to read on in and a placement; read_source is not.
           expect(Object.keys((offered!.parameters as { properties: Record<string, unknown> }).properties)).toEqual(expect.arrayContaining(['structure', 'section', 'offset', 'placement']));
           expect(names).not.toContain('read_source');
+          // The run's own tool set: a question's changes nothing, and a small model's site edit is the focused one.
+          if (mode === 'ask') expect(names).not.toContain('apply_operations');
+          else expect(names.includes('upsert_managed_component')).toBe(label === 'a full model');
           expect(read.map((r) => !!r.isError)).toEqual([false, false, false]);
-          const [grid, header, own] = read.map((r) => JSON.parse(r.content));
-          for (const r of read) expect(r.content.length).toBeLessThan(24000);
-          for (const r of [grid, header]) expect(r.truncated).toBeUndefined();
+          const [grid, head, own] = read.map((r) => JSON.parse(r.content));
+          for (const r of read) expect(r.content.length).toBeLessThan(label === 'a full model' ? 24000 : 14000);
+          for (const r of [grid, head]) expect(r.truncated).toBeUndefined();
           expect(grid.structure.markup.text).toContain('features__inner');
           expect(grid.structure.css.text).toContain('.features {');
-          expect(grid.structure.tokens).toContain('--so-color-background: #fbfaf7');
-          expect(header.structure.markup.next).toBeNull();
-          expect(header.structure.css.next).toBeGreaterThan(0);
-          expect(header.structure.placement.nodeId).toBeDefined();
+          expect(grid.structure.tokens.text).toContain('--so-color-background: #fbfaf7');
+          expect(head.structure.markup.text).toContain('<header');
+          expect(head.structure.css.text).toContain('.so-header');
+          expect(head.structure.css.next).toBeGreaterThan(0);
+          // A small window takes smaller parts, the markup's included.
+          expect(head.structure.markup.next === null).toBe(label === 'a full model');
+          expect(head.structure.placement).toMatchObject({ nodeId: header!.id, owner: { kind: 'shell', id: 'header' }, styleOverrides: { root: { base: { background: { token: 'color.accent' } } } } });
           // A project's own code: its contract, and no source.
           expect(own.structure.note).toContain('Developer mode');
           expect(JSON.stringify(read)).not.toContain(marker);

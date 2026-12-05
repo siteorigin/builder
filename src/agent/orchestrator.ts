@@ -49,6 +49,7 @@ import { serializeResult, stamp, toolError, type ResultOutcome } from './result'
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
 import { asksAboutLivePage, WEB_PAGE_ADDRESS_GUIDANCE, newWebRoom, type WebPageHost } from './web-page-tool';
+import { designReferenceScale } from './theme-design-reference';
 import { attachedFileChars, attachedFileLabel, attachedFileMap, attachedFilesContext, messageTextFiles } from './attached-files';
 import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
@@ -3782,6 +3783,8 @@ export class Orchestrator {
       pageLimit: () => (authority.kind === 'page' ? { pageId: authority.pageId, label: authority.label } : null),
       entryLimit: () => (!ask && authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId, label: authority.label } : null),
       layoutLimit: () => (authority.kind === 'template' ? { owner: authority.owner, label: authority.label } : null),
+      // A small window takes a theme section's design reference in smaller parts (#3447), as a few reads would fill it.
+      designScale: () => designReferenceScale(capabilities.contextWindowTokens),
       // A question changes nothing, whatever it was sent with.
       siteWide: () => !ask && authority.kind === 'site',
       // What the run may change, asked of edits a tool plans before it sends them (replace_site_text keeps only matches in reach).

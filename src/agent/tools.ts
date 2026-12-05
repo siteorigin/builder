@@ -21,7 +21,7 @@ import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
-import { hasDesignReference, placementChoices, themeDesignReference } from './theme-design-reference';
+import { placementChoices, releasedSource, themeDesignReference } from './theme-design-reference';
 import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
 import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
@@ -194,7 +194,7 @@ export const TOOL_ARGS = {
     componentId: z.string().optional(),
     definitionId: z.string().optional(),
     structure: z.boolean().optional().describe('Its design too.'),
-    section: z.enum(['markup', 'css']).optional(),
+    section: z.enum(['markup', 'css', 'tokens']).optional(),
     offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.'),
     placement: z.string().optional().describe('With structure: a node ID placing it, for its overrides.')
   }),
@@ -2025,6 +2025,8 @@ export interface ToolHost {
   /** The collection layout the run is limited to (sent while it was open), and how it is named: it reads and writes
    *  only that layout. */
   layoutLimit?(): { owner: LayoutOwner; label: string } | null;
+  /** The share of a design reference's allowances this run's window takes (designReferenceScale); all of them when absent. */
+  designScale?(): number;
   /** Whether the run may change the whole site (#1408): its collections' layouts are then its to read and change. */
   siteWide?(): boolean;
   /** Why these edits reach beyond what the run may change (its selection, page, post or layout), or null when they stay within it. */
@@ -2683,43 +2685,50 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (!def) return toolError('INVALID_ARGUMENT', 'Component not found. Use search_components.');
       if ((a.section !== undefined || a.placement !== undefined) && !a.structure) return toolError('INVALID_ARGUMENT', 'section and placement go with structure: true.');
       // A placement named with the design, by its node ID: one of this component, wherever the run may read.
-      let placed: InstanceNode | undefined;
+      let placed: { node: InstanceNode; owner: OwnerRef } | undefined;
       if (a.placement !== undefined) {
+        if (a.offset) return toolError('INVALID_ARGUMENT', 'placement comes with the first part of a design: leave offset out.');
         // A run limited to a collection's layout reads that layout alone, never the page behind it.
         const layout = host.layoutLimit?.() ?? null;
         const trees = allTrees(state).filter((t) => !layout || (t.owner.kind === layout.owner.kind && t.owner.id === layout.owner.id));
-        const found = trees.flatMap(({ tree }) => (Object.hasOwn(tree.nodes, a.placement!) && tree.nodes[a.placement!]?.kind === 'instance' ? [tree.nodes[a.placement!] as InstanceNode] : []));
-        if (!found.length) return toolError('INVALID_ARGUMENT', `No placement "${a.placement}"${layout ? ` in ${layout.label}` : ''}: name a placed component's node ID.`);
-        const own = found.filter((n) => n.definitionId === def.id);
-        if (!own.length) return toolError('INVALID_ARGUMENT', `"${a.placement}" places ${state.components[found[0].definitionId]?.name ?? found[0].definitionId}, not ${def.name}.`);
+        const found = trees.flatMap(({ tree, owner }) => (Object.hasOwn(tree.nodes, a.placement!) && tree.nodes[a.placement!]?.kind === 'instance' ? [{ node: tree.nodes[a.placement!] as InstanceNode, owner }] : []));
+        const named = a.placement.slice(0, 80);
+        if (!found.length) return toolError('INVALID_ARGUMENT', `No placement "${named}"${layout ? ` in ${layout.label}` : ''}: name a placed component's node ID.`);
+        const own = found.filter((f) => f.node.definitionId === def.id);
+        if (!own.length) return toolError('INVALID_ARGUMENT', `"${named}" places ${state.components[found[0].node.definitionId]?.name ?? found[0].node.definitionId}, not ${def.name}.`);
+        // Node IDs are unique within a tree, not across them: one that two trees use names neither for certain.
+        if (own.length > 1) return toolError('INVALID_ARGUMENT', `"${named}" places ${def.name} in ${own.length} places (${own.map((f) => `${f.owner.kind} ${f.owner.id}`).join(', ')}): inspect_element reads the one you mean with its owner.`);
         placed = own[0];
       }
-      // A theme's code section is read as a design reference (#3447): its markup and CSS, each a page at a time, without
-      // Developer mode. A project's own code is not: its source is read_source's, in Developer mode alone.
-      const reference = a.structure && hasDesignReference(def);
-      if (a.section !== undefined && !reference) return toolError('INVALID_ARGUMENT', 'section reads a theme code section\'s markup or CSS: this component has none.');
-      if (reference && a.offset && !a.section) return toolError('INVALID_ARGUMENT', 'offset goes with section: "markup" or "css", whichever you read on in.');
-      if (reference && a.section) return { ok: true, content: { definitionId: def.id, structure: themeDesignReference(state, def, { section: a.section, offset: a.offset }) } };
+      // A theme's code section is read as a design reference (#3447): its release's markup, CSS and token values, each a
+      // page at a time, without Developer mode. A project's own code is not: its source is read_source's, in Developer
+      // mode alone, and so is any change a project made to a theme's copy (releasedSource shows the release alone).
+      const released = a.structure ? releasedSource(state, def) : null;
+      const scale = host.designScale?.();
+      if (a.section !== undefined && !released) return toolError('INVALID_ARGUMENT', "section reads a theme code section's markup, CSS or tokens: this component has none.");
+      if (released && a.offset && !a.section) return toolError('INVALID_ARGUMENT', 'offset goes with section: "markup", "css" or "tokens", whichever you read on in.');
+      if (released && a.section) return { ok: true, content: { definitionId: def.id, structure: themeDesignReference(state, def, released, { section: a.section, offset: a.offset, scale }) } };
       // A design read part by part: the contract came with the first part.
       if (a.structure && a.offset) return { ok: true, content: { definitionId: def.id, structure: componentStructure(state, def, a.offset) } };
       const update = themeUpdateNote(state, Object.hasOwn(state.components, def.id) && state.components[def.id] === def ? def : undefined);
       const updateNote = update ? { themeUpdate: update } : {};
-      if (reference) {
+      if (released) {
         const contract = { ...componentDetail(def), ...updateNote };
-        const structure = themeDesignReference(state, def, { placement: placed });
+        const structure = themeDesignReference(state, def, released, { placement: placed, scale });
         const both = { ...contract, structure };
         if (JSON.stringify(both).length <= MAX_RESULT_CHARS - 1000) return { ok: true, content: both };
         return { ok: true, content: { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure } };
       }
       if (a.structure && def.kind === 'code') {
-        const own = { definitionId: def.id, kind: 'code', note: "This component is the project's own code: its source is read with read_source, in Developer mode alone. Its contract above is what placements use." };
-        return { ok: true, content: { ...componentDetail(def), ...updateNote, structure: { ...own, ...(placed ? { placement: placementChoices(state, def, placed) } : {}) } } };
+        const note = def.owner === 'project' ? "This component is the project's own code: its source is read with read_source, in Developer mode alone." : 'No release of its theme is here to show how it is built.';
+        const own = { definitionId: def.id, kind: 'code', note: `${note} Its contract above is what placements use.` };
+        return { ok: true, content: { ...componentDetail(def), ...updateNote, structure: { ...own, ...(placed ? { placement: placementChoices(state, def, placed.node, placed.owner) } : {}) } } };
       }
       if (a.structure) {
         // The first part shares one result with the contract. When the two would not fit one result whole (and so
         // lose the next part's offset), the design is read alone and the contract is left to a read without structure.
         // A named placement's choices come with the first part, in room of their own.
-        const placement = placed ? { placement: placementChoices(state, def, placed) } : {};
+        const placement = placed ? { placement: placementChoices(state, def, placed.node, placed.owner) } : {};
         const contract = { ...componentDetail(def), ...updateNote };
         const room = MAX_RESULT_CHARS - 1000 - JSON.stringify(placement).length;
         const both = { ...contract, structure: { ...componentStructure(state, def, 0, room - JSON.stringify(contract).length), ...placement } };

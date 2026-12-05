@@ -1,4 +1,4 @@
-import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { selectedVariants } from '@shared/variants';
 import { generateTokensCss } from '@generator/index';
 import { getTheme } from '@catalogue/index';
@@ -12,25 +12,43 @@ import { agentProps, inheritedProps } from './context';
  * built. A project's own code is never read here: its source stays behind Developer mode (read_source).
  */
 
-/** What one result holds of each, in characters of JSON text, so neither crowds out the other. */
+/**
+ * What one result holds of each, in characters of JSON text, so neither crowds out the other: these for a model with a
+ * large window, scaled down (designReferenceScale) for a small one, whose window a few reads would otherwise fill.
+ */
 export const REFERENCE_ALLOWANCE = { markup: 8000, css: 7000, tokens: 2500, placement: 2000 } as const;
 
-export type ReferenceSection = 'markup' | 'css';
+export type ReferenceSection = 'markup' | 'css' | 'tokens';
 
-/** Whether `def` is a theme's code component, whose design reference any run may read. */
-export function hasDesignReference(def: ComponentDefinition | undefined): def is ComponentDefinition {
-  return !!def && def.kind === 'code' && def.owner === 'theme' && typeof def.source === 'string';
+/** The share of REFERENCE_ALLOWANCE a model's window takes: all of it from 64k tokens, never under a third. */
+export function designReferenceScale(contextWindowTokens: number): number {
+  return Math.min(1, Math.max(1 / 3, contextWindowTokens / 64_000));
+}
+
+const allowance = (key: keyof typeof REFERENCE_ALLOWANCE, scale = 1) => Math.floor(REFERENCE_ALLOWANCE[key] * Math.min(1, Math.max(1 / 3, scale)));
+
+/**
+ * The released source of a theme's code component that any run may read as a design reference, or null. Only the
+ * theme's own release is shown, never the bytes a project holds: an installed copy may be older than the release, or
+ * changed by hand, and what a project changed is its own code, which stays behind Developer mode (read_source).
+ */
+export function releasedSource(state: ProjectState, def: ComponentDefinition | undefined): { source: string; differs: boolean } | null {
+  if (!def || def.kind !== 'code' || def.owner !== 'theme') return null;
+  const released = getTheme(state.site.themeId).components.find((c) => c.id === def.id);
+  if (!released || released.kind !== 'code' || released.owner !== 'theme' || typeof released.source !== 'string') return null;
+  return { source: released.source, differs: def.source !== released.source };
 }
 
 /**
  * A component's Svelte source split into its markup (the template, in source order, its top-level script blocks left
- * out: the contract already says what it takes) and its CSS (the top-level style block's content).
+ * out: the contract already says what it takes) and its CSS (the top-level style block's content). Read from a theme's
+ * own release alone (releasedSource), whose blocks each start a line.
  */
 export function splitComponentSource(source: string): { markup: string; css: string } {
   const css: string[] = [];
   const markup = source
-    .replace(/^<script\b[^>]*>[\s\S]*?^<\/script>[ \t]*\n?/gm, '')
-    .replace(/^<style\b[^>]*>([\s\S]*?)^<\/style>[ \t]*\n?/gm, (_m, body: string) => {
+    .replace(/^[ \t]*<script\b[^>]*>[\s\S]*?<\/script>[ \t]*\n?/gm, '')
+    .replace(/^[ \t]*<style\b[^>]*>([\s\S]*?)<\/style>[ \t]*\n?/gm, (_m, body: string) => {
       css.push(body);
       return '';
     });
@@ -48,11 +66,13 @@ const jsonLength = (s: string) => JSON.stringify(s).length - 2;
 
 /**
  * One page of `text` from `offset`: as much as `room` holds as JSON text, ended at a line break when one falls in its
- * last fifth, never between the halves of a surrogate pair, and always moving on.
+ * last fifth, never between the halves of a surrogate pair (an offset between them starts at the pair), and always
+ * moving on. An offset past the end gives an empty last page.
  */
 export function textPage(text: string, offset: number, room: number): { text: string; offset: number; total: number; next: number | null } {
   const total = text.length;
-  const start = Math.min(Math.max(0, offset), total);
+  let start = Math.min(Math.max(0, offset), total);
+  if (start > 0 && start < total && /[\uDC00-\uDFFF]/.test(text[start]) && /[\uD800-\uDBFF]/.test(text[start - 1])) start--;
   let end = start;
   let used = 0;
   while (end < total) {
@@ -75,23 +95,35 @@ function varsRead(css: string): Set<string> {
 }
 
 /**
- * The custom properties a stylesheet declares, each with the rule it is declared in (`:root`, a class, or a media
- * query's rule), in source order. Comments are skipped; a rule's prelude is the text since the last brace or semicolon.
+ * The custom properties a stylesheet declares, each with the rules it is declared in, outermost first (`:root`, or a
+ * media query and the rule inside it), in source order, its value exactly as written. Comments are skipped, and a
+ * brace or semicolon inside a quoted string or parentheses (a font's name, a data: URL) ends nothing.
  */
-function declaredVars(css: string): { name: string; value: string; where: string }[] {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const out: { name: string; value: string; where: string }[] = [];
+export function declaredVars(css: string): { name: string; value: string; where: string[] }[] {
+  const out: { name: string; value: string; where: string[] }[] = [];
   const stack: string[] = [];
   let mark = 0;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '{') {
-      stack.push(text.slice(mark, i).trim().replace(/\s+/g, ' '));
+  let depth = 0;
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (ch === '/' && css[i + 1] === '*') {
+      const close = css.indexOf('*/', i + 2);
+      const stop = close < 0 ? css.length : close + 2;
+      // A comment before a declaration or a rule is not part of it.
+      if (!css.slice(mark, i).trim()) mark = stop;
+      i = stop - 1;
+    } else if (ch === '"' || ch === "'") {
+      const close = css.indexOf(ch, i + 1);
+      i = close < 0 ? css.length : close;
+    } else if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    else if (depth) continue;
+    else if (ch === '{') {
+      stack.push(css.slice(mark, i).replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/\s+/g, ' '));
       mark = i + 1;
     } else if (ch === '}' || ch === ';') {
-      const decl = text.slice(mark, i).trim();
-      const m = /^(--[\w-]+)\s*:\s*([\s\S]*)$/.exec(decl);
-      if (m && stack.length) out.push({ name: m[1], value: m[2].trim().replace(/\s+/g, ' '), where: stack.join(' ') });
+      const m = /^\s*(--[\w-]+)\s*:([\s\S]*)$/.exec(css.slice(mark, i));
+      if (m && stack.length) out.push({ name: m[1], value: m[2].trim(), where: [...stack] });
       if (ch === '}') stack.pop();
       mark = i + 1;
     }
@@ -103,11 +135,11 @@ function declaredVars(css: string): { name: string; value: string; where: string
  * The site's own values of the variables `css` reads: the tokens as this site sets them (its dark palette included),
  * and the theme stylesheet's own variables, each following what its value reads in turn. A variable neither declares
  * (one a script sets as the page runs) keeps the fallback the CSS gives it. One line per declaration: those every page
- * takes (on :root) first, as `--name: value`, then those a rule of its own sets (a language, the dark palette), in it.
+ * takes (on :root) first, as `--name: value`, then those rules of their own set (a language, the dark palette), in them.
  */
 export function referencedTokens(state: ProjectState, css: string): string[] {
   const declared = [...declaredVars(generateTokensCss(state)), ...declaredVars(getTheme(state.site.themeId).baseCss ?? '')];
-  const byName = new Map<string, { value: string; where: string }[]>();
+  const byName = new Map<string, { value: string; where: string[] }[]>();
   for (const d of declared) byName.set(d.name, [...(byName.get(d.name) ?? []), d]);
   const seen = new Set<string>();
   const queue = [...varsRead(css)];
@@ -118,36 +150,51 @@ export function referencedTokens(state: ProjectState, css: string): string[] {
     if (seen.has(name)) continue;
     seen.add(name);
     for (const d of byName.get(name) ?? []) {
-      if (d.where === ':root') root.push(`${name}: ${d.value}`);
-      else ruled.push(`${d.where} { ${name}: ${d.value} }`);
+      if (d.where.length === 1 && d.where[0] === ':root') root.push(`${name}: ${d.value}`);
+      else ruled.push(`${d.where.join(' { ')} { ${name}: ${d.value} ${'}'.repeat(d.where.length).split('').join(' ')}`);
       queue.push(...varsRead(d.value));
     }
   }
   return [...root, ...ruled];
 }
 
-/** The lines that fit `room` as JSON text, with how many were left out. */
-function fitLines(lines: string[], room: number): { lines: string[]; leftOut?: number } {
-  const kept: string[] = [];
-  let used = 2;
-  for (const l of lines) {
-    const size = JSON.stringify(l).length + 1;
-    if (used + size > room) break;
-    kept.push(l);
-    used += size;
+/** A placement's choices fitted to `room`: what is dropped first goes first, and a part's overrides one part at a time. */
+function fitPlacement(out: Record<string, unknown>, room: number): Record<string, unknown> {
+  const leftOut: string[] = [];
+  const fits = () => JSON.stringify({ ...out, leftOut, note: PLACEMENT_CUT }).length <= room;
+  // Its content is the least of what it shows of the design, then its per-item styles; then its parts' own styles, from
+  // the last, so the first parts' stay whole.
+  for (const drop of ['props', 'itemStyleOverrides', 'inheritsDefault', 'appear'] as const) {
+    if (JSON.stringify(out).length <= room) return out;
+    if (!(drop in out)) continue;
+    delete out[drop];
+    leftOut.push(drop);
   }
-  return kept.length < lines.length ? { lines: kept, leftOut: lines.length - kept.length } : { lines: kept };
+  const styles = out.styleOverrides as Record<string, unknown> | undefined;
+  if (styles && !fits()) {
+    const parts = Object.keys(styles);
+    const kept = { ...styles };
+    for (let i = parts.length - 1; i >= 0 && !fits(); i--) {
+      delete kept[parts[i]];
+      out.styleOverrides = kept;
+      leftOut.push(`styleOverrides.${parts[i]}`);
+    }
+    if (!Object.keys(kept).length) delete out.styleOverrides;
+  }
+  return leftOut.length ? { ...out, leftOut, note: PLACEMENT_CUT } : out;
 }
+const PLACEMENT_CUT = 'Some of its choices are too long to show here (leftOut): inspect_element reads them whole.';
 
 /**
- * A placement's own choices of a component, as its design reference shows them: its properties (and those it takes
- * from the component's defaults), the variant options chosen, and its style overrides by part, for the whole list and
- * per item.
+ * A placement's own choices of a component, as its design reference shows them: where it is, its properties (and those
+ * it takes from the component's defaults), the variant options chosen, and its style overrides by part, for the whole
+ * list and per item, within `room`.
  */
-export function placementChoices(state: ProjectState, def: ComponentDefinition, n: InstanceNode): Record<string, unknown> {
+export function placementChoices(state: ProjectState, def: ComponentDefinition, n: InstanceNode, owner?: OwnerRef, room: number = REFERENCE_ALLOWANCE.placement): Record<string, unknown> {
   const inherits = inheritedProps(def, n.props);
   const out: Record<string, unknown> = {
-    nodeId: n.id,
+    nodeId: n.id.slice(0, 80),
+    ...(owner ? { owner } : {}),
     ...(def.variantAxes ? { variants: selectedVariants(def, n.variants) } : {}),
     ...(n.overrides && Object.keys(n.overrides).length ? { styleOverrides: n.overrides } : {}),
     ...(n.itemOverrides && Object.keys(n.itemOverrides).length ? { itemStyleOverrides: n.itemOverrides } : {}),
@@ -155,39 +202,35 @@ export function placementChoices(state: ProjectState, def: ComponentDefinition, 
     ...(inherits.length ? { inheritsDefault: inherits } : {}),
     props: agentProps(def, n.props, state.pages)
   };
-  // Its content is the least of what it shows of the design: past the room, it goes first, then its per-item styles.
-  for (const drop of ['props', 'itemStyleOverrides', 'inheritsDefault', 'appear'] as const) {
-    if (JSON.stringify(out).length <= REFERENCE_ALLOWANCE.placement) break;
-    if (!(drop in out)) continue;
-    delete out[drop];
-    out.leftOut = [...((out.leftOut as string[] | undefined) ?? []), drop];
-  }
-  if (JSON.stringify(out).length > REFERENCE_ALLOWANCE.placement) return { nodeId: n.id, leftOut: ['all'], note: 'Its choices are too long to show here: inspect_element reads them whole.' };
-  if (out.leftOut) out.note = 'Some of its choices are too long to show here: inspect_element reads them whole.';
-  return out;
+  const fitted = fitPlacement(out, room);
+  if (JSON.stringify(fitted).length <= room) return fitted;
+  return { nodeId: n.id.slice(0, 80), ...(owner ? { owner } : {}), leftOut: ['all'], note: 'Its choices are too long to show here: inspect_element reads them whole.' };
 }
 
 /**
- * A theme code component's design reference. The first read holds a page of each section; `section` with `offset`
- * reads on in one of them from the `next` an earlier read returned.
+ * A theme code component's design reference, from its theme's release (releasedSource). The first read holds a page of
+ * each section; `section` with `offset` reads on in one of them from the `next` an earlier read returned. `scale` is the
+ * share of each allowance the model's window takes (designReferenceScale).
  */
-export function themeDesignReference(state: ProjectState, def: ComponentDefinition, opts: { section?: ReferenceSection; offset?: number; placement?: InstanceNode } = {}) {
-  const { markup, css } = splitComponentSource(def.source ?? '');
+export function themeDesignReference(
+  state: ProjectState,
+  def: ComponentDefinition,
+  released: { source: string; differs: boolean },
+  opts: { section?: ReferenceSection; offset?: number; placement?: { node: InstanceNode; owner: OwnerRef }; scale?: number } = {}
+) {
+  const { markup, css } = splitComponentSource(released.source);
+  const sections = { markup: () => markup, css: () => css, tokens: () => referencedTokens(state, css).join('\n') };
+  if (opts.section) return { definitionId: def.id, kind: 'code', [opts.section]: textPage(sections[opts.section](), opts.offset ?? 0, allowance(opts.section, opts.scale)) };
   const readOnly = 'A read-only reference of how this theme section is built, for a design of your own like it: theme code cannot be changed here.';
-  if (opts.section) {
-    const text = opts.section === 'markup' ? markup : css;
-    return { definitionId: def.id, kind: 'code', [opts.section]: textPage(text, opts.offset ?? 0, REFERENCE_ALLOWANCE[opts.section]) };
-  }
-  const tokens = fitLines(referencedTokens(state, css), REFERENCE_ALLOWANCE.tokens);
-  const paging = 'A section whose next is a number goes on: read_component again with structure, section ("markup" or "css") and offset = that next.';
+  const paging = 'A section whose next is a number goes on: read_component again with structure, section ("markup", "css" or "tokens") and offset = that next.';
+  const older = released.differs ? ' The copy this project has installed differs from the theme\'s release (an older version): this shows the release.' : '';
   return {
     definitionId: def.id,
     kind: 'code',
-    note: `${readOnly} ${paging}`,
-    markup: textPage(markup, 0, REFERENCE_ALLOWANCE.markup),
-    css: textPage(css, 0, REFERENCE_ALLOWANCE.css),
-    tokens: tokens.lines,
-    ...(tokens.leftOut ? { tokensLeftOut: tokens.leftOut } : {}),
-    ...(opts.placement ? { placement: placementChoices(state, def, opts.placement) } : {})
+    note: `${readOnly} ${paging}${older}`,
+    markup: textPage(markup, 0, allowance('markup', opts.scale)),
+    css: textPage(css, 0, allowance('css', opts.scale)),
+    tokens: textPage(sections.tokens(), 0, allowance('tokens', opts.scale)),
+    ...(opts.placement ? { placement: placementChoices(state, def, opts.placement.node, opts.placement.owner, allowance('placement', opts.scale)) } : {})
   };
 }
