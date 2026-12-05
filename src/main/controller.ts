@@ -709,12 +709,15 @@ function untilCalledOff(work: Promise<unknown>, signal?: AbortSignal): Promise<v
   });
 }
 
-/** Where new projects go by default: Documents/SiteOrigin. */
+/**
+ * Where new projects go by default: a SiteOrigin folder in the home folder. Documents is often synced (iCloud, OneDrive),
+ * and a project's node_modules and caches should not be. The folder is made when a project is first created in it.
+ */
 export function defaultProjectsFolder(): string {
-  return join(app.getPath('documents'), 'SiteOrigin');
+  return join(app.getPath('home'), 'SiteOrigin');
 }
 
-/** Where New project starts: the folder the last project was created in, or Documents/SiteOrigin when that is gone. */
+/** Where New project starts: the folder the last project was created in, or the default projects folder when that is gone. */
 export async function suggestedProjectsFolder(): Promise<string> {
   return (await usableProjectParent().catch(() => undefined)) ?? defaultProjectsFolder();
 }
@@ -994,7 +997,7 @@ function actionable(e: unknown): 'full' | 'denied' | null {
 function openFailure(e: unknown, dir?: string): string | null {
   const cause = actionable(e);
   if (cause === 'full') return 'Your disk is full. Free up some space, then open the project again.';
-  if (cause === 'denied') return `SiteOrigin Builder does not have permission to open the files in ${dir || 'that folder'}. Move the project folder somewhere you own, such as your Documents folder, then open it again.`;
+  if (cause === 'denied') return `SiteOrigin Builder does not have permission to open the files in ${dir || 'that folder'}. Move the project folder somewhere you own, such as your projects folder (${defaultProjectsFolder()}), then open it again.`;
   return null;
 }
 
@@ -2336,7 +2339,7 @@ export class Controller {
       project = await readProjectZip(file);
     } catch (e) {
       if (e instanceof ZipError) return { ok: false, message: e.message };
-      if (actionable(e) === 'denied') return { ok: false, message: `SiteOrigin Builder does not have permission to read ${basename(file)}. Copy it into your Documents folder, then open the copy.` };
+      if (actionable(e) === 'denied') return { ok: false, message: `SiteOrigin Builder does not have permission to read ${basename(file)}. Copy it into your projects folder (${defaultProjectsFolder()}), then open the copy.` };
       return { ok: false, message: `Could not read the ZIP file: ${(e as Error).message}` };
     }
     // Its window went while the ZIP file was read: no picker is shown over whatever replaced it.
@@ -2347,7 +2350,7 @@ export class Controller {
     const r = await dialog.showOpenDialog(this.getWindow()!, {
       title: `Choose where to save ${name}`,
       message: `A new folder for ${name} is made in the folder you choose. The ZIP file is not changed.`,
-      defaultPath: existsSync(defaultProjectsFolder()) ? defaultProjectsFolder() : app.getPath('documents'),
+      defaultPath: existsSync(defaultProjectsFolder()) ? defaultProjectsFolder() : app.getPath('home'),
       buttonLabel: 'Save here',
       properties: ['openDirectory', 'createDirectory']
     });
@@ -2384,7 +2387,7 @@ export class Controller {
       if (abort.signal.aborted) return { ok: false };
       const cause = actionable(e);
       if (cause === 'full') return { ok: false, message: `There is not enough space to unpack ${name} in ${parent}. Free up some space, or open the ZIP file again and choose a folder on another drive.` };
-      if (cause === 'denied') return { ok: false, message: `SiteOrigin Builder does not have permission to write to ${parent}. Open the ZIP file again and choose another folder, such as your Documents folder.` };
+      if (cause === 'denied') return { ok: false, message: `SiteOrigin Builder does not have permission to write to ${parent}. Open the ZIP file again and choose another folder, such as your projects folder (${defaultProjectsFolder()}).` };
       return { ok: false, message: `Could not unpack ${name} into ${parent}: ${(e as Error).message}` };
     } finally {
       this.creations.delete(run);
@@ -14404,7 +14407,7 @@ export function friendlyError(msg: string): string {
   if (/Downloading the website tools failed|network|offline|ENOTCACHED/i.test(msg) || NETWORK_CODES.some((code) => msg.includes(code)))
     return 'The website tools could not be downloaded. Check your internet connection and try again. A connection is only needed once.';
   if (/ENOSPC/i.test(msg)) return 'Your disk is full. Free up some space and try again.';
-  if (/EACCES|EPERM/i.test(msg)) return 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your Documents and try again.';
+  if (/EACCES|EPERM/i.test(msg)) return 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
   if (/^Canceled$/.test(msg)) return 'Canceled.';
   return msg.length > 200 || /^Installing dependencies failed/.test(msg) ? 'Setting up the website tools failed. Open Project health for the details, then choose Reinstall website tools.' : msg;
 }

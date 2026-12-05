@@ -29,7 +29,7 @@ const H = 900;
 
 const app = await electron.launch({
   args: ['.'],
-  env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
+  env: { ...process.env, SITEORIGIN_USER_DATA: join(WORK, 'userdata'), SITEORIGIN_DOCUMENTS: join(WORK, 'documents'), SITEORIGIN_HOME: join(WORK, 'home'), OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' }
 });
 const win = await app.firstWindow();
 const errors = [];
