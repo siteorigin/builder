@@ -47,7 +47,7 @@ function latest(): Copied | null {
 /** What the menus are told of `kept`. */
 function noteOf(kept: Copied | null): State['copyNote'] {
   if (!kept) return null;
-  return kept.kind === 'element' ? { kind: 'element', opening: kept.opening, label: kept.label, count: kept.count } : { kind: 'component', dir: kept.dir, projectId: kept.projectId, label: kept.label, count: 1 };
+  return kept.kind === 'element' ? { kind: 'element', opening: kept.opening, label: kept.label, count: kept.count } : { kind: 'component', dir: kept.dir, projectId: kept.projectId, definitionId: kept.definitionId, label: kept.label, count: 1 };
 }
 
 /** Tell the menus that offer Paste (and say what it pastes) whether there is something to paste now. */
@@ -69,6 +69,28 @@ export function copiedHere(s = getState()): State['copyNote'] {
   const note = s.copyNote;
   if (!note || !s.snapshot) return null;
   return (note.kind === 'element' ? note.opening === s.snapshot.workspaceKey : sameProject(note, s.snapshot)) ? note : null;
+}
+
+/**
+ * The component Copy component holds, for the AI chat to offer to attach (#3476): when it was copied in the project
+ * open now and is still one of its components. Content copied from a page is never offered.
+ */
+export function componentCopyHere(s = getState()): { definitionId: string; label: string } | null {
+  const note = copiedHere(s);
+  if (note?.kind !== 'component' || !s.snapshot || !Object.hasOwn(s.snapshot.state.components, note.definitionId)) return null;
+  return { definitionId: note.definitionId, label: note.label };
+}
+
+/**
+ * The component the app's clipboard holds once its Copy has been taken (#3476), for a message to attach: null when
+ * the latest Copy is not a component, was refused, or has been replaced by another Copy in the meantime.
+ */
+export async function confirmedComponentCopy(): Promise<{ definitionId: string; label: string } | null> {
+  const kept = latest();
+  if (kept?.kind !== 'component') return null;
+  const copy = await kept.copy;
+  if (!copy || latest() !== kept || !componentCopyHere()) return null;
+  return { definitionId: copy.definitionId, label: copy.label };
 }
 
 /** Each project holds its own copies of content, so they are forgotten when the project closes; a Paste in the next

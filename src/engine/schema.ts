@@ -242,7 +242,10 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
     }
     case 'table':
       if (r.published === true) out.published = true;
-      out.default = { columns: [{ label: 'Column 1' }, { label: 'Column 2' }], rows: [] };
+      out.default = starterTable();
+      // A table given no default starts from the starter grid, which is sample content to replace (unless the schema
+      // says outright that it is not): a default it is given is the author's own.
+      if (r.default === undefined && r.sampleDefault === undefined) out.sampleDefault = true;
       break;
     case 'list': {
       const fields = fieldSchemas(r.fields, state, name, label, 'a list');
@@ -300,6 +303,19 @@ export function shopifyDefaultProblem(schema: PropSchema, value: unknown): strin
   }
   return null;
 }
+
+/**
+ * What a new table property starts with when it is given no default: a small grid that shows how a table reads (named
+ * columns over a few rows), for the author to fill in. Its IDs are made when the schema is normalized.
+ */
+export const starterTable = (): { columns: string[]; rows: string[][] } => ({
+  columns: ['Item', 'Details'],
+  rows: [
+    ['First item', 'What it includes'],
+    ['Second item', 'What it includes'],
+    ['Third item', 'What it includes']
+  ]
+});
 
 /**
  * A property's default, checked as a placement's value is. Nothing chosen is a Shopify property's or field's only

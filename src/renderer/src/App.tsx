@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
+import { moveAttachedCopy } from './lib/chatCopiedComponent';
 import { api, applyAiEvent, detachedRun, getState, memoryRelease, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, savedAltReview, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
 import { cleanDrafts, cleanGrants, cleanImages, cleanTextFiles, moveDraft, moveImages, moveTextFiles, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
@@ -153,7 +154,7 @@ export function App() {
         // Notices (an error stays until dismissed) belong to the project that closed.
         // A request still ending holds the app until it ends, but is filed in no thread of the project opened next.
         // An open from Welcome still on its way ends here too: its project closed before it could show.
-        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatSetAside: {}, chatRequest: null, chatQueue: {}, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
+        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatCopiedComponent: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatSetAside: {}, chatRequest: null, chatQueue: {}, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
       }),
       // Before the project is closed, switched or the app quits: save what is being typed, or ask the author.
       api.on('lifecycle:request', ({ requestId }) => {
@@ -409,6 +410,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatDrafts: cleanDrafts(local.chatDrafts),
     chatImages: cleanImages(local.chatImages),
     chatTextFiles: cleanTextFiles(local.chatTextFiles),
+    // A copied component attached to a draft (#3476) belongs to the project it was attached in, and is never kept.
+    chatCopiedComponent: {},
     chatAnswer: { key: '', text: '' },
     chatMode: local.chatMode === 'ask' ? 'ask' : 'edit',
     // A choice to change the whole site was made for the last project, never for this one.
@@ -522,7 +525,7 @@ async function restoreConversation(seq: number, remembered: string | undefined) 
     const kept = plan.kind === 'fresh' && conversation === active && active.messages.length > 0;
     const moved = () => {
       const s = getState();
-      return plan.kind === 'fresh' && !kept ? { chatDrafts: moveDraft(s.chatDrafts, plan.from, id), chatImages: moveImages(s.chatImages, plan.from, id), chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id) } : {};
+      return plan.kind === 'fresh' && !kept ? { chatDrafts: moveDraft(s.chatDrafts, plan.from, id), chatImages: moveImages(s.chatImages, plan.from, id), chatTextFiles: moveTextFiles(s.chatTextFiles, plan.from, id), chatCopiedComponent: moveAttachedCopy(s.chatCopiedComponent, plan.from, id) } : {};
     };
     const opening = getState().snapshot?.workspaceKey;
     // Shown as main has it by its ID, with the request running in it: a window reloaded mid-run has missed both.

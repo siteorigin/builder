@@ -14,7 +14,9 @@ import { siteMotion } from '@shared/motion';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { inheritedEntrance, resolveEntrance } from '@engine/entrance';
-import { generateProject } from '@generator/index';
+import { GenerationCache } from '@generator/cache';
+import { RUNTIME_DIR, STYLES_DIR, generateProject, pageFile, publishedState } from '@generator/index';
+import { APPEAR_FILE, APPEAR_TIMING, usesAppear } from '@generator/appear';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
 import { projectDesign } from './fixtures/packs';
@@ -152,19 +154,6 @@ describe('the site’s motion style', () => {
     }
   });
 
-  it('changes nothing the site generates while only the style is set', () => {
-    // With an entrance of the section's own on the page, so a speed would have something to change.
-    const { s: start, hero } = withHero();
-    const s = apply(start, appear(page(start), hero, 'fade'));
-    const before = generateProject(s);
-    expect([...before.values()].some((text) => text.includes('data-appear'))).toBe(true);
-    for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
-      const after = generateProject(apply(s, motion({ entrance: 'lift', speed })));
-      expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
-      for (const [path, text] of before) expect(after.get(path), `${speed}: ${path}`).toBe(text);
-    }
-  });
-
   it('reaches the assistant through update_site_brand, never a raw operation (#3499)', async () => {
     const s = createStarterState('business', 'Motion Studio', false);
     const { tools } = toolsForRun({ state: s, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 400000 }, codeEnabled: true, definitionOps: true });
@@ -179,6 +168,172 @@ describe('the site’s motion style', () => {
     const sent = (await executeTool('apply_operations', JSON.stringify({ expectedRevision: 7, operations }), host, 'c1')).content as { error?: { message: string } };
     expect(sent.error?.message).toMatch(/token\.setMotion is not available here\. Set the site's motion style with update_site_brand/);
     expect(applied).toBe(0);
+  });
+});
+
+describe('the site’s motion style in the generated site (#3497)', () => {
+  const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
+  /** What a page passes or puts on each of its top-level sections, in order: the placement's `so_appear`, or the container's `data-appear`. */
+  const given = (files: Map<string, string>, s: ProjectState, pageId = s.site.homePageId) => (files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g) ?? []).map((m) => m.replace(/=\{("[^"]*")\}$/, '=$1'));
+  /** The site plays entrances: the observer's file, its start in the layout and its rules in the site stylesheet. */
+  const plays = (files: Map<string, string>) => {
+    const parts = [files.has(runtime), files.get('src/routes/+layout.svelte')!.includes('observeAppear'), files.get(`${STYLES_DIR}/site.css`)!.includes('so-appear-wait')];
+    expect(new Set(parts).size, 'the observer, its start and its rules go together').toBe(1);
+    return parts[0];
+  };
+  /** The sections of Home that take the site's entrance, as the resolver says. */
+  const fromSite = (s: ProjectState) => home(s).rootIds.filter((id) => resolveEntrance(s, page(s), id).source === 'site');
+
+  it('plays the site’s entrance on each top-level section of a page, built in the editor or Foundation’s code', () => {
+    const { s: start, hero } = withHero();
+    const before = generateProject(start);
+    expect(plays(before)).toBe(false);
+    expect(given(before, start)).toEqual([]);
+    expect(usesAppear(start)).toBe(false);
+
+    const s = lift(start);
+    const files = generateProject(s);
+    expect(usesAppear(s)).toBe(true);
+    expect(plays(files)).toBe(true);
+    // Every section of Home takes it: the starter's own (Foundation's code) and the Hero of the project's own.
+    const taking = fromSite(s);
+    expect(taking).toEqual(home(s).rootIds);
+    expect(taking).toContain(hero);
+    expect(taking).toContain(codeSection(s));
+    expect(given(files, s)).toEqual(taking.map(() => 'so_appear="lift"'));
+    // The shared header and footer never take it.
+    const LIFT = /so_appear=\{"lift"\}|data-appear="lift"/;
+    expect(files.get('src/routes/+layout.svelte')).not.toMatch(LIFT);
+    // Nor does the design's own file: what it shows comes from its placement.
+    const pageFiles = new Set(s.site.pageOrder.map((id) => pageFile(s.pages[id])));
+    expect([...files].filter(([path]) => !pageFiles.has(path) && path.endsWith('.svelte')).filter(([, text]) => LIFT.test(text)).map(([path]) => path)).toEqual([]);
+
+    // A top-level container takes it as its own markup; one nested in a section never does.
+    const sec = applyOperations(s, [{ type: 'node.insert', owner: page(s), parentId: null, componentId: 'layout.section' }]);
+    const sectionId = sec.results[0].nodeId as string;
+    const nested = applyOperations(sec.state, [{ type: 'node.insert', owner: page(s), parentId: sectionId, slot: 'content', primitive: 'stack' }]);
+    const box = applyOperations(nested.state, [{ type: 'node.insert', owner: page(s), parentId: null, primitive: 'container' }]);
+    const t = box.state;
+    const out = generateProject(t);
+    expect(given(out, t)).toEqual([...taking.map(() => 'so_appear="lift"'), 'so_appear="lift"', 'data-appear="lift"']);
+    // Every other page of the site plays it too.
+    for (const id of t.site.pageOrder.filter((p) => p !== t.site.homePageId)) {
+      const other = t.pages[id];
+      expect(given(out, t, id).filter((e) => e.endsWith('"lift"')), other.title).toHaveLength(other.rootIds.filter((n) => resolveEntrance(t, { kind: 'page', id }, n).source === 'site').length);
+    }
+  });
+
+  it('keeps each section’s own choice and its design’s, `none` included, and nothing plays when none comes from anywhere', () => {
+    const { s: start, hero, design, def } = withHero();
+    const root = def.tree!.rootIds[0];
+    const at = (s: ProjectState) => given(generateProject(s), s)[home(s).rootIds.indexOf(hero)];
+    const s = lift(start);
+    expect(at(s)).toBe('so_appear="lift"');
+    // The section's own choice, and its own `none`, which turns its design's off.
+    expect(at(apply(s, appear(page(s), hero, 'fade')))).toBe('so_appear="fade"');
+    expect(at(apply(s, appear(page(s), hero, 'none')))).toBe('so_appear="none"');
+    // The design's own entrance plays from the design, and its `none` leaves the section without one.
+    const designFade = apply(s, appear(design, root, 'fade'));
+    expect(given(generateProject(designFade), designFade)).toHaveLength(home(s).rootIds.length - 1);
+    const designOff = apply(s, appear(design, root, 'none'));
+    expect(fromSite(designOff)).not.toContain(hero);
+    expect(given(generateProject(designOff), designOff)).toHaveLength(home(s).rootIds.length - 1);
+
+    // The site's own `none`, or every section turned off: nothing plays, and the observer stays out.
+    const siteOff = apply(start, motion({ entrance: 'none', speed: 'brisk' }));
+    expect(plays(generateProject(siteOff))).toBe(false);
+    expect(given(generateProject(siteOff), siteOff)).toEqual([]);
+    // Turned off on Home, it still plays on the site's other pages; turned off on every page, nowhere.
+    const homeOff = apply(s, ...home(s).rootIds.map((id) => appear(page(s), id, 'none')));
+    expect(fromSite(homeOff)).toEqual([]);
+    expect(given(generateProject(homeOff), homeOff).filter((e) => e !== 'so_appear="none"')).toEqual([]);
+    expect(plays(generateProject(homeOff))).toBe(true);
+    const taking = s.site.pageOrder.flatMap((id) => s.pages[id].rootIds.filter((n) => resolveEntrance(s, { kind: 'page', id }, n).source === 'site').map((n) => appear({ kind: 'page', id }, n, 'none')));
+    expect(taking.length).toBeGreaterThan(home(s).rootIds.length);
+    const allOff = apply(s, ...taking);
+    expect(usesAppear(allOff)).toBe(false);
+    expect(plays(generateProject(allOff))).toBe(false);
+  });
+
+  it('leaves out a design whose root places another design its placement turns off', () => {
+    // An Outer design whose root places the Hero with `none`, on a site of its own: nothing else plays.
+    const { s: start, def: hero } = withHero();
+    let s = createStarterState('blank', 'Motion Studio', false);
+    s.components[hero.id] = start.components[hero.id];
+    const outer: ComponentDefinition = { ...structuredClone(hero), id: 'proj.outer-aa1aa', componentId: 'project.outer', name: 'Outer', properties: {}, parts: { root: { nodeId: 'wrap', label: 'Root' } }, tree: { rootIds: ['wrap'], nodes: { wrap: { id: 'wrap', kind: 'instance', definitionId: hero.id, props: {}, appear: 'none' } } } };
+    s.components[outer.id] = outer;
+    s = place(s, page(s), outer).s;
+    s = lift(s);
+    expect(fromSite(s)).toEqual([]);
+    expect(usesAppear(s)).toBe(false);
+    expect(plays(generateProject(s))).toBe(false);
+    // The inner design's own entrance, which the outer design turns off, changes nothing.
+    const inner = apply(s, appear({ kind: 'component', id: hero.id }, hero.tree!.rootIds[0], 'fade'));
+    expect(usesAppear(inner)).toBe(false);
+    // Without the outer design's `none`, the site's style reaches it.
+    const on = apply(s, appear({ kind: 'component', id: outer.id }, 'wrap', null));
+    expect(fromSite(on)).toEqual(home(on).rootIds);
+    expect(plays(generateProject(on))).toBe(true);
+    expect(given(generateProject(on), on)).toEqual(['so_appear="lift"']);
+  });
+
+  it('sets the entrance duration and stagger step through custom properties at the site’s speed', () => {
+    const { s: start, hero } = withHero();
+    const vars = (s: ProjectState) => generateProject(s).get(`${STYLES_DIR}/site.css`)!.match(/:root \{ --so-appear-duration: (\d+)ms; --so-appear-step: (\d+)ms; \}/)?.slice(1).map(Number);
+    // A site without a style plays its own entrances at the standard speed, today's 600ms.
+    const own = apply(start, appear(page(start), hero, 'fade'));
+    expect(vars(own)).toEqual([600, 90]);
+    const css = generateProject(own).get(`${STYLES_DIR}/site.css`)!;
+    expect(css).toContain('animation: so-appear-fade var(--so-appear-duration) cubic-bezier(0.22, 1, 0.36, 1) backwards;');
+    for (let i = 1; i <= 4; i++) expect(css).toContain(`[data-appear-step="${i}"] { animation-delay: calc(var(--so-appear-step) * ${i}); }`);
+    expect(css).not.toMatch(/\b0\.6s\b|animation-delay: \d/);
+    const TIMING = { brisk: [400, 60], standard: [600, 90], leisurely: [800, 120] } as const;
+    for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
+      expect(APPEAR_TIMING[speed], speed).toEqual({ duration: TIMING[speed][0], step: TIMING[speed][1] });
+      expect(vars(apply(start, motion({ entrance: 'lift', speed }))), speed).toEqual(TIMING[speed]);
+      // A style that turns the site's entrance off still sets the speed of the ones sections choose.
+      expect(vars(apply(own, motion({ entrance: 'none', speed }))), speed).toEqual(TIMING[speed]);
+    }
+    // There, the speed changes the site stylesheet and nothing else; at the standard speed, not even that.
+    const before = generateProject(own);
+    for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
+      const after = generateProject(apply(own, motion({ entrance: 'none', speed })));
+      expect([...after.keys()].sort(), speed).toEqual([...before.keys()].sort());
+      const changed = [...before].filter(([path, text]) => after.get(path) !== text).map(([path]) => path);
+      expect(changed, speed).toEqual(speed === 'standard' ? [] : [`${STYLES_DIR}/site.css`]);
+    }
+    // Nothing to play, no rules.
+    expect(vars(apply(start, motion({ entrance: 'none', speed: 'brisk' })))).toBeUndefined();
+  });
+
+  it('plays a draft’s sections while editing, and leaves them out of the published site', () => {
+    let s = createStarterState('blank', 'Motion Studio', false);
+    s = apply(s, { type: 'page.create', pageId: 'pg_soon', title: 'Soon', route: '/soon/' } as EditOperation);
+    s = apply(s, { type: 'node.insert', owner: { kind: 'page', id: 'pg_soon' }, parentId: null, primitive: 'container' }, { type: 'page.update', pageId: 'pg_soon', draft: true });
+    s = lift(s);
+    expect(plays(generateProject(s))).toBe(true);
+    expect(generateProject(s).get(pageFile(s.pages.pg_soon))).toContain('data-appear="lift"');
+    expect(plays(generateProject(publishedState(s)))).toBe(false);
+  });
+
+  it('follows the style through cached runs, in the website and the editor’s preview', () => {
+    const cache = new GenerationCache();
+    const { s: start, hero } = withHero();
+    const run = (s: ProjectState, on: boolean, preset?: string) => {
+      for (const opts of [{}, { instrument: true }]) {
+        const files = generateProject(s, opts, cache);
+        expect([...files]).toEqual([...generateProject(s, opts)]);
+        expect(plays(files)).toBe(on);
+        if (preset) expect(given(files, s)[home(s).rootIds.indexOf(hero)]).toBe(`so_appear="${preset}"`);
+      }
+    };
+    run(start, false);
+    run(lift(start), true, 'lift');
+    run(apply(start, motion({ entrance: 'fade', speed: 'standard' })), true, 'fade');
+    run(apply(start, motion({ entrance: 'fade', speed: 'leisurely' })), true, 'fade');
+    run(apply(start, motion({ entrance: 'none', speed: 'leisurely' })), false);
+    run(apply(lift(start), appear(page(start), hero, 'scale-subtle')), true, 'scale-subtle');
+    run(start, false);
   });
 });
 

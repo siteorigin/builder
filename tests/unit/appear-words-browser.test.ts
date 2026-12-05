@@ -9,7 +9,8 @@
 import { existsSync } from 'node:fs';
 import { chromium, webkit, type Browser, type BrowserContextOptions, type BrowserType, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { APPEAR_CSS, appearJs } from '@generator/appear';
+import type { MotionSpeed } from '@shared/types';
+import { appearCss, appearJs } from '@generator/appear';
 
 const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
 
@@ -61,12 +62,12 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     await browser?.close();
   });
 
-  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
-    const { extraCss = '', script: run = true, ...contextOptions } = options;
+  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean; speed?: MotionSpeed } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+    const { extraCss = '', script: run = true, speed, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${appearJs()}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
-    await page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${BASE_CSS}\n${APPEAR_CSS}\n${extraCss}</style></head><body><main>${BODY}${SPACER}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${BASE_CSS}\n${appearCss(speed)}\n${extraCss}</style></head><body><main>${BODY}${SPACER}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -191,6 +192,22 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       expect(second.delays.map(ms)).toEqual([90, 160]);
     } finally {
       await close();
+    }
+  });
+
+  it('starts a staggered list item’s words with its place in the list at the site’s speed (#3497)', async () => {
+    // The stylesheet's step at each speed: a brisk site's second item starts 60ms in, a leisurely one's 120ms.
+    for (const [speed, step] of [['brisk', 60], ['leisurely', 120]] as const) {
+      const { page, close } = await open({ extraCss: SLOW, speed });
+      try {
+        await page.evaluate(`${q('#pair')}.scrollIntoView({ block: 'center' })`);
+        await page.waitForFunction(`[...${q('#pair')}.children].every((h) => h.getAttribute('data-appear-state') === 'running')`);
+        const second = await read(page, '#pair h3:nth-child(2)');
+        expect(second.split, speed).toBe(true);
+        expect(second.delays.map(ms), speed).toEqual([step, step + 70]);
+      } finally {
+        await close();
+      }
     }
   });
 

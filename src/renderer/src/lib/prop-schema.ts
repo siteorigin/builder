@@ -197,6 +197,8 @@ export function retype(row: SchemaRow, choice: TypeChoice, tokens: ReadonlyArray
     if (first) schema.default = { token: first.id };
   }
   if (type === 'enum') schema.options = [{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }];
+  // A new table starts from the engine's starter grid, which is sample content: shown checked, as it will be saved.
+  if (type === 'table') schema.sampleDefault = true;
   const next: SchemaRow = { key: row.key, name: row.name, ...(row.orig !== undefined ? { orig: row.orig } : {}), schema };
   if (type === 'list') {
     schema.itemLabel = 'Item';

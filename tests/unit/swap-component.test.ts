@@ -702,6 +702,7 @@ describe('instance.swapComponent', () => {
       ['Other blocks', 'block.callout'],
       ['Other blocks', 'block.download'],
       ['Other blocks', 'block.facts'],
+      ['Other blocks', 'block.table'],
       ['Other blocks', 'block.signup'],
       ['Other blocks', 'block.video'],
       ['Other blocks', 'block.audio'],

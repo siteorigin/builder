@@ -87,6 +87,10 @@
   .schema-pair-icon { grid-template-columns: minmax(0, 240px); }
   .schema-check { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 26px; font-size: 12px; color: var(--text); }
   .schema-row-foot { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  /* What a code component receives for a table, and a start to copy. */
+  .schema-code-note { display: flex; flex-direction: column; gap: 6px; }
+  .schema-snippet { margin: 0; padding: 8px 10px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--panel); font-size: 11px; line-height: 1.5; white-space: pre; color: var(--text); user-select: text; }
+  .schema-copy { display: flex; align-items: center; gap: 8px; }
   .schema-remove { flex: none; }
   /* A neutral hover keeps the red label above 4.5:1. */
   .schema-remove:hover:not(:disabled) { background: var(--hover); }
