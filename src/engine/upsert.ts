@@ -8,7 +8,7 @@
  */
 import { isBackgroundImageValue } from '@shared/background-image';
 import type { Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextAppear, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
-import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isImageAppearPreset, isBinding, isHeadingTag, isTextAppearPreset, isStateRef, parseStyleScopeKey } from '@shared/types';
+import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isImageAppearPreset, isBinding, isHeadingTag, isRichHeading, isTextAppearPreset, isStateRef, parseStyleScopeKey } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
@@ -468,8 +468,13 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       if (rich) {
         n.rich = true;
         if (s.tag !== undefined && s.tag !== 'div') refuse('rich text keeps its paragraph structure, so it takes no tag.');
-        if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') refuse('only a plain-text heading can reveal its words; rich text takes no entrance.');
         n.text = bound(s.text) ? clone(s.text) : normalizeRichText(s.text, state, label);
+        // Rich text that is one heading (with a link in it) fades in whole; other rich text is body text.
+        if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
+          if (!isTextAppearPreset(s.appear)) refuse('a heading\'s entrance is words or none.');
+          if (!isRichHeading(n.text)) refuse('only rich text that is one heading takes an entrance; other rich text is body text.');
+          n.appear = s.appear as TextAppear;
+        }
         if (s.datetime !== undefined) refuse('rich text cannot state a date; only plain text can.');
         return n;
       }

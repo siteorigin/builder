@@ -83,9 +83,32 @@ describe('a heading’s word reveal, as an edit', () => {
 
   it('refuses words on body text, a box entrance on a heading, and words on a container or section', () => {
     const { s, heading, paragraph } = withTexts();
-    expect(() => apply(s, [appear(owner(s), paragraph, 'words')])).toThrow(/Only a plain-text heading/);
-    expect(() => apply(s, [appear(owner(s), heading, 'lift')])).toThrow(/heading’s entrance is words or none/);
+    expect(() => apply(s, [appear(owner(s), paragraph, 'words')])).toThrow(/Only a heading/);
+    for (const box of ['fade', 'lift', 'scale-subtle']) expect(() => apply(s, [appear(owner(s), heading, box)])).toThrow(/heading’s entrance is words or none/);
     expect(() => apply(s, [appear(owner(s), home(s).rootIds[0], 'words')])).toThrow(/fade, lift, scale-subtle or none/);
+    // A container is not a heading either.
+    const stack = apply(s, [{ type: 'node.insert', owner: owner(s), parentId: home(s).rootIds[0], slot: 'content', primitive: 'stack' }]);
+    const stackId = (home(stack).nodes[home(stack).rootIds[0]] as InstanceNode).slots!.content.at(-1)!;
+    expect(home(stack).nodes[stackId].kind).toBe('element');
+    expect(() => apply(stack, [appear(owner(s), stackId, 'words')])).toThrow(/fade, lift, scale-subtle or none/);
+  });
+
+  it('takes words on rich text that is one heading, which fades in whole, and refuses it on other rich text', () => {
+    const { s } = withTexts();
+    const sec = home(s).rootIds[0];
+    const added = applyOperations(s, [
+      { type: 'node.insert', owner: owner(s), parentId: sec, slot: 'content', primitive: 'richtext', text: '### Read [the guide](https://example.com/guide) first' },
+      { type: 'node.insert', owner: owner(s), parentId: sec, slot: 'content', primitive: 'richtext', text: 'A paragraph of body text.' }
+    ] as EditOperation[]);
+    const [rich, body] = added.results.map((r) => r.nodeId as string);
+    const next = apply(added.state, [appear(owner(s), rich, 'words')]);
+    expect((home(next).nodes[rich] as TextNode).appear).toBe('words');
+    expect(() => apply(added.state, [appear(owner(s), body, 'words')])).toThrow(/Only a heading/);
+    const files = generateProject(next);
+    compiles(files);
+    const page = [...files.values()].find((src) => src.includes('the guide'))!;
+    expect(page).toMatch(/<SoRichText [^\n]*data-appear="fade"/);
+    expect(page).not.toContain('data-appear="words"');
   });
 
   it('lets go of words when the heading becomes body text', () => {
@@ -100,7 +123,8 @@ describe('a heading’s word reveal, as an edit', () => {
     const { s, hero, grid } = withDesigns();
     let next = apply(s, [appear(hero, 'heading', 'words'), appear(grid, 'card-title', 'words')]);
     expect((next.components[hero.id].tree!.nodes.heading as TextNode).appear).toBe('words');
-    expect(() => apply(s, [appear(hero, 'lead', 'words')])).toThrow(/Only a plain-text heading/);
+    expect((next.components[grid.id].tree!.nodes['card-title'] as TextNode).appear).toBe('words');
+    expect(() => apply(s, [appear(hero, 'lead', 'words')])).toThrow(/Only a heading/);
     // A choice of heading levels.
     const levels = (values: string[]) => ({ type: 'enum', label: 'Level', default: values[0], options: values.map((value) => ({ value, label: value })) });
     const withLevel = (values: string[]) => {
@@ -111,7 +135,7 @@ describe('a heading’s word reveal, as an edit', () => {
     };
     next = apply(withLevel(['h1', 'h2']), [appear(hero, 'heading', 'words')]);
     expect((next.components[hero.id].tree!.nodes.heading as TextNode).appear).toBe('words');
-    expect(() => apply(withLevel(['h2', 'p']), [appear(hero, 'heading', 'words')])).toThrow(/Only a plain-text heading/);
+    expect(() => apply(withLevel(['h2', 'p']), [appear(hero, 'heading', 'words')])).toThrow(/Only a heading/);
   });
 
   it('shows a heading root’s words as its design’s own entrance, and a placement’s none turns them off when detached', () => {
@@ -122,6 +146,9 @@ describe('a heading’s word reveal, as an edit', () => {
     const top = Object.values(home(off).nodes).find((n) => n.kind === 'text') as TextNode;
     expect(top).toBeDefined();
     expect(Object.hasOwn(top, 'appear')).toBe(false);
+    // A placement’s box entrance, which a heading cannot keep once detached, does not bring the words back either.
+    const lifted = apply(next, [appear(owner(s), placed.id, 'lift'), { type: 'component.detachInstance', owner: owner(s), nodeId: placed.id }]);
+    expect(Object.hasOwn(Object.values(home(lifted).nodes).find((n) => n.kind === 'text')!, 'appear')).toBe(false);
     // Detached while it follows its design, the heading keeps its words.
     const kept = apply(next, [{ type: 'component.detachInstance', owner: owner(s), nodeId: placed.id }]);
     expect((Object.values(home(kept).nodes).find((n) => n.kind === 'text') as TextNode).appear).toBe('words');
@@ -142,7 +169,9 @@ describe('a heading’s word reveal through the managed design tool', () => {
     expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('words');
     expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: { $prop: 'level' }, text: 'Rise in', appear: 'words' }], level(['h2', 'p']))])).toThrow(/only a heading can/);
     expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'p', text: 'Body', appear: 'words' }])])).toThrow(/never body text/);
-    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['Body'], appear: 'words' }])])).toThrow(/rich text takes no entrance/);
+    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['Body'], appear: 'words' }])])).toThrow(/only rich text that is one heading/);
+    next = apply(s, [upsert([root, { kind: 'text', id: 'title', rich: true, text: ['### Read [the guide](https://example.com/guide)'], appear: 'words' }])]);
+    expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('words');
     expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'lift' }])])).toThrow(/words or none/);
   });
 });
@@ -185,12 +214,27 @@ describe('a heading’s word reveal in the generated site', () => {
     expect(usesAppear(apply(next, [appear(owner(s), placed.id, 'none')]))).toBe(false);
   });
 
-  it('writes nothing for words left on text that is no longer a heading', () => {
+  it('writes nothing, and needs no script, for words left on text that is no longer a heading', () => {
     const { s, hero } = withDesigns();
     const t = apply(s, [appear(hero, 'heading', 'words')]);
+    expect(usesAppear(t)).toBe(true);
     // A choice of tags that later gained body text.
     t.components[hero.id].properties.level = { type: 'enum', label: 'Level', default: 'h1', options: [{ value: 'h1', label: 'h1' }, { value: 'p', label: 'p' }] } as never;
     (t.components[hero.id].tree!.nodes.heading as TextNode).tag = { $prop: 'level' } as never;
     expect(generateProject(t).get(defFile(t.components[hero.id]))!).not.toContain('data-appear="words"');
+    expect(usesAppear(t)).toBe(false);
+    expect(staticHtmlVerdict(t, t.site.homePageId)).not.toMatchObject({ blocker: 'appear' });
+  });
+
+  it('marks a collection entry’s heading bound to its title on the entry’s page', () => {
+    let s = apply(createStarterState('business', 'Journal', false), [{ type: 'collection.create', collectionId: 'posts' }]);
+    const layout = s.collections.posts.settings.template!;
+    const title = Object.values(layout.nodes).find((n) => n.kind === 'text' && n.tag === 'h1' && JSON.stringify(n.text) === JSON.stringify({ $entry: 'title' }))!;
+    s = apply(s, [appear({ kind: 'template', id: 'posts' }, title.id, 'words'), { type: 'entry.create', collectionId: 'posts', title: 'Hello there world' } as EditOperation]);
+    const files = generateProject(s);
+    compiles(files);
+    const page = [...files.entries()].find(([path]) => path.endsWith('hello-there-world/+page.svelte'))![1];
+    expect(page).toMatch(/<h1 [^>]*data-appear="words"[^>]*>\{"Hello there world"\}<\/h1>/);
+    expect(files.has(runtime)).toBe(true);
   });
 });

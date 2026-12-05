@@ -1,10 +1,11 @@
 import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
-import { isAppearPreset, isImageAppearPreset, revealsWords } from '@shared/types';
+import { isAppearPreset, isImageAppearPreset } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
 import { hasArchivePages, hasDetailPages, siteEntries } from '@shared/collections';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { derived } from './cache';
 import { entranceCapable } from '@engine/tree';
+import { showsWords } from '@engine/schema';
 
 /**
  * Entrances: a section or container with an `appear` preset fades, lifts or scales in the first time it scrolls into
@@ -95,11 +96,13 @@ const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000
 
 /**
  * The heading's text, when it is one run of text (or one inside a <time> it holds alone): a heading holding anything
- * else (a link, emphasis) comes in whole.
+ * else (a link, emphasis) comes in whole. So does text the page shows only while something holds (Svelte marks such a
+ * block with comments around it), which the page may take away and replace while the words come in.
  */
 function headingText(el) {
 	let host = el;
 	for (let depth = 0; depth < 2; depth++) {
+		if ([...host.childNodes].some((n) => n.nodeType === Node.COMMENT_NODE)) return null;
 		const parts = [...host.childNodes].filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
 		if (parts.length !== 1) return null;
 		const [only] = parts;
@@ -248,8 +251,12 @@ export function observeAppear() {
 				step = Math.min(items.indexOf(item), ${MAX_STEP});
 			}
 			if (step) el.setAttribute('data-appear-step', String(step));
-			// A heading's words start with its place in the list; one left whole fades in as other entrances do.
-			if (el.getAttribute('data-appear') === 'words') split(el, step * ${STEP_MS});
+			// A heading's words start with its place in a list, or with the place of the item it is in (which starts
+			// first, being earlier in the page); one left whole fades in as other entrances do.
+			if (el.getAttribute('data-appear') === 'words') {
+				const item = el.parentElement && el.parentElement.closest('[data-appear-state="running"][data-appear-step]');
+				split(el, Math.max(step, item ? Number(item.getAttribute('data-appear-step')) : 0) * ${STEP_MS});
+			}
 			el.setAttribute('data-appear-state', 'running');
 		}
 	});
@@ -327,6 +334,14 @@ export function observeAppear() {
 		if (e.animationName !== 'so-appear-word') return;
 		for (const [el, run] of runs) if (run.spans.includes(e.target) && (e.type === 'animationcancel' || e.target === run.spans[run.spans.length - 1])) clear(el);
 	};
+	// A heading laid out afresh while its words come in (the window made narrower or wider) could wrap differently split:
+	// it shows whole. Only the width counts: a phone's address bar showing and hiding as it scrolls changes the height.
+	let width = innerWidth;
+	const resized = () => {
+		if (innerWidth === width) return;
+		width = innerWidth;
+		for (const el of [...runs.keys()]) clear(el);
+	};
 	// Keyboard focus moving inside shows it at once, and for good: it never comes in again behind the visitor's back.
 	// So does focus on a link or button around an image (a photo that opens full size).
 	const focused = (e) => {
@@ -357,7 +372,8 @@ export function observeAppear() {
 	document.addEventListener('animationcancel', done, true);
 	document.addEventListener('focusin', focused, true);
 	document.addEventListener('load', loaded, true);
-	document.addEventListener('error', loaded, true);${watchMode}
+	document.addEventListener('error', loaded, true);
+	addEventListener('resize', resized);${watchMode}
 	update();
 	return () => {
 		motion.removeEventListener('change', update);
@@ -365,7 +381,8 @@ export function observeAppear() {
 		document.removeEventListener('animationcancel', done, true);
 		document.removeEventListener('focusin', focused, true);
 		document.removeEventListener('load', loaded, true);
-		document.removeEventListener('error', loaded, true);${instrument ? '\n\t\tmode.disconnect();' : ''}
+		document.removeEventListener('error', loaded, true);
+		removeEventListener('resize', resized);${instrument ? '\n\t\tmode.disconnect();' : ''}
 		stop();
 	};
 }
@@ -400,10 +417,10 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
 export function usesAppear(state: ProjectState): boolean {
   // Each design once for each way it is reached: with its root's own entrance turned off by its placement, or not.
   const seen = new Map<string, boolean>();
-  const holds = (tree: NodeTree | undefined, rootOff = false): boolean => {
+  const holds = (tree: NodeTree | undefined, rootOff = false, def?: ComponentDefinition): boolean => {
     const rootId = rootOff ? tree?.rootIds[0] : undefined;
     for (const n of Object.values(tree?.nodes ?? {})) {
-      if (((n.kind === 'element' && isAppearPreset(n.appear)) || revealsWords(n)) && n.id !== rootId) return true;
+      if (((n.kind === 'element' && isAppearPreset(n.appear)) || showsWords(def, n)) && n.id !== rootId) return true;
       // An image settles in by its own choice, at a design's root too: no placement turns it off.
       if (n.kind === 'image' && isImageAppearPreset(n.appear)) return true;
       if (n.kind !== 'instance') continue;
@@ -425,7 +442,7 @@ export function usesAppear(state: ProjectState): boolean {
     const found =
       def.kind === 'code'
         ? (typeof def.source === 'string' && CODE_ENTRANCE.test(def.source)) || (def.dependencies ?? []).some((d) => placesAppear(d, false))
-        : holds(def.tree, rootOff);
+        : holds(def.tree, rootOff, def);
     seen.set(key, found);
     return found;
   };

@@ -22,7 +22,7 @@ import { effectiveProps, evaluate, filterShowsAt, rendersIn, type Scope } from '
 import { anchorsInUse, entranceCapable, fail, findParent, getNode, getTree, settledRoot, subtreeIds } from './tree';
 import { slotLandingProblem } from './slots';
 import { loopMembers, readsItem, showsCollection } from './collection-sources';
-import { repeatFilterProblem } from './schema';
+import { repeatFilterProblem, wordsCapable } from './schema';
 import { clone } from './install';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -121,6 +121,8 @@ export function detachInstance(state: ProjectState, op: Op<'component.detachInst
   else if (appear && top.kind === 'instance' && entranceCapable(state, own(state.components, top.definitionId))) top.appear = appear;
   // A heading's own reveal gave way to the placement's choice (none, or a box entrance a heading cannot keep).
   else if (appear && top.kind === 'text') delete top.appear;
+  // A choice of tags resolved to body text (a placement's paragraph) leaves no reveal behind on it.
+  for (const n of added) if (n.kind === 'text' && n.appear !== undefined && !wordsCapable(undefined, n)) delete n.appear;
   // Named as the placement was in Layers: its own name, or the component's.
   top.name = inst.name ?? def.name;
   for (const n of added) tree.nodes[n.id] = n;

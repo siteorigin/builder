@@ -27,7 +27,10 @@ const BODY = [
   '<h2 id="hyphen" data-appear="words" style="width: 5em">Design long-running projects</h2>',
   '<h2 id="mixed" dir="rtl" data-appear="words">منازل Hello World اليوم</h2>',
   '<h2 id="dated" data-appear="words"><time datetime="2026-12-05">Fifth of December</time></h2>',
-  '<div id="pair"><h3 data-appear="words" data-appear-stagger="a">One two</h3><h3 data-appear="words" data-appear-stagger="b">Three four</h3></div>'
+  '<div id="pair"><h3 data-appear="words" data-appear-stagger="a">One two</h3><h3 data-appear="words" data-appear-stagger="b">Three four</h3></div>',
+  // Text the page shows only while something holds, as Svelte renders a block: marked with comments around it.
+  '<h2 id="block" data-appear="words"><!--[-1-->Shown while it holds<!--]--></h2>',
+  '<div id="cards"><div data-appear="lift" data-appear-stagger="c1">First card</div><div data-appear="lift" data-appear-stagger="c2"><h3 id="carded" data-appear="words">Card heading here</h3></div></div>'
 ]
   .map((h) => SPACER + h)
   .join('\n');
@@ -105,9 +108,13 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       const after = await page.evaluate<Array<{ left: number; top: number }>>(`[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; const b = s.getBoundingClientRect(); s.style.animation = ''; return { left: b.left, top: b.top + window.scrollY }; })`);
       expect(after).toHaveLength(before.length);
       expect(after.every((a, i) => Math.abs(a.left - before[i].left) <= 1 && Math.abs(a.top - before[i].top) < 20)).toBe(true);
+      // The first word is on its way up; the last waits out its delay, unseen.
+      const looks = await page.evaluate<Array<{ opacity: number; transform: string }>>(`[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: parseFloat(cs.opacity), transform: cs.transform }; })`);
+      expect(looks[0].transform).not.toBe('none');
+      expect(looks.at(-1)!.opacity).toBeLessThan(0.1);
       // One heading, read once, as its words.
       expect(await named(page, TITLE)).toBe(1);
-      expect(await page.getByRole('heading', { level: 2 }).count()).toBe(7);
+      expect(await page.getByRole('heading', { level: 2 }).count()).toBe(8);
     } finally {
       await close();
     }
@@ -118,7 +125,9 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     try {
       await page.evaluate(`window.__text = ${q('#title')}.firstChild`);
       await enter(page, '#title');
-      await page.waitForFunction(`${stateOf('#title')} === null`, undefined, { timeout: 5_000 });
+      // Split, then whole again once its last word is in (well before the fallback timer, 2.35s in).
+      expect((await read(page, '#title')).split).toBe(true);
+      await page.waitForFunction(`${stateOf('#title')} === null`, undefined, { timeout: 2_000 });
       expect(await read(page, '#title')).toMatchObject({ words: [], split: false, text: TITLE, opacity: '1', animation: 'none' });
       expect(await page.evaluate<boolean>(`${q('#title')}.firstChild === window.__text && ${q('#title')}.childNodes.length === 1`)).toBe(true);
       expect(await named(page, TITLE)).toBe(1);
@@ -134,8 +143,9 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       const now = await read(page, '#rtl');
       expect(now).toMatchObject({ split: true, words: ARABIC.split(' '), text: ARABIC });
       const rights = await page.evaluate<number[]>(`[...${q('#rtl')}.querySelectorAll('[data-so-word]')].map((s) => { s.style.animation = 'none'; return s.getBoundingClientRect().right; })`);
-      // The first word read is the first to come in, and the rightmost.
+      // The first word read is the first to come in, at once, and the rightmost.
       expect(rights.every((r, i) => !i || r < rights[i - 1])).toBe(true);
+      expect(ms(now.delays[0])).toBe(0);
       expect(now.delays.map(ms).every((d, i, all) => !i || d > all[i - 1])).toBe(true);
       expect(await named(page, ARABIC)).toBe(1);
     } finally {
@@ -143,10 +153,10 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     }
   });
 
-  it('fades in whole a heading with a link, a single word, a word broken across lines, or mixed directions', async () => {
+  it('fades in whole a heading with a link, a single word, a word broken across lines, mixed directions, or text in a block', async () => {
     const { page, close } = await open({ extraCss: SLOW });
     try {
-      for (const sel of ['#linked', '#one', '#hyphen', '#mixed']) {
+      for (const sel of ['#linked', '#one', '#hyphen', '#mixed', '#block']) {
         await enter(page, sel);
         expect(await read(page, sel), sel).toMatchObject({ split: false, words: [], animation: 'so-appear-fade' });
       }
@@ -162,6 +172,7 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       await enter(page, '#dated');
       expect(await read(page, '#dated')).toMatchObject({ split: true, words: ['Fifth', 'of', 'December'] });
       expect(await page.evaluate<number>(`${q('#dated')}.querySelectorAll('time [data-so-word]').length`)).toBe(3);
+      expect(await page.evaluate<string | null>(`${q('#dated time')}.getAttribute('datetime')`)).toBe('2026-12-05');
     } finally {
       await close();
     }
@@ -172,9 +183,23 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     try {
       await page.evaluate(`${q('#pair')}.scrollIntoView({ block: 'center' })`);
       await page.waitForFunction(`[...${q('#pair')}.children].every((h) => h.getAttribute('data-appear-state') === 'running')`);
-      const second = await read(page, '#pair h3:nth-child(2)');
-      expect(second.split).toBe(true);
+      const [first, second] = [await read(page, '#pair h3:nth-child(1)'), await read(page, '#pair h3:nth-child(2)')];
+      expect([first.split, second.split]).toEqual([true, true]);
+      expect(first.delays.map(ms)).toEqual([0, 70]);
       expect(second.delays.map(ms)).toEqual([90, 160]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('starts the words of a heading inside a staggered list item with that item', async () => {
+    const { page, close } = await open({ extraCss: SLOW });
+    try {
+      await page.evaluate(`${q('#cards')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForFunction(`${stateOf('#carded')} === 'running'`);
+      const carded = await read(page, '#carded');
+      expect(carded.split).toBe(true);
+      expect(carded.delays.map(ms)).toEqual([90, 160, 230]);
     } finally {
       await close();
     }
@@ -188,7 +213,7 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       expect((await read(page, '#title')).split).toBe(true);
       // As a page's own update does: the text it holds changes in place.
       await page.evaluate(`window.__text.nodeValue = 'Rooms with a view'`);
-      await page.waitForFunction(`${stateOf('#title')} === null`);
+      await page.waitForFunction(`${stateOf('#title')} === null`, undefined, { timeout: 2_000 });
       expect(await read(page, '#title')).toMatchObject({ words: [], split: false, text: 'Rooms with a view', opacity: '1' });
       expect(await named(page, 'Rooms with a view')).toBe(1);
     } finally {
@@ -209,6 +234,10 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     try {
       await enter(page, '#title');
       await page.emulateMedia({ media: 'print' });
+      // Printed at once, every word as written, however soon the heading is whole again.
+      const printed = await page.evaluate<Array<{ opacity: string; animation: string; display: string }>>(`[...${q('#title')}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName, display: cs.display }; })`);
+      expect(printed.every((w) => w.opacity === '1' && w.animation === 'none' && w.display === 'inline')).toBe(true);
+      expect((await read(page, '#title')).opacity).toBe('1');
       await page.waitForFunction(`!${q('#title')}.querySelector('[data-so-word]')`, undefined, { timeout: 5_000 });
       expect(await read(page, '#title')).toMatchObject({ text: TITLE, opacity: '1', animation: 'none' });
     } finally {
@@ -216,13 +245,33 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
     }
   });
 
-  it('puts every heading’s text back when stopped', async () => {
+  it('puts every heading’s own text back when stopped', async () => {
+    const { page, close } = await open({ extraCss: SLOW });
+    try {
+      await page.evaluate(`window.__texts = [${q('#title')}.firstChild, ${q('#rtl')}.firstChild]`);
+      await enter(page, '#title');
+      await enter(page, '#rtl');
+      expect(await page.evaluate<number>(`document.querySelectorAll('[data-appear-words]').length`)).toBe(2);
+      await page.evaluate('window.__stop()');
+      expect(await read(page, '#title')).toMatchObject({ state: null, words: [], split: false, text: TITLE });
+      expect(await read(page, '#rtl')).toMatchObject({ state: null, words: [], split: false, text: ARABIC });
+      expect(await page.evaluate<boolean>(`${q('#title')}.firstChild === window.__texts[0] && ${q('#rtl')}.firstChild === window.__texts[1]`)).toBe(true);
+      expect(await page.evaluate<number>(`document.querySelectorAll('[data-so-word], [data-appear-state]').length`)).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('shows a heading whole when the window gets narrower or wider while its words come in, but not when only its height changes', async () => {
     const { page, close } = await open({ extraCss: SLOW });
     try {
       await enter(page, '#title');
-      await page.evaluate('window.__stop()');
-      expect(await read(page, '#title')).toMatchObject({ state: null, words: [], split: false, text: TITLE });
-      expect(await page.evaluate<number>(`document.querySelectorAll('[data-so-word]').length`)).toBe(0);
+      await page.setViewportSize({ width: 1280, height: 640 });
+      await page.waitForTimeout(100);
+      expect((await read(page, '#title')).split).toBe(true);
+      await page.setViewportSize({ width: 1000, height: 640 });
+      await page.waitForFunction(`${stateOf('#title')} === null`, undefined, { timeout: 2_000 });
+      expect(await read(page, '#title')).toMatchObject({ words: [], split: false, text: TITLE });
     } finally {
       await close();
     }

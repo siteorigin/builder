@@ -3683,7 +3683,7 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       if (node.kind === 'text') {
         if (a === null || a === 'none') delete node.appear;
         else if (!isTextAppearPreset(a)) fail(`A heading’s entrance is ${TEXT_APPEAR_PRESETS.join(', ')} or none: sections and containers fade, lift or scale.`);
-        else if (!wordsCapable(def, node)) fail('Only a plain-text heading (h1 to h6) can reveal its words, never body text.');
+        else if (!wordsCapable(def, node)) fail('Only a heading (h1 to h6, or rich text that is one heading) can reveal its words, never body text.');
         else node.appear = a;
         return {};
       }

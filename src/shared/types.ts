@@ -294,12 +294,18 @@ export const isTextAppearPreset = (v: unknown): v is TextAppear => typeof v === 
 export type EntranceEffect = AppearPreset | TextAppear;
 export const HEADING_TAGS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 export const isHeadingTag = (v: unknown): boolean => typeof v === 'string' && (HEADING_TAGS as readonly string[]).includes(v);
+/** Rich text that is one heading block (a heading with a link in it): it fades in whole, never split into words. */
+export function isRichHeading(text: unknown): boolean {
+  return Array.isArray(text) && text.length === 1 && !!text[0] && typeof text[0] === 'object' && isHeadingTag((text[0] as { type?: unknown }).type);
+}
 /**
  * Whether a text node asks to reveal its words: plain text whose tag is a heading, or a choice of tags (which the
- * engine accepts only while every option is a heading, see engine/tree `wordsCapable`).
+ * engine accepts only while every option is a heading, see engine/schema `wordsCapable`), or rich text that is one
+ * heading, which fades in whole.
  */
-export function revealsWords(node: { kind?: unknown; rich?: unknown; appear?: unknown; tag?: unknown }): boolean {
-  return node.kind === 'text' && node.rich !== true && isTextAppearPreset(node.appear) && (isHeadingTag(node.tag) || isBinding(node.tag));
+export function revealsWords(node: { kind?: unknown; rich?: unknown; appear?: unknown; tag?: unknown; text?: unknown }): boolean {
+  if (node.kind !== 'text' || !isTextAppearPreset(node.appear)) return false;
+  return node.rich === true ? isRichHeading(node.text) : isHeadingTag(node.tag) || isBinding(node.tag);
 }
 
 // ---------------------------------------------------------------------------
