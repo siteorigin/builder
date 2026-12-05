@@ -24,7 +24,7 @@ describe('the live relay setting', () => {
     const { loadSettings } = await freshSettings(null);
     const s = (await loadSettings()).settings;
     expect(s.liveRelayUrl).toBeNull();
-    expect(resolveRelayUrl({ setting: s.liveRelayUrl })).toMatchObject({ ok: true, source: 'default', url: 'https://live.siteorigin.com' });
+    expect(resolveRelayUrl({ setting: s.liveRelayUrl })).toMatchObject({ ok: true, source: 'default', url: 'https://siteorigin.link' });
   });
 
   it('saves a relay in its normal form and reads it back from disk', async () => {

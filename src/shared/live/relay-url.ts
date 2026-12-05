@@ -9,10 +9,10 @@ import { ROOM_ID_RE } from './limits';
  */
 
 /**
- * The production relay. It must move to a registrable domain used for nothing else before it is deployed (#767): each
- * room's preview runs its host's site code under this host, and that code may set cookies for the parent domain.
+ * The production relay, on a registrable domain used for nothing else (#3540): each room's preview runs its host's
+ * site code at `p-<label>.siteorigin.link`, and that code may set cookies for the parent domain.
  */
-export const DEFAULT_RELAY_URL = 'https://live.siteorigin.com';
+export const DEFAULT_RELAY_URL = 'https://siteorigin.link';
 export const RELAY_URL_ENV = 'SITEORIGIN_LIVE_RELAY_URL';
 
 /** The relay's routes. A host opens a new room on HOST_SOCKET_PATH; everything else is under its room's path. */
@@ -39,25 +39,25 @@ export type RelayUrlCheck = { ok: true; url: string } | { ok: false; message: st
 
 /**
  * A relay address as it is kept and used: an http or https origin, in its normal form, with no trailing slash, so
- * `https://Live.SiteOrigin.com/` and `https://live.siteorigin.com` are the same relay. The text is checked as written,
+ * `https://SiteOrigin.LINK/` and `https://siteorigin.link` are the same relay. The text is checked as written,
  * before the URL parser normalizes it, so nothing the parser would rewrite (a dot segment, a backslash, an empty
  * query) is accepted for what it becomes.
  */
 export function checkRelayUrl(raw: unknown): RelayUrlCheck {
   const text = typeof raw === 'string' ? raw.trim() : '';
-  if (!text) return { ok: false, message: 'Enter the relay’s address, such as https://live.siteorigin.com.' };
+  if (!text) return { ok: false, message: 'Enter the relay’s address, such as https://siteorigin.link.' };
   if (UNSAFE.test(text)) return { ok: false, message: 'The relay’s address cannot contain spaces, line breaks or backslashes.' };
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(text)?.[1].toLowerCase();
   if (scheme && scheme !== 'http' && scheme !== 'https') return { ok: false, message: 'The relay’s address must start with http:// or https://.' };
   const match = ORIGIN_SYNTAX.exec(text);
-  if (!match) return { ok: false, message: 'Enter only the relay’s address, such as https://live.siteorigin.com, with no path, query, fragment, username or password.' };
+  if (!match) return { ok: false, message: 'Enter only the relay’s address, such as https://siteorigin.link, with no path, query, fragment, username or password.' };
   let u: URL;
   try {
     u = new URL(match[1]);
   } catch {
-    return { ok: false, message: 'Enter the relay’s full address, such as https://live.siteorigin.com.' };
+    return { ok: false, message: 'Enter the relay’s full address, such as https://siteorigin.link.' };
   }
-  if (!u.hostname) return { ok: false, message: 'Enter the relay’s full address, such as https://live.siteorigin.com.' };
+  if (!u.hostname) return { ok: false, message: 'Enter the relay’s full address, such as https://siteorigin.link.' };
   return { ok: true, url: u.origin };
 }
 

@@ -160,11 +160,12 @@ answers:
 `siteorigin-builder-relay`, with its bindings and tunables repeated (Wrangler does not pass them down to a named
 environment; the assets, the Durable Object migration, the entry point and the compatibility date are inherited) and
 observability off, because stored request logs would hold request addresses, and an invite link's address holds its
-room ID. Until it has a domain it is served on `workers.dev`, where everything but previews works: a room's preview is
-`p-<label>.<relay host>`, and `workers.dev` has no names below a Worker's own.
+room ID. SiteOrigin's relay is served on `siteorigin.link`. Without a domain of its own a relay can only be served on
+`workers.dev`, where everything but previews works: a room's preview is `p-<label>.<relay host>`, and `workers.dev` has
+no names below a Worker's own.
 
-To move it onto your domain, edit `[env.production]`: set `workers_dev = false`, and uncomment `routes` and
-`RELAY_ORIGIN` with your domain in place of every `example.live`. Make that change through a pull request: whatever is
+To move it onto your domain, edit `[env.production]`: set `workers_dev = false`, and set `routes` and `RELAY_ORIGIN`
+with your domain in place of `siteorigin.link`. Make that change through a pull request: whatever is
 on `develop` is what the next deploy ships.
 
 - **`RELAY_ORIGIN`** is the viewer's origin: scheme and host, no path. The viewer's routes are then served only there,

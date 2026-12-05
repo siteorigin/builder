@@ -11,7 +11,7 @@ describe('relay URL resolution', () => {
     expect(resolveRelayUrl({ env: 'http://127.0.0.1:8787', setting: 'https://collaborate.siteorigin.com' })).toEqual({ ok: true, url: 'http://127.0.0.1:8787', source: 'env' });
     expect(resolveRelayUrl({ setting: 'https://collaborate.siteorigin.com' })).toEqual({ ok: true, url: 'https://collaborate.siteorigin.com', source: 'setting' });
     expect(resolveRelayUrl({})).toEqual({ ok: true, url: DEFAULT_RELAY_URL, source: 'default' });
-    expect(DEFAULT_RELAY_URL).toBe('https://live.siteorigin.com');
+    expect(DEFAULT_RELAY_URL).toBe('https://siteorigin.link');
   });
 
   it('treats a blank value as unset', () => {
@@ -25,9 +25,9 @@ describe('relay URL resolution', () => {
   });
 
   it('trims spaces and trailing slashes', () => {
-    expect(checkRelayUrl('  https://live.siteorigin.com/  ')).toEqual({ ok: true, url: 'https://live.siteorigin.com' });
+    expect(checkRelayUrl('  https://siteorigin.link/  ')).toEqual({ ok: true, url: 'https://siteorigin.link' });
     expect(checkRelayUrl('http://127.0.0.1:8787///')).toEqual({ ok: true, url: 'http://127.0.0.1:8787' });
-    expect(checkRelayUrl('HTTPS://Live.SiteOrigin.com')).toEqual({ ok: true, url: 'https://live.siteorigin.com' });
+    expect(checkRelayUrl('HTTPS://SiteOrigin.LINK')).toEqual({ ok: true, url: 'https://siteorigin.link' });
   });
 
   it('accepts custom domains, ports and IPv6 loopback', () => {
@@ -38,25 +38,25 @@ describe('relay URL resolution', () => {
   });
 
   it('rejects non-HTTP(S) schemes', () => {
-    for (const bad of ['ws://127.0.0.1:8787', 'wss://live.siteorigin.com', 'file:///tmp/relay', 'ftp://live.siteorigin.com', 'javascript:alert(1)', 'data:text/plain,hi'])
+    for (const bad of ['ws://127.0.0.1:8787', 'wss://siteorigin.link', 'file:///tmp/relay', 'ftp://siteorigin.link', 'javascript:alert(1)', 'data:text/plain,hi'])
       expect(checkRelayUrl(bad)).toMatchObject({ ok: false });
   });
 
   it('rejects addresses that are not a plain relay base', () => {
     for (const bad of [
       '',
-      'live.siteorigin.com',
-      'https://user:pw@live.siteorigin.com',
-      'https://live.siteorigin.com?x=1',
-      'https://live.siteorigin.com/?',
-      'https://live.siteorigin.com#top',
-      `https://live.siteorigin.com/s/${ROOM}`,
+      'siteorigin.link',
+      'https://user:pw@siteorigin.link',
+      'https://siteorigin.link?x=1',
+      'https://siteorigin.link/?',
+      'https://siteorigin.link#top',
+      `https://siteorigin.link/s/${ROOM}`,
       'https://example.com/live',
       'https://example.com/./',
       'https://live.\nsiteorigin.com',
       'https://live.\tsiteorigin.com',
-      'https://live.siteorigin.com/a b',
-      'https:\\\\live.siteorigin.com',
+      'https://siteorigin.link/a b',
+      'https:\\\\siteorigin.link',
       // Matches the address grammar, but a URL parser would read the backslash as a slash.
       'https://relay.example\\extra',
       'https://live%2esiteorigin.com',
@@ -70,47 +70,47 @@ describe('relay URL resolution', () => {
 
 describe('invite links', () => {
   it('formats /s/<roomId> under the relay', () => {
-    expect(formatInviteLink('https://live.siteorigin.com/', ROOM)).toBe(`https://live.siteorigin.com/s/${ROOM}`);
+    expect(formatInviteLink('https://siteorigin.link/', ROOM)).toBe(`https://siteorigin.link/s/${ROOM}`);
     expect(formatInviteLink('http://127.0.0.1:8787', ROOM)).toBe(`http://127.0.0.1:8787/s/${ROOM}`);
-    expect(() => formatInviteLink('https://live.siteorigin.com', 'Bad Room')).toThrow();
+    expect(() => formatInviteLink('https://siteorigin.link', 'Bad Room')).toThrow();
     expect(() => formatInviteLink('ws://127.0.0.1', ROOM)).toThrow();
   });
 
   it('parses what it formats', () => {
-    for (const relay of ['https://live.siteorigin.com', 'http://127.0.0.1:8787', 'https://collaborate.siteorigin.com', 'http://[::1]:8787'])
+    for (const relay of ['https://siteorigin.link', 'http://127.0.0.1:8787', 'https://collaborate.siteorigin.com', 'http://[::1]:8787'])
       expect(parseInviteLink(formatInviteLink(relay, ROOM))).toEqual({ relayUrl: relay, roomId: ROOM });
   });
 
   it('allows surrounding spaces and one trailing slash, and normalizes the relay', () => {
-    expect(parseInviteLink(`  https://live.siteorigin.com/s/${ROOM}/  `)).toEqual({ relayUrl: 'https://live.siteorigin.com', roomId: ROOM });
-    expect(parseInviteLink(`HTTPS://LIVE.siteorigin.com:443/s/${ROOM}`)).toEqual({ relayUrl: 'https://live.siteorigin.com', roomId: ROOM });
+    expect(parseInviteLink(`  https://siteorigin.link/s/${ROOM}/  `)).toEqual({ relayUrl: 'https://siteorigin.link', roomId: ROOM });
+    expect(parseInviteLink(`HTTPS://SITEORIGIN.link:443/s/${ROOM}`)).toEqual({ relayUrl: 'https://siteorigin.link', roomId: ROOM });
   });
 
   it('rejects anything that is not exactly an invite link', () => {
     for (const bad of [
       ROOM,
-      `live.siteorigin.com/s/${ROOM}`,
-      `wss://live.siteorigin.com/s/${ROOM}`,
-      `javascript://live.siteorigin.com/s/${ROOM}`,
-      `https://user@live.siteorigin.com/s/${ROOM}`,
-      `https://live.siteorigin.com/s/${ROOM}/preview/`,
-      `https://live.siteorigin.com/s/${ROOM}//`,
-      `https://live.siteorigin.com/s/${ROOM.toUpperCase()}`,
-      `https://live.siteorigin.com/s/${ROOM.slice(1)}`,
-      `https://live.siteorigin.com/x/${ROOM}`,
-      `https://live.siteorigin.com/s/other/s/${ROOM}`,
-      `https://live.siteorigin.com/s/${ROOM} extra`,
-      `https://live.siteorigin.com/s/${ROOM}?utm_source=chat`,
-      `https://live.siteorigin.com/s/${ROOM}#x`,
-      `https://live.siteorigin.com/s/${ROOM}?`,
+      `siteorigin.link/s/${ROOM}`,
+      `wss://siteorigin.link/s/${ROOM}`,
+      `javascript://siteorigin.link/s/${ROOM}`,
+      `https://user@siteorigin.link/s/${ROOM}`,
+      `https://siteorigin.link/s/${ROOM}/preview/`,
+      `https://siteorigin.link/s/${ROOM}//`,
+      `https://siteorigin.link/s/${ROOM.toUpperCase()}`,
+      `https://siteorigin.link/s/${ROOM.slice(1)}`,
+      `https://siteorigin.link/x/${ROOM}`,
+      `https://siteorigin.link/s/other/s/${ROOM}`,
+      `https://siteorigin.link/s/${ROOM} extra`,
+      `https://siteorigin.link/s/${ROOM}?utm_source=chat`,
+      `https://siteorigin.link/s/${ROOM}#x`,
+      `https://siteorigin.link/s/${ROOM}?`,
       `https://example.com/live/s/${ROOM}`,
       // Only valid once a URL parser has normalized it.
-      `https://live.siteorigin.com/x/../s/${ROOM}`,
-      `https://live.siteorigin.com/./s/${ROOM}`,
-      `https://live.siteorigin.com\\s\\${ROOM}`,
-      `https://live.siteorigin.com/s/%61${ROOM.slice(1)}`,
-      `https://live.siteorigin.com/%73/${ROOM}`,
-      `https://live.siteorigin.com/S/${ROOM}`,
+      `https://siteorigin.link/x/../s/${ROOM}`,
+      `https://siteorigin.link/./s/${ROOM}`,
+      `https://siteorigin.link\\s\\${ROOM}`,
+      `https://siteorigin.link/s/%61${ROOM.slice(1)}`,
+      `https://siteorigin.link/%73/${ROOM}`,
+      `https://siteorigin.link/S/${ROOM}`,
       ''
     ])
       expect(parseInviteLink(bad)).toBeNull();
@@ -120,7 +120,7 @@ describe('invite links', () => {
 
 describe('relay routes', () => {
   it('names the sockets and preview under each room, on ws:// or wss:// to match the relay', () => {
-    expect(relaySocketUrl('https://live.siteorigin.com', HOST_SOCKET_PATH)).toBe('wss://live.siteorigin.com/ws/host');
+    expect(relaySocketUrl('https://siteorigin.link', HOST_SOCKET_PATH)).toBe('wss://siteorigin.link/ws/host');
     expect(relaySocketUrl('http://127.0.0.1:8787/', roomSocketPath(ROOM))).toBe(`ws://127.0.0.1:8787/s/${ROOM}/ws`);
     expect(() => relaySocketUrl('ftp://x', HOST_SOCKET_PATH)).toThrow();
     // Only the relay's own sockets: never a path glued onto the host name, or a room that is not one.
@@ -130,12 +130,12 @@ describe('relay routes', () => {
 
 describe('room preview origins', () => {
   it('gives each room its own origin under the relay’s host, named by a digest of the room ID, never the ID itself', async () => {
-    const origin = await roomPreviewOrigin('https://live.siteorigin.com', ROOM);
+    const origin = await roomPreviewOrigin('https://siteorigin.link', ROOM);
     expect(origin).toMatch(/^https:\/\/p-[23456789abcdefghijkmnpqrstuvwxyz]{32}\.live\.siteorigin\.com$/);
     expect(origin).not.toContain(ROOM);
     // The same for every side that works it out, and different for every room.
-    expect(await roomPreviewOrigin('https://Live.SiteOrigin.com/', ROOM)).toBe(origin);
-    expect(await roomPreviewOrigin('https://live.siteorigin.com', 'bcdefghijkmnpqrstuvwxyz2')).not.toBe(origin);
+    expect(await roomPreviewOrigin('https://SiteOrigin.LINK/', ROOM)).toBe(origin);
+    expect(await roomPreviewOrigin('https://siteorigin.link', 'bcdefghijkmnpqrstuvwxyz2')).not.toBe(origin);
     expect(await previewHostLabel(ROOM)).toBe(origin.slice('https://'.length, origin.indexOf('.')));
     // A fixed vector: the label names each room's Durable Object, so a change to how it is made moves every room.
     expect(await previewHostLabel(ROOM)).toBe('p-sdg4ge463rrxek2zpgjsdcfk2gg3kebv');
@@ -147,7 +147,7 @@ describe('room preview origins', () => {
     await expect(roomPreviewOrigin('http://localhost:8787', ROOM)).rejects.toThrow(/with a dot/);
     await expect(roomPreviewOrigin('http://127.0.0.1:8787', ROOM)).rejects.toThrow(/IP address/);
     await expect(roomPreviewOrigin('http://[::1]:8787', ROOM)).rejects.toThrow(/IP address/);
-    await expect(roomPreviewOrigin('https://live.siteorigin.com', 'BAD')).rejects.toThrow();
+    await expect(roomPreviewOrigin('https://siteorigin.link', 'BAD')).rejects.toThrow();
   });
 
   it('keeps ticket redemption at a path no page of the host’s site can have', () => {

@@ -45,7 +45,7 @@ const safeInviteLink = (relayUrl: string, roomId: string) => {
 /** What is wrong with the form as typed, field by field. */
 export function joinProblems(inviteLink: string, displayName: string): { link?: string; name?: string } {
   const problems: { link?: string; name?: string } = {};
-  if (!parseInviteLink(inviteLink)) problems.link = inviteLink.trim() ? 'That is not a live session invite link. Paste the whole link the host shared, such as https://live.siteorigin.com/s/…' : 'Paste the invite link the host shared.';
+  if (!parseInviteLink(inviteLink)) problems.link = inviteLink.trim() ? 'That is not a live session invite link. Paste the whole link the host shared, such as https://siteorigin.link/s/…' : 'Paste the invite link the host shared.';
   if (!normalizeDisplayName(displayName)) problems.name = displayName.trim() ? `Use up to ${DISPLAY_NAME_MAX} letters, numbers or symbols.` : 'Enter the name the host will see.';
   return problems;
 }
@@ -258,7 +258,7 @@ function JoinLiveForm() {
               value={inviteLink}
               spellCheck={false}
               autoComplete="off"
-              placeholder="https://live.siteorigin.com/s/…"
+              placeholder="https://siteorigin.link/s/…"
               onChange={(e) => {
                 setInviteLink(e.target.value);
                 setProblemSaid('');

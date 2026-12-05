@@ -331,7 +331,7 @@ export class LiveGuestManager {
   async join(opts: unknown): Promise<RemoteJoinResult> {
     const { inviteLink, displayName: rawName } = (opts ?? {}) as { inviteLink?: unknown; displayName?: unknown };
     const invite = parseInviteLink(inviteLink);
-    if (!invite) return { ok: false, message: 'Paste the whole invite link the host shared, such as https://live.siteorigin.com/s/….' };
+    if (!invite) return { ok: false, message: 'Paste the whole invite link the host shared, such as https://siteorigin.link/s/….' };
     const displayName = normalizeDisplayName(rawName);
     if (!displayName) return { ok: false, message: 'Enter the name the host will see, up to 40 characters.' };
     if (this.current) return { ok: false, message: 'Leave the live session you are in before joining another.' };
