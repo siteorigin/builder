@@ -5140,7 +5140,8 @@ export class Controller {
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     const state = s.state;
     const r = componentCopy(state, s.dir, definitionId);
-    if (!r.ok || state.components[definitionId].owner !== 'project') return r;
+    // A theme's component, installed or not (#3473), travels as the theme's: nothing of it is captured.
+    if (!r.ok || r.copy.theme || !Object.hasOwn(state.components, definitionId) || state.components[definitionId].owner !== 'project') return r;
     // Taken from the project as it was when Copy was pressed, which may close meanwhile: the copy is the author's still.
     const capture = await this.captureComponent(s.dir, state, definitionId);
     // One that can't travel still pastes in its own project; the editor is told why it goes no further.

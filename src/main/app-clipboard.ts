@@ -3,7 +3,8 @@ import type { ComponentPackage } from '@shared/component-package';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PackageCollection } from '@engine/component-package';
 import { originOf } from '@shared/component-lineage';
-import { definitionRole } from '@engine/insert-role';
+import { catalogueRole, definitionRole } from '@engine/insert-role';
+import { catalogueDefinition } from '@engine/install';
 import { newId } from '@shared/ids';
 import { definitionHash } from '@shared/definition-hash';
 import { findTheme } from '@catalogue/index';
@@ -61,12 +62,16 @@ export class AppClipboard {
  * out. One the project does not have, or the shared header and footer (which no page places), is refused.
  */
 export function componentCopy(state: ProjectState, dir: string, definitionId: string): { ok: true; copy: ComponentCopy } | { ok: false; message: string } {
-  const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
+  const installed = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
+  // One of the site's theme the project hasn't installed yet, from the Components tab (#3473): a paste installs the
+  // theme's original with its placement.
+  const listed = installed ? undefined : catalogueDefinition(state, definitionId);
+  const def = installed ?? listed;
   if (!def) return { ok: false, message: 'That component is no longer in this project.' };
   if (def.category === 'shell') return { ok: false, message: `The ${def.name.toLowerCase()} is shared by the pages that show it, so it isn’t copied.` };
   // Installed from a theme: the theme's original, which a paste into another project using that theme places as that
   // project's own version of it (#3480).
-  const theme = def.owner === 'theme' && def.componentId ? themeOrigin(state, def, def.componentId) : undefined;
+  const theme = listed?.componentId ? catalogueOrigin(state, listed, listed.componentId) : def.owner === 'theme' && def.componentId ? themeOrigin(state, def, def.componentId) : undefined;
   const origin = originOf(def, state.manifest.projectId);
   return {
     ok: true,
@@ -77,12 +82,19 @@ export function componentCopy(state: ProjectState, dir: string, definitionId: st
       projectId: state.manifest.projectId,
       definitionId: def.id,
       label: def.name,
-      role: definitionRole(state, def.id),
+      role: listed?.componentId ? catalogueRole(state, listed.componentId) : definitionRole(state, def.id),
       ...(origin ? { origin } : {}),
       ...(theme ? { theme: theme.origin } : {}),
       ...(theme?.stays ? { stays: theme.stays } : {})
     }
   };
+}
+
+/** Where a component of the site's theme the project hasn't installed comes from (#3473): the theme's own, as it ships now. */
+function catalogueOrigin(state: ProjectState, def: ComponentDefinition, componentId: string): { origin: ThemeOrigin } {
+  const packId = state.site.themeId;
+  const pack = findTheme(packId);
+  return { origin: { packId, packName: pack?.name ?? packId, componentId, version: pack?.version ?? '', hash: definitionHash(def) } };
 }
 
 /**

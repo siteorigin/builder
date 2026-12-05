@@ -1,7 +1,7 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, Settings, ShieldCheck, Sparkles, SquareDashed } from 'lucide-react';
+import { Check, ClipboardCopy, Component, LockOpen, MessageCircleQuestion, NotebookPen, Settings, ShieldCheck, Sparkles, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
@@ -65,7 +65,7 @@ import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './com
 import { REDESIGN_EVENT } from './lib/redesign';
 import { askAiAbout, askAiAboutComponent, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
-import { copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
+import { copyComponent, copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
 import { focusedSurface } from './lib/history';
 import { visitorStepKey } from '@shared/preview-keys';
@@ -1119,6 +1119,15 @@ export function Editor() {
               <button className="btn btn-sm mode-band-ai" data-mode-band-ai disabled={projectReadOnly} onClick={() => askAiAboutComponent(studied.id)}>
                 <Sparkles aria-hidden="true" />
                 Edit with AI
+              </button>
+            </Tooltip>
+          )}
+          {/* The component itself, for a Paste to add another placement of it (#3473). The header and footer say why not. */}
+          {studied && !isRemoteShell(getState()) && (
+            <Tooltip state={studied.category === 'shell' ? 'The header and footer are shared by every page that shows them, so they aren’t copied.' : 'Then paste it on any page to add another placement'}>
+              <button className="btn btn-sm mode-band-copy" aria-disabled={studied.category === 'shell' || undefined} onClick={() => studied.category !== 'shell' && void copyComponent(studied.id)}>
+                <ClipboardCopy aria-hidden="true" />
+                Copy
               </button>
             </Tooltip>
           )}
