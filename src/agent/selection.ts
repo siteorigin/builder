@@ -394,8 +394,9 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   const presetBuckets = presetParts.flatMap((part) => {
     if (r.node.kind !== 'instance') return [r.node.kind === 'repeat' || r.node.kind === 'slot' ? undefined : r.node.styles];
     const id = part ?? 'root';
-    const items = target.itemId !== undefined && r.node.itemOverrides && Object.hasOwn(r.node.itemOverrides, id) ? r.node.itemOverrides[id]?.items : undefined;
-    return [r.node.overrides && Object.hasOwn(r.node.overrides, id) ? r.node.overrides[id] : undefined, items && Object.hasOwn(items, target.itemId!) ? items[target.itemId!] : undefined];
+    const items = r.node.itemOverrides && Object.hasOwn(r.node.itemOverrides, id) ? (r.node.itemOverrides[id]?.items ?? {}) : {};
+    const own = target.itemId === undefined ? Object.values(items) : Object.hasOwn(items, target.itemId) ? [items[target.itemId]] : [];
+    return [r.node.overrides && Object.hasOwn(r.node.overrides, id) ? r.node.overrides[id] : undefined, ...own];
   });
   const presets = HOVER_PRESETS.filter(
     (p) =>

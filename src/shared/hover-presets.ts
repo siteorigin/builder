@@ -30,6 +30,7 @@ export interface PresetRule {
 }
 
 /** The epic's motion timing: short, eased out, never a bounce. */
+const TIMING_PROPS = new Set(['transitionDuration', 'transitionEasing']);
 const TIMING = (ms: number): PresetRule[] => [
   { property: 'transitionDuration', value: ms },
   { property: 'transitionEasing', value: 'smooth' }
@@ -78,13 +79,14 @@ export function presetRuleHolds(styles: ResponsiveStyles | undefined, scope: Sty
 export function hoverPresetMatch(styles: ResponsiveStyles | undefined, preset: HoverPreset, scope: StyleScope = 'base'): 'all' | 'some' | 'none' {
   const held = RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r));
   if (held.length === RECIPES[preset].length) return 'all';
-  // Resting timing alone is no trace of a preset: the presets share it, and authors set it by hand.
-  return held.some((r) => r.state) ? 'some' : 'none';
+  // Resting timing alone is no trace of a preset: the presets share it, and authors set it by hand. What it changes,
+  // or what eases, is.
+  return held.some((r) => r.state || !TIMING_PROPS.has(r.property)) ? 'some' : 'none';
 }
 
 /**
- * The rules removing a preset clears at `scope`: those still at its values, while any of its state rules is; nothing
- * when only resting timing it shares with other presets (or an author's own) is left.
+ * The rules removing a preset clears at `scope`: those still at its values, while any but its timing is; nothing when
+ * only resting timing it shares with other presets (or an author's own) is left.
  */
 export function hoverPresetHeld(styles: ResponsiveStyles | undefined, preset: HoverPreset, scope: StyleScope = 'base'): PresetRule[] {
   return hoverPresetMatch(styles, preset, scope) === 'none' ? [] : RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r));
@@ -138,12 +140,18 @@ const CLIPPING = ['hidden', 'clip'];
 /** Whether a box clips what spills out of it at every size: set to for all sizes, and no size or container width sets it back. */
 export function clipsOverflow(styles: ResponsiveStyles | undefined): boolean {
   if (!CLIPPING.includes(String(styles?.base?.overflow ?? ''))) return false;
-  return Object.entries(styles ?? {}).every(([key, rules]) => key.includes(':') || !rules || typeof rules !== 'object' || !Object.hasOwn(rules, 'overflow') || CLIPPING.includes(String(rules.overflow)));
+  return Object.entries(styles ?? {}).every(
+    ([key, rules]) =>
+      key.includes(':') ||
+      !rules ||
+      typeof rules !== 'object' ||
+      ((!Object.hasOwn(rules, 'overflow') || CLIPPING.includes(String(rules.overflow))) && !/(^|[;{\s])overflow(-[xy])?\s*:/.test(String(rules.customCss ?? '')))
+  );
 }
 
 /**
- * The picture parts of the theme's own sections, written in code, known to sit in a frame that clips them (by
- * component ID): no tree says what other code draws around a picture, so Zoom image is offered on these alone.
+ * The picture parts of Foundation's sections, written in code, known to sit in a frame that clips them at every size
+ * (by component ID): no tree says what other code draws around a picture, so Zoom image is offered on these alone.
  */
 export const CODE_CLIPPED_PICTURES: Record<string, readonly string[]> = { 'features.bento': ['featuredImage', 'cardImage'], 'block.feature': ['image'] };
 

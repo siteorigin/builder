@@ -26,6 +26,6 @@ export function hoverPresetTarget(components: Record<string, ComponentDefinition
     kind: design?.kind,
     controls: partStyleControls(def, id),
     appearance: design?.kind === 'link' ? design.appearance : undefined,
-    framed: design && def.tree ? framed(def.tree, nodeId) : def.kind === 'code' && def.owner === 'theme' && Object.hasOwn(CODE_CLIPPED_PICTURES, def.componentId ?? '') && CODE_CLIPPED_PICTURES[def.componentId!].includes(id)
+    framed: design && def.tree ? framed(def.tree, nodeId) : def.kind === 'code' && def.owner === 'theme' && def.provenance?.pack === 'foundation' && Object.hasOwn(CODE_CLIPPED_PICTURES, def.componentId ?? '') && CODE_CLIPPED_PICTURES[def.componentId!].includes(id)
   };
 }

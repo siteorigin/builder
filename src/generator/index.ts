@@ -993,7 +993,8 @@ const WIDE_QUERY = '(min-width: 768px)';
  * card with an action is wrapped in the runtime's link (`.so-action`), which is what takes focus and is pressed with the
  * keyboard, so the card it wraps (its one child) shows those states with it. A card that is a link itself takes them
  * on its own element. Keyboard focus anywhere inside an element counts as its focus too, as the pointer anywhere over
- * it counts as its hover: a card whose link inside it is tabbed to shows its focus style (#3492).
+ * it counts as its hover: a card whose link inside it is tabbed to shows its focus style (#3492). A box that holds
+ * content takes no focus of its own, so this gives its focus style a meaning rather than changing one.
  */
 const STATE_PSEUDO: Record<Exclude<StyleState, GroupStyleState>, string> = { hover: ':hover', selected: '[aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]', focus: ':focus-visible, .so-action:focus-visible > *, :has(:focus-visible)', active: ':active, .so-action:active > *' };
 /**

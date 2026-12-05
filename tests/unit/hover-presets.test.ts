@@ -111,6 +111,14 @@ describe('hover presets in the document', () => {
     for (const p of HOVER_PRESETS) expect(hoverPresetMatch(node(timed, 'n_card').styles, p), p).toBe('none');
   });
 
+  it('removes what is left of a preset whose change was edited away', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_pic', 'zoom-image', true), { type: 'node.setStyle', owner: owner(s), nodeId: 'n_pic', scope: 'base', state: 'hover', property: 'scale', value: 1.06 }]);
+    expect(hoverPresetMatch(node(s, 'n_pic').styles, 'zoom-image')).toBe('some');
+    s = apply(s, [preset(s, 'n_pic', 'zoom-image', false)]);
+    expect(node(s, 'n_pic').styles).toEqual({ 'base:hover': { scale: 1.06 } });
+  });
+
   it('a preset for one screen size is recognised and removed there alone', () => {
     let s = withTargets();
     s = apply(s, [preset(s, 'n_card', 'lift-card', true), preset(s, 'n_card', 'lift-card', true, { scope: 'desktop' })]);
@@ -143,6 +151,8 @@ describe('hover presets in the document', () => {
     const spilling = withTargets();
     const phoneSpill = apply(spilling, [{ type: 'node.setStyle', owner: owner(spilling), nodeId: 'n_frame', scope: 'phone', property: 'overflow', value: 'visible' }]);
     rejects(() => apply(phoneSpill, [preset(phoneSpill, 'n_pic', 'zoom-image', true)]), /frame that clips/);
+    const custom = apply(framed, [{ type: 'node.setStyle', owner: owner(framed), nodeId: 'n_frame', scope: 'phone', property: 'customCss', value: 'overflow: visible' }]);
+    expect(hoverPresetProblem('zoom-image', hoverPresetTarget(custom.components, home(custom), node(custom, 'n_pic'))!)).toMatch(/frame that clips/);
   });
 
   it('Underline link draws the line in on hover and focus, and fits only a link shown as text', () => {
