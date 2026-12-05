@@ -1,9 +1,10 @@
-import type { ElementNode, EntranceEffect, ImageAppearPreset, ImageNode, InstanceNode, OwnerRef, ProjectState, RepeatNode, TextNode } from '@shared/types';
-import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, isTextAppearPreset } from '@shared/types';
-import { entranceCapable } from '@engine/tree';
+import type { AppearDelay, AppearFrom, ElementNode, EntranceEffect, ImageAppearPreset, ImageNode, InstanceNode, OwnerRef, ProjectState, RepeatNode, TextNode } from '@shared/types';
+import { APPEAR_DELAYS, APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isTextAppearPreset } from '@shared/types';
+import { designModifiers, entranceCapable, entranceModifiers } from '@engine/tree';
 import { inheritedEntrance, resolveEntrance, type EntranceResolution, type EntranceSource } from '@engine/entrance';
 import { applyOps, getState } from '../store';
 import { Field, SwitchRow } from '../components/ui';
+import { Disclosure } from '../components/Disclosure';
 import { forLabel, refTo } from '../lib/edit-label';
 
 /** `what` was done to the entrance of `nodeId`, named for History from the project as it is now. */
@@ -38,6 +39,84 @@ export function appearSummary(state: ProjectState, owner: OwnerRef, node: Elemen
   return entrance.source ? entranceWords(entrance) : undefined;
 }
 
+/** Which way a lift travels, as the Inspector names it. */
+export const APPEAR_FROM_LABELS: Record<AppearFrom, string> = { below: 'From below', above: 'From above' };
+
+/** How long an entrance waits, as the Inspector names it. */
+export const APPEAR_DELAY_LABELS: Record<AppearDelay, string> = { 0: 'No delay', 1: '1 step', 2: '2 steps', 3: '3 steps' };
+
+const FROM_HINT = 'Only a lift travels: from below it rises into place, from above it comes down into it, for content that sits low on the screen.';
+const DELAY_HINT = 'Waits this many short steps before it starts, so the parts of a section can come in one after another. In a staggered list it adds to the item’s own step.';
+
+/**
+ * An entrance's advanced options: which way a lift travels, and how many steps the entrance waits. Shown while there is
+ * an entrance to change (a direction only for a lift), and while one is set, so it can be cleared. A placement follows
+ * its design's choice for its root until it makes its own; anything else starts from below, with no wait.
+ */
+function EntranceOptions({ state, owner, node, preset }: { state: ProjectState; owner: OwnerRef; node: ElementNode | InstanceNode | TextNode | ImageNode; preset: string | undefined }) {
+  const placed = node.kind === 'instance';
+  const def = placed ? state.components[node.definitionId] : undefined;
+  const takes = placed ? entranceModifiers(state, def) : { from: node.kind === 'element', delay: true };
+  const design = placed ? designModifiers(state, def) : {};
+  const from = (node.kind === 'element' || node.kind === 'instance') && isAppearFrom(node.appearFrom) ? node.appearFrom : undefined;
+  const delay = isAppearDelay(node.appearDelay) ? node.appearDelay : undefined;
+  const showFrom = (takes.from && preset === 'lift') || from !== undefined;
+  const showDelay = (takes.delay && !!preset) || delay !== undefined;
+  if (!showFrom && !showDelay) return null;
+  const set = (field: 'appearFrom' | 'appearDelay', value: string) => {
+    const v = value === '' ? null : field === 'appearDelay' ? Number(value) : value;
+    void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field, value: v }], named(field === 'appearFrom' ? 'Set entrance direction' : 'Set entrance delay', owner, node.id));
+  };
+  const shownFrom = from ?? design.from ?? 'below';
+  const shownDelay = delay ?? design.delay ?? 0;
+  const said = [showFrom ? APPEAR_FROM_LABELS[shownFrom] : '', showDelay && shownDelay ? `waits ${APPEAR_DELAY_LABELS[shownDelay]}` : ''].filter(Boolean).join(' · ');
+  return (
+    <Disclosure
+      className="insp-entrance-more"
+      testId="entrance-options"
+      summary={
+        <>
+          <span>Advanced options</span>
+          {said && <span className="insp-link-more-state">{said}</span>}
+        </>
+      }
+    >
+      {showFrom && (
+        <Field label="Direction" hint={FROM_HINT}>
+          <select className="select" value={placed ? (from ?? '') : from === 'above' ? 'above' : ''} onChange={(e) => set('appearFrom', e.target.value)}>
+            {placed ? (
+              <option value="">Follow ({APPEAR_FROM_LABELS[design.from ?? 'below']})</option>
+            ) : (
+              <option value="">{APPEAR_FROM_LABELS.below}</option>
+            )}
+            {APPEAR_FROMS.filter((f) => placed || f !== 'below').map((f) => (
+              <option key={f} value={f} disabled={!takes.from}>
+                {APPEAR_FROM_LABELS[f]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {showDelay && (
+        <Field label="Delay" hint={DELAY_HINT}>
+          <select className="select" value={placed ? (delay === undefined ? '' : String(delay)) : delay ? String(delay) : ''} onChange={(e) => set('appearDelay', e.target.value)}>
+            {placed ? (
+              <option value="">Follow ({APPEAR_DELAY_LABELS[design.delay ?? 0]})</option>
+            ) : (
+              <option value="">{APPEAR_DELAY_LABELS[0]}</option>
+            )}
+            {APPEAR_DELAYS.filter((d) => placed || d !== 0).map((d) => (
+              <option key={d} value={String(d)} disabled={!takes.delay}>
+                {APPEAR_DELAY_LABELS[d]}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+    </Disclosure>
+  );
+}
+
 const HINT = 'Plays the first time it scrolls into view. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 const WORDS_HINT = 'Its words rise in one after another the first time it scrolls into view. A heading that can’t be split without changing how it wraps fades in whole. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
@@ -51,6 +130,7 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
     void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(value === 'none' ? 'Turn entrance off' : value ? 'Set entrance' : node.kind === 'text' ? 'Clear entrance' : 'Follow inherited entrance', owner, node.id));
   if (node.kind === 'text') {
     return (
+      <>
       <Field label="Entrance" hint={WORDS_HINT}>
         <select className="select" value={isTextAppearPreset(node.appear) ? node.appear : ''} onChange={(e) => set(e.target.value)}>
           <option value="">None</option>
@@ -61,6 +141,8 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
           ))}
         </select>
       </Field>
+      <EntranceOptions state={state} owner={owner} node={node} preset={isTextAppearPreset(node.appear) ? node.appear : undefined} />
+      </>
     );
   }
   // A value the editor does not know (a hand-edited file) is no choice, as it is to the site.
@@ -68,12 +150,14 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
   const inherited = inheritedEntrance(state, owner, node.id);
   // A choice left from before the component changed: it can only be cleared (the engine refuses any other).
   const leftover = node.kind === 'instance' && !entranceCapable(state, state.components[node.definitionId]);
+  const resolved = resolveEntrance(state, owner, node.id);
   return (
+    <>
     <Field
       label="Entrance"
       hint={
         <>
-          {entranceWords(resolveEntrance(state, owner, node.id))}
+          {entranceWords(resolved)}
           <span className="field-hint-note">{HINT}</span>
         </>
       }
@@ -90,15 +174,18 @@ export function EntranceField({ state, owner, node }: { state: ProjectState; own
         ))}
       </select>
     </Field>
+    <EntranceOptions state={state} owner={owner} node={node} preset={resolved.preset} />
+    </>
   );
 }
 
 const IMAGE_HINT = 'Fades in while it eases to its size inside its frame, the first time it scrolls into view; an image already on screen shows at once. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
 
 /** How an image enters when it first scrolls into view: it settles in, or simply shows. */
-export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: ImageNode }) {
+export function ImageEntranceField({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ImageNode }) {
   const set = (value: string) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(value ? 'Set entrance' : 'Clear entrance', owner, node.id));
   return (
+    <>
     <Field label="Entrance" hint={IMAGE_HINT}>
       <select className="select" value={isImageAppearPreset(node.appear) ? node.appear : ''} onChange={(e) => set(e.target.value)}>
         <option value="">None</option>
@@ -109,6 +196,8 @@ export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: Ima
         ))}
       </select>
     </Field>
+    <EntranceOptions state={state} owner={owner} node={node} preset={isImageAppearPreset(node.appear) ? node.appear : undefined} />
+    </>
   );
 }
 

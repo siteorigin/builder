@@ -29,7 +29,10 @@ export const APPEAR_FILE = 'appear.js';
 const IMAGE_WAIT_MS = 2500;
 
 /** The longest stagger, in steps: later items that enter together start with the last of them. */
-const MAX_STEP = 4;
+const MAX_STAGGER = 4;
+/** The longest an entrance waits (`data-appear-delay`), in steps, and the most it waits in all, its stagger included. */
+export const MAX_DELAY = 3;
+const MAX_STEP = 6;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;
@@ -70,6 +73,7 @@ export function appearCss(speed: MotionSpeed = 'standard'): string {
 @keyframes so-appear-wait { from, to { opacity: 0; } }
 @keyframes so-appear-fade { from { opacity: 0; } }
 @keyframes so-appear-lift { from { transform: translateY(1.25rem); } }
+@keyframes so-appear-drop { from { transform: translateY(-1.25rem); } }
 @keyframes so-appear-scale { from { transform: scale(0.96); } }
 @keyframes so-appear-settle { from { transform: scale(1.03); } }
 @keyframes so-appear-word { from { opacity: 0; transform: translateY(0.75rem); } }
@@ -77,6 +81,7 @@ export function appearCss(speed: MotionSpeed = 'standard'): string {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
   [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade var(--so-appear-duration) cubic-bezier(0.22, 1, 0.36, 1) backwards; }
   [data-appear="lift"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-lift; }
+  [data-appear="lift"][data-appear-from="above"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-drop; }
   [data-appear="scale-subtle"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-scale; }
   .so-img-frame > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }
 ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state="running"][data-appear-step="${i + 1}"] { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`).join('\n')}
@@ -147,8 +152,10 @@ export function appearJs(instrument = false): string {
  * visitors who ask for reduced motion: the site's stylesheet only animates what this script arms (data-appear-state),
  * and only on screens where motion is welcome. Items of a list marked data-appear-stagger (with the item's ID) that
  * come into view together start one after another, each list counting its own. The attribute names the list, then
- * after a space the item. A heading marked data-appear="words" brings its words in one after another: its text is
- * split into words only while they come in, and only where that moves nothing (see split).
+ * after a space the item. An entrance marked data-appear-delay waits that many steps more (its place in a list
+ * included, up to a limit), and a lift marked data-appear-from="above" comes down rather than up. A heading marked
+ * data-appear="words" brings its words in one after another: its text is split into words only while they come in,
+ * and only where that moves nothing (see split).
  */
 const PRESETS = ['fade', 'lift', 'scale-subtle', 'settle', 'words'];
 /**
@@ -159,6 +166,11 @@ function stepMs() {
 	const raw = getComputedStyle(document.documentElement).getPropertyValue('--so-appear-step').trim();
 	const set = parseFloat(raw) * (/[^m]s$/.test(raw) ? 1000 : 1);
 	return Number.isFinite(set) && set >= 0 ? set : ${APPEAR_TIMING.standard.step};
+}
+/** How many steps an entrance waits before it starts (data-appear-delay, 1 to ${MAX_DELAY}): none for anything else. */
+function waits(el) {
+	const n = Number(el.getAttribute('data-appear-delay'));
+	return Number.isInteger(n) && n > 0 ? Math.min(n, ${MAX_DELAY}) : 0;
 }
 /** Where a line may break between words: every space but those that keep words together (no-break spaces). */
 const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
@@ -321,8 +333,11 @@ export function observeAppear() {
 				const items = lists.get(list) ?? [];
 				lists.set(list, items);
 				if (!items.includes(item)) items.push(item);
-				step = Math.min(items.indexOf(item), ${MAX_STEP});
+				step = Math.min(items.indexOf(item), ${MAX_STAGGER});
 			}
+			// An entrance that waits (data-appear-delay, in steps) starts that much after its place in a list, all told
+			// no more than the longest wait.
+			step = Math.min(step + waits(el), ${MAX_STEP});
 			if (step) el.setAttribute('data-appear-step', String(step));
 			// A heading's words start with its place in a list, and never before every entrance around it has started
 			// to show (an item further down a list waits out its delay, unseen); one left whole fades in as other
@@ -340,7 +355,7 @@ export function observeAppear() {
 		}
 	});
 	// An image waiting for its picture comes in once it loads, if it is still in view (otherwise, the next time it
-	// scrolls into view, still watched), with no stagger: what entered with it has long started.
+	// scrolls into view, still watched), with no stagger (what entered with it has long started), after its own wait.
 	const loaded = (e) => {
 		const el = e.target;
 		if (!loading.has(el)) return;
@@ -352,6 +367,9 @@ export function observeAppear() {
 		limits.delete(el);
 		if (!shown) return;
 		io.unobserve(el);
+		// Its own wait still holds.
+		const step = waits(el);
+		if (step) el.setAttribute('data-appear-step', String(step));
 		el.setAttribute('data-appear-state', 'running');
 	};
 	// Only what is still below the screen waits: anything a visitor can already see (or has scrolled past) stays.

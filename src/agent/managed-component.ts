@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { EditOperation, Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
-import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
+import { APPEAR_FROMS, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
 import { TABLE_LIMITS } from '@engine/table';
 import { MAX_CHOICES } from '@engine/values';
 import { CONTAINER_SCOPE_HELP, STYLE_PROP_MAP } from '@shared/styles';
@@ -110,6 +110,14 @@ const APPEAR = z
   .optional()
   .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
 const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('"settle": the image fades in while easing from slightly larger to its size inside its frame, the first time it scrolls into view. For photos and galleries; leave it out for logos and icons.');
+const APPEAR_FROM = z.enum(APPEAR_FROMS as unknown as [string, ...string[]]).optional().describe('A lift only: "above" comes down into place, for content low on the screen. Defaults to "below".');
+const APPEAR_DELAY = z
+  .number()
+  .int()
+  .min(0)
+  .max(3)
+  .optional()
+  .describe('Steps (1 to 3) its entrance waits, so a design brings its parts in one after another: a hero\'s heading, then its text (1), then its button (2). Adds to a staggered item\'s own step.');
 const TEXT_APPEAR = z.enum(TEXT_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('A plain-text heading (h1 to h6) only: its words rise in one after another as it first scrolls into view. Never body text.');
 
 const DESIGN_NODES = [
@@ -129,6 +137,8 @@ const DESIGN_NODES = [
         .optional()
         .describe('An interaction group (a card): hovering it, or focus inside it, shows the groupHover and groupFocus styles of the nodes inside it.'),
       appear: APPEAR,
+      appearFrom: APPEAR_FROM,
+      appearDelay: APPEAR_DELAY,
       overlay: z
         .enum(OVERLAY_MODES as unknown as [string, ...string[]])
         .optional()
@@ -146,11 +156,12 @@ const DESIGN_NODES = [
       rich: z.boolean().optional().describe('Rich text (paragraphs, lists, links), bound to a richtext property.'),
       datetime: bindable(z.string()).optional().describe('A YYYY-MM-DD date the text states, rendered as a <time>.'),
       appear: TEXT_APPEAR,
+      appearDelay: APPEAR_DELAY,
       styles: STYLES,
       ...CONDITIONS
     })
     .strict(),
-  z.object({ kind: z.literal('image'), ...NODE_HEAD, image: bindable(IMAGE), fallbackAlt: bindable(z.string()).optional(), appear: IMAGE_APPEAR, styles: STYLES, ...CONDITIONS }).strict(),
+  z.object({ kind: z.literal('image'), ...NODE_HEAD, image: bindable(IMAGE), fallbackAlt: bindable(z.string()).optional(), appear: IMAGE_APPEAR, appearDelay: APPEAR_DELAY, styles: STYLES, ...CONDITIONS }).strict(),
   z
     .object({
       kind: z.literal('link'),
@@ -236,8 +247,8 @@ const [ELEMENT_NODE, TEXT_NODE, IMAGE_NODE, ...OTHER_NODES] = DESIGN_NODES;
  */
 const FOCUSED_NODE = z.discriminatedUnion('kind', [
   ELEMENT_NODE,
-  TEXT_NODE.omit({ appear: true }).strict(),
-  IMAGE_NODE.omit({ appear: true }).strict(),
+  TEXT_NODE.omit({ appear: true, appearDelay: true }).strict(),
+  IMAGE_NODE.omit({ appear: true, appearDelay: true }).strict(),
   ...OTHER_NODES,
   INSTANCE_NODE.omit({ componentId: true }).extend({ definitionId: PLACED_ID.describe(PLACED_HELP), styles: STYLES.describe('Styles of the placement as a whole.') }).strict()
 ]);
