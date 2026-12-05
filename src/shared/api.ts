@@ -3226,6 +3226,11 @@ export interface BuilderApi {
   inspectResult(requestId: string, report: unknown): void;
   componentPreviewResult(requestId: string, results: ComponentPreviewResult[]): void;
   previewControlResult(requestId: string, result: PreviewControlResult): void;
+  /**
+   * Show the window's previews of the site as a visitor who asks for reduced motion sees them, or as this computer's
+   * setting says again (#3491). The author's view only: never saved, and nothing of it reaches the site.
+   */
+  setPreviewReducedMotion(on: boolean): Promise<void>;
   /** One step of the editor's, for the app's trace on this computer (src/main/trace.ts): short text, never sent anywhere. */
   trace(area: string, message: string): void;
   /** The screen shown now listens for File menu commands (menu:command): one waiting for the editor is sent. */

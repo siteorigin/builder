@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
-import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'electron';
+import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContents } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
@@ -94,6 +94,7 @@ import { redact } from '@agent/types';
 import type { Diagnostic } from '@engine/validate';
 import { declareCodeNames } from '@engine/definitions';
 import { svelteCompiler } from './lazy-packages';
+import { reducedMotionPreview, type ReducedMotionPreview } from './reduced-motion-preview';
 import type { ComponentDefinition } from '@shared/types';
 import { AppClipboard } from './app-clipboard';
 
@@ -136,6 +137,16 @@ if (process.env.SITEORIGIN_USER_DATA) app.setPath('userData', process.env.SITEOR
 if (process.env.SITEORIGIN_HOME) app.setPath('home', process.env.SITEORIGIN_HOME);
 if (process.env.SITEORIGIN_DOCUMENTS) app.setPath('documents', process.env.SITEORIGIN_DOCUMENTS);
 let win: BrowserWindow | null = null;
+/** Each editor window's reduced-motion preview (reduced-motion-preview.ts), made the first time it is turned on. */
+const motionPreviews = new WeakMap<WebContents, ReducedMotionPreview>();
+function motionPreviewOf(contents: WebContents): ReducedMotionPreview {
+  let preview = motionPreviews.get(contents);
+  if (!preview) {
+    preview = reducedMotionPreview(contents.debugger);
+    motionPreviews.set(contents, preview);
+  }
+  return preview;
+}
 /** The editor's Appearance, as last saved. It styles the editor only: Electron's theme stays on System. */
 let appearance: Appearance = 'system';
 const windowScheme = () => editorScheme(appearance, nativeTheme.shouldUseDarkColors);
@@ -849,6 +860,16 @@ function traceWindow(self: BrowserWindow) {
 function registerIpc() {
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dev: !app.isPackaged }), { anytime: true });
   handle('app:heldCopy', () => appClipboard.get(), { anytime: true });
+  // The canvas as a visitor who asks for reduced motion sees it (#3491): this window's own view, never the project's.
+  handle(
+    'preview:setReducedMotion',
+    (on: unknown) => {
+      if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
+      if (!win) return;
+      return motionPreviewOf(win.webContents).set(on);
+    },
+    { anytime: true }
+  );
   handle('app:catalogue', () => installedCatalogue());
   // For the failure screens (FailureScreen.tsx): the build to quote in a report, the themes folder, and Quit.
   handle('app:buildDetails', () => buildDetails(), { anytime: true });
@@ -1888,6 +1909,11 @@ async function createWindow() {
     if (headless) return;
     win?.maximize();
     win?.show();
+  });
+  // An editor page loaded afresh starts with the computer's own setting, as its toolbar does (#3491).
+  const editorContents = win.webContents;
+  editorContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) void motionPreviews.get(editorContents)?.set(false);
   });
   // Restrict navigation and new windows from the editor.
   win.webContents.on('will-navigate', (e, url) => {

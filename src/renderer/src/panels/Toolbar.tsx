@@ -66,6 +66,7 @@ export function Toolbar() {
   // The scale Fit to window draws the page at (it depends on the canvas's width), which Zoom names.
   const fitScale = useStore((s) => s.fitScale);
   const previewScheme = useStore((s) => s.previewScheme);
+  const reducedMotion = useStore((s) => s.previewReducedMotion);
   const mode = useStore((s) => s.mode);
   // The Posts workspace in front: the toolbar names the post (or where its preview's visitor went), not the page under
   // the writer (#578). The SEO view names itself (#700). While either covers the canvas, the canvas's own controls
@@ -391,8 +392,13 @@ export function Toolbar() {
   const zoomItems: MenuItem[] = [
     // Fit's row says the scale it would draw at, so the choice is known before it is made.
     { label: 'Fit to window', checked: zoom === 'fit', hint: fitScale !== null ? `${fitScale}%` : undefined, onSelect: () => setZoom('fit') },
-    ...ZOOM_LEVELS.map((z) => ({ label: `${Math.round(z * 100)}%`, checked: zoom === z, onSelect: () => setZoom(z) }))
+    ...ZOOM_LEVELS.map((z) => ({ label: `${Math.round(z * 100)}%`, checked: zoom === z, onSelect: () => setZoom(z) })),
+    // The canvas as a visitor who asks for reduced motion sees it (#3491): the author's view only, never saved.
+    { separator: true },
+    { id: 'reduced-motion', label: 'Reduced motion', checked: reducedMotion, toggle: true, description: 'Show the site as visitors who ask for less motion see it.', onSelect: () => setState({ previewReducedMotion: !reducedMotion }) }
   ];
+  // What Zoom's trigger says beside the scale while the canvas shows reduced motion.
+  const motionNote = reducedMotion ? '; reduced motion' : '';
   const openSettings = () => setState({ modal: { kind: 'settings' } });
   const commitWidth = (fromEnter: boolean, el: HTMLInputElement) => {
     const v = validWidth(widthDraft);
@@ -656,8 +662,8 @@ export function Toolbar() {
             </label>
             {/* The canvas's view options: its scale, and on a site with a dark palette, which palette it shows. */}
             {!moreMenu && (
-              <Tooltip label="Zoom" state={zoom === 'fit' ? 'Fit to window' : undefined}>
-                <button className="btn btn-sm btn-ghost zoom-btn" {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoomName}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
+              <Tooltip label="Zoom" state={[zoom === 'fit' ? 'Fit to window' : '', reducedMotion ? 'Reduced motion' : ''].filter(Boolean).join('; ') || undefined}>
+                <button className={`btn btn-sm btn-ghost zoom-btn${reducedMotion ? ' reduced-motion' : ''}`} {...menu.triggerProps('zoom')} aria-label={`Zoom: ${zoomName}${motionNote}`} onClick={(e) => menu.openAt(e.currentTarget, () => zoomRows.current, 'Zoom')}>
                   <span>{zoomText}</span>
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>
@@ -673,8 +679,8 @@ export function Toolbar() {
             )}
             {/* A narrow window puts Preview colors in Zoom's menu: the trigger still says the scale, and its menu holds both. */}
             {moreMenu && (
-              <Tooltip key="more" label="Zoom and preview colors" state={zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}>
-                <button className="btn btn-sm btn-ghost zoom-btn toolbar-more" {...menu.triggerProps('more')} aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}`} onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}>
+              <Tooltip key="more" label="Zoom and preview colors" state={`${zoom === 'fit' ? `Fit to window; preview colors: ${schemeLabel.toLowerCase()}` : `Preview colors: ${schemeLabel.toLowerCase()}`}${reducedMotion ? '; reduced motion' : ''}`}>
+                <button className={`btn btn-sm btn-ghost zoom-btn toolbar-more${reducedMotion ? ' reduced-motion' : ''}`} {...menu.triggerProps('more')} aria-label={`Zoom: ${zoomName}; preview colors: ${schemeLabel.toLowerCase()}${motionNote}`} onClick={(e) => menu.openAt(e.currentTarget, () => moreRows.current, 'Zoom and preview colors')}>
                   <span>{zoomText}</span>
                   <ChevronDown className="chev" aria-hidden="true" />
                 </button>

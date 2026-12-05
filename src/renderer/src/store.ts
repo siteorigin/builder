@@ -393,6 +393,11 @@ export interface State {
    * from `system`.
    */
   previewScheme: PreviewScheme;
+  /**
+   * The canvas shows the site as a visitor who asks for reduced motion sees it (#3491), whatever this computer's setting;
+   * off, as that setting says. Never saved: each opening starts off.
+   */
+  previewReducedMotion: boolean;
   zoom: number | 'fit';
   /** The scale Fit to window draws the page at, in whole percent (from the canvas's width), so Zoom can name it. */
   fitScale: number | null;
@@ -745,6 +750,7 @@ const live = create<State>((set) => ({
   previewReturn: null,
   viewport: 1280,
   previewScheme: 'system',
+  previewReducedMotion: false,
   zoom: 'fit',
   fitScale: null,
   mode: 'edit',

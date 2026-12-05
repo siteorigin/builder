@@ -233,6 +233,8 @@ export function createTransport(local: () => BuilderApi): Transport {
     inspectResult: (...args: Parameters<BuilderApi['inspectResult']>) => local().inspectResult(...args),
     componentPreviewResult: (...args: Parameters<BuilderApi['componentPreviewResult']>) => local().componentPreviewResult(...args),
     previewControlResult: (...args: Parameters<BuilderApi['previewControlResult']>) => local().previewControlResult(...args),
+    // This computer's own window: a guest in a live session previews the host's site here too.
+    setPreviewReducedMotion: (on: boolean) => local().setPreviewReducedMotion(on),
     trace: (area: string, message: string) => local().trace?.(area, message),
     zoomFactor: () => {
       const zoom: unknown = local().zoomFactor;
