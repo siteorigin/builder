@@ -471,7 +471,8 @@ describe('the stylesheet', () => {
     const def = cardDef(s);
     const css = generateComponentsCss(s);
     const arrow = `.${nodeClass(def, 'arrow')}`;
-    expect(css).toContain(`@media (hover: hover) {\n\t:where(${HOVER_ON}) ${arrow}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\t--_so-translate-x: 4px;`);
+    // The nudge moves the arrow only for visitors who have not asked for reduced motion (#3492).
+    expect(css).toContain(`@media (hover: hover) {\n\t@media (prefers-reduced-motion: no-preference) {\n\t\t:where(${HOVER_ON}) ${arrow}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\t\t--_so-translate-x: 4px;`);
     expect(css).toContain(`:where(${FOCUS_ON}) ${arrow}:not(:where(${FOCUS_ON} ${FOCUS_OFF} *)) {\n\tcolor: #0000ff;`);
     // A placement restyles the arrow on hover of its card; its root is in no group, so a group state there is dormant.
     const placed = makeInstance(def, {}) as InstanceNode;
@@ -483,7 +484,7 @@ describe('the stylesheet', () => {
     ]);
     const cls = overrideClass(placed.id, 'arrow');
     const site = generateSiteCss(t);
-    expect(site).toContain(`:where(${HOVER_ON}) .${cls}.${cls}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\tscale: 1.1;`);
+    expect(site).toContain(`@media (prefers-reduced-motion: no-preference) {\n\t\t:where(${HOVER_ON}) .${cls}.${cls}:not(:where(${HOVER_ON} ${HOVER_OFF} *)) {\n\t\t\tscale: 1.1;`);
     expect(site).not.toContain('opacity: 0.9');
     expect(warnings(t, 'STYLE_GROUP_MISSING')).toMatchObject([{ nodeId: placed.id, site: `${placed.id}|part:root|group` }]);
     // Inside a page card, the placement's root can follow it.

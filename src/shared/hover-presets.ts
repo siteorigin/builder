@@ -5,8 +5,8 @@
  * still hold its values. Reduced motion is the generator's: a state's shift and scale apply only for visitors who have
  * not asked for less motion, and every transition finishes at once for those who have.
  */
-import { canonicalStyleValue, styleScopeKey } from './styles';
-import type { ResponsiveStyles, StyleScope, StyleState, StyleValue } from './types';
+import { canonicalStyleValue } from './styles';
+import { styleScopeKey, type ResponsiveStyles, type StyleScope, type StyleState, type StyleValue } from './types';
 
 export const HOVER_PRESETS = ['lift-card', 'zoom-image', 'underline-link'] as const;
 export type HoverPreset = (typeof HOVER_PRESETS)[number];
@@ -17,9 +17,9 @@ export const HOVER_PRESET_LABELS: Record<HoverPreset, string> = { 'lift-card': '
 
 /** What each preset does, for the Inspector's hint and the assistant's instructions. */
 export const HOVER_PRESET_WORDS: Record<HoverPreset, string> = {
-  'lift-card': 'the card rises 4px with a softer, larger shadow on hover and keyboard focus',
-  'zoom-image': 'the picture grows slightly (scale 1.04) on hover, inside the frame around it that clips it',
-  'underline-link': 'a text link\'s underline draws in across it on hover and keyboard focus'
+  'lift-card': 'a card rises 4px with a larger shadow on hover and focus',
+  'zoom-image': 'a picture in a clipping frame scales to 1.04 on hover',
+  'underline-link': 'a text link\'s underline draws in on hover and focus'
 };
 
 /** One rule a preset writes: a property at rest, or in a state. */
@@ -101,34 +101,37 @@ const UNDERLINED = new Set(['link', 'text']);
  */
 export function hoverPresetProblem(preset: HoverPreset, target: PresetTarget): string | null {
   const name = HOVER_PRESET_LABELS[preset];
-  const missing = target.controls ? hoverPresetProps(preset).filter((p) => !target.controls!.includes(p)) : [];
-  if (missing.length) return `${name} cannot be applied here: this element does not offer ${missing.join(', ')}.`;
   const { kind, controls } = target;
-  switch (preset) {
-    case 'lift-card':
-      if (kind === undefined ? !controls?.includes('shadow') : kind !== 'element') return `${name} is for a card: a container (a box that holds content), or a component part that is one.`;
-      return null;
-    case 'zoom-image':
-      if (kind === undefined ? !!controls?.includes('translateY') : kind !== 'image') return `${name} is for a picture: an image element, or a component's picture part.`;
-      if (target.framed === false) return `${name} needs a frame that clips the picture, or it would spill over what is around it: set overflow "clip" (Overflow: Clip) on the element around it, for all sizes, first.`;
-      return null;
-    case 'underline-link':
-      if (kind === undefined ? !controls?.includes('underlineReveal') : kind !== 'link') return `${name} is for a link shown as text.`;
-      if (kind === 'link' && !UNDERLINED.has(String(target.appearance))) return `${name} is for a link shown as text: set its appearance to "link" or "text" first. A filled or outlined button keeps its own hover.`;
-      return null;
-  }
+  const kindProblem = (): string | null => {
+    switch (preset) {
+      case 'lift-card':
+        return (kind === undefined ? !controls?.includes('shadow') : kind !== 'element') ? `${name} is for a card: a container (a box that holds content), or a component part that is one.` : null;
+      case 'zoom-image':
+        return (kind === undefined ? !!controls?.includes('translateY') : kind !== 'image') ? `${name} is for a picture: an image element, or a component's picture part.` : null;
+      case 'underline-link':
+        if (kind === undefined ? !controls?.includes('underlineReveal') : kind !== 'link') return `${name} is for a link shown as text.`;
+        return kind === 'link' && !UNDERLINED.has(String(target.appearance)) ? `${name} is for a link shown as text: set its appearance to "link" or "text" first. A filled or outlined button keeps its own hover.` : null;
+    }
+  };
+  const wrongKind = kindProblem();
+  if (wrongKind) return wrongKind;
+  const missing = controls ? hoverPresetProps(preset).filter((p) => !controls.includes(p)) : [];
+  if (missing.length) return `${name} cannot be applied here: this element does not offer ${missing.join(', ')}.`;
+  if (preset === 'zoom-image' && target.framed === false) return `${name} needs a frame that clips the picture, or it would spill over what is around it: set overflow "clip" (Overflow: Clip) on the element around it, for all sizes, first.`;
+  return null;
 }
 
 /** Overflow values that clip what spills out of a box. */
 export const clipsOverflow = (styles: ResponsiveStyles | undefined): boolean => ['hidden', 'clip'].includes(String(styles?.base?.overflow ?? ''));
 
-/** How the assistant's style tools take a preset, for their descriptions. */
-export const HOVER_PRESET_TOOL_HELP = `hoverPreset applies a named hover effect in one step instead of single styles, at scope, with styles [] and no state: ${HOVER_PRESETS.map((p) => `"${p}" (${HOVER_PRESET_WORDS[p]})`).join(', ')}. {"preset": name, "on": false} removes those of its rules that still hold its values; other styles stay.`;
+/** How the assistant's style tools take the presets `offered`, for their descriptions. */
+export const hoverPresetHelp = (offered: readonly HoverPreset[] = HOVER_PRESETS): string =>
+  `hoverPreset applies a named hover effect in one step, at scope, with styles [] and no state: ${offered.map((p) => `"${p}" (${HOVER_PRESET_WORDS[p]})`).join(', ')}. "on": false removes those of its rules still at its values.`;
 
-/** The style tools' hoverPreset parameter, as JSON Schema. */
-export const HOVER_PRESET_PARAM = {
+/** The style tools' hoverPreset parameter, as JSON Schema, offering `offered`. */
+export const hoverPresetParam = (offered: readonly HoverPreset[] = HOVER_PRESETS) => ({
   type: 'object',
-  properties: { preset: { type: 'string', enum: [...HOVER_PRESETS] }, on: { type: 'boolean', description: 'true applies it, false removes it.' } },
+  properties: { preset: { type: 'string', enum: [...offered] }, on: { type: 'boolean' } },
   required: ['preset', 'on'],
   additionalProperties: false
-} as const;
+});

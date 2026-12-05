@@ -1,0 +1,207 @@
+/**
+ * Hover presets (#3492): Lift card, Zoom image and Underline link write ordinary state styles in one edit, are
+ * recognised while those styles hold, and are removed without touching anything else; and a state's shift or scale
+ * applies only for visitors who have not asked for reduced motion.
+ */
+import { describe, expect, it } from 'vitest';
+import type { EditOperation } from '@shared/ops';
+import { validateOperation } from '@shared/ops';
+import type { ElementNode, ImageNode, InstanceNode, LinkNode, ListItem, ProjectState } from '@shared/types';
+import { HOVER_PRESETS, hoverPresetMatch, hoverPresetProblem, hoverPresetRules } from '@shared/hover-presets';
+import { MOTION_OK_QUERY, REDUCED_MOTION_QUERY, styleToCss, validateStyleValue } from '@shared/styles';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { EngineError } from '@engine/tree';
+import { hoverPresetTarget } from '@engine/hover-presets';
+import { generateSiteCss, pageNodeClass } from '@generator/index';
+
+const fresh = () => createStarterState('business', 'Test Studio', false);
+const home = (s: ProjectState) => s.pages[s.site.homePageId];
+const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
+const grid = (s: ProjectState) => {
+  const p = home(s);
+  return p.rootIds.map((id) => p.nodes[id] as InstanceNode).find((n) => s.components[n.definitionId]?.componentId === 'features.grid')!;
+};
+
+function apply(s: ProjectState, ops: unknown[]): ProjectState {
+  const parsed = ops.map((o) => {
+    const v = validateOperation(o);
+    if (!v.ok) throw new Error(v.message);
+    return v.op;
+  });
+  return applyOperations(s, parsed as EditOperation[]).state;
+}
+const rejects = (fn: () => unknown, msg: RegExp) => {
+  try {
+    fn();
+  } catch (e) {
+    expect(e).toBeInstanceOf(EngineError);
+    expect((e as Error).message).toMatch(msg);
+    return;
+  }
+  throw new Error('expected the operation to be rejected');
+};
+
+/** Home with a card `n_card` (a box), a frame `n_frame` clipping a picture `n_pic`, a loose picture `n_loose`, and a text link `n_link`. */
+function withTargets(): ProjectState {
+  const s = fresh();
+  const page = home(s);
+  const add = (n: ElementNode | ImageNode | LinkNode, root = true) => {
+    page.nodes[n.id] = n;
+    if (root) page.rootIds.push(n.id);
+  };
+  add({ id: 'n_card', kind: 'element', tag: 'div', children: [], styles: { base: { background: '#ffffff', radius: '12px' } } } as ElementNode);
+  add({ id: 'n_pic', kind: 'image', image: { src: '' }, alt: '' } as unknown as ImageNode, false);
+  add({ id: 'n_frame', kind: 'element', tag: 'div', children: ['n_pic'], styles: { base: { overflow: 'clip' } } } as ElementNode);
+  add({ id: 'n_loose', kind: 'image', image: { src: '' }, alt: '' } as unknown as ImageNode);
+  add({ id: 'n_link', kind: 'link', link: { type: 'url', target: 'https://example.com/' }, label: 'Read more', appearance: 'link' } as LinkNode);
+  return s;
+}
+const node = (s: ProjectState, id: string) => home(s).nodes[id] as ElementNode;
+const preset = (s: ProjectState, nodeId: string, name: string, on: boolean, extra: Record<string, unknown> = {}) => ({ type: 'node.setHoverPreset', owner: owner(s), nodeId, preset: name, on, ...extra });
+
+describe('hover presets in the document', () => {
+  it('Lift card writes its resting timing and its hover and focus lift, keeping the card\'s own styles', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_card', 'lift-card', true)]);
+    expect(node(s, 'n_card').styles).toEqual({
+      base: { background: '#ffffff', radius: '12px', transition: 'common', transitionDuration: 200, transitionEasing: 'smooth' },
+      'base:hover': { translateY: '-4px', shadow: { token: 'shadow.md' } },
+      'base:focus': { translateY: '-4px', shadow: { token: 'shadow.md' } }
+    });
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('all');
+    // Removing it takes only what it wrote.
+    s = apply(s, [preset(s, 'n_card', 'lift-card', false)]);
+    expect(node(s, 'n_card').styles).toEqual({ base: { background: '#ffffff', radius: '12px' } });
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('none');
+  });
+
+  it('a preset changed since is no longer on, and removing it keeps the changed value', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_card', 'lift-card', true), { type: 'node.setStyle', owner: owner(s), nodeId: 'n_card', scope: 'base', state: 'hover', property: 'translateY', value: '-8px' }]);
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('some');
+    s = apply(s, [preset(s, 'n_card', 'lift-card', false)]);
+    expect(node(s, 'n_card').styles).toEqual({ base: { background: '#ffffff', radius: '12px' }, 'base:hover': { translateY: '-8px' } });
+    // Applying it again writes the whole recipe over the changed value.
+    s = apply(s, [preset(s, 'n_card', 'lift-card', true)]);
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('all');
+  });
+
+  it('a preset for one screen size is recognised and removed there alone', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_card', 'lift-card', true), preset(s, 'n_card', 'lift-card', true, { scope: 'desktop' })]);
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card', 'desktop')).toBe('all');
+    s = apply(s, [preset(s, 'n_card', 'lift-card', false, { scope: 'desktop' })]);
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card', 'desktop')).toBe('none');
+    expect(hoverPresetMatch(node(s, 'n_card').styles, 'lift-card')).toBe('all');
+    rejects(() => apply(s, [preset(s, 'n_card', 'lift-card', true, { scope: 'cq-wide' })]), /not a container width/);
+  });
+
+  it('Zoom image scales a picture whose frame clips it, and refuses one that would spill', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_pic', 'zoom-image', true)]);
+    expect(node(s, 'n_pic').styles).toEqual({ base: { transition: 'transform', transitionDuration: 300, transitionEasing: 'smooth' }, 'base:hover': { scale: 1.04 } });
+    expect(hoverPresetMatch(node(s, 'n_pic').styles, 'zoom-image')).toBe('all');
+    s = apply(s, [preset(s, 'n_pic', 'zoom-image', false)]);
+    expect(node(s, 'n_pic').styles).toBeUndefined();
+    // A picture with no clipping frame around it is refused, and the batch changes nothing.
+    const before = node(s, 'n_card').styles;
+    rejects(() => apply(s, [preset(s, 'n_card', 'lift-card', true), preset(s, 'n_loose', 'zoom-image', true)]), /frame that clips/);
+    expect(node(s, 'n_card').styles).toBe(before);
+    // A frame set to clip earlier in the same batch is a frame.
+    const unclipped = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: null }]);
+    rejects(() => apply(unclipped, [preset(unclipped, 'n_pic', 'zoom-image', true)]), /frame that clips/);
+    const framed = apply(unclipped, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_frame', scope: 'base', property: 'overflow', value: 'hidden' }, preset(unclipped, 'n_pic', 'zoom-image', true)]);
+    expect(hoverPresetMatch(node(framed, 'n_pic').styles, 'zoom-image')).toBe('all');
+  });
+
+  it('Underline link draws the line in on hover and focus, and fits only a link shown as text', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_link', 'underline-link', true)]);
+    expect(node(s, 'n_link').styles).toEqual({
+      base: { underlineReveal: 'hidden', transition: 'colors', transitionDuration: 200, transitionEasing: 'smooth' },
+      'base:hover': { underlineReveal: 'shown' },
+      'base:focus': { underlineReveal: 'shown' }
+    });
+    s = apply(s, [preset(s, 'n_link', 'underline-link', false)]);
+    expect(node(s, 'n_link').styles).toBeUndefined();
+    (home(s).nodes.n_link as LinkNode).appearance = 'primary';
+    rejects(() => apply(s, [preset(s, 'n_link', 'underline-link', true)]), /shown as text/);
+  });
+
+  it('each preset fits only its own kind of element', () => {
+    const s = withTargets();
+    const target = (id: string) => hoverPresetTarget(s.components, home(s), home(s).nodes[id])!;
+    const fits = (id: string) => HOVER_PRESETS.filter((p) => !hoverPresetProblem(p, target(id)));
+    expect(fits('n_card')).toEqual(['lift-card']);
+    expect(fits('n_pic')).toEqual(['zoom-image']);
+    expect(fits('n_loose')).toEqual([]);
+    expect(fits('n_link')).toEqual(['underline-link']);
+    rejects(() => apply(s, [preset(s, 'n_link', 'lift-card', true)]), /for a card/);
+    rejects(() => apply(s, [preset(s, 'n_card', 'zoom-image', true)]), /for a picture/);
+  });
+
+  it('fits Foundation\'s card part and picture part by the controls they offer, and styles one item alone', () => {
+    let s = fresh();
+    const g = grid(s);
+    const def = s.components[g.definitionId];
+    expect(hoverPresetProblem('lift-card', hoverPresetTarget(s.components, home(s), g, 'card')!)).toBeNull();
+    // The card part offers no drawn underline.
+    expect(hoverPresetProblem('underline-link', hoverPresetTarget(s.components, home(s), g, 'card')!)).toMatch(/for a link shown as text/);
+    // A picture part (scale, no shift) takes Zoom image, a card part does not.
+    const pictures = Object.entries(s.components).flatMap(([, d]) => Object.keys(d.parts).filter((p) => d.parts[p].styleControls?.includes('scale') && !d.parts[p].styleControls?.includes('translateY')));
+    expect(pictures.length).toBeGreaterThan(0);
+    expect(hoverPresetProblem('zoom-image', hoverPresetTarget(s.components, home(s), g, 'card')!)).toMatch(/for a picture/);
+    const [first, second] = (g.props.items as ListItem[]).map((i) => i.id);
+    s = apply(s, [preset(s, g.id, 'lift-card', true, { partId: 'card', itemId: second })]);
+    const after = grid(s);
+    expect(after.overrides?.card).toBeUndefined();
+    expect(hoverPresetMatch(after.itemOverrides?.card.items[second], 'lift-card')).toBe('all');
+    expect(after.itemOverrides?.card.items[first]).toBeUndefined();
+    s = apply(s, [preset(s, g.id, 'lift-card', false, { partId: 'card', itemId: second })]);
+    expect(grid(s).itemOverrides).toBeUndefined();
+    // Every item shares it without an itemId.
+    s = apply(s, [preset(s, g.id, 'lift-card', true, { partId: 'card' })]);
+    expect(hoverPresetMatch(grid(s).overrides?.card, 'lift-card')).toBe('all');
+    expect(def.parts.card).toBeDefined();
+  });
+
+  it('every preset writes only what its states can hold', () => {
+    for (const p of HOVER_PRESETS) for (const r of hoverPresetRules(p)) expect(validateStyleValue(r.property, r.value), `${p} ${r.property}`).toBeNull();
+  });
+});
+
+describe('hover presets in the stylesheet', () => {
+  it('a state\'s shift and scale apply only without reduced motion; its look applies either way', () => {
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_card', 'lift-card', true), preset(s, 'n_pic', 'zoom-image', true)]);
+    const css = generateSiteCss(s);
+    const card = `.${pageNodeClass('n_card')}`;
+    // The hover's shadow sits in the hover rule; the lift in a rule of its own, only for visitors who allow motion.
+    const hover = css.slice(css.indexOf(`${card}:where(:hover)`));
+    const look = hover.slice(0, hover.indexOf('}'));
+    expect(look).toContain('box-shadow');
+    expect(look).not.toContain('--_so-translate-y');
+    expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t\t${card}:where(:hover) {\n\t\t\t--_so-translate-y: -4px;`);
+    expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t${card}:where(:focus-visible, .so-action:focus-visible > *) {\n\t\t--_so-translate-y: -4px;`);
+    expect(css).toContain(`@media ${MOTION_OK_QUERY} {\n\t\t.${pageNodeClass('n_pic')}:where(:hover) {\n\t\t\tscale: 1.04;`);
+    // No state rule outside that query moves anything.
+    const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{\n(\t+)[^\n]*\{[^}]*\}\n\t*\}/g, '');
+    expect(outside).not.toMatch(/:where\(:(hover|focus-visible)[^{]*\{[^}]*(--_so-translate-y: -4px|scale: 1\.04)/);
+    // The resting timing still finishes at once for reduced motion.
+    expect(css).toContain(`@media ${REDUCED_MOTION_QUERY}`);
+  });
+
+  it('draws the underline as a growing line in the text colour', () => {
+    expect(styleToCss('underlineReveal', 'hidden')).toContain('background-size: 0% max(1px, 0.0625em)');
+    expect(styleToCss('underlineReveal', 'shown')).toContain('background-size: 100% max(1px, 0.0625em)');
+    expect(styleToCss('underlineReveal', 'shown')).toContain('text-decoration-line: none');
+    expect(styleToCss('transition', 'colors')[0]).toContain('background-size');
+    let s = withTargets();
+    s = apply(s, [preset(s, 'n_link', 'underline-link', true)]);
+    const css = generateSiteCss(s);
+    const link = `.${pageNodeClass('n_link')}`;
+    const hover = css.slice(css.indexOf(`${link}:where(:hover)`));
+    expect(hover.slice(0, hover.indexOf('}'))).toContain('background-size: 100%');
+  });
+});

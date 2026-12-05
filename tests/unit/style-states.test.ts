@@ -109,7 +109,7 @@ describe('state rules in the style map', () => {
   });
 
   it('change only how an element looks, and on hover or focus where it is drawn: layout, size, visibility and timing stay on the resting style', () => {
-    expect(STATE_STYLE_PROPS).toEqual(['color', 'background', 'backgroundImage', 'border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'radius', 'shadow', 'opacity', 'backdropBlur']);
+    expect(STATE_STYLE_PROPS).toEqual(['color', 'background', 'backgroundImage', 'border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'radius', 'shadow', 'opacity', 'backdropBlur', 'underlineReveal']);
     const s = withBoxes();
     for (const state of ['hover', 'selected', 'focus', 'active'])
       for (const property of ['paddingBlock', 'hidden', 'layout', 'transition', 'rotate', 'customCss'])

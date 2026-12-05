@@ -771,12 +771,12 @@ export const OPERATION_SCHEMAS = {
   'node.setHoverPreset': z.object({
     type: z.literal('node.setHoverPreset'),
     owner,
-    nodeId: z.string().describe('The card, picture or text link (or the component placement whose part it is).'),
-    partId: z.string().optional().describe('For component instances: the public part, such as a card or its picture. Defaults to "root".'),
-    itemId: z.string().optional().describe('For a repeated part: only the list item with this stable ID. Needs partId. Omit for every item.'),
-    scope: scope.optional().describe('The size its rules are written for. Defaults to "base" (all sizes); not a container width.'),
-    preset: z.enum(HOVER_PRESETS).describe(`"lift-card": ${HOVER_PRESET_WORDS['lift-card']}. "zoom-image": ${HOVER_PRESET_WORDS['zoom-image']}. "underline-link": ${HOVER_PRESET_WORDS['underline-link']}.`),
-    on: z.boolean().describe('true writes its rules (replacing those same properties\' values, other styles stay); false removes those of its rules that still hold its values.')
+    nodeId: z.string(),
+    partId: z.string().optional(),
+    itemId: z.string().optional(),
+    scope: scope.optional().describe('Defaults to "base".'),
+    preset: z.enum(HOVER_PRESETS),
+    on: z.boolean()
   }),
   'node.setContent': z.object({
     type: z.literal('node.setContent'),

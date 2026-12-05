@@ -2087,6 +2087,55 @@ describe('selection tools', () => {
     expect(reach).toMatch(new RegExp(`"itemId":\\s*"${poetry}",\\s*"itemOwnStyles":\\s*null`));
   });
 
+  it('applies and removes a hover preset by name on one card, in one step each (#3492)', async () => {
+    let poetry = '';
+    let applied: unknown;
+    let mixed: unknown;
+    const { session, adapter, run } = await setup(
+      [
+        (req) => {
+          const tool = req.tools.find((t) => t.name === 'style_selected_element')!;
+          expect(tool.description).toContain('"lift-card"');
+          expect(JSON.stringify(tool.parameters)).toContain('"hoverPreset"');
+          return [call('p1', 'style_selected_element', { itemId: poetry, scope: 'base', styles: [], hoverPreset: { preset: 'lift-card', on: true } })];
+        },
+        () => {
+          applied = structuredClone(nodeAt(session.state, 2).itemOverrides);
+          return [call('p2', 'style_selected_element', { itemId: poetry, scope: 'base', state: 'hover', styles: [], hoverPreset: { preset: 'lift-card', on: false } })];
+        },
+        () => {
+          mixed = structuredClone(nodeAt(session.state, 2).itemOverrides);
+          return [call('p3', 'style_selected_element', { itemId: poetry, scope: 'base', styles: [], hoverPreset: { preset: 'lift-card', on: false } })];
+        },
+        () => finish('The card no longer lifts.')
+      ],
+      focused
+    );
+    const grid = nodeAt(session.state, 2);
+    poetry = (grid.props.items as ListItem[])[1].id;
+    const def = session.state.components[grid.definitionId];
+    const page = pageAt(session.state, '/')!;
+    const { result } = await run('Make this card lift on hover', { owner: { kind: 'page', id: page.id }, instancePath: [grid.id], nodeId: def.parts.card.nodeId, partId: 'card', itemPath: [poetry] });
+    expect(result?.error).toBeUndefined();
+    expect(applied).toEqual({
+      card: {
+        list: 'items',
+        items: {
+          [poetry]: {
+            base: { transition: 'common', transitionDuration: 200, transitionEasing: 'smooth' },
+            'base:hover': { translateY: '-4px', shadow: { token: 'shadow.md' } },
+            'base:focus': { translateY: '-4px', shadow: { token: 'shadow.md' } }
+          }
+        }
+      }
+    });
+    // A preset sent with a state is refused and changes nothing; sent alone, it is removed.
+    expect(JSON.stringify(lastResult(adapter.requests[2]))).toContain('a hoverPreset is sent on its own');
+    expect(mixed).toEqual(applied);
+    expect(nodeAt(session.state, 2).itemOverrides).toBeUndefined();
+    expect(nodeAt(session.state, 2).overrides?.card).toBeUndefined();
+  });
+
   it('edits a plain text element through the same tool', async () => {
     const { session, run } = await setup([() => [call('t1', 'update_selected_props', { props: { text: 'Hello there' } })], () => finish()], focused, 'blank', (s) => inSection(s, { id: 'n_text', kind: 'text', tag: 'p', text: 'Opening soon' }));
     const home = pageAt(session.state, '/')!;
@@ -2268,9 +2317,10 @@ describe('selection tools', () => {
     expect(text).toContain('"selection"');
     expect(text).not.toContain('"shell"');
     expect(text).not.toContain('Navigation');
-    // Room is made for request_clarification's described choices (#2537): 63 tokens measured on this run; and for
-    // request_tools' menu (#2342), named alone on a small model's set: 93.
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100);
+    // Room is made for request_clarification's described choices (#2537): 63 tokens measured on this run; for
+    // request_tools' menu (#2342), named alone on a small model's set: 93; and for the drawn underline among the
+    // style properties (#3492): 2.
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5);
   });
 });
 

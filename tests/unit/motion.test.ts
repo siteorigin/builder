@@ -118,7 +118,7 @@ describe.each(ENGINES)('typed motion in %s', (_name, engine) => {
     expect(phone.placed.easing).toBe('linear');
     const desktop = await computed(1280);
     expect(axes(desktop.placed.translate)).toEqual([12, 0]);
-    expect(desktop.placed.property).toBe('color, background-color, border-color, text-decoration-color, fill, stroke');
+    expect(desktop.placed.property).toBe('color, background-color, border-color, text-decoration-color, fill, stroke, background-size');
     expect(desktop.placed.duration).toBeCloseTo(600);
     expect(desktop.placed.easing).toBe('linear');
     expect(axes(desktop.design.translate)).toEqual([12, 0]);

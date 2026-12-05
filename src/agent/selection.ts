@@ -9,7 +9,8 @@ import { DIVIDER_ICON, DIVIDER_SHAPES, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, is
 import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, placementStyleControls, stateStyleError, styleOptionWords } from '@shared/styles';
-import { HOVER_PRESETS, HOVER_PRESET_LABELS, HOVER_PRESET_PARAM, HOVER_PRESET_TOOL_HELP } from '@shared/hover-presets';
+import { HOVER_PRESETS, HOVER_PRESET_LABELS, hoverPresetHelp, hoverPresetParam, hoverPresetProblem } from '@shared/hover-presets';
+import { hoverPresetTarget } from '@engine/hover-presets';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
 
@@ -65,7 +66,7 @@ export const SELECTION_ARGS = {
 const STYLE_DESCRIPTION_HEAD =
   'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only (' + STATE_STYLE_WORDS + '); ';
 const STYLE_DESCRIPTION_TAIL =
-  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration milliseconds such as 200 and transitionEasing ' + styleOptionWords('transitionEasing') + '. Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes one row height ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style. ' + HOVER_PRESET_TOOL_HELP;
+  'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token with alpha, {"token":"color.surface","alpha":0.7} for 70%; add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes a library image\'s {"assetId"} with the size, tileSize, position and scrim its value describes; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration milliseconds such as 200 and transitionEasing ' + styleOptionWords('transitionEasing') + '. Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes one row height ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
 /** What the style brief adds where a part repeats per item, so itemId is offered. */
 const STYLE_ITEM_BRIEF = ' A repeated part (a card) is styled for every item unless itemId names one; null values return it to the shared style.';
 /** Code whose buttons can be chosen, which the selected state styles. */
@@ -87,7 +88,7 @@ export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   edit_selected_list: 'Update, insert, remove or move one item of a list.',
   edit_selected_table: 'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
-    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration ms, transitionEasing ' + styleOptionWords('transitionEasing') + '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size. hoverPreset {preset, on} applies or removes lift-card, zoom-image or underline-link in one step, with styles [] and no state.',
+    'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration ms, transitionEasing ' + styleOptionWords('transitionEasing') + '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size.',
   // The run's instructions say when to ask with it, and allowedScope names it: a line here would say it a third time.
   request_wider_scope: ''
 };
@@ -387,11 +388,17 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   // code that sets aria-selected, aria-pressed or aria-expanded.
   const selectable = r.def?.kind === 'managed' ? Object.keys(r.def.state ?? {}).length > 0 : typeof r.def?.source === 'string' && SELECTABLE_CODE.test(r.def.source);
   const states = STYLE_STATES.filter((st) => (grouped || !isGroupStyleState(st)) && (selectable || st !== 'selected'));
+  // The hover presets are offered only where one fits a part it can style: a small model reads every word it is given.
+  const presetParts = r.node.kind === 'instance' ? (parts.length ? parts : ['root']) : [undefined];
+  const presets = HOVER_PRESETS.filter((p) => presetParts.some((part) => {
+    const at = hoverPresetTarget(state.components, r.tree, r.node, part);
+    return !!at && !hoverPresetProblem(p, at);
+  }));
   tools.push({
     name: 'style_selected_element',
-    description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL,
+    description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL + (presets.length ? ` ${hoverPresetHelp(presets)}` : ''),
       // itemId is offered only where a part repeats per item, and only there does the brief say how it is used.
-      brief: SELECTION_BRIEFS.style_selected_element + (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.'),
+      brief: SELECTION_BRIEFS.style_selected_element + (perItem.length ? STYLE_ITEM_BRIEF : ' A repeated part is styled for every item; null clears a value.') + (presets.length ? ` hoverPreset {preset, on} applies or removes ${presets.join(' or ')} in one step, with styles [] and no state.` : ''),
     parameters: {
       type: 'object',
       properties: {
@@ -418,7 +425,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
           maxItems: 12,
           items: { type: 'object', properties: { property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: STYLE_VALUE }, required: ['property', 'value'], additionalProperties: false }
         },
-        hoverPreset: HOVER_PRESET_PARAM
+        ...(presets.length ? { hoverPreset: hoverPresetParam(presets) } : {})
       },
       required: ['scope', 'styles'],
       additionalProperties: false
