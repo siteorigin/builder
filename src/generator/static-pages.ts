@@ -81,7 +81,8 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.pricing.plans': ['9d5b746053d6cfcbeb8cc20dbd7533af45d1999c99e756f47b6f255a5cc57319', '33e47a687f74aace8f72966a643c4c2249ba190f93e573bc5b6893fcf8641c16'],
   'foundation.pricing.compare': ['c7da7e3fa3dfb3064402a58133bfe0e979743162782dd01e383e1625c7e39c90', 'd6d8f9813a06de045981c801827db6698a13fe13e69bd6b47d8ce6d9d3074405'],
   'foundation.pricing.menu': ['bd4222c3df7be3892c70bad1693161513b7f26125b5122944d9e5b0de76f09a4', 'e1cab31a9b49e0597408f1d1aa49d7704954bf29c3d70aee8ad672d8b658bef2'],
-  'foundation.data.table': ['18a561a40b2644c02be185d92538427395ae337d740b57db30ec3f6663d0b45c', '17d4596d89978a7774168edd578afea6d49d1212277a85803354de75dffd5b36'],
+  // Its table is the runtime Table, which scrolls and pins its row headings by CSS alone.
+  'foundation.data.table': ['8a2d8f30dfb8e85e925b60b6f2dc3511d99a15606c3ebdfecfb92f6a9c561867', '2ab9d94828ec890ea66f67ed7fe4dce1d378baa1448f8d9ed49ffe8d60caf55a'],
   'foundation.faq.list': ['6fe427047b6fc23151483b5776ba17001c1d37a9e0bc19a24b385b97acc9cf72', '4d2e15457174dd3b4919a5642c729e228d6d12b7a9ec4a7db5d40d99c9d9f73d'],
   'foundation.blog.featured': ['0f67aa02ced75631f420e504a4c973dbaa7be99845d9f47397db6c383fab9022', '24ef810c552d2b4a0b9411e86ca5b3bac99aeb1f79578da1cad9b616aafaab7e'],
   'foundation.blog.posts': ['96cea9a1cb8fa7e46671777a1e3b303f2bbfbe868dbd108ca00814c88daa7457', 'a2535013d0abbac632cb81678944f294c37320c83b0b324feec4ef84669fee12'],
