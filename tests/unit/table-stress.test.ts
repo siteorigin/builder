@@ -90,6 +90,25 @@ describe('stress tables', () => {
     expect([largest.columns.length, largest.rows.length]).toEqual([TABLE_LIMITS.columns, TABLE_LIMITS.rows]);
   });
 
+  it('keep every column and row ID of a wider table, adding IDs none of them uses', () => {
+    const wide: TableValue = {
+      columns: [{ id: 'col_sample1', label: 'Day' }, { id: 'col_time', label: 'Time', align: 'center' }],
+      rows: [{ id: 'row_sample1', cells: { col_sample1: [], col_time: [] } }]
+    };
+    for (const fixture of ['empty', 'long', 'rtl'] as const) expect(tableFixture(wide, fixture).columns, fixture).toEqual(wide.columns);
+    const largest = tableFixture(wide, 'largest');
+    expect(largest.columns.slice(0, 2)).toEqual(wide.columns);
+    expect(largest.rows[0].id).toBe('row_sample1');
+    for (const list of [largest.columns, largest.rows]) expect(new Set(list.map((x) => x.id)).size).toBe(list.length);
+  });
+
+  it('are made from the table a component holds now, and not from one without columns', () => {
+    const { def } = tableComponent('auto');
+    const held: TableValue = { columns: [{ id: 'col_held', label: 'Held' }], rows: [] };
+    expect(tableSamples(def, { table: held }, 'long').table.columns).toEqual(held.columns);
+    expect(tableSamples(def, { table: { columns: [], rows: [] } }, 'long')).toEqual({});
+  });
+
   it('leave a required table its rows, and make only the first table the largest', () => {
     const { def } = tableComponent('auto', {
       first: { type: 'table', label: 'First', required: true, default: START },
@@ -98,6 +117,7 @@ describe('stress tables', () => {
     expect(Object.keys(tableSamples(def, {}, 'empty'))).toEqual(['second']);
     expect(Object.keys(tableSamples(def, {}, 'long'))).toEqual(['first', 'second']);
     expect(Object.keys(tableSamples(def, {}, 'largest'))).toEqual(['first']);
+    expect(tableSamples(def, {}, 'largest').first.rows).toHaveLength(TABLE_LIMITS.rows);
   });
 
   it('are Component Studio’s samples, the right-to-left one on a right-to-left page', () => {
@@ -112,6 +132,8 @@ describe('stress tables', () => {
       if ('error' in made) throw new Error(made.error);
       expect(JSON.parse(made.files.get(PREVIEW_META)!).dir, sample).toBe(sample === 'rtl' ? 'rtl' : 'ltr');
     }
+    expect(JSON.stringify(studioSampleProps(def, 'rtl'))).toMatch(/[\u0600-\u06FF]/);
+    expect((studioSampleProps(def, 'largest')!.table as TableValue).rows).toHaveLength(TABLE_LIMITS.rows);
     // Neither is offered where there is no table to fill.
     const plain = { ...def, properties: {} };
     expect(sampleChanges(plain, 'rtl')).toBe(false);
@@ -126,7 +148,22 @@ describe('stress tables', () => {
     expect(cases.map((c) => c.label)).toEqual(['defaults + filled', 'empty table', 'long table', 'right-to-left table', 'largest table', 'tone=loud', 'tone=soft']);
     const largest = cases.filter((c) => (c.props.table as TableValue).rows.length === TABLE_LIMITS.rows);
     expect(largest.map((c) => [c.label, c.variants])).toEqual([['largest table', {}]]);
-    expect(inspectionSteps(target(state, def), cases).filter((s) => s.spec.dir === 'rtl')).toHaveLength(2);
+    const rtl = inspectionSteps(target(state, def), cases).filter((s) => s.spec.dir === 'rtl');
+    expect(rtl.map((s) => s.width)).toEqual([390, 1280]);
+    expect(JSON.stringify(rtl[0].spec.props)).toMatch(/[\u0600-\u06FF]/);
+  });
+
+  it('are not sent to the preview where a table is as the component starts it, beside the rest of the content', () => {
+    const { state, def } = tableComponent('auto', {
+      table: { type: 'table', label: 'Times', default: START },
+      other: { type: 'table', label: 'Other', default: START },
+      title: { type: 'string', label: 'Title', default: 'Opening times' }
+    });
+    const t = target(state, def);
+    const cases = planComponentInspection(t);
+    const sent = (label: string) => inspectionSteps(t, cases.filter((c) => c.label.endsWith(label)))[0].spec.props!;
+    expect(sent('filled')).toEqual({ title: 'Opening times' });
+    expect(Object.keys(sent('largest table')).sort()).toEqual(['table', 'title']);
   });
 });
 
@@ -188,14 +225,17 @@ describe('inspect_component on a table component', () => {
     const cases = planComponentInspection(t).filter((c) => c.label === 'defaults + filled' || c.label === 'long table');
     const digest = digestComponentInspection(t, cases, await measure(state, inspectionSteps(t, cases)), { offset: 0, total: cases.length });
     expect(digest.measured).toBe(4);
-    return (digest.content.findings ?? []) as Array<{ kind: string; in: string[] }>;
+    return (digest.content.findings ?? []) as Array<{ kind: string; message: string; in: string[] }>;
   };
 
   it.runIf(browserInstalled)('reports a table that clips at phone width, which its starting content does not show', async () => {
-    expect((await findings('hidden')).filter((f) => f.kind === 'clipped-text').map((f) => f.in)).toEqual([['long table: phone']]);
+    const clipped = (await findings('hidden')).filter((f) => f.kind === 'clipped-text');
+    expect(clipped.map((f) => f.in)).toEqual([['long table: phone']]);
+    expect(clipped[0].message).toMatch(/side|horizontal|wid/i);
   }, 60_000);
 
   it.runIf(browserInstalled)('reports nothing cut off where the table scrolls sideways instead', async () => {
-    expect((await findings('auto')).filter((f) => f.kind === 'clipped-text')).toEqual([]);
+    // Nor wider than the screen: the wrapper holds the table.
+    expect((await findings('auto')).filter((f) => f.kind === 'clipped-text' || f.kind === 'horizontal-overflow')).toEqual([]);
   }, 60_000);
 });

@@ -354,8 +354,14 @@ function selectedLooks(def: ComponentDefinition): { styled: boolean; variants: A
 
 /** The preview requests for `cases`: each case at phone width and then desktop, in one frame, so it is prepared once. */
 export function inspectionSteps(target: InspectTarget, cases: InspectCase[]): ComponentPreviewStep[] {
+  // A table left at its default is not sent: the preview starts from it anyway, and a large one beside the largest
+  // fixture would pass the most a preview request holds.
+  const sent = ([name, value]: [string, unknown]) => {
+    const schema = own(target.def.properties, name);
+    return schema?.type !== 'table' || JSON.stringify(value) !== JSON.stringify(schema.default);
+  };
   return cases.flatMap((c) => {
-    const spec: ComponentPreviewSpec = { ...target.select, ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), ...(c.states ? { states: c.states } : {}), ...(c.dir ? { dir: c.dir } : {}), props: c.props };
+    const spec: ComponentPreviewSpec = { ...target.select, ...(Object.keys(c.variants).length ? { variants: c.variants } : {}), ...(c.states ? { states: c.states } : {}), ...(c.dir ? { dir: c.dir } : {}), props: Object.fromEntries(Object.entries(c.props).filter(sent)) };
     return VIEWPORTS.map((v) => ({ spec, width: INSPECT_WIDTHS[v], frame: 0 }));
   });
 }
