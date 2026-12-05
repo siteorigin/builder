@@ -234,7 +234,7 @@ import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFo
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
-import { cloudFiles, downloadCloudOnly } from './runtime/cloud-files';
+import { cloudFiles, downloadCloudOnly, removeConflictCopies } from './runtime/cloud-files';
 import { DevServer, buildProject, dependenciesReady, keepToolsLocal, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, unmarkTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
@@ -2746,8 +2746,16 @@ export class Controller {
     }
     attaching({ revision: session.revision });
     trace('open', `attached as ${this.workspaceKey}${runtimeError ? `, with the preview's error: ${runtimeError.state}` : ', starting the preview'}`);
-    if (runtimeError) this.send('runtime:status', runtimeError);
-    else await this.startRuntime();
+    try {
+      if (runtimeError) this.send('runtime:status', runtimeError);
+      else await this.startRuntime();
+    } finally {
+      // A cloud drive's conflict copies of what the app generates (#3438), removed once the preview has started (or
+      // could not), so neither the open nor the start waits on the disk for them. Never in a project only inspected, and
+      // none once it is closed or taken over.
+      const editing = () => this.session === session && !session.readOnly;
+      if (editing()) void removeConflictCopies(session.dir, { stillOpen: editing });
+    }
   }
 
   /** attach, up to the editor's first snapshot of the project. */

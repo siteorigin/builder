@@ -485,3 +485,44 @@ describe('closing', () => {
     expect(c.isClosing).toBe(false);
   });
 });
+
+describe('a cloud drive’s conflict copies of what the app generates (#3438)', () => {
+  /** Copies of the project's generated folders and files, and of the author's own, as iCloud leaves them. */
+  function makeCopies(dir: string) {
+    const write = (rel: string) => {
+      mkdirSync(join(dir, rel, '..'), { recursive: true });
+      writeFileSync(join(dir, rel), rel);
+    };
+    const generated = ['node_modules 2/vite/package.json', 'node_modules 3/x.js', '.svelte-kit 2/x.js', 'build 2/index.html', '.siteorigin/cache 2/deps.json', '.siteorigin/lock 2.json', '.siteorigin/lock 3.json'];
+    const own = ['siteorigin 2/site.json', 'src 2/routes/+page.svelte', 'static 2/a.txt', 'package 2.json', '.git 2/HEAD', '.siteorigin/history 2/history.json'];
+    for (const rel of [...generated, ...own]) write(rel);
+    return { generated: generated.map((rel) => rel.split('/').slice(0, rel.startsWith('.siteorigin/') ? 2 : 1).join('/')), own };
+  }
+
+  it('removes them once the preview of a project open for editing has started, and keeps the author’s', async () => {
+    const dir = await makeProject();
+    const { generated, own } = makeCopies(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly).toBeNull();
+    await until(() => generated.every((rel) => !existsSync(join(dir, rel))), 'the copies to go');
+    expect(c.snapshot()?.runtime.state).toBe('ready');
+    for (const rel of own) expect(readFileSync(join(dir, rel), 'utf8'), rel).toBe(rel);
+    for (const rel of ['node_modules/@sveltejs/kit/package.json', '.siteorigin/cache/deps.json', '.siteorigin/lock.json']) expect(existsSync(join(dir, rel)), rel).toBe(true);
+  }, 60_000);
+
+  it('leaves every one of them in a project another app is editing', async () => {
+    const dir = await makeProject();
+    lockByAnother(dir);
+    makeCopies(dir);
+    const before = snapshotTree(dir);
+    const { c } = controller();
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.session?.readOnly?.canUnlock).toBe(true);
+    await until(() => c.snapshot()?.runtime.state === 'ready', 'the preview');
+    // Past when an editable open's removal is under way.
+    await new Promise((r) => setTimeout(r, 300));
+    await c.close();
+    expect(snapshotTree(dir)).toEqual(before);
+  }, 60_000);
+});
