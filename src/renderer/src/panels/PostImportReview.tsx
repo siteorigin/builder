@@ -342,9 +342,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     if (!refocus.current || reading) return;
     const was = refocus.current;
     refocus.current = null;
-    // Moved on meanwhile (to Cancel, say): focus stays where the author put it.
+    // Moved on meanwhile (to Cancel, say): focus stays where the author put it. Still on the choice that was read for,
+    // it goes to the option that stands, which a failed read leaves as it was.
     const at = document.activeElement as HTMLElement | null;
-    if (at && at !== document.body && !(at as HTMLInputElement).disabled) return;
+    const own = was === 'front' ? frontRef.current : was.startsWith('starter:') ? startersRef.current : was === 'download' ? downloadRef.current : typesRef.current;
+    if (at && at !== document.body && !(at as HTMLInputElement).disabled && !own?.contains(at) && at !== typesApplyRef.current) return;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
     // Not read again: focus goes back to the button pressed, which stays.
     if (was === 'download') return downloadRef.current?.focus();
@@ -540,6 +542,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
     // Only updated, nothing new: it is an update, undone as one.
     const noun = !(done.imported ?? n) && !(done.importedPages ?? newPages.length) ? 'update' : 'import';
+    // Pictures not in the chosen folder are missing; the rest the review left out for a reason it gave (#2243).
+    const allMissing = missing.every((m) => m.problem === NOT_IN_FOLDER);
     // The posts and pages the pictures belong in, each counted once.
     const affected = new Set([...notes.flatMap((note) => note.posts), ...missing.map((m) => m.post)]).size;
     const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + missing.length === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without them`);
@@ -595,8 +599,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       >
         <p className="import-result-lead" ref={resultRef} tabIndex={-1} data-testid="post-import-result-lead">
           {notes.length
-            ? `The ${noun} is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${missing.length > 0 ? ` and ${missing.length.toLocaleString()} ${missing.length === 1 ? 'was' : 'were'} missing${dlSaid}` : ''}, so ${without(affected)}.`
-            : `The ${noun} is done, but ${plural(missing.length, 'missing picture was', 'missing pictures were')} left out${dlSaid}, so ${without(affected)}.`}
+            ? `The ${noun} is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${missing.length > 0 ? ` and ${missing.length.toLocaleString()} ${allMissing ? `${missing.length === 1 ? 'was' : 'were'} missing` : `more ${missing.length === 1 ? 'was' : 'were'} left out during review`}${dlSaid}` : ''}, so ${without(affected)}.`
+            : `The ${noun} is done, but ${allMissing ? plural(missing.length, 'missing picture was', 'missing pictures were') : plural(missing.length, 'picture was', 'pictures were')} left out${allMissing ? '' : ' during review'}${dlSaid}, so ${without(affected)}.`}
           {undo ? ` Undo ${noun} takes the whole ${noun} back.` : ''}
         </p>
         {notes.length > 0 && (
@@ -627,7 +631,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           // What the review already said would be left out stays on the list of what to put back.
           <section className="import-review-group" aria-labelledby="post-import-left-out">
             <ReviewHeading id="post-import-left-out">
-              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {plural(missing.length, 'missing picture', 'missing pictures')} left out
+              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {allMissing ? `${plural(missing.length, 'missing picture', 'missing pictures')} left out` : `${plural(missing.length, 'picture', 'pictures')} left out during review`}
             </ReviewHeading>
             <p className="import-result-steps">{missing.length === 1 ? `Find the picture, add it to Assets, then place it in ${itsHome}.` : `Find each picture, add it to Assets, then place it in the ${withPagesDone ? 'post or page' : 'post'} it names.`}</p>
             {/* The same rows as the pictures not added: the file, where it goes, what is wrong, then where it was. */}
@@ -1013,11 +1017,12 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             </button>
             {typesChanged || readingTypes ? (
               // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
-              <button className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
+              // Keyed apart from Import, so focus never carries over to it: the new review is read before it imports.
+              <button key="types-apply" className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
                 {readingTypes ? 'Reading…' : 'Update review'}
               </button>
             ) : (
-              <button className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading}>
+              <button key="confirm" className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading}>
                 {busy ? (!n && !newPages.length ? 'Updating…' : 'Importing…') : importLabel(n, updates, newPages.length, pageUpdates)}
               </button>
             )}

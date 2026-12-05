@@ -191,7 +191,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   it('does not call a picture left out at the review missing (#2243)', async () => {
     const svg = { post: 'Bread', ref: 'diagram.svg', problem: 'it is an SVG drawing, which is added in Assets rather than with posts' };
     await mount(site, preview(true, { pictures: 1, missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder' }] }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
-    expect(await page.locator('.import-summary-loss').innerText()).toBe('2 left out');
+    expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('2 left out');
     await importing();
     await page.getByRole('dialog').getByText('oven.png').waitFor();
     expect(await page.locator('.import-result-lead').innerText()).toContain('and 2 more were left out during review');
@@ -234,15 +234,15 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('says how many old addresses wait for their draft to be published (#1501)', async () => {
     await mount(site, preview(true, { redirects: 4, redirectsPending: 1, redirectsLost: 2 }));
-    await page.getByText(/^3 keep working · 1 once its post is published · 2 can’t$/).waitFor();
+    await page.getByText(/^3 keep working · 1 once its post is published\s· 2 can’t$/).waitFor();
   });
 
   const wordpress = { kind: 'wordpress' as const, source: 'export.xml' };
   it.each([
-    { more: { ...wordpress, searchSettings: 300 }, said: '300 posts bring their own from the SEO plugin' },
-    { more: { ...wordpress, searchSettings: 1 }, said: '1 post brings its own from the SEO plugin' },
-    { more: wordpress, said: 'No new post brings its own from the SEO plugin' },
-    { more: { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, searchSettings: 2 }, said: '2 posts bring their own from the SEO plugin' }
+    { more: { ...wordpress, searchSettings: 300 }, said: '300 posts bring their own, from an SEO plugin on the old site' },
+    { more: { ...wordpress, searchSettings: 1 }, said: '1 post brings its own, from an SEO plugin on the old site' },
+    { more: wordpress, said: 'None in the export for the new posts' },
+    { more: { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, searchSettings: 2 }, said: '2 posts bring their own, from an SEO plugin on the old site' }
   ])('counts the posts that bring their SEO plugin’s search settings (#1514): $said', async ({ more, said }) => {
     await mount(site, preview(true, more));
     expect(await page.getByTestId('post-import-search-settings').textContent()).toBe(said);
@@ -252,14 +252,14 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
   const pagesOnly = { ...wordpress, collection: { id: 'posts', name: 'Posts', route: '/blog/', create: false }, posts: [], pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
   const both = { ...wordpress, pages: [aPage('About'), aPage('Contact'), aPage('Services')] };
   it.each([
-    { more: { ...pagesOnly, pageSearchSettings: 3 }, said: '3 pages bring their own from the SEO plugin' },
-    { more: { ...pagesOnly, pageSearchSettings: 1 }, said: '1 page brings its own from the SEO plugin' },
-    { more: pagesOnly, said: 'No new page brings its own from the SEO plugin' },
-    { more: { ...both, pageSearchSettings: 3 }, said: '3 pages bring their own from the SEO plugin' },
-    { more: { ...both, searchSettings: 1, pageSearchSettings: 1 }, said: '1 post and 1 page bring their own from the SEO plugin' },
-    { more: { ...both, searchSettings: 2, pageSearchSettings: 3 }, said: '2 posts and 3 pages bring their own from the SEO plugin' },
-    { more: { ...both, searchSettings: 1 }, said: '1 post brings its own from the SEO plugin' },
-    { more: both, said: 'No new post or page brings its own from the SEO plugin' }
+    { more: { ...pagesOnly, pageSearchSettings: 3 }, said: '3 pages bring their own, from an SEO plugin on the old site' },
+    { more: { ...pagesOnly, pageSearchSettings: 1 }, said: '1 page brings its own, from an SEO plugin on the old site' },
+    { more: pagesOnly, said: 'None in the export for the new pages' },
+    { more: { ...both, pageSearchSettings: 3 }, said: '3 pages bring their own, from an SEO plugin on the old site' },
+    { more: { ...both, searchSettings: 1, pageSearchSettings: 1 }, said: '1 post and 1 page bring their own, from an SEO plugin on the old site' },
+    { more: { ...both, searchSettings: 2, pageSearchSettings: 3 }, said: '2 posts and 3 pages bring their own, from an SEO plugin on the old site' },
+    { more: { ...both, searchSettings: 1 }, said: '1 post brings its own, from an SEO plugin on the old site' },
+    { more: both, said: 'None in the export for the new posts or pages' }
   ])('counts the pages that bring their SEO plugin’s search settings with the posts (#2775): $said', async ({ more, said }) => {
     await mount(site, preview(true, more));
     expect(await page.getByTestId('post-import-search-settings').textContent()).toBe(said);
@@ -300,7 +300,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     const off = 'the Posts collection has no category and tag pages';
     const lost = [...['/category/soil/', '/tag/a/', '/tag/b/', '/tag/c/', '/tag/d/'].map((from) => ({ from, reason: off })), { from: '/tag/rye/', reason: 'it is the address of the page “Rye”' }];
     await mount(site, preview(true, { kind: 'wordpress', redirects: 1, archiveRedirects: { kept: 0, pending: 0, lost } }));
-    await page.getByText(/^1 keeps working · 6 can’t/).waitFor();
+    await page.getByText(/^1 keeps working\s· 6 can’t/).waitFor();
     expect(await page.getByTestId('post-import-archives-lost').locator('li').allTextContents()).toEqual([
       `/category/soil/, /tag/a/, /tag/b/ and 2 more can’t keep working: ${off}.`,
       '/tag/rye/ can’t keep working: it is the address of the page “Rye”.'
@@ -314,7 +314,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
 
   it('says when no old address can be kept (#1501)', async () => {
     await mount(site, preview(true, { redirectsLost: 2 }));
-    await page.getByText(/^None keep working · 2 can’t$/).waitFor();
+    await page.getByText(/^2 can’t keep working$/).waitFor();
   });
 
   it('issue 1518: lists the old site’s addresses the posts still link to, with how many posts link to each', async () => {
@@ -331,7 +331,7 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     );
     const dialog = page.getByRole('dialog');
     await dialog.getByText('The posts link to 3 addresses of the old site').waitFor();
-    expect(await dialog.getByText('Once this site is published at https://old.example,').count()).toBe(1);
+    expect(await dialog.getByText('If this site is published at https://old.example without a page at one of them', { exact: false }).count()).toBe(1);
     expect(await page.getByTestId('post-import-old-links').locator('li').allInnerTexts()).toEqual([
       'https://old.example/about/team/ · 2 posts',
       'https://old.example/category/clay/ · 1 post · sends visitors to /blog/category/clay/ once a post filed under that category is published',
