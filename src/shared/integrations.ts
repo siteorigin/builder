@@ -139,15 +139,15 @@ const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
 /** Where Clarity's tag is served from (with the project ID after it), and the addresses it loads from and reports to. */
 export const CLARITY_TAG = 'https://www.clarity.ms/tag/';
 const CLARITY_REPORTS = ['https://scripts.clarity.ms', ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms`), 'https://c.bing.com'];
-/** A Clarity project ID: lower-case letters and digits, ten of them in the projects made today. */
-const CLARITY_ID = /^[a-z0-9]{6,16}$/;
+/** A Clarity project ID: letters and digits, ten lower-case ones in the projects made today. */
+const CLARITY_ID = /^[A-Za-z0-9]{6,16}$/;
 /**
- * What is typed for Clarity's project, as kept: lower case, and an address pasted for it (its tag's, or the project's
- * own in Clarity's dashboard) reduced to the ID in it.
+ * What is typed for Clarity's project, as kept: an address pasted for it (its tag's, or the project's own in Clarity's
+ * dashboard) reduced to the ID in it, which keeps its case.
  */
 function clarityIdText(v: unknown): string {
-  const t = trimmed(v).toLowerCase();
-  const id = /^(?:https?:\/\/)?(?:www\.clarity\.ms\/tag\/|clarity\.microsoft\.com\/projects\/view\/)([a-z0-9]+)(?:[/?#]|$)/.exec(t)?.[1];
+  const t = trimmed(v);
+  const id = /^(?:https:\/\/)?(?:www\.clarity\.ms\/tag\/|clarity\.microsoft\.com\/projects\/view\/)([A-Za-z0-9]+)(?:[/?#]|$)/i.exec(t)?.[1];
   return id ?? t;
 }
 /** gtag.js, and where Google Analytics reports visits. */
@@ -301,10 +301,11 @@ export const INTEGRATIONS: readonly Integration[] = [
         label: 'Project ID',
         info: 'The ID in your Clarity project’s Settings > Overview, also at the end of its tracking code’s clarity.ms/tag/ address.',
         placeholder: 'abcde12345',
-        max: 16,
+        // Room for an address pasted for it, which is kept as the ID alone; the ID itself is at most 16 (CLARITY_ID).
+        max: ADDRESS_MAX,
         missing: 'Enter the project ID from your Clarity project’s settings.',
         text: clarityIdText,
-        problem: (v) => (CLARITY_ID.test(v) ? null : 'A Clarity project ID is a short code of lower-case letters and digits, such as abcde12345.')
+        problem: (v) => (CLARITY_ID.test(v) ? null : 'A Clarity project ID is a short code of letters and digits, such as abcde12345.')
       }
     ],
     // The ID is letters and digits alone, so it needs no escaping. Clarity's queue first, so a call made before its tag

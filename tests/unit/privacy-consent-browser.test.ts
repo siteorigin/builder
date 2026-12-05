@@ -243,6 +243,47 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(await context.cookies()).toEqual([]);
   });
 
+  it('loads Microsoft Clarity only once accepted, tells it yes, and tells it no before a withdrawal reloads the page (#3610)', async () => {
+    const clarity = applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', privacyConsent: true, integrations: { clarity: { projectId: 'abcde12345' } } }]).state;
+    const calls = () => tab.evaluate<unknown[][]>(`JSON.parse(localStorage.getItem('clarity-calls') || '[]')`);
+    // Clarity's tag as far as the page sees it: it takes over the queue, keeps each call where a reload leaves it, and
+    // sets its cookies once analytics storage is granted.
+    const fake = `(() => {
+      const log = (args) => localStorage.setItem('clarity-calls', JSON.stringify([...JSON.parse(localStorage.getItem('clarity-calls') || '[]'), args]));
+      const queued = (window.clarity && window.clarity.q) || [];
+      window.clarity = function () {
+        const args = [...arguments];
+        log(args);
+        if (args[0] === 'consentv2' && args[1].analytics_Storage === 'granted') document.cookie = '_clck=abc; path=/', document.cookie = '_clsk=def; path=/';
+      };
+      for (const args of queued) window.clarity(...args);
+      window.order.push('clarity');
+    })();`;
+    await open({ head: publishedHead(clarity) });
+    await context.route('https://www.clarity.ms/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: fake })));
+    await tab.reload({ waitUntil: 'load' });
+    await settle();
+    expect(requests).toEqual([]);
+    expect(await calls()).toEqual([]);
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('clarity');
+    expect(requests).toEqual(['https://www.clarity.ms/tag/abcde12345']);
+    await expect.poll(calls).toEqual([['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }]]);
+    expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_clck', '_clsk']);
+    // Withdrawn: Clarity hears no before the page reloads, its cookies go, and the reloaded page loads it no more.
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect(await calls()).toEqual([
+      ['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }],
+      ['consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' }]
+    ]);
+    expect(await context.cookies()).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(await order()).toEqual([]);
+  });
+
   it('leaves cookies alone on a first no, as nothing was accepted to take back', async () => {
     await open();
     await context.addCookies([{ name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' }]);

@@ -220,11 +220,15 @@ describe('Microsoft Clarity (#3610)', () => {
   const TAG = `<script>window.clarity = window.clarity || function () { (clarity.q = clarity.q || []).push(arguments); };</script>\n<script async src="https://www.clarity.ms/tag/${ID}"></script>`;
   const GRANTED = `<script>clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });</script>`;
 
-  it('keeps the project ID in lower case, from the ID or an address pasted for it, and refuses anything else', () => {
-    for (const typed of [` ${ID.toUpperCase()} `, `https://www.clarity.ms/tag/${ID}`, `https://clarity.microsoft.com/projects/view/${ID}/dashboard?date=Last%203%20days`])
+  it('keeps the project ID, from the ID or an address pasted for it, and refuses anything else', () => {
+    for (const typed of [` ${ID} `, `https://www.clarity.ms/tag/${ID}`, `WWW.Clarity.ms/tag/${ID}`, `https://clarity.microsoft.com/projects/view/${ID}/dashboard?date=Last%203%20days`])
       expect(run(fresh(), integrations({ clarity: { projectId: typed } })).site.integrations, typed).toEqual({ clarity: { projectId: ID } });
-    for (const bad of ['abc', 'abcde-12345', 'G-AB12CD34EF', '<script>', 'a'.repeat(17), 'https://www.clarity.ms/tag/'])
-      expect(refusal(fresh(), integrations({ clarity: { projectId: bad } })), bad).toMatch(/^Microsoft Clarity: (A Clarity project ID is a short code|Project ID is at most 16|Enter the project ID)/);
+    // Its case is its own.
+    expect(run(fresh(), integrations({ clarity: { projectId: 'AbCdE12345' } })).site.integrations).toEqual({ clarity: { projectId: 'AbCdE12345' } });
+    // An address pasted for it passes the operation's own check too, as Site settings and the assistant send it.
+    expect(validateOperation({ type: 'site.update', integrations: { clarity: { projectId: `https://clarity.microsoft.com/projects/view/${ID}/dashboard` } } }).ok).toBe(true);
+    for (const bad of ['abc', 'abcde-12345', 'G-AB12CD34EF', '<script>', 'a'.repeat(17), 'https://www.clarity.ms/tag/', `http://www.clarity.ms/tag/${ID}`, `https://evil.example/tag/${ID}`])
+      expect(refusal(fresh(), integrations({ clarity: { projectId: bad } })), bad).toMatch(/^Microsoft Clarity: A Clarity project ID is a short code/);
     expect(refusal(fresh(), integrations({ clarity: {} }))).toMatch(/^Microsoft Clarity: Enter the project ID/);
     expect(validateOperation({ type: 'site.update', integrations: { clarity: { projectId: ID, extra: '1' } } }).ok).toBe(false);
     // Edited, and removed, like any other.
