@@ -35,6 +35,8 @@ const FRAME = `<!doctype html><html><head><style>${APPEAR_CSS} body { margin: 0 
   <section id="plain" data-so-ctx="page:p" data-so-node="plain">Plain</section>
   <ul id="first">${IDS.map((id) => item('L1', id)).join('')}</ul>
   <ul id="second">${IDS.map((id) => item('L2', id)).join('')}</ul>
+  <ul id="third"><li data-so-ctx="component:card" data-so-node="title" data-so-items="L3-a" data-appear="words" data-appear-stagger="L3 a">Only a heading</li>${item('L3', 'b')}</ul>
+  <div style="display: contents" data-so-ctx="page:p" data-so-node="code-words" data-so-code="true"><h2 data-appear="words">Words first</h2><section id="code-words-root" data-appear="lift">Section</section></div>
   <div style="display: contents" data-so-ctx="page:p" data-so-node="code" data-so-code="true"><div id="code-outer">
     <div style="display: contents" data-so-ctx="page:p" data-so-node="nested" data-so-code="true"><p id="nested-inner" data-appear="fade">Nested</p></div>
     <section id="code-hidden" data-appear="scale-subtle" style="display: none">Wide only</section>
@@ -126,6 +128,18 @@ describe.skipIf(!browserInstalled)('replaying the selected element’s entrance 
     expect(await animations('[data-so-items="L2-f"]')).toEqual(['so-replay-fade+360']);
     expect(await animations('[data-so-items="L1-b"]')).toEqual([]);
     await expect.poll(replaying, { timeout: 3000 }).toEqual([]);
+  });
+
+  it('counts an item whose only entrance is its heading’s words towards the steps, as the site does, and plays the rest', async () => {
+    await select(itemDesc('L3', 'b'));
+    await replay(itemDesc('L3', 'b'));
+    await expect.poll(replaying).toEqual(['L3-b=fade@1']);
+  });
+
+  it('plays a code placement’s section entrance past a heading of its own whose words reveal', async () => {
+    await select(desc('code-words'));
+    await replay(desc('code-words'));
+    await expect.poll(replaying).toEqual(['code-words-root=lift']);
   });
 
   it('plays a code placement’s own entrance where it shows, never the wrapper, a hidden branch or a placement inside', async () => {

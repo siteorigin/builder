@@ -138,6 +138,8 @@ export function appearJs(instrument = false): string {
   const active = instrument
     ? `motion.matches && !!window.__siteoriginBridge && !document.documentElement.hasAttribute('data-so-editing')`
     : 'motion.matches';
+  // The entrances around a heading whose words wait for them: the editor's replays (#3500) too.
+  const running = instrument ? `'[data-appear-state="running"], [data-so-replay]'` : `'[data-appear-state="running"]'`;
   const watchMode = instrument
     ? `
 	// The editor's Edit mode shows every element as designed; Preview plays the entrances as visitors see them.
@@ -150,6 +152,8 @@ export function appearJs(instrument = false): string {
 		for (const el of Array.isArray(e.detail) ? e.detail : []) {
 			checked.add(el);
 			for (let at = el; at && at !== document.documentElement; at = at.parentElement) if (marked.has(at)) clear(at);
+			// A heading's words inside wait out the replay's stagger delay, as they would the entrance's.
+			starts.set(el, performance.now() + (Number(el.getAttribute('data-so-replay-step')) || 0) * stepMs());
 		}
 	};
 	document.addEventListener('so-appear-release', release);`
@@ -364,7 +368,7 @@ export function observeAppear() {
 			const now = performance.now();
 			if (el.getAttribute('data-appear') === 'words') {
 				let wait = step * unit;
-				for (let up = el.parentElement && el.parentElement.closest('[data-appear-state="running"]'); up; up = up.parentElement && up.parentElement.closest('[data-appear-state="running"]')) {
+				for (let up = el.parentElement && el.parentElement.closest(${running}); up; up = up.parentElement && up.parentElement.closest(${running})) {
 					if (starts.has(up)) wait = Math.max(wait, starts.get(up) - now);
 				}
 				split(el, Math.round(wait));
