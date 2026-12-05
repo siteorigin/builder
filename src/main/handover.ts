@@ -181,7 +181,7 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
   if (!analytics.length && !verified.length) lines.push('No analytics or search engine verification is set up.');
   else {
     for (const { integration } of analytics) {
-      lines.push(`- ${integration.name}: the service’s own account holds the data${integration.cookies && asksConsent(site) ? '; it loads only after a visitor agrees' : ''}`);
+      lines.push(`- ${integration.name}: the service’s own account holds the data${integration.handover ? `; ${integration.handover}` : ''}${integration.cookies && asksConsent(site) ? '; it loads only after a visitor agrees' : ''}`);
     }
     for (const name of verified) lines.push(`- ${name}: verification tag on every page; the site is verified under the account that set it up`);
   }

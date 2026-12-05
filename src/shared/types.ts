@@ -1603,6 +1603,8 @@ export interface SiteIntegrations {
   umami?: { websiteId: string; host?: string };
   /** Cloudflare Web Analytics, by the token in its JS snippet. */
   cloudflare?: { token: string };
+  /** Microsoft Clarity, by the project ID from Clarity's own settings. */
+  clarity?: { projectId: string };
   /** Google Analytics 4, by the measurement ID of the site's web data stream. */
   googleAnalytics?: { measurementId: string };
 }

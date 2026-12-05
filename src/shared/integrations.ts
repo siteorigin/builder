@@ -17,13 +17,18 @@
  *   https://docs.umami.is/docs/tracker-configuration describes.
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
+ * - Microsoft Clarity: its tag with the project ID, as https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup
+ *   describes. It records sessions and sets cookies, so it waits for the visitor's consent while the site asks for it,
+ *   and then hears the visitor's yes through Clarity's Consent API v2 (`consentv2`), as
+ *   https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-consent-api-v2 describes; a withdrawal
+ *   tells it no (generator/privacy-consent.ts). It follows page changes made without a reload itself.
  * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
- *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it.
+ *   describes. It sets cookies, so it waits for the visitor's consent while the site asks for it.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'umami', 'cloudflare', 'googleAnalytics'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'umami', 'cloudflare', 'clarity', 'googleAnalytics'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -58,8 +63,15 @@ export interface Integration {
   fields: readonly IntegrationField[];
   /** It sets cookies: while the site asks visitors for consent, it waits for theirs. */
   cookies?: true;
+  /** What the handover README adds about it, after who holds its data. */
+  handover?: string;
   /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
   tags(settings: Readonly<Record<string, string>>): string;
+  /**
+   * What follows its tags while the site asks visitors for consent: it waits with them, so it runs only once the
+   * visitor agrees, and tells the service so.
+   */
+  granted?: string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
   origins: readonly string[];
   /** Its script's and reports' addresses at the author's own address (a self-hosted one), without their queries. */
@@ -124,6 +136,20 @@ const UMAMI_REPORTS = ['https://gateway.umami.is', 'https://api-gateway.umami.de
 /** Cloudflare's beacon, and where it reports visits. */
 export const CLOUDFLARE_BEACON = 'https://static.cloudflareinsights.com/beacon.min.js';
 const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
+/** Where Clarity's tag is served from (with the project ID after it), and the addresses it loads from and reports to. */
+export const CLARITY_TAG = 'https://www.clarity.ms/tag/';
+const CLARITY_REPORTS = ['https://scripts.clarity.ms', ...'abcdefghijklmnopqrstuvwxyz'.split('').map((l) => `https://${l}.clarity.ms`), 'https://c.bing.com'];
+/** A Clarity project ID: letters and digits, ten lower-case ones in the projects made today. */
+const CLARITY_ID = /^[A-Za-z0-9]{6,16}$/;
+/**
+ * What is typed for Clarity's project, as kept: an address pasted for it (its tag's, or the project's own in Clarity's
+ * dashboard) reduced to the ID in it, which keeps its case.
+ */
+function clarityIdText(v: unknown): string {
+  const t = trimmed(v);
+  const id = /^(?:https:\/\/)?(?:www\.clarity\.ms\/tag\/|clarity\.microsoft\.com\/projects\/view\/)([A-Za-z0-9]+)(?:[/?#]|$)/i.exec(t)?.[1];
+  return id ?? t;
+}
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://region1.google-analytics.com', 'https://analytics.google.com', 'https://region1.analytics.google.com', 'https://stats.g.doubleclick.net'];
@@ -261,6 +287,34 @@ export const INTEGRATIONS: readonly Integration[] = [
     // The token is hex alone, so the attribute's JSON needs no escaping.
     tags: (s) => `<script defer src="${CLOUDFLARE_BEACON}" data-cf-beacon='{"token": "${s.token}"}'></script>`,
     origins: [new URL(CLOUDFLARE_BEACON).origin, CLOUDFLARE_REPORTS]
+  },
+  {
+    id: 'clarity',
+    name: 'Microsoft Clarity',
+    summary: 'Heatmaps and recordings of visitors’ sessions. Sets cookies.',
+    working: 'Added. Records visitors’ sessions on the published website and sets cookies, never in the editor’s preview.',
+    cookies: true,
+    handover: 'it records visitors’ sessions and sets cookies',
+    fields: [
+      {
+        key: 'projectId',
+        label: 'Project ID',
+        info: 'The ID in your Clarity project’s Settings > Overview, also at the end of its tracking code’s clarity.ms/tag/ address.',
+        placeholder: 'abcde12345',
+        // Room for an address pasted for it, which is kept as the ID alone; the ID itself is at most 16 (CLARITY_ID).
+        max: ADDRESS_MAX,
+        missing: 'Enter the project ID from your Clarity project’s settings.',
+        text: clarityIdText,
+        problem: (v) => (CLARITY_ID.test(v) ? null : 'A Clarity project ID is a short code of letters and digits, such as abcde12345.')
+      }
+    ],
+    // The ID is letters and digits alone, so it needs no escaping. Clarity's queue first, so a call made before its tag
+    // has loaded (the consent signal) waits for it, as Microsoft's own snippet sets it up.
+    tags: (s) =>
+      `<script>window.clarity = window.clarity || function () { (clarity.q = clarity.q || []).push(arguments); };</script>\n<script async src="${CLARITY_TAG}${s.projectId}"></script>`,
+    // Builder's banner asks about analytics alone: advertising storage stays denied.
+    granted: `<script>clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });</script>`,
+    origins: [new URL(CLARITY_TAG).origin, ...CLARITY_REPORTS]
   },
   {
     id: 'googleAnalytics',
@@ -422,9 +476,13 @@ export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
     .map(({ integration: i, settings }) => i.tags(settings));
 }
 
-/** What the integrations add to the published website's <head>, one tag per line. */
-export function integrationHead(site: Pick<SiteDoc, 'integrations'>): string {
+/**
+ * What the integrations add to the published website's <head>, one tag per line: on a site that asks for consent, with
+ * what tells each service the visitor agreed (`granted`), as all of it waits for that.
+ */
+export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
+  const asks = asksConsent(site);
   return usableIntegrations(site)
-    .map(({ integration: i, settings }) => i.tags(settings))
+    .map(({ integration: i, settings }) => (asks && i.granted ? `${i.tags(settings)}\n${i.granted}` : i.tags(settings)))
     .join('\n');
 }

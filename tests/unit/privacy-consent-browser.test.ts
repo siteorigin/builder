@@ -57,10 +57,11 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await browser?.close();
   }, 60_000);
 
-  const open = async (options: { javaScriptEnabled?: boolean; init?: string; head?: string } = {}) => {
+  const open = async (options: { javaScriptEnabled?: boolean; init?: string; head?: string; routes?: (context: BrowserContext) => Promise<void> } = {}) => {
     context = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: options.javaScriptEnabled ?? true });
     context.setDefaultTimeout(5_000);
     if (options.init) await context.addInitScript(options.init);
+    await options.routes?.(context);
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state)) }));
@@ -241,6 +242,53 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await Promise.all([tab.waitForEvent('load'), other.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
     expect(await context.cookies()).toEqual([]);
+  });
+
+  it('loads Microsoft Clarity only once accepted, tells it yes, and tells it no before a withdrawal reloads the page (#3610)', async () => {
+    const clarity = applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', privacyConsent: true, integrations: { clarity: { projectId: 'abcde12345' } } }]).state;
+    const calls = () => tab.evaluate<unknown[][]>(`JSON.parse(localStorage.getItem('clarity-calls') || '[]')`);
+    // Clarity's tag as far as the page sees it: it takes over the queue, keeps each call where a reload leaves it, and
+    // sets its cookies once analytics storage is granted.
+    const fake = `(() => {
+      const log = (args) => localStorage.setItem('clarity-calls', JSON.stringify([...JSON.parse(localStorage.getItem('clarity-calls') || '[]'), args]));
+      const queued = (window.clarity && window.clarity.q) || [];
+      window.clarity = function () {
+        const args = [...arguments];
+        log(args);
+        if (args[0] === 'consentv2' && args[1].analytics_Storage === 'granted') document.cookie = '_clck=abc; path=/', document.cookie = '_clsk=def; path=/';
+      };
+      for (const args of queued) window.clarity(...args);
+      window.order.push('clarity');
+    })();`;
+    // Clarity's hosts are answered from the first page on, so nothing could reach Microsoft before the choice.
+    await open({ head: publishedHead(clarity), routes: (c) => c.route(/^https:\/\/[^/]*clarity\.ms\//, (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: fake }))) });
+    await tab.goto(`${SITE}/blog/post`, { waitUntil: 'load' });
+    await settle();
+    expect(requests).toEqual([]);
+    expect(await calls()).toEqual([]);
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('clarity');
+    expect(requests).toEqual(['https://www.clarity.ms/tag/abcde12345']);
+    await expect.poll(calls).toEqual([['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }]]);
+    expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_clck', '_clsk']);
+    // As Clarity may set them too: on the site's domain, and along the page's path; the site's own cookie stays.
+    await context.addCookies([
+      { name: '_clck', value: 'up', domain: '.consent.test', path: '/' },
+      { name: '_clsk', value: 'along', domain: 'consent.test', path: '/blog' },
+      { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
+    ]);
+    // Withdrawn: Clarity hears no before the page reloads, its cookies go, and the reloaded page loads it no more.
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect(await calls()).toEqual([
+      ['consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' }],
+      ['consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' }]
+    ]);
+    expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
+    expect(requests).toEqual([]);
+    expect(await order()).toEqual([]);
   });
 
   it('leaves cookies alone on a first no, as nothing was accepted to take back', async () => {

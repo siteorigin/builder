@@ -177,6 +177,18 @@ describe('the handover section of an exported README', () => {
     expect(readme.replace(/\n## Handover[\s\S]*?(?=\n## Notices)/, '')).toBe(projectReadme('Harbour Studio', false, undefined, false, true));
   });
 
+  it('says Microsoft Clarity records sessions and sets cookies, and waits for a yes on a site that asks (#3610)', () => {
+    const s = handoverSite();
+    s.site.integrations = { clarity: { projectId: 'abcde12345' } };
+    const off = projectHandover(s, trees(s));
+    expect(off).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions and sets cookies\n');
+    expect(off).not.toContain('abcde12345');
+    s.site.privacyConsent = true;
+    const text = projectHandover(s, trees(s));
+    expect(text).toContain('- Microsoft Clarity: the service’s own account holds the data; it records visitors’ sessions and sets cookies; it loads only after a visitor agrees\n');
+    expect(text).not.toContain('abcde12345');
+  });
+
   it('leaks no credential from an address, a token or a name, and survives odd settings', () => {
     const base = handoverSite();
     const owner: OwnerRef = { kind: 'page', id: base.site.homePageId };
