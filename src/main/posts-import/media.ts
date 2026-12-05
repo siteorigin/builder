@@ -4,6 +4,7 @@
  * WordPress picture is looked for in a copy of the site's uploads folder beside the export, and one that is not there
  * keeps its web address (`download`) for the review to offer fetching, only when the author asks (#2131, download.ts).
  */
+import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import type { SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
@@ -116,8 +117,10 @@ export class MediaTable {
     // The address a download would ask, offered or not; else the file it names, as written (a resized copy is a file of
     // its own where there is no original); else the reference, which one with a scheme means alike from any folder.
     const picture = where.download ? `url:${where.download}` : 'file' in where && where.file ? `path:${where.file}` : `ref:${/^[a-z][a-z0-9+.-]*:/i.test(ref.trim()) ? ref.trim() : id}`;
-    if (media.problem) media.picture = picture;
-    this.pending.push({ media, candidates, picture, ...(download ? { download } : {}), ...(local ? { local } : {}) });
+    // Every row of the plan carries it, and an inline picture's address runs to megabytes.
+    const short = picture.length > 2100 ? `sha256:${createHash('sha256').update(picture).digest('hex')}` : picture;
+    if (media.problem) media.picture = short;
+    this.pending.push({ media, candidates, picture: short, ...(download ? { download } : {}), ...(local ? { local } : {}) });
     return key;
   }
 
@@ -153,7 +156,7 @@ export class MediaTable {
     const at = segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads');
     if (at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
     // A path from the site's root: the folder itself, or a static site's static/ or public/ folder.
-    return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], file: `${path.startsWith('/') ? '/' : ''}${segs.join('/')}`, download };
+    return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], file: segs.join('/'), download };
   }
 
   /** Find each picture's file. */
