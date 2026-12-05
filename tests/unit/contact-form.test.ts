@@ -2373,7 +2373,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
     it('waits for the reports before the page after sending, a second at most', async () => {
       const props = { ...PROPS, redirect: { href: '/thanks/' } };
       await withForm(props, async ({ page, field, button, nextPost }) => {
-        await page.evaluate(`window.report = new Promise((done) => (window.reported = done))`);
+        await page.evaluate(`void (window.report = new Promise((done) => (window.reported = done)))`);
         await fill(field);
         await button.click();
         await (await nextPost()).respond(200);
@@ -2383,7 +2383,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       });
       // A report that never settles holds the visitor a second, then they go.
       await withForm(props, async ({ page, field, button, nextPost }) => {
-        await page.evaluate(`window.report = new Promise(() => {})`);
+        await page.evaluate(`void (window.report = new Promise(() => {}))`);
         await fill(field);
         await button.click();
         const post = await nextPost();

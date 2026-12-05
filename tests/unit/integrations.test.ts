@@ -221,6 +221,10 @@ describe('the analytics services', () => {
     }
   });
 
+  it('knows which services count the forms the website sends (#3613)', () => {
+    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'umami', 'googleAnalytics']);
+  });
+
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {
     const s = fresh();
     for (const [patch, message] of [
