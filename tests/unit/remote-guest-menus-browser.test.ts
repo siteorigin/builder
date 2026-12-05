@@ -120,7 +120,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     return page.locator('[role="option"] .cmdk-label').allTextContents();
   };
   const COMMANDS = ['Leave live session…', 'Close project', 'New project…', 'Open project…', 'Preview at phone width', 'AI chat', 'Site styles', 'Redirects', 'Add page…', 'Publish or export your website…', 'Version history…', 'Save version…', 'Project brief', 'Undo', 'Redo', 'Create component…', 'Project health…', 'App settings…', 'Find and replace…', 'Show the page outline'];
-  const PANELS = ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Assets panel', 'Show the SEO panel'];
+  const PANELS = ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Components panel', 'Show the Assets panel', 'Show the SEO panel'];
   /** Which of `labels` the menu lists, each searched for on its own. */
   const listed = async (labels: string[]) => {
     const out: string[] = [];

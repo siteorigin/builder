@@ -44,7 +44,7 @@ import { Tooltip } from '../components/Tooltip';
  * Commands Content mode (#2403) leaves out: each adds to a page, makes a component, or opens Site styles or Site settings,
  * whose changes it refuses too.
  */
-const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert']);
+const DESIGN_COMMANDS: ReadonlySet<string> = new Set(['newpage', 'newcomponent', 'styles', 'paste', 'panel:insert', 'panel:components']);
 /** The AI's own commands, which AI features off take away (#3385). The working notes stay saved in Site settings. */
 const AI_COMMANDS: ReadonlySet<string> = new Set(['ai', 'ai:new', 'ai:manage', 'ai:ask', 'ai:site', 'brief-notes']);
 
@@ -209,6 +209,7 @@ const PANEL_WORDS: Record<string, string> = {
   posts: 'collections blog posts entries external sources articles',
   assets: 'images fonts documents media storage files uploads',
   insert: 'components elements blocks add',
+  components: 'library components blocks header footer theme saved designs',
   seo: 'search engine meta titles descriptions',
   layers: 'tree structure outline'
 };

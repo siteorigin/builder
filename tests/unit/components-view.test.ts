@@ -1,0 +1,177 @@
+/**
+ * The Components tab's view of the library (#3469): its four groups, fork families nested under Your components, the
+ * theme's installed components and the rest of its catalogue as one list, each card's one badge and reach line, and
+ * the search and filters that narrow them.
+ */
+import { describe, expect, it } from 'vitest';
+import type { OwnerRef, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import type { SavedComponent } from '@shared/api';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
+import { badgeOf, componentsFilters, componentsView, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
+
+const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
+const page = (id: string): OwnerRef => ({ kind: 'page', id });
+
+/**
+ * A blank site with an About page: a Promo design placed on Home and About, a Spare design placed nowhere, a Badge
+ * code component, a copy of Promo, an AI-made Hero band, and a copy of the theme's Callout.
+ */
+function site() {
+  let s = createStarterState('blank', 'Expo', false);
+  const home = page(s.site.homePageId);
+  let r = run(s, { type: 'page.create', title: 'About' });
+  const about = page(r.results[0].pageId as string);
+  r = run(r.state, { type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' });
+  r = run(r.state, { type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Promo' });
+  const promo = r.results[0].definitionId as string;
+  r = run(r.state, { type: 'node.insert', owner: about, parentId: null, definitionId: promo });
+  r = run(r.state, { type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' });
+  r = run(r.state, { type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Spare' });
+  const spare = r.results[0].definitionId as string;
+  const onHome = Object.values(r.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === spare)!.id;
+  r = run(r.state, { type: 'node.remove', owner: home, nodeId: onHome }, { type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' });
+  const badge = r.results[1].definitionId as string;
+  s = structuredClone(r.state);
+  // A copy of Promo (Make unique), an AI-made design, and a copy of one of the theme's designs (Edit everywhere).
+  s.components.pc_copy = { ...structuredClone(s.components[promo]), id: 'pc_copy', name: 'Promo copy', provenance: { forkedFrom: promo, createdBy: 'user' } };
+  s.components.pc_ai = { ...structuredClone(s.components[spare]), id: 'pc_ai', name: 'Hero band', description: 'A tall opening band', tags: ['banner'], provenance: { createdBy: 'ai' } };
+  const callout = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId !== 'layout.section' && d.category !== 'shell')!;
+  s.components.pc_mine = { ...structuredClone(s.components[spare]), id: 'pc_mine', name: 'My band', provenance: { forkedFrom: callout.id, createdBy: 'user' } };
+  return { s, home, about, promo, spare, badge, callout };
+}
+
+const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name'>): SavedComponent => ({ digest: 'a'.repeat(24), role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', ...over });
+const SAVED = [saved({ id: 'sc_zebra0001', name: 'Zebra band', from: 'Old site', category: 'conversion', tags: ['pricing'] }), saved({ id: 'sc_alpha0001', name: 'Alpha card' })];
+
+const Q = (over: Partial<ComponentsQuery> = {}): ComponentsQuery => ({ query: '', filter: 'all', themeInUse: false, developerMode: false, ...over });
+const rowsOf = (groups: ReturnType<typeof componentsView>, id: string) => groups.find((g) => g.id === id)!.rows;
+const namesOf = (groups: ReturnType<typeof componentsView>, id: string) => rowsOf(groups, id).map((r) => r.entry.name);
+const entry = (lib: readonly LibraryEntry[], name: string) => lib.find((e) => e.name === name)!;
+
+describe('the Components tab’s groups (#3469)', () => {
+  it('lists Your components with copies nested, the header and footer, the theme’s whole catalogue, and the personal library, in that order', () => {
+    const { s } = site();
+    const lib = componentLibrary(s, { saved: SAVED });
+    const groups = componentsView(lib, s, Q());
+    expect(groups.map((g) => g.label)).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    expect(rowsOf(groups, 'own').map((r) => [r.entry.name, r.depth])).toEqual([
+      ['Badge', 0],
+      ['Hero band', 0],
+      ['My band', 0],
+      ['Promo', 0],
+      ['Promo copy', 1],
+      ['Spare', 0]
+    ]);
+    expect(rowsOf(groups, 'shell').length).toBeGreaterThan(0);
+    // The installed theme components and the rest of the catalogue read as one list, by name.
+    const theme = rowsOf(groups, 'theme').map((r) => r.entry);
+    expect(theme.some((e) => e.source === 'theme') && theme.some((e) => e.source === 'catalog')).toBe(true);
+    expect(theme.map((e) => e.name)).toEqual([...theme.map((e) => e.name)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })));
+    // The personal library in the order it was listed.
+    expect(namesOf(groups, 'saved')).toEqual(['Zebra band', 'Alpha card']);
+    for (const g of groups) expect(g.total).toBe(g.rows.length);
+  });
+
+  it('narrows the theme group to the components this site uses with its own In use toggle', () => {
+    const { s } = site();
+    const groups = componentsView(componentLibrary(s), s, Q({ themeInUse: true }));
+    const theme = rowsOf(groups, 'theme').map((r) => r.entry);
+    expect(theme.length).toBeGreaterThan(0);
+    expect(theme.every(inUse)).toBe(true);
+    expect(theme.some((e) => e.source === 'catalog')).toBe(false);
+    // The other groups are left as they were.
+    expect(namesOf(groups, 'own')).toContain('Spare');
+  });
+});
+
+describe('the Components tab’s search and filters', () => {
+  it('searches name, description, tags and category, the personal library’s included', () => {
+    const { s } = site();
+    const lib = componentLibrary(s, { saved: SAVED });
+    expect(namesOf(componentsView(lib, s, Q({ query: 'hero' })), 'own')).toEqual(['Hero band']);
+    expect(namesOf(componentsView(lib, s, Q({ query: 'tall opening' })), 'own')).toEqual(['Hero band']);
+    expect(namesOf(componentsView(lib, s, Q({ query: 'banner' })), 'own')).toEqual(['Hero band']);
+    expect(namesOf(componentsView(lib, s, Q({ query: 'pricing' })), 'saved')).toEqual(['Zebra band']);
+    // By its category's key and its label.
+    expect(searchText(entry(lib, 'Zebra band'))).toMatch(/conversion/i);
+    const shell = componentsView(lib, s, Q({ query: 'shell' }));
+    expect(rowsOf(shell, 'shell').length).toBeGreaterThan(0);
+    // A search that finds nothing leaves every group empty.
+    expect(componentsView(lib, s, Q({ query: 'zzzz-nothing' })).every((g) => !g.rows.length)).toBe(true);
+  });
+
+  it('offers All, In use, Unused and Made with AI, and Code only in Developer mode', () => {
+    expect(componentsFilters(false).map((f) => f.label)).toEqual(['All', 'In use', 'Unused', 'Made with AI']);
+    expect(componentsFilters(true).map((f) => f.label)).toEqual(['All', 'In use', 'Unused', 'Made with AI', 'Code']);
+  });
+
+  it('filters by usage, by the AI, and by code', () => {
+    const { s } = site();
+    const lib = componentLibrary(s, { saved: SAVED });
+    const used = componentsView(lib, s, Q({ filter: 'used' }));
+    // Spare is needed by nothing here, so it is unused; Promo and its copy's original are placed.
+    expect(namesOf(used, 'own')).toEqual(['Promo']);
+    expect(rowsOf(used, 'saved')).toEqual([]);
+    expect(rowsOf(used, 'theme').every((r) => r.entry.source === 'theme')).toBe(true);
+    const unused = componentsView(lib, s, Q({ filter: 'unused' }));
+    // A copy whose original is filtered out starts a family of its own.
+    expect(rowsOf(unused, 'own').map((r) => [r.entry.name, r.depth])).toEqual([
+      ['Badge', 0],
+      ['Hero band', 0],
+      ['My band', 0],
+      ['Promo copy', 0],
+      ['Spare', 0]
+    ]);
+    expect(namesOf(unused, 'saved')).toEqual(['Zebra band', 'Alpha card']);
+    expect(rowsOf(unused, 'theme').some((r) => r.entry.source === 'catalog')).toBe(true);
+    const ai = componentsView(lib, s, Q({ filter: 'ai' }));
+    expect(ai.flatMap((g) => g.rows.map((r) => r.entry.name))).toEqual(['Hero band']);
+    expect(componentsView(lib, s, Q({ filter: 'code', developerMode: true })).flatMap((g) => g.rows.map((r) => r.entry.name))).toEqual(['Badge']);
+    // Outside Developer mode, Code is not offered and narrows nothing.
+    expect(componentsView(lib, s, Q({ filter: 'code' }))).toEqual(componentsView(lib, s, Q()));
+  });
+});
+
+describe('a Components card', () => {
+  it('shows at most one badge, the first that holds', () => {
+    const { s, callout } = site();
+    const lib = componentLibrary(s, { saved: SAVED });
+    const badge = (name: string) => badgeOf(entry(lib, name))?.label ?? null;
+    expect(badge('Hero band')).toBe('Made with AI');
+    expect(badge('Badge')).toBe('Code');
+    expect(badge('My band')).toBe(`Copy of the theme’s ${callout.name}`);
+    expect(badge('Spare')).toBe('Unused');
+    expect(badge('Promo')).toBeNull();
+    // A copy of the project's own component has no badge of its own for it: it sits under its original.
+    expect(badge('Promo copy')).toBe('Unused');
+    // The theme's catalogue and the personal library aren't called unused: they aren't the site's yet.
+    expect(lib.filter((e) => e.source === 'catalog' || e.source === 'saved').every((e) => badgeOf(e) === null)).toBe(true);
+    // Made with AI comes before Code.
+    const both = structuredClone(s);
+    both.components.pc_ai = { ...both.components.pc_ai, kind: 'code', source: '<div />\n', tree: undefined };
+    expect(badgeOf(entry(componentLibrary(both), 'Hero band'))?.label).toBe('Made with AI');
+  });
+
+  it('puts Update available first', () => {
+    const { s, callout } = site();
+    const [installed] = componentLibrary(s, { updates: { available: [{ id: callout.id }], kept: [] } as never }).filter((e) => e.key === `def:${callout.id}`);
+    expect(badgeOf(installed)?.label).toBe('Update available');
+  });
+
+  it('says how far a component reaches, or where it stands when it is placed nowhere', () => {
+    const { s } = site();
+    const lib = componentLibrary(s, { saved: SAVED });
+    expect(reachLine(entry(lib, 'Promo'))).toBe('2 placements on 2 pages');
+    expect(reachLine(entry(lib, 'Spare'))).toBe('Not placed anywhere yet');
+    expect(reachLine(entry(lib, 'Zebra band'))).toBe('Saved from Old site');
+    expect(reachLine(entry(lib, 'Alpha card'))).toBe('In your library');
+    expect(reachLine(lib.find((e) => e.source === 'catalog')!)).toBe('Not on this site yet');
+    // A component only code needs says so.
+    const needed = structuredClone(s);
+    needed.components[Object.keys(needed.components).find((id) => needed.components[id].name === 'Badge')!].dependencies = [Object.keys(needed.components).find((id) => needed.components[id].name === 'Spare')!];
+    expect(reachLine(entry(componentLibrary(needed), 'Spare'))).toBe('Needed by code');
+  });
+});

@@ -65,8 +65,8 @@ export const api = transport.api;
 /** What a closed project left in this renderer, given back once Welcome has stood a while (lib/release-memory.ts, #1941). */
 export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());
 
-export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'assets' | 'seo' | 'site';
-const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'assets', 'seo', 'site'];
+export type LeftTab = 'pages' | 'posts' | 'layers' | 'insert' | 'components' | 'assets' | 'seo' | 'site';
+const LEFT_TABS: readonly LeftTab[] = ['pages', 'posts', 'layers', 'insert', 'components', 'assets', 'seo', 'site'];
 export type { PostRef };
 export type RightTab = 'inspect' | 'styles';
 /** Every view of the right panel, in the order the dock shows them: the Inspector first, as the view a new window opens on. The AI has a column of its own (#2895). */

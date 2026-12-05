@@ -6071,6 +6071,8 @@ export class Controller {
           name: c.name,
           ...(c.description ? { description: c.description } : {}),
           role: c.role,
+          ...(c.category ? { category: c.category } : {}),
+          ...(c.tags?.length ? { tags: c.tags } : {}),
           // The component saved is the package's root: the one with the ID it had in the project it was saved from.
           kind: c.definitions.find((d) => d.id === c.origin.definitionId)!.kind,
           ...(c.lineage ? { lineage: c.lineage } : {}),
@@ -6104,6 +6106,8 @@ export class Controller {
         name: def.name,
         ...(def.description ? { description: def.description } : {}),
         role: definitionRole(state, definitionId),
+        category: def.category,
+        ...(def.tags.length ? { tags: def.tags } : {}),
         definitions: packagedDefinitions(pkg.definitions),
         from: projectDisplayName(state),
         origin: { projectId: state.manifest.projectId, definitionId },
