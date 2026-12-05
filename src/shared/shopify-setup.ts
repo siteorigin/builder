@@ -201,7 +201,7 @@ export type ShopifyEndpointsResult = { ok: true; files: string[]; message?: stri
 export function shopifyDeliveryStop(connection: { mode?: unknown; connectionId?: unknown } | undefined, demoFor: string | null): string | null {
   if (!connection || connection.mode !== 'mock') return null;
   if (demoFor !== null && demoFor === connection.connectionId) return null;
-  return 'This site sells from a Mock.shop demo store, whose products are samples and whose checkout is not real, so its website is not delivered as a shop. Connect your Shopify store in Site settings > Shopify, or turn on Allow publishing a demo website there to deliver one labelled as a demo.';
+  return 'This site sells from a Mock.shop demo store, whose products are samples and whose checkout is not real, so its website is not delivered as a shop. Connect your Shopify store in Site settings > Shopify, or turn on Allow publishing a demo website there to deliver one labeled as a demo.';
 }
 
 // ---------------------------------------------------------------------------

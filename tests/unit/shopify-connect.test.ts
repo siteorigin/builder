@@ -251,6 +251,6 @@ describe('around the connection', () => {
     expect(shopifyDeliveryStop(CANDLES, null)).toMatch(/Mock\.shop demo store/);
     expect(shopifyDeliveryStop(CANDLES, 'shop-d1')).toBeNull();
     // Allowed for another connection (the demo before a switch) is not allowed for this one.
-    expect(shopifyDeliveryStop(CANDLES, 'shop-d0')).toMatch(/Allow a demo website/);
+    expect(shopifyDeliveryStop(CANDLES, 'shop-d0')).toMatch(/Allow publishing a demo website/);
   });
 });

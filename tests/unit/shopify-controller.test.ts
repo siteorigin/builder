@@ -244,12 +244,12 @@ describe('delivering a demo store’s website', () => {
     expect(live.ok, live.message).toBe(true);
     await connect(c, DEMO);
     // Already a demo store's: stopped before anything is staged, until a demo of it is allowed.
-    expect(await c.exportStatic('folder')).toMatchObject({ ok: false, message: expect.stringContaining('Allow a demo website') });
+    expect(await c.exportStatic('folder')).toMatchObject({ ok: false, message: expect.stringContaining('Allow publishing a demo website') });
     expect(c.shopifyAllowDemo(true, key)).toEqual({ ok: true, demoAllowed: true });
     const allowed = await c.exportStatic('folder');
     expect(allowed.ok, allowed.message).toBe(true);
     // Allowed for that connection alone: another demo store asks again.
     await connect(c, { ...DEMO, connectionId: 'shop-demo2', shopDomain: 'coffee.mock.shop' });
-    expect(await c.exportStatic('folder')).toMatchObject({ ok: false, message: expect.stringContaining('Allow a demo website') });
+    expect(await c.exportStatic('folder')).toMatchObject({ ok: false, message: expect.stringContaining('Allow publishing a demo website') });
   });
 });

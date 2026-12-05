@@ -165,10 +165,10 @@ function Thumb({ url }: { url: string | null }): ReactNode {
 function Catalogue({ shop }: { shop: ShopifyShop }): ReactNode {
   if (!shop.products.length && !shop.collections.length) return null;
   return (
-    <div className="shopify-catalogue">
+    <div className="shopify-catalog">
       {shop.products.length > 0 && (
         <>
-          <p className="shopify-catalogue-label">
+          <p className="shopify-catalog-label">
             Products <span>{shop.moreProducts ? `· the first ${shop.products.length}` : `· ${shop.products.length}`}</span>
           </p>
           <ul className="shopify-sample">
@@ -176,7 +176,7 @@ function Catalogue({ shop }: { shop: ShopifyShop }): ReactNode {
               <li key={p.id}>
                 <Thumb url={p.imageUrl} />
                 <span className="shopify-sample-text">
-                  <span className="shopify-sample-title" title={p.title}>
+                  <span className="shopify-sample-title">
                     {p.title}
                   </span>
                   {p.price && <span className="shopify-sample-price">{formatMoney(p.price, 'en')}</span>}
@@ -188,7 +188,7 @@ function Catalogue({ shop }: { shop: ShopifyShop }): ReactNode {
       )}
       {shop.collections.length > 0 && (
         <p className="shopify-collections">
-          <span className="shopify-catalogue-label">Collections</span> {shop.collections.map((c) => c.title).join(', ')}
+          <span className="shopify-catalog-label">Collections</span> {shop.collections.map((c) => c.title).join(', ')}
           {shop.moreCollections ? ', and more' : ''}
         </p>
       )}
@@ -413,7 +413,7 @@ function ConnectForm({ opening, current, currentName, purpose, onDone, onCancel,
       {/* Once a store has passed, the note beside the switch says what it changes; said here too it would be read twice. */}
       {purpose === 'switch' && current && <p className="shopify-text">Layouts and styles stay as they are.{passNote ? '' : ` Components showing products or collections from ${was} need them chosen again from the new store.`}</p>}
       {path === 'demo' && (
-        <Field label="Sample catalogue" hint="Its products are Shopify’s samples, and its checkout is not real." controlId={`${id}-demo`}>
+        <Field label="Sample catalog" hint="Its products are Shopify’s samples, and its checkout is not real." controlId={`${id}-demo`}>
           <select
             id={`${id}-demo`}
             className="select"
@@ -620,7 +620,7 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
       <p className="ss-group-label">Server endpoints</p>
       {none ? (
         <>
-          <p className="shopify-text">Installs {SHOPIFY_ENDPOINTS.map((x) => x.route).join(', ')} in the site’s own code, so its pages can read the catalogue and keep a visitor’s cart through the site’s server.</p>
+          <p className="shopify-text">Installs {SHOPIFY_ENDPOINTS.map((x) => x.route).join(', ')} in the site’s own code, so its pages can read the catalog and keep a visitor’s cart through the site’s server.</p>
           {tokenField}
           <div className="shopify-actions">{install('Install endpoints', 'Installed the Shopify endpoints.', true)}</div>
         </>

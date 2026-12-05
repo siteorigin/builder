@@ -8,7 +8,7 @@
   .shopify-settings,
   .shopify-connect,
   .shopify-create,
-  .shopify-catalogue {
+  .shopify-catalog {
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -20,7 +20,7 @@
   .shopify-create {
     gap: 10px;
   }
-  .shopify-catalogue {
+  .shopify-catalog {
     gap: 8px;
   }
 
@@ -312,22 +312,22 @@
 
   /* The catalogue sample: a few rows, each a thumbnail, its title (two lines at most) and its price. */
   /* The catalogue and the demo switch are parts of their own, each under a rule, as a form being edited is. */
-  .shopify-catalogue,
+  .shopify-catalog,
   .shopify-settings > .ss-group {
     padding-top: 12px;
     border-top: 1px solid var(--border);
   }
   /* A draft's sample belongs to the form it follows: no rule of its own, which would make it the saved store's. */
-  .shopify-connect > .shopify-catalogue {
+  .shopify-connect > .shopify-catalog {
     padding-top: 2px;
     border-top: 0;
   }
-  .shopify-catalogue-label {
+  .shopify-catalog-label {
     font-size: 12px;
     font-weight: 600;
     color: var(--text);
   }
-  .shopify-catalogue-label > span {
+  .shopify-catalog-label > span {
     font-weight: 400;
     color: var(--text-3);
   }
@@ -380,7 +380,7 @@
     line-height: 1.5;
     color: var(--text-2);
   }
-  .shopify-collections .shopify-catalogue-label {
+  .shopify-collections .shopify-catalog-label {
     margin-right: 4px;
   }
 
