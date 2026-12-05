@@ -522,6 +522,18 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     return { body, ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}), notes: [...reportNotes(report), ...links.list(), ...layoutNotes] };
   };
 
+  /**
+   * The pictures an item is shared with (#2230): each of those `named`, by the attachment the export lists or else the
+   * address beside it, the attachment's own file first, as the kept address may be a size of it the folder has. Each is
+   * looked for in the chosen folder with the text's pictures. A note says when the export lists none of them.
+   */
+  const sharing = (named: Array<{ id: string; url: string }>): { keys: { socialImages?: string[] }; notes: string[] } => {
+    const refs = [...new Set(named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])]))];
+    const socialImages = refs.map((ref) => media.key(ref));
+    const notes = !socialImages.length && named.some(({ id }) => id) ? ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'] : [];
+    return { keys: socialImages.length ? { socialImages } : {}, notes };
+  };
+
   while (accepted.length) {
     const { item, key, status } = accepted.shift()!;
     const ownLink = childText(item, 'link').trim();
@@ -529,10 +541,12 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled post';
     const about = seoItem(item, title);
     const search = wordpressSeo(item, about, ownLink, siteOrigin);
+    // Its SEO plugin's picture alone (#3645): without one, a post is shared with its featured picture as it is.
+    const shared = sharing(wordpressSocialImages(item));
     const read = readText(item);
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
-      add({ ...failed, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes] });
+      add({ ...failed, ...shared.keys, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes, ...shared.notes] });
       continue;
     }
     const thumb = metaValue(item, '_thumbnail_id');
@@ -542,7 +556,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const thumbAlt = thumbPicture?.alt.replace(/\s+/g, ' ').trim();
     const login = childText(item, 'dc:creator').trim();
     const { date } = about;
-    const notes = [...read.notes, ...search.notes];
+    const notes = [...read.notes, ...search.notes, ...shared.notes];
     if (thumbId && !thumbUrl) notes.push('Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.');
     add({
       key,
@@ -562,6 +576,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...filing(item),
       body: read.body,
       ...(thumbUrl ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) } : thumbId ? { featuredLost: true } : {}),
+      ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
       notes
@@ -580,15 +595,10 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const search = wordpressSeo(item, seoItem(item, title), ownLink, siteOrigin);
     const read = readText(item, true);
     const failed = 'failed' in read;
-    // The pictures it is shared with (#2230): its SEO plugin's, by the attachment the export lists or else the address
-    // the plugin kept, then its featured picture. Each is looked for in the chosen folder with the text's pictures.
+    // The pictures it is shared with (#2230): its SEO plugin's, then its featured picture.
     const thumb = metaValue(item, '_thumbnail_id');
     const thumbId = thumb ? childText(thumb, 'wp:meta_value').trim() : '';
-    const named = [...wordpressSocialImages(item), ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])];
-    // The attachment's own file first, then the address the plugin kept, which may be a size of it the folder has.
-    const refs = [...new Set(named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])]))];
-    const socialImages = refs.map((ref) => media.key(ref));
-    const sharingNotes = !socialImages.length && named.some(({ id }) => id) ? ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'] : [];
+    const shared = sharing([...wordpressSocialImages(item), ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])]);
     const parent = childText(item, 'wp:post_parent').trim();
     const menuOrder = Number(childText(item, 'wp:menu_order').trim());
     sourcePages.push({
@@ -605,11 +615,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
       body: failed ? [] : read.body,
       ...(!failed && read.widgets ? { widgets: read.widgets, ...(read.builder ? { builder: read.builder } : {}) } : {}),
-      ...(socialImages.length ? { socialImages } : {}),
+      ...shared.keys,
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
-      notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...sharingNotes]
+      notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...shared.notes]
     });
   }
   await media.resolve();

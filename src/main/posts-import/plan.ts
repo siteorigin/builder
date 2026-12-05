@@ -96,6 +96,8 @@ export interface PlannedPost {
   featured?: string;
   /** What the featured picture shows, as the source describes it. */
   featuredAlt?: string;
+  /** The media key of the picture it is shared with on social media, when its source names one of its own (#3645). */
+  socialImage?: string;
   /**
    * The old address kept working for it. For a post already here: an address the source gives it now that nothing
    * sends on to it yet, kept working only when the post is updated (#2276, see selectPlan).
@@ -520,6 +522,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   const used = new Set<string>();
   for (const p of posts) {
     if (p.featured) used.add(p.featured);
+    if (p.socialImage) used.add(p.socialImage);
     for (const b of p.body) if (isImageBlock(b)) used.add(b.assetId);
   }
   // The new pages' pictures come in whichever way the posts go.
@@ -1055,6 +1058,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         keepFeatured = true;
       }
     }
+    // A post already here whose text could not be read is left as it is, its pictures with it.
+    const socialImage = was && p.unread ? undefined : sharingPicture(p, media, missing, notes);
+    if (socialImage) used.add(socialImage);
     const { terms } = termsOf[i];
     notes.push(...termsOf[i].notes);
     if (was && p.unread) notes.push('Its text could not be read this time, so updating leaves the post already here as it is.');
@@ -1153,6 +1159,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       linksEntries,
       ...(featured ? { featured } : {}),
       ...(featuredAlt ? { featuredAlt } : {}),
+      ...(socialImage ? { socialImage } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress } : {}),
       ...(addressRedirects.length ? { addressRedirects } : {}),
@@ -1193,7 +1200,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
     const { sections, cut, textCut, sectionsCut, widgets } = pageTexts[i];
     notes.push(...pageTexts[i].notes);
-    const socialImage = pageSocialImage(p, media, missing, notes);
+    const socialImage = sharingPicture(p, media, missing, notes);
     const draft = p.draft || cut;
     const draftReason = p.draftReason ?? (textCut ? 'its text was longer than a page holds, so it was cut' : sectionsCut ? `it has more ${p.builder ?? 'Page Builder'} sections than a page is given, so some were left out` : undefined);
     if (!draft) notes.push(...draftPageNotes(pageTexts[i].linked), ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries));
@@ -2155,10 +2162,10 @@ function pagePictures(pages: PlannedPage[]): string[] {
 }
 
 /**
- * The picture page `p` is shared with on social media (#2230): the first it names that was found in the chosen folder.
- * One wanted before it that was not found is named, in `missing` too.
+ * The picture post or page `p` is shared with on social media (#2230): the first it names that was found in the chosen
+ * folder. One wanted before it that was not found is named, in `missing` too, once however else the item shows it.
  */
-function pageSocialImage(p: SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], notes: string[]): string | undefined {
+function sharingPicture(p: SourcePost | SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], notes: string[]): string | undefined {
   const wanted = p.socialImages ?? [];
   const found = wanted.find((k) => media.get(k)?.path);
   const first = wanted[0];
@@ -2166,7 +2173,7 @@ function pageSocialImage(p: SourcePage, media: Map<string, SourceMedia>, missing
   const m = media.get(first);
   const ref = m?.ref ?? first;
   const problem = m?.problem ?? 'it was not found';
-  missing.push({ post: p.title, key: p.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
+  if (!missing.some((x) => x.key === p.key && x.ref === ref)) missing.push({ post: p.title, key: p.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
   const named = (r: string) => (r.length > 80 ? `${r.slice(0, 80)}…` : r);
   notes.push(found ? `Its sharing picture (${named(ref)}) was left out: ${problem}. It is shared with ${named(media.get(found)!.ref)} instead.` : `Its sharing picture (${named(ref)}) was left out: ${problem}.`);
   return found;
@@ -2581,6 +2588,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   for (const p of plan.posts) {
     if (p.existing) continue;
     const featured = p.featured ? assetIds.get(p.featured) : undefined;
+    const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
     ops.push({
       type: 'entry.create',
       collectionId: c.id,
@@ -2596,6 +2604,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       terms: p.terms,
       ...(p.linksEntries ? {} : { body: body(p) }),
       ...seoFields(p.seo),
+      ...(socialImage ? { socialImage } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.imported ? { imported: p.imported } : {})
     } as EditOperation);
@@ -2606,6 +2615,8 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       // WordPress post its status there too, published or not (#2276), and the search settings the source gives. Its
       // address, old addresses, other search settings and own fields stay.
       const featured = p.featured ? assetIds.get(p.featured) : undefined;
+      // The source's sharing picture replaces the one here; with none to bring, the post keeps its own.
+      const socialImage = p.socialImage ? assetIds.get(p.socialImage) : undefined;
       ops.push({
         type: 'entry.update',
         collectionId: c.id,
@@ -2620,7 +2631,8 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         ...(featured ? { featuredImage: featured, featuredImageAlt: p.featuredAlt ?? null } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),
         terms: p.terms,
         body: body(p),
-        ...seoFields(p.seo, true)
+        ...seoFields(p.seo, true),
+        ...(socialImage ? { socialImage } : {})
       } as EditOperation);
     } else if (p.linksEntries) ops.push({ type: 'entry.update', collectionId: c.id, entryId: p.entryId, body: body(p) } as EditOperation);
   }

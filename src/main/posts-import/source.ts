@@ -77,6 +77,11 @@ export interface SourcePost {
   featuredAlt?: string;
   /** It names a featured picture the export does not include, so none can be read for it. */
   featuredLost?: boolean;
+  /**
+   * The pictures its SEO plugin shares it on social media with, as media keys, most wanted first (#3645). Its featured
+   * picture is not among them: a post with no sharing picture of its own is shared with that.
+   */
+  socialImages?: string[];
   /** The address it had on the old site, when that was a path a static site can have. */
   oldPath?: string;
   /**
