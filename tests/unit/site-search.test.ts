@@ -934,6 +934,14 @@ describe('tables and layout words on collection routes (#3442)', () => {
     expect(routes(searchPages(await loadPages(), 'Stoneware cell'))).toEqual(['/classes/']);
   });
 
+  it('reads a table of any size in a layout', () => {
+    const s = structuredClone(insert(records('structured'), 'template', 'Porcelain'));
+    const placed = Object.values(s.collections.classes.settings.template.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'data.table') as InstanceNode;
+    const columns = Array.from({ length: 12 }, (_, c) => ({ id: `col_${c}`, label: `Column ${c}` }));
+    placed.props.table = { columns, rows: Array.from({ length: 15000 }, (_, r) => ({ id: `row_${r}`, cells: Object.fromEntries(columns.map((c) => [c.id, `Cell ${r}-${c.id}`])) })) };
+    expect(textAt(s, '/classes/wheel-class/')).toContain('Cell 14999-col_11');
+  });
+
   it('leaves out a table hidden at every size', () => {
     let s = insert(insert(apply(records('structured'), [{ type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation]), 'template', 'Porcelain'), 'archive', 'Stoneware');
     s = structuredClone(s);

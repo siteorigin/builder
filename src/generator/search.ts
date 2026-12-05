@@ -340,7 +340,8 @@ export function entryText(state: ProjectState, collection: Collection, entry: En
   // the text itself is read once, from the entry.
   const article = entryArticle(state, collection, entry, { body: true });
   const lines = [oneLine(entry.excerpt), showsBody(collection, article) ? oneLine(plain(entry.body)) : ''];
-  lines.push(...treeLines(state, article, { template: collection.settings.template }));
+  // One at a time: a large table's lines are more than one call takes as arguments.
+  for (const line of treeLines(state, article, { template: collection.settings.template })) lines.push(line);
   // The names of its terms, in every grouping, whether or not its page shows them: visitors look for an entry by the
   // category, tag or region it is filed under.
   for (const taxonomy of Object.keys(collection.settings.taxonomies ?? {})) lines.push(oneLine(entryTermLabels(collection, entry, taxonomy).join(', ')));
