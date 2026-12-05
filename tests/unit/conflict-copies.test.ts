@@ -67,6 +67,9 @@ const KEPT = [
   '.siteorigin/cache/deps.json',
   '.siteorigin/lock.json',
   '.siteorigin/state.json',
+  '.vercel/output/config.json',
+  '.netlify/v1/config.json',
+  '.wrangler/deploy/config.json',
   '.siteorigin/history 2/history.json',
   '.siteorigin/notes 2.json',
   'siteorigin 2/site.json',
@@ -97,6 +100,9 @@ describe('which names are a cloud drive’s conflict copies', () => {
     expect(conflictCopyOf('lock 10.json', 'file')).toBe('lock.json');
     for (const name of ['node_modules', 'node_modules 1', 'node_modules 02', 'node_modules 2b', 'node_modules-2', ' 2']) expect(conflictCopyOf(name), name).toBeNull();
     for (const name of ['lock.json', 'lock 1.json', 'lock 2', 'lock.json 2', 'lock 2.json.bak']) expect(conflictCopyOf(name, 'file'), name).toBeNull();
+    // A copy of a copy is of the copy, never of the original: one number at a time.
+    expect(conflictCopyOf('node_modules 2 3')).toBe('node_modules 2');
+    expect(conflictCopyOf('lock 2 3.json', 'file')).toBe('lock 2.json');
   });
 });
 
@@ -107,7 +113,16 @@ describe('removing the conflict copies of what the app generates', () => {
     const removed = await removeConflictCopies(dir);
     const copies = ['node_modules 2', 'node_modules 3', 'node_modules 12', '.svelte-kit 2', 'build 2', '.siteorigin/cache 2', '.siteorigin/lock 2.json', '.siteorigin/lock 3.json', '.siteorigin/state 2.json', '.vercel/output 2', '.netlify/v1 2', '.wrangler/deploy 2'];
     expect(removed.map((p) => relative(dir, p).split(sep).join('/')).sort()).toEqual(copies.sort());
+    for (const p of removed) expect(existsSync(p), p).toBe(false);
     expect(tree(dir)).toEqual([...KEPT].sort());
+  });
+
+  it('keeps a copy with no original beside it, or one of another kind: it may be the author’s own', async () => {
+    const dir = temp('lone');
+    files(dir, ['build 2/index.html', '.siteorigin/cache 2/deps.json', '.siteorigin/lock 2.json', 'node_modules', '.svelte-kit 2/x.js', '.svelte-kit/x.js']);
+    const removed = await removeConflictCopies(dir);
+    expect(removed).toEqual([join(dir, '.svelte-kit 2')]);
+    expect(tree(dir)).toEqual(['.siteorigin/cache 2/deps.json', '.siteorigin/lock 2.json', '.svelte-kit/x.js', 'build 2/index.html', 'node_modules']);
   });
 
   it('never removes a link of a copy’s name nor anything through one, nor a copy of the wrong kind', async () => {
@@ -116,28 +131,33 @@ describe('removing the conflict copies of what the app generates', () => {
     files(outside, ['cache 2/deps.json', 'x.js']);
     symlinkSync(outside, join(dir, 'node_modules 2'), 'junction');
     symlinkSync(outside, join(dir, '.siteorigin'), 'junction');
-    // A file named as a folder's copy.
+    // A file named as a folder's copy, beside the folder.
     writeFileSync(join(dir, 'build 2'), 'a file');
+    mkdirSync(join(dir, 'build'));
+    mkdirSync(join(dir, 'node_modules'));
     expect(await removeConflictCopies(dir)).toEqual([]);
     expect(tree(outside)).toEqual(['cache 2/deps.json', 'x.js']);
     expect(existsSync(join(dir, 'node_modules 2'))).toBe(true);
     expect(existsSync(join(dir, 'build 2'))).toBe(true);
     // A folder named as a file's copy.
     const other = temp('kinds');
-    files(other, ['.siteorigin/lock 2.json/x']);
+    files(other, ['.siteorigin/lock 2.json/x', '.siteorigin/lock.json']);
     expect(await removeConflictCopies(other)).toEqual([]);
-    expect(tree(other)).toEqual(['.siteorigin/lock 2.json/x']);
+    expect(tree(other)).toEqual(['.siteorigin/lock 2.json/x', '.siteorigin/lock.json']);
   });
 
   it('removes no more once the project is no longer open for editing', async () => {
     const dir = temp('closed');
-    files(dir, ['node_modules 2/x.js', 'build 2/x.html', '.siteorigin/lock 2.json']);
+    const copies = ['node_modules 2/x.js', 'build 2/x.html', '.siteorigin/lock 2.json'];
+    files(dir, [...copies, 'node_modules/x.js', 'build/x.html', '.siteorigin/lock.json']);
     expect(await removeConflictCopies(dir, { stillOpen: () => false })).toEqual([]);
-    expect(tree(dir)).toEqual(['.siteorigin/lock 2.json', 'build 2/x.html', 'node_modules 2/x.js']);
-    // Closed after the first went.
+    expect(copies.every((p) => existsSync(join(dir, p)))).toBe(true);
+    // Closed after the first went: asked again before the second, which stays, and never after.
     let asked = 0;
-    expect(await removeConflictCopies(dir, { stillOpen: () => ++asked === 1 })).toHaveLength(1);
-    expect(tree(dir)).toHaveLength(2);
+    const removed = await removeConflictCopies(dir, { stillOpen: () => ++asked === 1 });
+    expect(removed).toHaveLength(1);
+    expect(asked).toBe(2);
+    expect(copies.filter((p) => existsSync(join(dir, p)))).toHaveLength(2);
   });
 
   it('removes nothing from a folder that is not there, and never throws', async () => {
@@ -160,6 +180,20 @@ describe('the open’s look for files left in the cloud only', () => {
         );
       })
     );
+
+  it('names each copy where its original is, as find matches it (whole path, at its depth), on every platform', () => {
+    const args = cloudLookArgs('/p [1]', ['-print0']);
+    // Each copy's test is `( -depth n -regex r )`; find matches the regex against the whole path.
+    const named: Array<{ depth: number; regex: RegExp }> = [];
+    for (let i = 0; i < args.length; i++) if (args[i] === '-depth') named.push({ depth: Number(args[i + 1]), regex: new RegExp(`^${args[i + 3]}$`) });
+    const passed = (rel: string) => named.some((t) => rel.split('/').length === t.depth && t.regex.test(`/p [1]/${rel}`));
+    for (const rel of ['node_modules 2', 'node_modules 13', '.svelte-kit 2', 'build 12', '.siteorigin/cache 2', '.siteorigin/lock 2.json', '.siteorigin/state 3.json', '.vercel/output 2', '.netlify/v1 2', '.wrangler/deploy 2']) expect(passed(rel), rel).toBe(true);
+    for (const rel of ['node_modules', 'node_modules 1', 'node_modules 02', 'node_modules 2b', 'src/node_modules 2', 'src/build 2', 'xbuild 2', 'build', '.siteorigin/lock.json', '.siteorigin/lock 2.jsonx', '.siteorigin/lockx 2.json', '.siteorigin/lock 2xjson', 'siteorigin/cache 2', '.siteorigin/history 2', 'src/.siteorigin/lock 2.json', '.vercel 2', '.svelte-kit/output 2'])
+      expect(passed(rel), rel).toBe(false);
+    // Folders are passed over with all in them, files on their own, and only the rest are tested as the caller asks.
+    expect(args.slice(-4)).toEqual(['-type', 'f', '-print0', ')']);
+    expect(args).toContain('-prune');
+  });
 
   it.runIf(process.platform === 'darwin')('passes over the website tools and the copies of what the app generates, and walks the author’s copies', async () => {
     const dir = temp('look');

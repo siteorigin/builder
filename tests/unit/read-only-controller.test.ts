@@ -494,6 +494,8 @@ describe('a cloud drive’s conflict copies of what the app generates (#3438)', 
       writeFileSync(join(dir, rel), rel);
     };
     const generated = ['node_modules 2/vite/package.json', 'node_modules 3/x.js', '.svelte-kit 2/x.js', 'build 2/index.html', '.siteorigin/cache 2/deps.json', '.siteorigin/lock 2.json', '.siteorigin/lock 3.json'];
+    // The originals beside them that the project lacks so far: a drive copies only what is there.
+    write('build/index.html');
     const own = ['siteorigin 2/site.json', 'src 2/routes/+page.svelte', 'static 2/a.txt', 'package 2.json', '.git 2/HEAD', '.siteorigin/history 2/history.json'];
     for (const rel of [...generated, ...own]) write(rel);
     return { generated: generated.map((rel) => rel.split('/').slice(0, rel.startsWith('.siteorigin/') ? 2 : 1).join('/')), own };
@@ -502,19 +504,27 @@ describe('a cloud drive’s conflict copies of what the app generates (#3438)', 
   it('removes them once the preview of a project open for editing has started, and keeps the author’s', async () => {
     const dir = await makeProject();
     const { generated, own } = makeCopies(dir);
+    for (const rel of generated) expect(existsSync(join(dir, rel)), rel).toBe(true);
+    // A preview still starting: nothing is removed while it does.
+    env.silent = true;
     const { c } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect(c.session?.readOnly).toBeNull();
+    await until(() => workers.length === 1, 'the preview to start');
+    await new Promise((r) => setTimeout(r, 300));
+    for (const rel of generated) expect(existsSync(join(dir, rel)), rel).toBe(true);
+    workers[0].emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
     await until(() => generated.every((rel) => !existsSync(join(dir, rel))), 'the copies to go');
     expect(c.snapshot()?.runtime.state).toBe('ready');
     for (const rel of own) expect(readFileSync(join(dir, rel), 'utf8'), rel).toBe(rel);
-    for (const rel of ['node_modules/@sveltejs/kit/package.json', '.siteorigin/cache/deps.json', '.siteorigin/lock.json']) expect(existsSync(join(dir, rel)), rel).toBe(true);
+    for (const rel of ['node_modules/@sveltejs/kit/package.json', 'build/index.html', '.siteorigin/cache/deps.json', '.siteorigin/lock.json']) expect(existsSync(join(dir, rel)), rel).toBe(true);
   }, 60_000);
 
   it('leaves every one of them in a project another app is editing', async () => {
     const dir = await makeProject();
     lockByAnother(dir);
-    makeCopies(dir);
+    const { generated } = makeCopies(dir);
+    for (const rel of generated) expect(existsSync(join(dir, rel)), rel).toBe(true);
     const before = snapshotTree(dir);
     const { c } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);

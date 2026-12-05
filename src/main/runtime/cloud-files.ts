@@ -182,10 +182,10 @@ const discard = (path: string) =>
 /**
  * Remove the conflict copies a cloud drive (iCloud) made of the generated folders and files `dir` holds
  * (`node_modules 2`, `.siteorigin/cache 3`, `.siteorigin/lock 2.json`, #3438): copies of what the app makes again, which
- * nothing reads. Only those, where their original belongs, and nothing that is or is reached through a link; a copy of
- * anything of the author's (`src 2`, `siteorigin 2`, `.git 2`, `package 2.json`) is kept.
- * Each is looked at again just before it goes: a copy is removed only while `stillOpen` says the project is open for
- * editing. Gives the paths removed. Never throws.
+ * nothing reads. Only those beside their original, of its kind, and nothing that is or is reached through a link; a
+ * copy of anything of the author's (`src 2`, `siteorigin 2`, `.git 2`, `package 2.json`) is kept. Each is looked at again
+ * just before it goes, and goes only while `stillOpen` says the project is open for editing. Gives the paths removed.
+ * Never throws.
  */
 export async function removeConflictCopies(dir: string, opts: { stillOpen?: () => boolean } = {}): Promise<string[]> {
   const places = new Map<string, { folders: Set<string>; files: Set<string> }>();
@@ -210,17 +210,30 @@ export async function removeConflictCopies(dir: string, opts: { stillOpen?: () =
     const entries = await fs.readdir(join(dir, parent), { withFileTypes: true }).catch(() => []);
     for (const e of entries) {
       // A link is never one: a drive copies what it syncs, and whatever one leads to is not this project's to remove.
-      const copied = e.isDirectory() ? folders.has(conflictCopyOf(e.name) ?? '') : e.isFile() && files.has(conflictCopyOf(e.name, 'file') ?? '');
-      if (!copied) continue;
+      const as = e.isDirectory() ? 'folder' : e.isFile() ? 'file' : null;
+      const original = as && conflictCopyOf(e.name, as);
+      if (!as || !original || !(as === 'folder' ? folders : files).has(original)) continue;
+      // Only one beside its original, of the same kind: a drive makes a copy of what is there, so a lone `build 2` may be
+      // a folder of the author's own.
+      if (!(await isKind(join(dir, parent, original), as))) continue;
       // A project closed meanwhile is no longer this app's to tidy: what is at its paths may be another folder now.
       if (opts.stillOpen && !opts.stillOpen()) return removed;
       const path = join(dir, parent, e.name);
-      // One at a time: the editor and the preview read the disk meanwhile.
-      if (await discard(path)) removed.push(path);
+      // Looked at again just before it goes, the folders on the way to it too: none may have become a link meanwhile.
+      if ((parent && !(await realFolder(dir, parent).catch(() => false))) || !(await isKind(path, as))) continue;
+      // One at a time: the editor and the preview read the disk meanwhile. A file goes by itself, never as a folder.
+      const gone = as === 'folder' ? await discard(path) : await fs.unlink(path).then(() => true, () => false);
+      if (gone) removed.push(path);
     }
   }
   return removed;
 }
+
+/** Whether `path` itself (not what a link there leads to) is a folder or a file, as `as` says. */
+const isKind = async (path: string, as: 'folder' | 'file') => {
+  const st = await fs.lstat(path).catch(() => null);
+  return !!st && (as === 'folder' ? st.isDirectory() : st.isFile());
+};
 
 /** Whether `path`, under `dir`, is there as a folder with no link on the way to it. */
 async function realFolder(dir: string, path: string): Promise<boolean> {
