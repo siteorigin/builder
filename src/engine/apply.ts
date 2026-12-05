@@ -3631,8 +3631,6 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
         // Only a heading reveals its words: text that stops being one simply shows.
         if (!isHeadingTag(node.tag)) {
           delete node.appear;
-  delete node.appearFrom;
-  delete node.appearDelay;
           delete node.appearDelay;
         }
       } else node.tag = v as ElementTag;
@@ -5242,6 +5240,8 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
   state.components[copy.id] = copy;
   node.definitionId = copy.id;
   delete node.appear;
+  delete node.appearFrom;
+  delete node.appearDelay;
   return { definitionId: copy.id, sourcePath: copy.sourcePath };
 }
 

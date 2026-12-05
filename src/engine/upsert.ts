@@ -7,7 +7,7 @@
  * contract can no longer take.
  */
 import { isBackgroundImageValue } from '@shared/background-image';
-import type { AppearDelay, Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextAppear, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
+import type { AppearDelay, AppearFrom, Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextAppear, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
 import { APPEAR_DELAYS, ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isHeadingTag, isRichHeading, isTextAppearPreset, isStateRef, parseStyleScopeKey } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
@@ -490,7 +490,7 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
       }
       if (s.appearFrom !== undefined && s.appearFrom !== '') {
         if (!isAppearFrom(s.appearFrom)) refuse('a lift comes from below or above.');
-        n.appearFrom = s.appearFrom;
+        n.appearFrom = s.appearFrom as AppearFrom;
       }
       entranceDelay(n, s.appearDelay, refuse);
       if (s.carousel) {
