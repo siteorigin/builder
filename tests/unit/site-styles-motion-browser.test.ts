@@ -79,11 +79,13 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
   let dir: string;
   // Beside them, Foundation under another ID without a default motion style (#3510): what a theme without one shows.
   const foundation = listThemes().find((t) => t.id === 'foundation')!;
-  const packs = JSON.stringify([...listThemes(), { ...foundation, id: 'still', name: 'Still', defaults: {} }]).replace(/</g, '\\u003c');
-  const stillSite = () => {
+  // and one designed to fade in slowly.
+  const packs = JSON.stringify([...listThemes(), { ...foundation, id: 'still', name: 'Still', defaults: {} }, { ...foundation, id: 'calm', name: 'Calm', defaults: { motion: { entrance: 'fade', speed: 'leisurely' } } }]).replace(/</g, '\\u003c');
+  const onTheme = (themeId: string, motion?: ProjectState['tokens']['motion']): ProjectState => {
     const s = createStarterState('business', 'Test Studio', false);
-    return { ...s, site: { ...s.site, themeId: 'still' } };
+    return { ...s, site: { ...s.site, themeId }, tokens: { ...s.tokens, ...(motion ? { motion } : {}) } };
   };
+  const stillSite = () => onTheme('still');
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -211,6 +213,27 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     await expect.poll(() => entrance().inputValue()).toBe('lift');
     expect(await source().getAttribute('data-motion-source')).toBe('theme');
     expect(await reset().count()).toBe(0);
+  });
+
+  it('keeps the theme’s own speed when only the entrance changes, and the theme’s entrance when only the speed does (#3510)', async () => {
+    await show(onTheme('calm'));
+    await expect.poll(() => entrance().inputValue()).toBe('fade');
+    expect(await speed().inputValue()).toBe('leisurely');
+    expect(await source().innerText()).toContain('Calm’s default motion.');
+    expect((await choose(entrance(), 'lift'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'leisurely' } }]);
+    await show(onTheme('calm'), 1);
+    expect((await choose(speed(), 'brisk'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }]);
+  });
+
+  it('offers to remove a style of the site’s own on a theme that declares none (#3510)', async () => {
+    await show(onTheme('still', { entrance: 'fade', speed: 'brisk' }));
+    await expect.poll(() => entrance().inputValue()).toBe('fade');
+    expect(await source().getAttribute('data-motion-source')).toBe('site');
+    expect(await source().innerText()).toContain('Set for this site; Still has no motion of its own.');
+    await page.evaluate('window.calls.length = 0');
+    await page.getByRole('button', { name: "Set Motion back to the theme's motion, none" }).click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    expect((await page.evaluate<Call>('window.calls[0]'))[0].operations).toEqual([{ type: 'token.setMotion', motion: null }]);
   });
 
   it('keeps a choice made before the one before it is saved', async () => {

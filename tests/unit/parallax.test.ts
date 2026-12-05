@@ -17,7 +17,10 @@ import { defFile, generateProject, generateSiteCss, nodeClass, pageFile, pageNod
 import { PARALLAX_CSS, setsParallax, whereMoving } from '@generator/parallax';
 import { GenerationCache } from '@generator/cache';
 import { staticPageIds } from '@generator/static-pages';
-import { projectDesign } from './fixtures/packs';
+import { projectDesign, withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const HERO: AssetRecord = {
   id: 'a_hero',

@@ -975,7 +975,8 @@ export function SiteStyles() {
   const resetAll = (e: React.MouseEvent<HTMLButtonElement>) => {
     const panel = e.currentTarget.closest('.ss');
     const trigger = e.currentTarget;
-    const n = changedIds.length;
+    // The site's own motion style goes back to the theme's too (token.resetAll).
+    const n = changedIds.length + (st.tokens.motion !== undefined ? 1 : 0);
     // It resets whatever the project holds, so it is refused if that moved on from what Review listed.
     void applyOps([{ type: 'token.resetAll' }], 'Use theme defaults', undefined, snap.revision).then((ok) => ok && say(`${plural(n, 'change', 'changes')} put back to ${theme.name}.${remakesDark ? ' Dark colors remade from the light ones.' : ''} You can undo this.`));
     // The changes bar goes with the reset: focus moves to the theme, the next thing down, not back to the top.

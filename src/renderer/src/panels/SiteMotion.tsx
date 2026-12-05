@@ -61,17 +61,21 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
   const theme = themeMotion(state.site.themeId);
   const themeName = findTheme(state.site.themeId)?.name ?? 'the theme';
   return (
-    <div className="ss-group ss-motion">
-      {theme && (
-        <p className="ss-motion-source" data-motion-source={resolved?.source}>
-          {resolved?.source === 'theme' ? (
+    // A row to Site styles' reset: once the reset mark goes, focus moves to the entrance's select.
+    <div className="ss-group ss-motion" data-ss-row>
+      {resolved && (theme || resolved.source === 'site') && (
+        <p className="ss-motion-source" data-motion-source={resolved.source}>
+          {resolved.source === 'theme' ? (
             <>
               <span>{themeName}’s default motion.</span> Change it here, or choose None to turn it off.
             </>
           ) : (
             <>
-              <span>Changed from {themeName}’s default</span> ({describe(theme)}).
-              {reset({ label: 'Motion', theme: `motion, ${describe(theme)}`, onReset: () => choose(null, 'Use the theme’s motion') })}
+              {/* Removing the site's own style puts the theme's back: none, for a theme that declares none, which a
+                  theme switched to later would otherwise find masked. */}
+              <span>{theme ? `Changed from ${themeName}’s default` : `Set for this site; ${themeName} has no motion of its own`}</span>
+              {theme && ` (${describe(theme)})`}.
+              {reset({ label: 'Motion', theme: theme ? `motion, ${describe(theme)}` : 'motion, none', onReset: () => choose(null, 'Use the theme’s motion') })}
             </>
           )}
         </p>
