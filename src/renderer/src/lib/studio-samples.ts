@@ -6,14 +6,17 @@
 import type { ComponentDefinition, ListItem, ListProp, ObjectProp, PropSchema, ScalarPropSchema, StringProp } from '@shared/types';
 import { isImageBlock, isListBlock, mapRuns, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 import { MAX_RICH_BLOCKS, MAX_RICH_CHARS } from '@engine/values';
+import { tableSamples } from '@engine/table-fixtures';
 import { FORM_SERVICES, TURNSTILE_PROP, namesFormFields, readsFormServices } from '@shared/form-contract';
 
-/** What the studio fills the component with: its starting content, long copy, or nothing in the fields that can be empty. */
-export type StudioSample = 'defaults' | 'long' | 'empty';
+/** What the studio fills the component with: its starting content, long copy, nothing in the fields that can be empty, or a table to try. */
+export type StudioSample = 'defaults' | 'long' | 'empty' | 'rtl' | 'largest';
 export const STUDIO_SAMPLES: ReadonlyArray<{ value: StudioSample; label: string; hint: string }> = [
   { value: 'defaults', label: 'Starting content', hint: 'The content a new placement starts with' },
   { value: 'long', label: 'Long copy', hint: 'Longer text and more list items, to see how the design copes' },
-  { value: 'empty', label: 'Empty fields', hint: 'Text, images and lists left empty, to see what shows without them' }
+  { value: 'empty', label: 'Empty fields', hint: 'Text, images and lists left empty, to see what shows without them' },
+  { value: 'rtl', label: 'Right-to-left table', hint: 'Tables filled with right-to-left words, on a right-to-left page' },
+  { value: 'largest', label: 'Largest table', hint: 'The most a table holds, 12 columns by 60 rows' }
 ];
 export const isStudioSample = (v: unknown): v is StudioSample => STUDIO_SAMPLES.some((s) => s.value === v);
 
@@ -166,7 +169,12 @@ function longList(schema: ListProp, key?: string): ListItem[] | undefined {
  */
 export function studioSampleProps(def: ComponentDefinition, sample: StudioSample): Record<string, unknown> | undefined {
   if (sample === 'defaults') return undefined;
-  const out: Record<string, unknown> = {};
+  // A table's own samples change nothing else.
+  if (sample === 'rtl' || sample === 'largest') {
+    const tables = tableSamples(def, {}, sample);
+    return Object.keys(tables).length ? tables : undefined;
+  }
+  const out: Record<string, unknown> = tableSamples(def, {}, sample);
   // A form's fields are sent under their names: those stay, so no two fields share one.
   const formKey = namesFormFields(def) ? 'name' : undefined;
   // Settings read as data however they are written: what a form service needs (a Netlify form name, an access key),

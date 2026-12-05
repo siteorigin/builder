@@ -100,7 +100,7 @@ function previewLabel(args: Args, state: ProjectState): string {
   if (args.mode === 'edit' || args.mode === 'preview') parts.push(args.mode === 'edit' ? 'Edit' : 'Preview');
   // Component Studio's bar (#1980), in its own words.
   const studio = args.studio && typeof args.studio === 'object' && !Array.isArray(args.studio) ? (args.studio as Args) : null;
-  const sample = own({ defaults: 'Starting content', long: 'Long copy', empty: 'Empty fields' }, studio?.sample);
+  const sample = own({ defaults: 'Starting content', long: 'Long copy', empty: 'Empty fields', rtl: 'Right-to-left table', largest: 'Largest table' }, studio?.sample);
   if (sample) parts.push(sample);
   if (Array.isArray(studio?.variants) && studio.variants.length) parts.push(studio.variants.length === 1 ? 'another variant' : 'other variants');
   if (Array.isArray(studio?.states) && studio.states.length) parts.push(studio.states.length === 1 ? 'another UI state' : 'other UI states');

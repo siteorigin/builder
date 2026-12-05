@@ -20,6 +20,8 @@ export interface ComponentPreviewSpec {
    * page's edge case): with `definitionId` only, never with `props`. A placement gone since shows the starting content.
    */
   placement?: PreviewPlacement;
+  /** Show the preview's page right to left, whatever way the site's text runs. */
+  dir?: 'rtl';
   /**
    * The value each named UI state variable starts at, in place of the one the design declares (a hidden tab chosen, a
    * drawer open), by state name: a dialog or drawer open in it shows in place while editing.

@@ -270,7 +270,9 @@ export function studioSpec(def: ComponentDefinition, view: StudioView, styled?: 
   // gone since is the plain request for the starting content.
   const placed = view.placement && chosenContent(state, def, view) ? { placement: { owner: { kind: view.placement.owner.kind, id: view.placement.owner.id }, nodeId: view.placement.nodeId } } : null;
   const props = placed || view.placement ? undefined : withTried(studioSampleProps(def, view.sample), studioProps(def, view));
-  return { definitionId: def.id, ...(Object.keys(variants).length ? { variants } : {}), ...(props ? { props } : {}), ...(placed ?? {}), ...(Object.keys(states).length ? { states } : {}) };
+  // The right-to-left table is shown on a page that reads that way, so its columns and alignment turn too.
+  const dir = !view.placement && view.sample === 'rtl' && sampleChanges(def, 'rtl') ? { dir: 'rtl' as const } : null;
+  return { definitionId: def.id, ...(Object.keys(variants).length ? { variants } : {}), ...(props ? { props } : {}), ...(placed ?? {}), ...(Object.keys(states).length ? { states } : {}), ...dir };
 }
 
 /** The most frames the board shows at once; the options past it are counted, not shown. */

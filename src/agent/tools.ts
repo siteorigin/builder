@@ -375,7 +375,7 @@ export const TOOL_ARGS = {
     mode: z.enum(['edit', 'preview']).optional().describe('edit: click to select and change; preview: use the site as a visitor would.'),
     studio: z
       .object({
-        sample: z.enum(['defaults', 'long', 'empty']).optional().describe('The sample content: defaults (Starting content), long (Long copy) or empty (Empty fields).'),
+        sample: z.enum(['defaults', 'long', 'empty', 'rtl', 'largest']).optional().describe('The sample content: defaults (Starting content), long (Long copy), empty (Empty fields), or for a component with a table, rtl (Right-to-left table) or largest (Largest table).'),
         variants: z
           .array(z.object({ axis: z.string(), option: z.string() }).strict())
           .min(1)
@@ -539,7 +539,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
   inspect_layout: 'Measure a page (or a published entry or a collection\'s index, by address) in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
-  inspect_component: 'Measure a component on its own at phone and desktop width, in every variant option and with long, empty and repeated content: overflow, cut-off text, contrast, overlaps and collapsed spacing, each with where it is in the design. Changes nothing.',
+  inspect_component: 'Measure a component on its own at phone and desktop width, in every variant option and with long, empty and repeated content and stress tables: overflow, cut-off text, contrast, overlaps and collapsed spacing, each with where it is in the design. Changes nothing.',
   validate_project: VALIDATE_BRIEF,
   audit_seo: 'SEO and AI-readiness findings, worst first, and each page’s links in and out. pageId (ID or route) or pillar narrows it. More: offset=nextOffset, linkOffset=nextLinkOffset.',
   audit_performance: 'What the last website export measured of each page’s first visit: bytes by kind against budgets, hero preload, picture sizing, caching. route narrows it to one page. Only the user can export. More: offset=nextOffset.',
