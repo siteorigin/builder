@@ -250,7 +250,7 @@ export const COMPONENT_BLUEPRINTS: ComponentBlueprint[] = [
       ],
       nodes: [
         { kind: 'element', id: 'root', tag: 'section', children: ['inner'], styles: shellRoot },
-        { kind: 'element', id: 'inner', children: ['heading', 'intro', 'table'], styles: [...shellInner.filter((s) => s.property !== 'gap'), { property: 'gap', value: t('space.lg') }] },
+        { kind: 'element', id: 'inner', children: ['heading', 'intro', 'table'], styles: [...shellInner.filter((s) => s.property !== 'gap'), { property: 'gap', value: t('space.lg') }, { property: 'gap', value: t('space.xl'), scope: 'desktop' }] },
         { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' }, when: { $prop: 'heading' }, styles: [{ property: 'textStyle', value: t('text.h2') }] },
         { kind: 'text', id: 'intro', tag: 'p', text: { $prop: 'intro' }, when: { $prop: 'intro' }, styles: [{ property: 'color', value: t('color.muted') }] },
         // The theme's Table block shows the whole table: its cells, column headings, scrolling on a phone and search.
