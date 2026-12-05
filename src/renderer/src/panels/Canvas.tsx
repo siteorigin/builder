@@ -3707,6 +3707,10 @@ export function Canvas() {
     }, KEPT_REPORT_MS);
     return () => clearTimeout(t);
   }, [keptPlaceKey, workspaceKey, keptRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A place asked for as reduced motion turns on may be measured in its layout: its answer is never kept (#3491).
+  useEffect(() => {
+    placeAsked.current = null;
+  }, [reducedMotion]);
   useEffect(() => () => setState({ openingPage: false }), []);
   // The page arriving takes the outline's place by a short fade, the outline lifting off the page underneath; with
   // reduced motion, or when the wait ended any other way (a card, a problem), at once.

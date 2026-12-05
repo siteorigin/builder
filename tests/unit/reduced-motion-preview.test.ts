@@ -56,7 +56,7 @@ function fakeDebugger(opts: { failAttach?: boolean; foreign?: boolean } = {}) {
       listeners[event].add(listener);
       return dbg;
     },
-    removeListener(event, listener) {
+    removeListener(event: 'message' | 'detach', listener: (...a: never[]) => void) {
       listeners[event].delete(listener);
       return dbg;
     },
@@ -165,22 +165,58 @@ describe('reduced-motion preview', () => {
     expect(answered).toBe(true);
   });
 
-  it('tells a frame that arrives while an off and an on wait behind a slow start', async () => {
+  it('ends at once when turned off behind a slow start, and starts afresh for the on after it', async () => {
     const dbg = fakeDebugger();
     const held = deferred();
     dbg.gates.push({ method: 'Target.setAutoAttach', wait: held.wait });
     const preview = reducedMotionPreview(dbg);
     const first = preview.set(true);
     await settle();
-    void preview.set(false);
-    dbg.emit('Target.attachedToTarget', frame('canvas', true));
+    // Off is never held behind the start: the session goes now, so the next project's first frame meets none.
+    await preview.set(false);
+    expect(dbg.isAttached()).toBe(false);
+    expect(preview.isOn()).toBe(false);
+    dbg.emit('Target.attachedToTarget', frame('between', true));
     const last = preview.set(true);
     held.resolve();
     await first;
     await last;
     await settle();
     expect(preview.isOn()).toBe(true);
-    expect(dbg.sent.filter((s) => s.sessionId === 'canvas').map((s) => s.method)).toEqual(['Emulation.setEmulatedMedia', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
+    // A frame of the ended session is never told by it: ending it let the frame go.
+    expect(dbg.sent.filter((s) => s.sessionId === 'between')).toEqual([]);
+    expect(dbg.sent.filter((s) => s.method === 'Target.setAutoAttach' && !s.sessionId)).toHaveLength(2);
+  });
+
+  it('a start that finishes after an off leaves the session ended', async () => {
+    const dbg = fakeDebugger();
+    const held = deferred();
+    dbg.gates.push({ method: 'Target.setAutoAttach', wait: held.wait });
+    const preview = reducedMotionPreview(dbg);
+    const first = preview.set(true);
+    await settle();
+    await preview.set(false);
+    held.resolve();
+    await first;
+    expect(dbg.isAttached()).toBe(false);
+    expect(preview.isOn()).toBe(false);
+  });
+
+  it('refresh tells every frame again while on, and does nothing while off', async () => {
+    const dbg = fakeDebugger();
+    const preview = reducedMotionPreview(dbg);
+    await preview.refresh();
+    expect(dbg.isAttached()).toBe(false);
+    await preview.set(true);
+    const listeners = dbg.listenerCount();
+    // The frames already there arrive again as the new session follows them.
+    dbg.onSend((s) => {
+      if (s.method === 'Target.setAutoAttach' && !s.sessionId) dbg.emit('Target.attachedToTarget', frame('canvas', false));
+    });
+    await preview.refresh();
+    expect(preview.isOn()).toBe(true);
+    expect(dbg.listenerCount()).toBe(listeners);
+    expect(dbg.sent.filter((s) => s.sessionId === 'canvas' && s.method === 'Emulation.setEmulatedMedia')).toHaveLength(1);
   });
 
   it('keeps an on asked while a start that fails is still under way', async () => {

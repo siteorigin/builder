@@ -8,15 +8,19 @@
  * override, so the computer's own setting applies again. Nothing of it is in the project or in what is exported.
  */
 
+type MessageListener = (event: unknown, method: string, params: unknown, sessionId?: string) => void;
+type DetachListener = (event: unknown, reason: string) => void;
+
 /** What of Electron's `webContents.debugger` this uses, so a test can stand in for it. */
 export interface MotionDebugger {
   isAttached(): boolean;
   attach(protocolVersion?: string): void;
   detach(): void;
   sendCommand(method: string, params?: object, sessionId?: string): Promise<unknown>;
-  on(event: 'message', listener: (event: unknown, method: string, params: unknown, sessionId?: string) => void): unknown;
-  on(event: 'detach', listener: (event: unknown, reason: string) => void): unknown;
-  removeListener(event: 'message' | 'detach', listener: (...args: never[]) => void): unknown;
+  on(event: 'message', listener: MessageListener): unknown;
+  on(event: 'detach', listener: DetachListener): unknown;
+  removeListener(event: 'message', listener: MessageListener): unknown;
+  removeListener(event: 'detach', listener: DetachListener): unknown;
 }
 
 const REDUCE = { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] };
@@ -36,16 +40,22 @@ const isAttached = (p: unknown): p is Attached => {
 export interface ReducedMotionPreview {
   /** Show the window's frames as for a visitor who asks for reduced motion, or as this computer's setting says again. */
   set(on: boolean): Promise<void>;
+  /**
+   * Tell every frame again, while it is on: DevTools, closing, drops every page's media override, ours included, and
+   * its own Rendering tab owns them while it is open.
+   */
+  refresh(): Promise<void>;
   isOn(): boolean;
 }
 
 export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview {
-  // What the author asked for last, which every change in the queue works towards.
+  // What the author asked for last, which every start in the queue checks before it begins.
   let wanted = false;
   // The session this started, while it lasts: a session someone else attached (none does today) is never taken over
   // or ended. Each one is its own object, so work begun for an earlier one never acts on a later one.
   let attachment: { frames: Set<Promise<void>> } | null = null;
-  // Each change waits for the one before, so an on and an off in quick succession end as the last one asked.
+  // Each start waits for the one before. An off never waits: it ends the session at once, so nothing (a project
+  // closing, the next one's first frame) is ever held behind a slow start.
   let queue: Promise<void> = Promise.resolve();
 
   const quiet = (p: Promise<unknown>) => p.then(() => undefined, () => undefined);
@@ -55,8 +65,7 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
     if (method !== 'Target.attachedToTarget' || !mine || !isAttached(params)) return;
     const { sessionId, targetInfo, waitingForDebugger } = params;
     // A frame: told before it runs anything, and followed into the frames it holds. Anything else (a worker) only goes
-    // on. Every frame the session follows is told, whatever is asked meanwhile: an off ends the session, and with it
-    // the override, and an on asked while an off waits in the queue finds this session still there to keep.
+    // on. Every frame the session follows is told: while it lasts, the author wants it on (an off ends it at once).
     const told = targetInfo.type === 'iframe' ? Promise.all([quiet(dbg.sendCommand('Emulation.setEmulatedMedia', REDUCE, sessionId)), quiet(dbg.sendCommand('Target.setAutoAttach', FOLLOW, sessionId))]) : Promise.resolve();
     // Always let it go on, told or not: a frame left waiting would never load. A session that has ended let it go itself.
     const done = told.then(() => (waitingForDebugger && attachment === mine ? quiet(dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, sessionId)) : undefined));
@@ -101,17 +110,27 @@ export function reducedMotionPreview(dbg: MotionDebugger): ReducedMotionPreview 
       } catch {
         if (attachment === mine) release(true);
       }
-    } else if (!wanted && attachment) {
-      // Ending the session drops every override it made and lets any frame still waiting on it go on.
-      release(true);
     }
   };
 
+  const set = (next: boolean): Promise<void> => {
+    wanted = next;
+    if (!next) {
+      // Ending the session drops every override it made and lets any frame still waiting on it go on. A start still
+      // under way finds its session gone and leaves it so.
+      if (attachment) release(true);
+      return Promise.resolve();
+    }
+    queue = queue.then(apply).catch(() => undefined);
+    return queue;
+  };
+
   return {
-    set(next) {
-      wanted = next;
-      queue = queue.then(apply).catch(() => undefined);
-      return queue;
+    set,
+    refresh() {
+      if (!wanted) return Promise.resolve();
+      if (attachment) release(true);
+      return set(true);
     },
     isOn: () => attachment !== null
   };

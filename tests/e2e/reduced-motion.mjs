@@ -9,14 +9,15 @@ import { createProject, eventually, launch, scratch, step } from './harness.mjs'
 
 const PROBE = `<script>
 \tlet { class: className = '' } = $props();
-\tlet first = $state('unread');
-\tlet now = $state('unread');
+\t// Read as the component starts in the browser, before any effect: what a page's own first check sees.
+\tconst query = typeof window === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
+\tconst read = () => (query?.matches ? 'reduce' : 'no-preference');
+\tconst first = query ? read() : 'unread';
+\tlet now = $state(first);
 \t$effect(() => {
-\t\tconst query = matchMedia('(prefers-reduced-motion: reduce)');
-\t\tconst read = () => (query.matches ? 'reduce' : 'no-preference');
-\t\tfirst = read();
-\t\tnow = first;
+\t\tif (!query) return;
 \t\tconst changed = () => (now = read());
+\t\tchanged();
 \t\tquery.addEventListener('change', changed);
 \t\treturn () => query.removeEventListener('change', changed);
 \t});

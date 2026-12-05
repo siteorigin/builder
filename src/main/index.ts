@@ -1917,6 +1917,8 @@ async function createWindow() {
   motionContents.on('did-start-navigation', (details) => {
     if (details.isMainFrame && !details.isSameDocument) void motionPreviews.get(motionContents)?.set(false);
   });
+  // DevTools, closing, drops every page's media override: the canvas is told again.
+  motionContents.on('devtools-closed', () => void motionPreviews.get(motionContents)?.refresh());
   // Restrict navigation and new windows from the editor.
   win.webContents.on('will-navigate', (e, url) => {
     if (!isEditorUrl(url)) e.preventDefault();
