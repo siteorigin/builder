@@ -17,7 +17,10 @@ import { asksConsent, CONSENT_CHOICE_ATTR, FORM_SUBMITTED_EVENT, usableIntegrati
  * moving between the site's pages keeps the document, and a full load starts a new one.
  */
 export function formEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
-  const services = usableIntegrations(site).flatMap(({ integration, settings }) => (integration.formEvent ? [integration.formEvent(settings)] : []));
+  const services = usableIntegrations(site).flatMap(({ integration, settings }) => {
+    const event = integration.formEvent?.(settings);
+    return event ? [event] : [];
+  });
   if (!services.length) return '';
   const allowed = asksConsent(site) ? `d.documentElement.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) === 'accept'` : 'true';
   return `<script>(() => {
