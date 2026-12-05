@@ -97,13 +97,18 @@ const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000
 /**
  * The heading's text, when it is one run of text (or one inside a <time> it holds alone): a heading holding anything
  * else (a link, emphasis) comes in whole. So does text the page shows only while something holds (Svelte marks such a
- * block with comments around it), which the page may take away and replace while the words come in.
+ * block with comments around it), which the page may take away and replace while the words come in. The one empty
+ * comment Svelte closes an element's content with when code chooses the element's tag (<svelte:element>, as a theme's
+ * heading does) marks no block: it stays where it is, after the words.
  */
 function headingText(el) {
 	let host = el;
 	for (let depth = 0; depth < 2; depth++) {
-		if ([...host.childNodes].some((n) => n.nodeType === Node.COMMENT_NODE)) return null;
-		const parts = [...host.childNodes].filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
+		const children = [...host.childNodes];
+		const last = children[children.length - 1];
+		if (children.length > 1 && last.nodeType === Node.COMMENT_NODE && last.nodeValue === '') children.pop();
+		if (children.some((n) => n.nodeType === Node.COMMENT_NODE)) return null;
+		const parts = children.filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
 		if (parts.length !== 1) return null;
 		const [only] = parts;
 		if (only.nodeType === Node.TEXT_NODE) return only;
@@ -406,6 +411,58 @@ export function observeAppear() {
 const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s*=(?!=)(?!\s*\{?\s*["'`]none["'`]|\s*\{?\s*undefined\s*[,}])/;
 
 /**
+ * An element's entrance a code component's placements choose through one of its own properties, written exactly as
+ * `data-appear={headingEntrance === 'words' ? 'words' : undefined}` (Foundation's heroes, #3503), for a heading's
+ * words or an image's settle-in. Such a gate shows an entrance only on a placement whose property names that preset,
+ * so a site whose placements all leave it off is generated without entrances. A gate on a name the component does not
+ * declare as a property is like any other entrance in its markup.
+ */
+const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'])(words|settle)\2\s*\?\s*(["'])\3\4\s*:\s*undefined\s*\}/g;
+
+/**
+ * A gated preset written as a value handed on rather than compared with (`headingEntrance="words"`, or
+ * `{"words"}`): code that passes it to a component it places, which no placement here records.
+ */
+const PASSES_GATED = /(?<![=!<>])=(?!=)\s*\{?\s*(["'`])(?:words|settle)\1/;
+
+/** A code component's entrance its placements choose: the property, and the preset it shows when set to it. */
+export type CodeGate = { prop: string; preset: string };
+
+const gatesRead = new WeakMap<ComponentDefinition, { always: boolean; gates: CodeGate[] }>();
+
+/**
+ * A code component's entrances: whether its markup shows one whoever places it (`always`), and the properties whose
+ * value shows one on a placement (`gates`). Read once for each definition.
+ */
+export function codeEntrances(def: ComponentDefinition): { always: boolean; gates: CodeGate[] } {
+  let found = gatesRead.get(def);
+  if (found) return found;
+  const source = typeof def.source === 'string' ? def.source : '';
+  const gates: CodeGate[] = [];
+  const rest = source.replace(GATED_ENTRANCE, (gate, prop: string, _q: string, preset: string) => {
+    if (!def.properties || !Object.hasOwn(def.properties, prop)) return gate;
+    if (!gates.some((g) => g.prop === prop && g.preset === preset)) gates.push({ prop, preset });
+    return '';
+  });
+  // What is left still shows an entrance through its markup, or passes a gated preset to a component it places.
+  found = { always: CODE_ENTRANCE.test(rest) || PASSES_GATED.test(rest), gates };
+  gatesRead.set(def, found);
+  return found;
+}
+
+/**
+ * Whether a placement's props open one of its code component's gates (codeEntrances): the property names the gate's
+ * preset, or is left empty while its default does, as the generator passes it. A value bound to something else (a
+ * design's property, an entry's field) may name it on some page, so it counts.
+ */
+export function gateOpen(def: ComponentDefinition, props: Record<string, unknown> | undefined): boolean {
+  return codeEntrances(def).gates.some(({ prop, preset }) => {
+    const value = (props && Object.hasOwn(props, prop) ? props[prop] : undefined) ?? def.properties?.[prop]?.default;
+    return value === preset || (value !== null && typeof value === 'object');
+  });
+}
+
+/**
  * The definition that shows a placement's own entrance: its own, or for a design's file converted to code
  * (`generatedFrom`), that design, whose file it is and which took the entrance from its placement.
  */
@@ -435,9 +492,17 @@ export function usesAppear(state: ProjectState): boolean {
       // A design's root takes its placement's choice first.
       const choice = n.id === rootId ? 'none' : n.appear;
       if (isAppearPreset(choice) && entranceCapable(state, entranceTaker(state, n.definitionId))) return true;
+      // A code component's gated entrance is this placement's own choice, so it is asked here, not once per design.
+      const placed = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+      if (placed?.kind === 'code' && gateOpen(placed, n.props)) return true;
       if (placesAppear(n.definitionId, choice === 'none')) return true;
     }
     return false;
+  };
+  // Code placing code passes its own props, which nothing here reads: a gated entrance there may be open.
+  const placedByCode = (defId: string): boolean => {
+    const def = Object.hasOwn(state.components, defId) ? state.components[defId] : undefined;
+    return def?.kind === 'code' && codeEntrances(def).gates.length > 0;
   };
   const placesAppear = (defId: string, rootOff: boolean): boolean => {
     const key = `${rootOff ? 'off' : 'on'}:${defId}`;
@@ -449,7 +514,7 @@ export function usesAppear(state: ProjectState): boolean {
     if (!def) return false;
     const found =
       def.kind === 'code'
-        ? (typeof def.source === 'string' && CODE_ENTRANCE.test(def.source)) || (def.dependencies ?? []).some((d) => placesAppear(d, false))
+        ? codeEntrances(def).always || (def.dependencies ?? []).some((d) => placesAppear(d, false) || placedByCode(d))
         : holds(def.tree, rootOff, def);
     seen.set(key, found);
     return found;

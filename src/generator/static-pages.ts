@@ -30,6 +30,7 @@ import { searchesSite } from './search';
 import { playsVideo } from './video';
 import { archiveFile } from './archive';
 import { loopBrowses } from './collection-loops';
+import { gateOpen } from './appear';
 import { CURRENT_COLLECTION, isTodayClause, mayReadToday, normalizeCollectionQuery, queryCollection } from '@shared/collection-query';
 // index imports this module too: only its functions are used here, at generation time, never while loading.
 import { entryFile, isDraftPage, liveRedirects, offersSearchTool, pageFile, redirectFile } from './index';
@@ -62,9 +63,9 @@ export function staticPageModule(page: Pick<PageDoc, 'route'>): string {
  * pack's current code, so a changed component is looked at again before it counts.
  */
 export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.hero.centered': ['2bf08c995e73e1e8f51916096bd169823dd97bee8336e6be6d1f88ebbc7de394', 'fafe6cd6674861fdd18451ea7d41de92c3c5379344ec5353d5057a3a161be2cc'],
-  'foundation.hero.split': ['a533468391c12f40d5385d1aed3df526b34a574c68f590e9ece5c3fae8e1d787', '37dd48102a290199d8af4107e0c3bbd871eaca7f525e2efb9712795f65907be2'],
-  'foundation.hero.screenshot': ['5ed54d29a817d66114cdc4bf4403d318459b36f87fa8f99e45c2f566519ed454', '243886be2bbbf21c24bff0c596129bf4eb916df78aa0d85adcaa3d55c93b3998'],
+  'foundation.hero.centered': ['66cc206a4364227998fe8b0dda23422b0a8a0d4bc2b775f6848792f9fa0fe728', '416f5e334151e90aafeef0f29b61f76acad15562e80d3aaeeb8dac22065e466d'],
+  'foundation.hero.split': ['13df8e40cf2b35fcade9e344c2c84555d267be661420bab01950c61ae9465669', '8a29f698ce24343e3485684defdcf9e6a2c05898afd9222abbec7a9a4ce79116'],
+  'foundation.hero.screenshot': ['b09c9f7d87f1c39a9f476c5d585ecef83bcb1cb5bdba0225085194d1727f34c8', '4bad6a5f7fa8bf9f5ff5652b3c1d3c86c0a7c4a16ded66724e5f8b2f3b1d729c'],
   'foundation.intro.page': ['d55ec7d6854a88453d5875efb280841f760a5e9f95c50dcb99b0d436232cc3ed', '2a61be23965e99ebf745831519432374385db1458cb1a4cf654d6ca42f975086'],
   'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
   'foundation.content.media': ['be7e182dcdeaf522b3fa964d715dde35a4c1f5b733c4ed5ad905b451e858228a', 'eb85a3c94f20f2fc9f5e09dddd68e4662bb062124c4cba60586e5625d9a118ba'],
@@ -415,6 +416,9 @@ class Checker {
           if (checkedTicker(def)) {
             return tickerLayout(def, n) === 'wrap' ? null : { blocker: 'ticker', name: placed };
           }
+          // A code component's gated entrance (a hero's heading words) is this placement's own choice, so it is
+          // checked here, never kept as the component's verdict.
+          if (def.kind === 'code' && gateOpen(def, n.props)) return { blocker: 'appear', name: placed };
           return this.definition(def, choice === 'none');
         }
         default:

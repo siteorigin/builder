@@ -230,11 +230,14 @@ describe('entrances in the generated site', () => {
     for (const instrument of [false, true]) {
       const files = generateProject(s, { instrument });
       expect(files.has(runtime)).toBe(false);
-      // The theme's sections place what a placement gives them, as they ship, and are given nothing.
+      // The theme's sections place what a placement gives them, as they ship, and are given nothing. A hero's heading
+      // entrance, gated on its own property, marks nothing while its placement leaves it off (#3503).
       const themeCode = new Set(Object.values(s.components).filter((d) => d.kind === 'code' && d.owner === 'theme').map((d) => defFile(d)));
       expect(themeCode.size).toBeGreaterThan(0);
       for (const [path, content] of files) {
-        const dormant = themeCode.has(path) ? content.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '') : content;
+        const dormant = themeCode.has(path)
+          ? content.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}|\n\t+data-appear=\{headingEntrance === 'words' \? 'words' : undefined\}(?=\n)/g, '')
+          : content;
         expect(dormant, path).not.toMatch(/data-appear|so_appear|so_stagger|observeAppear|so-appear/);
       }
     }
