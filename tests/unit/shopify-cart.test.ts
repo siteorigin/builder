@@ -592,10 +592,15 @@ describe('the buyer’s market (#3223)', () => {
     expect(cart.state.unsold).toEqual({ [b]: 'CA' });
     await cart.refresh();
     expect(cart.state.unsold).toEqual({ [b]: 'CA' });
+    // Adding more of it says why none went in, in Shopify's words; adding another line says nothing of it.
+    expect(await cart.add(B)).toEqual({ ok: true, warnings: ["The product 'Candle - Variant 1002' is already sold out."] });
+    expect(cart.state.notice).toEqual({ kind: 'warning', messages: ["The product 'Candle - Variant 1002' is already sold out."] });
+    expect(await cart.add(C)).toEqual({ ok: true, warnings: [] });
+    expect(cart.state.notice).toEqual({ kind: 'added' });
     // Once the store can sell it there again, + brings it back as a line to buy.
     markets.CA.soldOut = [];
     expect((await cart.changeQuantity(b, 1)).ok).toBe(true);
-    expect(quantities(cart.state)).toEqual({ [B]: 1, [C]: 1 });
+    expect(quantities(cart.state)).toEqual({ [B]: 1, [C]: 2 });
     expect(cart.state.notice).toEqual({ kind: 'updated' });
     expect(cart.state.unsold).toEqual({});
   });

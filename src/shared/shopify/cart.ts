@@ -459,11 +459,12 @@ const lineOf = (cart: CartView | null, id: string) => cart?.lines.find((l) => l.
 /**
  * Whether the cart as answered says what a warning of Shopify's does, so the buyer isn't told it twice, or after it
  * stopped being so: the line it is about is there at none, which the cart shows as a line that can't be bought, or the
- * warning says it is sold out of a line the same answer has some of again.
+ * warning says it is sold out of a line the same answer has some of again. A warning about what the buyer just added
+ * (`adding`, its variants) is always said: it is why the add did not come out as asked.
  */
-const shownInCart = (w: CartMessage, cart: CartView | null): boolean => {
+const shownInCart = (w: CartMessage, cart: CartView | null, adding: string[]): boolean => {
   const line = w.target ? lineOf(cart, w.target) : null;
-  return !!line && (line.quantity === 0 || w.code === 'MERCHANDISE_OUT_OF_STOCK');
+  return !!line && !adding.includes(line.merchandiseId) && (line.quantity === 0 || w.code === 'MERCHANDISE_OUT_OF_STOCK');
 };
 
 /** Whether a cart holds something to buy: a line Shopify kept at none is not one. */
@@ -604,7 +605,8 @@ export function cartController(opts: CartControllerOptions) {
         take(r, null);
         return { ok: false, reason: 'expired', messages: [] };
       }
-      const warnings = r.warnings.filter((w) => !shownInCart(w, r.cart)).map((w) => w.message);
+      const adding = command.type === 'add' ? command.lines.map((l) => l.merchandiseId) : [];
+      const warnings = r.warnings.filter((w) => !shownInCart(w, r.cart, adding)).map((w) => w.message);
       if (r.userErrors.length) {
         const refused = r.userErrors.map((u) => u.message);
         take(r, { kind: 'refused', messages: refused });
