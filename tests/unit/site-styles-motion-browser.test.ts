@@ -68,7 +68,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
   return { script: chunk.code, styles };
 }
 
-type Call = [{ operations: EditOperation[] }, { label: string; coalesceKey?: string }];
+type Call = [{ operations: EditOperation[]; expectedRevision?: number }, { label: string; coalesceKey?: string }];
 
 describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 60_000 }, () => {
   let browser: Browser;
@@ -107,7 +107,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
-  const show = (state: ProjectState, revision = 1) => page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
+  const show = (state: ProjectState, revision = 0) => page.evaluate(`window.mount(${JSON.stringify(state)}, ${PANEL_DEFAULTS.right}, ${revision})`);
   /** Answer the oldest unanswered edit, and show the project as it left it. */
   const answer = async (state: ProjectState, revision: number) => {
     await page.evaluate(`window.replies.shift()({ ok: true, revision: ${revision}, results: [] })`);
@@ -138,26 +138,28 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
     const start = session.historyInfo().entries.length;
     await show(session.state);
-    let revision = 1;
     const steps = [
       [entrance, 'lift', { entrance: 'lift', speed: 'standard' }, 'Change entrance style'],
       [speed, 'brisk', { entrance: 'lift', speed: 'brisk' }, 'Change motion speed'],
-      [entrance, 'none', { entrance: 'none', speed: 'brisk' }, 'Change entrance style']
+      [entrance, 'none', { entrance: 'none', speed: 'brisk' }, 'Change entrance style'],
+      [speed, 'leisurely', { entrance: 'none', speed: 'leisurely' }, 'Change motion speed']
     ] as const;
     for (const [select, value, motion, label] of steps) {
       const [batch, opts] = await choose(select(), value);
       expect(batch.operations).toEqual([{ type: 'token.setMotion', motion }]);
+      // Planned from the project as shown, and refused if it has moved on.
+      expect(batch.expectedRevision).toBe(session.revision);
       expect(opts.label).toBe(label);
       // Nothing joins it to the change before.
       expect(opts.coalesceKey).toBeUndefined();
       expect((await session.apply(batch, opts)).ok).toBe(true);
-      await answer(session.state, ++revision);
+      await answer(session.state, session.revision);
       await expect.poll(() => select().inputValue()).toBe(value);
     }
-    expect(session.historyInfo().entries.length).toBe(start + 3);
-    for (const [e, s] of [['lift', 'brisk'], ['lift', 'standard'], ['none', 'standard']]) {
+    expect(session.historyInfo().entries.length).toBe(start + 4);
+    for (const [e, s] of [['none', 'brisk'], ['lift', 'brisk'], ['lift', 'standard'], ['none', 'standard']]) {
       expect((await session.undo()).ok).toBe(true);
-      await show(session.state, ++revision);
+      await show(session.state, session.revision);
       await expect.poll(() => entrance().inputValue()).toBe(e);
       expect(await speed().inputValue()).toBe(s);
     }
@@ -173,7 +175,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
     const first = await sent(0);
     expect((await session.apply(first[0], first[1])).ok).toBe(true);
-    await answer(session.state, 2);
+    await answer(session.state, session.revision);
     await expect.poll(() => page.evaluate('window.calls.length')).toBe(2);
     const second = await sent(1);
     expect(second[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'brisk' } }]);

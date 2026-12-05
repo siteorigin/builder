@@ -100,9 +100,7 @@ describe.skipIf(!browserInstalled)('Site styles’ jump links (#2896)', { timeou
     await expect.poll(() => links.count()).toBeGreaterThanOrEqual(5);
     const names = await links.allTextContents();
     expect(await links.first().isVisible()).toBe(true);
-    for (const name of ['Basics', 'Colors', 'Text', 'Layout', 'Motion', 'Yours']) expect(names, name).toContain(name);
-    expect(names).not.toContain('Site');
-    expect(names.every((n) => ['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours'].includes(n))).toBe(true);
+    expect(names).toEqual(['Basics', 'Colors', 'Text', 'Buttons', 'Layout', 'Motion', 'Yours']);
     const tops = await links.evaluateAll((els) => (els as unknown as Array<{ getBoundingClientRect(): { top: number } }>).map((e) => Math.round(e.getBoundingClientRect().top)));
     expect(new Set(tops).size, `the links sit on ${new Set(tops).size} rows: ${tops.join(', ')}`).toBe(1);
     // Only the design sections are in the panel: none of the site's own settings.

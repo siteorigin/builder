@@ -23,13 +23,16 @@ function choose(change: Partial<SiteMotion>, label: string) {
   queue = queue
     .then(async () => {
       if (saved?.opening === opening && !(await shownAt(saved.revision, opening))) {
+        // The next choice is not held to it: its own revision still guards what it is planned from.
+        saved = null;
         toast(`${label} did not happen. Choose again.`, 'error');
         return;
       }
       const now = getState().snapshot;
       if (now?.workspaceKey !== opening) return;
       const motion = { ...(siteMotion(now.state.tokens) ?? UNSET), ...change };
-      const r = await commitOps([{ type: 'token.setMotion', motion }], label);
+      // Refused if the project moved on (an Undo, a collaborator), which would otherwise be put back by the other half.
+      const r = await commitOps([{ type: 'token.setMotion', motion }], label, undefined, now.revision);
       if (r) saved = { opening, revision: r.revision };
     })
     // One choice that fails never stops the next.
@@ -51,7 +54,7 @@ export function SiteMotionControls({ state }: { state: ProjectState }) {
           ))}
         </select>
       </Field>
-      <Field label="Speed" hint="How quickly every entrance on the site plays.">
+      <Field label="Speed" hint="How quickly sections and containers come in.">
         <select className="select sm" value={motion.speed} onChange={(e) => choose({ speed: e.target.value as MotionSpeed }, 'Change motion speed')}>
           {MOTION_SPEEDS.map((s) => (
             <option key={s} value={s}>
