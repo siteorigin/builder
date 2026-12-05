@@ -207,9 +207,10 @@ function componentPreview(state: ProjectState, spec: ComponentPreviewSpec, opts:
  */
 export function rootedUrls(css: string, file: string): string {
   const dir = file.split('/').slice(0, -1);
-  return css.replace(/url\(\s*(['"]?)([^'")]*?)\1\s*\)/g, (m, quote: string, rel: string) => {
+  // A string or a comment is passed over whole, so text that only reads like an address (`content: "url(x)"`) stays.
+  return css.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\*[\s\S]*?\*\/)|url\(\s*(['"]?)([^'")]*?)\2\s*\)/g, (m, text: string | undefined, quote: string, rel: string) => {
     // Already from the root, another site's, inline data, or a fragment: the same from anywhere.
-    if (!rel || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(rel)) return m;
+    if (text !== undefined || !rel || /^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(rel)) return m;
     const parts = [...dir];
     for (const seg of rel.split('/')) {
       if (seg === '..') parts.pop();

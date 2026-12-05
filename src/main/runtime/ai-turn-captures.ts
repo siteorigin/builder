@@ -158,15 +158,21 @@ export async function writeTurnCapture(root: string, record: TurnCaptureRecord, 
 }
 
 /**
- * Remove the oldest pairs beyond `kept`, by when each was kept (then by name), never `written`, the one just kept: a
- * clock set back since makes it no older than the rest. Only the editor's own files are touched.
+ * Date `written`, the pair just kept, after every other (a clock set back since would date it before them), then
+ * remove the oldest pairs beyond `kept`, by those dates (then by name). Only the editor's own files are touched.
  */
 async function pruneTurnCaptures(dir: string, kept: number, written: string): Promise<void> {
-  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => RECORD_FILE.test(n) && n !== written);
-  if (names.length < kept) return;
-  const dated = await Promise.all(names.map(async (n) => ({ n, st: await fs.lstat(join(dir, n)).catch(() => null) })));
-  const files = dated.filter((d) => d.st?.isFile()).sort((a, b) => b.st!.mtimeMs - a.st!.mtimeMs || (a.n < b.n ? 1 : a.n > b.n ? -1 : 0));
-  await Promise.all(files.slice(Math.max(0, kept - 1)).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
+  const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => RECORD_FILE.test(n));
+  const dated = (await Promise.all(names.map(async (n) => ({ n, st: await fs.lstat(join(dir, n)).catch(() => null) })))).filter((d) => d.st?.isFile());
+  const others = dated.filter((d) => d.n !== written);
+  const own = dated.find((d) => d.n === written);
+  const newest = Math.max(-Infinity, ...others.map((d) => d.st!.mtimeMs));
+  // A second on, which every file system keeps.
+  const at = own && own.st!.mtimeMs <= newest ? new Date(newest + 1000) : null;
+  if (at) await fs.utimes(join(dir, written), at, at).catch(() => undefined);
+  if (others.length < kept) return;
+  others.sort((a, b) => b.st!.mtimeMs - a.st!.mtimeMs || (a.n < b.n ? 1 : a.n > b.n ? -1 : 0));
+  await Promise.all(others.slice(Math.max(0, kept - 1)).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
 }
 
 /** What the pictures need of the editor, given by the controller (and by tests). */

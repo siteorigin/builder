@@ -121,6 +121,10 @@ describe('the components a turn changed', () => {
     // A step that is not an AI turn's, or one History does not hold, is none.
     expect(s.aiTurnComponents('h-missing')).toBeNull();
 
+    // Undone, the step still names them.
+    await ok(s.undo());
+    await ok(s.undo());
+    expect(s.aiTurnComponents(entry.id)).toEqual({ entryId: entry.id, runId: 'run_restyle', components: named });
     // The step keeps naming them once the project is opened again.
     await s.close();
     const again = await ProjectSession.open(dir, 'test');
@@ -142,6 +146,7 @@ describe('the components a turn changed', () => {
     const moved = structuredClone(recoded) as ProjectState;
     moved.components[badge].sourcePath = moved.components[badge].sourcePath!.replace(/\.svelte$/, '-2.svelte');
     expect(changedComponents(state, moved, [moved.components[badge].sourcePath!])).toEqual([badge]);
+    expect(changedComponents(state, moved, [state.components[badge].sourcePath!])).toEqual([badge]);
     // One the turn made, and a page the turn placed the card on, are not components it changed.
     const made = apply(state, [{ type: 'component.createCode', name: 'Ribbon', source: '<p>r</p>\n' }]).state;
     const ribbon = Object.values(made.components).find((d) => d.name === 'Ribbon')!;
@@ -213,11 +218,11 @@ describe('what each revision is pictured with', () => {
 
     expect(
       rootedUrls(
-        `a { src: url('../fonts/x.woff2') } b { background: url("./y.png") } c { background: url(../../z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') } f { background: url(paper.png) } g { background: url(https://example.com/p.png) } h { fill: url(#grad) }`,
+        `a { src: url('../fonts/x.woff2') } b { background: url("./y.png") } c { background: url(../../z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') } f { background: url(paper.png) } g { background: url(https://example.com/p.png) } h { fill: url(#grad) } i { background: url('grain.png') } j::after { content: "url(paper.png)" } /* url(note.png) */ [data-x='url(k.png)'] { color: red }`,
         'src/lib/siteorigin/styles/tokens.css'
       )
     ).toBe(
-      `a { src: url('/src/lib/siteorigin/fonts/x.woff2') } b { background: url("/src/lib/siteorigin/styles/y.png") } c { background: url(/src/lib/z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') } f { background: url(/src/lib/siteorigin/styles/paper.png) } g { background: url(https://example.com/p.png) } h { fill: url(#grad) }`
+      `a { src: url('/src/lib/siteorigin/fonts/x.woff2') } b { background: url("/src/lib/siteorigin/styles/y.png") } c { background: url(/src/lib/z.svg) } d { background: url(data:image/png;base64,AA) } e { background: url('/abs.png') } f { background: url(/src/lib/siteorigin/styles/paper.png) } g { background: url(https://example.com/p.png) } h { fill: url(#grad) } i { background: url('/src/lib/siteorigin/styles/grain.png') } j::after { content: "url(paper.png)" } /* url(note.png) */ [data-x='url(k.png)'] { color: red }`
     );
 
     // The preview's page loads the copies in its folder, in the order the site's layout loads the project's.
@@ -248,8 +253,10 @@ describe('what each revision is pictured with', () => {
     const inlined = await inlinePackFonts(made.files, state, readPackFile);
     if ('error' in inlined) throw new Error(inlined.error);
     const css = inlined.files.get(PREVIEW_PROJECT_STYLES[0])!;
-    const bytes = await readPackFile(copies[0].pack, copies[0].file);
-    expect(css).toContain(`url('data:font/woff2;base64,${bytes.toString('base64')}')`);
+    // Each face its own file's bytes.
+    const loaded = copies.filter((c) => tokens.includes(`url('/${c.path}')`));
+    expect(loaded.length).toBeGreaterThan(1);
+    for (const c of loaded) expect(css, c.path).toContain(`url('data:font/woff2;base64,${(await readPackFile(c.pack, c.file)).toString('base64')}')`);
     // Every face the stylesheet loads, not only the first.
     expect(css).not.toMatch(/url\(['"]?\/src\/lib\/siteorigin\/fonts\//);
     expect(css.match(/url\('data:font\//g)?.length).toBe(tokens.match(/url\('\/src\/lib\/siteorigin\/fonts\//g)?.length);
@@ -374,16 +381,21 @@ describe('the pictures of a turn', () => {
     await captures.settled();
     const later = await Promise.all([3, 4, 5, 6].map(async (i) => (await captures.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
     expect(later).toEqual(['gone', 'ready', 'ready', 'ready']);
+    // Nor the one kept before it, while the clock is still behind.
+    captures.add('opening-1', { entryId: 'h7', runId: 'run_7', components, before, after });
+    await captures.settled();
+    const still = await Promise.all([4, 5, 6, 7].map(async (i) => (await captures.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
+    expect(still).toEqual(['gone', 'ready', 'ready', 'ready']);
     // Waiting pairs are bounded too: the oldest beyond the bound are let go, and read as gone.
     let release!: () => void;
     const held = new TurnCaptures(fakeHost(root, { kept: 3, hold: new Promise<void>((r) => (release = r)) }), 3);
-    for (let i = 7; i <= 11; i++) held.add('opening-1', { entryId: `h${i}`, runId: `run_${i}`, components, before, after });
+    for (let i = 21; i <= 25; i++) held.add('opening-1', { entryId: `h${i}`, runId: `run_${i}`, components, before, after });
     // Begun once the turn that asked has finished: the queue starts a moment later.
     await new Promise((r) => setTimeout(r, 20));
-    for (let i = 12; i <= 13; i++) held.add('opening-1', { entryId: `h${i}`, runId: `run_${i}`, components, before, after });
-    const waiting = await Promise.all([7, 8, 9, 10, 11, 12, 13].map(async (i) => (await held.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
+    for (let i = 26; i <= 27; i++) held.add('opening-1', { entryId: `h${i}`, runId: `run_${i}`, components, before, after });
+    const waiting = await Promise.all([21, 22, 23, 24, 25, 26, 27].map(async (i) => (await held.read(root, 'opening-1', { entryId: `h${i}`, runId: `run_${i}`, components }))[0].state));
     // Of the first five, the oldest two were let go before the queue began and the third is being taken; of the three
-    // waiting behind it once the twelfth and thirteenth came, the oldest was let go.
+    // waiting behind it once two more came, the oldest was let go.
     expect(waiting).toEqual(['gone', 'gone', 'pending', 'gone', 'pending', 'pending', 'pending']);
     release();
     await held.settled();
@@ -465,6 +477,18 @@ describe('the pictures of a turn', () => {
     await other.settled();
     expect(existsSync(join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR))).toBe(false);
     expect(switched.released.sort()).toEqual([...switched.prepared.keys()].sort());
+    // A pair let go while it waits for a preview stops waiting.
+    const waiting = fakeHost(root);
+    waiting.server = async (wanted) => {
+      while (wanted()) await new Promise((r) => setTimeout(r, 5));
+      return null;
+    };
+    const idle = new TurnCaptures(waiting);
+    idle.add('opening-1', { entryId: 'h3', runId: 'run_3', components, before, after });
+    await new Promise((r) => setTimeout(r, 20));
+    idle.forget();
+    await idle.settled();
+    expect(waiting.shots).toBe(0);
     // A project this app may not write to keeps none.
     const readOnly = new TurnCaptures(fakeHost(null));
     readOnly.add('opening-1', { entryId: 'h1', runId: 'run_1', components, before, after });
@@ -482,7 +506,7 @@ describe('the pictures of a turn', () => {
     const file = join(root, '.siteorigin', 'cache', TURN_CAPTURES_DIR, `${turnCaptureKey(id)}.json`);
     // Another pair's file under this one's name, half a pair, or something else altogether.
     const notPng = Buffer.from('GIF89a, not a PNG at all').toString('base64');
-    for (const body of [{ ...record, runId: 'run_2' }, { ...record, entryId: 'h2' }, { ...record, definitionId: 'cmp_other' }, { ...id, name: 'Card', before: png }, { ...id, name: 'Card', before: 'not a picture', after: png }, { ...id, name: 'Card', before: png, after: notPng }, 'x']) {
+    for (const body of [{ ...record, runId: 'run_2' }, { ...record, entryId: 'h2' }, { ...record, definitionId: 'cmp_other' }, { ...id, name: 'Card', before: png }, { ...id, name: 'Card', before: 'not a picture', after: png }, { ...id, name: 'Card', before: png, after: notPng }, { ...id, name: 'Card', before: notPng, after: png }, 'x']) {
       writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body));
       expect(await readTurnCapture(root, id)).toBeNull();
     }
