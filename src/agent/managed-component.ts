@@ -195,18 +195,15 @@ const DESIGN_NODES = [
     })
     .strict()
 ] as const;
+const PLACED_ID = z.string().min(1).max(120);
+const PLACED_HELP = 'A component the site already has, placed here: its definitionId from read_project or read_component.';
 const INSTANCE_NODE = z
   .object({
     kind: z.literal('instance'),
     id: NODE_HEAD.id,
     name: NODE_HEAD.name,
-    definitionId: z.string().min(1).max(120).optional().describe('A component the site already has, placed here: its definitionId from read_project or read_component.'),
-    componentId: z
-      .string()
-      .min(1)
-      .max(120)
-      .optional()
-      .describe('Or a theme componentId (search_components), installed with it.'),
+    definitionId: PLACED_ID.optional().describe(PLACED_HELP),
+    componentId: PLACED_ID.optional().describe('Or a theme componentId (search_components).'),
     props: z
       .array(z.object({ name: z.string().describe('One of its properties.'), value: bindable(PROP_VALUE) }).strict())
       .max(60)
@@ -218,7 +215,7 @@ const INSTANCE_NODE = z
       .optional()
       .describe('The option it shows on its variant axes. An axis left out uses its default; a rebuild keeps the option the placement shows.'),
     styles: z
-      .array(z.object({ part: z.string().min(1).max(60).optional().describe('One of its parts; none: the whole placement.'), ...STYLE_FIELDS }).strict())
+      .array(z.object({ part: z.string().max(60).optional(), ...STYLE_FIELDS }).strict())
       .max(80)
       .optional(),
     ...CONDITIONS
@@ -229,7 +226,7 @@ const NODE = z.discriminatedUnion('kind', [...DESIGN_NODES, INSTANCE_NODE]);
  * A focused model's placement: a component the site has, styled as a whole. A theme block by componentId and its part
  * styles take room a small window does not have, so only the general tools offer them.
  */
-const FOCUSED_NODE = z.discriminatedUnion('kind', [...DESIGN_NODES, INSTANCE_NODE.omit({ componentId: true }).extend({ styles: STYLES.describe('Styles of the placement as a whole.') }).strict()]);
+const FOCUSED_NODE = z.discriminatedUnion('kind', [...DESIGN_NODES, INSTANCE_NODE.omit({ componentId: true }).extend({ definitionId: PLACED_ID.describe(PLACED_HELP), styles: STYLES.describe('Styles of the placement as a whole.') }).strict()]);
 
 const PROP_HEAD = {
   name: NAME.describe('camelCase, such as "heading".'),

@@ -1288,7 +1288,8 @@ describe('upsert_managed_component: placing and styling a theme block the projec
     const whole = band({ componentId: undefined, definitionId: BLOCK, styles: [{ property: 'marginBlockStart', value: tok('space.md') }] });
     expect(accepts(focused, JSON.parse(JSON.stringify(whole)))).toBe(true);
     expect(accepts(focused, JSON.parse(JSON.stringify(band())))).toBe(false);
-    expect(accepts(focused, JSON.parse(JSON.stringify({ ...whole, nodes: whole.nodes.map((n) => (n.id === 'stat' ? { ...n, styles: [{ part: 'value', property: 'color', value: tok('color.text') }] } : n)) })))).toBe(false);
+    const partStyled = band({ componentId: undefined, definitionId: BLOCK, styles: [{ part: 'value', property: 'color', value: tok('color.text') }] });
+    expect(accepts(focused, JSON.parse(JSON.stringify(partStyled)))).toBe(false);
     expect(JSON.stringify(managedComponentSchema(true))).not.toContain('componentId (search_components)');
     expect(MANAGED_COMPONENT_FOCUSED_DESCRIPTION).not.toContain('componentId');
   });

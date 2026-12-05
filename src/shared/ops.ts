@@ -267,13 +267,13 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('instance'),
       ...DESIGN_NODE_BASE,
-      definitionId: z.string().min(1).max(120).optional().describe('An installed component to place in the design, such as a project component of the site. Give this or componentId.'),
+      definitionId: z.string().min(1).max(120).optional().describe('An installed component to place in the design, such as a project component of the site.'),
       componentId: z
         .string()
         .min(1)
         .max(120)
         .optional()
-        .describe("A component of the site's theme to place, by its componentId: installed with its dependencies in the same change if the project does not have it yet, as node.insert installs one. Give this or definitionId."),
+        .describe('Or a theme component by componentId, installed with it as node.insert installs one.'),
       props: z
         .record(z.string(), z.unknown())
         .optional()
@@ -282,7 +282,7 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
       overrides: z
         .record(z.string(), designStyles)
         .optional()
-        .describe('Styles of its parts, by public part ID, set as node.setStyle with partId sets them: { "title": { "color": { "token": "color.brand" } } }. A rebuild sets them over the styles the placement holds.')
+        .describe('Styles of its parts by part ID, as node.setStyle with partId sets them; a rebuild sets them over what it holds.')
     })
     .strict()
 ]);
