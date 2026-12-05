@@ -158,7 +158,7 @@ await settled();
 await win.locator(panel).getByRole('button', { name: /Switch to my store/ }).waitFor({ timeout: 30000 });
 await images();
 await blur();
-await shot('demo-connected', `${panel} .shopify-catalogue`, { before: top });
+await shot('demo-connected', `${panel} .shopify-catalog`, { before: top });
 
 // ---- Switching to a live store: each state a test can come to ----
 await win.locator(panel).getByRole('button', { name: /Switch to my store/ }).click();
@@ -188,7 +188,7 @@ await settled();
 await win.locator(panel).getByRole('button', { name: /Replace token/ }).waitFor({ timeout: 30000 });
 await images();
 await blur();
-await shot('live-connected', `${panel} .shopify-catalogue`, { before: top });
+await shot('live-connected', `${panel} .shopify-catalog`, { before: top });
 
 // ---- Switching one live store for another ----
 await button('Switch store').click();
