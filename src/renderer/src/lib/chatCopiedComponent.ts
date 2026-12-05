@@ -11,13 +11,13 @@ import type { ChatCopiedComponent } from '@shared/api';
 type Attached = Record<string, ChatCopiedComponent>;
 
 /** The component attached to the unsent message of `conversationId`, if any. */
-export const attachedCopyFor = (attached: Attached, conversationId: string | null | undefined): ChatCopiedComponent | null =>
-  conversationId && Object.hasOwn(attached, conversationId) ? attached[conversationId] : null;
+export const attachedCopyFor = (attached: Attached | undefined, conversationId: string | null | undefined): ChatCopiedComponent | null =>
+  attached && conversationId && Object.hasOwn(attached, conversationId) ? attached[conversationId] : null;
 
 /** `attached` with `copy` attached to the unsent message of `conversationId`, or none when `copy` is null. */
-export function withAttachedCopy(attached: Attached, conversationId: string, copy: ChatCopiedComponent | null): Attached {
+export function withAttachedCopy(attached: Attached | undefined, conversationId: string, copy: ChatCopiedComponent | null): Attached {
   const now = attachedCopyFor(attached, conversationId);
-  if (now?.definitionId === copy?.definitionId && now?.label === copy?.label) return attached;
+  if (attached && now?.definitionId === copy?.definitionId && now?.label === copy?.label) return attached;
   const next = { ...attached };
   if (copy) next[conversationId] = { definitionId: copy.definitionId, label: copy.label };
   else delete next[conversationId];
@@ -25,14 +25,14 @@ export function withAttachedCopy(attached: Attached, conversationId: string, cop
 }
 
 /** `attached` with the component attached to `from`'s unsent message moved to `to`'s, as its text and files are. */
-export function moveAttachedCopy(attached: Attached, from: string, to: string): Attached {
+export function moveAttachedCopy(attached: Attached | undefined, from: string, to: string): Attached {
   const copy = attachedCopyFor(attached, from);
-  if (from === to || !copy) return attached;
+  if (from === to || !copy) return attached ?? {};
   return withAttachedCopy(withAttachedCopy(attached, to, copy), from, null);
 }
 
 /** What is left attached once a message carrying `sent` has gone: one attached since (another component) stays. */
-export function afterSendCopy(attached: Attached, conversationId: string, sent: ChatCopiedComponent | undefined): Attached {
-  if (!sent || attachedCopyFor(attached, conversationId)?.definitionId !== sent.definitionId) return attached;
+export function afterSendCopy(attached: Attached | undefined, conversationId: string, sent: ChatCopiedComponent | undefined): Attached {
+  if (!sent || attachedCopyFor(attached, conversationId)?.definitionId !== sent.definitionId) return attached ?? {};
   return withAttachedCopy(attached, conversationId, null);
 }
