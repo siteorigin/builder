@@ -22411,20 +22411,20 @@
 			"sha256": "77760eae1ec326ed8e04bdb11f215428cc51bcd663f3097c402410130006384f"
 		},
 		"previews/cta.banner--layout-start.webp": {
-			"size": 3416,
-			"sha256": "304759eb26b5f06b13f3ef93581ecd3007605e5f9c24d8c85222900656973bed"
+			"size": 3426,
+			"sha256": "5d8e3536dc81ee2b6d2001b2a399d8531e7ce620d34aa7157e28954d6a05000d"
 		},
 		"previews/cta.banner--tone-inverse.webp": {
-			"size": 8156,
-			"sha256": "c7d4e7f7e6e445029bd71ddd8f0e666ef2a04a7399107cecc5027a678fcb7011"
+			"size": 8158,
+			"sha256": "cd260b98dc47e5dd9fdb40ca456ab7d993012a8e2a49995ebf6be02fb8ed722e"
 		},
 		"previews/cta.banner--tone-muted.webp": {
-			"size": 7566,
-			"sha256": "7a6d7ce116587d8d0cdab9202f152850c980ee7d9bfabb2dff35a69ad0f2c855"
+			"size": 7456,
+			"sha256": "487ce5f51ebdba77511ba2ae90056da014b802428373baa21eae569ddfe1e9d3"
 		},
 		"previews/cta.banner.webp": {
-			"size": 8340,
-			"sha256": "8e0b0c6a6c299e7b66916f78e061eb36f0e8a71cc982475506239a5ae2407507"
+			"size": 8358,
+			"sha256": "01e4edd8c9f3d7256050f3131c1df415c5b25cd26c275d19df63003f023c27d9"
 		},
 		"previews/data.table--tone-inverse.webp": {
 			"size": 1822,
@@ -22511,24 +22511,24 @@
 			"sha256": "4275a95146ce2d4a8ad4c59dd8c18dd2434b1685c9a27ecaafcae841a831c28b"
 		},
 		"previews/hero.centered--layout-start.webp": {
-			"size": 7382,
-			"sha256": "c66af01ef60d965a0b8049d68042d3e28f693540e3a2db50db6974f71ae0430f"
+			"size": 7388,
+			"sha256": "6cd74e94a86cb76ca1442e8a13f6f6d927ca30310cec3602cd1b0dab6e1e196e"
 		},
 		"previews/hero.centered--tone-brand.webp": {
-			"size": 7962,
-			"sha256": "1366df6c755bb817a1f421ffb465e92d498652ddcc3db28bfcf0c394b5ab6d40"
+			"size": 8042,
+			"sha256": "ed35773f712690fb3abe2acef00bd645390150febc5d23e5459ff1db45be4b69"
 		},
 		"previews/hero.centered--tone-inverse.webp": {
-			"size": 7526,
-			"sha256": "f35f91bef28a8b51792fa4477f50e31a46439f9adbc718aadb66859c1aab2d65"
+			"size": 7654,
+			"sha256": "afce0e0df76697882dfb93df59f830c175281a9589ce01a70af096d1a0cc6741"
 		},
 		"previews/hero.centered--tone-muted.webp": {
-			"size": 7360,
-			"sha256": "c92ea2f093941330b7266f35b8cdb6845947c69442415fa4042e5d9be3c0709b"
+			"size": 7392,
+			"sha256": "88f1589477208f6e864da4fcbc12c292148023b59e9988773fceb4bc7c508db8"
 		},
 		"previews/hero.centered.webp": {
-			"size": 7352,
-			"sha256": "1c7bb5b4443f647fcb0422b1a80213f70b6e593bee4184291f83688ca122ffb3"
+			"size": 7356,
+			"sha256": "aed40f87cf8aa34e8755847c00ff86eece2b6870c8d7295c949af4c3b7b5fdcd"
 		},
 		"previews/hero.screenshot--frame-plain.webp": {
 			"size": 4108,
