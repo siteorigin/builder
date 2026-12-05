@@ -4,9 +4,23 @@
      is in the footer. Red is a blocker or a failure (CircleAlert), amber is an
      advisory (TriangleAlert), neutral is information. Wide enough that a reviewed detail and its actions share a row. */
   .modal:has(> .modal-body > .export-dialog) { width: min(600px, calc(100vw - 48px)); }
-  /* One height whichever tab is open and whatever it says, so the centred dialog's title and footer never move; a short
-     window gives it all the room a dialog may take. */
-  .modal:has(> .modal-body > .export-dialog) { height: min(840px, max(240px, calc(100vh - 32px - max(32px, var(--toast-band, 0px))))); }
+  /* What it holds runs from about 400px (a host already chosen) to about 800px (Export files), so one height for all of
+     it left most of a short tab empty (#3430). It hangs from one top edge instead, where its tallest sits centred
+     (#1632) whatever it holds and whatever notice shows, so the title and tabs never move, and fits what it holds up to
+     840px or what the window allows. Once the author acts in it, it only ever grows (ExportModal keeps the tallest
+     height it has reached since in --dialog-held), so Close moves down when something taller first shows and never
+     bounces back up. */
+  .modal:has(> .modal-body > .export-dialog) {
+    --export-top: max(0px, (100vh - 840px) / 2 - 32px);
+    --export-room: min(840px, max(240px, calc(100vh - 32px - var(--export-top) - max(32px, var(--toast-band, 0px)))));
+    align-self: start;
+    margin-top: var(--export-top);
+    max-height: var(--export-room);
+    min-height: min(var(--dialog-held, 0px), var(--export-room));
+  }
+  /* While an export or a publish runs, Cancel stands where Close was and the dialog keeps the height it was started at:
+     what the job adds as it goes (a stage, a count, a bar) scrolls in the body rather than moving Cancel. */
+  .modal:has(> .modal-body > .export-dialog):has(> .modal-foot .export-cancel) { max-height: min(var(--dialog-held, var(--export-room)), var(--export-room)); }
   /* The title glyph names the dialog quietly; accent is for selection, focus and the primary action. */
   .modal:has(> .modal-body > .export-dialog) > .modal-head > svg { color: var(--text-2); }
   /* A short window keeps the task in view: the intro goes, and the export cards sit side by side where there is width. */

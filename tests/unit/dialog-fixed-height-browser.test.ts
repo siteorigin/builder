@@ -1,6 +1,8 @@
 /**
- * App settings and Publish keep one height whatever they show (#3392), so a centred dialog's title, tabs and footer
- * never move as a tab is switched or a line appears. The real stylesheets over the dialogs' structure, in a real browser.
+ * App settings keeps one height whatever it shows (#3392), so the centred dialog's title, tabs and footer never move as
+ * a tab is switched or a line appears. Publish holds its top edge instead and fits what it holds (#3430): its content
+ * runs from about 400px (a host already chosen) to about 800px (Export files), so one height left most of a short tab
+ * empty. The real stylesheets over the dialogs' structure, in a real browser.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,12 +30,17 @@ const DIALOGS = {
   Publish: dialog('<div class="export-dialog"><div id="content"></div></div>')
 };
 
-/** The window's size, a notice's band at its foot, and each dialog's height there. */
+/**
+ * The window's size, a notice's band at its foot, each dialog's height there (Publish's with more than fits), and where
+ * Publish's top edge is: where its tallest sits centred, whatever it holds and whatever notice shows.
+ */
 const WINDOWS = [
-  { name: 'a tall window', width: 1200, height: 900, band: 0, heights: { 'App settings': 640, Publish: 836 } },
-  { name: 'a short window', width: 1000, height: 600, band: 0, heights: { 'App settings': 552, Publish: 536 } },
-  { name: 'a window just over the short layout', width: 1000, height: 700, band: 0, heights: { 'App settings': 591, Publish: 636 } },
-  { name: 'a short window with a notice', width: 1000, height: 600, band: 120, heights: { 'App settings': 456, Publish: 448 } }
+  { name: 'a tall window', width: 1200, height: 900, band: 0, heights: { 'App settings': 640, Publish: 836 }, top: 32 },
+  { name: 'a short window', width: 1000, height: 600, band: 0, heights: { 'App settings': 552, Publish: 536 }, top: 32 },
+  { name: 'a window just over the short layout', width: 1000, height: 700, band: 0, heights: { 'App settings': 591, Publish: 636 }, top: 32 },
+  { name: 'a short window with a notice', width: 1000, height: 600, band: 120, heights: { 'App settings': 456, Publish: 448 }, top: 32 },
+  { name: 'a window taller than Publish needs', width: 1440, height: 1000, band: 0, heights: { 'App settings': 640, Publish: 840 }, top: 80 },
+  { name: 'a window taller than Publish needs, with a notice', width: 1440, height: 1000, band: 200, heights: { 'App settings': 640, Publish: 720 }, top: 80 }
 ];
 
 describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30_000 }, () => {
@@ -63,19 +70,63 @@ describe.skipIf(!browserInstalled)('dialogs that keep one height', { timeout: 30
     expect(await page.evaluate(`getComputedStyle(document.querySelector('${scroller}')).scrollbarGutter`)).toBe('stable');
   });
 
-  for (const [name, markup] of Object.entries(DIALOGS) as [keyof typeof DIALOGS, string][]) {
-    for (const size of WINDOWS) {
-      it(`${name} holds still in ${size.name}`, async () => {
-        await page.setViewportSize(size);
-        await page.setContent(`<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${markup}</body></html>`);
-        const short = await edges(1);
-        const long = await edges(60);
-        expect(long).toEqual(short);
-        expect(Math.abs(short.bottom - short.top - size.heights[name])).toBeLessThan(1);
-        // All of it stays in the window, clear of the notice.
-        expect(short.top).toBeGreaterThanOrEqual(0);
-        expect(short.foot).toBeLessThanOrEqual(size.height - size.band);
-      });
-    }
+  for (const size of WINDOWS) {
+    it(`App settings holds still in ${size.name}`, async () => {
+      await page.setViewportSize(size);
+      await page.setContent(`<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${DIALOGS['App settings']}</body></html>`);
+      const short = await edges(1);
+      const long = await edges(60);
+      expect(long).toEqual(short);
+      expect(Math.abs(short.bottom - short.top - size.heights['App settings'])).toBeLessThan(1);
+      // All of it stays in the window, clear of the notice.
+      expect(short.top).toBeGreaterThanOrEqual(0);
+      expect(short.foot).toBeLessThanOrEqual(size.height - size.band);
+    });
+
+    it(`Publish keeps its top edge and fits what it holds in ${size.name} (#3430)`, async () => {
+      await page.setViewportSize(size);
+      await page.setContent(`<!doctype html><html style="--toast-band: ${size.band}px"><style>${css}</style><body>${DIALOGS.Publish}</body></html>`);
+      // Five lines are more than the body's least height and less than any window here leaves: the dialog ends where
+      // they do, with no band of empty body under them.
+      const short = await edges(5);
+      const slack = await page.evaluate<number>(`(() => {
+        const body = document.querySelector('.modal-body');
+        return body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom) - document.querySelector('.export-dialog').getBoundingClientRect().bottom;
+      })()`);
+      expect(Math.abs(slack)).toBeLessThan(1);
+      expect(short.bottom - short.top).toBeLessThan(size.heights.Publish - 100);
+      // More than fits: the body scrolls in the height the window allows, and the top edge is where it was.
+      const long = await edges(60);
+      expect(long.top).toBe(short.top);
+      expect(long.width).toBe(short.width);
+      expect(Math.abs(long.bottom - long.top - size.heights.Publish)).toBeLessThan(1);
+      expect(Math.abs(short.top - size.top)).toBeLessThan(1);
+      // All of it stays in the window, clear of the notice.
+      expect(long.foot).toBeLessThanOrEqual(size.height - size.band);
+    });
   }
+
+  // What holdHeight (lib/hold-height.ts) keeps: never shorter than the height held, unless the window has less room; and
+  // while an export or a publish runs (Cancel in Close's place), never taller either, so its stages scroll in the body.
+  it('Publish keeps the height it holds, and holds still while a job runs (#3430)', async () => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.setContent(`<!doctype html><style>${css}</style><body>${DIALOGS.Publish}</body>`);
+    const hold = () => page.evaluate(`(() => { const m = document.querySelector('.modal'); m.style.setProperty('--dialog-held', getComputedStyle(m).height); })()`);
+    const job = (running: boolean) => page.evaluate(`void (document.querySelector('.modal-foot > .btn').className = 'btn${running ? ' export-cancel' : ''}')`);
+    const fits = await edges(5);
+    await edges(10);
+    await hold();
+    // Held at ten lines: five again leave it where it was.
+    const held = await edges(5);
+    expect(held.bottom - held.top).toBeGreaterThan(fits.bottom - fits.top + 150);
+    // A job starts at that height; what it adds doesn't move Cancel, and the body scrolls instead.
+    await job(true);
+    expect(await edges(14)).toEqual(held);
+    expect(await page.evaluate<boolean>(`(() => { const b = document.querySelector('.modal-body'); return b.scrollHeight > b.clientHeight; })()`)).toBe(true);
+    // Done: the dialog fits what it holds again, from the same top edge.
+    await job(false);
+    const after = await edges(14);
+    expect(after.top).toBe(held.top);
+    expect(after.bottom - after.top).toBeGreaterThan(held.bottom - held.top + 100);
+  });
 });

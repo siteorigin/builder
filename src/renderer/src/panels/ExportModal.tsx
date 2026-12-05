@@ -29,6 +29,7 @@ import { openEditorDestination, SITE_SECTION_NAMES } from '../lib/open-destinati
 import { siteSectionShown } from '../lib/site-settings';
 import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishChecksText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
+import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
 import { GitPublish, type GitBusy } from './GitPublish';
@@ -982,6 +983,12 @@ export function ExportModal() {
   const rootRef = useRef<HTMLDivElement>(null);
   const choiceRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // The dialog fits what it holds and, once the author acts in it, never shrinks (#3430): Close moves down when something
+  // taller than anything shown since appears, and never bounces back up as a tab or a state changes.
+  useEffect(() => {
+    const modal = rootRef.current?.closest<HTMLElement>('.modal');
+    return modal ? holdHeight(modal) : undefined;
+  }, []);
   // The first control the author can see and use: never one folded away or unavailable. What the body lists to see to
   // comes first; with nothing there (the recent exports are further down, not a place to start, and Publish to web
   // starts a publish), the format the exports save as, then the tab shown, then Close. Never a card, which would start
