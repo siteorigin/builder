@@ -533,6 +533,27 @@ export function Editor() {
   useHandoverWelcome();
   // Where a project moved, renamed or copied outside the app published to, for its author to keep or replace (#2654).
   usePublishingRecovery();
+  // The canvas as a visitor who asks for reduced motion sees it (#3491): this window's previews follow Zoom's toggle
+  // while the editor is up, and the computer's own setting again once it is off or the editor goes.
+  const reducedMotion = useStore((s) => s.previewReducedMotion);
+  useEffect(() => {
+    if (!reducedMotion) return;
+    // Never shown as on when it could not be, or no longer is. Only this on's own answer counts: an earlier one's,
+    // arriving late, never turns off a later one.
+    let current = true;
+    const refused = () => {
+      if (!current || !getState().previewReducedMotion) return;
+      setState({ previewReducedMotion: false });
+      toast('Reduced motion couldn’t be shown in the preview.', 'error');
+    };
+    void api.setPreviewReducedMotion(true).then((shown) => shown || refused(), refused);
+    const offLost = api.on('preview:reduced-motion-lost', refused);
+    return () => {
+      current = false;
+      offLost();
+      void api.setPreviewReducedMotion(false).catch(() => undefined);
+    };
+  }, [reducedMotion]);
   const leftTab = useStore((s) => s.leftTab);
   const heldWorkspace = useStore((s) => s.workspace);
   const rightTab = useStore((s) => s.rightTab);

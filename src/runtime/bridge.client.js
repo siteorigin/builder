@@ -6656,6 +6656,8 @@ window.addEventListener('message', async (e) => {
         // The device setting the page read while it was measured: on a site with a dark palette, the palette it showed
         // (the editor sets it on the frame), so a check never reports colours it did not measure.
         if (report && typeof report === 'object' && !report.error) report.colorScheme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        // Measured as for a visitor who asks for reduced motion (the author's Reduced motion, or this computer's), said.
+        if (report && typeof report === 'object' && !report.error && matchMedia('(prefers-reduced-motion: reduce)').matches) report.reducedMotion = true;
         // How long the page took to settle, and the pictures it then held, when the editor asks (its timing marks).
         if (m.payload.timing === true && report && typeof report === 'object') {
           report.settled = waited;
@@ -6718,6 +6720,9 @@ window.addEventListener('resize', () => {
   lastWidth = innerWidth;
   scheduleRects();
 });
+// The page shown as for a visitor who asks for reduced motion, or no longer (#3491): a rule that answers it can move
+// things without the page changing shape, so the outlines are measured again.
+matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => scheduleRects());
 // The page changing size can show the item being revealed at last (its section no longer hidden): where it is is
 // checked again, and nothing else, so a disclosure the page closed meanwhile stays closed.
 new ResizeObserver(() => {

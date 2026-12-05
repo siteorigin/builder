@@ -2072,6 +2072,23 @@ export const INTERACTIONS: Interaction[] = [
     ]
   },
   {
+    id: 'preview.reduced-motion',
+    area: 'preview',
+    intent: 'See the site as a visitor who asks for reduced motion sees it',
+    start: 'Business site with a code component that checks the reduced-motion preference in its CSS and script',
+    routes: ['toolbar:Zoom', 'item:Toolbar:Reduced motion'],
+    outcome: 'Off, the canvas follows this computer’s setting; Reduced motion turns the page’s media query and its matchMedia listener to reduce at once while the editor keeps this computer’s setting; a preview loaded afresh reads reduce from its first script; off again, the page goes back; nothing is saved, so the project opened again starts off',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'off, the canvas follows this computer’s setting' },
+      { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'Reduced motion turns the page’s media query and its matchMedia listener to reduce at once, and only the page' },
+      { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'a preview loaded afresh reads reduce from its first script' },
+      { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'off again, the page goes back to this computer’s setting' },
+      { test: 'tests/e2e/reduced-motion.mjs', kind: 'e2e', step: 'never saved: the project opened again starts off' },
+      { test: 'tests/unit/reduced-motion-preview.test.ts', kind: 'unit' }
+    ]
+  },
+  {
     id: 'preview.journey',
     area: 'preview',
     intent: 'Click through the site as a visitor, and back',

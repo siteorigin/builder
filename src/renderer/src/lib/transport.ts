@@ -37,6 +37,8 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   'create:progress',
   // The themes installed on this computer.
   'packs:changed',
+  // This window's previews lost the reduced motion the author asked for (#3491).
+  'preview:reduced-motion-lost',
   'projects:unpacking',
   'projects:downloading',
   'remote:state',
@@ -233,6 +235,8 @@ export function createTransport(local: () => BuilderApi): Transport {
     inspectResult: (...args: Parameters<BuilderApi['inspectResult']>) => local().inspectResult(...args),
     componentPreviewResult: (...args: Parameters<BuilderApi['componentPreviewResult']>) => local().componentPreviewResult(...args),
     previewControlResult: (...args: Parameters<BuilderApi['previewControlResult']>) => local().previewControlResult(...args),
+    // This computer's own window: a guest in a live session previews the host's site here too.
+    setPreviewReducedMotion: (on: boolean) => local().setPreviewReducedMotion(on),
     trace: (area: string, message: string) => local().trace?.(area, message),
     zoomFactor: () => {
       const zoom: unknown = local().zoomFactor;

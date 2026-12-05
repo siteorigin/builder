@@ -214,6 +214,9 @@
   .toolbar :is(.zoom-btn, .scheme-btn) { flex: none; height: 28px; gap: 3px; padding: 0 5px 0 7px; font-variant-numeric: tabular-nums; }
   .toolbar .zoom-btn { width: 58px; justify-content: center; padding-inline: 5px; }
   .toolbar .scheme-btn { color: var(--text-2); }
+  /* While the canvas shows reduced motion (#3491), a dot at Zoom's corner says so, without moving the scale. */
+  .toolbar .zoom-btn.reduced-motion { position: relative; }
+  .toolbar .zoom-btn.reduced-motion::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); pointer-events: none; }
   .toolbar .scheme-btn svg:first-child { width: 16px; height: 16px; }
   /* Every frameless control in the bar answers the pointer alike: the icon buttons' 10% ink in light (primitives.css),
      --hover in dark. */
