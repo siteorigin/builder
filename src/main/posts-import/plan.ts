@@ -84,6 +84,8 @@ export interface PlannedPost {
   dateAssigned?: boolean;
   draft: boolean;
   draftReason?: string;
+  /** It was published on the old site (see SourcePost). */
+  wasLive?: true;
   author?: string;
   /** The day the source says it was last revised. */
   updatedAt?: string;
@@ -1145,6 +1147,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(p.date || isCalendarDate(was?.publishedAt) ? {} : { dateAssigned: true }),
       draft,
       ...(draftReason ? { draftReason } : {}),
+      ...(p.wasLive ? { wasLive: true as const } : {}),
       ...(author ? { author } : {}),
       ...(p.updatedAt && isCalendarDate(p.updatedAt) ? { updatedAt: p.updatedAt } : {}),
       ...(excerpt ? { excerpt: excerpt.text } : {}),

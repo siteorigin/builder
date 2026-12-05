@@ -135,6 +135,20 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.evaluate('window.__modal')).toBeNull();
   });
 
+  it('issue 3646: says only the drafts that were live on the old site were published there', async () => {
+    const drafts = [
+      post('Locked', { draft: true, draftReason: 'it was password-protected', wasLive: true }),
+      post('Scheduled', { draft: true, draftReason: 'it was scheduled, not yet published' }),
+      post('Pending', { draft: true, draftReason: 'it was waiting for review' }),
+      post('Private', { draft: true, draftReason: 'it was private' }),
+      post('Plain', { draft: true })
+    ];
+    // A live post published here, and one already here, are never counted among the new drafts.
+    await open(preview([post('Open', { wasLive: true }), ...drafts, post('Winter', { existing: true, draft: true, draftReason: 'it was password-protected', wasLive: true })]));
+    const row = page.locator('.import-summary-replaced', { hasText: 'published on the old site' });
+    expect(await row.textContent()).toBe(', 1 of them published on the old site');
+  });
+
   it('imports only the new posts when the choice is left as it is', async () => {
     await open(preview([post('Autumn'), post('Winter', { existing: true })]));
     expect(await page.getByLabel('Skip them').isChecked()).toBe(true);
