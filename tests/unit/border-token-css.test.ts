@@ -9,10 +9,12 @@ import { SHOPIFY_CART_CSS } from '@generator/shopify-cart';
 import { SHOPIFY_MARKET_CSS } from '@generator/shopify-market';
 import { CONSENT_CSS } from '@generator/privacy-consent';
 
-/** A border style keyword followed by a `--so-border-*` token: the token would repeat the width and style. */
-const BORDER_TOKEN_AFTER_STYLE = /\b(?:none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)\s+var\(\s*--so-border-[\w-]*/g;
+/** A `--so-border-*` token after a border style or width, where it would repeat them. */
+const BORDER_TOKEN_AFTER_STYLE = /(?:\b(?:none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)|\d(?:px|r?em|%)?|\b(?:thin|medium|thick))\s+var\(\s*--so-border-[\w-]*/gi;
+/** A `--so-border-*` token as a border or outline colour longhand. */
+const BORDER_TOKEN_AS_COLOUR = /\b(?:border|outline)(?:-[a-z-]+)?-color\s*:\s*var\(\s*--so-border-[\w-]*/gi;
 
-const misuses = (css: string): string[] => css.match(BORDER_TOKEN_AFTER_STYLE) ?? [];
+const misuses = (css: string): string[] => [...(css.match(BORDER_TOKEN_AFTER_STYLE) ?? []), ...(css.match(BORDER_TOKEN_AS_COLOUR) ?? [])];
 
 const generatorSources = import.meta.glob<string>('/src/generator/**/*.ts', { query: '?raw', import: 'default', eager: true });
 
@@ -36,6 +38,10 @@ describe('border tokens in the generated CSS (#3531)', () => {
   it('recognises the mistake it guards against', () => {
     expect(misuses('border: 1px solid var(--so-border-default, currentColor);')).toHaveLength(1);
     expect(misuses('border-block-start: 2px dashed var(--so-border-strong);')).toHaveLength(1);
+    expect(misuses('border: 1px var(--so-border-default);')).toHaveLength(1);
+    expect(misuses('BORDER: 1PX SOLID VAR(--so-border-default);')).toHaveLength(1);
+    expect(misuses('border-inline-start-color: var(--so-border-default);')).toHaveLength(1);
+    expect(misuses('outline-color: var(--so-border-default);')).toHaveLength(1);
     expect(misuses('border: var(--so-border-default, 1px solid currentColor);')).toEqual([]);
     expect(misuses('border: 1px solid var(--so-color-border, currentColor);')).toEqual([]);
   });
