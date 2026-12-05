@@ -3544,7 +3544,7 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
     }
     case 'link': {
       if (node.kind !== 'link' && node.kind !== 'element') fail('Only buttons, links and containers have a destination.');
-      const val = normalizeLink(v, state, label);
+      const val = normalizeLink(v, state, label, { was: node.link });
       if (setBound(node.link, () => val)) return {};
       // A container with no destination is no longer a card.
       if (node.kind === 'element' && val.type === 'none') delete node.link;
@@ -3827,12 +3827,12 @@ function followItemLinks(state: ProjectState, def: ComponentDefinition, op: Op<'
   return moved;
 }
 
-/** The counted links in a property's value, as they are stored. */
-function countedLinks(v: unknown, out: string[] = []): string[] {
-  if (Array.isArray(v)) for (const x of v) countedLinks(x, out);
+/** The counted links in a property's value, each by where it is (a list's item by its ID), as they are stored. */
+function countedLinks(v: unknown, at = '', out = new Map<string, string>()): Map<string, string> {
+  if (Array.isArray(v)) v.forEach((x, i) => countedLinks(x, `${at}/${typeof (x as { id?: unknown })?.id === 'string' ? (x as { id: string }).id : i}`, out));
   else if (v && typeof v === 'object') {
-    if (linkCount(v)) out.push(JSON.stringify(v));
-    else for (const x of Object.values(v)) countedLinks(x, out);
+    if (linkCount(v)) out.set(at, JSON.stringify(v));
+    else for (const [k, x] of Object.entries(v)) countedLinks(x, `${at}.${k}`, out);
   }
   return out;
 }
@@ -3843,8 +3843,8 @@ function countedLinks(v: unknown, out: string[] = []): string[] {
  */
 function refuseUncounted(def: ComponentDefinition, before: unknown, after: unknown, label: string): void {
   if (countsLinks(def)) return;
-  const had = new Set(countedLinks(before));
-  if (countedLinks(after).some((l) => !had.has(l))) fail(`${label}: ${def.name} draws its own links, so a click on one cannot be counted yet. Send the link without count.`);
+  const had = countedLinks(before);
+  if ([...countedLinks(after)].some(([at, l]) => had.get(at) !== l)) fail(`${label}: ${def.name} draws its own links, so a click on one cannot be counted yet. Send the link without count.`);
 }
 
 function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: ApplyContext = {}): OpResult {

@@ -618,7 +618,7 @@ export function fieldValue(state: ProjectState, schema: CollectionFieldSchema, v
     case 'list':
       return listFieldValue(state, schema, v, label, stored);
     case 'link':
-      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label);
+      return unchanged && v && typeof v === 'object' ? (v as LinkValue) : normalizeLink(v, state, label, { was: stored });
     case 'richtext':
       return unchanged && Array.isArray(v) && !v.some(isArticleBlock) ? (v as RichText) : normalizeRichText(v, state, label, schema.plainAs);
     default:

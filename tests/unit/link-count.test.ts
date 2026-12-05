@@ -76,13 +76,13 @@ describe('a link’s count as an edit sends it', () => {
     // An item's other field is edited around a link kept as it is stored.
     let state = fresh();
     const page = Object.values(state.pages).find((pg) => Object.values(pg.nodes).some((n) => n.kind === 'instance' && n.definitionId === 'foundation.features.grid'))!;
-    const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.features.grid') as { id: string; props: { items: Array<{ id: string; link: LinkValue; title: string }> } };
+    const node = Object.values(page.nodes).find((n) => n.kind === 'instance' && n.definitionId === 'foundation.features.grid') as unknown as { id: string; props: { items: Array<{ id: string; link: LinkValue; title: string }> } };
     const item = node.props.items[0];
     const owner = { kind: 'page' as const, id: page.id };
     const long = { type: 'url' as const, target: SHOP, count: { event: 'x'.repeat(LINK_EVENT_MAX + 1) } };
-    (state.pages[page.id].nodes[node.id] as typeof node).props.items[0].link = long;
+    (state.pages[page.id].nodes[node.id] as unknown as typeof node).props.items[0].link = long;
     state = run(state, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'items', itemId: item.id, field: 'title', value: 'Kitchens' } as EditOperation);
-    expect((state.pages[page.id].nodes[node.id] as typeof node).props.items[0]).toMatchObject({ title: 'Kitchens', link: long });
+    expect((state.pages[page.id].nodes[node.id] as unknown as typeof node).props.items[0]).toMatchObject({ title: 'Kitchens', link: long });
     // Written, it is checked.
     expect(() => run(state, { type: 'instance.setProp', owner, nodeId: node.id, prop: 'items', itemId: item.id, field: 'link', value: { ...long, count: { event: 'y'.repeat(LINK_EVENT_MAX + 1) } } } as EditOperation)).toThrow(/at most 50 characters/);
   });
@@ -97,9 +97,29 @@ describe('a link’s count as an edit sends it', () => {
     const links = (header.props as { links: Array<{ id: string }> }).links;
     expect(() => set('links', { type: 'url', target: SHOP, count: { event: 'Menu' } }, { itemId: links[0].id, field: 'link' })).toThrow(/cannot be counted yet/);
     expect(() => applyOperations(state, [{ type: 'instance.listInsert', owner, nodeId: header.id, prop: 'links', item: { label: 'Shop', link: { type: 'url', target: SHOP, count: {} } } } as EditOperation])).toThrow(/cannot be counted yet/);
-    // The same link without a count is fine, and so is a count on a section that draws its links with the site's Link.
+    // The same link without a count is fine.
     state = set('ctaLink', { type: 'url', target: SHOP }).state;
-    expect((Object.values(state.site.shell.header.nodes).find((n) => n.id === header.id)!.props as { ctaLink: unknown }).ctaLink).toEqual({ type: 'url', target: SHOP });
+    expect((state.site.shell.header.nodes[header.id] as unknown as { props: { ctaLink: unknown } }).props.ctaLink).toEqual({ type: 'url', target: SHOP });
+    // One a hand edit left stays through an edit of the list, wherever its row goes, and another row never takes it.
+    const counted = { type: 'url' as const, target: SHOP, count: { event: 'Menu' } };
+    const rows = (state.site.shell.header.nodes[header.id] as unknown as { props: { links: Array<{ id: string; label: string; link: unknown; sub?: boolean }> } }).props.links;
+    rows[0].link = counted;
+    const moved = [...rows.slice(1), rows[0]];
+    expect(() => set('links', moved)).not.toThrow();
+    expect(() => set('links', [...rows, { ...rows[0], id: 'i_copyrow1', label: 'Copy' }])).toThrow(/cannot be counted yet/);
+  });
+
+  it('reads a count sent back as it was while the rest of its link changes, and checks one that changes', () => {
+    let state = blank();
+    const owner = { kind: 'page' as const, id: state.site.homePageId };
+    const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, primitive: 'button', text: 'Book' }]);
+    state = r.state;
+    const nodeId = r.results.at(-1)!.nodeId as string;
+    const long = { event: 'x'.repeat(LINK_EVENT_MAX + 1) };
+    (state.pages[owner.id].nodes[nodeId] as { link?: LinkValue }).link = { type: 'url', target: SHOP, count: long };
+    const set = (value: unknown) => applyOperations(state, [{ type: 'node.setContent', owner, nodeId, field: 'link', value } as EditOperation]);
+    expect((set({ type: 'url', target: 'https://other.example/', newTab: true, count: long }).state.pages[owner.id].nodes[nodeId] as { link?: LinkValue }).link).toEqual({ type: 'url', target: 'https://other.example/', newTab: true, count: {} });
+    expect(() => set({ type: 'url', target: SHOP, count: { event: 'y'.repeat(LINK_EVENT_MAX + 1) } })).toThrow(/at most 50 characters/);
   });
 
   it('survives an operation’s own validation, which keeps only the fields it declares, and is checked there', () => {
@@ -173,9 +193,12 @@ describe('which components offer a count for their links', () => {
     expect(countsLinks({ source: `<script>import SoLink from '../runtime/Link.svelte';</script>` })).toBe(true);
     expect(countsLinks({ source: '<a href={link.href} data-siteorigin-event={link.event}>Go</a>' })).toBe(true);
     expect(countsLinks({ source: '<a href={link.href}>Go</a>' })).toBe(false);
-    const pack = JSON.parse(readFileSync(resolve('resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ id: string; source?: string }> };
-    const of = (id: string) => countsLinks(pack.components.find((c) => c.id === id)!);
-    expect([of('foundation.shell.header'), of('foundation.cta.banner')]).toEqual([false, true]);
+    expect(countsLinks({ source: `<script>import SoRichText from '../runtime/RichText.svelte';</script>` })).toBe(true);
+    const pack = JSON.parse(readFileSync(resolve('resources/packs/foundation/pack.json'), 'utf8')) as { components: Array<{ id: string; source?: string; properties: unknown }> };
+    // Every Foundation section with a link or rich text draws it with the site's Link, but for the header.
+    const linking = pack.components.filter((c) => /"type":"(?:link|richtext)"/.test(JSON.stringify(c.properties)));
+    expect(linking.length).toBeGreaterThan(20);
+    expect(linking.filter((c) => !countsLinks(c)).map((c) => c.id)).toEqual(['foundation.shell.header']);
   });
 });
 

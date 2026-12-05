@@ -3017,7 +3017,7 @@ function linkRun(anchor) {
         const m = t.parentElement.closest(sel);
         return !!m && a.contains(m);
       };
-      kinds.add(`${inside('strong, b') ? 'S' : ''}${inside('em, i') ? 'E' : ''}`);
+      kinds.add(`${inside('strong, b') ? 'S' : ''}${inside('em, i') ? 'E' : ''}${inside('code') ? 'C' : ''}`);
     }
     return [...kinds].sort().join();
   };
