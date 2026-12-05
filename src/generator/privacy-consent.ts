@@ -22,8 +22,8 @@ import { formEventsScript } from './form-events';
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
  * or changing one, asks again. Opened again from its button, the banner shows the choice in force and closes without
- * changing it. Withdrawing consent tells the Google tag every consent signal is denied and Microsoft Clarity no
- * (consentDenials), expires the cookies its integrations set (Integration.cookies) and reloads the page, so what loaded
+ * changing it. Withdrawing consent tells the Google tag every consent signal is denied and Microsoft Clarity no, opts
+ * PostHog out and forgets the ID it kept (consentDenials), expires the cookies its integrations set (Integration.cookies) and reloads the page, so what loaded
  * stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
@@ -82,7 +82,7 @@ const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g
  * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer. A withdrawal
  * expires the cookies named by `cookies`, the integrations' own (integrationCookies), and no others. A page whose
  * trackers run tells each service with consent signals no (`denials`, see consentDenials: the Google tag's, straight
- * onto Google's queue whatever the page's other code made of its gtag(), and Microsoft Clarity's) before a withdrawal,
+ * onto Google's queue whatever the page's other code made of its gtag(), Microsoft Clarity's and PostHog's) before a withdrawal,
  * or a choice cleared elsewhere, reloads it.
  */
 export function consentScript(key: string, policy: string, cookies: string, denials: readonly string[] = []): string {

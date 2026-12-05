@@ -225,7 +225,7 @@ describe('the analytics services', () => {
   });
 
   it('knows which services count the forms the website sends, and says where Plausible needs a goal to show them (#3613)', () => {
-    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics']);
+    expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'clarity', 'googleAnalytics', 'posthog']);
     expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
 
@@ -401,7 +401,8 @@ describe('what Site settings says of an added service (#3616)', () => {
       rybbit: { service: 'https://app.rybbit.io/', setting: 'https://rybbit.com/docs/script' },
       cloudflare: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
       clarity: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
-      googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' }
+      googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
+      posthog: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' }
     });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
     expect(setup.plausible).toMatch(/domain in Plausible/);
@@ -409,8 +410,8 @@ describe('what Site settings says of an added service (#3616)', () => {
     expect(setup.googleAnalytics).toMatch(/Page changes based on browser history events/);
     // A site proxied through Cloudflare would get Cloudflare's own beacon, ahead of any consent.
     expect(setup.cloudflare).toMatch(/JS snippet, not automatic setup/);
-    // Fathom (data-spa), Pirsch, Umami and Rybbit follow page changes themselves, and their IDs come from the site added there.
-    expect([setup.fathom, setup.pirsch, setup.umami, setup.rybbit]).toEqual([undefined, undefined, undefined, undefined]);
+    // Fathom (data-spa), Pirsch, Umami, Rybbit and PostHog follow page changes themselves, and their IDs come from the site added there.
+    expect([setup.fathom, setup.pirsch, setup.umami, setup.rybbit, setup.posthog]).toEqual([undefined, undefined, undefined, undefined, undefined]);
   });
 });
 

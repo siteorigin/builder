@@ -36,6 +36,12 @@
  * - Google Analytics: the Google tag (gtag.js) with the measurement ID, as
  *   https://developers.google.com/tag-platform/gtagjs/install describes. It sets cookies, and it tells Google the
  *   visitor's choice in Consent Mode v2 (googleTag). Every Google service on the page shares the one Google tag.
+ * - PostHog: its snippet with the project API key, sending to PostHog Cloud's US or EU region or the author's own
+ *   reverse proxy, as https://posthog.com/docs/libraries/js describes. It counts a pageview on each change of address
+ *   itself (`capture_pageview: 'history_change'`). It keeps nothing in the visitor's browser, records no sessions and
+ *   autocaptures nothing unless the author chooses, so it sets cookies only when they do. On a site that asks for
+ *   consent, a withdrawal opts it out of capturing (`opt_out_capturing`) and forgets the visitor's ID before the page
+ *   reloads, and the next yes clears that opt-out before it starts (Integration.consent).
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
@@ -49,7 +55,7 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics', 'posthog'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -72,6 +78,11 @@ export interface IntegrationField {
   takesAddress?: true;
   /** The other settings a value pasted here names, by their keys ("" for one to be left empty), or null for none. */
   fills?(v: unknown): Record<string, string> | null;
+  /**
+   * A choice rather than text: the values it takes, as Site settings offers them. `text` keeps the first (its default)
+   * while none is given.
+   */
+  options?: ReadonlyArray<{ value: string; label: string }>;
   /** The value as it is kept: without the space around it, in the form the service uses. */
   text(v: unknown): string;
   /** Why a value (as `text` keeps it, and not empty) cannot be used, or null when it can. */
@@ -90,15 +101,19 @@ interface IntegrationBase {
   fields: readonly IntegrationField[];
   /** The names of the cookies it sets, matched whole: a withdrawal of consent expires these (and only these) on the site's pages. */
   cookies?: RegExp;
+  /** Whether, with these settings (as integrationSettings reads them), it sets the cookies `cookies` names; absent, it always does. */
+  setsCookies?(settings: Readonly<Record<string, string>>): boolean;
+  /** What it does with these settings that the author should know at a glance, said after its status (integrationStatus). */
+  status?(settings: Readonly<Record<string, string>>): string;
   /** What the handover README adds about it, after who holds its data. */
   handover?: string;
   /**
    * For a service with a consent API of its own (the Google tag's signals are googleTag's), on a site that asks
    * visitors for consent: `granted`, a script that follows its tags and waits with them, so it runs once the visitor
    * accepts and tells the service so; `denied`, a script statement the consent script runs while the service is loaded,
-   * when the visitor's yes no longer holds, before the page reloads (consentDenials).
+   * when the visitor's yes no longer holds, before the page reloads (consentDenials). Both from its settings.
    */
-  consent?: { granted: string; denied: string };
+  consent?(settings: Readonly<Record<string, string>>): { granted: string; denied: string };
   /**
    * For a service that counts only the page a visitor first opens: a JavaScript function expression, called with
    * `{ url, title }` (the address bar's address and the document's title, once the page has changed) for each page the
@@ -358,6 +373,75 @@ function umamiAddresses(s: Readonly<Record<string, string>>): { script: string; 
   const hostUrl = s.script || s.collector ? collector.slice(0, -UMAMI_SEND.length) || '/' : null;
   return { script, collector, hostUrl, own: Boolean(s.host || s.script || s.collector) };
 }
+
+/**
+ * A setting chosen from a few values: absent, or "", it is the first (its default), so a site that never chose has the
+ * one the integration starts with.
+ */
+function choice(key: string, label: string, info: string, options: ReadonlyArray<{ value: string; label: string }>): IntegrationField {
+  return {
+    key,
+    label,
+    info,
+    placeholder: '',
+    max: Math.max(...options.map((o) => o.value.length)),
+    optional: true,
+    options,
+    text: (v) => trimmed(v).toLowerCase() || options[0].value,
+    problem: (v) => (options.some((o) => o.value === v) ? null : `Choose ${options.map((o) => o.label).join(' or ')}.`)
+  };
+}
+
+/** PostHog Cloud's regions: where events go, where its code is served from, and its app. */
+export const POSTHOG_REGIONS = {
+  us: { api: 'https://us.i.posthog.com', assets: 'https://us-assets.i.posthog.com', app: 'https://us.posthog.com' },
+  eu: { api: 'https://eu.i.posthog.com', assets: 'https://eu-assets.i.posthog.com', app: 'https://eu.posthog.com' }
+} as const;
+/** Where PostHog's snippet loads its code from, after the address it sends to (its own region's, or the author's proxy). */
+export const POSTHOG_SCRIPT_PATH = '/static/array.js';
+/**
+ * PostHog's own snippet (https://posthog.com/docs/libraries/js), as PostHog publishes it: a stand-in `posthog` that
+ * queues calls, and the script that replaces it, loaded from the address `init` is given.
+ */
+const POSTHOG_SNIPPET =
+  '!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister unregister_for_session getFeatureFlag getFeatureFlagResult isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty createPersonProfile opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing debug".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);';
+/** A PostHog project API key: public, made to be in a website's code (a personal API key, phx_…, is never one). */
+const POSTHOG_KEY = /^phc_[A-Za-z0-9_-]{8,96}$/;
+/** The longest proxy address kept. */
+const POSTHOG_PROXY_MAX = 200;
+/**
+ * The address of the author's own PostHog proxy, as kept: https:// added when it was left out, and the trailing slash
+ * dropped, so PostHog's own paths follow it. It may have a path (https://www.example.com/ingest), which a proxy on the
+ * site's own host often has. Anything else (a query, a user name, an address that cannot be read) is kept as typed, for
+ * its check to say why.
+ */
+function posthogProxyText(v: unknown): string {
+  const t = trimmed(v);
+  if (!t) return '';
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`);
+    return url.username || url.password || url.search || url.hash || /[?#]/.test(t) ? t : `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return t;
+  }
+}
+/** Why a proxy address cannot be used: an https address, with a plain path at most, which needs no escaping in a script. */
+function posthogProxyProblem(v: string): string | null {
+  const problem = 'Enter the https:// address your PostHog proxy answers at, such as https://ph.example.com or https://www.example.com/ingest, or leave it empty.';
+  try {
+    const url = new URL(v);
+    // PostHog Cloud's own, or an address PostHog's snippet and code would take for it (the snippet rewrites
+    // .i.posthog.com wherever it is in the address, and its code sends to the Cloud itself from any address with one
+    // of the Cloud's hosts in it): choosing the region says the same.
+    if (/(?:^|\.)posthog\.com$/.test(url.hostname) || v.includes('.i.posthog.com') || /https:\/\/(?:app|us|us-assets|eu|eu-assets)(?:\.i)?\.posthog\.com/i.test(v)) return 'That is PostHog Cloud’s own address: choose its region, and leave this empty.';
+    const path = url.pathname.replace(/\/$/, '');
+    return url.protocol === 'https:' && HOST.test(url.hostname) && /^(?:\/[A-Za-z0-9._~-]+)*$/.test(path) && `${url.origin}${path}` === v ? null : problem;
+  } catch {
+    return problem;
+  }
+}
+/** PostHog's region as kept, US for any other. */
+const posthogRegion = (s: Readonly<Record<string, string>>) => (s.region === 'eu' ? POSTHOG_REGIONS.eu : POSTHOG_REGIONS.us);
 
 /** The integrations Builder offers, in the order Site settings lists them. */
 export const INTEGRATIONS: readonly Integration[] = [
@@ -620,10 +704,10 @@ export const INTEGRATIONS: readonly Integration[] = [
     tags: (s) =>
       `<script>window.clarity = window.clarity || function () { (clarity.q = clarity.q || []).push(arguments); };</script>\n<script async src="${CLARITY_TAG}${s.projectId}"></script>`,
     // Builder's banner asks about analytics alone: advertising storage stays denied.
-    consent: {
+    consent: () => ({
       granted: `<script>clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'granted' });</script>`,
       denied: `if (typeof window.clarity === 'function') window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });`
-    },
+    }),
     origins: [new URL(CLARITY_TAG).origin, ...CLARITY_REPORTS],
     // An event of Clarity's (its client API's clarity('event', name)) is a name alone, so the form's name goes in it.
     formEvent: () => ({ ready: 'window.clarity', send: `(form) => window.clarity('event', ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form)` })
@@ -656,6 +740,89 @@ export const INTEGRATIONS: readonly Integration[] = [
       ready: 'window.gtag',
       send: `(form) => new Promise((done) => window.gtag('event', ${JSON.stringify(GA_FORM_EVENT_NAME)}, { form_id: form, send_to: ${JSON.stringify(s.measurementId)}, event_callback: () => done(), event_timeout: 1000 }))`
     })
+  },
+  {
+    id: 'posthog',
+    name: 'PostHog',
+    summary: 'Product analytics: visits, events and, if you choose, session recordings and cookies.',
+    links: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' },
+    // Its own on the site's domain, with persistence localStorage+cookie: ph_<project API key>_posthog, which holds the
+    // visitor's ID (https://posthog.com/docs/libraries/js/persistence). Its opt-out is kept in local storage, not a cookie.
+    cookies: /^ph_phc_[A-Za-z0-9_-]+_posthog$/,
+    setsCookies: (s) => s.storage === 'cookies',
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'Project API key',
+        info: 'The project API key in your PostHog project’s settings, starting phc_. It is public, made to be in a website’s code.',
+        placeholder: 'phc_…',
+        max: 100,
+        missing: 'Enter the project API key from your PostHog project’s settings.',
+        text: trimmed,
+        problem: (v) => (POSTHOG_KEY.test(v) ? null : v.startsWith('phx_') ? 'That is a personal API key, which must never be in a website: use the project API key, starting phc_.' : 'A PostHog project API key starts phc_, from your project’s settings.')
+      },
+      choice('region', 'Region', 'Where your PostHog Cloud project is: the address you sign in at, us.posthog.com or eu.posthog.com.', [
+        { value: 'us', label: 'US' },
+        { value: 'eu', label: 'EU' }
+      ]),
+      {
+        key: 'host',
+        label: 'Proxy address',
+        info: 'Only for a reverse proxy of your own that passes requests on to PostHog: the address it answers at, such as https://ph.example.com or https://www.example.com/ingest. Leave it empty to send to PostHog Cloud.',
+        placeholder: 'https://ph.example.com',
+        max: POSTHOG_PROXY_MAX,
+        optional: true,
+        text: posthogProxyText,
+        problem: posthogProxyProblem
+      },
+      choice('storage', 'Storage', 'Memory only: PostHog keeps no visitor ID in the browser, so each visit counts as a new visitor. Cookies: it keeps an ID in a cookie and local storage, to know a visitor who comes back.', [
+        { value: 'memory', label: 'Memory only' },
+        { value: 'cookies', label: 'Cookies' }
+      ]),
+      choice('recordings', 'Session recordings', 'Off: no session is recorded. On: sessions are recorded when your PostHog project has session replay turned on.', [
+        { value: 'off', label: 'Off' },
+        { value: 'on', label: 'On' }
+      ]),
+      choice('autocapture', 'Autocapture', 'Off: PostHog records no clicks, form changes or heatmaps. On: it records them, as your PostHog project allows. Pages seen and left are counted either way.', [
+        { value: 'off', label: 'Off' },
+        { value: 'on', label: 'On' }
+      ])
+    ],
+    status: (s) => `${s.storage === 'cookies' ? 'Sets cookies' : 'Sets no cookies'}, and ${s.recordings === 'on' ? 'records sessions where your PostHog project allows' : 'records no sessions'}.`,
+    // The key and the addresses are checked to need no escaping, and JSON writes them as script strings all the same.
+    tags: (s) => {
+      const options = {
+        api_host: s.host || posthogRegion(s).api,
+        // Behind a proxy, PostHog's own links (its toolbar) still go to the project's region.
+        ...(s.host ? { ui_host: posthogRegion(s).app } : {}),
+        // One pageview for the page loaded, and one for each page the website's own navigation shows, Back and Forward
+        // too: it follows page changes itself, so it has no pageChanges.
+        capture_pageview: 'history_change',
+        person_profiles: 'identified_only',
+        persistence: s.storage === 'cookies' ? 'localStorage+cookie' : 'memory',
+        // Off unless chosen; on, the project's own settings decide.
+        ...(s.recordings === 'on' ? {} : { disable_session_recording: true }),
+        ...(s.autocapture === 'on' ? {} : { autocapture: false, capture_dead_clicks: false, capture_heatmaps: false })
+      };
+      return `<script>${POSTHOG_SNIPPET}\nposthog.init(${JSON.stringify(s.apiKey)}, ${JSON.stringify(options)});</script>`;
+    },
+    // PostHog's opt-out (opt_out_capturing, in posthog-js) is kept in local storage
+    // under __ph_opt_in_out_<project API key> whatever its persistence, and holds on every page after it. A withdrawal
+    // opts the running PostHog out, so it sends nothing more as the page goes (its page leave included), stops it storing,
+    // and forgets the visitor's ID it kept in local and session storage under its project key; the cookie goes with the
+    // others (Integration.cookies). The next yes clears that opt-out after its tags, before its code has loaded (the
+    // snippet only queues until then), so it starts capturing again with the page it is on.
+    consent: (s) => ({
+      granted: `<script>try { localStorage.removeItem(${JSON.stringify(`__ph_opt_in_out_${s.apiKey}`)}); } catch {}</script>`,
+      denied: `{\n\t\t\tconst ph = window.posthog;\n\t\t\ttry {\n\t\t\t\tif (typeof ph?.opt_out_capturing === 'function') ph.opt_out_capturing(), ph.set_config({ disable_persistence: true });\n\t\t\t} catch {}\n\t\t\tfor (const name of ['localStorage', 'sessionStorage']) {\n\t\t\t\ttry {\n\t\t\t\t\tconst store = window[name];\n\t\t\t\t\tfor (const key of Object.keys(store)) if (key.startsWith(${JSON.stringify(`ph_${s.apiKey}_`)})) store.removeItem(key);\n\t\t\t\t} catch {}\n\t\t\t}\n\t\t}`
+    }),
+    origins: Object.values(POSTHOG_REGIONS).flatMap((r) => [r.api, r.assets]),
+    // Its code, its settings, and where it sends events, flags and recordings, at the proxy.
+    ownRequests: (s) => (s.host ? [POSTHOG_SCRIPT_PATH, `/array/${s.apiKey}/config.js`, `/array/${s.apiKey}/config`, '/i/v0/e/', '/e/', '/flags/', '/decide/', '/s/'].map((p) => `${s.host}${p}`) : []),
+    // posthog.capture takes an event's name and properties (https://posthog.com/docs/product-analytics/capture-events),
+    // queued by its snippet until its code has loaded, and sent with its next batch or as the page goes: it returns no
+    // promise of the report.
+    formEvent: () => ({ ready: 'window.posthog?.capture', send: `(form) => { window.posthog.capture(${JSON.stringify(FORM_EVENT_NAME)}, { form }); }` })
   }
 ];
 
@@ -766,7 +933,7 @@ const ownPaths = new Set<string>();
 const thisComputer = (hostname: string): boolean => hostname === '127.0.0.1' || hostname === '[::1]' || hostname === 'localhost' || hostname.endsWith('.localhost');
 
 /**
- * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami or Rybbit at the author's own address),
+ * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami or Rybbit at the author's own address, a PostHog proxy),
  * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
  * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
  * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host
@@ -806,14 +973,25 @@ export function integrationRequest(url: string): boolean {
   }
 }
 
-/**
- * Whether one of Builder's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
- * which analytics in the author's own head code report visits with), so checking a page is never a visit.
- */
-export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url);
+/** Whether a script is PostHog's code, wherever a proxy serves it from: its snippet always loads it at POSTHOG_SCRIPT_PATH. */
+export function posthogScript(url: string, resourceType: string): boolean {
+  try {
+    return resourceType === 'script' && new URL(url).pathname.endsWith(POSTHOG_SCRIPT_PATH);
+  } catch {
+    return false;
+  }
+}
 
 /**
- * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami or Rybbit): code from an
+ * Whether one of Builder's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
+ * which analytics in the author's own head code report visits with), so checking a page is never a visit. PostHog's
+ * code is left out at any proxy: without it its snippet never starts, so a site whose proxy this run never built (one
+ * published before, opened by its address) reports nothing either.
+ */
+export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url) || posthogScript(url, resourceType);
+
+/**
+ * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami or Rybbit, a PostHog proxy): code from an
  * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
  * (engine/head-code-review.ts).
  */
@@ -823,9 +1001,13 @@ export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
     .map(({ integration: i, settings }) => i.tags?.(settings) ?? '');
 }
 
+/** Whether an integration, with these settings, sets the cookies it names (Integration.cookies, Integration.setsCookies). */
+export const setsCookies = (i: Integration, settings: Readonly<Record<string, string>>): boolean => !!i.cookies && (i.setsCookies?.(settings) ?? true);
+
 /**
  * The cookies the integrations the website runs set, as one pattern of whole names (RegExp source), or '' when none
  * sets any: all a withdrawal of consent expires, so a cookie another app on the host set under a like name is left alone.
+ * One whose settings set none now (PostHog kept in memory) still has its own expired, as it may have set them before.
  */
 export function integrationCookies(site: Pick<SiteDoc, 'integrations'>): string {
   const own = usableIntegrations(site).flatMap(({ integration: i }) => (i.cookies ? [`(?:${i.cookies.source})`] : []));
@@ -869,7 +1051,7 @@ export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean => u
  */
 export function consentDenials(site: Pick<SiteDoc, 'integrations'>): string[] {
   const google = usesGoogleTag(site) ? [`if (Array.isArray(window.dataLayer)) window.dataLayer.push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));`] : [];
-  return [...google, ...usableIntegrations(site).flatMap(({ integration: i }) => (i.consent ? [i.consent.denied] : []))];
+  return [...google, ...usableIntegrations(site).flatMap(({ integration: i, settings }) => (i.consent ? [i.consent(settings).denied] : []))];
 }
 
 /**
@@ -921,7 +1103,7 @@ export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyCon
   const google = [...new Set(usable.flatMap(({ integration: i, settings }) => (i.googleTagId ? [i.googleTagId(settings)] : [])))];
   let googled = false;
   const tags = usable.flatMap(({ integration: i, settings }) => {
-    if (!i.googleTagId) return consent && i.consent ? [i.tags(settings), i.consent.granted] : [i.tags(settings)];
+    if (!i.googleTagId) return consent && i.consent ? [i.tags(settings), i.consent(settings).granted] : [i.tags(settings)];
     if (googled) return [];
     googled = true;
     return [googleTag(google, consent)];
