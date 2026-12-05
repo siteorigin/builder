@@ -10,6 +10,7 @@ import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types'
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
+import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
 
 vi.stubGlobal('window', {
   builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' },
@@ -22,8 +23,17 @@ vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 type Store = { getState: () => Record<string, any>; setState: (p: Record<string, unknown>) => void };
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as Store;
-const open = (await load('../../src/renderer/src/lib/component-open')) as typeof import('../../src/renderer/src/lib/component-open');
-const { componentLibrary } = (await load('../../src/renderer/src/lib/component-library')) as typeof import('../../src/renderer/src/lib/component-library');
+type Subject = { def: ComponentDefinition; installed: boolean };
+const open = (await load('../../src/renderer/src/lib/component-open')) as {
+  openTarget: (st: ProjectState, entry: LibraryEntry, pageId?: string | null) => unknown;
+  shellPlacement: (st: ProjectState, definitionId: string, preferred?: string | null) => { part: string; nodeId: string } | undefined;
+  previewSubject: (st: ProjectState, id: string) => Subject | null;
+  previewVariants: (def: ComponentDefinition, variants: Record<string, string> | undefined) => Record<string, string> | undefined;
+  subjectSpec: (subject: Subject, variants?: Record<string, string>) => Record<string, unknown>;
+  pickedEntry: <E extends { key: string }>(library: readonly E[], key: string) => E | undefined;
+  openComponentEntry: (entry: LibraryEntry) => void;
+  componentPreviewShown: (s: unknown) => boolean;
+};
 
 const page = (id: string): OwnerRef => ({ kind: 'page', id });
 
@@ -119,7 +129,7 @@ describe('opening and letting go', () => {
     open.openComponentEntry(entry(s.state, `theme:${catalogue.id}`));
     expect(store.getState().componentPreview).toEqual({ opening: 'w1', id: catalogue.id });
     expect(store.getState().componentsPicked).toEqual({ opening: 'w1', key: `theme:${catalogue.id}` });
-    expect(open.componentPreviewShown(store.getState() as never)).toBe(true);
+    expect(open.componentPreviewShown(store.getState())).toBe(true);
     open.openComponentEntry(entry(s.state, `def:${s.promo}`));
     expect(store.getState().componentPreview).toBeNull();
     expect(store.getState().definitionMode?.definitionId).toBe(s.promo);
@@ -153,8 +163,8 @@ describe('opening and letting go', () => {
   });
 
   it('is not shown in a project other than the one it was opened in, even before the store lets it go', () => {
-    expect(open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'components', snapshot: { workspaceKey: 'w2' } } as never)).toBe(false);
-    expect(open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'insert', snapshot: { workspaceKey: 'w1' } } as never)).toBe(false);
+    expect(open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'components', snapshot: { workspaceKey: 'w2' } })).toBe(false);
+    expect(open.componentPreviewShown({ componentPreview: { opening: 'w1', id: 'x' }, leftTab: 'insert', snapshot: { workspaceKey: 'w1' } })).toBe(false);
   });
 
   it('a saved card is only chosen, and lets a preview go', () => {
