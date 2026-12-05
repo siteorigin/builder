@@ -74,8 +74,15 @@ function tidyLine(spans: DescriptionSpan[]): DescriptionSpan[] {
   }
   const last = out.at(-1);
   if (last) last.text = last.text.replace(/[ \n]+$/, '');
-  if (last && !last.text) out.pop();
-  return out.some((s) => s.text.trim()) ? out : [];
+  // A span whose only space went with the line's tidying says nothing, and a link of nothing would still be a stop for the keyboard.
+  const kept: DescriptionSpan[] = [];
+  for (const span of out) {
+    const before = kept.at(-1);
+    if (!span.text) continue;
+    if (before && sameMarks(before, span)) before.text += span.text;
+    else kept.push(span);
+  }
+  return kept.some((s) => s.text.trim()) ? kept : [];
 }
 
 /** A line break before what comes next, unless the line is empty so far or already ends with one. */
@@ -104,11 +111,10 @@ function line(nodes: DescriptionNode[], marks: Marks = {}, out: DescriptionSpan[
       out.push({ ...marks, text: '\n' });
       continue;
     }
-    if (node.tag === 'hr') continue;
     const block = BLOCKS.has(node.tag);
     if (block) breakLine(out, marks);
     if (node.tag === 'pre') out.push({ ...marks, text: preText(node.children) });
-    else line(node.children, marksIn(node, marks), out, skip);
+    else if (node.tag !== 'hr') line(node.children, marksIn(node, marks), out, skip);
     if (block) breakLine(out, marks);
   }
   return out;
@@ -119,55 +125,75 @@ function preText(nodes: DescriptionNode[]): string {
   return nodes.map((n) => (typeof n === 'string' ? n : n.tag === 'br' ? '\n' : preText(n.children))).join('');
 }
 
-/** The lists under `nodes`, but none inside another of them. */
-const listsIn = (nodes: DescriptionNode[]): Element[] => nodes.flatMap((n) => (typeof n === 'string' ? [] : LISTS.has(n.tag) ? [n] : listsIn(n.children)));
+/** The lists under `nodes`, but none inside another of them, nor in a block of code, whose words are its own. */
+const listsIn = (nodes: DescriptionNode[]): Element[] => nodes.flatMap((n) => (typeof n === 'string' || n.tag === 'pre' ? [] : LISTS.has(n.tag) ? [n] : listsIn(n.children)));
 
-/** A list and every list inside its items, each at its own depth, in the order they read. */
-function list(el: Element, depth: number, out: DescriptionBlock[]): void {
+/**
+ * A list and every list inside its items, each at its own depth, in the order they read. An item's words after a list
+ * inside it go on its own line, before that list: rich text shows an item's words, then the lists it holds.
+ */
+function list(el: Element, depth: number, out: DescriptionBlock[], marks: Marks): void {
   const type = el.tag as 'ul' | 'ol';
   let items: DescriptionSpan[][] = [];
+  let started = false;
+  const loose: DescriptionNode[] = [];
+  const add = (spans: DescriptionSpan[]) => {
+    items.push(spans);
+    started = true;
+  };
   const flush = () => {
     if (items.length) out.push({ type, items, ...(depth ? { depth } : {}) });
     items = [];
   };
+  // Words and elements straight inside the list, as readDescription keeps them, are one item of their own.
+  const takeLoose = () => {
+    const spans = tidyLine(line(loose.splice(0), marks));
+    if (spans.length) add(spans);
+  };
+  const nested = (lists: Element[]) => {
+    // A list with no item before it in this one is still this list's: it never joins the item of a list before.
+    if (!started) add([]);
+    flush();
+    for (const sub of lists) list(sub, depth + 1, out, marks);
+  };
   for (const child of el.children) {
     if (typeof child !== 'string' && LISTS.has(child.tag)) {
       // A list straight inside a list belongs to the item before it, as a browser draws it.
-      flush();
-      list(child, depth + 1, out);
+      takeLoose();
+      nested([child]);
       continue;
     }
-    const li = typeof child !== 'string' && child.tag === 'li' ? child : null;
-    // Words or elements straight inside the list, as readDescription keeps them, are an item of their own.
-    const spans = tidyLine(li ? line(li.children, {}, [], (n) => LISTS.has(n.tag)) : line([child]));
-    const inner = li ? listsIn(li.children) : [];
+    if (typeof child === 'string' || child.tag !== 'li') {
+      loose.push(child);
+      continue;
+    }
+    takeLoose();
+    const spans = tidyLine(line(child.children, marks, [], (n) => LISTS.has(n.tag)));
+    const inner = listsIn(child.children);
     if (!spans.length && !inner.length) continue;
-    items.push(spans);
-    if (!inner.length) continue;
-    flush();
-    for (const sub of inner) list(sub, depth + 1, out);
+    add(spans);
+    if (inner.length) nested(inner);
   }
+  takeLoose();
   flush();
 }
 
-/** A table's rows of cells, as wide as its widest row; its caption before it, as a paragraph. */
-function table(el: Element, out: DescriptionBlock[]): void {
+/** A table's rows of cells, the first a row of headings when every cell of it is one; its caption and any other words before it, as paragraphs. */
+function table(el: Element, out: DescriptionBlock[], marks: Marks): void {
   const rows: Array<{ cells: DescriptionSpan[][]; head: boolean }> = [];
   const read = (nodes: DescriptionNode[]) => {
     for (const n of nodes) {
       if (typeof n === 'string') continue;
-      if (n.tag === 'caption') addBlock({ type: 'p', spans: tidyLine(line(n.children)) }, out);
-      else if (ROW_GROUPS.has(n.tag)) read(n.children);
+      if (ROW_GROUPS.has(n.tag)) read(n.children);
       else if (n.tag === 'tr') {
         const cells = n.children.filter((c): c is Element => typeof c !== 'string' && (c.tag === 'td' || c.tag === 'th'));
-        if (cells.length) rows.push({ cells: cells.map((c) => tidyLine(line(c.children))), head: cells.every((c) => c.tag === 'th') });
-      }
+        if (cells.length) rows.push({ cells: cells.map((c) => tidyLine(line(c.children, marks))), head: cells.every((c) => c.tag === 'th') });
+      } else addBlock({ type: 'p', spans: tidyLine(line(n.children, marksIn(n, marks))) }, out);
     }
   };
   read(el.children);
-  if (!rows.length) return;
-  const width = Math.max(...rows.map((r) => r.cells.length));
-  out.push({ type: 'table', rows: rows.map((r) => [...r.cells, ...Array.from({ length: width - r.cells.length }, () => [])]), ...(rows[0].head && rows.length > 1 ? { head: true as const } : {}) });
+  // Rows keep their own lengths: a browser lays out a ragged table, and filling it out could make thousands of cells millions.
+  if (rows.length) out.push({ type: 'table', rows: rows.map((r) => r.cells), ...(rows[0].head ? { head: true as const } : {}) });
 }
 
 function addBlock(block: DescriptionBlock, out: DescriptionBlock[]): void {
@@ -198,13 +224,18 @@ function blocks(nodes: DescriptionNode[]): DescriptionBlock[] {
       flush();
       const own = (m: Marks = marks) => tidyLine(line(node.children, m));
       if (node.tag === 'hr') out.push({ type: 'hr' });
-      else if (LISTS.has(node.tag)) list(node, 0, out);
-      else if (node.tag === 'table') table(node, out);
+      else if (LISTS.has(node.tag)) list(node, 0, out, marks);
+      else if (node.tag === 'table') table(node, out, marks);
       else if (node.tag === 'pre') {
-        const text = preText(node.children).replace(/^\n/, '');
+        // As in HTML, a line end straight after the opening tag is not part of the code.
+        const first = node.children[0];
+        const text = typeof first === 'string' ? preText(node.children).replace(/^\r?\n/, '') : preText(node.children);
         if (text.trim()) out.push({ type: 'pre', spans: [{ text }] });
       } else if (node.tag === 'dl') {
-        for (const part of node.children) if (typeof part !== 'string') addBlock({ type: 'p', spans: tidyLine(line(part.children, part.tag === 'dt' ? { ...marks, strong: true } : marks)) }, out);
+        for (const part of node.children) {
+          const spans = typeof part === 'string' ? tidyLine(line([part], marks)) : tidyLine(line(part.children, part.tag === 'dt' ? { ...marks, strong: true } : marks));
+          addBlock({ type: 'p', spans }, out);
+        }
       } else if (Object.hasOwn(HEADINGS, node.tag)) addBlock({ type: HEADINGS[node.tag], spans: own() }, out);
       else if (node.tag === 'blockquote') addBlock({ type: 'blockquote', spans: own() }, out);
       // A paragraph, or a part of a list or a table outside one (readDescription keeps none): its words, as a paragraph.

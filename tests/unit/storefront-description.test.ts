@@ -13,6 +13,7 @@ import type { ProjectState } from '@shared/types';
 import type { Collection, Product } from '@shared/shopify/operations';
 import { createStarterState } from '@catalogue/starters';
 import { defFile, generateProject } from '@generator/index';
+import { RICHTEXT_SVELTE } from '@generator/runtime-files';
 import { storefrontTemplate } from '@engine/storefront-templates';
 import { listProps, productProps, shownDescription, storefrontHead, type StorefrontSite } from '@shared/storefront';
 import collectionAnswer from './fixtures/shopify/collection.json';
@@ -73,10 +74,30 @@ describe('a description as a template shows it', () => {
       { type: 'ul', items: [[{ text: 'b' }]], depth: 1 },
       { type: 'ul', items: [[{ text: 'c' }]] }
     ]);
+    // One with no item before it in its list starts on an empty item of that list, never the item of the list before.
+    expect(shownDescription('<ol><li>A</li></ol><ul><ol><li>B</li></ol><li>C</li></ul>', '')).toEqual([
+      { type: 'ol', items: [[{ text: 'A' }]] },
+      { type: 'ul', items: [[]] },
+      { type: 'ol', items: [[{ text: 'B' }]], depth: 1 },
+      { type: 'ul', items: [[{ text: 'C' }]] }
+    ]);
+    // Loose words with marks in them are one item; a rule in an item ends a line; a list in an item’s code is its code.
+    expect(shownDescription('<ul>Wash <em>cold</em> only<li>Fold<hr>Flat</li><li><pre><ul><li>x</li></ul></pre></li></ul>', '')).toEqual([
+      { type: 'ul', items: [[{ text: 'Wash ' }, { text: 'cold', em: true }, { text: ' only' }], [{ text: 'Fold\nFlat' }], [{ text: 'x' }]] }
+    ]);
+  });
+
+  it('keeps a link around a block on every word of it, and never leaves a link of nothing', () => {
+    const link = { href: 'https://example.test/', rel: 'noopener nofollow' };
+    expect(shownDescription('<a href="https://example.test/"><ul><li>Care</li></ul><table><tr><td>S</td></tr></table></a>', '')).toEqual([
+      { type: 'ul', items: [[{ text: 'Care', link }]] },
+      { type: 'table', rows: [[[{ text: 'S', link }]]] }
+    ]);
+    expect(shownDescription('<p>A<a href="https://example.test/"> </a><br>B</p>', '')).toEqual([{ type: 'p', spans: [{ text: 'A\nB' }] }]);
   });
 
   it('keeps headings, quotes, code, rules, tables and definition lists as rich text can show them', () => {
-    const html = '<h2>Care</h2><h6>Small print</h6><blockquote><p>One</p><p>Two</p></blockquote><pre>a  b\n  c</pre><hr><table><caption>Sizes</caption><tr><th>Size</th><th>Chest</th></tr><tr><td colspan="2">S</td></tr></table><dl><dt>Fit</dt><dd>Relaxed</dd></dl>';
+    const html = '<h2>Care</h2><h6>Small print</h6><blockquote><p>One</p><p>Two</p></blockquote><pre>a  b\n  c</pre><hr><table><caption>Sizes</caption><tr><th>Size</th><th>Chest</th></tr><tr><td colspan="2">S</td></tr></table><dl>Intro<dt>Fit</dt><dd>Relaxed</dd></dl><pre><br>x</pre><table><p>Heights</p><tr><th>H</th></tr></table>';
     expect(shownDescription(html, '')).toEqual([
       { type: 'h3', spans: [{ text: 'Care' }] },
       { type: 'h5', spans: [{ text: 'Small print' }] },
@@ -84,10 +105,18 @@ describe('a description as a template shows it', () => {
       { type: 'pre', spans: [{ text: 'a  b\n  c' }] },
       { type: 'hr' },
       { type: 'p', spans: [{ text: 'Sizes' }] },
-      { type: 'table', rows: [[[{ text: 'Size' }], [{ text: 'Chest' }]], [[{ text: 'S' }], []]], head: true },
+      { type: 'table', rows: [[[{ text: 'Size' }], [{ text: 'Chest' }]], [[{ text: 'S' }]]], head: true },
+      { type: 'p', spans: [{ text: 'Intro' }] },
       { type: 'p', spans: [{ text: 'Fit', strong: true }] },
-      { type: 'p', spans: [{ text: 'Relaxed' }] }
+      { type: 'p', spans: [{ text: 'Relaxed' }] },
+      { type: 'pre', spans: [{ text: '\nx' }] },
+      { type: 'p', spans: [{ text: 'Heights' }] },
+      { type: 'table', rows: [[[{ text: 'H' }]]], head: true }
     ]);
+    // A ragged table is never filled out: thousands of cells stay thousands.
+    const ragged = `<table><tr>${'<td>a'.repeat(3000)}${'<tr><td>b'.repeat(3000)}</table>`;
+    const [big] = shownDescription(ragged, '') as Array<{ rows: unknown[][] }>;
+    expect(big.rows.reduce((n, r) => n + r.length, 0)).toBe(6000);
   });
 });
 
@@ -143,23 +172,27 @@ async function renderTemplate(s: ProjectState, kind: 'product' | 'collection', p
   }
   const Template = (await import(/* @vite-ignore */ join(dir, `${file}.js`))).default as Component<Record<string, unknown>>;
   const body = render(Template, { props }).body.replace(/<!--[\s\S]*?-->/g, '');
-  // The description alone: the collection's products are a list of their own.
-  const at = body.indexOf('so-rich');
-  expect(at, body).toBeGreaterThan(-1);
-  const start = body.lastIndexOf('<div', at);
-  const end = body.indexOf('</div>', at) + '</div>'.length;
-  return body.slice(start, end);
+  // The description alone, the one rich text of the page: the collection's products are a list of their own.
+  const shown = body.match(/<div class="so-rich [^"]*"[^>]*>[\s\S]*?<\/div>/g);
+  expect(shown, body).toHaveLength(1);
+  return shown![0].replace(/ class="svelte-[a-z0-9]+"| svelte-[a-z0-9]+/g, '');
 }
 
 describe('a template’s description on the website', () => {
+  it('scrolls a wide table or a long line of code in its own box, outside an article too', () => {
+    expect(RICHTEXT_SVELTE).toMatch(/:global\(\.so-rich__table\),\s*:global\(\.so-rich__code\) \{\s*max-inline-size: 100%;\s*overflow-x: auto;\s*\}/);
+  });
+
+
   for (const kind of ['product', 'collection'] as const) {
     it(`shows the ${kind}’s paragraphs, list and link as the merchant wrote them`, async () => {
       const props = kind === 'product' ? productProps({ kind, product }, SITE, WORDS) : listProps({ kind, collection }, SITE, WORDS);
       const shown = await renderTemplate(connected(), kind, props);
-      expect(shown.match(/<p>/g)).toHaveLength(2);
-      expect(shown).toMatch(/<ul class="so-rich--bullet"><li>100% organic cotton<\/li><li>Crew neckline<\/li><li>Machine wash cold<\/li><\/ul>/);
-      expect(shown).toMatch(/<a href="https:\/\/harbour\.example\/pages\/size-guide" class="so-link"[^>]*rel="noopener nofollow"[^>]*>See the size guide<\/a>\./);
-      expect(shown).not.toContain(PLAIN);
+      expect(shown.replace(/^<div [^>]*>/, '')).toBe(
+        '<p>Crafted from organic cotton, with a relaxed fit.</p>' +
+          '<ul class="so-rich--bullet"><li>100% organic cotton</li><li>Crew neckline</li><li>Machine wash cold</li></ul>' +
+          '<p><a href="https://harbour.example/pages/size-guide" class="so-link" rel="noopener nofollow">See the size guide</a>.</p></div>'
+      );
     });
   }
 });
