@@ -51,7 +51,7 @@ export interface IntegrationField {
 /** What a service is for, as Site settings groups and filters the ones not yet added, in the order it shows the groups. */
 export const INTEGRATION_CATEGORIES = [
   { id: 'cookieless', label: 'No cookies', heading: 'Visit counts without cookies', note: 'These set no cookies. With Ask visitors for consent on, they still wait for it.' },
-  { id: 'behaviour', label: 'Heatmaps and recordings', heading: 'Heatmaps and recordings', note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.' },
+  { id: 'behavior', label: 'Heatmaps and recordings', heading: 'Heatmaps and recordings', note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.' },
   { id: 'advertising', label: 'Advertising', heading: 'Advertising and Google', note: 'These set cookies. Where visitors must agree first, turn on Ask visitors for consent.' }
 ] as const;
 export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number]['id'];
