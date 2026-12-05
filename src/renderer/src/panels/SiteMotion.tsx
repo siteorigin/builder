@@ -1,12 +1,13 @@
-import { APPEAR_PRESETS, MOTION_SPEEDS, type MotionSpeed, type ProjectState, type SiteMotion } from '@shared/types';
+import { APPEAR_PRESETS, MOTION_SPEEDS, PAGE_TRANSITIONS, type MotionSpeed, type PageTransition, type ProjectState, type SiteMotion } from '@shared/types';
 import { siteMotion } from '@shared/motion';
 import { commitOps, getState, shownAt, toast } from '../store';
 import { Field } from '../components/ui';
 import { APPEAR_LABELS } from './EntranceControls';
 
 const SPEED_LABELS: Record<MotionSpeed, string> = { brisk: 'Brisk', standard: 'Standard', leisurely: 'Leisurely' };
+const TRANSITION_LABELS: Record<PageTransition, string> = { none: 'None', 'cross-fade': 'Cross-fade' };
 
-/** What a site with no motion style shows: no site entrance, and the presets' own timing. */
+/** What a site with no motion style shows: no site entrance, the presets' own timing, and pages that change at once. */
 const UNSET: SiteMotion = { entrance: 'none', speed: 'standard' };
 
 // Choices are saved one at a time, in the order they were made.
@@ -39,7 +40,7 @@ function choose(change: Partial<SiteMotion>, label: string) {
     .catch(() => toast(`${label} did not happen. Choose again.`, 'error'));
 }
 
-/** Site styles' Motion: the entrance the pages' sections take, and how quickly entrances play (shared/motion.ts). */
+/** Site styles' Motion: the entrance the pages' sections take, how quickly entrances play, and how pages give way to one another (shared/motion.ts). */
 export function SiteMotionControls({ state }: { state: ProjectState }) {
   const motion = siteMotion(state.tokens) ?? UNSET;
   return (
@@ -59,6 +60,15 @@ export function SiteMotionControls({ state }: { state: ProjectState }) {
           {MOTION_SPEEDS.map((s) => (
             <option key={s} value={s}>
               {SPEED_LABELS[s]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Page transition" hint="How one page gives way to the next as a visitor follows a link. Back and Forward always change at once.">
+        <select className="select sm" value={motion.pageTransition ?? 'none'} onChange={(e) => choose({ pageTransition: e.target.value as PageTransition }, 'Change page transition')}>
+          {PAGE_TRANSITIONS.map((t) => (
+            <option key={t} value={t}>
+              {TRANSITION_LABELS[t]}
             </option>
           ))}
         </select>

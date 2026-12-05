@@ -52,6 +52,7 @@ import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
 import { tellsPageChanges } from '@shared/integrations';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
 import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearDelay, isAppearFrom, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isHeadingTag, revealsWords, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import { sitePageTransition } from '@shared/motion';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
   CONTAINER_QUERIES,
@@ -96,7 +97,7 @@ import { getTheme, packsGeneration } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
-import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, imageSvelte, PAGE_CHANGES_FILE, PAGE_CHANGES_JS, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
+import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, imageSvelte, PAGE_CHANGES_FILE, PAGE_CHANGES_JS, PAGE_TRANSITION_CSS, PAGE_TRANSITION_FILE, PAGE_TRANSITION_JS, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateServerHeaders, generateVercelConfig, routeHeaders, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
@@ -2125,6 +2126,9 @@ export function generateSiteCss(state: ProjectState): string {
   const appear = appearPlumbing(state) ? `\n${siteAppearCss(state)}` : '';
   // The parallax rules, while some node has parallax.
   const parallax = parallaxNodes(state).size ? `\n${PARALLAX_CSS}` : '';
+  // The cross-fade between pages, while the site's motion style asks for it (inert in the editor's preview, which
+  // never starts one).
+  const pageFade = sitePageTransition(state.tokens) === 'cross-fade' ? `\n${PAGE_TRANSITION_CSS}` : '';
   // The visitor's Light/Dark switch, while the site has one.
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
   // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
@@ -2134,7 +2138,7 @@ export function generateSiteCss(state: ProjectState): string {
   // The buyer's cart, its header button and drawer, while the site sells from a Shopify store.
   const cart = sellsOnline(state) ? `\n${SHOPIFY_CART_CSS}${SHOPIFY_MARKET_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}`);
+  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${pageFade}${parallax}${toggle}${consent}${selector}${cart}\n${DRAFT_NOTE_CSS}`);
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
@@ -5563,6 +5567,12 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const selectorDecl = selector
     ? `\n\t// The page in each language it has a published version in, for the visitor's language selector.\n\tconst languageSets = ${js(languageSets)};\n\tconst languageSetOf = ${js(languageSetOf)};\n\tconst languageChoices = $derived(page.route.id && Object.hasOwn(languageSetOf, page.route.id) ? languageSets[languageSetOf[page.route.id]] : null);`
     : '';
+  // One page cross-fades into the next on the website, while the site's motion style asks for it (see
+  // runtime-files.ts PAGE_TRANSITION_JS). The editor's preview changes pages at once: its overlays and pictures of the
+  // page follow each change as soon as it is made.
+  const crossFade = crossFadesPages(state, opts);
+  const fadeImport = crossFade ? `\n\timport { crossFadePages } from '../lib/siteorigin/runtime/${PAGE_TRANSITION_FILE}';` : '';
+  const fadeStart = crossFade ? `\n\t// One page cross-fades into the next as a visitor follows a link.\n\tcrossFadePages();` : '';
   const appearImport = appear ? `${opts.instrument ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { observeAppear } from '../lib/siteorigin/runtime/${APPEAR_FILE}';` : '';
   const appearStart = appear ? `\n\t// Sections and containers with an entrance fade or lift in as they first scroll into view.\n\tonMount(observeAppear);` : '';
   const searchImport = offerSearch ? `${appear ? '' : `\n\timport { onMount } from 'svelte';`}\n\timport { offerSearch } from '../lib/siteorigin/runtime/${WEBMCP_SEARCH_FILE}';` : '';
@@ -5643,7 +5653,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
 	import { page } from '$app/state';
 	import { asset${offerSearch || selector || sells ? ', resolve' : ''} } from '$app/paths';
 	import { keepDrafts } from '../lib/siteorigin/runtime/drafts.js';
-	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';
+	import { keepHistoryScroll } from '../lib/siteorigin/runtime/history-scroll.js';${fadeImport}
 	import { snapshot${multilingual || opts.instrument ? ', afterNavigate' : ''} } from '$app/navigation';
 	import { keptSearches } from '../lib/siteorigin/runtime/search-history.js';${appearImport}${searchImport}${toggleImport}${cartImport}${publishedImport}${storesImport}
 	import { ${sells ? 'fill, ' : ''}${multilingual ? 'hearMissing, speak, ' : ''}visitorText, visitorTextLang } from '../lib/siteorigin/runtime/visitor-text.js';
@@ -5656,7 +5666,7 @@ ${imports}${languages}${devBridge}
 	// they left while it was sending went.
 	keepDrafts(text);
 	// Back and Forward put the page back where the visitor left it at once, even with a theme's smooth scrolling.
-	keepHistoryScroll();
+	keepHistoryScroll();${fadeStart}
 	// A search comes back with Back as the visitor left it, its results ready to open another.
 	snapshot(keptSearches);${pageChangesStart}${appearStart}${searchStart}${storesStart}
 	// Each page chooses the shared header and footer on its own.
@@ -5685,6 +5695,11 @@ ${footer}${sells ? '\n<ShopifyMarketSelector market={shopifyMarket} />' : ''}
 {/if}
 ${cartDrawer}${consentSettings}`
   );
+}
+
+/** Whether the website's pages cross-fade into one another: the site's motion style asks for it, never in the editor's preview. */
+export function crossFadesPages(state: ProjectState, opts: Pick<GenerateOptions, 'instrument'>): boolean {
+  return !opts.instrument && sitePageTransition(state.tokens) === 'cross-fade';
 }
 
 /** The author's own stylesheet, beside the generated ones, imported after them all (see SiteDoc.globalCss). */
@@ -7522,6 +7537,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/history-scroll.js`, () => HISTORY_SCROLL_JS);
   // Telling the integrations that ask of each page change, on the published website alone, while one is added.
   if (!opts.instrument && tellsPageChanges(state.site)) put(`${RUNTIME_DIR}/${PAGE_CHANGES_FILE}`, () => PAGE_CHANGES_JS);
+  if (crossFadesPages(state, opts)) put(`${RUNTIME_DIR}/${PAGE_TRANSITION_FILE}`, () => PAGE_TRANSITION_JS);
   put(`${RUNTIME_DIR}/search-history.js`, () => SEARCH_HISTORY_JS);
   // Site search and the pages it finds, while a component of the site searches. Written before the components and
   // pages that import them, so a preview never loads a component whose search code is not there yet. Whether the

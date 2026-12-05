@@ -1809,6 +1809,135 @@ export function keepHistoryScroll() {
 }
 `;
 
+/** The runtime file that cross-fades one page into the next (PAGE_TRANSITION_JS). */
+export const PAGE_TRANSITION_FILE = 'page-transition.js';
+
+/** The attribute on the page root while a page fades into the next: `leaving`, then `arrived` once the next is in place. */
+export const PAGE_FADE_ATTR = 'data-so-page-fade';
+
+/**
+ * How long the page left behind takes to fade, in milliseconds. NN/g found fades over 500ms felt slow, and the
+ * browser's own cross-fade takes 250ms.
+ */
+export const PAGE_FADE_MS = 250;
+
+/**
+ * The cross-fade between pages, in site.css while the site's motion style asks for it (shared/motion.ts). Only the
+ * page left behind is captured: it fades out over the next page, already in place underneath, which a visitor can click
+ * and scroll from the first frame. Over an opaque page that is the same picture as fading one into the other.
+ */
+export const PAGE_TRANSITION_CSS = `/* Pages cross-fade into one another (runtime/${PAGE_TRANSITION_FILE}): the page left behind fades out over the next. */
+@media (prefers-reduced-motion: no-preference) {
+  html[${PAGE_FADE_ATTR}]::view-transition { pointer-events: none; }
+  html[${PAGE_FADE_ATTR}]::view-transition-group(root) { animation: none; }
+  html[${PAGE_FADE_ATTR}]::view-transition-old(root) { animation: so-page-fade ${PAGE_FADE_MS}ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  html[${PAGE_FADE_ATTR}="arrived"] { view-transition-name: none; }
+}
+@keyframes so-page-fade { to { opacity: 0; } }
+`;
+
+/**
+ * Cross-fades one page into the next as a visitor moves around the site (#3511). The root layout calls it once, on
+ * the website only: the editor's preview changes pages at once.
+ */
+export const PAGE_TRANSITION_JS = `/**
+ * One page cross-fades into the next as a visitor follows a link, with the browser's View Transitions: a picture of
+ * the page left behind fades out over the next, which is in place underneath and answers clicks and scrolling at once.
+ * SvelteKit waits for each onNavigate callback before it puts the next page in place, so this one waits only until the
+ * browser has its picture of the page, never longer than a moment, and never for the fade.
+ *
+ * Every other change is instant, as without this: Back and Forward (whose position history-scroll.js puts back at
+ * once), a link within the page, a change of the page's own address (a search, a filter), a page that loads as a whole
+ * document, a browser without View Transitions, a tab out of sight and a visitor who asks for reduced motion. So is a
+ * change while a fade is still running, which ends that fade: a visitor clicking on through never waits for one.
+ */
+import { onNavigate } from '\$app/navigation';
+
+const ATTR = '${PAGE_FADE_ATTR}';
+// How long SvelteKit is held for the browser's picture of the page before the page simply changes.
+const CAPTURE_MS = 100;
+// How long the fade waits for the next page to be in place before it is let go and the page simply changes.
+const ARRIVE_MS = 1000;
+
+/** Whether this navigation fades: to another page of the site, within the document, while it can be seen. */
+function fades(navigation) {
+	if (navigation.willUnload || navigation.shallow) return false;
+	if (navigation.type !== 'link' && navigation.type !== 'goto' && navigation.type !== 'form') return false;
+	const from = navigation.from?.url;
+	const to = navigation.to?.url;
+	if (!from || !to || from.origin !== to.origin || from.pathname === to.pathname) return false;
+	if (typeof document.startViewTransition !== 'function' || document.visibilityState !== 'visible') return false;
+	return !matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+/** Waits for the promise, or fails after so many milliseconds. */
+function within(promise, ms) {
+	let timer;
+	return Promise.race([promise, new Promise((_, fail) => (timer = setTimeout(fail, ms, new Error('The next page took too long.'))))]).finally(() => clearTimeout(timer));
+}
+
+export function crossFadePages() {
+	// The fade under way, and what ends it at once.
+	let current = null;
+
+	const end = () => current?.skip();
+
+	onNavigate((navigation) => {
+		// A change while a fade is still running ends that fade, and is itself instant.
+		const busy = current !== null;
+		end();
+		if (busy || !fades(navigation)) return;
+		const root = document.documentElement;
+		return new Promise((release) => {
+			let transition = null;
+			// The browser asked for the next page (the update callback ran), or the wait for it was given up.
+			let asked = false;
+			const fade = {
+				skip: () => {
+					transition?.skipTransition();
+					done();
+				}
+			};
+			const done = () => {
+				clearTimeout(watchdog);
+				release();
+				if (current !== fade) return;
+				current = null;
+				root.removeAttribute(ATTR);
+				removeEventListener('popstate', end);
+			};
+			// The browser never got its picture in time (a frame that never came): the page changes at once.
+			const watchdog = setTimeout(() => {
+				if (asked) return;
+				asked = true;
+				fade.skip();
+			}, CAPTURE_MS);
+			current = fade;
+			// A step through history the page takes on its own (a section's address) ends the fade too.
+			addEventListener('popstate', end);
+			root.setAttribute(ATTR, 'leaving');
+			try {
+				transition = document.startViewTransition(async () => {
+					// Too late: the page has changed at once, and this fade is over.
+					if (asked || current !== fade) return;
+					asked = true;
+					clearTimeout(watchdog);
+					release();
+					await within(navigation.complete, ARRIVE_MS);
+					if (current === fade) root.setAttribute(ATTR, 'arrived');
+				});
+			} catch {
+				done();
+				return;
+			}
+			// A fade that fails or is skipped only means the page changed at once.
+			for (const settled of [transition.ready, transition.updateCallbackDone, transition.finished]) settled.catch(() => {});
+			transition.finished.then(done, done);
+		});
+	});
+}
+`;
+
 /**
  * The note the draft keeper puts after a form whose message it gave back (DRAFTS_JS), in site.css: the size and ink
  * of the text around it, with the weight of an outcome and a mark one line tall, a step below the form. Its class

@@ -4,7 +4,7 @@
  * site settings, the shared header and footer, and the derived color tokens in step.
  */
 import { z } from 'zod';
-import { APPEAR_PRESETS, COLOR_SCHEME_MODES, MOTION_SPEEDS, type InstanceNode, type MotionSpeed, type SiteMotion, type LinkValue, type ListItem, type ProjectState } from '@shared/types';
+import { APPEAR_PRESETS, COLOR_SCHEME_MODES, MOTION_SPEEDS, PAGE_TRANSITIONS, type InstanceNode, type MotionSpeed, type PageTransition, type SiteMotion, type LinkValue, type ListItem, type ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { importedFontStack, projectFontFamilies, stackLeadsWith } from '@shared/fonts';
 import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance } from '@shared/contrast';
@@ -55,6 +55,7 @@ export const BRAND_ARGS = z.object({
   regenerateDarkPalette: z.boolean().optional(),
   motionEntrance: z.enum(MOTION_ENTRANCE_CHOICES).optional(),
   motionSpeed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).optional(),
+  pageTransition: z.enum(PAGE_TRANSITIONS as [PageTransition, ...PageTransition[]]).optional(),
   favicon: z.string().max(200).optional(),
   direction: z.enum(['auto', 'ltr', 'rtl']).optional(),
   headerMenuOrder: z.enum(['own', 'follow']).optional(),
@@ -134,6 +135,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
         description: 'How page sections enter unless they or their design choose. "" removes site motion.'
       },
       motionSpeed: { type: 'string', enum: [...MOTION_SPEEDS], description: 'Of every entrance.' },
+      pageTransition: { type: 'string', enum: [...PAGE_TRANSITIONS], description: 'How one page gives way to the next when a visitor follows a link: none (at once) or cross-fade (about 250ms).' },
       contactEmail: { type: 'string', maxLength: 120 },
       contactPhone: { type: 'string', maxLength: 30 },
       copyright: { type: 'string', maxLength: 200, description: 'Footer copyright line; {year} is this year. Follows the site name if omitted.' },
@@ -420,15 +422,21 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   // After every light color the call sets, so a dark palette made now (the first time, or remade) is made from them.
   if (nextMode !== mode || args.regenerateDarkPalette) ops.push({ type: 'token.setColorScheme', mode: nextMode, ...(args.regenerateDarkPalette ? { regenerate: true } : {}) });
   // The site's motion style, the one Site styles sets (#3499): what the call leaves out stays as it is, so a speed alone
-  // keeps the entrance, and a new style without one changes no section's entrance.
-  if (args.motionEntrance !== undefined || args.motionSpeed !== undefined) {
+  // keeps the entrance and the page transition, and a new style without one changes no section's entrance.
+  if (args.motionEntrance !== undefined || args.motionSpeed !== undefined || args.pageTransition !== undefined) {
     const current = siteMotion(state.tokens);
     if (args.motionEntrance === '') {
-      if (args.motionSpeed !== undefined) issues.push({ field: 'motionSpeed', message: 'leave it out when motionEntrance is "", which removes the whole motion style' });
-      else if (state.tokens.motion !== undefined) ops.push({ type: 'token.setMotion', motion: null });
+      for (const field of ['motionSpeed', 'pageTransition'] as const)
+        if (args[field] !== undefined) issues.push({ field, message: 'leave it out when motionEntrance is "", which removes the whole motion style' });
+      if (args.motionSpeed === undefined && args.pageTransition === undefined && state.tokens.motion !== undefined) ops.push({ type: 'token.setMotion', motion: null });
     } else {
-      const next: SiteMotion = { entrance: (args.motionEntrance as SiteMotion['entrance'] | undefined) ?? current?.entrance ?? 'none', speed: args.motionSpeed ?? current?.speed ?? 'standard' };
-      if (next.entrance !== current?.entrance || next.speed !== current?.speed) ops.push({ type: 'token.setMotion', motion: next });
+      const pageTransition = args.pageTransition ?? current?.pageTransition ?? 'none';
+      const next: SiteMotion = {
+        entrance: (args.motionEntrance as SiteMotion['entrance'] | undefined) ?? current?.entrance ?? 'none',
+        speed: args.motionSpeed ?? current?.speed ?? 'standard',
+        ...(pageTransition === 'none' ? {} : { pageTransition })
+      };
+      if (next.entrance !== current?.entrance || next.speed !== current?.speed || next.pageTransition !== current?.pageTransition) ops.push({ type: 'token.setMotion', motion: next });
     }
   }
   // A dark palette turned on again brings back the colors it had (src/engine/apply.ts tokenSetColorScheme).
