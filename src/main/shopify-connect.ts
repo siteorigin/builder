@@ -14,7 +14,7 @@ import { createServerStorefrontClient } from '@shared/shopify/client.server';
 import { randomBytes } from 'node:crypto';
 import { isConnectionId, MOCK_SHOP_STORES, parseShopDomain, publicTokenProblem, SHOPIFY_API_VERSION, shopDomainMode, shopifyConnectionProblem, type ShopifyConnection } from '@shared/shopify/connection';
 import { StorefrontError, storefrontTransport, type StorefrontAuth } from '@shared/shopify/transport';
-import { catalogueCheck, failureCheck, type ShopifyDraft, type ShopifyShop, type ShopifyTestOutcome } from '@shared/shopify-setup';
+import { catalogueCheck, failureCheck, type ShopifyDraft, type ShopifyShop, type ShopifyTestOutcome, SHOPIFY_TOKENS_PATH } from '@shared/shopify-setup';
 
 /** How many products and collections a test reads, to show. */
 export const SAMPLE_SIZE = 6;
@@ -135,7 +135,7 @@ export function draftShopifyConnection(now: ShopifyConnection | undefined, draft
   if (token) {
     const wrong = publicTokenProblem(token, d.mode);
     if (wrong === 'private') return { message: 'That is a private or Admin API token, which must never be in the project. Paste the Headless storefront’s public access token here; a private token goes with the server endpoints.' };
-    if (wrong) return { message: 'That is not a Storefront API public access token (32 letters and digits): copy it from Shopify admin > Sales channels > Headless.' };
+    if (wrong) return { message: `That is not a Storefront API public access token (32 letters and digits): copy it from ${SHOPIFY_TOKENS_PATH}.` };
   }
   const same = !!now && now.mode === d.mode && now.shopDomain === domain;
   const publicToken = token || (same && typeof now!.publicToken === 'string' ? now!.publicToken : '');

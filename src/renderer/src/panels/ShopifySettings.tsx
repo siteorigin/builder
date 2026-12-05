@@ -16,7 +16,7 @@ import { unresolvedShopifyBindings, type ShopifyBindingUse } from '@engine/shopi
 import { runsOnNode } from '@shared/deploy-target';
 import { MOCK_SHOP_STORES, isShopifyConnection, parseShopDomain, publicTokenProblem, type ShopifyConnection, type ShopifyMode } from '@shared/shopify/connection';
 import { formatMoney } from '@shared/shopify/money';
-import { REMEDIES, SHOPIFY_CREATE_STORE_URL, SHOPIFY_ENDPOINTS, SHOPIFY_PRIVATE_TOKEN_ENV, shopifyAdminUrl, type ShopifyCheck, type ShopifyChoice, type ShopifyConnectionState, type ShopifyDraft, type ShopifyEndpointsChange, type ShopifyFailure, type ShopifyRemedy, type ShopifyShop, type ShopifyStatus } from '@shared/shopify-setup';
+import { REMEDIES, SHOPIFY_CREATE_STORE_URL, SHOPIFY_ENDPOINTS, SHOPIFY_PRIVATE_TOKEN_ENV, SHOPIFY_TOKENS_PATH, shopifyAdminUrl, type ShopifyCheck, type ShopifyChoice, type ShopifyConnectionState, type ShopifyDraft, type ShopifyEndpointsChange, type ShopifyFailure, type ShopifyRemedy, type ShopifyShop, type ShopifyStatus } from '@shared/shopify-setup';
 import type { ProjectState } from '@shared/types';
 import { api, confirmDialog, toast, useStore } from '../store';
 import { Field, Segmented, Spinner, SwitchRow } from '../components/ui';
@@ -250,8 +250,8 @@ function BusyLabel({ busy, idle, working }: { busy: boolean; idle: string; worki
 }
 
 /** What to do about a refused token where the form can't fall back on an empty one: the token form, or a test with none. */
-const TOKEN_ONLY_REMEDY = 'Check the token: copy the Storefront API public access token from Shopify admin > Sales channels > Headless > your storefront > API access.';
-const TOKENLESS_REMEDY = 'Add the storefront’s token: copy the Storefront API public access token from Shopify admin > Sales channels > Headless > your storefront > API access.';
+const TOKEN_ONLY_REMEDY = `Check the token: copy the Storefront API public access token from ${SHOPIFY_TOKENS_PATH}.`;
+const TOKENLESS_REMEDY = `Add the storefront’s token: copy the Storefront API public access token from ${SHOPIFY_TOKENS_PATH}.`;
 
 /** Said when a private or Admin token is pasted, which is cleared from the field at once. */
 const PRIVATE_CLEARED = 'That was a private or Admin token, so it was cleared: it must never be saved with the site. Paste the storefront’s public access token';
@@ -613,8 +613,8 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
     </button>
   );
   const tokenField = live && (
-    <Field label="Private access token" hint={`Optional. Signs the endpoints in as a server (Shopify admin > Sales channels > Headless > Private access token), kept in the project’s .env as ${SHOPIFY_PRIVATE_TOKEN_ENV} and never shown again.`} controlId={`${id}-private`}>
-      <input id={`${id}-private`} className="input" type="password" value={token} autoComplete="off" spellCheck={false} readOnly={off} placeholder={hasToken ? 'Saved: paste a new one to replace it' : 'shpss_…'} onChange={(ev) => setToken(ev.target.value)} />
+    <Field label="Private access token" hint={`Optional. Signs the endpoints in as a server (${SHOPIFY_TOKENS_PATH}), kept in the project’s .env as ${SHOPIFY_PRIVATE_TOKEN_ENV} and never shown again.`} controlId={`${id}-private`}>
+      <input id={`${id}-private`} className="input" type="password" value={token} autoComplete="off" spellCheck={false} readOnly={off} placeholder={hasToken ? 'Saved: paste a new one to replace it' : 'shpat_…'} onChange={(ev) => setToken(ev.target.value)} />
     </Field>
   );
   return (
