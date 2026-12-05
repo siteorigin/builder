@@ -173,7 +173,8 @@ function textOf(value: unknown, rich: boolean | undefined): string {
 /**
  * The words of Foundation's sections as the Markdown copies read them (generator/markdown.ts): through the designs
  * that stand for their markup (shipped-outlines.ts), which know the words the canvas cannot type over (a featured
- * card, both prices of a billing switch, a tab's name), and the cells of the theme's table and plan comparison. Like
+ * card, both prices of a billing switch, a tab's name), the cells of the theme's plan comparison, and every table a
+ * component shows in full (#3443, TableProp.published), whatever draws it. Like
  * the Markdown, it reads the panels a page ships while its state hides them (a tab not chosen yet), which visitors
  * reach, and leaves out what is hidden at every size: the page's own layers (`hidden`), and a section's parts its
  * placement hides.

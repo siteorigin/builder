@@ -22,6 +22,7 @@ const TABLE: TableValue = {
   ]
 };
 const OTHER: TableValue = { columns: [{ id: 'col_glaze', label: 'Glaze' }], rows: [{ id: 'row_1', cells: { col_glaze: [{ text: 'Celadon green' }] } }] };
+const THIRD: TableValue = { columns: [{ id: 'col_clay', label: 'Clay body' }], rows: [{ id: 'row_1', cells: { col_clay: [{ text: 'Porcelain white' }] } }] };
 const PLAIN: TableValue = { columns: [{ id: 'col_x', label: 'Unmarked column' }], rows: [{ id: 'row_1', cells: { col_x: [{ text: 'Unmarked cell' }] } }] };
 
 const TABLE_MD = '| Kiln day | Firing fee |\n| --- | ---: |\n| Stoneware Tuesday | **R120 \\| per shelf** |\n| Raku Thursday |   |';
@@ -91,15 +92,17 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
     const s = site();
     def(s, 'c_pair', 'code', { first: table(true, 'First'), second: table(true, 'Second'), third: table(false, 'Third') });
     def(s, 'm_frame', 'managed', { prices: table(false, 'Prices') }, [{ id: 'f_root', kind: 'element', tag: 'section', children: ['f_table'] }, inst('f_table', 'c_marked', { table: { $prop: 'prices' } })]);
-    fill(s, s.site.homePageId, [inst('n_frame', 'm_frame', { prices: OTHER }), inst('n_pair', 'c_pair', { first: OTHER, second: TABLE, third: PLAIN })]);
+    fill(s, s.site.homePageId, [inst('n_frame', 'm_frame', { prices: OTHER }), inst('n_pair', 'c_pair', { first: THIRD, second: TABLE, third: PLAIN })]);
     const text = searchText(s, '/')!;
-    expect(text).toContain('Celadon green');
-    expect(text).toContain('Stoneware Tuesday');
+    for (const words of ['Celadon green', 'Porcelain white', 'Stoneware Tuesday']) expect(text).toContain(words);
     expect(text).not.toContain('Unmarked');
     const md = markdown(s, '/')!;
     expect(md).toContain('| Glaze |\n| --- |\n| Celadon green |');
+    expect(md).toContain('| Clay body |\n| --- |\n| Porcelain white |');
     expect(md).toContain(TABLE_MD);
-    expect(md.indexOf('Celadon green')).toBeLessThan(md.indexOf('Stoneware Tuesday'));
+    // In the order the page shows them: the design's, then the component's own in its properties' order.
+    expect(md.indexOf('Celadon green')).toBeLessThan(md.indexOf('Porcelain white'));
+    expect(md.indexOf('Porcelain white')).toBeLessThan(md.indexOf('Stoneware Tuesday'));
     expect(md).not.toContain('Unmarked');
   });
 
@@ -115,13 +118,19 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
         inst('n_boxed', 'c_marked', { table: OTHER }),
         inst('n_root_hidden', 'c_marked', {}, { overrides: { root: { base: { hidden: true } } } }),
         inst('n_wrapped', 'm_wrapped'),
-        inst('n_toggle', 'm_toggle', { show: false })
+        inst('n_toggle', 'm_toggle', { show: false }),
+        inst('n_visible', 'c_marked', { table: THIRD })
       ],
-      ['n_box', 'n_root_hidden', 'n_wrapped', 'n_toggle']
+      ['n_box', 'n_root_hidden', 'n_wrapped', 'n_toggle', 'n_visible']
     );
+    const text = searchText(s, '/')!;
+    const md = markdown(s, '/')!;
+    // The one table the page shows is read; none of the hidden ones.
+    expect(text).toContain('Porcelain white');
+    expect(md).toContain('| Porcelain white |');
     for (const words of ['Stoneware Tuesday', 'Celadon green']) {
-      expect(searchText(s, '/') ?? '').not.toContain(words);
-      expect(markdown(s, '/') ?? '').not.toContain(words);
+      expect(text).not.toContain(words);
+      expect(md).not.toContain(words);
     }
     // Shown on a phone only: still on the page, so still read.
     (s.pages[s.site.homePageId].nodes.n_root_hidden as InstanceNode).overrides = { root: { desktop: { hidden: true } } };
@@ -131,6 +140,7 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
 
   it('leaves out a draft page’s table', () => {
     let s = site();
+    fill(s, s.site.homePageId, [inst('n_home', 'c_marked', { table: THIRD })]);
     s = run(s, { type: 'page.create', pageId: 'pg_rates', title: 'Rates', route: '/rates/' } as EditOperation);
     fill(s, 'pg_rates', [inst('n_rates', 'c_marked', { table: OTHER })]);
     expect(searchText(s, '/rates/')).toContain('Celadon green');
@@ -139,19 +149,46 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
     expect(buildSearchIndex(s).some((e) => e.text.includes('Celadon green'))).toBe(false);
     const out = generateProject(s);
     expect(out.has('static/rates/index.html.md')).toBe(false);
-    expect(out.get('static/llms-full.txt') ?? '').not.toContain('Celadon green');
+    const full = out.get('static/llms-full.txt')!;
+    expect(full).toContain('| Porcelain white |');
+    expect(full).not.toContain('Celadon green');
+    expect(searchText(s, '/')).toContain('Porcelain white');
   });
 
   it('writes a table each time the page shows it, and lists its words once in search', () => {
     const s = site();
     def(s, 'm_fixed', 'managed', {}, [{ id: 'fx_root', kind: 'element', tag: 'div', children: ['fx_table'] }, inst('fx_table', 'c_marked', { table: OTHER })]);
-    fill(s, s.site.homePageId, [inst('n_a', 'm_fixed'), inst('n_b', 'm_fixed'), inst('n_c', 'c_marked'), inst('n_d', 'c_marked')]);
+    // A design repeating its table for each item of a list, and one handing each placement's own table down.
+    def(
+      s,
+      'm_list',
+      'managed',
+      { items: { type: 'list', label: 'Items', itemLabel: 'Item', fields: {}, default: [] } },
+      [{ id: 'l_root', kind: 'element', tag: 'div', children: ['l_repeat'] }, { id: 'l_repeat', kind: 'repeat', list: { $prop: 'items' }, children: ['l_table'] }, inst('l_table', 'c_marked', { table: THIRD })]
+    );
+    def(s, 'm_handed', 'managed', { prices: table(false, 'Prices') }, [{ id: 'h_root', kind: 'element', tag: 'div', children: ['h_table'] }, inst('h_table', 'c_marked', { table: { $prop: 'prices' } })]);
+    const glaze = (words: string): TableValue => ({ columns: [{ id: 'col_glaze', label: 'Glaze' }], rows: [{ id: 'row_1', cells: { col_glaze: [{ text: words }] } }] });
+    fill(s, s.site.homePageId, [
+      inst('n_a', 'm_fixed'),
+      inst('n_b', 'm_fixed'),
+      inst('n_c', 'c_marked'),
+      inst('n_d', 'c_marked'),
+      inst('n_list', 'm_list', { items: [{ id: 'it_1' }, { id: 'it_2' }, { id: 'it_3' }] }),
+      inst('n_h1', 'm_handed', { prices: glaze('Tenmoku brown') }),
+      inst('n_h2', 'm_handed', { prices: glaze('Shino orange') })
+    ]);
     const text = searchText(s, '/')!;
     expect(count(text, 'Celadon green')).toBe(1);
     expect(count(text, 'Stoneware Tuesday')).toBe(1);
+    expect(count(text, 'Porcelain white')).toBe(1);
+    expect(text).toContain('Tenmoku brown');
+    expect(text).toContain('Shino orange');
     const md = markdown(s, '/')!;
     expect(count(md, '| Celadon green |')).toBe(2);
     expect(count(md, TABLE_MD)).toBe(2);
+    expect(count(md, '| Porcelain white |')).toBe(3);
+    expect(md.indexOf('| Tenmoku brown |')).toBeLessThan(md.indexOf('| Shino orange |'));
+    expect(md.indexOf('| Tenmoku brown |')).toBeGreaterThan(-1);
   });
 
   it('reads each language’s page as its own table says it', () => {
@@ -166,6 +203,7 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
     const placed = Object.values(s.pages[fr].nodes).find((n) => n.kind === 'instance' && n.definitionId === 'c_marked') as InstanceNode;
     placed.props.table = french;
     const index = buildSearchIndex(s);
+    expect(index.find((e) => e.route === '/')!.text).toContain('Stoneware Tuesday');
     const frEntry = index.find((e) => e.route === '/fr/')!;
     expect(frEntry.language).toBe('fr');
     expect(frEntry.text).toContain('Mardi grès | four');
@@ -179,9 +217,9 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
     let s = site();
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     fill(s, owner.id, []);
-    s = run(s, { type: 'node.insert', owner, componentId: 'data.table', props: { heading: 'Kiln rates', caption: 'Per firing', table: TABLE } } as EditOperation);
+    s = run(s, { type: 'node.insert', owner, componentId: 'data.table', props: { heading: 'Kiln rates', lead: 'Book a shelf ahead.', caption: 'Per firing', table: TABLE } } as EditOperation);
     const md = markdown(s, '/')!;
-    expect(md).toContain(`### Kiln rates\n\n**Per firing**\n\n${TABLE_MD}`);
+    expect(md).toContain(`### Kiln rates\n\nBook a shelf ahead.\n\n**Per firing**\n\n${TABLE_MD}`);
     expect(count(md, '| Kiln day |')).toBe(1);
     expect(searchText(s, '/')).toContain('Stoneware Tuesday');
   });
