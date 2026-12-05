@@ -95,18 +95,36 @@ const count = (name: string, by = 1) => {
 /**
  * Load the native binaries importing Vite loads (native-binaries.ts), as a step of their own before Vite's JavaScript
  * (#3439), through the project's own require: Vite's load of each is then the module already loaded, not a second one.
- * Each is named to the editor as its load begins, so a start held up by one (macOS's security check of it) can say
- * which. One that fails to load is left to Vite's own load to report.
+ * Each is named to the editor as its load begins, with which file it is (macOS remembers its check per file), and how
+ * its load went once it has, so a start held up by one (macOS's security check of it) can say which, and a check known
+ * stuck is known to work again only once that file has loaded. One that fails to load ends the step: Vite's own load
+ * of it, which comes first, says what is wrong.
  */
 function loadNativeBinaries(dir: string) {
+  let files: string[];
+  try {
+    files = viteNativeBinaries(dir);
+  } catch {
+    return;
+  }
   const req = createRequire(join(dir, 'package.json'));
-  for (const file of viteNativeBinaries(dir)) {
-    post({ type: 'native', file: relative(dir, file) });
+  for (const path of files) {
+    const file = relative(dir, path);
+    let id: string | undefined;
     try {
-      req(file);
+      const s = statSync(path);
+      if (s.isFile()) id = `${s.dev}:${s.ino}`;
     } catch {
-      /* Vite's own load of it says what is wrong */
+      /* named without it */
     }
+    post({ type: 'native', file, ...(id ? { id } : {}) });
+    try {
+      req(path);
+    } catch {
+      post({ type: 'native-loaded', file, ok: false });
+      return;
+    }
+    post({ type: 'native-loaded', file, ok: true });
   }
 }
 

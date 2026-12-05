@@ -646,8 +646,8 @@ describe('a project whose open would not start its preview without asking', () =
       expect(marks.filter((m) => m.dir === output)).toHaveLength(2);
     } finally {
       setCloudFiles(null);
-      }
-    });
+    }
+  });
 
   it('is never warmed, nor started early as it opens, while macOS’s check was stuck on its native binaries; the open starts it once (#3439)', async () => {
     const c = controller();

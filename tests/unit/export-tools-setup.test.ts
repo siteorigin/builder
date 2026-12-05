@@ -45,6 +45,7 @@ const env = vi.hoisted(() => ({
   release: () => {}
 }));
 vi.mock('../../src/main/runtime/manager', () => ({
+  nativeCheckStuck: () => false,
   dependenciesReady: async (dir: string) => ((env.dir = dir), env.ready),
   // Whether the tools are set up is `env.ready` here, whatever their marker says.
   unmarkTools: async (dir: string) => void env.unmarked.push(existsSync(join(dir, 'node_modules'))),

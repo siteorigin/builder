@@ -3483,7 +3483,7 @@ export class Controller {
       if (this.session !== session || !(await session.stillOwner()) || this.session !== session) return;
     }
     if (early) this.early = null;
-    const dev: DevServer = early?.dev ?? new DevServer(stage ?? session.dir, async (): Promise<boolean> => this.dev === dev && (!!stage || (await session.stillOwner())));
+    const dev: DevServer = early?.dev ?? new DevServer(stage ?? session.dir, async (): Promise<boolean> => this.dev === dev && (!!stage || (await session.stillOwner())), session.dir);
     this.dev = dev;
     // A new preview server has published nothing yet.
     this.publishedRevision = null;

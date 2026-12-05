@@ -52,6 +52,7 @@ vi.mock('../../src/main/runtime/manager', async () => {
   const read = (dir: string, f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
   const lockHash = (dir: string) => createHash('sha256').update(read(dir, 'package-lock.json') + read(dir, 'package.json')).digest('hex');
   return {
+    nativeCheckStuck: () => false,
     // Set up while the marker the install leaves is for the package files as they are, as the real check has it.
     dependenciesReady: async (dir: string) => existsSync(marker(dir)) && JSON.parse(readFileSync(marker(dir), 'utf8')).lockHash === lockHash(dir),
     prepareDependencies: async (dir: string) => {

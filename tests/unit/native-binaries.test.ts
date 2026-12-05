@@ -62,7 +62,7 @@ describe('the native binaries a preview start loads first (#3439)', () => {
   it('finds Rolldown as Vite resolves it, from Vite’s own folder, by the real path Node keeps a loaded module under', () => {
     const dir = project({
       'package.json': { name: 'site' },
-      'node_modules/vite/package.json': { name: 'vite' },
+      'node_modules/vite/package.json': { name: 'vite', dependencies: { rolldown: '1' } },
       'node_modules/vite/node_modules/rolldown/package.json': { name: 'rolldown', optionalDependencies: { '@rolldown/binding-darwin-arm64': '1' } },
       'node_modules/vite/node_modules/@rolldown/binding-darwin-arm64/package.json': { os: ['darwin'], cpu: ['arm64'] },
       'node_modules/vite/node_modules/@rolldown/binding-darwin-arm64/binding.node': '',
@@ -72,10 +72,18 @@ describe('the native binaries a preview start loads first (#3439)', () => {
     expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'arm64' })).toEqual([join(dir, 'node_modules/vite/node_modules/@rolldown/binding-darwin-arm64/binding.node')]);
   });
 
+  it('leaves a Rolldown that Vite does not depend on alone: Vite never loads it', () => {
+    const dir = project({
+      ...TOOLS,
+      'node_modules/vite/package.json': { name: 'vite', dependencies: { rollup: '4' }, optionalDependencies: { fsevents: '2' } }
+    });
+    expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'arm64' })).toEqual([join(dir, 'node_modules/fsevents/fsevents.node')]);
+  });
+
   it('finds nothing where nothing can be read: no Vite, an optional dependency not installed, or a package file that is not JSON', () => {
     expect(viteNativeBinaries(project({ 'package.json': {} }), { platform: 'darwin', arch: 'arm64' })).toEqual([]);
     const dir = project({
-      'node_modules/vite/package.json': { name: 'vite', optionalDependencies: { fsevents: '2' } },
+      'node_modules/vite/package.json': { name: 'vite', dependencies: { rolldown: '1' }, optionalDependencies: { fsevents: '2' } },
       'node_modules/rolldown/package.json': '{ not json',
       'node_modules/@rolldown/binding-darwin-arm64/package.json': { os: ['darwin'], cpu: ['arm64'] },
       'node_modules/@rolldown/binding-darwin-arm64/binding.node': ''
@@ -96,40 +104,70 @@ describe('the native binaries a preview start loads first (#3439)', () => {
 });
 
 describe('the preview worker’s start (#3439)', () => {
-  it('loads the native binaries as their own step on macOS, naming each, before it loads Vite, and leaves them to Vite elsewhere', async () => {
-    const dir = project({
-      ...TOOLS,
-      'siteorigin/site.json': { homePageId: 'home' },
-      'siteorigin/pages/home.json': { route: '/' },
-      // A binary for this machine, whatever it is: not one that loads, so Vite's own load is what fails.
-      'node_modules/@rolldown/binding-here/package.json': { os: ['darwin'], cpu: [process.arch] },
-      'node_modules/@rolldown/binding-here/binding.node': 'not a binary',
-      'node_modules/rolldown/package.json': { name: 'rolldown', optionalDependencies: { '@rolldown/binding-here': '1' } }
-    });
-    const posted: Array<{ type: string; step?: string; file?: string; message?: string }> = [];
+  it('loads the native binaries as their own step on macOS, each named before and after its load, before it loads Vite, and leaves them to Vite elsewhere', async () => {
+    /** A project with Vite's native binaries (no Vite itself to load, so each start fails there): `binding` its Rolldown binding. */
+    const site = (binding: string) =>
+      project({
+        ...TOOLS,
+        'siteorigin/site.json': { homePageId: 'home' },
+        'siteorigin/pages/home.json': { route: '/' },
+        [`node_modules/@rolldown/${binding}/package.json`]: { os: ['darwin'], cpu: [process.arch] },
+        [`node_modules/@rolldown/${binding}/binding.node`]: 'not a binary',
+        'node_modules/rolldown/package.json': { name: 'rolldown', optionalDependencies: { [`@rolldown/${binding}`]: '1' } }
+      });
+    const dir = site('binding-here');
+    const failing = site('binding-broken');
+    type Said = { type: string; step?: string; file?: string; id?: string; ok?: boolean };
+    const posted: Said[] = [];
     let deliver: (ev: { data: unknown }) => void = () => undefined;
     const cwd = process.cwd();
     const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    const dlopen = process.dlopen;
+    // Each load as the system would make it, in order with what the worker says: the test's binaries load, but one.
+    process.dlopen = ((module: { exports: unknown }, file: string) => {
+      posted.push({ type: 'dlopen', file });
+      if (file.includes('binding-broken')) throw new Error('dlopen failed: not a binary');
+      module.exports = {};
+    }) as typeof process.dlopen;
     Object.defineProperty(process, 'parentPort', {
       configurable: true,
-      value: { on: (_e: string, cb: typeof deliver) => (deliver = cb), postMessage: (m: (typeof posted)[number]) => posted.push(m) }
+      value: { on: (_e: string, cb: typeof deliver) => (deliver = cb), postMessage: (m: Said) => posted.push(m) }
     });
-    /** What one start says of its steps and native loads, on `os`, up to its failure (no Vite to load here). */
-    const startOn = async (os: string) => {
+    /** What one start of `at` says of its steps and native loads, on `os`, up to its failure (no Vite to load). */
+    const startOn = async (os: string, at = dir) => {
       Object.defineProperty(process, 'platform', { ...platform, value: os });
       posted.splice(0);
-      deliver({ data: { type: 'start', dir } });
+      deliver({ data: { type: 'start', dir: at } });
       await vi.waitFor(() => expect(posted.some((m) => m.type === 'start-failed')).toBe(true), { timeout: 10_000 });
       Object.defineProperty(process, 'platform', platform);
-      return posted.filter((m) => m.type === 'step' || m.type === 'native' || m.type === 'start-failed').map((m) => (m.type === 'step' ? m.step : m.type === 'native' ? m.file : m.type));
+      expect(posted.filter((m) => m.type === 'native').every((m) => /^\d+:\d+$/.test(m.id ?? ''))).toBe(true);
+      return posted
+        .filter((m) => ['step', 'native', 'native-loaded', 'dlopen', 'start-failed'].includes(m.type))
+        .map((m) => (m.type === 'step' ? m.step : m.type === 'native' ? `begin ${m.file}` : m.type === 'native-loaded' ? `${m.ok ? 'loaded' : 'failed'} ${m.file}` : m.type === 'dlopen' ? `dlopen ${m.file}` : m.type));
     };
+    const binding = join('node_modules', '@rolldown', 'binding-here', 'binding.node');
+    const watcher = join('node_modules', 'fsevents', 'fsevents.node');
     try {
       await import('../../src/runtime/worker');
-      // Each named as its load begins, Rolldown's binding first, as importing Vite loads them.
-      expect(await startOn('darwin')).toEqual(['natives', 'node_modules/@rolldown/binding-here/binding.node', 'node_modules/fsevents/fsevents.node', 'loading', 'start-failed']);
+      // Each named as its load begins and once it has loaded, Rolldown's binding first, as importing Vite loads them.
+      expect(await startOn('darwin')).toEqual([
+        'natives',
+        `begin ${binding}`,
+        `dlopen ${join(dir, binding)}`,
+        `loaded ${binding}`,
+        `begin ${watcher}`,
+        `dlopen ${join(dir, watcher)}`,
+        `loaded ${watcher}`,
+        'loading',
+        'start-failed'
+      ]);
       expect(await startOn('linux')).toEqual(['loading', 'start-failed']);
       expect(await startOn('win32')).toEqual(['loading', 'start-failed']);
+      // One that fails to load ends the step: Vite's own load of it says what is wrong.
+      const broken = join('node_modules', '@rolldown', 'binding-broken', 'binding.node');
+      expect(await startOn('darwin', failing)).toEqual(['natives', `begin ${broken}`, `dlopen ${join(failing, broken)}`, `failed ${broken}`, 'loading', 'start-failed']);
     } finally {
+      process.dlopen = dlopen;
       Object.defineProperty(process, 'platform', platform);
       process.chdir(cwd);
       delete (process as { parentPort?: unknown }).parentPort;

@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-/** What the binaries are looked for in: these packages' optional dependencies, each found from the one before. */
+/** What the binaries are looked for in: these packages' optional dependencies, each a dependency of the one before. */
 const OWNERS = ['vite', 'rolldown'] as const;
 
 /** A machine, as npm judges a package's `os` and `cpu` against it. */
@@ -20,14 +20,26 @@ export interface Machine {
 function packageDir(name: string, from: string): string | null {
   for (let dir = from; ; ) {
     const candidate = join(dir, 'node_modules', name);
-    if (existsSync(join(candidate, 'package.json'))) return realpathSync(candidate);
+    if (existsSync(join(candidate, 'package.json'))) {
+      try {
+        return realpathSync(candidate);
+      } catch {
+        // Gone meanwhile (an install under way): what is missing is Vite's own load to report.
+        return null;
+      }
+    }
     const up = dirname(dir);
     if (up === dir) return null;
     dir = up;
   }
 }
 
-type Manifest = { optionalDependencies?: Record<string, string>; os?: unknown; cpu?: unknown; libc?: unknown };
+type Manifest = { dependencies?: unknown; optionalDependencies?: Record<string, string>; peerDependencies?: unknown; os?: unknown; cpu?: unknown; libc?: unknown };
+
+/** Whether `m` names `name` among what it depends on. */
+function dependsOn(m: Manifest | null, name: string): boolean {
+  return [m?.dependencies, m?.optionalDependencies, m?.peerDependencies].some((deps) => !!deps && typeof deps === 'object' && Object.hasOwn(deps, name));
+}
 
 function manifest(dir: string): Manifest | null {
   try {
@@ -61,6 +73,8 @@ export function viteNativeBinaries(dir: string, machine: Machine = { platform: p
   let from = dir;
   const owners: Array<{ name: string; dir: string }> = [];
   for (const name of OWNERS) {
+    // Only what the one before depends on: a Rolldown beside a Vite that does not use it is never loaded by it.
+    if (owners.length && !dependsOn(manifest(owners[owners.length - 1].dir), name)) break;
     const found = packageDir(name, from);
     if (!found) break;
     owners.push({ name, dir: found });

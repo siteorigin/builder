@@ -29,6 +29,7 @@ vi.mock('../../src/main/settings', () => ({
   }
 }));
 vi.mock('../../src/main/runtime/manager', () => ({
+  nativeCheckStuck: () => false,
   dependenciesReady: async () => true,
   prepareDependencies: async () => undefined,
   previewOutputReady: async () => {},
