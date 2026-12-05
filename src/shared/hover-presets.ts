@@ -30,7 +30,6 @@ export interface PresetRule {
 }
 
 /** The epic's motion timing: short, eased out, never a bounce. */
-const TIMING_PROPS = new Set(['transitionDuration', 'transitionEasing']);
 const TIMING = (ms: number): PresetRule[] => [
   { property: 'transitionDuration', value: ms },
   { property: 'transitionEasing', value: 'smooth' }
@@ -79,14 +78,14 @@ export function presetRuleHolds(styles: ResponsiveStyles | undefined, scope: Sty
 export function hoverPresetMatch(styles: ResponsiveStyles | undefined, preset: HoverPreset, scope: StyleScope = 'base'): 'all' | 'some' | 'none' {
   const held = RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r));
   if (held.length === RECIPES[preset].length) return 'all';
-  // Resting timing alone is no trace of a preset: the presets share it, and authors set it by hand. What it changes,
-  // or what eases, is.
-  return held.some((r) => r.state || !TIMING_PROPS.has(r.property)) ? 'some' : 'none';
+  // What a preset leaves at rest is no trace of it: the presets share their timing, and authors set what eases by hand.
+  // What it changes in a state is, and so is the hidden underline, which nothing else writes.
+  return held.some((r) => r.state || r.property === 'underlineReveal') ? 'some' : 'none';
 }
 
 /**
- * The rules removing a preset clears at `scope`: those still at its values, while any but its timing is; nothing when
- * only resting timing it shares with other presets (or an author's own) is left.
+ * The rules removing a preset clears at `scope`: those still at its values, while a trace of it is (see
+ * hoverPresetMatch); nothing when only resting transitions it shares with other presets, or an author's own, are left.
  */
 export function hoverPresetHeld(styles: ResponsiveStyles | undefined, preset: HoverPreset, scope: StyleScope = 'base'): PresetRule[] {
   return hoverPresetMatch(styles, preset, scope) === 'none' ? [] : RECIPES[preset].filter((r) => presetRuleHolds(styles, scope, r));
@@ -145,7 +144,7 @@ export function clipsOverflow(styles: ResponsiveStyles | undefined): boolean {
       key.includes(':') ||
       !rules ||
       typeof rules !== 'object' ||
-      ((!Object.hasOwn(rules, 'overflow') || CLIPPING.includes(String(rules.overflow))) && !/(^|[;{\s])overflow(-[xy])?\s*:/.test(String(rules.customCss ?? '')))
+      ((!Object.hasOwn(rules, 'overflow') || CLIPPING.includes(String(rules.overflow))) && !/(^|[;{\s])overflow(-[xy])?\s*:/i.test(String(rules.customCss ?? '')))
   );
 }
 

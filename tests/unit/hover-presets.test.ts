@@ -111,12 +111,22 @@ describe('hover presets in the document', () => {
     for (const p of HOVER_PRESETS) expect(hoverPresetMatch(node(timed, 'n_card').styles, p), p).toBe('none');
   });
 
-  it('removes what is left of a preset whose change was edited away', () => {
+  it('takes a transition set by hand for no preset, and leaves one whose change was edited away to the author', () => {
     let s = withTargets();
+    // A link that eases its own hover colour is not a partly set Underline link.
+    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: 'n_link', scope: 'base', property: 'transition', value: 'colors' }]);
+    expect(hoverPresetMatch(node(s, 'n_link').styles, 'underline-link')).toBe('none');
+    s = apply(s, [preset(s, 'n_link', 'underline-link', false)]);
+    expect(node(s, 'n_link').styles?.base).toEqual({ transition: 'colors' });
+    // Once Zoom image's scale is the author's own, what eases it is too.
     s = apply(s, [preset(s, 'n_pic', 'zoom-image', true), { type: 'node.setStyle', owner: owner(s), nodeId: 'n_pic', scope: 'base', state: 'hover', property: 'scale', value: 1.06 }]);
-    expect(hoverPresetMatch(node(s, 'n_pic').styles, 'zoom-image')).toBe('some');
-    s = apply(s, [preset(s, 'n_pic', 'zoom-image', false)]);
-    expect(node(s, 'n_pic').styles).toEqual({ 'base:hover': { scale: 1.06 } });
+    expect(hoverPresetMatch(node(s, 'n_pic').styles, 'zoom-image')).toBe('none');
+    // The hidden underline is the Underline link's alone: it stays removable when both its states were changed.
+    s = apply(s, [
+      preset(s, 'n_link', 'underline-link', true),
+      ...(['hover', 'focus'] as const).map((state): EditOperation => ({ type: 'node.setStyle', owner: owner(s), nodeId: 'n_link', scope: 'base', state, property: 'underlineReveal', value: 'hidden' }))
+    ]);
+    expect(hoverPresetMatch(node(s, 'n_link').styles, 'underline-link')).toBe('some');
   });
 
   it('a preset for one screen size is recognised and removed there alone', () => {
@@ -151,7 +161,7 @@ describe('hover presets in the document', () => {
     const spilling = withTargets();
     const phoneSpill = apply(spilling, [{ type: 'node.setStyle', owner: owner(spilling), nodeId: 'n_frame', scope: 'phone', property: 'overflow', value: 'visible' }]);
     rejects(() => apply(phoneSpill, [preset(phoneSpill, 'n_pic', 'zoom-image', true)]), /frame that clips/);
-    const custom = apply(framed, [{ type: 'node.setStyle', owner: owner(framed), nodeId: 'n_frame', scope: 'phone', property: 'customCss', value: 'overflow: visible' }]);
+    const custom = apply(framed, [{ type: 'node.setStyle', owner: owner(framed), nodeId: 'n_frame', scope: 'phone', property: 'customCss', value: 'OVERFLOW-X: visible' }]);
     expect(hoverPresetProblem('zoom-image', hoverPresetTarget(custom.components, home(custom), node(custom, 'n_pic'))!)).toMatch(/frame that clips/);
   });
 
