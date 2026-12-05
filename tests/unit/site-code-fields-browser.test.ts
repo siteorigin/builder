@@ -258,7 +258,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('button', { name: 'Add Google Analytics' }).click();
     await page.getByRole('textbox', { name: 'Measurement ID' }).fill('G-HALF');
     await searchBox().fill('umami');
-    expect(await listed()).toEqual(['Fathom Analytics', 'Google Analytics', 'Umami']);
+    expect(await listed()).toEqual(['Fathom Analytics', 'Umami', 'Google Analytics']);
     expect(await page.getByRole('textbox', { name: 'Measurement ID' }).inputValue()).toBe('G-HALF');
     expect(await page.getByRole('textbox', { name: 'Site ID' }).inputValue()).toBe('no!');
     await page.getByRole('button', { name: 'Cancel adding Google Analytics' }).click();
