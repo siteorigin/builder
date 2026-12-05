@@ -126,7 +126,7 @@ const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>
   text: { text: { type: 'string', label: 'Text', default: '', multiline: true, maxLength: 20000 }, tag: choice('HTML tag: heading level, paragraph, or inline, quote, term or caption text', TEXT_TAG_CHOICES) },
   image: {
     image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
-    appear: choice('Entrance: "settle" fades the photo in while it eases to its size inside its frame, the first time it scrolls into view; "" for none', ['', ...IMAGE_APPEAR_PRESETS])
+    appear: choice('Entrance, the first time it scrolls into view: "settle" fades the photo in while it eases to its size inside its frame; "reveal" uncovers it from its bottom edge within its frame ("reveal-top", "reveal-left", "reveal-right": from that edge), and a reveal ending in "-settle" also eases it to its size as it uncovers; "" for none', ['', ...IMAGE_APPEAR_PRESETS])
   },
   link: {
     label: { type: 'string', label: 'Button label', default: '' },

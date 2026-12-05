@@ -274,13 +274,25 @@ export type AppearPreset = 'fade' | 'lift' | 'scale-subtle';
 export const APPEAR_PRESETS: AppearPreset[] = ['fade', 'lift', 'scale-subtle'];
 export const isAppearPreset = (v: unknown): v is AppearPreset => typeof v === 'string' && (APPEAR_PRESETS as string[]).includes(v);
 /**
- * How an image enters the first time it scrolls into view (`ImageNode.appear`): `settle` fades it in while it eases
- * from slightly larger to its size inside its own frame, so its box never moves and its crop holds. Only images take
- * it, and images take only it: a photo that slides is what visitors most often want switched off.
+ * How an image enters the first time it scrolls into view (`ImageNode.appear`), always inside its own frame, so its
+ * box never moves and its crop holds: `settle` fades it in while it eases from slightly larger to its size; `reveal`
+ * uncovers it from its bottom edge (`reveal-top`, `reveal-left`, `reveal-right`: from that edge instead), and a reveal
+ * ending in `-settle` eases it to its size as it uncovers. Only images take them, and images take only them: a photo
+ * that slides is what visitors most often want switched off.
  */
-export type ImageAppearPreset = 'settle';
-export const IMAGE_APPEAR_PRESETS: ImageAppearPreset[] = ['settle'];
-export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset => typeof v === 'string' && (IMAGE_APPEAR_PRESETS as string[]).includes(v);
+export const REVEAL_EDGES = ['bottom', 'top', 'left', 'right'] as const;
+export type RevealEdge = (typeof REVEAL_EDGES)[number];
+export const IMAGE_APPEAR_PRESETS = ['settle', 'reveal', 'reveal-top', 'reveal-left', 'reveal-right', 'reveal-settle', 'reveal-top-settle', 'reveal-left-settle', 'reveal-right-settle'] as const;
+export type ImageAppearPreset = (typeof IMAGE_APPEAR_PRESETS)[number];
+export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset => typeof v === 'string' && (IMAGE_APPEAR_PRESETS as readonly string[]).includes(v);
+/** A reveal's edge and whether it settles in as it uncovers, or nothing for an entrance that is not a reveal. */
+export function revealParts(preset: unknown): { edge: RevealEdge; settle: boolean } | undefined {
+  if (!isImageAppearPreset(preset) || !preset.startsWith('reveal')) return undefined;
+  const edge = REVEAL_EDGES.find((e) => preset.includes(`-${e}`)) ?? 'bottom';
+  return { edge, settle: preset.endsWith('-settle') };
+}
+/** The reveal preset for an edge, settling in or not. */
+export const revealPreset = (edge: RevealEdge, settle: boolean): ImageAppearPreset => `reveal${edge === 'bottom' ? '' : `-${edge}`}${settle ? '-settle' : ''}` as ImageAppearPreset;
 
 /**
  * How a plain-text heading enters the first time it scrolls into view (`TextNode.appear`): `words` brings its words in

@@ -1,4 +1,4 @@
-import type { ComponentDefinition, ProjectState } from '@shared/types';
+import { IMAGE_APPEAR_PRESETS, type ComponentDefinition, type ProjectState } from '@shared/types';
 import { ofFrozen } from '@engine/draft';
 import { ICONS } from '@shared/icons';
 import { assetIconPath, parseAssetIcon, resolveAssetIcon } from '@shared/asset-icons';
@@ -77,7 +77,11 @@ export function linkSvelte(instrument = false): string {
 /** The Link helper as visitors get it. */
 export const LINK_SVELTE = linkSvelte();
 
-export function imageSvelte(settle = false): string {
+/**
+ * The Image helper. A site with entrances (`framing`) gets the one that frames an image entering (settling in or
+ * revealing), so the picture moves inside a box that never does.
+ */
+export function imageSvelte(framing = false): string {
   return `<script>
 	/**
 	 * Renders a resolved image, or a neutral placeholder when no image is chosen.
@@ -87,21 +91,24 @@ export function imageSvelte(settle = false): string {
 	 * An image with WebP or AVIF copies (\`sources\`) is a <picture>: the browser takes the first set it can show,
 	 * at the width \`sizes\` says, and falls back to the image's own format. The <picture> lays out no box of its
 	 * own, so the <img> sits in the layout, with its classes and attributes, as it does without one.${
-     settle
+     framing
        ? `
-	 * An image that settles in (\`data-appear="settle"\`, see the site's entrances) sits in a frame instead: a
-	 * <picture> that is the image to the page (\`so-img\`, its classes and its attributes) and clips it, while the
-	 * <img> fills it, so the picture eases to its size inside a box that never moves. Its placeholder shows at once.`
+	 * An image that enters (\`data-appear\`, settling in or revealing: see the site's entrances) sits in a frame
+	 * instead: a <span> that is the image to the page (\`so-img\`, its classes and its attributes) and clips the
+	 * <picture> that fills it, which clips the <img> that fills it in turn. The picture eases to its size, or the
+	 * <picture> slides in from an edge while the <img> slides the other way, uncovering it in place, inside a box
+	 * that never moves. Its placeholder shows at once.`
        : ''
    }
 	 */
 	import { asset } from '$app/paths';
-	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${settle ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, " : ''}...rest } = $props();${
-     settle
+	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${framing ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, " : ''}...rest } = $props();${
+     framing
        ? `
-	const framed = $derived(appear === 'settle' && !!image?.src);
-	// The placeholder has nothing to settle: it shows at once. Any other entrance is the image's own, as ever.
-	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });
+	const entering = $derived(${JSON.stringify(IMAGE_APPEAR_PRESETS).replace(/"/g, "'").replace(/,/g, ', ')}.includes(appear));
+	const framed = $derived(entering && !!image?.src);
+	// The placeholder has nothing to uncover: it shows at once. Any other entrance is the image's own, as ever.
+	const entrance = $derived(entering && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });
 	// In a frame, what only an <img> understands (how it loads, its load and error handlers, its words) stays on it;
 	// the frame takes the rest (classes, styles, IDs, focus, roles and other handlers, which the picture's events
 	// bubble to).
@@ -129,7 +136,7 @@ export function imageSvelte(settle = false): string {
 	);
 </script>
 
-{#snippet picture(${settle ? 'cls, attrs' : ''})}
+{#snippet picture(${framing ? 'cls, attrs' : ''})}
 	<img
 		src={url(image.src)}
 		{srcset}
@@ -140,20 +147,22 @@ export function imageSvelte(settle = false): string {
 		loading={eager ? 'eager' : 'lazy'}
 		fetchpriority={eager ? 'high' : undefined}
 		decoding={eager ? undefined : 'async'}
-		${settle ? 'class={cls}\n\t\t{...entrance}\n\t\t{...attrs}' : "class={['so-img', className]}\n\t\t{...rest}"}
+		${framing ? 'class={cls}\n\t\t{...entrance}\n\t\t{...attrs}' : "class={['so-img', className]}\n\t\t{...rest}"}
 	/>
 {/snippet}
 
 {#if image?.src}${
-    settle
+    framing
       ? `
 	{#if framed}
-		<picture class={['so-img', 'so-img-frame', className]} {...frameAttrs}>
-			{#each sources as source (source.type)}
-				<source type={source.type} srcset={source.srcset} {sizes} />
-			{/each}
-			{@render picture(undefined, imageAttrs)}
-		</picture>
+		<span class={['so-img', 'so-img-frame', className]} {...frameAttrs}>
+			<picture class="so-img-mask">
+				{#each sources as source (source.type)}
+					<source type={source.type} srcset={source.srcset} {sizes} />
+				{/each}
+				{@render picture(undefined, imageAttrs)}
+			</picture>
+		</span>
 	{:else if sources.length}`
       : `
 	{#if sources.length}`
@@ -162,10 +171,10 @@ export function imageSvelte(settle = false): string {
 			{#each sources as source (source.type)}
 				<source type={source.type} srcset={source.srcset} {sizes} />
 			{/each}
-			{@render picture(${settle ? "['so-img', className], rest" : ''})}
+			{@render picture(${framing ? "['so-img', className], rest" : ''})}
 		</picture>
 	{:else}
-		{@render picture(${settle ? "['so-img', className], rest" : ''})}
+		{@render picture(${framing ? "['so-img', className], rest" : ''})}
 	{/if}
 	{#if image.decorative && fallback}<span class="so-visually-hidden">{fallback}</span>{/if}
 {:else}
@@ -173,7 +182,7 @@ export function imageSvelte(settle = false): string {
 		class={['so-img', 'so-img--placeholder', className]}
 		role={label ? 'img' : undefined}
 		aria-label={label || undefined}
-		aria-hidden={label ? undefined : 'true'}${settle ? '\n\t\t{...entrance}' : ''}
+		aria-hidden={label ? undefined : 'true'}${framing ? '\n\t\t{...entrance}' : ''}
 		{...rest}
 	>
 		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -186,7 +195,7 @@ export function imageSvelte(settle = false): string {
 {/if}
 
 <style>
-	picture${settle ? ':not(.so-img-frame)' : ''} {
+	picture${framing ? ':not(.so-img-mask)' : ''} {
 		display: contents;
 	}
 	/* With the <picture> laid out as its contents, its <source> elements would each be an item of a flex or grid
@@ -194,18 +203,29 @@ export function imageSvelte(settle = false): string {
 	source {
 		display: none;
 	}${
-    settle
+    framing
       ? `
-	/* A picture settling in sits in its frame, which is the image to the page: it takes the image's place, size and
-	   styles, and clips the picture, which fills it (stretched to a frame whose height is capped too) and keeps its
-	   fit and focus. Any style of the image's beats these. */
+	/* A picture entering sits in its frame, which is the image to the page: it takes the image's place, size and
+	   styles, and clips the <picture>, which fills it and clips the <img>, which fills that in turn (stretched to a
+	   frame whose height is capped too) and keeps its fit and focus. Any style of the image's beats these. */
 	:global(:where(.so-img-frame)) {
 		display: flex;
 		max-width: 100%;
 		min-height: 0;
 		overflow: clip;
 	}
-	:global(.so-img-frame > img) {
+	:global(.so-img-frame > picture) {
+		display: flex;
+		flex: 1 1 auto;
+		align-self: stretch;
+		width: 100%;
+		min-width: 0;
+		min-height: 0;
+		overflow: clip;
+		object-fit: inherit;
+		object-position: inherit;
+	}
+	:global(.so-img-frame > picture > img) {
 		flex: 1 1 auto;
 		align-self: stretch;
 		width: 100%;

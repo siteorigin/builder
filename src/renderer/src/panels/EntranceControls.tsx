@@ -1,5 +1,5 @@
-import type { ElementNode, EntranceEffect, ImageAppearPreset, ImageNode, InstanceNode, OwnerRef, RepeatNode, TextNode } from '@shared/types';
-import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, isTextAppearPreset } from '@shared/types';
+import type { ElementNode, EntranceEffect, ImageNode, InstanceNode, OwnerRef, RepeatNode, RevealEdge, TextNode } from '@shared/types';
+import { APPEAR_PRESETS, REVEAL_EDGES, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, isTextAppearPreset, revealParts, revealPreset } from '@shared/types';
 import { applyOps, getState } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
@@ -12,12 +12,20 @@ function named(what: string, owner: OwnerRef, nodeId: string): string {
 
 /** Each entrance as the Inspector names it. */
 export const APPEAR_LABELS: Record<EntranceEffect, string> = { fade: 'Fade in', lift: 'Lift in', 'scale-subtle': 'Subtle scale', words: 'Words' };
-/** Each image entrance as the Inspector names it. */
-export const IMAGE_APPEAR_LABELS: Record<ImageAppearPreset, string> = { settle: 'Settle in' };
+/** Each edge a reveal can uncover a picture from, as the Inspector names it. */
+export const REVEAL_EDGE_LABELS: Record<RevealEdge, string> = { bottom: 'Bottom', top: 'Top', left: 'Left', right: 'Right' };
+
+/** An image's entrance in words ("Settle in", "Reveal from the left, settling in"), or nothing. */
+export function imageAppearLabel(preset: unknown): string | undefined {
+  if (!isImageAppearPreset(preset)) return undefined;
+  const reveal = revealParts(preset);
+  if (!reveal) return 'Settle in';
+  return `Reveal${reveal.edge === 'bottom' ? '' : ` from the ${reveal.edge}`}${reveal.settle ? ', settling in' : ''}`;
+}
 
 /** The entrance a node shows, in words for a section's summary line ("Lift in"), or nothing. */
 export function appearSummary(node: ElementNode | InstanceNode | ImageNode | TextNode, design?: EntranceEffect): string | undefined {
-  if (node.kind === 'image') return isImageAppearPreset(node.appear) ? IMAGE_APPEAR_LABELS[node.appear] : undefined;
+  if (node.kind === 'image') return imageAppearLabel(node.appear);
   if (node.appear === 'none') return undefined;
   // A value the editor does not know (a hand-edited file) is no entrance: the site ignores it too.
   const own = node.kind === 'text' ? (isTextAppearPreset(node.appear) ? node.appear : undefined) : isAppearPreset(node.appear) ? node.appear : design;
@@ -73,22 +81,46 @@ export function EntranceField({ owner, node, design }: { owner: OwnerRef; node: 
   );
 }
 
-const IMAGE_HINT = 'Fades in while it eases to its size inside its frame, the first time it scrolls into view; an image already on screen shows at once. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
+const IMAGE_HINTS = {
+  none: 'Plays the first time it scrolls into view; an image already on screen shows at once. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.',
+  settle: 'Fades in while it eases to its size inside its frame, the first time it scrolls into view; an image already on screen shows at once. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.',
+  reveal: 'Uncovers from one edge inside its frame, which never moves, the first time it scrolls into view; an image already on screen shows at once. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.'
+};
 
-/** How an image enters when it first scrolls into view: it settles in, or simply shows. */
+/**
+ * How an image enters when it first scrolls into view: it settles in, reveals (from an edge, settling in as it
+ * uncovers or not), or simply shows. Each choice is one value, written in one edit.
+ */
 export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: ImageNode }) {
-  const set = (value: string) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(value ? 'Set entrance' : 'Clear entrance', owner, node.id));
+  const set = (value: string, what: string) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(what, owner, node.id));
+  const preset = isImageAppearPreset(node.appear) ? node.appear : undefined;
+  const reveal = revealParts(preset);
+  const kind = reveal ? 'reveal' : preset ? 'settle' : 'none';
+  const choose = (next: string) => set(next === 'reveal' ? revealPreset('bottom', false) : next === 'settle' ? 'settle' : '', next === 'none' ? 'Clear entrance' : 'Set entrance');
   return (
-    <Field label="Entrance" hint={IMAGE_HINT}>
-      <select className="select" value={isImageAppearPreset(node.appear) ? node.appear : ''} onChange={(e) => set(e.target.value)}>
-        <option value="">None</option>
-        {IMAGE_APPEAR_PRESETS.map((p) => (
-          <option key={p} value={p}>
-            {IMAGE_APPEAR_LABELS[p]}
-          </option>
-        ))}
-      </select>
-    </Field>
+    <>
+      <Field label="Entrance" hint={IMAGE_HINTS[kind]}>
+        <select className="select" value={kind} onChange={(e) => choose(e.target.value)}>
+          <option value="none">None</option>
+          <option value="settle">Settle in</option>
+          <option value="reveal">Reveal</option>
+        </select>
+      </Field>
+      {reveal && (
+        <>
+          <Field label="Reveal from">
+            <select className="select" value={reveal.edge} onChange={(e) => set(revealPreset(e.target.value as RevealEdge, reveal.settle), 'Set entrance')}>
+              {REVEAL_EDGES.map((edge) => (
+                <option key={edge} value={edge}>
+                  {REVEAL_EDGE_LABELS[edge]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <SwitchRow checked={reveal.settle} label="Settle in as it uncovers" hint="Eases the picture from slightly larger to its size while the edge moves." onChange={(v) => set(revealPreset(reveal.edge, v), 'Set entrance')} />
+        </>
+      )}
+    </>
   );
 }
 

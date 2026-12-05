@@ -1097,7 +1097,7 @@ function nodeDisplay(layout: unknown): string | null {
  * element (a bound appearance counts as a button); `revert` would fall back to the browser's default instead.
  */
 export function naturalDisplay(node: GraphNode | undefined): string {
-  // A picture settling in is its frame, which lays the picture out as a flex box (see SoImage).
+  // A picture entering is its frame, which lays the picture out as a flex box (see SoImage).
   if (node?.kind === 'image' && isImageAppearPreset(node.appear)) return 'flex';
   return node?.kind === 'image' || node?.kind === 'icon' ? 'block' : node?.kind === 'link' ? (node.appearance === 'link' || node.appearance === 'plain' ? 'inline' : 'inline-flex') : 'revert';
 }
@@ -2993,12 +2993,13 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // A site no visitor can meet an entrance on (a design's only placement turned it off, nothing places it) shows none.
   if (!ctx.standalone && !appearPlumbing(ctx.state)) return '';
   if (node.kind === 'image') {
-    // An image settles in by its own choice, at a design's root too, where its placements follow it (entranceCapable):
-    // SoImage frames it, so the picture eases to its size inside a box that stays where it is.
+    // An image enters by its own choice, at a design's root too, where its placements follow it (entranceCapable):
+    // SoImage frames it, so the picture settles or uncovers inside a box that stays where it is. In a staggered list
+    // its key names the list and the item, as a container's does, so the list's photos count their steps together.
     if (!isImageAppearPreset(node.appear)) return '';
     const out = ` data-appear=${js(node.appear)}`;
     if (isDefRoot(ctx, node)) return ctx.standalone ? out : `${out} data-appear-stagger={so_stagger}`;
-    return ctx.staggered?.has(node.id) ? `${out} data-appear-stagger={${ctx.items[ctx.items.length - 1]}.id}` : out;
+    return ctx.staggered?.has(node.id) ? `${out} data-appear-stagger=${staggerKey(ctx)}` : out;
   }
   // A heading reveals its words only while every tag it can render is a heading (a choice of tags may have changed);
   // rich text that is one heading (a link in it) fades in whole.
