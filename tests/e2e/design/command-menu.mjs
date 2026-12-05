@@ -77,10 +77,11 @@ async function menuClip() {
 
 /**
  * Capture a state. `query` must be in the field, `expects` must each be in a visible row, exactly one row must be
- * highlighted (none when `count` is 0), and with `count` there must be exactly that many rows. `note` must be shown in the menu. `hover`
+ * highlighted (none when `count` is 0, or when `count` is 'any' and nothing is listed), and with a numeric `count` there must be exactly that many rows. `note` must be shown in the menu. `hover`
  * re-hovers a row after each theme switch, and that row must take the highlight. `active` must be in the highlighted row.
+ * `highlight: false` expects no row highlighted (a search that found nothing, with only the AI rows to choose).
  */
-async function shot(state, { query = '', expects = [], count = null, note = null, themes = BOTH, full = false, hover = null, active = null } = {}) {
+async function shot(state, { query = '', expects = [], count = null, note = null, themes = BOTH, full = false, hover = null, active = null, highlight = true } = {}) {
   for (const theme of themes) {
     await setTheme(theme);
     if (hover) await hover.hover();
@@ -90,9 +91,9 @@ async function shot(state, { query = '', expects = [], count = null, note = null
     const focused = await input.evaluate((el) => document.activeElement === el);
     if (!focused) throw new Error(`state "${state}" (${theme}): focus left the search field`);
     const rows = await optionRows.count();
-    if (count !== null && rows !== count) throw new Error(`state "${state}" (${theme}): expected ${count} rows, found ${rows}`);
-    if (count !== 0 && !rows) throw new Error(`state "${state}" (${theme}): no results rendered`);
-    if ((await activeRow.count()) !== (count === 0 ? 0 : 1)) throw new Error(`state "${state}" (${theme}): wrong number of highlighted rows`);
+    if (count !== null && count !== 'any' && rows !== count) throw new Error(`state "${state}" (${theme}): expected ${count} rows, found ${rows}`);
+    if (count !== 0 && count !== 'any' && !rows) throw new Error(`state "${state}" (${theme}): no results rendered`);
+    if ((await activeRow.count()) !== (!highlight || count === 0 || (count === 'any' && !rows) ? 0 : 1)) throw new Error(`state "${state}" (${theme}): wrong number of highlighted rows`);
     for (const text of expects) if (!(await optionRows.filter({ hasText: text }).first().isVisible())) throw new Error(`state "${state}" (${theme}): no visible row has "${text}"`);
     if (note && !(await menu.getByText(note).first().isVisible())) throw new Error(`state "${state}" (${theme}): "${note}" is not shown`);
     if (hover && (await hover.getAttribute('aria-selected')) !== 'true') throw new Error(`state "${state}" (${theme}): the hovered row is not highlighted`);
@@ -111,7 +112,9 @@ const apply = (operations, label) => win.evaluate(({ operations, label }) => win
 const sites = join(WORK, 'sites');
 await win.evaluate((dir) => window.builder.projects.create({ name: 'Harbour Lane Studio', parentDir: dir, starter: 'business', sampleImages: true }), sites);
 await win.waitForSelector('.editor');
-await frame.locator('h1').first().waitFor({ timeout: 120000 });
+// The menu reads the project, not the preview, so a preview slow to start (a busy machine checking a new project's
+// native modules can hold Vite for minutes) is waited for a while and then left to finish on its own.
+if (!(await frame.locator('h1').first().waitFor({ timeout: 90000 }).then(() => true, () => false))) console.log('command menu capture: the preview had not started; capturing without it');
 await pause(1500);
 {
   const extra = [
@@ -134,6 +137,21 @@ await pause(1500);
     after = r.results?.[0]?.pageId;
   }
   await pause(1200);
+}
+// A blog with a few posts, so a search lists collections and entries with where they live.
+{
+  const posts = [
+    ['A guide to sustainable timber finishes for floors, decks and joinery', false, 'Oils, waxes and lacquers compared for how they wear.', 'Every finish is a trade between looks and upkeep. Hard-wax oil on oak floors is easy to patch; lacquer lasts longer but shows every scratch.'],
+    ['Choosing a kitchen benchtop', false, 'Stone, laminate or timber: what lasts in a busy kitchen.', 'Benchtops take more punishment than any other surface in the house, so we start with how you cook.'],
+    ['Small bathrooms, big tiles', true, 'Why large-format tiles make a small room feel bigger.', 'Fewer grout lines mean less visual noise, and in a small bathroom that reads as space.'],
+    ['Timber windows: repair or replace?', false, 'Most old sashes can be saved for less than you think.', 'Before you price new joinery, check the sills and bottom rails: rot there is usually local and repairable in timber of the same species.']
+  ];
+  const r = await apply(
+    [{ type: 'collection.create', collectionId: 'posts' }, ...posts.map(([title, draft, excerpt, body], i) => ({ type: 'entry.create', collectionId: 'posts', entryId: `en_post${i}`, title, publishedAt: '2026-10-0' + (i + 1), draft, excerpt, body: [body] }))],
+    'Start the journal'
+  );
+  if (!r?.ok) throw new Error(`could not add posts: ${JSON.stringify(r?.error)}`);
+  await pause(800);
 }
 
 // Rest: just opened, nothing typed, the first row highlighted. A few pages (not the open one), a few things to insert,
@@ -203,13 +221,13 @@ await shot('shortcuts', { query: 'project', expects: ['New project', 'Close proj
 await openMenu('redo');
 await shot('unavailable', { query: 'redo', expects: ['Nothing to redo'] });
 
-// Nothing matches anywhere: the menu says so and offers nothing to press.
+// Nothing matches anywhere: the menu says so; with AI features on, handing the words to the AI is still offered.
 await openMenu('zzqxv');
-await shot('empty', { query: 'zzqxv', count: 0, note: 'No matches' });
+await shot('empty', { query: 'zzqxv', count: 'any', note: 'No matches', highlight: false });
 
 // Too short to search the content: the way to search it is the one thing left.
 await openMenu('ξ');
-await shot('one-character', { query: 'ξ', expects: ['Search all site content'], count: 1, note: 'another character', themes: LIGHT });
+await shot('one-character', { query: 'ξ', expects: ['Search all site content'], count: 'any', note: 'another character', themes: LIGHT });
 
 // One character that finds pages and commands: the note that site words were skipped stays in view over the footer.
 await openMenu('p');
@@ -223,7 +241,28 @@ await shot('abbreviation', { query: 'proj health', active: 'Project health', the
 {
   const long = 'the quarterly residential renovation brochure for the heritage villas';
   await openMenu(long);
-  await shot('empty-long', { query: long, count: 0, note: 'No matches', themes: LIGHT });
+  await shot('empty-long', { query: long, count: 'any', note: 'No matches', highlight: false, themes: LIGHT });
+}
+
+// Collections and entries: a post found by name, with its collection and address (or slug and Draft) under it.
+await openMenu('timber');
+await shot('entries', { query: 'timber', expects: ['sustainable timber'] });
+
+// Content mode (#2403): the design is locked, so the commands that change it are left out. At rest, and searched for.
+{
+  const key = await win.evaluate(async () => (await window.builder.project.snapshot()).workspaceKey);
+  const lock = (mode) => win.evaluate(({ key, mode }) => window.builder.project.setEditingMode(key, mode), { key, mode });
+  if (!(await lock('content'))?.ok) throw new Error('could not turn Content mode on');
+  await win.locator('.mode-band.content-mode').waitFor({ timeout: 15000 });
+  await openMenu();
+  await shot('content-mode-rest', { expects: ['Go to About'], themes: LIGHT });
+  await openMenu('site styles');
+  await shot('content-mode-styles', { query: 'site styles', expects: ['Locked in Content mode', 'Unlock design'] });
+  await openMenu('add page');
+  await shot('content-mode-add-page', { query: 'add page', expects: ['Locked in Content mode'], themes: LIGHT });
+  await closeMenu();
+  if (!(await lock('full'))?.ok) throw new Error('could not turn Content mode off');
+  await win.locator('.mode-band.content-mode').waitFor({ state: 'detached', timeout: 15000 });
 }
 
 // A narrow window: the menu has to give way without losing the address or the shortcut.

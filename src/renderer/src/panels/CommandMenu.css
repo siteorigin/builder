@@ -1,6 +1,4 @@
 @layer components {
-  .cmdk .menu-item.focused { box-shadow: inset 0 0 0 1px var(--accent); }
-
   /* ---------- Command menu & code ---------- */
   .cmdk { position: fixed; top: 14vh; left: 50%; translate: -50% 0; width: min(600px, calc(100vw - 40px)); border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--border-strong); box-shadow: var(--shadow-lg); overflow: hidden; animation: pop-in 140ms ease-out; z-index: var(--z-command); }
   /* The search field is a real field with the house focus ring; the dialog's gutter keeps the ring clear of its edge.
@@ -20,30 +18,32 @@
   .cmdk-empty-query { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .cmdk-empty span:not(.cmdk-empty-query) { display: block; margin-top: 1px; font-size: 12px; line-height: 17px; color: var(--text-2); }
   .cmdk-empty:has(+ .cmdk-list:empty) { padding-bottom: 16px; }
-  .cmdk-note { padding: 12px 20px 8px 46px; font-size: 12px; line-height: 17px; color: var(--text-2); }
   .cmdk-list:empty { display: none; }
   /* The bottom margin, cancelled by the first row, makes a stuck heading leave with its group's last row instead of outliving it. */
   .cmdk-group-label { position: sticky; top: 0; z-index: 1; height: 30px; margin-bottom: 30px; container-type: scroll-state; }
   .cmdk-group-label > span { position: relative; display: block; height: 30px; padding: 9px 8px 5px 36px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-3); background: var(--panel); }
   /* Stuck over scrolled rows, a heading draws a hairline and lets the row passing under it fade out, so no sliver of a
    * half-hidden row reads as broken text beneath it. */
-  .cmdk-group-label > span::after { content: ''; position: absolute; inset: 100% 0 auto; height: 6px; background: linear-gradient(var(--panel), transparent); opacity: 0; pointer-events: none; }
+  .cmdk-group-label > span::after { content: ''; position: absolute; inset: 100% 0 auto; height: 8px; background: linear-gradient(var(--panel) 40%, transparent); opacity: 0; pointer-events: none; }
   @container scroll-state(stuck: top) {
     .cmdk-group-label > span { box-shadow: 0 1px 0 var(--border); }
     .cmdk-group-label > span::after { opacity: 1; }
   }
   .cmdk-group-label + .menu-item { margin-top: -30px; }
+  /* A first group whose heading is only spoken (one character, nothing else found) keeps the list's top gap. */
+  .cmdk-list > [role='group']:first-child > .sr-only + .menu-item { margin-top: 6px; }
   .cmdk-list [role='group'] + [role='group'] { margin-top: 6px; }
   .cmdk-more { padding: 8px 8px 4px 36px; font-size: 12px; color: var(--text-3); }
   .cmdk-hint { padding: 8px 20px 0 46px; border-top: 1px solid var(--border); background: var(--panel-2); font-size: 12px; line-height: 16px; color: var(--text-2); }
   .cmdk-hint ~ .cmdk-foot { border-top: 0; }
   .cmdk .menu-item { height: 32px; gap: 10px; padding: 0 10px; }
-  /* The row Enter runs is the menu's focus: the house 2px inset focus outline on the selected fill, as other menus draw it.
-   * An outline, not a shadow, so it survives forced colours. */
-  .cmdk .menu-item.focused { box-shadow: none; outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* The row Enter runs is the house selected row (the accent tint inside a full 1px accent ring, as a selected list item
+   * is drawn), not a second focus ring: focus stays in the field, which keeps the house 2px ring, so the two never look
+   * alike. An outline, not a shadow, so it survives forced colours. */
+  .cmdk .menu-item.focused { box-shadow: none; outline: 1px solid var(--accent); outline-offset: -1px; }
   /* One highlight only: the row Enter will run. A resting pointer does not paint a second one. */
   .cmdk .menu-item:hover:not(.focused) { background: transparent; }
-  .cmdk .menu-item:hover:not(.focused) svg { color: var(--text-2); }
+  .cmdk .menu-item:hover:not(.focused, [aria-disabled='true']) svg { color: var(--text-2); }
   .cmdk .menu-item:hover:not(.focused) .hint { color: var(--text-3); }
   /* Unavailable commands stay listed with their reason, drawn in the house unavailable state; highlighted, they take a
    * neutral fill and ring, never the blue that means Enter will run it. */
@@ -53,16 +53,20 @@
   .cmdk .menu-item .grow { flex: 1 1 auto; }
   .cmdk .menu-item mark { background: none; color: inherit; font-weight: 600; }
   /* Matched words in the quieter lines step up a tone (full ink on the highlighted row), so the reason a row matched shows in both themes. */
-  .cmdk :is(.cmdk-place, .hint) mark { color: var(--text-2); }
+  .cmdk :is(.cmdk-place, .hint) mark { color: var(--text-2); font-weight: 500; }
   .cmdk .menu-item.focused :is(.cmdk-place, .hint) mark { color: var(--text); }
-  .cmdk .menu-item.cmdk-two { height: auto; min-height: 46px; padding-block: 6px; }
+  /* Two-line rows start their icon and hints on the first line, as a described menu item does. */
+  .cmdk .menu-item.cmdk-two { height: auto; min-height: 46px; padding-block: 6px; align-items: flex-start; }
+  .cmdk .menu-item.cmdk-two > svg { margin-top: 1px; }
+  .cmdk .menu-item.cmdk-two > :is(.hint, .kbd, .badge) { line-height: 18px; }
   .cmdk-two .cmdk-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
-  .cmdk-label.cmdk-trail { display: flex; min-width: 0; }
+  .cmdk-label.cmdk-trail { display: flex; min-width: 0; line-height: 18px; }
   .cmdk-place { display: flex; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .cmdk-place > .cmdk-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The page name gives way first; the section and field, and a clashing page's address, keep their ends within a cap. */
   .cmdk-trail-head { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .cmdk-trail-address { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+  /* The address takes the room the row has and gives way only when it runs out, keeping its end. */
+  .cmdk-trail-address { flex: 0 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
   .cmdk-trail-sep { flex: none; white-space: pre; }
   .cmdk-trail-tail { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
   .cmdk-trail-address ~ .cmdk-trail-tail { max-width: 46%; }
@@ -71,6 +75,8 @@
   .cmdk .menu-item .cmdk-address { flex: 0 1 auto; min-width: 0; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cmdk .menu-item .cmdk-place.cmdk-address { display: block; max-width: none; text-align: left; }
   .cmdk .menu-item .cmdk-current { flex: none; }
+  .cmdk .menu-item .cmdk-badge { flex: none; height: 18px; padding: 0 6px; }
+  .cmdk .menu-item.focused .cmdk-badge { color: var(--text); }
   .cmdk .menu-item .cmdk-current::after { content: 'Current page'; }
   .cmdk .menu-item .kbd { flex: none; padding: 0; border: 0; font-size: 12px; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; color: var(--text-3); }
   .cmdk .menu-item.focused .kbd { color: var(--text-2); }
@@ -86,7 +92,7 @@
   .cmdk-foot-keys > span { display: inline-flex; align-items: center; gap: 4px; }
   .cmdk-foot-keys > span .kbd + .kbd { margin-left: -1px; }
   .cmdk-foot .kbd { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; background: var(--raised); color: var(--text-2); font-size: 11px; line-height: 1; font-weight: 500; }
-  .cmdk-list { max-height: min(494px, max(96px, calc(86vh - 140px - var(--toast-band, 0px)))); overflow: hidden auto; padding: 0 1px 8px 10px; scroll-padding: 36px 0 6px; scrollbar-gutter: stable; }
+  .cmdk-list { max-height: min(494px, max(96px, calc(86vh - 140px - var(--toast-band, 0px)))); overflow: hidden auto; padding: 0 1px 8px 10px; scroll-padding: 38px 0 6px; scrollbar-gutter: stable; }
   /* The scrollbar has its own gutter, so rows keep the same right edge as the field whether the list scrolls or not. */
   .cmdk-list::-webkit-scrollbar { width: 9px; }
   .cmdk-list::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 99px; background: var(--border-control) content-box; }
