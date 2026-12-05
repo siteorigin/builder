@@ -110,7 +110,7 @@ describe('the analytics services', () => {
     const held = head.slice(head.indexOf('<template'), head.indexOf('</template>'));
     expect(held).toContain("gtag('consent', 'default'");
     const script = head.slice(head.indexOf('</template>'));
-    expect(script).toContain(`push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }))`);
+    expect(script).toContain(`window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }))`);
     // A site without the Google tag has nothing to tell it.
     const fathom = publishedHead(run(s, integrations({ googleAnalytics: null })));
     expect(fathom).toContain('const deny = () => {};');

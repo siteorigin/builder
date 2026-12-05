@@ -139,9 +139,12 @@ export function consentScript(key: string, policy: string, google = false): stri
 		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
 	};
 	// What the Google tag hears when the visitor's yes no longer holds, before the page reloads: a command on its queue
-	// is a call's arguments, as gtag() pushes them.
+	// is a call's arguments, as gtag() pushes them. Only a queue the tag made hears it, and nothing the page's other code
+	// did to it ever keeps the withdrawal from going ahead.
 	const deny = ${google ? `() => {
-		(window.dataLayer = window.dataLayer || []).push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));
+		try {
+			if (Array.isArray(window.dataLayer)) window.dataLayer.push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));
+		} catch {}
 	}` : '() => {}'};
 	let choice = read(), started = false, reopened = false, opener = null;
 	// What a form's Turnstile check goes by: the choice, on <html>, and word of each change to it.

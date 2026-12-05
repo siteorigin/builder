@@ -39,17 +39,19 @@ const words = builtInVisitorText('en') as Record<string, string>;
 const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
 
 /**
- * gtag.js as it reads Google's queue: every command already there, then each one pushed, kept in the tab's session so
- * a command pushed just before the page reloads is still there after it.
+ * gtag.js as it reads Google's queue: every command already there, then that it has loaded, then each command pushed,
+ * kept in the tab's session so a command pushed just before the page reloads is still there after it. A command is a
+ * call's arguments, as gtag() pushes them.
  */
 const GTAG = `(() => {
-  const plain = (a) => Array.from(a, (v) => (v instanceof Date ? 'date' : v));
+  const plain = (a) => (Object.prototype.toString.call(a) === '[object Arguments]' ? Array.from(a, (v) => (v instanceof Date ? 'date' : v)) : ['not a command', a]);
   const log = () => JSON.parse(sessionStorage.getItem('gtag') || '[]');
-  const record = (a) => sessionStorage.setItem('gtag', JSON.stringify([...log(), plain(a)]));
+  const record = (a) => sessionStorage.setItem('gtag', JSON.stringify([...log(), a]));
   const queue = (window.dataLayer = window.dataLayer || []);
-  queue.forEach(record);
+  queue.forEach((a) => record(plain(a)));
+  record(['gtag.js loaded']);
   const push = queue.push;
-  queue.push = function (...a) { a.forEach(record); return push.apply(this, a); };
+  queue.push = function (...a) { a.forEach((c) => record(plain(c))); return push.apply(this, a); };
 })();`;
 
 const page = (head: string) =>
@@ -325,7 +327,8 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await settle();
     expect([requests, await commands(tab)]).toEqual([[], []]);
     const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
-    const accepted = [['consent', 'default', denied], ['consent', 'update', { analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF']];
+    // All of it queued before gtag.js reads the queue.
+    const accepted = [['consent', 'default', denied], ['consent', 'update', { analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF'], ['gtag.js loaded']];
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(() => commands(tab)).toEqual(accepted);
     expect(requests).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF']);
@@ -340,6 +343,26 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await settle();
     for (const on of [tab, other]) expect(await commands(on)).toEqual([...accepted, ['consent', 'update', denied]]);
     expect(requests).toEqual([]);
+    // A yes cleared in another tab no longer holds either: Google hears so before the page reloads to ask again.
+    await other.close();
+    await tab.evaluate(`sessionStorage.clear()`);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(() => commands(tab)).toEqual(accepted);
+    const clearing = await context.newPage();
+    clearing.on('pageerror', (e) => errors.push(e.message));
+    await clearing.goto(`${SITE}/`, { waitUntil: 'load' });
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), clearing.evaluate('localStorage.clear()')]);
+    await settle();
+    expect([await ui(), await commands(tab), requests]).toEqual(['choose', [...accepted, ['consent', 'update', denied]], []]);
+  });
+
+  it('gives Google nothing on a first no, not even a queue', async () => {
+    await open({ head: publishedHead(applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }]).state) });
+    await tab.getByRole('button', { name: 'Reject' }).click();
+    await settle();
+    expect([await ui(), await tab.evaluate<string>('typeof window.dataLayer'), requests]).toEqual(['saved', 'undefined', []]);
   });
 
   it('follows a choice made in another tab, and asks again when it is cleared there', async () => {
