@@ -303,6 +303,8 @@ describe('locateField', () => {
     strip.variants = { layout: { $prop: 'layout' } };
     expect(offered()).toEqual({ speed: true, direction: true });
     expect(strip.props.speed).toBe('slow');
+    // So does one that follows UI state of the design around it.
+    expect(logoStripHiddenProps(def, { layout: { $state: 'view' } })).toEqual([]);
     // Another component, or none, hides nothing.
     expect(logoStripHiddenProps(state.components[installComponent(state, 'blog.posts')], { layout: 'grid' })).toEqual([]);
     expect(logoStripHiddenProps(undefined, undefined)).toEqual([]);

@@ -15,7 +15,7 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, isBinding, isImageAppearPreset, slotFallback } from '@shared/types';
 import { entranceCapable } from '@engine/tree';
-import { axesOf, codeAxisProps, selectedVariants } from '@shared/variants';
+import { codeAxisProps, selectedVariants } from '@shared/variants';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
@@ -128,7 +128,7 @@ export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h
  * kept off plain HTML for it still reads the same where they never run.
  */
 export const TICKER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.logos.strip': ['f731eaf4d07b7fb06caefbe6dfbba826700bf2adc87d0c47d603eeccb6a3d6bb', '0d01a738e8a384402d1265d7acf50eef1ab2d3341b397aa247c9c6694776f4fd']
+  'foundation.logos.strip': ['ae4025fec49e0b559ea1028fbd4d6b5c62c45eb244d7548ff1032cc6cd24665a', 'f8340a14b429c7acb70894c4d6f415287bc4e16ed507560bdbf3d8fdbb35bcff']
 };
 
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
@@ -189,21 +189,21 @@ function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'n
 }
 
 /**
- * Whether a placement of the checked Logo strip wraps, as the generator passes its layout: the option it chose, the
- * axis's default without a choice, and nothing (the code's own wrapping row) for a choice its axis no longer offers or
- * a component whose manifest gives the code no layout. A bound layout could be the Ticker, so it counts as one.
+ * Whether a placement of the checked Logo strip wraps, as its code reads the layout the generator passes it: only
+ * `ticker` moves. That is the option the placement chose, the axis's default without a choice, and for a choice its axis
+ * no longer offers either nothing (the code's own wrapping row) or, in a design's file called as the design, the
+ * default, so it wraps only where both do. A bound layout could be the Ticker, and so could a manifest that passes
+ * `variant_layout` some other way than its layout axis: either counts as one.
  */
-function tickerLayout(def: ComponentDefinition, node: InstanceNode): 'wrap' | 'ticker' | 'unknown' {
+function tickerLayout(def: ComponentDefinition, node: InstanceNode): 'wrap' | 'ticker' {
   const axis = codeAxisProps(def).find(([, prop]) => prop === 'variant_layout')?.[0];
-  if (axis === undefined) return 'wrap';
+  if (axis === undefined) return Object.hasOwn(def.properties ?? {}, 'variant_layout') ? 'ticker' : 'wrap';
   const variants: unknown = node.variants;
-  if (variants !== undefined && variants !== null && (typeof variants !== 'object' || Array.isArray(variants))) return 'unknown';
+  if (variants !== undefined && variants !== null && (typeof variants !== 'object' || Array.isArray(variants))) return 'ticker';
   const own: unknown = variants && Object.hasOwn(variants, axis) ? (variants as Record<string, unknown>)[axis] : undefined;
-  if (own !== undefined && own !== null && typeof own !== 'string') return 'unknown';
-  const options = axesOf(def).find(([a]) => a === axis)?.[1].options ?? {};
-  if (typeof own === 'string' && !Object.hasOwn(options, own)) return 'wrap';
+  if (own !== undefined && own !== null && typeof own !== 'string') return 'ticker';
   const chosen = selectedVariants(def, node.variants)[axis];
-  return chosen === 'wrap' ? 'wrap' : typeof chosen === 'string' ? 'ticker' : 'unknown';
+  return chosen === 'ticker' ? 'ticker' : 'wrap';
 }
 
 /** What keeps a page's scripts, the first found in the order the page shows things. */

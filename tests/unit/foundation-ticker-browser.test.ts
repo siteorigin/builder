@@ -29,7 +29,7 @@ const FEW = ['Fernhill Yoga Studio', 'Copperline Coffee Roasters'];
 
 /**
  * Home with two tickers: twelve logos at the standard speed toward the start, which overflow any window, and two at
- * the slow speed toward the end, which fit a desktop window but not a phone's.
+ * the slow speed toward the end, which fit a desktop window but not a phone's; then the twelve as a wrapping strip.
  */
 function project(): ProjectState {
   let s = createStarterState('business', 'Test Studio', false);
@@ -38,7 +38,8 @@ function project(): ProjectState {
   const logos = (names: string[]) => names.map((name, i) => ({ id: `logo-${i}`, name, logo: { assetId: null, alt: '' } }));
   const r = applyOperations(s, [
     { type: 'node.insert', owner, componentId: 'logos.strip', index: 0, props: { heading: 'Many', logos: logos(MANY) } },
-    { type: 'node.insert', owner, componentId: 'logos.strip', index: 1, props: { heading: 'Few', logos: logos(FEW), speed: 'slow', direction: 'end' } }
+    { type: 'node.insert', owner, componentId: 'logos.strip', index: 1, props: { heading: 'Few', logos: logos(FEW), speed: 'slow', direction: 'end' } },
+    { type: 'node.insert', owner, componentId: 'logos.strip', index: 2, props: { heading: 'Wrapping', logos: logos(MANY) } }
   ] as EditOperation[]);
   const [many, few] = r.results.map((x) => x.nodeId as string);
   return applyOperations(r.state, [
@@ -118,7 +119,7 @@ async function bundle(files: Map<string, string>): Promise<string> {
   return chunk.code;
 }
 
-/** What one strip (0: many logos, 1: few) shows: its classes, rows, copy, button and the track's animation. */
+/** What one strip (0: many logos, 1: few, 2: many, wrapping) shows: its classes, rows, copy, button and the track's animation. */
 type Strip = {
   moving: boolean;
   rows: number;
@@ -132,6 +133,7 @@ type Strip = {
   direction: string;
   x: number;
   span: number;
+  seam: number;
 };
 const stripOf = (page: Page, index: number) =>
   page.evaluate(`(() => {
@@ -154,13 +156,14 @@ const stripOf = (page: Page, index: number) =>
         markers: copy.querySelectorAll('[data-so-text]').length,
         names: [...copy.querySelectorAll('.logos__wordmark')].map((w) => w.textContent.trim())
       },
-      button: button && button.checkVisibility() ? button.getAttribute('aria-label') : null,
+      button: button && button.checkVisibility() ? button.textContent.trim() : null,
       play: style.animationPlayState,
       animation: style.animationName,
       duration: parseFloat(style.animationDuration),
       direction: style.animationDirection,
       x: new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform).m41,
-      span: row.getBoundingClientRect().width - seam
+      span: row.getBoundingClientRect().width - seam,
+      seam
     };
   })()`) as Promise<Strip>;
 
@@ -208,6 +211,17 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     await page.evaluate('window.startSite()');
     return { page, problems };
   }
+  /** Where the many-logo track stands at the very end of one loop. */
+  const endpoint = (page: Page) =>
+    page.evaluate(`(() => {
+      const track = document.querySelector('#app .logos__track');
+      const run = track.getAnimations()[0];
+      run.pause();
+      run.currentTime = run.effect.getComputedTiming().duration - 0.01;
+      const x = new DOMMatrixReadOnly(getComputedStyle(track).transform).m41;
+      run.play();
+      return x;
+    })()`) as Promise<number>;
   /** Where the many-logo track has got to, after a moment. */
   const travel = async (page: Page, index = 0) => {
     const before = (await stripOf(page, index)).x;
@@ -225,12 +239,19 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     expect(many.animation).toMatch(/logos-ticker/);
     // The copy is the same logos, hidden from assistive technology and out of the tab order, with no IDs or markers.
     expect(many.copy).toEqual({ hidden: 'true', inert: true, ids: 0, markers: 0, names: MANY });
-    expect(await page.locator('#app').getByRole('listitem').count()).toBe(MANY.length + FEW.length);
-    // One row's width at the standard 40 pixels a second, toward the start: leftward on a left-to-right page.
-    expect(many.duration).toBeCloseTo(many.span / 40, 1);
+    expect(await page.locator('#app').getByRole('listitem').count()).toBe(MANY.length * 2 + FEW.length);
+    // One row and its seam at the standard 40 pixels a second, toward the start: leftward on a left-to-right page.
+    expect(many.duration).toBeCloseTo((many.span + many.seam) / 40, 1);
     expect(await travel(page)).toBeLessThan(-5);
-    // Two long names fit a desktop window: that strip holds still, with no copy and no button.
+    // Two long names fit a desktop window: that strip holds still, with no copy and no button. So does the wrapping
+    // strip of the same twelve logos.
     expect(await stripOf(page, 1)).toMatchObject({ moving: false, rows: 1, button: null, animation: 'none' });
+    expect(await stripOf(page, 2)).toMatchObject({ moving: false, rows: 1, wraps: 'wrap', clipped: 'visible', button: null, animation: 'none' });
+    // The seam after the row is the gap between its logos, and the loop ends exactly one row and seam along, where the
+    // copy stands where the row began.
+    expect(many.seam).toBeGreaterThan(0);
+    expect(await page.evaluate(`getComputedStyle(document.querySelector('#app .logos__row')).columnGap`)).toBe(`${many.seam}px`);
+    expect(await endpoint(page)).toBeCloseTo(-(many.span + many.seam), 0);
     expect(problems).toEqual([]);
     await page.close();
   });
@@ -243,13 +264,30 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     await page.waitForFunction(`document.querySelectorAll('#app .logos')[1].classList.contains('logos--moving')`);
     const few = await stripOf(page, 1);
     expect(few).toMatchObject({ moving: true, rows: 2, direction: 'reverse', button: 'Pause logos' });
-    expect(few.duration).toBeCloseTo(few.span / 24, 1);
+    expect(few.duration).toBeCloseTo((few.span + few.seam) / 24, 1);
     expect(await travel(page, 1)).toBeGreaterThan(2);
-    // Wide again, it fits and stops: the copy and the button go.
+    // Paused, then wide again, it fits and stops: the copy and the button go. Narrow again, it is still paused.
+    await page.locator('#app .logos__toggle').nth(1).click();
+    await page.mouse.move(0, 0);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.waitForFunction(`!document.querySelectorAll('#app .logos')[1].classList.contains('logos--moving')`);
     expect(await stripOf(page, 1)).toMatchObject({ rows: 1, button: null, animation: 'none' });
+    await page.setViewportSize({ width: 360, height: 900 });
+    await page.waitForFunction(`document.querySelectorAll('#app .logos')[1].classList.contains('logos--moving')`);
+    await page.evaluate('document.activeElement?.blur()');
+    expect(await stripOf(page, 1)).toMatchObject({ play: 'paused', button: 'Play logos' });
     expect(problems).toEqual([]);
+    await page.close();
+  });
+
+  it('starts a strip whose row grows wider than it, with the window as it was', async () => {
+    const { page } = await open();
+    await page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
+    expect((await stripOf(page, 1)).moving).toBe(false);
+    // A longer name, as an edit in the editor or a late font makes it: only the row changes size.
+    await page.evaluate(`document.querySelectorAll('#app .logos')[1].querySelector('.logos__wordmark').textContent = 'Fernhill Yoga Studio and Wellness Retreat by the Harbour, open every day of the week'`);
+    await page.waitForFunction(`document.querySelectorAll('#app .logos')[1].classList.contains('logos--moving')`);
+    expect(await stripOf(page, 1)).toMatchObject({ rows: 2, button: 'Pause logos' });
     await page.close();
   });
 
@@ -261,8 +299,9 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     expect((await stripOf(page, 0)).play).toBe('paused');
     await page.mouse.move(0, 0);
     expect((await stripOf(page, 0)).play).toBe('running');
-    // Focus in the section holds it, before any choice.
-    await page.focus('#app .logos__toggle');
+    // Focus in the section holds it, before any choice: the button is the first stop of the keyboard.
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(`document.activeElement === document.querySelector('#app .logos__toggle')`)).toBe(true);
     expect((await stripOf(page, 0)).play).toBe('paused');
     await page.evaluate('document.activeElement.blur()');
     expect((await stripOf(page, 0)).play).toBe('running');
@@ -272,11 +311,16 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     await page.evaluate('document.activeElement.blur()');
     expect(await stripOf(page, 0)).toMatchObject({ play: 'paused', button: 'Play logos' });
     expect(await travel(page)).toBe(0);
-    // Enter on the focused button plays it again, moving even while focus stays on the button; Space pauses it.
+    // Enter on the focused button plays it again, moving even while focus stays on the button.
     await page.focus('#app .logos__toggle');
     await page.keyboard.press('Enter');
     expect(await stripOf(page, 0)).toMatchObject({ play: 'running', button: 'Pause logos' });
     expect(await travel(page)).toBeLessThan(-5);
+    // Once focus leaves the section, the next visit holds it again.
+    await page.evaluate('document.activeElement.blur()');
+    expect((await stripOf(page, 0)).play).toBe('running');
+    await page.focus('#app .logos__toggle');
+    expect(await stripOf(page, 0)).toMatchObject({ play: 'paused', button: 'Pause logos' });
     await page.keyboard.press('Space');
     expect(await stripOf(page, 0)).toMatchObject({ play: 'paused', button: 'Play logos' });
     await page.close();
@@ -286,6 +330,8 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     const { page } = await open({ dir: 'rtl' });
     await page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
     expect(await travel(page)).toBeGreaterThan(5);
+    const many = await stripOf(page, 0);
+    expect(await endpoint(page)).toBeCloseTo(many.span + many.seam, 0);
     await page.close();
   });
 
@@ -325,6 +371,10 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     await page.evaluate(`document.documentElement.removeAttribute('data-so-editing')`);
     await page.waitForFunction(`document.querySelector('#app .logos').classList.contains('logos--moving')`);
     expect(await stripOf(page, 0)).toMatchObject({ rows: 2, button: 'Pause logos', play: 'running' });
+    // Back in Edit, it holds still as the wrapping row, the copy and the button gone.
+    await page.evaluate(`document.documentElement.setAttribute('data-so-editing', '')`);
+    await page.waitForFunction(`!document.querySelector('#app .logos').classList.contains('logos--moving')`);
+    expect(await stripOf(page, 0)).toMatchObject({ rows: 1, wraps: 'wrap', button: null, animation: 'none' });
     await page.close();
   });
 });
