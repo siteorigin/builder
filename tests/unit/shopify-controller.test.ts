@@ -267,16 +267,18 @@ describe('a store’s pages in what the website export says it published (#3605)
     await connect(c, LIVE);
     const out = temp('out');
     env.pick = async () => out;
-    env.catalogue = ['products/linen-throw', 'products/oak-board', 'collections/summer'];
+    env.catalogue = ['products/linen-throw', 'products/oak-board', 'collections/summer', 'products/care-guide'];
+    // A page of the site's own at a product's address is one of its pages.
+    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_care01', title: 'Care guide', route: '/products/care-guide/' }] })).ok).toBe(true);
     // A file of the site's own at a product's address, copied into the build from static/, is not one of them.
     const { mkdirSync } = await import('node:fs');
     mkdirSync(join(dir, 'static/products/spare'), { recursive: true });
     writeFileSync(join(dir, 'static/products/spare/index.html'), '<!doctype html><title>Spare</title>');
     const r = await c.exportStatic('folder');
-    expect(r).toMatchObject({ ok: true, message: 'Exported 3 pages and the shop, with pages for 2 products and 1 collection.' });
+    expect(r).toMatchObject({ ok: true, message: 'Exported 4 pages and the shop, with pages for 2 products and 1 collection.' });
     // A build that made none of them, as when its store didn't answer or the option to build them is off.
     env.catalogue = [];
-    expect(await c.exportStatic('folder')).toMatchObject({ ok: true, message: expect.stringMatching(/ 3 pages and the shop\.$/) });
+    expect(await c.exportStatic('folder')).toMatchObject({ ok: true, message: expect.stringMatching(/ 4 pages and the shop\.$/) });
   });
 
   it('counts the store for the Export dialog with the project’s own connection, and only while it is the same', async () => {
@@ -296,9 +298,13 @@ describe('a store’s pages in what the website export says it published (#3605)
     await vi.waitFor(() => expect((c as unknown as { shopifyListings: Map<string, unknown> }).shopifyListings.has('closing')).toBe(true));
     c.stopShopifyCatalogue('closing');
     expect(await stopped).toMatchObject({ ok: false, stopped: true });
+    // A count the store answers only once the site is connected to another store is that store's no longer.
+    let release = () => undefined as void;
+    const held = new Promise<void>((done) => (release = done));
+    store({ ListProducts: async () => (await held, json(productsPage1)) });
     const changing = c.shopifyCatalogueCount(key, 'changing');
     await connect(c, { ...LIVE, connectionId: 'shop-live2', shopDomain: 'other-lane.myshopify.com' });
-    c.stopShopifyCatalogue('changing');
-    expect(await changing).toMatchObject({ ok: false });
+    release();
+    expect(await changing).toEqual({ ok: false, message: 'The site’s store connection changed before the store answered.' });
   });
 });

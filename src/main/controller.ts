@@ -227,7 +227,7 @@ import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './p
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './project/draft-assets';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
-import { POSTS_COLLECTION_ID, collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry, routeOwners } from '@shared/collections';
 import { fontCoverage, fontInfo } from './project/media';
 import { FONT_FAMILY_RE, isValidFontAsset, projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from './font-library';
@@ -13835,9 +13835,11 @@ export class Controller {
     // The store's pages the build made (#3605), by their files under the folder the pages are in: a static website's
     // product and collection pages, none of a Node.js server's, which makes them as visitors open them. A file of the
     // site's own in static/, copied in beside them, is none of them.
-    const pagesPrefix = builtRel(join(pagesRoot, 'index.html')).slice(0, -'index.html'.length);
-    const madePages = [...builtPages.keys()].flatMap((rel) => (rel.startsWith(pagesPrefix) && !isPlainFile(join(project, 'static', ...rel.slice(pagesPrefix.length).split('/'))) ? [rel.slice(pagesPrefix.length)] : []));
-    const store = builtStore(live.site, live.site.pageOrder.map((id) => live.pages[id].route), madePages);
+    // Pages outside the folder the build was read in are none of its.
+    const homeFile = builtRel(join(pagesRoot, 'index.html'));
+    const pagesPrefix = homeFile.slice(0, -'index.html'.length);
+    const madePages = homeFile ? [...builtPages.keys()].flatMap((rel) => (rel.startsWith(pagesPrefix) && !isPlainFile(join(project, 'static', ...rel.slice(pagesPrefix.length).split('/'))) ? [rel.slice(pagesPrefix.length)] : [])) : [];
+    const store = builtStore(live.site, routeOwners(live).map((o) => o.route), madePages);
     // In the Export dialog's words: "3 pages and 3 entries from Posts", "3 pages and the shop, with pages for 48 products".
     const exported = exportedCounts(pages, siteEntries(live), store);
     // A page can fail only in a browser (a code component's $effect that writes what it reads never runs while the site

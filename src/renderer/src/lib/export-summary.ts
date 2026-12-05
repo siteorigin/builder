@@ -73,10 +73,16 @@ export interface CatalogueCount {
  */
 export type StorePages = { shop: boolean } & ({ by: 'server' } | { by: 'browser' } | { by: 'build'; counts: { products: CatalogueCount; collections: CatalogueCount } | null });
 
-/** How the website makes the store's pages, or null for a website without a store. `published` are the pages it publishes. */
-export function storePagesOf(site: SiteDoc, published: PageDoc[], counts: { products: CatalogueCount; collections: CatalogueCount } | null): StorePages | null {
+/** The addresses the website's own content holds (pages, entries, archives, old addresses), to compare as the build does. */
+const ownRoutes = (routes: readonly string[]) => new Set(routes.map((r) => r.toLowerCase()));
+
+/**
+ * How the website makes the store's pages, or null for a website without a store. `routes` are the addresses its own
+ * content holds (routeOwners of the published site): one at /shop/ takes the place of the shop's own page.
+ */
+export function storePagesOf(site: SiteDoc, routes: readonly string[], counts: { products: CatalogueCount; collections: CatalogueCount } | null): StorePages | null {
   if (!hasStorefront(site)) return null;
-  const shop = !published.some((p) => p.route === STOREFRONT_PAGES.shop);
+  const shop = !ownRoutes(routes).has(STOREFRONT_PAGES.shop);
   if (runsOnNode(site)) return { shop, by: 'server' };
   if (site.storefront?.prerender === false) return { shop, by: 'browser' };
   return { shop, by: 'build', counts };
@@ -94,15 +100,15 @@ function storeParts(store: StorePages): { published: string; after: string } {
   if (store.by === 'server') return { published: store.shop ? 'the shop' : '', after: 'The Node.js server makes the store’s product and collection pages as visitors open them.' };
   if (store.by === 'browser') return { published: store.shop ? 'the shop' : '', after: 'The store’s product and collection pages load in visitors’ browsers.' };
   // Not counted yet, or the store didn't answer: the build makes what it finds.
-  if (!store.counts) return { published: pagesFor('the store’s products and collections, up to 500 of each'), after: '' };
+  if (!store.counts) return { published: `${store.shop ? 'the shop, with ' : ''}pages for the store’s products and collections, up to 500 of each`, after: '' };
   const { products, collections } = store.counts;
   const listed = catalogueCounts(store.counts);
   const rest = joinAnd([...(products.more ? ['products'] : []), ...(collections.more ? ['collections'] : [])]);
   return { published: listed ? pagesFor(listed) : store.shop ? 'the shop' : '', after: rest ? `The store’s other ${rest} load in visitors’ browsers.` : '' };
 }
 
-/** "A and B", or "A, and B" when A already has an "and" in it. */
-const andAfter = (a: string, b: string) => (a && b ? `${a}${a.includes(' and ') ? ',' : ''} and ${b}` : a || b);
+/** "A and B", or "A, and B" when A already has an "and" in it (a collection's name may). */
+const andAfter = (a: string, b: string) => (a && b ? `${a}${/ and /i.test(a) ? ',' : ''} and ${b}` : a || b);
 
 /**
  * What the website publishes besides pages, in the sentences that follow the pages': its entries and the store's pages
@@ -277,17 +283,17 @@ export interface BuiltStore {
 
 /**
  * The store's pages a website build made (#3605), read from its built pages, each by its file under the folder its
- * pages are in ("products/linen-throw/index.html"): the product and collection pages, apart from any page of the
- * author's (`routes`) at one of their addresses, and the shop's own page unless the author has one there. Null for a
- * website without a store.
+ * pages are in ("products/linen-throw/index.html"): the product and collection pages, apart from any address the site's
+ * own content holds (`routes`: its pages, entries, archives and old addresses), and the shop's own page unless the site
+ * has its own there. Null for a website without a store.
  */
 export function builtStore(site: SiteDoc, routes: readonly string[], built: Iterable<string>): BuiltStore | null {
   if (!hasStorefront(site)) return null;
-  const own = new Set(routes);
+  const own = ownRoutes(routes);
   const made = { products: 0, collections: 0 };
   for (const file of built) {
     const found = /^(products|collections)\/([^/]+)\/index\.html$/.exec(file);
-    if (found && !own.has(`/${found[1]}/${found[2]}/`)) made[found[1] as keyof typeof made]++;
+    if (found && !own.has(`/${found[1]}/${found[2]}/`.toLowerCase())) made[found[1] as keyof typeof made]++;
   }
   return { shop: !own.has(STOREFRONT_PAGES.shop), ...made };
 }

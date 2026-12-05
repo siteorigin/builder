@@ -29,6 +29,8 @@ import { openEditorDestination, SITE_SECTION_NAMES } from '../lib/open-destinati
 import { siteSectionShown } from '../lib/site-settings';
 import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishChecksText, sampleContactsLine, sampleItemsText, storePagesOf, uncheckedAddresses, type CatalogueCount, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { isShopifyConnection } from '@shared/shopify/connection';
+import { routeOwners } from '@shared/collections';
+import { hasStorefront } from '@engine/storefront-templates';
 import { auditForHealth } from '../lib/seo-health';
 import { holdHeight } from '../lib/hold-height';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
@@ -782,7 +784,7 @@ function useCatalogueCount(opening: string | null | undefined, site: SiteDoc | u
   const [found, setFound] = useState<{ key: string; counts: CatalogueCounts } | null>(null);
   useEffect(() => {
     if (!key || !opening) return;
-    const id = `export-count-${crypto.randomUUID()}`;
+    const id = `export-count-${crypto.getRandomValues(new Uint32Array(2)).join('-')}`;
     let current = true;
     void api.project.shopifyCatalogueCount(opening, id).then(
       (r) => void (current && r.ok && setFound({ key, counts: { products: r.products, collections: r.collections } })),
@@ -790,6 +792,9 @@ function useCatalogueCount(opening: string | null | undefined, site: SiteDoc | u
     );
     return () => {
       current = false;
+      // A count from before is not shown again when the same store is counted once more (the build option turned off
+      // and back on): it may be out of date, and the new count may fail.
+      setFound((f) => (f?.key === key ? null : f));
       void api.project.stopShopifyCatalogue(id).catch(() => undefined);
     };
   }, [key, opening]);
@@ -872,7 +877,9 @@ export function ExportModal() {
   // connected store's pages after them (#3605), counted when a static website's build makes them.
   const site = state?.site;
   const catalogue = useCatalogueCount(useStore((s) => s.snapshot?.workspaceKey), site, !node && !held && site?.storefront?.prerender !== false);
-  const pagesText = useMemo(() => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, plan.published, catalogue) : null) : null), [plan, site, catalogue]);
+  // The addresses the website's own content holds, as the build gives them the place of the store's pages.
+  const ownRoutes = useMemo(() => (state && hasStorefront(state.site) ? routeOwners(publishedState(state)).map((o) => o.route) : []), [state]);
+  const pagesText = useMemo(() => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null) : null), [plan, site, ownRoutes, catalogue]);
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);
   const [busy, setBusy] = useState<ExportKind | null>(null);
