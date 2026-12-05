@@ -126,9 +126,10 @@ export function offeredImages(q: Pick<ChatQuestion, 'images'>): ChatImageRef[] {
  */
 export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images' | 'formRouting'>, reviewing = false): string {
   if (q.formRouting) {
-    // What the author keeps by saying no: their forms, their head code (#2048), their site search (#2269), or several.
+    // What the author keeps by saying no: their forms, their head code (#2048), their site search (#2269), their visitor
+    // consent (#3615), or several.
     const forms = !!q.formRouting.forms?.length;
-    const keptNames = [forms ? 'forms' : '', q.formRouting.headCode ? 'head code' : '', q.formRouting.search ? 'site search' : ''].filter(Boolean);
+    const keptNames = [forms ? 'forms' : '', q.formRouting.headCode ? 'head code' : '', q.formRouting.search ? 'site search' : '', q.formRouting.consent ? 'visitor consent' : ''].filter(Boolean);
     const named = keptNames.length > 1 ? `${keptNames.slice(0, -1).join(', ')} and ${keptNames.at(-1)}` : (keptNames[0] ?? 'forms');
     const kept = `your ${named} as ${forms || keptNames.length > 1 ? 'they are' : 'it is'}`;
     return reviewing ? `Allow the change or keep ${kept} in the review that is open.` : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;

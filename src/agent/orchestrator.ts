@@ -3612,25 +3612,32 @@ export class Orchestrator {
       });
     /**
      * A batch the session refused because it changes where a contact form sends (engine/form-routing), the site's
-     * head code (engine/head-code-review, #2048), or where Site search sends (engine/search-review, #2269), sent again once the user allows exactly those changes when the app
-     * asks, in its own words. The model never asks for it, words it, or answers it: only this question's Allow (or a
+     * head code (engine/head-code-review, #2048), where Site search sends (engine/search-review, #2269), or whether
+     * the site asks visitors for consent (engine/consent-review, #3615), sent again once the user allows exactly those
+     * changes when the app asks, in its own words. The model never asks for it, words it, or answers it: only this question's Allow (or a
      * typed yes to it) grants the batch it names.
      */
     const approveRouting = async (review: FormRoutingReview, send: (grant: FormRoutingGrant) => ReturnType<RunSession['apply']>) => {
-      const site = { headCode: review.headCode, search: review.search };
+      const site = { headCode: review.headCode, search: review.search, consent: review.consent };
       const { text, choices, allow } = formRoutingQuestion(review.changes, site);
       // The editor shows it in its own dialog, each form's destination before and after (#1130), the head code whole
-      // on each side, and the address Site search sends to.
+      // on each side, the address Site search sends to, and what loads without asking once the site stops asking.
       const answer = await askUser(text, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, formRoutingPrompt(review.changes, site));
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
       if (answer !== allow && !TYPED_YES.test(answer)) {
-        const kept = [review.changes.length ? 'where the contact form sends its messages' : '', review.headCode ? 'the site’s head code as it is' : '', review.search ? 'where Site search sends visitors’ searches' : '']
+        const kept = [
+          review.changes.length ? 'where the contact form sends its messages' : '',
+          review.headCode ? 'the site’s head code as it is' : '',
+          review.search ? 'where Site search sends visitors’ searches' : '',
+          review.consent ? 'the site asking visitors for consent' : ''
+        ]
           .filter(Boolean)
           .join(' and ');
         const without = [
           review.changes.length ? `a form's ${FORM_ROUTING_PROPS.join(', ')}, or the design or code that decides them` : '',
           review.headCode ? 'the site’s headCode' : '',
-          review.search ? `the site's search (its SearchSocket provider or endpoint: searches would go to ${review.search.after})` : ''
+          review.search ? `the site's search (its SearchSocket provider or endpoint: searches would go to ${review.search.after})` : '',
+          review.consent ? 'the site’s privacyConsent (keep it on)' : ''
         ]
           .filter(Boolean)
           .join(', or ');

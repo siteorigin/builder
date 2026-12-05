@@ -14,6 +14,7 @@ import { EMPTY_ROUTING, formDestinationProps, propDefault, routingText } from '.
 import { allTrees, childLists } from './tree';
 import { HEAD_CODE_TEXT, type HeadCodeChange } from './head-code-review';
 import { searchServiceText, type SearchServiceChange } from './search-review';
+import { consentText, type ConsentChange } from './consent-review';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
@@ -86,11 +87,13 @@ export interface FormRoutingGrant {
 /**
  * What the same review asks about beside forms, so one answer allows the whole batch: the site's head code (#2048,
  * engine/head-code-review) and where Site search sends visitors' searches (#2269, engine/search-review), each as it is
- * before the batch and after it.
+ * before the batch and after it, and the site no longer asking visitors for consent, with what then loads without
+ * asking (#3615, engine/consent-review).
  */
 export interface SiteChanges {
   headCode?: Pick<HeadCodeChange, 'before' | 'after'> | null;
   search?: Pick<SearchServiceChange, 'before' | 'after'> | null;
+  consent?: Pick<ConsentChange, 'loads'> | null;
 }
 
 /**
@@ -104,17 +107,19 @@ export interface FormRoutingReview {
   changes: FormRoutingChange[];
   headCode?: { before: string; after: string };
   search?: { before: string | null; after: string };
+  consent?: { loads: string[] };
 }
 
 /** The review a refusal carries (session.apply's SCOPE_MISMATCH for a form's changes), or null for any other refusal. */
 export function formRoutingReview(error: { code?: string; details?: unknown } | undefined): FormRoutingReview | null {
   const r = error?.code === 'SCOPE_MISMATCH' && error.details && typeof error.details === 'object' ? (error.details as { formRouting?: unknown }).formRouting : undefined;
   if (!r || typeof r !== 'object') return null;
-  const { id, operations, changes, headCode, search } = r as Partial<FormRoutingReview>;
+  const { id, operations, changes, headCode, search, consent } = r as Partial<FormRoutingReview>;
   const head = headCode && typeof headCode === 'object' && typeof headCode.before === 'string' && typeof headCode.after === 'string' ? { before: headCode.before, after: headCode.after } : null;
   const sent = search && typeof search === 'object' && (search.before === null || typeof search.before === 'string') && typeof search.after === 'string' && search.after ? { before: search.before, after: search.after } : null;
-  if (typeof id !== 'string' || typeof operations !== 'string' || !Array.isArray(changes) || (!changes.length && !head && !sent)) return null;
-  return { id, operations, changes, ...(head ? { headCode: head } : {}), ...(sent ? { search: sent } : {}) };
+  const loads = consent && typeof consent === 'object' && Array.isArray(consent.loads) && consent.loads.length && consent.loads.every((l) => typeof l === 'string' && l) ? { loads: [...consent.loads] } : null;
+  if (typeof id !== 'string' || typeof operations !== 'string' || !Array.isArray(changes) || (!changes.length && !head && !sent && !loads)) return null;
+  return { id, operations, changes, ...(head ? { headCode: head } : {}), ...(sent ? { search: sent } : {}), ...(loads ? { consent: loads } : {}) };
 }
 
 /**
@@ -499,25 +504,32 @@ const listed = (words: string[]): string => (words.length > 1 ? `${words.slice(0
  * Site search sends (#2269) (agent/orchestrator.ts): in the app's own words, naming every change, never the model's.
  * `allow` is the answer that allows it.
  */
-export function formRoutingQuestion(changes: readonly FormRoutingChange[], { headCode, search }: SiteChanges = {}): { text: string; choices: [keep: string, allow: string]; allow: string } {
+export function formRoutingQuestion(changes: readonly FormRoutingChange[], { headCode, search, consent }: SiteChanges = {}): { text: string; choices: [keep: string, allow: string]; allow: string } {
   // Every change is named, each once, with how many forms it reaches: Allow allows exactly what the question says.
   const counts = new Map<string, number>();
   for (const c of changes) counts.set(describe(c), (counts.get(describe(c)) ?? 0) + 1);
   const lines = [...counts].map(([text, n]) => (n > 1 ? `${text.slice(0, -1)}, on ${n} forms.` : text));
   const manyForms = lines.length > 1 || [...counts.values()].some((n) => n > 1);
-  const many = manyForms || lines.length + (headCode ? 1 : 0) + (search ? 1 : 0) > 1;
+  const many = manyForms || lines.length + (headCode ? 1 : 0) + (search ? 1 : 0) + (consent ? 1 : 0) > 1;
   const allow = many ? 'Allow these changes' : 'Allow this change';
   const forms = lines.length ? `where your contact ${manyForms ? 'forms send' : 'form sends'} visitors’ messages` : '';
-  const what = listed([forms, headCode ? 'your site’s head code' : '', search ? 'where your site search sends visitors’ searches' : ''].filter(Boolean));
-  return { text: `Let the assistant change ${what}? ${[...lines, ...(headCode ? [HEAD_CODE_TEXT] : []), ...(search ? [searchServiceText(search)] : [])].join(' ')}`, choices: ['Keep it as it is', allow], allow };
+  const what = listed([forms, headCode ? 'your site’s head code' : '', search ? 'where your site search sends visitors’ searches' : '', consent ? 'whether your site asks visitors for consent' : ''].filter(Boolean));
+  return {
+    text: `Let the assistant change ${what}? ${[...lines, ...(headCode ? [HEAD_CODE_TEXT] : []), ...(search ? [searchServiceText(search)] : []), ...(consent ? [consentText(consent)] : [])].join(' ')}`,
+    choices: ['Keep it as it is', allow],
+    allow
+  };
 }
 
 /** What a batch refused for its form changes, its head code change, or its Site search change tells the assistant. */
-export function formRoutingRefusal(changes: readonly FormRoutingChange[], { headCode, search }: SiteChanges = {}): string {
+export function formRoutingRefusal(changes: readonly FormRoutingChange[], { headCode, search, consent }: SiteChanges = {}): string {
   const forms = changes.length ? `Only the user can allow a change to where a contact form sends visitors’ messages. ${describe(changes[0])}${changes.length > 1 ? ` And ${changes.length - 1} more.` : ''} ` : '';
   const head = headCode ? `Only the user can allow a change to the site’s head code${forms ? ', which this batch makes too' : ''}: code in it runs on every page of the published website. ` : '';
   const sent = search ? `Only the user can allow a change to where the website’s Site search sends visitors’ searches${forms || head ? ', which this batch makes too' : ''}: it would send every visitor’s search to ${search.after}. ` : '';
-  return `${forms}${head}${sent}Nothing in this batch was applied.`;
+  const asks = consent
+    ? `Only the user can allow the site to stop asking visitors for consent${forms || head || sent ? ', which this batch does too' : ''}: ${listed(consent.loads)} would load for every visitor without asking. `
+    : '';
+  return `${forms}${head}${sent}${asks}Nothing in this batch was applied.`;
 }
 
 /** The list a repeat reads (repeatAround's text), named for the dialog: its design's setting, or the list itself. */
@@ -550,7 +562,7 @@ function display(value: unknown): string {
  * code, which decides in its source where it sends. Only what the session's review found is shown, in the app's
  * words: nothing in it comes from the model.
  */
-export function formRoutingPrompt(changes: readonly FormRoutingChange[], { headCode, search }: SiteChanges = {}): FormRoutingPrompt {
+export function formRoutingPrompt(changes: readonly FormRoutingChange[], { headCode, search, consent }: SiteChanges = {}): FormRoutingPrompt {
   const groups = new Map<string, FormRoutingChange[]>();
   for (const c of changes) {
     const at = c.kind === 'setting' || c.kind === 'design' ? `p\u0000${c.placement ?? c.where ?? ''}\u0000${c.definitionId}` : `${c.kind}\u0000${c.definitionId}`;
@@ -602,7 +614,12 @@ export function formRoutingPrompt(changes: readonly FormRoutingChange[], { headC
     nth.set(f.title, i);
     f.title = `${f.title} (${i} of ${n})`;
   }
-  // Head code is shown whole, as it is stored on each side (#2048), and so is the address Site search sends to (#2269):
-  // what the author allows is what they read.
-  return { forms, ...(headCode ? { headCode: { before: headCode.before, after: headCode.after } } : {}), ...(search ? { search: { before: search.before, after: search.after } } : {}) };
+  // Head code is shown whole, as it is stored on each side (#2048), and so is the address Site search sends to (#2269),
+  // and everything that stops waiting for consent (#3615): what the author allows is what they read.
+  return {
+    forms,
+    ...(headCode ? { headCode: { before: headCode.before, after: headCode.after } } : {}),
+    ...(search ? { search: { before: search.before, after: search.after } } : {}),
+    ...(consent ? { consent: { loads: [...consent.loads] } } : {})
+  };
 }

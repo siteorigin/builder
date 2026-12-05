@@ -1506,6 +1506,11 @@ export interface FormRoutingPrompt {
    * the SearchSocket address before (null when searches went to none) and after, whole.
    */
   search?: { before: string | null; after: string };
+  /**
+   * The site no longer asking visitors for consent, when the batch switches it off while something would still have
+   * waited for it (#3615, engine/consent-review.ts): each thing that then loads for every visitor without asking.
+   */
+  consent?: { loads: string[] };
 }
 
 /** Plain affirmative answers that grant a scope-widening question (or the app's own) when typed instead of clicked. */

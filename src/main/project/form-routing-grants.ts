@@ -5,7 +5,8 @@
  * revision the batch was refused at, for exactly the batch it was refused for and exactly the changes the user was
  * shown: each placement it reaches, and each setting's value whole (engine/form-routing keys), the site's head code
  * before and after, whole (#2048, engine/head-code-review), and the address Site search sends visitors' searches to
- * before and after (#2269, engine/search-review). The batch then lands as
+ * before and after (#2269, engine/search-review), and what loads without asking once the site stops asking visitors
+ * for consent (#3615, engine/consent-review). The batch then lands as
  * it was when the user was shown it (`candidate`), never made again with new IDs. Nothing a model writes, a reply says
  * or a page holds can make one: no value of a review, or of the batch, is a grant.
  */
@@ -14,11 +15,13 @@ import type { ProjectState } from '@shared/types';
 import type { FormRoutingChange, FormRoutingGrant, FormRoutingReview } from '@engine/form-routing';
 import type { HeadCodeChange } from '@engine/head-code-review';
 import type { SearchServiceChange } from '@engine/search-review';
+import type { ConsentChange } from '@engine/consent-review';
 
 /** What a batch changes beside forms, each with the key a grant names it by. */
 export interface KeyedSiteChanges {
   headCode?: HeadCodeChange | null;
   search?: SearchServiceChange | null;
+  consent?: ConsentChange | null;
 }
 
 /** What the batch made of the project when it was refused: the project it was made from, and what it left. */
@@ -42,7 +45,8 @@ export interface Filed {
 /** Reviews and grants kept at once: a run asks about one batch at a time, so only a handful ever wait. */
 const KEPT = 4;
 
-const keysOf = (changes: readonly FormRoutingChange[], { headCode, search }: KeyedSiteChanges) => [...new Set([...changes.map((c) => c.key), ...(headCode ? [headCode.key] : []), ...(search ? [search.key] : [])])].sort();
+const keysOf = (changes: readonly FormRoutingChange[], { headCode, search, consent }: KeyedSiteChanges) =>
+  [...new Set([...changes.map((c) => c.key), ...(headCode ? [headCode.key] : []), ...(search ? [search.key] : []), ...(consent ? [consent.key] : [])])].sort();
 const token = () => randomBytes(32).toString('hex');
 
 export class FormRoutingGrants {
@@ -55,14 +59,15 @@ export class FormRoutingGrants {
     const id = token();
     this.reviews.set(id, { revision, run, operations, keys: keysOf(changes, site), candidate });
     trim(this.reviews);
-    const { headCode, search } = site;
+    const { headCode, search, consent } = site;
     // A copy: what the review shows shares nothing with what the batch lands as.
     return {
       id,
       operations,
       changes: structuredClone(changes),
       ...(headCode ? { headCode: { before: headCode.before, after: headCode.after } } : {}),
-      ...(search ? { search: { before: search.before, after: search.after } } : {})
+      ...(search ? { search: { before: search.before, after: search.after } } : {}),
+      ...(consent ? { consent: { loads: [...consent.loads] } } : {})
     };
   }
 
@@ -111,11 +116,11 @@ export function reviewed(filed: Filed | null, base: ProjectState, revision: numb
 
 /**
  * Whether a grant taken from the ledger allows a batch: the same batch, at the same revision, under the same run,
- * making exactly the changes it was given for. A batch that changes no form's routing, not the head code, and not where
- * Site search sends needs none.
+ * making exactly the changes it was given for. A batch that changes no form's routing, not the head code, not where
+ * Site search sends, and keeps the site asking for consent (or releases nothing by not asking) needs none.
  */
 export function admits(filed: Filed | null, revision: number, run: string | null, operations: string, changes: readonly FormRoutingChange[], site: KeyedSiteChanges = {}): boolean {
-  if (!changes.length && !site.headCode && !site.search) return true;
+  if (!changes.length && !site.headCode && !site.search && !site.consent) return true;
   if (!filed || filed.revision !== revision || filed.run !== run || filed.operations !== operations) return false;
   const keys = keysOf(changes, site);
   return keys.length === filed.keys.length && keys.every((k, i) => k === filed.keys[i]);

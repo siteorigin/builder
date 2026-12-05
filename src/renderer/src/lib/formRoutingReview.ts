@@ -13,7 +13,7 @@ export interface RoutingDialogRequest {
   key: string;
   title: string;
   body: string;
-  icon: 'email' | 'code' | 'web';
+  icon: 'email' | 'code' | 'web' | 'unlock';
   confirmLabel: string;
   cancelLabel: string;
   formRouting: FormRoutingPrompt;
@@ -33,35 +33,39 @@ export const routingKey = (q: WaitingQuestion) => `form-routing:${q.runId}:${q.q
 
 /**
  * The dialog for the question: its review, its two answers as the question words them, and what each one does. A
- * review of the site's head code (#2048), or of where Site search sends visitors' searches (#2269), says what that
- * change does, alone or beside the other changes the batch makes too.
+ * review of the site's head code (#2048), of where Site search sends visitors' searches (#2269), or of the site no
+ * longer asking visitors for consent (#3615), says what that change does, alone or beside the other changes the batch
+ * makes too.
  */
 export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const [keep, allow] = q.question.choices;
   const forms = q.question.formRouting.forms.length;
   const head = !!q.question.formRouting.headCode;
   const search = !!q.question.formRouting.search;
+  const consent = !!q.question.formRouting.consent;
   const many = forms > 1;
   const details: RoutingDialogRequest['details'] = [
     ...(forms ? [{ kind: 'risk' as const, text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' }] : []),
     ...(head ? [{ kind: 'risk' as const, text: 'Head code runs in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every script and address in it.' }] : []),
     ...(search ? [{ kind: 'risk' as const, text: 'Every search a visitor makes on the published website goes to the After address, and whoever runs it sees what they search for. Allow it only if you recognize that address.' }] : []),
+    ...(consent ? [{ kind: 'risk' as const, text: 'Visitors are no longer asked first: what is listed loads on the first page they open, and the services in it can see their visits. Allow it only if your site doesn’t need their consent for any of it.' }] : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
-  const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : ''].filter(Boolean);
-  const alone = forms ? (many ? 'Change where your forms send?' : 'Change where your form sends?') : head ? 'Change published head code?' : 'Change where site search sends?';
+  const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : '', consent ? 'visitor consent' : ''].filter(Boolean);
+  const alone = forms ? (many ? 'Change where your forms send?' : 'Change where your form sends?') : head ? 'Change published head code?' : search ? 'Change where site search sends?' : 'Stop asking visitors for consent?';
   const title = kinds.length > 1 ? `Change your ${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}?` : alone;
   const whats = [
     forms ? `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages` : '',
     head ? 'the head code of every page of the published website' : '',
-    search ? 'where the published website’s site search sends visitors’ searches' : ''
+    search ? 'where the published website’s site search sends visitors’ searches' : '',
+    consent ? 'whether the published website asks visitors for consent before other services load' : ''
   ].filter(Boolean);
   const what = whats.length > 1 ? `${whats.slice(0, -1).join(', ')}, and ${whats.at(-1)}` : whats[0];
   return {
     key: routingKey(q),
     title,
     body: `The AI wants to change ${what}. Nothing changes unless you allow it.`,
-    icon: forms ? 'email' : head ? 'code' : 'web',
+    icon: forms ? 'email' : head ? 'code' : search ? 'web' : 'unlock',
     confirmLabel: allow,
     cancelLabel: keep,
     formRouting: q.question.formRouting,
