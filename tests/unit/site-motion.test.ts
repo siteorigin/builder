@@ -13,7 +13,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { siteMotion } from '@shared/motion';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { resolveEntrance } from '@engine/entrance';
+import { inheritedEntrance, resolveEntrance } from '@engine/entrance';
 import { generateProject } from '@generator/index';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
@@ -214,6 +214,20 @@ describe('the entrance a section or container gets', () => {
     expect(resolveEntrance(lift(s), design, root)).toEqual(NOTHING);
     expect(resolveEntrance(apply(lift(s), appear(design, root, 'fade')), design, root)).toEqual({ preset: 'fade', source: 'node' });
     expect(resolveEntrance(apply(lift(s), appear(design, root, 'none')), design, root)).toEqual({ preset: undefined, source: 'off' });
+  });
+
+  it('says what following would give, whatever the node has chosen (#3498)', () => {
+    const { s: start, hero, def, design } = withHero();
+    let s = lift(start);
+    const follow = (st: ProjectState) => inheritedEntrance(st, page(st), hero);
+    for (const chosen of ['fade', 'none']) expect(follow(apply(s, appear(page(s), hero, chosen)))).toEqual({ preset: 'lift', source: 'site' });
+    const still = apply(s, motion({ entrance: 'none', speed: 'standard' }), appear(page(s), hero, 'fade'));
+    expect(follow(still)).toEqual({ preset: undefined, source: 'site' });
+    expect(follow(apply(s, appear(design, def.tree!.rootIds[0], 'none'), appear(page(s), hero, 'fade')))).toEqual({ preset: undefined, source: 'design' });
+    s = apply(s, appear(design, def.tree!.rootIds[0], 'scale-subtle'), appear(page(s), hero, 'fade'));
+    expect(resolveEntrance(s, page(s), hero)).toEqual({ preset: 'fade', source: 'node' });
+    expect(follow(s)).toEqual({ preset: 'scale-subtle', source: 'design' });
+    expect(inheritedEntrance(s, page(s), 'gone')).toEqual(NOTHING);
   });
 
   it('follows a design whose root places another design, `none` included', () => {

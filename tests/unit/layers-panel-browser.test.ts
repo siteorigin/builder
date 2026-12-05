@@ -183,6 +183,47 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     expect(await labels()).toEqual(['Duplicate']);
   });
 
+  it('names each section’s entrance and where it comes from, following Site styles (#3498)', async () => {
+    const id = (await sections().nth(0).getAttribute('data-node'))!;
+    const row = sections().nth(0);
+    const name = () => row.getAttribute('aria-label');
+    const plain = (await name())!;
+    const edit = (change: string) =>
+      page.evaluate(`(() => {
+        const { snapshot } = window.store.getState();
+        // Copied only along what changes, as a snapshot shares the rest.
+        const state = { ...snapshot.state };
+        const touch = () => {
+          const p = state.pages[window.home];
+          const node = { ...p.nodes['${id}'] };
+          state.pages = { ...state.pages, [window.home]: { ...p, nodes: { ...p.nodes, ['${id}']: node } } };
+          return node;
+        };
+        ${change};
+        window.store.setState({ snapshot: { ...snapshot, state, revision: snapshot.revision + 1 } });
+      })()`);
+    const tag = () => row.locator('.layer-entrance').allInnerTexts();
+    expect(await tag()).toEqual([]);
+    // Only the tokens document changes: the page's tree is the same, and the row still follows.
+    await edit("state.tokens = { ...state.tokens, motion: { entrance: 'lift', speed: 'standard' } }");
+    await expect.poll(tag).toEqual(['Lift']);
+    expect(await name()).toBe(`${plain}, Lift entrance from Site styles`);
+    await edit("touch().appear = 'fade'");
+    await expect.poll(tag).toEqual(['Fade']);
+    expect(await name()).toBe(`${plain}, Fade entrance set here`);
+    await edit("touch().appear = 'none'");
+    await expect.poll(tag).toEqual(['No entrance']);
+    expect(await name()).toBe(`${plain}, entrance turned off here`);
+    await edit('delete touch().appear');
+    await expect.poll(tag).toEqual(['Lift']);
+    await row.locator('.layer-entrance').hover();
+    await expect.poll(() => page.locator('.tip').innerText()).toContain('Lift · from Site styles');
+    // A site that chooses none tags nothing, and the row's name still says where that comes from.
+    await edit("state.tokens = { ...state.tokens, motion: { entrance: 'none', speed: 'standard' } }");
+    await expect.poll(tag).toEqual([]);
+    expect(await name()).toBe(`${plain}, no entrance, from Site styles`);
+  });
+
   it('names the page Layers shows in its head, and switches page from there (#953)', async () => {
     const about = state.site.pageOrder.find((id) => state.pages[id].route === '/about/')!;
     await expect.poll(() => subject().getAttribute('aria-label')).toBe('Home, switch page');
