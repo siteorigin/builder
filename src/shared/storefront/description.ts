@@ -43,6 +43,15 @@ const ROW_GROUPS = new Set(['thead', 'tbody', 'tfoot']);
 
 /** HTML's own spacing: a run of spaces, tabs and line ends is one space. A no-break space is a character of its own. */
 const collapse = (s: string) => s.replace(/[ \t\n\r\f]+/g, ' ');
+/** `s` without any of `chars` at its end, in one pass however long the run (a regex would retry from each of them). */
+function trimEnd(s: string, chars: string): string {
+  let end = s.length;
+  while (end > 0 && chars.includes(s[end - 1])) end--;
+  return s.slice(0, end);
+}
+
+/** The most of a description's link addresses a page repeats: each linked run of words is a link of its own. */
+const LINK_BUDGET = 100_000;
 
 /** Marks inside `el`, as the website can show them: kept words of the other inline elements carry no mark. */
 function marksIn(el: Element, marks: Marks): Marks {
@@ -66,14 +75,14 @@ function tidyLine(spans: DescriptionSpan[]): DescriptionSpan[] {
     const before = out.at(-1);
     const end = before ? before.text.at(-1) : '\n';
     if (end === ' ' || end === '\n') text = text.replace(/^ +/, '');
-    if (before && text.startsWith('\n') && end === ' ') before.text = before.text.replace(/ +$/, '');
+    if (before && text.startsWith('\n') && end === ' ') before.text = trimEnd(before.text, ' ');
     text = text.replace(/ *\n */g, '\n');
     if (!text) continue;
     if (before && sameMarks(before, span)) before.text += text;
     else out.push({ ...span, text });
   }
   const last = out.at(-1);
-  if (last) last.text = last.text.replace(/[ \n]+$/, '');
+  if (last) last.text = trimEnd(last.text, ' \n');
   // A span whose only space went with the line's tidying says nothing, and a link of nothing would still be a stop for the keyboard.
   const kept: DescriptionSpan[] = [];
   for (const span of out) {
@@ -88,7 +97,7 @@ function tidyLine(spans: DescriptionSpan[]): DescriptionSpan[] {
 /** A line break before what comes next, unless the line is empty so far or already ends with one. */
 function breakLine(out: DescriptionSpan[], marks: Marks): void {
   for (let i = out.length - 1; i >= 0; i--) {
-    const text = out[i].text.replace(/ +$/, '');
+    const text = trimEnd(out[i].text, ' ');
     if (!text) continue;
     if (!text.endsWith('\n')) out.push({ ...marks, text: '\n' });
     return;
@@ -113,7 +122,8 @@ function line(nodes: DescriptionNode[], marks: Marks = {}, out: DescriptionSpan[
     }
     const block = BLOCKS.has(node.tag);
     if (block) breakLine(out, marks);
-    if (node.tag === 'pre') out.push({ ...marks, text: preText(node.children) });
+    // Code inside a line is laid out as the line is: its line ends kept, its spacing one space.
+    if (node.tag === 'pre') out.push({ ...marks, text: preText(node.children).replace(/[ \t\r\f]+/g, ' ') });
     else if (node.tag !== 'hr') line(node.children, marksIn(node, marks), out, skip);
     if (block) breakLine(out, marks);
   }
@@ -150,17 +160,24 @@ function list(el: Element, depth: number, out: DescriptionBlock[], marks: Marks)
     const spans = tidyLine(line(loose.splice(0), marks));
     if (spans.length) add(spans);
   };
-  const nested = (lists: Element[]) => {
+  /** The blocks of lists inside this one's items, one level deeper; none when they show nothing. */
+  const deeper = (lists: Element[]) => {
+    const blocks: DescriptionBlock[] = [];
+    for (const sub of lists) list(sub, depth + 1, blocks, marks);
+    return blocks;
+  };
+  const nested = (blocks: DescriptionBlock[]) => {
+    if (!blocks.length) return;
     // A list with no item before it in this one is still this list's: it never joins the item of a list before.
     if (!started) add([]);
     flush();
-    for (const sub of lists) list(sub, depth + 1, out, marks);
+    out.push(...blocks);
   };
   for (const child of el.children) {
     if (typeof child !== 'string' && LISTS.has(child.tag)) {
       // A list straight inside a list belongs to the item before it, as a browser draws it.
       takeLoose();
-      nested([child]);
+      nested(deeper([child]));
       continue;
     }
     if (typeof child === 'string' || child.tag !== 'li') {
@@ -169,10 +186,10 @@ function list(el: Element, depth: number, out: DescriptionBlock[], marks: Marks)
     }
     takeLoose();
     const spans = tidyLine(line(child.children, marks, [], (n) => LISTS.has(n.tag)));
-    const inner = listsIn(child.children);
+    const inner = deeper(listsIn(child.children));
     if (!spans.length && !inner.length) continue;
     add(spans);
-    if (inner.length) nested(inner);
+    nested(inner);
   }
   takeLoose();
   flush();
@@ -247,13 +264,31 @@ function blocks(nodes: DescriptionNode[]): DescriptionBlock[] {
   return out;
 }
 
+/** The blocks with their links' addresses repeated at most LINK_BUDGET characters in all: words past it keep no link. */
+function withinLinkBudget(out: DescriptionBlock[]): DescriptionBlock[] {
+  let left = LINK_BUDGET;
+  const spend = (run: DescriptionSpan[]) => {
+    for (const span of run) {
+      if (!span.link) continue;
+      left -= span.link.href.length;
+      if (left < 0) delete span.link;
+    }
+  };
+  for (const b of out) {
+    if ('spans' in b) spend(b.spans);
+    else if ('items' in b) b.items.forEach(spend);
+    else if ('rows' in b) b.rows.forEach((row) => row.forEach(spend));
+  }
+  return out;
+}
+
 /**
  * A description as its template shows it: the HTML's blocks, or its plain text as one paragraph when the HTML is too
  * large to read whole. Empty when it says nothing.
  */
 export function shownDescription(html: unknown, plain: string | null | undefined): DescriptionBlock[] {
   const nodes = readDescription(html);
-  if (nodes) return blocks(nodes);
+  if (nodes) return withinLinkBudget(blocks(nodes));
   const text = (plain ?? '').trim();
   return text ? [{ type: 'p', spans: [{ text }] }] : [];
 }

@@ -81,6 +81,8 @@ describe('a description as a template shows it', () => {
       { type: 'ol', items: [[{ text: 'B' }]], depth: 1 },
       { type: 'ul', items: [[{ text: 'C' }]] }
     ]);
+    // A list inside that shows nothing makes no item.
+    expect(shownDescription('<ol><ul></ul><li>A</li></ol>', '')).toEqual([{ type: 'ol', items: [[{ text: 'A' }]] }]);
     // Loose words with marks in them are one item; a rule in an item ends a line; a list in an item’s code is its code.
     expect(shownDescription('<ul>Wash <em>cold</em> only<li>Fold<hr>Flat</li><li><pre><ul><li>x</li></ul></pre></li></ul>', '')).toEqual([
       { type: 'ul', items: [[{ text: 'Wash ' }, { text: 'cold', em: true }, { text: ' only' }], [{ text: 'Fold\nFlat' }], [{ text: 'x' }]] }
@@ -93,7 +95,26 @@ describe('a description as a template shows it', () => {
       { type: 'ul', items: [[{ text: 'Care', link }]] },
       { type: 'table', rows: [[[{ text: 'S', link }]]] }
     ]);
+    expect(shownDescription('<a href="https://example.test/"><ul><li>A<ul><li>B</li></ul></li></ul></a>', '')).toEqual([
+      { type: 'ul', items: [[{ text: 'A', link }]] },
+      { type: 'ul', items: [[{ text: 'B', link }]], depth: 1 }
+    ]);
     expect(shownDescription('<p>A<a href="https://example.test/"> </a><br>B</p>', '')).toEqual([{ type: 'p', spans: [{ text: 'A\nB' }] }]);
+  });
+
+  it('repeats links’ addresses only so far, and reads long runs of spaces and line breaks in one pass', () => {
+    // Each linked run of words is a link of its own: past 100,000 characters of addresses, the words keep no link.
+    const href = `https://example.test/${'a'.repeat(1900)}`;
+    const [shown] = shownDescription(`<p><a href="${href}">${'<b>x</b>y'.repeat(2000)}</a></p>`, '') as Array<{ spans: Array<{ link?: { href: string } }> }>;
+    const linked = shown.spans.filter((s) => s.link);
+    expect(linked.length).toBeGreaterThan(40);
+    expect(linked.reduce((n, s) => n + s.link!.href.length, 0)).toBeLessThanOrEqual(100_000);
+    expect(shown.spans).toHaveLength(4000);
+    // Code in a list item, and a run of line breaks, near the largest description readDescription reads.
+    expect(shownDescription(`<ul><li><pre>${' '.repeat(150_000)}x</pre></li></ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: 'x' }]] }]);
+    expect(shownDescription(`<ul><li><pre>${'\n'.repeat(150_000)} x</pre></li></ul>`, '')).toEqual([{ type: 'ul', items: [[{ text: `${'\n'.repeat(150_000)}x` }]] }]);
+    expect(shownDescription(`<p>a${' <br>'.repeat(9000)}b</p>`, '')).toEqual([{ type: 'p', spans: [{ text: `a${'\n'.repeat(9000)}b` }] }]);
+    expect(shownDescription('<pre>\r\nx</pre>', '')).toEqual([{ type: 'pre', spans: [{ text: 'x' }] }]);
   });
 
   it('keeps headings, quotes, code, rules, tables and definition lists as rich text can show them', () => {
