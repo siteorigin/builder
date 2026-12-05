@@ -48,6 +48,8 @@ import { codePartReach, type CodePartTexts } from './scope';
 import type { Diagnostic } from '@engine/validate';
 import { directDependencies } from '@engine/definitions';
 import { showsPart, SHELL_PARTS } from '@shared/page-shell';
+import { siteMotion } from '@shared/motion';
+import { resolveEntrance } from '@engine/entrance';
 import { requiredHint } from '@shared/required';
 
 const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -495,6 +497,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       direction: { runs: siteDirection(state.site), automatic: state.site.direction !== 'ltr' && state.site.direction !== 'rtl' },
       // Whether pages with linked translations show visitors a language selector (site.update languageSelector).
       ...(state.site.languageSelector === true ? { languageSelector: true } : {}),
+      // The site's motion style (update_site_brand motionEntrance, motionSpeed): the entrance its pages' top-level
+      // sections take unless they or their designs choose one, and how quickly every entrance plays.
+      ...(siteMotion(state.tokens) ? { motion: siteMotion(state.tokens) } : {}),
       baseUrl: state.site.baseUrl ?? null,
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
@@ -733,7 +738,27 @@ const slotSummaries = new WeakSet<object>();
 /** A JSON.stringify replacer that leaves those out, and nothing else. */
 export const withoutSlotInfo = (_key: string, value: unknown) => (value && typeof value === 'object' && slotSummaries.has(value) ? undefined : value);
 
-export function compactNode(state: ProjectState, tree: NodeTree, id: string, depth = 0): Record<string, unknown> {
+/**
+ * The entrance a section or container gets as the website shows it (engine/entrance.ts), and where it comes from: its
+ * own choice (`appear`, "none" included), its design's or the site's motion style. With `staggeredList`, a list in its
+ * design starts its items' entrances one after another.
+ */
+export function entranceSummary(state: ProjectState, owner: OwnerRef, n: GraphNode): Record<string, unknown> {
+  if (n.kind !== 'element' && n.kind !== 'instance') return {};
+  const r = resolveEntrance(state, owner, n.id);
+  const def = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+  const staggered = def?.kind === 'managed' && !!def.tree && Object.values(def.tree.nodes).some((d) => d?.kind === 'repeat' && d.appearStagger === true);
+  return {
+    ...(r.source ? { entrance: { preset: r.preset ?? 'none', source: r.source === 'node' || r.source === 'off' ? 'own' : r.source } } : {}),
+    ...(staggered ? { staggeredList: true } : {})
+  };
+}
+
+/**
+ * A node as the assistant reads it. With `owner`, the document `tree` is, a section read on its own also says the
+ * entrance it gets (entranceSummary); the sections inside it, and summaries that list many, leave that out.
+ */
+export function compactNode(state: ProjectState, tree: NodeTree, id: string, depth = 0, owner?: OwnerRef): Record<string, unknown> {
   const n = tree.nodes[id];
   if (!n) return { id, missing: true };
   const base: Record<string, unknown> = { id: n.id, name: displayName(state, n) };
@@ -809,8 +834,10 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       break;
     default:
       base.kind = n.kind;
+      // A list whose items' entrances start one after another.
+      if (n.kind === 'repeat' && n.appearStagger === true) base.appearStagger = true;
   }
-  return base;
+  return owner && depth === 0 ? { ...base, ...entranceSummary(state, owner, n) } : base;
 }
 
 /** A page that asks for plain HTML (see generator/static-pages.ts), and what keeps its scripts while something does. */
@@ -840,7 +867,7 @@ export function pageDetail(state: ProjectState, pageId: string) {
     // A version that changed since this page was last updated is marked: this page may need its changes (#2127).
     ...(translationPeers(state, p).length ? { translations: translationPeers(state, p).map((t) => ({ id: t.id, title: t.title, route: t.route, language: pageLanguage(state.site, t), ...(reviewRecords(p)[t.id] === 'pending' ? { changedSinceThisPage: true } : {}) })) } : {}),
     owner: { kind: 'page', id: p.id },
-    sections: p.rootIds.map((id) => compactNode(state, p, id))
+    sections: p.rootIds.map((id) => compactNode(state, p, id, 0, { kind: 'page', id: p.id }))
   };
 }
 
@@ -861,14 +888,14 @@ export function layoutTree(state: ProjectState, owner: { kind: 'template' | 'arc
 export function layoutDetail(state: ProjectState, owner: { kind: 'template' | 'archive'; id: string }, nodeId?: string): Record<string, unknown> | null {
   const tree = layoutTree(state, owner);
   if (!tree) return null;
-  if (nodeId !== undefined) return Object.hasOwn(tree.nodes, nodeId) ? { owner, node: compactNode(state, tree, nodeId) } : null;
+  if (nodeId !== undefined) return Object.hasOwn(tree.nodes, nodeId) ? { owner, node: compactNode(state, tree, nodeId, 0, owner) } : null;
   const c = state.collections[owner.id];
   return {
     owner,
     collectionId: owner.id,
     // The entry layout shows one entry, which its elements read with { $entry: field }; the index lists entries.
     layout: owner.kind === 'archive' ? `the index of ${text(c.settings.name) || owner.id}: a collection loop over { "$archive": true } repeats once for each entry the page lists` : `every ${text(c.settings.singularName) || text(c.settings.name) || owner.id} entry's page`,
-    sections: tree.rootIds.map((id) => compactNode(state, tree, id))
+    sections: tree.rootIds.map((id) => compactNode(state, tree, id, 0, owner))
   };
 }
 
@@ -1440,7 +1467,7 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
   const lock = lockedAt(tree, ref.instancePath[0] ?? ref.nodeId);
   const insideLocked = lock && (ref.instancePath.length || lock.id !== ref.nodeId) ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } } : {};
   if (!ref.instancePath.length) {
-    const node = compactNode(state, tree, ref.nodeId);
+    const node = compactNode(state, tree, ref.nodeId, 0, ref.owner);
     const selected = tree.nodes[ref.nodeId];
     if (selected?.kind === 'instance') node.props = selectedProps(state.components[selected.definitionId], selected.props, state.pages);
     const update = selected?.kind === 'instance' ? themeUpdateNote(state, state.components[selected.definitionId]) : undefined;

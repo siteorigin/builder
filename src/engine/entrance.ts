@@ -71,13 +71,35 @@ function takesSiteMotion(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
  * none from anywhere, as the site shows; a value the editor does not know (a hand edit) is no choice.
  */
 export function resolveEntrance(state: ProjectState, owner: OwnerRef, nodeId: string): EntranceResolution {
+  const found = entranceNode(state, owner, nodeId);
+  if (!found) return NOTHING;
+  if (isAppearPreset(found.node.appear)) return { preset: found.node.appear, source: 'node' };
+  if (found.node.appear === 'none') return { preset: undefined, source: 'off' };
+  return inherited(state, owner, found);
+}
+
+/**
+ * What `nodeId` gets with no choice of its own: its design's entrance, else the site's. This is what following gives,
+ * whatever the node has chosen now.
+ */
+export function inheritedEntrance(state: ProjectState, owner: OwnerRef, nodeId: string): EntranceResolution {
+  const found = entranceNode(state, owner, nodeId);
+  return found ? inherited(state, owner, found) : NOTHING;
+}
+
+type Found = { tree: NodeTree; node: ElementNode | InstanceNode; def: ComponentDefinition | undefined };
+
+/** The section or container `nodeId` names, when it can take an entrance. */
+function entranceNode(state: ProjectState, owner: OwnerRef, nodeId: string): Found | undefined {
   const tree = treeOf(state, owner);
   const node = tree ? own(tree.nodes, nodeId) : undefined;
-  if (!tree || (node?.kind !== 'element' && node?.kind !== 'instance')) return NOTHING;
+  if (!tree || (node?.kind !== 'element' && node?.kind !== 'instance')) return undefined;
   const def = node.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
-  if (node.kind === 'instance' && !entranceCapable(state, def)) return NOTHING;
-  if (isAppearPreset(node.appear)) return { preset: node.appear, source: 'node' };
-  if (node.appear === 'none') return { preset: undefined, source: 'off' };
+  if (node.kind === 'instance' && !entranceCapable(state, def)) return undefined;
+  return { tree, node, def };
+}
+
+function inherited(state: ProjectState, owner: OwnerRef, { tree, node, def }: Found): EntranceResolution {
   const design = node.kind === 'instance' ? designEntrance(state, def) : undefined;
   if (design) return design === 'none' ? { preset: undefined, source: 'design' } : { preset: design, source: 'design' };
   const motion = siteMotion(state.tokens);

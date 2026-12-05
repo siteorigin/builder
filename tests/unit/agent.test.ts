@@ -3220,8 +3220,9 @@ describe('page scope (#513)', () => {
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
     // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
-    // and page settings the focused macro tools carry (#1950), and request_tools' menu of what the request may ask for (#2342).
-    ['a native model with a small window', { contextWindowTokens: 27_500 }],
+    // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342), and
+    // the brand tool's site motion fields (#3499).
+    ['a native model with a small window', { contextWindowTokens: 28_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
@@ -10673,5 +10674,151 @@ describe('tools a request asks for in any language (#2342)', () => {
     await env.run('Change rien');
     expect(offered(env.adapter, 2)).not.toContain('open_page');
     expect(menu(env.adapter, 2)).toContain('open_page');
+  });
+});
+
+describe('the site motion style and each section\'s entrance (#3499)', () => {
+  const editorContext = (req: { items: unknown[] }) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((req.items.find((i) => (i as { kind?: string }).kind === 'user') as { text: string }).text)![1]);
+  const lastResult = (req: { items: unknown[] }) => JSON.parse((req.items.at(-1) as { content: string }).content);
+  const homeOf = (s: ProjectState) => s.pages[s.site.homePageId];
+  const gallery = (s: ProjectState) => homeOf(s).rootIds.find((id) => s.components[(homeOf(s).nodes[id] as InstanceNode).definitionId]?.componentId === 'media.gallery')!;
+  const pagesJson = (s: ProjectState) => JSON.stringify(s.pages);
+
+  it('adds subtle animation to the whole site as one change to its motion style, which undo takes back', async () => {
+    let pagesBefore = '';
+    let offered: Record<string, unknown> = {};
+    let system = '';
+    let reply: Record<string, unknown> = {};
+    const env = await setup([
+      (req) => {
+        pagesBefore = pagesJson(env.session.state);
+        offered = (req.tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, unknown> }).properties;
+        system = req.system ?? '';
+        return [call('m1', 'update_site_brand', { motionEntrance: 'fade', motionSpeed: 'leisurely' })];
+      },
+      (req) => {
+        reply = lastResult(req);
+        return finish('Sections now fade in, at a leisurely pace.');
+      }
+    ]);
+    const history = env.session.historyInfo().entries.length;
+    const { runId, result } = await env.run('Add subtle animations to my portfolio');
+    expect(result?.status).toBe('completed');
+    expect(offered.motionEntrance).toMatchObject({ enum: ['', 'none', 'fade', 'lift', 'scale-subtle'] });
+    expect(offered.motionSpeed).toMatchObject({ enum: ['brisk', 'standard', 'leisurely'] });
+    // The rulebook maps the request onto the vocabulary.
+    expect(system).toMatch(/Subtle or calmer: fade, or leisurely speed\. Livelier: lift, brisk speed\./);
+    expect(system).toMatch(/Never animate the header, footer, navigation or long-form text/);
+    expect(reply).toMatchObject({ ok: true, changed: 1 });
+    // One edit of the site's style: no section was touched.
+    expect(env.session.state.tokens.motion).toEqual({ entrance: 'fade', speed: 'leisurely' });
+    expect(pagesJson(env.session.state)).toBe(pagesBefore);
+    expect(result?.changes.map((c) => c.label)).toEqual(["Set the site's default section entrance to fade-in, at a leisurely speed"]);
+    expect(env.session.historyInfo().entries.length).toBe(history + 1);
+    expect((await env.session.undoGroup(runId)).ok).toBe(true);
+    expect(env.session.state.tokens.motion).toBeUndefined();
+  });
+
+  it('turns off the animation on the gallery alone, keeping the site style, and reads back where each entrance comes from', async () => {
+    let before: Record<string, unknown> = {};
+    let after: Record<string, unknown> = {};
+    let site: Record<string, unknown> = {};
+    let pageRead: Array<Record<string, unknown>> = [];
+    let inspected: Record<string, unknown> = {};
+    const owner = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
+    const env = await setup(
+      [
+        (req) => {
+          site = editorContext(req).project.site;
+          return [call('g1', 'read_page', { pageId: env.session.state.site.homePageId, nodeId: gallery(env.session.state) })];
+        },
+        (req) => {
+          before = lastResult(req).node;
+          return [call('g2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'node.setContent', owner: owner(env.session.state), nodeId: gallery(env.session.state), field: 'appear', value: 'none' }] })];
+        },
+        () => [call('g3', 'read_page', { pageId: env.session.state.site.homePageId })],
+        (req) => {
+          pageRead = lastResult(req).sections;
+          after = pageRead.find((s) => s.id === gallery(env.session.state))!;
+          return [call('g4', 'inspect_element', { owner: owner(env.session.state), nodeId: homeOf(env.session.state).rootIds[0] })];
+        },
+        (req) => {
+          inspected = lastResult(req);
+          return finish('The gallery no longer animates; the rest of the site still lifts in.');
+        }
+      ],
+      { prepare: (s) => void (s.tokens.motion = { entrance: 'lift', speed: 'standard' }) }
+    );
+    const sibling = () => homeOf(env.session.state).nodes[homeOf(env.session.state).rootIds[0]];
+    const { runId, result } = await env.run('Turn off the animation on the gallery');
+    expect(result?.status).toBe('completed');
+    // The site's style is told once, and the gallery's entrance with its source.
+    expect(site.motion).toEqual({ entrance: 'lift', speed: 'standard' });
+    expect(before).toMatchObject({ entrance: { preset: 'lift', source: 'site' } });
+    expect(before.appear).toBeUndefined();
+    expect(after).toMatchObject({ appear: 'none', entrance: { preset: 'none', source: 'own' } });
+    // The other sections keep the site's entrance, and inspect_element reads it as read_page does.
+    expect(pageRead.find((s) => s.id === sibling().id)).toMatchObject({ entrance: { preset: 'lift', source: 'site' } });
+    expect(inspected).toMatchObject({ entrance: { preset: 'lift', source: 'site' } });
+    expect(env.session.state.tokens.motion).toEqual({ entrance: 'lift', speed: 'standard' });
+    expect((sibling() as InstanceNode).appear).toBeUndefined();
+    expect((homeOf(env.session.state).nodes[gallery(env.session.state)] as InstanceNode).appear).toBe('none');
+    expect((await env.session.undoGroup(runId)).ok).toBe(true);
+    expect((homeOf(env.session.state).nodes[gallery(env.session.state)] as InstanceNode).appear).toBeUndefined();
+    expect(env.session.state.tokens.motion).toEqual({ entrance: 'lift', speed: 'standard' });
+  });
+
+  it('changes only what the brand call sends: a speed keeps the entrance, "" removes the style, and the same style is no change', async () => {
+    const replies: Array<Record<string, unknown>> = [];
+    const states: unknown[] = [];
+    let env: Awaited<ReturnType<typeof setup>>;
+    const next = (id: string, args: Record<string, unknown>) => (req: { items: unknown[] }) => {
+      replies.push(lastResult(req));
+      states.push(env.session.state.tokens.motion);
+      return [call(id, 'update_site_brand', args)];
+    };
+    env = await setup(
+      [
+        () => [call('s1', 'update_site_brand', { motionSpeed: 'brisk' })],
+        next('s2', { motionEntrance: 'lift', motionSpeed: 'brisk' }),
+        next('s3', { motionEntrance: '', motionSpeed: 'brisk', siteName: 'Kept out' }),
+        next('s4', { motionEntrance: 'lift', motionSpeed: 'brisk' }),
+        next('s5', { motionEntrance: '' }),
+        (req) => (replies.push(lastResult(req)), states.push(env.session.state.tokens.motion), finish('Removed the motion style.'))
+      ],
+      { prepare: (s) => void (s.tokens.motion = { entrance: 'fade', speed: 'leisurely' }) }
+    );
+    const { result } = await env.run('Make the animation livelier, then remove it');
+    expect(result?.status).toBe('completed');
+    // A speed alone keeps the entrance the site had.
+    expect(replies[0]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[0]).toEqual({ entrance: 'fade', speed: 'brisk' });
+    expect(replies[1]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[1]).toEqual({ entrance: 'lift', speed: 'brisk' });
+    // Removing the style while giving it a speed is refused whole: nothing in the call lands.
+    expect(replies[2]).toMatchObject({ ok: false });
+    expect(JSON.stringify(replies[2])).toMatch(/motionSpeed/);
+    expect(states[2]).toEqual({ entrance: 'lift', speed: 'brisk' });
+    expect(env.session.state.site.name).not.toBe('Kept out');
+    // The style the site already has is no change.
+    expect(replies[3]).toMatchObject({ ok: true, note: 'The brand already matches.' });
+    expect(replies[4]).toMatchObject({ ok: true, changed: 1 });
+    expect(states[4]).toBeUndefined();
+    expect(result?.changes.map((c) => c.label)).toEqual([
+      "Set the site's default section entrance to fade-in, at a brisk speed",
+      "Set the site's default section entrance to lift-in, at a brisk speed",
+      "Removed the site's motion style"
+    ]);
+  });
+
+  it('sends a raw token.setMotion to update_site_brand', async () => {
+    let refused = '';
+    const env = await setup([
+      () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'brisk' } }] })],
+      (req) => ((refused = JSON.stringify(req.items.at(-1))), finish('Use the brand tool.'))
+    ]);
+    await env.run('Make the animation livelier');
+    expect(refused).toMatch(/update_site_brand motionEntrance and motionSpeed/);
+    expect(env.session.state.tokens.motion).toBeUndefined();
   });
 });

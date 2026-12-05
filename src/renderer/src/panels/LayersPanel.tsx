@@ -8,6 +8,7 @@ import { showsPart } from '@shared/page-shell';
 import { collectionLanguage, pageLanguage, siteLanguage } from '@shared/languages';
 import { shownShellRoots } from '@shared/shell-languages';
 import { scopeForWidth } from '@shared/styles';
+import { resolveEntrance } from '@engine/entrance';
 import { childLists, codeTakesOverrides, displayName, findParent, subtreeIds } from '@engine/tree';
 import { aiActivity, api, applyOps, commitDraft, getState, markDraft, selectSlot, setOverlay, setState, showLayer, toast, useStore } from '../store';
 import { MenuTriggers, rovingKeys, Segmented, useMenu, useRovingTabStop, type MenuItem } from '../components/ui';
@@ -19,6 +20,7 @@ import { partDeletable } from '../lib/part-delete';
 import { askAiAbout, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, heldByLock, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy, treeLocks } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
+import { APPEAR_LABELS, ENTRANCE_SOURCE_WORDS, entranceWords } from './EntranceControls';
 import { wrapItems } from './WrapItems';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import { copyPasteItems, PasteHere } from './CopyPaste';
@@ -1373,7 +1375,16 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // In the design of the component being edited, a node shown or hidden by a rule says so: the rule can hide it
   // on the canvas, where only this row still finds it.
   const conditions = ownerDef && definitionMode?.definitionId === owner.id ? describeConditions(ownerDef, n) : [];
-  const title = [label.full, path.length ? `In ${path.join(' › ')}` : '', custom ? MADE_HERE : '', sentence(vis.note), ...conditions].filter(Boolean).join('\n');
+  // The entrance the layer gets and where from (engine/entrance.ts). The row tags a layer that enters, or was turned off
+  // here; its name says the source of any, a design's or the site's `none` included.
+  const entrance = resolveEntrance(state, owner, id);
+  const entranceTag = entrance.preset ? APPEAR_LABELS[entrance.preset] : entrance.source === 'off' ? 'No entrance' : '';
+  const entranceNote = !entrance.source
+    ? ''
+    : entrance.source === 'off'
+      ? `entrance ${ENTRANCE_SOURCE_WORDS.off}`
+      : `${entrance.preset ? `${APPEAR_LABELS[entrance.preset]} entrance` : 'no entrance,'} ${ENTRANCE_SOURCE_WORDS[entrance.source]}`;
+  const title = [label.full, path.length ? `In ${path.join(' › ')}` : '', custom ? MADE_HERE : '', sentence(vis.note), entranceNote && entranceWords(entrance), ...conditions].filter(Boolean).join('\n');
   // Locked (#2404), inside a locked layer, or holding one: it stays where it is, as it is.
   const locks = treeLocks(tree);
   const lockedHere = locks.locked.has(id);
@@ -1448,7 +1459,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
         data-primary={own || undefined}
         data-name={label.kind}
         data-words={label.empty ? undefined : label.excerpt}
-        aria-label={`${label.full}${custom ? ', made in this project' : ''}${vis.note ? `, ${vis.note}` : ''}${own && picked && member ? ', shown in the inspector' : ''}`}
+        aria-label={`${label.full}${custom ? ', made in this project' : ''}${vis.note ? `, ${vis.note}` : ''}${entranceNote ? `, ${entranceNote}` : ''}${own && picked && member ? ', shown in the inspector' : ''}`}
         // In a component with more than one slot, which one holds it: its row follows that slot's in the same column.
         aria-description={inSlot || conditions.length ? `${[inSlot ? `In ${inSlot}` : '', ...conditions].filter(Boolean).join('. ')}.` : undefined}
         style={{ ...depthVar(depth), '--drop-depth': drop?.depth ?? depth } as React.CSSProperties}
@@ -1665,6 +1676,13 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
           <Tooltip side="right" label={sentence(`hidden ${sizesText(vis.own.hiddenAt)}`)}>
             <span className={`layer-sizes${hidden ? ' here' : ''}`} aria-hidden="true">
               <SizesTag text={sizesTag} />
+            </span>
+          </Tooltip>
+        )}
+        {entranceTag && !renaming && (
+          <Tooltip side="right" label="Entrance" state={entranceWords(entrance)}>
+            <span className="layer-entrance" aria-hidden="true">
+              {entranceTag}
             </span>
           </Tooltip>
         )}

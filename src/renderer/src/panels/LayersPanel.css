@@ -43,6 +43,7 @@
   .layers-tree .layer-row.selected:focus-visible, .layers-tree[data-keys] .layer-row.selected:focus { box-shadow: inset 0 0 0 3px var(--panel); }
   .layers-tree .layer-row.is-hidden:not(.selected) :is(.layer-name, .layer-kind, .layer-words, .layer-level) { color: var(--text-3); }
   .layers-tree .layer-flag { display: inline-flex; flex: none; color: var(--text-3); }
+  .layers-tree .layer-entrance { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text-3); }
   /* An unnamed text or button reads as its words; a heading's level leads them, small and quiet. An empty one, or one
      that shows a component setting, keeps its type with the words after it. */
   .layers-tree .layer-level { margin-right: 5px; font-size: 12px; font-weight: 600; color: var(--text-3); font-variant-numeric: tabular-nums; }
@@ -61,7 +62,7 @@
   .layers-tree .layer-eye.with-sizes { width: auto; padding: 0 6px 0 5px; grid-auto-flow: column; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; }
   .layers-tree .layer-sizes.here { color: var(--text-2); }
   .layers-tree .layer-row.selected .layer-sizes { color: inherit; }
-  .layers-tree .layer-row.selected .layer-flag { color: inherit; }
+  .layers-tree .layer-row.selected :is(.layer-flag, .layer-entrance) { color: inherit; }
   /* One visibility place per row, before the options button. The layer's own eye shows when it hides itself here,
      drawn at rest like the size tags (a closed eye, --text-2, no fill) since what it says is state; under the pointer
      it takes the pressed button's neutral fill and edge (blue means selection), as it is then a control. Otherwise the
@@ -145,7 +146,7 @@
   .layers-tree .layer-row.drop-inside, .layers-tree .layer-row.selected.drop-inside, .editor.defining .layers-tree .layer-row.selected.drop-inside { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); outline: 2px dashed var(--layers-drop); outline-offset: -2px; box-shadow: none; }
   .editor.defining .layers-tree .layer-row.drop-inside, .editor.defining .layers-tree .layer-row.selected.drop-inside { background: linear-gradient(var(--plum-soft), var(--plum-soft)), var(--panel); }
   .layers-tree .layer-row.drop-inside { z-index: 2; }
-  .layers-tree .layer-row.drop-inside .actions, .layers-tree .layer-row.drop-inside .layer-flag, .layers-tree .layer-row.drop-inside .layer-sizes { display: none; }
+  .layers-tree .layer-row.drop-inside .actions, .layers-tree .layer-row.drop-inside .layer-flag, .layers-tree .layer-row.drop-inside .layer-sizes, .layers-tree .layer-row.drop-inside .layer-entrance { display: none; }
   /* Into which slot, when a component has several: a chip on the ring's top edge, out of the row's flow, so the name
      being aimed at keeps its width. One slot, or a container, needs no words: the ring says "into". */
   .layers-tree .layer-drop-tag { position: absolute; top: -8px; right: 8px; max-inline-size: 60%; height: 16px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--r-sm); font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--accent-fill); color: var(--on-accent); box-shadow: 0 0 0 1.5px var(--panel); pointer-events: none; }

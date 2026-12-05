@@ -13,7 +13,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { siteMotion } from '@shared/motion';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { resolveEntrance } from '@engine/entrance';
+import { inheritedEntrance, resolveEntrance } from '@engine/entrance';
 import { GenerationCache } from '@generator/cache';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, pageFile, publishedState } from '@generator/index';
 import { APPEAR_FILE, APPEAR_TIMING, usesAppear } from '@generator/appear';
@@ -154,18 +154,19 @@ describe('the site’s motion style', () => {
     }
   });
 
-  it('is held back from the assistant until it reaches the website', async () => {
+  it('reaches the assistant through update_site_brand, never a raw operation (#3499)', async () => {
     const s = createStarterState('business', 'Motion Studio', false);
     const { tools } = toolsForRun({ state: s, selection: null, capabilities: { toolCalling: 'native', contextWindowTokens: 400000 }, codeEnabled: true, definitionOps: true });
     const offered = JSON.stringify(tools.find((t) => t.name === 'apply_operations')!.parameters);
     expect(offered).toContain('token.setColorScheme');
     expect(offered).not.toContain('token.setMotion');
+    expect(Object.keys((tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: object }).properties)).toEqual(expect.arrayContaining(['motionEntrance', 'motionSpeed']));
     let applied = 0;
     const host = { state: () => s, revision: () => 7, apply: async () => (applied++, { ok: true }) } as unknown as ToolHost;
     // Anywhere in the batch, after an operation it may send.
     const operations = [{ type: 'site.update', tagline: 'Calm rooms' }, motion({ entrance: 'lift', speed: 'standard' })];
     const sent = (await executeTool('apply_operations', JSON.stringify({ expectedRevision: 7, operations }), host, 'c1')).content as { error?: { message: string } };
-    expect(sent.error?.message).toMatch(/token\.setMotion is not available here/);
+    expect(sent.error?.message).toMatch(/token\.setMotion is not available here\. Set the site's motion style with update_site_brand/);
     expect(applied).toBe(0);
   });
 });
@@ -369,6 +370,20 @@ describe('the entrance a section or container gets', () => {
     expect(resolveEntrance(lift(s), design, root)).toEqual(NOTHING);
     expect(resolveEntrance(apply(lift(s), appear(design, root, 'fade')), design, root)).toEqual({ preset: 'fade', source: 'node' });
     expect(resolveEntrance(apply(lift(s), appear(design, root, 'none')), design, root)).toEqual({ preset: undefined, source: 'off' });
+  });
+
+  it('says what following would give, whatever the node has chosen (#3498)', () => {
+    const { s: start, hero, def, design } = withHero();
+    let s = lift(start);
+    const follow = (st: ProjectState) => inheritedEntrance(st, page(st), hero);
+    for (const chosen of ['fade', 'none']) expect(follow(apply(s, appear(page(s), hero, chosen)))).toEqual({ preset: 'lift', source: 'site' });
+    const still = apply(s, motion({ entrance: 'none', speed: 'standard' }), appear(page(s), hero, 'fade'));
+    expect(follow(still)).toEqual({ preset: undefined, source: 'site' });
+    expect(follow(apply(s, appear(design, def.tree!.rootIds[0], 'none'), appear(page(s), hero, 'fade')))).toEqual({ preset: undefined, source: 'design' });
+    s = apply(s, appear(design, def.tree!.rootIds[0], 'scale-subtle'), appear(page(s), hero, 'fade'));
+    expect(resolveEntrance(s, page(s), hero)).toEqual({ preset: 'fade', source: 'node' });
+    expect(follow(s)).toEqual({ preset: 'scale-subtle', source: 'design' });
+    expect(inheritedEntrance(s, page(s), 'gone')).toEqual(NOTHING);
   });
 
   it('follows a design whose root places another design, `none` included', () => {
