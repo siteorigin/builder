@@ -9,16 +9,24 @@
  * summary and the generator all read that table, so a new integration is one entry here and its schema in ops.ts.
  *
  * - Fathom Analytics: its script with the site's ID, following page changes made without a reload
- *   (`data-spa="auto"`), as https://usefathom.com/docs/script/script-advanced describes.
+ *   (`data-spa="auto"`), as https://usefathom.com/docs/script/script-advanced describes. It counts the page at the
+ *   browser's address rather than its canonical link (`data-canonical="false"`): SvelteKit changes the address before
+ *   it draws the next page, so the canonical link is still the last page's when Fathom reads it.
  * - Plausible Analytics: its script with the site's domain as Plausible knows it (`data-domain`), from plausible.io,
  *   or from the author's own address (a self-hosted Community Edition, or a proxy on their own domain), as
  *   https://plausible.io/docs/plausible-script describes. It follows page changes made without a reload itself.
  * - Umami: its script with the website's ID, from Umami Cloud or the author's own Umami, as
- *   https://docs.umami.is/docs/tracker-configuration describes.
+ *   https://docs.umami.is/docs/tracker-configuration describes, leaving out the address's fragment
+ *   (`data-exclude-hash="true"`): a jump to an anchor on the same page, which SvelteKit records in the address, is no
+ *   new page.
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
- *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it.
+ *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it. It
+ *   counts the pages a visitor opens after the first only with the web stream's "Page changes based on browser history
+ *   events" setting on, which Google keeps with the stream, out of the page's reach: Site settings says to turn it on.
+ *
+ * tests/e2e/published-analytics.ts builds a site with each and counts what each service's own script reports.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
@@ -168,7 +176,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       }
     ],
     // The ID is letters and digits alone, so it needs no escaping.
-    tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" defer></script>`,
+    tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" data-canonical="false" defer></script>`,
     origins: [new URL(FATHOM_SCRIPT).origin]
   },
   {
@@ -237,7 +245,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         problem: (v) => addressProblem(v, 'Umami')
       }
     ],
-    tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}"></script>`,
+    tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}" data-exclude-hash="true"></script>`,
     origins: [UMAMI_HOST, ...UMAMI_REPORTS],
     ownRequests: (s) => (s.host ? [`${s.host}/script.js`, `${s.host}/api/send`] : [])
   },
@@ -266,13 +274,13 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'googleAnalytics',
     name: 'Google Analytics',
     summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview. To count every page of a visit, not only the first, turn on “Page changes based on browser history events” in Google Analytics: Admin > Data streams > your web stream > Enhanced measurement > Page views.',
     cookies: true,
     fields: [
       {
         key: 'measurementId',
         label: 'Measurement ID',
-        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-.',
+        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-. In the stream’s Enhanced measurement, under Page views, turn on “Page changes based on browser history events”, so every page of a visit is counted, not only the first.',
         placeholder: 'G-XXXXXXXXXX',
         max: 24,
         missing: 'Enter the measurement ID of your web data stream.',
