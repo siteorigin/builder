@@ -98,7 +98,7 @@ describe('project session', () => {
 
   it('keeps its cache out of a cloud drive’s reach as it is made and again as it is opened (#3414)', async () => {
     const kept: string[] = [];
-    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...found) => (kept.push(...found), true) });
+    setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...found) => (kept.push(...found), true), cloudOnlyFiles: async () => [], download: async () => true });
     try {
       const { dir, s } = await make();
       await vi.waitFor(() => expect(kept).toContain(join(dir, '.siteorigin', 'cache')));

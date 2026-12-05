@@ -3,7 +3,7 @@ import { api, applyAiEvent, detachedRun, getState, memoryRelease, persistChatSta
 import { cleanDrafts, cleanGrants, cleanImages, cleanTextFiles, moveDraft, moveImages, moveTextFiles, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
-import { DamagedProjectModal, UnpackingModal } from './components/ProjectDialogs';
+import { DamagedProjectModal, DownloadingModal, UnpackingModal } from './components/ProjectDialogs';
 import { EditorSkeleton } from './components/EditorSkeleton';
 import { Toasts, openDialogs, openMenus } from './components/ui';
 import { dismissTooltip } from './components/Tooltip';
@@ -316,6 +316,7 @@ export function App() {
       </p>
       {booted && <JoinLiveDialog />}
       <UnpackingModal />
+      <DownloadingModal />
       <DamagedProjectModal />
       <Toasts />
       <ConfirmHost />

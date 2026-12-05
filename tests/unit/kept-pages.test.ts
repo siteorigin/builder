@@ -376,4 +376,13 @@ describe('the picture an opening may show', () => {
     expect(peeked?.format).toBe('png');
     expect(await k.peek(join(dir, 'other'), 3000)).toBeNull();
   });
+
+  it('hands over the bytes without beginning the check when asked not to (#3413), and begins it otherwise', async () => {
+    const { kept: k, dir } = await kept();
+    const check = vi.spyOn(k, 'check');
+    expect((await k.peek(dir, 3000, { check: false }))?.bytes.toString()).toBe('picture of /');
+    expect(check).not.toHaveBeenCalled();
+    await k.peek(dir, 3000);
+    expect(check).toHaveBeenCalledTimes(1);
+  });
 });

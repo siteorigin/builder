@@ -285,9 +285,12 @@ export class KeptPages {
     return done;
   }
 
-  /** The picture kept for `dir`, as it is on disk: what the editor decodes while the project opens, shown only if the check passes. */
-  async peek(dir: string, settleMs: number): Promise<{ token: string; format: 'png' | 'jpeg'; bytes: Buffer } | null> {
-    void this.check(dir, settleMs);
+  /**
+   * The picture kept for `dir`, as it is on disk: what the editor decodes while the project opens, shown only if the
+   * check passes. The check begins too, unless `check` is false (the caller begins it when it can).
+   */
+  async peek(dir: string, settleMs: number, opts: { check?: boolean } = {}): Promise<{ token: string; format: 'png' | 'jpeg'; bytes: Buffer } | null> {
+    if (opts.check !== false) void this.check(dir, settleMs);
     const r = await this.store.record(dir);
     if (!r) return null;
     const bytes = await this.store.picture(r);

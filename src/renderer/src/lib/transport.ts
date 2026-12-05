@@ -38,6 +38,7 @@ export const DEVICE_CHANNELS: ReadonlySet<string> = new Set([
   // The themes installed on this computer.
   'packs:changed',
   'projects:unpacking',
+  'projects:downloading',
   'remote:state',
   'remote:changed',
   'remote:reload',

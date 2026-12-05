@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Check, CircleAlert, CloudDownload, CloudOff, Copy, CopyCheck, FileArchive, FolderOpen, Info, LayoutTemplate, ShieldAlert, TriangleAlert } from 'lucide-react';
-import type { DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
+import type { Downloading, DuplicateProjectResult, ProgressEvent, ProjectTrustSummary, TrustRequest, Unpacking, WebsiteTools } from '@shared/api';
 import { trustSummaryText } from '@shared/trust-summary';
 import { MAX_COPY_NAME, projectDisplayName, projectFolderName } from '@shared/project-name';
 import { defaultTheme, getTheme, listThemes } from '@catalogue/index';
@@ -776,6 +776,93 @@ export function UnpackingModal() {
           <div className="field-label">New folder</div>
           {/* The folder it goes in and its own name, which gains a number only if that name is taken by then. */}
           <PathReadout path={`${unpacking.dir.replace(/[\\/]$/, '')}${isWindowsPath(unpacking.dir) ? '\\' : '/'}${unpacking.folder}`} />
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------- Downloading ----------
+
+/**
+ * The files of a project being opened that a cloud drive (iCloud Drive and the like) left in the cloud only, being
+ * downloaded before the project is read (#3413), over Welcome, the opening's outline or the trust prompt. It counts
+ * them against the total, so a wait of seconds to a minute reads as one rather than as a hang. Cancel, or Esc, calls
+ * the open off, leaving the folder as it was. A failure closes it and is told as a notice.
+ */
+export function DownloadingModal() {
+  const [downloading, setDownloading] = useState<Downloading | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [since, setSince] = useState<number | null>(null);
+  // The download the dialog is showing: progress on it keeps the dialog as it is, another one starts it afresh.
+  const current = useRef<number | null>(null);
+  useEffect(
+    () =>
+      api.on('projects:downloading', (d) => {
+        const key = d?.id ?? null;
+        if (key !== current.current) {
+          current.current = key;
+          setCancelling(false);
+          setSince(d ? Date.now() : null);
+        }
+        setDownloading(d);
+      }),
+    []
+  );
+  const elapsed = useElapsed(since);
+  const done = downloading?.done ?? 0;
+  const total = downloading?.total ?? 0;
+  const count = `${done.toLocaleString()} of ${total.toLocaleString()} ${total === 1 ? 'file' : 'files'}`;
+  // As unpacking is told: once the wait starts to show, then once per quarter of the way.
+  const quarter = total > 0 ? Math.floor((done / total) * 4) : 0;
+  const told = useRef<{ quarter: number; text: string } | null>(null);
+  if (!elapsed || cancelling) told.current = null;
+  else if (!told.current || told.current.quarter !== quarter) told.current = { quarter, text: `${count} downloaded.` };
+  if (!downloading) return null;
+  const cancel = () => {
+    keepFocusInDialog(document.activeElement);
+    setCancelling(true);
+    void api.projects.cancelOpen(downloading.id).catch(() => setCancelling(false));
+  };
+  return (
+    <Modal
+      title={`Downloading ${downloading.name}`}
+      describedBy="download-status"
+      icon={<CloudDownload />}
+      onClose={cancel}
+      closeLabel="Cancel opening"
+      busy={cancelling}
+      dismissOnBackdrop={false}
+      footer={
+        <button className="btn busy-cancel" data-autofocus disabled={cancelling} onClick={cancel}>
+          {cancelling ? 'Canceling…' : 'Cancel'}
+        </button>
+      }
+    >
+      <div className="unpack-body" data-testid="downloading-project">
+        <p id="download-status" className="unpack-status" role="status">
+          {cancelling ? 'The project isn’t opened. The files already downloaded stay on this Mac.' : 'Some of this project’s files are stored only in the cloud, so they’re downloaded before it opens.'}
+        </p>
+        <div className="sr-only" role="status">
+          {told.current?.text ?? ''}
+        </div>
+        <div className="unpack-progress">
+          {cancelling ? (
+            <div className="unpack-bar retired" aria-hidden="true" />
+          ) : (
+            <div className="unpack-bar" role="progressbar" aria-label="Files downloaded" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-valuetext={count}>
+              <span style={{ width: `${total > 0 ? Math.min(100, (done / total) * 100) : 0}%` }} />
+            </div>
+          )}
+          <div className="unpack-count" aria-hidden="true">
+            <Spinner decorative />
+            <span>{cancelling ? 'Stopping the download…' : `Downloading from the cloud… ${count}`}</span>
+            {elapsed && !cancelling && <span className="elapsed">{elapsed}</span>}
+          </div>
+        </div>
+        <div className="path-group">
+          <div className="field-label">Project folder</div>
+          <PathReadout path={downloading.dir} />
         </div>
       </div>
     </Modal>

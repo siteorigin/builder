@@ -385,7 +385,9 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     drive.refuses = false;
     setCloudFiles({
       cloudOnly: async (dir) => (drive.looks++, drive.evicted.has(dir) && !drive.kept.has(dir)),
-      keepLocal: async (...dirs) => (drive.refuses ? false : (dirs.forEach((d) => drive.kept.add(d)), true))
+      keepLocal: async (...dirs) => (drive.refuses ? false : (dirs.forEach((d) => drive.kept.add(d)), true)),
+      cloudOnlyFiles: async () => [],
+      download: async () => true
     });
   });
   afterEach(() => setCloudFiles(null));
