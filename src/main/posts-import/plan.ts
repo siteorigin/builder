@@ -1849,7 +1849,7 @@ function pictureKeeper(item: { title: string; key: string }, media: Map<string, 
       const named = first.length > 80 ? `${first.slice(0, 80)}…` : first;
       notes.push(count > 1 ? `${count} pictures it shows (${named} and ${count - 1} more) were left out, each because ${problem}.` : `A picture it shows (${named}) was left out: ${problem}.`);
     }
-    const others = reasons.slice(MAX_REASONS_NOTED).reduce((n, [, g]) => n + g.pictures.size, 0);
+    const others = new Set(reasons.slice(MAX_REASONS_NOTED).flatMap(([, g]) => [...g.pictures])).size;
     if (others) notes.push(`${others} more ${others === 1 ? 'picture it shows was' : 'pictures it shows were'} left out for other reasons.`);
   };
   return { keep, noted };

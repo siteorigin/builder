@@ -235,14 +235,14 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const up = (f: string) => `https://old.example/wp-content/uploads/2020/01/${f}`;
     writeFileSync(
       join(dir, 'export.xml'),
-      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version><item><title>Visit</title><link>https://old.example/visit/</link><content:encoded><![CDATA[<p>Find us.</p><figure><img src="${up('shop.jpg')}" alt="Shop"><figcaption>Our shop</figcaption></figure><img src="${up('broken.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>9</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type><wp:postmeta><wp:meta_key>_yoast_wpseo_opengraph-image</wp:meta_key><wp:meta_value>${up('shop.jpg')}</wp:meta_value></wp:postmeta></item><item><title>About</title><link>https://old.example/about-shop/</link><content:encoded><![CDATA[<p>Us.</p><img src="${up('broken-300x200.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>10</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type></item></channel></rss>`
+      `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://old.example</link><wp:wxr_version>1.2</wp:wxr_version><item><title>Visit</title><link>https://old.example/visit/</link><content:encoded><![CDATA[<p>Find us.</p><figure><img src="${up('shop.jpg')}" alt="Shop"><figcaption>Our shop</figcaption></figure><img src="${up('broken.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>9</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type><wp:postmeta><wp:meta_key>_yoast_wpseo_opengraph-image</wp:meta_key><wp:meta_value>${up('shop.jpg')}</wp:meta_value></wp:postmeta></item><item><title>Visit</title><link>https://old.example/about-shop/</link><content:encoded><![CDATA[<p>Us.</p><img src="${up('broken-300x200.jpg')}" alt="Broken">]]></content:encoded><wp:post_id>10</wp:post_id><wp:status>publish</wp:status><wp:post_type>page</wp:post_type></item></channel></rss>`
     );
     const p = await review(c, join(dir, 'export.xml'));
     expect([p.problems, p.pictures, p.pages.map((x) => [x.route, x.notes])]).toEqual([[], 2, [['/visit/', []], ['/about-shop/', []]]]);
     const r = await c.commitPostImport(p.id, key(), false);
     // One file two references name is one picture not added, with both places.
     expect(r).toMatchObject({ ok: true, importedPages: 2 });
-    expect(r.notes).toMatchObject([{ file: 'broken.jpg', posts: ['Visit', 'About'] }]);
+    expect(r.notes).toMatchObject([{ file: 'broken.jpg', posts: ['Visit', 'Visit'] }]);
     const state = c.snapshot()!.state;
     const visit = Object.values(state.pages).find((x) => x.route === '/visit/')!;
     const shop = Object.values(state.assets.assets).find((a) => a.originalName === 'shop.jpg')!;
@@ -429,6 +429,27 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     expect(await c.refreshPostImport(r.preview.id, key(), ['post'], 'skip')).toEqual({ ok: false, message: 'There are no pictures to download from the old site.' });
     expect(asked).toEqual([MISSING]);
     expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+  });
+
+  it('counts one failed picture once, however its address is written and wherever it goes (#3647)', async () => {
+    const c = await open();
+    const { asked, fetchImage } = fetcher(async () => {
+      throw new AdapterError('image', 'a picture could not be loaded (404)');
+    });
+    c.postMediaFetch = fetchImage;
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = await exportFolder();
+    // Spring menu shows it too, by its old http:// address.
+    const xml = readFileSync(join(dir, 'export.xml'), 'utf8');
+    const twice = xml.replace('Our spring menu is here.', `<img src="${MISSING.replace('https:', 'http:')}">Our spring menu is here.`);
+    expect(twice).not.toBe(xml);
+    writeFileSync(join(dir, 'export.xml'), twice);
+    const first = await review(c, join(dir, 'export.xml'));
+    expect([first.missing.length, first.missingCount]).toEqual([2, 1]);
+    const r = await c.refreshPostImport(first.id, key(), ['post'], 'skip');
+    if (!r.ok) throw new Error(r.message);
+    expect(asked).toEqual([MISSING]);
+    expect([r.preview.missing.length, r.preview.missingCount, r.preview.downloads?.failed]).toEqual([2, 1, 1]);
   });
 
   it('downloads only what the review offered, whatever the export names when it is read again', async () => {

@@ -548,7 +548,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     const allMissing = missing.every((m) => m.problem === NOT_IN_FOLDER);
     // The posts and pages the pictures belong in, each counted once.
     const affected = new Set([...notes.flatMap((note) => note.posts), ...missing.map((m) => m.post)]).size;
-    const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + lostCount === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without them`);
+    const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + lostCount === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without ${notes.length + lostCount === 1 ? 'it' : 'them'}`);
     const dlSaid = downloadFailed ? `, ${downloadFailed === lostCount ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : '';
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
     const menuSaid = done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? blogMenuSaid(done, offer) : '';
