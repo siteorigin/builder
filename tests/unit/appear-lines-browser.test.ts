@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { chromium, webkit, type Browser, type BrowserContextOptions, type BrowserType, type Page, type Route } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { APPEAR_CSS, appearJs } from '@generator/appear';
+import { appearCss, appearJs } from '@generator/appear';
 
 const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
 
@@ -101,7 +101,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${appearJs()}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${BASE_CSS}\n${APPEAR_CSS}\n${extraCss}</style></head><body><main>${BODY}${SPACER}</main>${script}</body></html>`;
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${BASE_CSS}\n${appearCss()}\n${extraCss}</style></head><body><main>${BODY}${SPACER}</main>${script}</body></html>`;
     let held: Route | null = null;
     let released = !hold;
     const serve = (route: Route) => route.fulfill({ status: 200, contentType: 'font/woff2', body: FONT });

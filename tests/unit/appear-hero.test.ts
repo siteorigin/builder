@@ -181,7 +181,7 @@ describe('gated entrances read per placement', () => {
     }
   });
 
-  it('reads every gate a component declares, once each, for words and settle alike', () => {
+  it('reads every gate a component declares, once each, for words, lines and settle alike', () => {
     const { def } = withHero('hero.centered');
     const gates = [
       "data-appear={headingEntrance === 'words' ? 'words' : undefined}",
@@ -200,6 +200,15 @@ describe('gated entrances read per placement', () => {
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'settle' })).toBe(true);
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'words' })).toBe(false);
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: { $entry: 'field.entrance' } })).toBe(true);
+    // A heading gated on its line reveal is read as its word reveal is.
+    const lines: ComponentDefinition = {
+      ...def,
+      properties: { ...def.properties, titleEntrance: { type: 'enum', label: 'Title entrance', default: 'none', options: [{ value: 'none', label: 'None' }, { value: 'lines', label: 'Lines' }] } as never },
+      source: `${def.source}\n<h2 data-appear={titleEntrance === 'lines' ? 'lines' : undefined}>b</h2>`
+    };
+    expect(codeEntrances(lines)).toMatchObject({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }, { prop: 'titleEntrance', preset: 'lines' }] });
+    expect(gateOpen(lines, { headingEntrance: 'none', titleEntrance: 'none' })).toBe(false);
+    expect(gateOpen(lines, { headingEntrance: 'none', titleEntrance: 'lines' })).toBe(true);
   });
 
   it('reads a definition changed in place again', () => {

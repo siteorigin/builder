@@ -40,10 +40,9 @@ const MAX_STEP = 6;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;
-/** A heading's lines: the same, and how long each takes to rise. */
+/** A heading's lines: the same (each rises at the site's speed, as other entrances play). */
 const LINE_GAP_MS = 110;
 const LINE_SPREAD_MS = 350;
-const LINE_MS = 600;
 /** How far, in CSS px, a word may sit from where it was written before splitting would show: subpixel rounding only. */
 const LINE_SLACK = 0.5;
 
@@ -143,7 +142,7 @@ ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state=
   [data-appear-lines][data-appear-state] [data-so-line], [data-appear-lines][data-appear-state] [data-so-line] > span { display: block; }
   [data-appear-lines][data-appear-state="running"]:not(:focus-within) { animation: none; }
   [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-so-line] { clip-path: inset(calc(-0.1em - var(--so-line-top, 0px)) -1em calc(-0.1em - var(--so-line-bottom, 0px)) -1em); }
-  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-so-line] > span { animation: so-appear-line ${LINE_MS / 1000}s cubic-bezier(0.22, 1, 0.36, 1) var(--so-line-delay, 0ms) backwards; }
+  [data-appear-lines][data-appear-state="running"]:not(:focus-within) [data-so-line] > span { animation: so-appear-line ${DURATION} cubic-bezier(0.22, 1, 0.36, 1) var(--so-line-delay, 0ms) backwards; }
 ${revealRules()}
 }
 `;
@@ -499,7 +498,7 @@ export function observeAppear() {
 		if (widths) widths.observe(el);
 		// Fonts the split itself sent for (a rule for the lines' own spans) are not the ones they were found in.
 		if (document.fonts && !fontsLoading()) run.fonts = document.fonts.ready;
-		run.timer = setTimeout(() => clear(el), start + ${LINE_SPREAD_MS} + ${LINE_MS} + 2000);
+		run.timer = setTimeout(() => clear(el), start + ${LINE_SPREAD_MS} + ${APPEAR_TIMING.leisurely.duration} + 2000);
 		return true;
 	};
 	/** Splits a heading as its entrance asks, its first word or line \`start\` ms in; anything else comes in whole. */
