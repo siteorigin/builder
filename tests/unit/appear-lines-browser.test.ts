@@ -429,13 +429,27 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
     const { page, close } = await open({ extraCss: SLOW });
     try {
       await enter(page, '#long');
-      await page.emulateMedia({ media: 'print' });
-      const printed = await page.evaluate<Array<{ animation: string; display: string; clip: string }>>(
-        `[...${q('#long')}.querySelectorAll('[data-so-line], [data-so-line] > span')].map((s) => { const cs = getComputedStyle(s); return { animation: cs.animationName, display: cs.display, clip: cs.clipPath }; })`
+      // Lines held as they rise, built by hand so nothing ends them when print lays the page out anew (a heading whose
+      // size changes mid-run is shown whole, as the observer does for #long below).
+      await page.evaluate(
+        `document.querySelector('main').insertAdjacentHTML('afterbegin', '<h2 id="held" data-appear-lines data-appear-state="running"><span data-so-line><span>Homes built around </span></span><span data-so-line><span>the way you live</span></span></h2>')`
       );
-      expect(printed.length).toBeGreaterThan(0);
+      const looks = () =>
+        page.evaluate<Array<{ animation: string; display: string; clip: string }>>(
+          `[...${q('#held')}.querySelectorAll('[data-so-line], [data-so-line] > span')].map((s) => { const cs = getComputedStyle(s); return { animation: cs.animationName, display: cs.display, clip: cs.clipPath }; })`
+        );
+      const onScreen = await looks();
+      expect(onScreen).toHaveLength(4);
+      expect(onScreen.every((s) => s.display === 'block')).toBe(true);
+      expect(onScreen.some((s) => s.animation === 'so-appear-line')).toBe(true);
+      await page.emulateMedia({ media: 'print' });
+      const printed = await looks();
+      expect(printed).toHaveLength(4);
       expect(printed.every((s) => s.animation === 'none' && s.display === 'inline' && s.clip === 'none')).toBe(true);
+      // The real heading reads in full and shows, split or whole.
+      await page.waitForTimeout(150);
       expect(normal(await page.evaluate<string>(`${q('#long')}.textContent`))).toBe(LONG);
+      expect((await read(page, '#long')).opacity).toBe('1');
     } finally {
       await close();
     }
