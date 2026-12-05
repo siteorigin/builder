@@ -622,7 +622,7 @@ export function resolveTable(value: unknown, ctx: ResolveContext): ResolvedTable
     return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
   });
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => ({
-    id: r.id as string,
+    id: typeof r.id === 'string' ? r.id : '',
     cells: Object.fromEntries(
       columns.map((c) => [
         c.id,

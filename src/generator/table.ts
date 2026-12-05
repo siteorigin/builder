@@ -39,6 +39,9 @@ export const TABLE_SVELTE = String.raw`<script>
 	let { table = null, caption = '', label = '', rowHeaders = false, class: className = '', ...rest } = $props();
 
 	const uid = $props.id();
+	// Other attributes (an id, data-*) go on the region; its role, its place in the tab order and its name are its own,
+	// however a caller spells them.
+	const attrs = $derived(Object.fromEntries(Object.entries(rest).filter(([k]) => !/^(role|tabindex|aria-label|aria-labelledby)$/i.test(k))));
 	const isEntry = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 	const text = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
 	const columns = $derived((Array.isArray(table?.columns) ? table.columns : []).filter((c) => isEntry(c) && typeof c.id === 'string'));
@@ -73,7 +76,7 @@ export const TABLE_SVELTE = String.raw`<script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
-	{...rest}
+	{...attrs}
 	class={['so-table__scroll', pinned && 'so-table__scroll--pinned', className]}
 	style:--so-table-columns={pinned ? columns.length : undefined}
 	role="region"
@@ -133,6 +136,8 @@ export const TABLE_SVELTE = String.raw`<script>
 		text-align: start;
 		vertical-align: top;
 		overflow-wrap: normal;
+		/* The widths below include the padding, whatever the theme's own reset says. */
+		box-sizing: border-box;
 	}
 	.so-table__cell:where(:first-child) {
 		padding-inline-start: 0;

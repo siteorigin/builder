@@ -49,7 +49,7 @@ ordinary site source (`libraryFiles` in `src/generator/index.ts`): `Link.svelte`
 `Table.svelte` draws a `table` property: `<Table table={timetable} caption="Weekly workshops" rowHeaders />`. It
 gives column and row headers their scopes, scrolls a wide table inside a keyboard-reachable region named by its
 `caption`, else its `label` (the section's heading, say), else the visitor text `tableRegion`, pins the row headings
-while the rest scrolls, aligns columns to their logical side, keeps figures in their own order on a right-to-left
+(`rowHeaders`, in a table of more than one column) while the rest scrolls, aligns columns to their logical side, keeps figures in their own order on a right-to-left
 page, draws links through `Link.svelte` and lays the table out for print. It takes the table as the component
 receives it, `ResolvedTableValue` in `src/shared/types.ts`: each cell's links resolved to
 `{ href, newTab?, rel?, download? }`, and a link whose target is gone dropped, leaving its words. The stored value,
