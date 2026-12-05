@@ -8,8 +8,9 @@ import { createMainLog, type MainLog } from './main-log';
  * never shows) can be read back afterwards. Nothing is sent anywhere. On in a build run from the source and with
  * Developer mode on (index.ts). Each traced launch writes its own file, named for when its trace started
  * (trace-2026-11-28T15-44-08-135Z.log), and the last few are kept, so launching again to look into a hang leaves the
- * hang's record. Past its size cap a launch's file moves aside to `.1` (replacing the one before), so the folder holds
- * at most two capped files for each launch kept. A launch that does not trace touches none of them.
+ * hang's record. Past its size threshold a launch's file moves aside to `.1` (replacing the one before), so each launch
+ * kept has two files of about that size at most (more only if the file cannot be moved). A launch that does not trace
+ * touches none of them.
  *
  * Each line is one synchronous append (main-log.ts), so the last steps before a hang or a crash are in it, timed from
  * the start: `2026-11-28T15:44:08.135Z [trace] +1203ms open: …`. While tracing, a main process that could not run
