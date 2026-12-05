@@ -4080,24 +4080,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await page.locator('.export-card:not(.secondary)').innerText()).toContain('Node.js server, ready to run');
   });
 
-  it('names Site type as Deployment names it, and leads to Deployment in Site settings (#2896)', async () => {
+  it('names Site type as Deployment names it, with no link out of the dialog (#2896, #3517)', async () => {
     await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
     expect(await page.getByTestId('publish-mode').innerText()).toContain('Site type');
-    const go = page.getByTestId('publish-open-deployment');
-    expect(await go.innerText()).toBe('Open Deployment settings');
-    await go.click();
-    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
-    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
-    // A site that runs on a server has its Deployment without Developer mode, and the link with it.
-    await page.context().close();
-    await open({ developer: false, setup: "window.__hook = 'src/hooks.server.ts';" });
-    await page.getByTestId('publish-open-deployment').click();
-    expect(await page.evaluate('window.__site')).toEqual(['site', 'deployment']);
-    // Outside Developer mode a static site has no Deployment section to lead to.
-    await page.context().close();
-    await open({ developer: false });
-    await page.getByTestId('publish-lock-in').waitFor();
     expect(await page.getByTestId('publish-open-deployment').count()).toBe(0);
+    expect(await page.getByTestId('publish-mode').locator('button.link-btn, a').count()).toBe(0);
   });
 
   describe('a static website’s public variables on this computer (#3041)', () => {
@@ -4682,9 +4669,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('makes Static site unavailable while an endpoint needs a server, naming it (#2525)', async () => {
     await open({ developer: true, state: full(), setup: "window.__routes = ['/api/hello']; window.__binding = { ...window.__binding, mode: 'full' };" });
     await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBe('true');
+    // The reason is not a standing line: it is said when Static site is pressed (#3517).
+    expect(await page.getByTestId('publish-static-blocked').count()).toBe(0);
+    await radio('Static site').click({ force: true });
     const why = page.getByTestId('publish-static-blocked');
     expect(await why.innerText()).toContain('Static site isn’t available: the API endpoint /api/hello isn’t set to prerender, so it needs a server.');
-    await radio('Static site').click({ force: true });
     expect(await page.evaluate('window.__applied.length')).toBe(0);
     // The full site still publishes.
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
@@ -4890,6 +4879,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => picked().innerText()).toBe('Your site has its own server hook, src/hooks.server.ts, so Site with server is recommended for it.');
       expect(await radio('Static site').getAttribute('aria-checked')).toBe('true');
       expect(await radio('Site with server').getAttribute('aria-checked')).toBe('false');
+      expect(await radio('Site with server').innerText()).toContain('Recommended');
       // The chosen one is explained under the compact row (#2866), unmarked: the line above recommends the other.
       expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Pages built ahead of time, which any host can serve. Right for business sites, blogs and portfolios.');
       expect(await mode.innerText()).not.toContain('The same setting as Deployment');
@@ -4902,7 +4892,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => radio('Site with server').getAttribute('aria-checked')).toBe('true');
       await expect.poll(() => picked().innerText()).toBe('Your site has its own server hook, src/hooks.server.ts, so it publishes with a server.');
       // The picked one, chosen, is marked.
-      expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Also runs your site’s own code on each visit, for the API endpoints and server hooks it has. Recommended for this site.');
+      expect(await page.getByTestId('publish-mode-about').innerText()).toBe('Also runs your site’s own code on each visit, for the API endpoints and server hooks it has.');
+      // The picked one is tagged on its segment, not in the line.
+      expect(await radio('Site with server').innerText()).toContain('Recommended');
+      expect(await radio('Static site').innerText()).not.toContain('Recommended');
       // A developer may still choose Static site for it: kept as chosen.
       await radio('Static site').click();
       await expect.poll(() => page.evaluate('window.__applied.length')).toBe(2);
