@@ -117,9 +117,23 @@ export interface IntegrationField {
   problem(v: string): string | null;
 }
 
+/** What a service is for, as Site settings groups and filters the ones not yet added, in the order it shows the groups. */
+export const INTEGRATION_CATEGORIES = [
+  { id: 'cookieless', label: 'No cookies', heading: 'Visit counts without cookies', note: 'These set no cookies unless you choose them. With Ask visitors for consent on, they still wait for it.' },
+  { id: 'behaviour', label: 'Heatmaps and recordings', heading: 'Heatmaps and recordings', note: 'These watch how visitors use a page and may set cookies. Where visitors must agree first, turn on Ask visitors for consent.' },
+  { id: 'advertising', label: 'Advertising', heading: 'Advertising and Google', note: 'These set cookies. Where visitors must agree first, turn on Ask visitors for consent.' }
+] as const;
+export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number]['id'];
+
 interface IntegrationBase {
   id: IntegrationId;
   name: string;
+  /** The group it is listed and filtered in. */
+  category: IntegrationCategory;
+  /** Its place in its group, the most used first (1). */
+  rank: number;
+  /** Other names and words it is searched by, in Site settings and the Command Menu. */
+  terms: readonly string[];
   /** What it does, as the list says before it is added. */
   summary: string;
   /** The service's own pages: where an account is made and its sites are managed, and where its docs say its setting is found. */
@@ -689,7 +703,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'fathom',
     name: 'Fathom Analytics',
-    summary: 'Privacy-first visit counts, without cookies.',
+    category: 'cookieless',
+    rank: 3,
+    terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'EU', 'GDPR'],
+    summary: 'Privacy-first visit counts.',
     links: { service: 'https://app.usefathom.com/', setting: 'https://usefathom.com/docs/script/embed' },
     fields: [
       {
@@ -714,7 +731,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'plausible',
     name: 'Plausible Analytics',
-    summary: 'Simple, open-source visit counts, without cookies.',
+    category: 'cookieless',
+    rank: 2,
+    terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'EU', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Simple, open-source visit counts.',
     links: { service: 'https://plausible.io/sites', setting: 'https://plausible.io/docs/plausible-script' },
     setup: `Add the site’s domain in Plausible too: it counts visits only to a site added there. To see the forms sent, add “${FORM_EVENT_NAME}” as a custom event goal in Plausible.`,
     fields: [
@@ -774,7 +794,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'simpleAnalytics',
     name: 'Simple Analytics',
-    summary: 'Privacy-first visit counts, without cookies.',
+    category: 'cookieless',
+    rank: 6,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR'],
+    summary: 'Privacy-first visit counts.',
     links: { service: 'https://dashboard.simpleanalytics.com/', setting: 'https://docs.simpleanalytics.com/script' },
     setup: 'Add the site’s domain in Simple Analytics too: it counts visits only to a website added there.',
     fields: [
@@ -802,7 +825,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'pirsch',
     name: 'Pirsch',
-    summary: 'Privacy-friendly visit counts, without cookies.',
+    category: 'cookieless',
+    rank: 7,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'EU', 'GDPR'],
+    summary: 'Privacy-friendly visit counts.',
     links: { service: 'https://dashboard.pirsch.io/', setting: 'https://docs.pirsch.io/get-started/frontend-integration' },
     fields: [
       {
@@ -827,7 +853,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'umami',
     name: 'Umami',
-    summary: 'Open-source visit counts and events, without cookies.',
+    category: 'cookieless',
+    rank: 4,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Open-source visit counts and events.',
     links: { service: 'https://cloud.umami.is/', setting: 'https://docs.umami.is/docs/collect-data' },
     fields: [
       {
@@ -873,7 +902,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'rybbit',
     name: 'Rybbit',
-    summary: 'Open-source visit counts and events, without cookies.',
+    category: 'cookieless',
+    rank: 8,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
+    summary: 'Open-source visit counts and events.',
     links: { service: 'https://app.rybbit.io/', setting: 'https://rybbit.com/docs/script' },
     fields: [
       {
@@ -914,6 +946,9 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'goatcounter',
     name: 'GoatCounter',
+    category: 'cookieless',
+    rank: 9,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted', 'free'],
     summary: 'Open-source visit counts, without cookies. Free for non-commercial sites.',
     links: { service: 'https://www.goatcounter.com/', setting: 'https://www.goatcounter.com/help/js' },
     fields: [
@@ -940,7 +975,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'cloudflare',
     name: 'Cloudflare Web Analytics',
-    summary: 'Free, privacy-first visit counts and page speed, without cookies.',
+    category: 'cookieless',
+    rank: 1,
+    terms: ['analytics', 'stats', 'tracking', 'cookieless', 'privacy', 'free', 'page speed', 'web vitals'],
+    summary: 'Free, privacy-first visit counts and page speed.',
     links: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
     setup: 'If the site is proxied through Cloudflare, set its Web Analytics up with the JS snippet, not automatic setup: Cloudflare’s own beacon would load before visitors are asked.',
     fields: [
@@ -962,6 +1000,9 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'clarity',
     name: 'Microsoft Clarity',
+    category: 'behaviour',
+    rank: 1,
+    terms: ['Microsoft', 'heatmaps', 'session recordings', 'session replay', 'analytics', 'cookies'],
     summary: 'Heatmaps and recordings of visitors’ sessions. Sets cookies.',
     links: { service: 'https://clarity.microsoft.com/projects', setting: 'https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup' },
     // Its own on the site's domain, as Clarity's cookie list names them: _clck (its user ID) and _clsk (the session).
@@ -998,7 +1039,10 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'googleAnalytics',
     name: 'Google Analytics',
-    summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
+    category: 'advertising',
+    rank: 1,
+    terms: ['analytics', 'stats', 'tracking', 'GA', 'GA4', 'gtag', 'Google', 'cookies'],
+    summary: 'Visits and how they use the site, in Google Analytics 4.',
     links: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' },
     setup: 'Keep Page changes based on browser history events on in the data stream’s Enhanced measurement settings, or pages opened without a reload go uncounted.',
     // gtag.js's own: _ga, a stream's _ga_<id>, _gid, and the throttling _gat (with a tag's suffix as gtag names it).
@@ -1031,6 +1075,9 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'googleAds',
     name: 'Google Ads',
+    category: 'advertising',
+    rank: 2,
+    terms: ['Google', 'AdWords', 'ads', 'advertising', 'conversion tracking', 'conversions', 'AW', 'gtag', 'cookies'],
     summary: 'Records the forms visitors send as a Google Ads conversion, so Google can optimize your campaigns. Sets cookies for advertising.',
     links: { service: 'https://ads.google.com/', setting: 'https://support.google.com/google-ads/answer/6331304' },
     setup: 'In Google Ads, make a website conversion action set up with code (Goals > Conversions), and copy the conversion ID and label from its event snippet’s send_to (AW-…/…).',
@@ -1096,6 +1143,9 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'posthog',
     name: 'PostHog',
+    category: 'behaviour',
+    rank: 2,
+    terms: ['product analytics', 'analytics', 'events', 'session recordings', 'session replay', 'heatmaps', 'autocapture', 'EU', 'open source'],
     summary: 'Product analytics: visits, events and, if you choose, session recordings and cookies.',
     links: { service: 'https://app.posthog.com/', setting: 'https://posthog.com/docs/libraries/js' },
     // Its own on the site's domain, with persistence localStorage+cookie: ph_<project API key>_posthog, which holds the
@@ -1181,6 +1231,9 @@ export const INTEGRATIONS: readonly Integration[] = [
   {
     id: 'matomo',
     name: 'Matomo',
+    category: 'cookieless',
+    rank: 5,
+    terms: ['analytics', 'stats', 'tracking', 'events', 'Piwik', 'cookieless', 'privacy', 'GDPR', 'open source', 'self-hosted'],
     summary: 'Open-source analytics, on Matomo Cloud or your own server, with or without cookies.',
     links: { service: 'https://matomo.org/login/', setting: 'https://matomo.org/faq/general/faq_19212/' },
     setup: 'Add the site’s address under Websites in Matomo too: the site ID is the one it gives.',
@@ -1259,6 +1312,23 @@ export const INTEGRATIONS: readonly Integration[] = [
     event: () => "(name, url) => (window._paq = window._paq || []).push(['trackEvent', 'Links', name, url])"
   }
 ];
+
+/** Words as a search compares them: lower case, without accents or punctuation. */
+const searchWords = (text: string): string[] => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/**
+ * Whether a service answers a search: each word typed starts a word of its name or of one of its terms, so "GA" finds
+ * Google Analytics without also finding every name with those letters inside it. Nothing typed finds every service.
+ */
+export function integrationMatches(i: Integration, query: string): boolean {
+  const words = searchWords(query);
+  if (!words.length) return !query.trim();
+  const own = searchWords([i.name, ...i.terms].join(' '));
+  return words.every((w) => own.some((o) => o.startsWith(w)));
+}
+
+/** What the Command Menu's Integrations entry is found by besides its label: every service's name and terms. */
+export const integrationKeywords = (): string => [...new Set(INTEGRATIONS.flatMap((i) => [i.name, ...i.terms]))].join(' ');
 
 /** An integration by its key. */
 export const integration = (id: IntegrationId): Integration => INTEGRATIONS.find((i) => i.id === id)!;

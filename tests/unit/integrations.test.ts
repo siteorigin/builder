@@ -15,7 +15,7 @@ import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { formEventsScript } from '@generator/form-events';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, googleTag, integration, integrationCookies, INTEGRATIONS, integrationHead, integrationProblem, integrationSettings, integrationStatus, PAGE_CHANGE_EVENT, quietRequest, rememberOwnIntegrations, tellsPageChanges } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, googleTag, integration, INTEGRATION_CATEGORIES, integrationCookies, INTEGRATIONS, integrationHead, integrationKeywords, integrationMatches, integrationProblem, integrationSettings, integrationStatus, PAGE_CHANGE_EVENT, quietRequest, rememberOwnIntegrations, tellsPageChanges } from '@shared/integrations';
 import { PAGE_CHANGES_JS } from '@generator/runtime-files';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
@@ -1155,5 +1155,33 @@ describe('telling a service of each page a visitor moves to (#3607)', () => {
     const before = policy();
     code = '(view) => window.views.push(view.url)';
     expect(policy()).not.toBe(before);
+  });
+});
+
+describe('finding a service', () => {
+  const found = (query: string) => INTEGRATIONS.filter((i) => integrationMatches(i, query)).map((i) => i.id);
+
+  it('matches the start of a word of its name or terms, in any case, every word typed', () => {
+    expect(found('')).toHaveLength(INTEGRATIONS.length);
+    expect(found('ga')).toEqual(['googleAnalytics']);
+    expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'matomo']);
+    expect(found('heatmaps')).toEqual(['clarity', 'posthog']);
+    expect(found('piwik')).toEqual(['matomo']);
+    expect(found('web vitals cloud')).toEqual(['cloudflare']);
+    expect(found('lytics')).toEqual([]);
+    expect(found('---')).toEqual([]);
+  });
+
+  it('puts every service in a category, at its own place there', () => {
+    const ids = INTEGRATION_CATEGORIES.map((c) => c.id) as readonly string[];
+    for (const i of INTEGRATIONS) expect(ids).toContain(i.category);
+    for (const c of ids) {
+      const ranks = INTEGRATIONS.filter((i) => i.category === c).map((i) => i.rank);
+      expect(new Set(ranks).size).toBe(ranks.length);
+    }
+  });
+
+  it('gives the Command Menu every service’s name and terms', () => {
+    for (const { name, terms } of INTEGRATIONS) for (const word of [name, ...terms]) expect(integrationKeywords()).toContain(word);
   });
 });
