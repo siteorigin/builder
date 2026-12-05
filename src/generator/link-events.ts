@@ -79,6 +79,20 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 		const t = String(text || '').replace(/\\s+/g, ' ').trim();
 		return t.length > MAX ? t.slice(0, MAX).replace(/[\\ud800-\\udbff]$/, '').trim() : t;
 	};
+	// The same link drawn again beside this one, past the page's markers and the spaces between: in text, one link
+	// whose words are partly bold or italic is an anchor for each part.
+	const beside = (a, back) => {
+		let n = back ? a.previousSibling : a.nextSibling, gap = '';
+		for (; n && (n.nodeType === 8 || (n.nodeType === 3 && !n.nodeValue.trim())); n = back ? n.previousSibling : n.nextSibling) if (n.nodeType === 3) gap = ' ';
+		return n && n.nodeType === 1 && n.localName === 'a' && n.getAttribute('href') === a.getAttribute('href') && n.getAttribute(ATTR) === a.getAttribute(ATTR) ? { n, gap } : null;
+	};
+	// All of a link's words, from its first part to its last.
+	const words = (a) => {
+		let first = a, text = '';
+		for (let m = beside(first, true); m; m = beside(first, true)) first = m.n;
+		for (let m = { n: first, gap: '' }; m; m = beside(m.n, false)) text += m.gap + m.n.innerText;
+		return text;
+	};
 	// A counted link with no name of its own is named by its words as a visitor sees them, else by what names it to
 	// assistive technology, else by its picture's description, else by the file it downloads or the site it goes to.
 	const named = (a) => {
@@ -88,7 +102,7 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 		try {
 			host = new URL(a.href).hostname;
 		} catch {}
-		for (const words of [a.innerText, a.getAttribute('aria-label'), byId, picture, a.getAttribute('download'), host]) if (line(words)) return line(words);
+		for (const name of [words(a), a.getAttribute('aria-label'), byId, picture, a.getAttribute('download'), host]) if (line(name)) return line(name);
 		return 'Link';
 	};
 	// Heard before anything on the page can stop it (the router following a link of this site's own address, a menu
