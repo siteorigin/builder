@@ -200,9 +200,17 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const clip = (t: string, max = 90) => (t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}…` : t);
 const matchCount = (n: number) => plural(n, 'match', 'matches');
 
-/** Where the matches are, in words: "on 3 pages, 2 entries, the shared footer and the site details", with how far a shared part reaches if asked. */
-function placesText(groups: MatchGroup[], withReach = false, samePages = false): string {
-  const pages = groups.filter((g) => !g.shared && !g.entry && !g.site && !g.layout).length;
+/** A list in words: "a", "a and b", "a, b and c". */
+const listed = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : (items[0] ?? ''));
+
+/**
+ * Where the matches are, in words: "on 3 pages, 2 entries, the shared footer and the site details", with how far a
+ * shared part reaches if asked. `namePages` names up to three pages instead of counting them ("on the Home and
+ * Contact pages"), for a receipt that says where a change landed.
+ */
+function placesText(groups: MatchGroup[], withReach = false, samePages = false, namePages = false): string {
+  const pageGroups = groups.filter((g) => !g.shared && !g.entry && !g.site && !g.layout);
+  const pages = pageGroups.length;
   const layouts = groups.filter((g) => g.layout).length;
   const entries = groups.filter((g) => g.entry).length;
   const site = groups.some((g) => g.site);
@@ -210,9 +218,9 @@ function placesText(groups: MatchGroup[], withReach = false, samePages = false):
   const reachOf = (g: MatchGroup) => (withReach ? ` (shown on ${plural(g.pages ?? 0, 'page')})` : '');
   // The header and footer read as one place only when they show on the same pages.
   const sharedPlaces = shared.length === 2 && samePages ? [`the shared header and footer${reachOf(shared[0])}`] : shared.map((g) => `the shared ${g.shell}${reachOf(g)}`);
-  const places = [...(pages ? [plural(pages, 'page')] : []), ...(entries ? [plural(entries, 'entry', 'entries')] : []), ...(layouts ? [plural(layouts, 'collection layout')] : []), ...sharedPlaces, ...(site ? ['the site details'] : [])];
-  const list = places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}` : places[0];
-  return `${pages || entries ? 'on' : 'in'} ${list}`;
+  const pagePlace = namePages && pages <= 3 ? `the ${listed(pageGroups.map((g) => clip(g.where, 48)))} ${pages === 1 ? 'page' : 'pages'}` : plural(pages, 'page');
+  const places = [...(pages ? [pagePlace] : []), ...(entries ? [plural(entries, 'entry', 'entries')] : []), ...(layouts ? [plural(layouts, 'collection layout')] : []), ...sharedPlaces, ...(site ? ['the site details'] : [])];
+  return `${pages || entries ? 'on' : 'in'} ${listed(places)}`;
 }
 
 /** A field's path inside its group, without repeating the group or the section. */
@@ -221,9 +229,45 @@ function pathOf(f: ContentField): string {
   return `${f.section} › ${f.label}`;
 }
 
+/** The one run of words a match sits in: a list's lines count as one field, any other field's parts each as their own. */
+const partOf = (m: ContentMatch) => (!m.field.rich && Array.isArray(m.field.value) ? m.field.key : `${m.field.key}\u0000${m.part}`);
+
 /** The words around a match, starting and ending on whole words. */
 const fromWord = (t: string) => t.replace(/^…\S*\s+/, '…');
 const toWord = (t: string) => t.replace(/\s+\S*…$/, '…');
+
+/**
+ * What a removal leaves, said where the words were: the whole field when it is short, otherwise the words either side
+ * of the join, so the line shows the seam rather than the field's unchanged opening.
+ */
+function leavesAround(result: string, before: string, max = 90, joinAt?: number): string {
+  const flat = result.replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  // Where the words were, in the field as it will read: from the match's own place when that is known, so a phrase that
+  // also comes earlier in the field never moves the window there.
+  let join: number;
+  if (joinAt !== undefined) join = Math.min(flat.length, result.slice(0, joinAt).replace(/\s+/g, ' ').trimStart().length);
+  else {
+    const tail = before.replace(/^…/, '').replace(/\s+/g, ' ').trimStart().slice(-24);
+    const at = tail ? flat.lastIndexOf(tail) : -1;
+    if (at < 0) return clip(flat, max);
+    join = at + tail.length;
+  }
+  const start = Math.max(0, Math.min(join - Math.floor(max / 2), flat.length - max));
+  const end = Math.min(flat.length, start + max);
+  let out = flat.slice(start, end);
+  if (start > 0) out = `…${out.replace(/^\S*\s+/, '')}`;
+  if (end < flat.length) out = `${out.replace(/\s+\S*$/, '')}…`;
+  return out;
+}
+
+/** Where Open takes a match, in words: the post writer, Site settings, the page's settings, or the page and the inspector. */
+function opensIn(f: ContentField): string {
+  if (f.entry) return 'the post writer';
+  if (f.destination?.kind === 'site' || f.destination?.kind === 'siteSection') return 'Site settings';
+  if (f.destination?.kind === 'pageSeo') return 'the page’s settings';
+  return 'the inspector';
+}
 
 function Check({ mixed, ...props }: InputHTMLAttributes<HTMLInputElement> & { mixed?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -271,7 +315,7 @@ function Excerpt({ m, preview, replacement, leaves }: { m: ContentMatch; preview
         {before}
         {preview ? (
           <>
-            <del>{m.match}</del>
+            <del className={removal ? 'find-gone' : undefined}>{m.match}</del>
             {removal ? <span className="sr-only"> (removed) </span> : <Becomes to={replacement} />}
           </>
         ) : (
@@ -373,6 +417,9 @@ interface Finished {
   review: { replacement: string; touched: boolean; picked: Picked | null };
 }
 
+/** What Find and replace searches, said the same way wherever the dialog says it. */
+const SCOPE = 'Search the words on every page, the shared header and footer, and each entry’s title, excerpt and text. Link addresses, the site’s name and description, and search titles and descriptions are searched too.';
+
 const mod = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
 /**
@@ -398,7 +445,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   // gains later (or one an edit moves) starts unticked.
   const [picked, setPicked] = useState<Picked | null>(resumed?.picked ?? null);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => resumed?.collapsed ?? new Set());
-  const [recent] = useState(resumed?.opened ?? null);
+  const [opened, setOpened] = useState(resumed?.opened ?? null);
   const [finished, setFinished] = useState<Finished | null>(resumed?.finished ?? null);
   const [busy, setBusy] = useState(false);
   const [applyFailed, setApplyFailed] = useState(false);
@@ -426,6 +473,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   }, [state, searched, matchCase, fields, sampleShown, sample]);
   const matches = useMemo(() => (state ? guestMatches(state, found, role, grant) : found), [state, found, role, grant]);
   const search = `${sampleShown ? `sample:${sample!.kind}\u0000` : ''}${searched}\u0000${matchCase}`;
+  // The match opened last is marked only in the search it was opened from, and only until a replace changes the site.
+  const openedIn = useRef(search);
+  const recent = opened && search === openedIn.current ? opened : null;
   // The search as typed right now (not as last settled), so Undo and stale notes compare against what the author sees.
   const liveSearch = `${sample && query === sample.query ? `sample:${sample.kind}\u0000` : ''}${query}\u0000${matchCase}`;
   searchRef.current = liveSearch;
@@ -474,13 +524,29 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     const seen = new Map<string, string[]>();
     for (const m of matches) {
       // A list's lines (opening periods) are one field: counted together.
-      const k = !m.field.rich && Array.isArray(m.field.value) ? m.field.key : `${m.field.key}\u0000${m.part}`;
+      const k = partOf(m);
       const ids = seen.get(k);
       if (ids) ids.push(m.id);
       else seen.set(k, [m.id]);
     }
     const out = new Map<string, string>();
     for (const ids of seen.values()) if (ids.length > 1) ids.forEach((id, i) => out.set(id, `${i + 1} of ${ids.length} in this field`));
+    return out;
+  }, [matches]);
+  // Two fields of one place that read the same (two sections alike) say which is which, in the order they come.
+  const twin = useMemo(() => {
+    const seen = new Map<string, string[]>();
+    for (const m of matches) {
+      const k = `${placeKey(m.field)}\u0000${m.kind}\u0000${pathOf(m.field)}`;
+      const keys = seen.get(k) ?? [];
+      if (!keys.includes(partOf(m))) keys.push(partOf(m));
+      seen.set(k, keys);
+    }
+    const out = new Map<string, string>();
+    for (const m of matches) {
+      const keys = seen.get(`${placeKey(m.field)}\u0000${m.kind}\u0000${pathOf(m.field)}`)!;
+      if (keys.length > 1) out.set(m.id, `${keys.indexOf(partOf(m)) + 1} of ${keys.length} with this name`);
+    }
     return out;
   }, [matches]);
 
@@ -606,10 +672,13 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   };
   const startReplacing = () => {
     setPicked({ search, ids: new Set(replaceableKeys), out: new Set() });
+    // Every chosen match is on show when the review opens: a group folded in Find would hide what is about to change.
+    setCollapsed(new Set());
     setReplacing(true);
     requestAnimationFrame(() => replaceRef.current?.focus());
   };
   const replace = async () => {
+    setOpened(null);
     if (!plan || !canReplace) return;
     // The button disables itself while this runs, so the keyboard waits in the field.
     replaceRef.current?.focus();
@@ -631,7 +700,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     const changed = chosen.filter((m) => !unchanged(m));
     const spellings = [...new Set(changed.map((m) => m.match))];
     setFinished({
-      text: `${removing ? 'Removed' : 'Replaced'} ${matchCount(effective)} ${placesText(groupsOf(changed), true, samePages)}.`,
+      text: `${removing ? 'Removed' : 'Replaced'} ${matchCount(effective)} ${placesText(groupsOf(changed), true, samePages, true)}.`,
       query: searched.trim(),
       search,
       from: spellings.slice(0, 3).join(' / '),
@@ -675,7 +744,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   /** Enter in Find goes to the results (or on to the replacement); Enter in Replace with goes to the action. */
   const toResults = () => {
     const list = listRef.current;
-    (list?.querySelector<HTMLElement>('ul:not([hidden]) .find-match :is(button, input):not(:disabled, [aria-disabled="true"])') ?? list?.querySelector<HTMLElement>('.find-toggle'))?.focus();
+    (list?.querySelector<HTMLElement>('ul:not([hidden]) .find-match :is(button, input):not(:disabled, [aria-disabled="true"])') ?? list?.querySelector<HTMLElement>('.find-toggle') ?? list?.querySelector<HTMLElement>('.find-empty button:not(:disabled)'))?.focus();
   };
   // Enter pressed while the search is still settling is honoured once the results it asked for are there.
   const enterWaiting = useRef(false);
@@ -716,7 +785,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const result = !finished
     ? ''
     : finished.phase === 'undone'
-      ? 'Undone. Everything is back as it was.'
+      ? finished.search === liveSearch
+        ? 'Undone. The site is back as it was, and the review is below to try again.'
+        : 'Undone. The site is back as it was.'
       : finished.phase === 'failed'
         ? 'That replacement could not be undone. History shows what changed since.'
         : finished.phase === 'undoing'
@@ -726,7 +797,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const q = searched.trim();
   const empty = !!q && settled && !matches.length;
   // Nothing found with Match case on: how many it would find without it, so the way out is only offered when it leads somewhere.
-  const caseless = useMemo(() => (state && empty && matchCase && !sampleShown ? findContent(state, searched, { matchCase: false }, fields).length : 0), [state, empty, matchCase, sampleShown, searched, fields]);
+  const caselessFound = useMemo(() => (state && empty && matchCase && !sampleShown ? findContent(state, searched, { matchCase: false }, fields) : []), [state, empty, matchCase, sampleShown, searched, fields]);
+  const caseless = caselessFound.length;
+  const differIn = caselessFound.every((m) => m.match.toLowerCase() === searched.trim().toLowerCase()) ? 'capitals' : 'capitals or accents';
   // Left out means left as it is: an unticked match that changes anyway (it follows a chosen one) is not among them.
   const leftOut = matches.filter((m) => !m.blocked && !ticked.has(keyOf(m)) && !knockOnFor(m)).length;
   const already = plan && !plan.error ? chosen.filter((m) => unchanged(m)).length : 0;
@@ -734,8 +807,10 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   // While reviewing, one account of the batch: everything found, then what happens to it.
   const facts = replacing
     ? [
-        !replaceable ? '' : chosen.length === matches.length && matches.length > 1 ? `all ${matches.length} chosen` : `${chosen.length} chosen`,
-        leftOut > 0 && chosen.length > 0 ? `${leftOut} left out` : '',
+        !replaceable ? '' : chosen.length < replaceable ? `${chosen.length} of ${replaceable} chosen` : replaceable > 1 ? `All ${replaceable} chosen` : '1 chosen',
+        // "4 of 5 chosen" already says one is left out, unless one of the unticked changes anyway.
+        leftOut > 0 && chosen.length > 0 && leftOut !== replaceable - chosen.length ? `${leftOut} left as ${leftOut === 1 ? 'it is' : 'they are'}` : '',
+        alsoChanges.length ? `also changes ${plural(alsoChanges.length, 'other field')}` : '',
         already ? `${already} already ${already === 1 ? 'reads' : 'read'} this way` : '',
         needInspector ? `${needInspector} ${needInspector === 1 ? 'needs' : 'need'} the inspector` : '',
         needWriter ? `${needWriter} ${needWriter === 1 ? 'needs' : 'need'} the writer` : '',
@@ -747,28 +822,42 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     : [];
   const emptyHead = doneHere ? `No matches left for “${q}”.` : `Nothing on the site matches “${q}”.`;
   const summary = !q ? (
-    'Search the words on every page, the shared header and footer and each entry’s title, excerpt and text, and where their links go, with the site’s name and description and each page’s and post’s search title and description.'
+    SCOPE
   ) : !settled ? (
     'Searching…'
   ) : !matches.length ? (
-    caseless && !doneHere ? `${emptyHead} ${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in capitals or accents.` : emptyHead
+    caseless && !doneHere ? `${emptyHead} ${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in ${differIn}.` : emptyHead
   ) : (
     <>
-      <strong>{matchCount(matches.length)}</strong> {placesText(groups, true, samePages)}
-      {facts.map((f, i) => (
-        <span key={f}>
-          {' '}
-          <span className="find-fact">
-            ·{' '}
-            <span className={i === 0 && replaceable ? 'find-fact-chosen' : undefined}>{f}</span>
-          </span>
+      {/* Where the matches are, then on a line of its own while reviewing, what happens to them. The reach of a shared
+          part is said once the review is open by its badge and the footer, so the first line stays one line. */}
+      <strong>{matchCount(matches.length)}</strong> {placesText(groups, !replacing, samePages)}.
+      {facts.length > 0 && (
+        <span className="find-facts">
+          {facts.map((f, i) => (
+            <span key={f} className={`find-fact${i === 0 && replaceable ? ' find-fact-chosen' : ''}`}>
+              {f}
+              {i < facts.length - 1 && (
+                <>
+                  <span className="find-fact-sep" aria-hidden>
+                    {' · '}
+                  </span>
+                  <span className="sr-only">, </span>
+                </>
+              )}
+            </span>
+          ))}
         </span>
-      ))}
-      {facts.length ? '' : '.'}
+      )}
     </>
   );
   const allCollapsed = groups.length > 0 && groups.every((g) => collapsed.has(g.key));
 
+  /** Leave the links the project refuses to empty out of the batch, so the rest can go ahead. */
+  const leaveOutLinks = () => {
+    setMany(chosen.filter((m) => refused.has(m.id)), false);
+    requestAnimationFrame(() => (actionRef.current && !actionRef.current.disabled ? actionRef.current : replaceRef.current)?.focus());
+  };
   // The footer says what the action will do, or what it is waiting for.
   const sharedChosen = plan && !plan.error ? groupsOf(chosen.filter((m) => !unchanged(m))).filter((g) => g.shared) : [];
   const inspectorHint = (
@@ -797,19 +886,16 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
       {guestRefusal} Leave that match out, or ask the host.
     </span>
   ) : replaceable && !chosen.length && settled ? (
-    <span className="find-foot-note">
-      <CircleAlert aria-hidden />
-      Choose at least one match to {verb.toLowerCase()}.
-    </span>
+    <span className="find-foot-note">Choose at least one match to {verb.toLowerCase()}.</span>
   ) : hasRefused && !canLeaveOutLinks ? (
     <span className="find-foot-note find-foot-refused">
       <CircleAlert aria-hidden />
       Type a new address for {refused.size === 1 ? 'this link' : `these ${refused.size} links`}.
     </span>
   ) : canLeaveOutLinks ? (
-    <span className="find-foot-note find-foot-refused">
-      <CircleAlert aria-hidden />
-      Leave out {refused.size === 1 ? 'the link' : `the ${refused.size} links`} to {verb.toLowerCase()} {matchCount(effective)}.
+    // The way past the refusal is the button beside the one it unblocks; this says what that one will then do.
+    <span className="find-foot-note">
+      {matchCount(effective)} can be {removing ? 'removed' : 'replaced'} without {refused.size === 1 ? 'the link' : 'the links'}.
     </span>
   ) : plan && !plan.error && chosen.length && !effective ? (
     <span className="find-foot-note">
@@ -834,7 +920,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
         ? `You can ${verb.toLowerCase()} the chosen matches now.`
         : `${removing ? 'Removing' : 'Replacing'} is available again.`;
   // A long list gets a row of its places, so every page is one click away without scrolling past the first.
-  const dense = settled && groups.length > 2 && matches.length > 10;
+  const dense = settled && groups.length > 2 && (matches.length > 10 || groups.length > 6);
   const jumpTo = (key: string) => {
     setCollapsed((c) => {
       const next = new Set(c);
@@ -866,6 +952,11 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
           <span className="grow find-foot" id={footId}>
             {footNote}
           </span>
+          {replacing && canLeaveOutLinks && !block && (
+            <button className="btn" onClick={leaveOutLinks}>
+              Leave out {refused.size === 1 ? 'the link' : `the ${refused.size} links`}
+            </button>
+          )}
           <button className="btn" onClick={close} disabled={busy}>
             Close
           </button>
@@ -885,7 +976,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
         </>
       }
     >
-      <div className={`col find-body${filled ? ' filled' : ''}`}>
+      <div className={`col find-body${filled ? ' filled' : ''}${replacing ? ' replacing' : ''}`}>
         <div className="find-fields">
           <label className="find-label" htmlFor={findId}>
             Find
@@ -910,7 +1001,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                 className="input find-input"
                 value={replacement}
                 readOnly={busy}
-                placeholder={touched && !plan?.error ? 'Empty: the words will be removed' : 'The new words'}
+                placeholder={touched ? 'Empty: the words will be removed' : 'The new words'}
                 aria-invalid={!!plan?.error}
                 aria-describedby={plan?.error ? errorId : undefined}
                 onKeyDown={onReplaceKey}
@@ -954,17 +1045,6 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                 <span className="grow">
                   {canLeaveOutLinks ? `${refused.size === 1 ? 'A link' : `${refused.size} links`} can’t be left empty. Type a new address, or leave ${refused.size === 1 ? 'it' : 'them'} out to remove only the words.` : plan.error}
                 </span>
-                {canLeaveOutLinks && (
-                  <button
-                    className="btn btn-sm"
-                    onClick={() => {
-                      setMany(chosen.filter((m) => refused.has(m.id)), false);
-                      replaceRef.current?.focus();
-                    }}
-                  >
-                    {refused.size === 1 ? 'Leave out the link' : 'Leave out the links'}
-                  </button>
-                )}
               </>
             )}
           </div>
@@ -1006,11 +1086,19 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
           <p className="find-summary" id={summaryId} role="status">
             {summary}
           </p>
+          {/* Both bulk choices while reviewing, so a mixed choice can go either way in one press. The one that would change
+              nothing is drawn unavailable but stays put, so the other never moves and focus never falls out of the dialog. */}
           {replacing && replaceable > 1 && (
-            <button className="btn btn-sm btn-ghost" disabled={!settled || busy} onClick={() => setMany(matches, chosen.length < replaceable)}>
-              {chosen.length < replaceable ? <ListChecks aria-hidden /> : <ListX aria-hidden />}
-              {chosen.length < replaceable ? 'Choose all' : 'Choose none'}
-            </button>
+            <>
+              <button className="btn btn-sm btn-ghost" disabled={!settled || busy} aria-disabled={chosen.length === replaceable || undefined} onClick={() => chosen.length < replaceable && setMany(matches, true)}>
+                <ListChecks aria-hidden />
+                Choose all
+              </button>
+              <button className="btn btn-sm btn-ghost" disabled={!settled || busy} aria-disabled={!chosen.length || undefined} onClick={() => chosen.length > 0 && setMany(matches, false)}>
+                <ListX aria-hidden />
+                Choose none
+              </button>
+            </>
           )}
           {groups.length > 1 && (
             <button className="btn btn-sm btn-ghost" disabled={!settled} onClick={() => setCollapsed(allCollapsed ? new Set() : new Set(groups.map((g) => g.key)))}>
@@ -1023,11 +1111,11 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
           <nav className="find-jump" aria-label="Places with matches">
             {groups.map((g) => {
               const allLocked = g.matches.every((m) => m.blocked);
-              const JumpIcon = allLocked ? Lock : g.entry ? Newspaper : !g.shared ? FileText : g.shell === 'footer' ? PanelBottom : PanelTop;
+              const JumpIcon = allLocked ? Lock : g.entry ? Newspaper : g.site ? Globe : !g.shared ? FileText : g.shell === 'footer' ? PanelBottom : PanelTop;
               const at = addresses.get(g.key);
               return (
                 <Tooltip key={g.key} label={placeName(g)} side="right">
-                  <button className={`find-jump-item${g.shared ? ' shared' : ''}${at ? ' addressed' : ''}`} disabled={!settled} onClick={() => jumpTo(g.key)} aria-label={`${placeName(g)}, ${matchCount(g.matches.length)}${allLocked ? `, ${lockedSay(g, 'all')}` : ''}`}>
+                  <button className={`find-jump-item${g.shared ? ' shared' : g.site ? ' site' : ''}${at ? ' addressed' : ''}`} disabled={!settled} onClick={() => jumpTo(g.key)} aria-label={`${placeName(g)}, ${matchCount(g.matches.length)}${allLocked ? `, ${lockedSay(g, 'all')}` : ''}`}>
                     <JumpIcon aria-hidden />
                     <span className="find-jump-name">{g.where}</span>
                     {at && <span className="find-address">{at}</span>}
@@ -1044,7 +1132,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               <div className="find-empty">
                 <Search aria-hidden />
                 <p className="find-empty-head">Search the whole site</p>
-                <p>Type words or an address to find them on every page, the shared header and footer and each entry’s title, excerpt and text, and where their links go.</p>
+                <p>{SCOPE}</p>
               </div>
             )}
             {empty && (
@@ -1057,9 +1145,11 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                   {doneHere
                     ? finished?.to.trim()
                       ? 'Search for the new words to see each place they landed.'
-                      : 'Every match you chose has been removed.'
+                      : finished?.to
+                        ? 'Every match you chose has been replaced.'
+                        : 'Every match you chose has been removed.'
                     : caseless
-                      ? `${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in capitals or accents.`
+                      ? `${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in ${differIn}.`
                       : 'Check the spelling, or try fewer words.'}
                 </p>
                 {doneHere && finished?.phase === 'done' && finished.to.trim() && (
@@ -1106,6 +1196,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               const count = !replacing ? matchCount(g.matches.length) : !eligible.length ? lockedText : `${on} of ${eligible.length} chosen${locked ? ` · ${lockedText}` : ''}${refusedIn ? ` · ${refusedIn} ${refusedIn === 1 ? 'needs' : 'need'} an address` : ''}`;
               const at = addresses.get(g.key);
               const GroupIcon = g.entry ? Newspaper : g.site ? Globe : !g.shared ? FileText : g.shell === 'footer' ? PanelBottom : PanelTop;
+              // Held matches that are all held for the same reason say it once, under the heading, not on every row.
+              const reasons = new Set(g.matches.flatMap((m) => (m.blocked ? [m.blocked] : [])));
+              const groupReason = replacing && locked > 1 && reasons.size === 1 ? [...reasons][0].replace(/^This /, eligible.length ? 'Each one with a lock ' : 'Each of these ') : null;
               return (
                 <section key={g.key} data-group={g.key} className="find-group" aria-label={`${placeName(g)}, ${g.reach.toLowerCase()}`}>
                   <h3 className={`find-group-head${!eligible.length ? ' locked' : ''}`}>
@@ -1141,7 +1234,13 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                       </span>
                       <span className="find-count">{count}</span>
                     </button>
-                    {g.entry && <span className="badge">{g.reach}</span>}
+                    {(g.entry || g.layout) && <span className="badge">{g.reach}</span>}
+                    {g.site && (
+                      <span className="badge amber">
+                        <Globe aria-hidden />
+                        {g.reach}
+                      </span>
+                    )}
                     {g.shared && (
                       <span className="badge green">
                         <GroupIcon aria-hidden />
@@ -1149,6 +1248,12 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                       </span>
                     )}
                   </h3>
+                  {groupReason && (
+                    <p className="find-note find-locked find-group-note" hidden={!open}>
+                      <Lock aria-hidden />
+                      {groupReason}
+                    </p>
+                  )}
                   <ul id={listId} hidden={!open}>
                     {g.matches.map((m, mi) => {
                       const name = pathOf(m.field);
@@ -1163,11 +1268,14 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                       const showDiff = preview && isOn && !same && !refusedLink && (!plan?.error || canLeaveOutLinks);
                       const note = isOn && !same && !plan?.error ? noteFor(m) : undefined;
                       const which = nth.get(m.id);
+                      const alike = twin.get(m.id);
                       // A removal says what the field is left with, worked out for every chosen match in it together.
                       const result = showDiff && !replacement ? literalResult(m, chosen, '') : undefined;
                       // A list's lines (opening periods) are said together: what the list is left with.
                       const shared = showDiff && !replacement && chosen.filter((c) => c.field.key === m.field.key && (c.part === m.part || (!m.field.rich && Array.isArray(m.field.value)))).length > 1;
-                      const leaves = note ? null : result !== undefined ? clip(result.replace(/\s+/g, ' ').trim()) : shared ? null : undefined;
+                      // A plain field's words before this match, less the chosen ones before it that go too, is where the seam falls.
+                      const joinAt = result !== undefined && (m.part === 't' || m.part === 'l') ? m.start - chosen.filter((c) => c.field.key === m.field.key && c.part === m.part && c.end <= m.start).reduce((n, c) => n + c.end - c.start, 0) : undefined;
+                      const leaves = note ? null : result !== undefined ? leavesAround(result, fromWord(m.before), 90, joinAt) : shared ? null : undefined;
                       // An unticked match that changes anyway, because it follows one that was chosen.
                       const follows = replacing && !isOn && !m.blocked ? knockOnFor(m) : undefined;
                       return (
@@ -1183,7 +1291,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                           <div className="grow find-match-text" id={rowId}>
                             <span className="find-where">
                               <Path name={shownName} />
+                              {alike && <span className="find-nth">· {alike}</span>}
                               {which && <span className="find-nth">· {which}</span>}
+                              {replacing && !m.blocked && !isOn && !follows && chosen.length > 0 && <span className="find-nth">· Left as it is</span>}
                               {m.kind === 'link' && (
                                 <span className="find-kind">
                                   <Link2 aria-hidden /> Link address
@@ -1208,15 +1318,19 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                               </span>
                             )}
                             {note && <span className="find-note">{note}</span>}
-                            {m.blocked && (
-                              <span className="find-note find-locked">
-                                {!replacing && <Lock aria-hidden />}
-                                {m.blocked}
-                              </span>
+                            {m.blocked && groupReason ? (
+                              <span className="sr-only">{m.blocked}</span>
+                            ) : (
+                              m.blocked && (
+                                <span className="find-note find-locked">
+                                  {!replacing && <Lock aria-hidden />}
+                                  {m.blocked}
+                                </span>
+                              )
                             )}
                           </div>
-                          <Tooltip state={!opens(m) ? GUEST_CANT_OPEN : m.field.entry ? 'Show it in the post writer' : 'Show it on the page and in the inspector'}>
-                            <button className="btn btn-sm btn-ghost" disabled={busy || finished?.phase === 'undoing' || !opens(m)} aria-label={m.field.entry ? `Open ${name} in the post writer` : `Open ${name} in the inspector`} aria-describedby={opens(m) ? rowId : undefined} onClick={() => openMatch(m)}>
+                          <Tooltip state={!opens(m) ? GUEST_CANT_OPEN : opensIn(m.field) === 'the inspector' ? 'Show it on the page and in the inspector' : `Show it in ${opensIn(m.field)}`}>
+                            <button className="btn btn-sm btn-ghost" disabled={busy || finished?.phase === 'undoing' || !opens(m)} aria-label={`Open ${placeName(g)}, ${name}${alike ? `, ${alike}` : ''}${which ? `, match ${which.replace(' in this field', '')}` : ''}, in ${opensIn(m.field)}`} aria-describedby={opens(m) ? rowId : undefined} onClick={() => openMatch(m)}>
                               <PanelRightOpen /> Open
                             </button>
                           </Tooltip>
