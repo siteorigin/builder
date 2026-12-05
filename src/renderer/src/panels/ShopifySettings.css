@@ -410,6 +410,21 @@
     margin-right: 4px;
   }
 
+  /* The server endpoints (#3603): what they do, the token, then the action, each set apart from the next. The group's
+     own 2px stacking reads as one block of text here. */
+  .ss-group.shopify-endpoints {
+    gap: 12px;
+  }
+  /* The heading stays with what it heads. */
+  .shopify-endpoints > .ss-group-label {
+    margin-bottom: -6px;
+  }
+  .shopify-endpoints-about {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
   .shopify-files,
   .shopify-choices,
   .shopify-unresolved-list {

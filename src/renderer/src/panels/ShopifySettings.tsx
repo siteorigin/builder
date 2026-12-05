@@ -614,48 +614,58 @@ function EndpointsPart({ opening, connection, status, refresh, held, onChecked }
     </button>
   );
   const tokenField = live && (
-    <Field label="Private access token" hint={`Optional. Signs the endpoints in as a server (${SHOPIFY_TOKENS_PATH}), kept in the project’s .env as ${SHOPIFY_PRIVATE_TOKEN_ENV} and never shown again.`} controlId={`${id}-private`}>
+    <Field label="Private access token" hint={`Optional. Find it in ${SHOPIFY_TOKENS_PATH}.`} controlId={`${id}-private`}>
       <input id={`${id}-private`} className="input" type="password" value={token} autoComplete="off" spellCheck={false} readOnly={off} placeholder={hasToken ? 'Saved: paste a new one to replace it' : 'shpat_…'} onChange={(ev) => setToken(ev.target.value)} />
     </Field>
+  );
+  // The same list before and after installing; only an install has files to remark on.
+  const routes = (
+    <ul className="shopify-files">
+      {SHOPIFY_ENDPOINTS.map((x) => (
+        <li key={x.route}>
+          <code>
+            {x.method} {x.route}
+          </code>
+          {' '}
+          {none ? null : e.changed.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">changed by you</span> : e.missing.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">not there</span> : null}
+        </li>
+      ))}
+    </ul>
   );
   return (
     <div className="ss-group shopify-endpoints">
       <p className="ss-group-label">Server endpoints</p>
       {none ? (
         <>
-          <p className="shopify-text">Installs {SHOPIFY_ENDPOINTS.map((x) => x.route).join(', ')} in the site’s own code, so its pages can read the catalog and keep a visitor’s cart through the site’s server.</p>
+          <div className="shopify-endpoints-about">
+            <p className="shopify-text">Lets the site’s pages read the catalog and keep a visitor’s cart through its own server. Installing adds these to the site’s code:</p>
+            {routes}
+          </div>
           {tokenField}
           <div className="shopify-actions">{install('Install endpoints', 'Installed the Shopify endpoints.', true)}</div>
         </>
       ) : (
         <>
-          <ul className="shopify-files">
-            {SHOPIFY_ENDPOINTS.map((x) => (
-              <li key={x.route}>
-                <code>
-                  {x.method} {x.route}
-                </code>
-                {' '}
-                {e.changed.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">changed by you</span> : e.missing.some((f) => f.includes(`${x.route}/`)) ? <span className="shopify-file-note">not there</span> : null}
-              </li>
-            ))}
-          </ul>
+          {routes}
           {elsewhere && <p className="shopify-text shopify-error">{!e.declared ? 'An install stopped partway: a variable the endpoints read is not declared.' : e.domain ? `The endpoints name ${e.domain} in .env, not this store, so they answer nothing.` : 'The private token in .env names no store, so the endpoints answer nothing.'}</p>}
           {!elsewhere && live && <p className="shopify-text">{hasToken ? 'Signs in with the private token saved in .env.' : 'Signs in with the public token: give it a private token to sign in as a server.'}</p>}
           {tokenField}
-          <div className="shopify-actions">
-            {repair && install(e.missing.length > 0 ? 'Install the missing endpoints' : !e.declared ? 'Finish installing' : 'Point them at this store', 'The Shopify endpoints are set up for this store.', true)}
-            {live && !repair && (
-              <button type="button" className="btn btn-sm" disabled={off || !token.trim()} onClick={() => void run(() => api.project.shopifySetPrivateToken({ connectionId: connection.connectionId, privateToken: token.trim() }, opening), 'Replaced the private token.')}>
-                {hasToken ? 'Replace token' : 'Save token'}
-              </button>
-            )}
-            {live && hasToken && !repair && (
-              <button type="button" className="btn btn-sm" disabled={off} onClick={() => void run(() => api.project.shopifySetPrivateToken({ connectionId: connection.connectionId, privateToken: null }, opening), 'Removed the private token from .env.')}>
-                Remove token
-              </button>
-            )}
-          </div>
+          {/* A demo store with nothing to repair has no action: no empty row, which would take a gap of its own. */}
+          {(live || repair) && (
+            <div className="shopify-actions">
+              {repair && install(e.missing.length > 0 ? 'Install the missing endpoints' : !e.declared ? 'Finish installing' : 'Point them at this store', 'The Shopify endpoints are set up for this store.', true)}
+              {live && !repair && (
+                <button type="button" className="btn btn-sm" disabled={off || !token.trim()} onClick={() => void run(() => api.project.shopifySetPrivateToken({ connectionId: connection.connectionId, privateToken: token.trim() }, opening), 'Replaced the private token.')}>
+                  {hasToken ? 'Replace token' : 'Save token'}
+                </button>
+              )}
+              {live && hasToken && !repair && (
+                <button type="button" className="btn btn-sm" disabled={off} onClick={() => void run(() => api.project.shopifySetPrivateToken({ connectionId: connection.connectionId, privateToken: null }, opening), 'Removed the private token from .env.')}>
+                  Remove token
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
       <Progress text={busy ? 'Working…' : ''} />
