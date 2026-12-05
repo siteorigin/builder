@@ -14,10 +14,11 @@ import { partStyleControls, placementStyleControls } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { GenerationCache } from '@generator/cache';
-import { RUNTIME_DIR, STYLES_DIR, generateProject, overrideClass, pageFile } from '@generator/index';
+import { RUNTIME_DIR, STYLES_DIR, defFile as defFileOf, generateProject, overrideClass, pageFile } from '@generator/index';
 import { PARALLAX_CSS } from '@generator/parallax';
 import { staticHtmlVerdict } from '@generator/static-pages';
 import { componentDetail } from '@agent/context';
+import { eagerCodeImage } from '@generator/checks';
 import { renderRoute } from './fixtures/render-route';
 
 const HERO: AssetRecord = { id: 'a_hero', name: 'Harbour', file: 'static/assets/harbour.jpg', mime: 'image/jpeg', bytes: 1, width: 2400, height: 1600, hash: 'h', kind: 'image', createdAt: '' };
@@ -67,9 +68,9 @@ const route = (s: ProjectState, files = generateProject(s)) => renderRoute(files
 
 /** The parts a rendered page frames: each box's class list with its layer first, and each framed image's class list. */
 function framed(body: string): { boxes: string[]; images: string[]; layers: number } {
-  const boxes = [...body.matchAll(/<(?:section|div) class="([^"]*\bso-px\b[^"]*)"[^>]*>\s*<span class="so-px-layer\b[^"]*" aria-hidden="true"><\/span>/g)].map((m) => m[1]);
-  const images = [...body.matchAll(/<span class="([^"]*\bso-px-frame\b[^"]*)"/g)].map((m) => m[1]);
-  return { boxes, images, layers: body.split('so-px-layer').length - 1 };
+  const boxes = [...body.matchAll(/<(?:section|div) class="((?:[^"]* )?so-px(?: [^"]*)?)"[^>]*>\s*<span class="so-px-layer(?: [^"]*)?" aria-hidden="true"><\/span>/g)].map((m) => m[1]);
+  const images = [...body.matchAll(/<span class="((?:[^"]* )?so-px-frame(?: [^"]*)?)"/g)].map((m) => m[1]);
+  return { boxes, images, layers: body.split('"so-px-layer').length - 1 };
 }
 
 describe.each(CASES)("Foundation's $componentId", (c) => {
@@ -118,7 +119,7 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
       expect(rule).toMatch(/--so-bg-image: var\(--so-px-hide, /);
       expect(rule).toMatch(/--so-px-image: url\("\/assets\/harbour\.jpg"\)/);
       expect(rule).toContain('--so-px-scrim: var(--so-bg-scrim)');
-    }
+    } else expect(rule).not.toContain('--so-px-image');
     expect(css).not.toContain(overrideClass(other.id, c.part) + ' {\n\t--so-px');
     const body = await route(s, files);
     const seen = framed(body);
@@ -131,6 +132,9 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
       expect(seen.images[0]).toMatch(new RegExp(`^so-img so-img-frame so-px-frame hero__media ${cls}\\b`));
       expect(seen).toMatchObject({ boxes: [], layers: 0 });
     }
+    // The editor's preview tells the code the same, beside the part marks it picks parts by.
+    const preview = generateProject(s, { instrument: true }).get(pageFile(s.pages[s.site.homePageId]))!;
+    expect(preview).toContain(`so_px={${JSON.stringify({ [c.part]: true })}}`);
     // No script is added: the page is still served as plain HTML.
     expect(body).not.toContain('<script');
     expect(staticHtmlVerdict(s, s.site.homePageId)).toEqual({ static: true });
@@ -144,6 +148,11 @@ describe.each(CASES)("Foundation's $componentId", (c) => {
     const css = files.get(`${STYLES_DIR}/site.css`)!;
     expect(css).toContain('--so-px-shift: 6% !important');
     expect(css).toContain('--so-px-shift: 0% !important');
+    expect(css).toContain('--so-px-scale: 1 !important');
+    // A placement that only ever says None frames nothing.
+    const none = generateProject(parallax(base, one.id, c.part, 'none'));
+    expect(none.get(pageFile(base.pages[base.site.homePageId]))).not.toContain('so_px');
+    expect(none.get(`${STYLES_DIR}/site.css`)).not.toContain('@keyframes so-parallax');
     const cleared = parallax(parallax(s, one.id, c.part, null), one.id, c.part, null, 'phone');
     const after = generateProject(cleared);
     expect(after.get(pageFile(cleared.pages[cleared.site.homePageId]))).not.toContain('so_px');
@@ -168,7 +177,82 @@ describe("Foundation's other pictures", () => {
   it('offer no Parallax: the screenshot hero’s picture is a UI in a browser’s frame, and the banner’s band is the page’s ground', () => {
     const { def: shot } = twice({ componentId: 'hero.screenshot', part: 'media', frame: 'image' } as unknown as Case);
     for (const part of Object.keys(shot.parts)) expect(partStyleControls(shot, part) ?? [], part).not.toContain('parallax');
+    // Set anyway (a hand-edited project), it frames nothing: the code is told only of parts its manifest offers it on.
+    const { s, one } = twice({ componentId: 'hero.screenshot', part: 'media', frame: 'image' } as unknown as Case);
+    const files = generateProject(parallax(s, one.id, 'media', 'standard'));
+    expect(files.get(pageFile(s.pages[s.site.homePageId]))).not.toContain('so_px');
     const { def: cta } = twice(CASES[2]);
     expect(partStyleControls(cta, 'root')).not.toContain('parallax');
+  });
+});
+
+describe("Foundation's centred hero inside a design", () => {
+  const OTHER: AssetRecord = { ...HERO, id: 'a_other', name: 'Field', file: 'static/assets/field.jpg' };
+  /** A site whose Home places a design made from a centred hero, the hero's photograph and Parallax set as given. */
+  function wrapped(own: Record<string, unknown>) {
+    const { s: base, one } = twice(CASES[0]);
+    let s = base;
+    s.assets.assets.a_other = structuredClone(OTHER);
+    for (const [property, value] of Object.entries(own)) s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: one.id, partId: 'root', scope: 'base', property, value }]);
+    const made = applyOperations(s, [{ type: 'component.createFromNode', owner: pageOwner(s), nodeId: one.id, name: 'Our hero' } as EditOperation]);
+    s = made.state;
+    const design = s.components[made.results[0].definitionId as string];
+    const placed = Object.values(s.pages[s.site.homePageId].nodes).find((n) => n.kind === 'instance' && n.definitionId === design.id) as InstanceNode;
+    const nested = Object.values(design.tree!.nodes).find((n) => n.kind === 'instance') as InstanceNode;
+    return { s, design, placed, nested };
+  }
+  const allCss = (files: Map<string, string>) => [...files].filter(([p]) => p.endsWith('.css') || p.endsWith('.svelte')).map(([, v]) => v).join('\n');
+
+  it('frames the hero where the design’s own placement of it turns Parallax on', async () => {
+    const { s, design, nested } = wrapped({ parallax: 'standard' });
+    expect(nested.overrides?.root?.base).toMatchObject({ parallax: 'standard' });
+    const files = generateProject(s);
+    expect(files.get(defFileOf(design))).toContain(`so_px={${JSON.stringify({ root: true })}}`);
+    expect(framed(await route(s, files)).boxes).toHaveLength(1);
+  });
+
+  it('frames it where a placement of the design turns Parallax on for the part the hero is, so its photograph moves', async () => {
+    const { s: base, design, placed } = wrapped({});
+    expect(partStyleControls(design, 'root')).toContain('parallax');
+    let s = parallax(base, placed.id, 'root', 'subtle');
+    s = apply(s, [{ type: 'node.setStyle', owner: pageOwner(s), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
+    const files = generateProject(s);
+    expect(files.get(defFileOf(design))).toContain(`so_px={${JSON.stringify({ root: true })}}`);
+    const css = allCss(files);
+    expect(css).toContain(PARALLAX_CSS);
+    // The placement's photograph goes to the moving layer, and the box paints it only while the layer is hidden.
+    expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
+    expect(css).toMatch(/--so-bg-image: var\(--so-px-hide, url\("\/assets\/field\.jpg"\)\)/);
+    expect(framed(await route(s, files)).boxes).toHaveLength(1);
+  });
+
+  it('moves the photograph a placement of the design puts in place of the design’s own', () => {
+    const { s: base, placed } = wrapped({ backgroundImage: { assetId: 'a_hero' }, parallax: 'standard' });
+    const s = apply(base, [{ type: 'node.setStyle', owner: pageOwner(base), nodeId: placed.id, partId: 'root', scope: 'base', property: 'backgroundImage', value: { assetId: 'a_other' } }]);
+    const css = allCss(generateProject(s));
+    // Never painted still on the box while the design's photograph moves over it.
+    expect(css).not.toMatch(/--so-bg-image: url\("\/assets\/field\.jpg"\)/);
+    expect(css).toMatch(/--so-px-image: url\("\/assets\/field\.jpg"\)/);
+  });
+});
+
+describe('code that hands a Foundation part its frame itself', () => {
+  it('keeps the parallax rules and the image’s frame, as a design converted to code does once its design is gone', () => {
+    const { s, def } = twice(CASES[3]);
+    const before = generateProject(s);
+    expect(before.get(`${RUNTIME_DIR}/Image.svelte`)).not.toContain('frame = false');
+    // Code of the project's that places the split hero, telling it to frame its image (as converted code is written).
+    const converted = { ...def, id: 'c_converted', componentId: 'project.converted', name: 'Converted', owner: 'project' as const, source: def.source!.replace('</section>', '</section>\n<HeroSplit so_px={{ media: true }} />') };
+    const files = generateProject({ ...s, components: { ...s.components, [converted.id]: converted } });
+    expect(files.get(`${STYLES_DIR}/site.css`)).toContain(PARALLAX_CSS);
+    expect(files.get(`${RUNTIME_DIR}/Image.svelte`)).toContain('frame = false');
+  });
+});
+
+describe("Foundation's split hero image, framed", () => {
+  it('is still preloaded from the page’s head as the first section’s picture: its frame loads the same picture the same way', () => {
+    const { def } = twice(CASES[3]);
+    expect(def.source).toContain('frame={so_px?.media}');
+    expect(eagerCodeImage(def.source!, 'image', true)).toEqual({ thumbnail: false, sizes: '(min-width: 1024px) 59vw, 100vw' });
   });
 });

@@ -103,6 +103,9 @@ interface Read {
   layerDisplay: string;
   layerRadius: string;
   radius: string;
+  /** What the moving layer paints: the photograph in its ::before, the scrim, still, in its ::after. */
+  beforeImage: string;
+  afterImage: string;
 }
 /** Reads a box whose background moves in its layer (`so-px`), or an image framed in SoImage's frame. */
 const read = (cls: string) => `(() => {
@@ -110,13 +113,13 @@ const read = (cls: string) => `(() => {
   const r = el.getBoundingClientRect();
   // What follows the part's section on the page.
   const after = el.closest('section').nextElementSibling.getBoundingClientRect().top + scrollY;
-  const out = { top: r.top, height: r.height, doc: r.top + scrollY, after, radius: getComputedStyle(el).borderTopLeftRadius, hostImage: getComputedStyle(el).backgroundImage, layerDisplay: '', layerRadius: '' };
+  const out = { top: r.top, height: r.height, doc: r.top + scrollY, after, radius: getComputedStyle(el).borderTopLeftRadius, hostImage: getComputedStyle(el).backgroundImage, layerDisplay: '', layerRadius: '', beforeImage: '', afterImage: '' };
   const layer = el.querySelector(':scope > .so-px-layer');
   if (layer) {
     const before = getComputedStyle(layer, '::before');
     const m = before.transform === 'none' ? [1, 0, 0, 1, 0, 0] : before.transform.slice(before.transform.indexOf('(') + 1, -1).split(',').map(Number);
     const reach = (m[3] - 1) / 2 * r.height;
-    return { ...out, drift: m[5], covers: before.transform === 'none' || Math.abs(m[5]) <= reach + 0.5, transform: before.transform, layerDisplay: getComputedStyle(layer).display, layerRadius: getComputedStyle(layer).borderTopLeftRadius };
+    return { ...out, drift: m[5], covers: before.transform === 'none' || Math.abs(m[5]) <= reach + 0.5, transform: before.transform, layerDisplay: getComputedStyle(layer).display, layerRadius: getComputedStyle(layer).borderTopLeftRadius, beforeImage: before.backgroundImage, afterImage: getComputedStyle(layer, '::after').backgroundImage };
   }
   // The frame's inside, within its own border (the split hero's faint frame), which the picture must cover.
   const img = el.querySelector('img');
@@ -195,6 +198,10 @@ describe.runIf(ready)("Foundation's parallax in Chromium", { timeout: 30_000 }, 
           expect(reads[1].layerDisplay).toBe('block');
           expect(reads[1].hostImage).toBe('none');
           expect(reads[1].layerRadius).toBe(reads[1].radius);
+          // And paints the photograph, and over it the scrim, which never moves.
+          expect(reads[1].beforeImage).toMatch(/^url\("[^"]*harbour\.jpg"\)$/);
+          expect(reads[1].afterImage).toMatch(/^linear-gradient\(rgba\(0, 0, 0, 0\.6\)/);
+          expect(reads[1].afterImage).not.toContain('harbour');
         }
         if (key === 'cta') expect(parseFloat(reads[1].radius)).toBeGreaterThan(0);
       } finally {
