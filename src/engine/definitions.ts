@@ -484,6 +484,7 @@ export function setPropDefault(state: ProjectState, op: Op<'component.setPropDef
     schema.default = normalizeDefault(schema, r.value, state, label) as TableValue;
     return r.rowId ? { rowId: r.rowId } : r.columnId ? { columnId: r.columnId } : {};
   }
+  if (op.value === undefined) fail(`${label}: setPropDefault needs the new default as its value.`);
   // An object's default can change one field at a time; the fields left out keep theirs.
   (schema as { default: unknown }).default = normalizeDefault(schema, op.value, state, label, schema.type === 'object' ? schema.default : undefined);
   return {};

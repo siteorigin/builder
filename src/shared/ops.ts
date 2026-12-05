@@ -65,6 +65,9 @@ const TABLE_EDIT_FIELDS = {
   seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
 };
 
+/** A property's new default, as `component.setPropDefault` takes it whole (a model always sends it). */
+export const PROP_DEFAULT_VALUE = z.unknown().describe('The new default: what placements without a value of their own show, and what new placements start with.');
+
 export const OPS_VERSION = 1;
 
 /** Text up to one of TEXT_LIMITS, refused over it with its length and the limit (issue #226). */
@@ -1409,7 +1412,7 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('component.setPropDefault'),
     definitionId: z.string(),
     prop: z.string(),
-    value: z.unknown().describe('The new default: what placements without a value of their own show, and what new placements start with.'),
+    value: PROP_DEFAULT_VALUE.optional(),
     // The editor's table grid changes a table default one step at a time by row and column ID, in place of `value`, so
     // a step taken right after typing in a cell never puts back what the cell held before. Never offered to a model.
     tableEdit: z.object(TABLE_EDIT_FIELDS).strict().optional()

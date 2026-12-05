@@ -120,11 +120,24 @@ describe('editing a design’s default table by step', () => {
   it('is an operation the editor sends, never one offered to a model', () => {
     const { state, definitionId } = placed();
     const t = tableOf(state, definitionId);
-    expect(validateOperation(tableDefaultOp(definitionId, 'prices', { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' }))).toMatchObject({ ok: true });
+    expect(validateOperation(tableDefaultOp(definitionId, 'prices', { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' }))).toEqual({ ok: true, op: expect.anything() });
     expect(validateOperation(step(definitionId, { action: 'setCell', bogus: 1 })).ok).toBe(false);
     const apply = toolDefinitions().find((d) => d.name === 'apply_operations')!;
     expect(JSON.stringify(apply.parameters)).toContain('component.setPropDefault');
     expect(JSON.stringify(apply.parameters)).not.toContain('tableEdit');
+    // A model still sends the new default whole, every time.
+    expect(validateOperation({ type: 'component.setPropDefault', definitionId, prop: 'prices' }).ok).toBe(true);
+    expect(() => applyOperations(state, [{ type: 'component.setPropDefault', definitionId, prop: 'prices' } as EditOperation])).toThrow(/needs the new default/);
+    const found: Array<{ required?: string[] }> = [];
+    const walk = (v: unknown) => {
+      if (!v || typeof v !== 'object') return;
+      const o = v as { properties?: { type?: { const?: string } }; required?: string[] };
+      if (o.properties?.type?.const === 'component.setPropDefault') found.push(o);
+      for (const x of Object.values(v)) walk(x);
+    };
+    walk(apply.parameters);
+    expect(found).toHaveLength(1);
+    expect(found[0].required).toContain('value');
   });
 });
 
