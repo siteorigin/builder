@@ -12,6 +12,7 @@ import type { Plugin } from 'vite';
 import { maskSecrets, serializeBuildError } from './build-diagnostics';
 import { bundlePackages } from './bundle-packages';
 import { createTimer, formatMs, formatParts } from './create-timing';
+import { routeDebugOutput } from './debug-output';
 import { devPlugin } from './dev-plugin';
 import { firstPagePlugin } from './first-page';
 import { guardProjectFolder } from './folder-guard';
@@ -208,10 +209,12 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   idle = quiet;
   // Starting is work too: nothing is collected before the server listens, and nothing at all if it never does.
   const starting = quiet.begin();
+  // Its parts are traced as each begins, and their times sent on with the server created (create-timing.ts, #3416).
+  const timer = createTimer((message) => post({ type: 'trace', message }));
   try {
-    // Its parts are traced as each begins, and their times sent on with the server created (create-timing.ts, #3416).
-    const timer = createTimer((message) => post({ type: 'trace', message }));
-    const s = await vite.createServer({
+    // Resolved first, then created from what was resolved, as createServer does: so the config's resolution, which
+    // ends with its configResolved hooks all waited for at once, is timed apart from the server's setup.
+    const resolved = await vite.resolveConfig({
       root: dir,
       configFile: join(dir, 'vite.config.js'),
       logLevel: 'warn',
@@ -250,7 +253,9 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
         hasErrorLogged: () => false,
         hasWarned: false
       }
-    } as never);
+    } as never, 'serve');
+    timer.resolved();
+    const s = await vite.createServer(resolved);
     mark('runtime.serverCreated');
     const parts = timer.done();
     post({ type: 'create-parts', parts });
@@ -281,6 +286,7 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
     // transformed from now, ahead of it, while the browser fetches and runs what it already has.
     warmHomeClient(s, dir, home.route, quiet);
   } catch (e) {
+    timer.done();
     // Closed only once the failure has been said (#3264): the editor stops this process when it hears it, and the stop
     // waits for the close.
     unclosed = server;
@@ -367,6 +373,9 @@ port.on('message', async (ev) => {
   idle?.activity();
   try {
     if (m.type === 'start') {
+      // Vite's debug output, which the main process asks for only when the author opted into it (#3416), goes to the
+      // trace, never the server's log. Set up before Vite loads, as its debug package writes from the moment it does.
+      if (process.env.DEBUG) routeDebugOutput(process.stderr as never, (record) => post({ type: 'vite-debug', message: record }));
       marks = m.perf === true;
       mark('runtime.started');
       try {

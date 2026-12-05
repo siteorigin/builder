@@ -894,16 +894,14 @@ function createParts(value: unknown): CreatePartTime[] | null {
 /**
  * Vite's own debug output for the preview (#3416), opted into with SITEORIGIN_VITE_DEBUG: `1` (or `true`) for every
  * `vite:` namespace, or the namespaces to show (`vite:config,vite:deps`), handed to the preview's process as DEBUG.
- * Its lines go to the trace, not the server's log. Null when off.
+ * The preview's process sends each record to the trace, not the server's log (src/runtime/debug-output.ts), and only the
+ * trace: a record can hold any value of the project's config. Null when off.
  */
 export function viteDebugNamespaces(value = process.env.SITEORIGIN_VITE_DEBUG): string | null {
   const v = value?.trim();
   if (!v || v === '0' || v.toLowerCase() === 'false') return null;
   return v === '1' || v.toLowerCase() === 'true' ? 'vite:*' : v;
 }
-
-/** A debug line as Vite's debug package writes it to a pipe: the time, the namespace, then the message. */
-const DEBUG_LINE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z \S+ /;
 
 /** How long each step of a start took, the last one up to `now`, marked as where the start stopped. */
 function stepTimes(steps: PreviewStartMark[], now: number): string[] {
@@ -1057,7 +1055,7 @@ export class DevServer {
     const debug = viteDebugNamespaces();
     const proc = utilityProcess.fork(workerPath(), [], {
       cwd: this.dir,
-      env: projectEnv(debug ? { DEBUG: debug } : {}),
+      env: projectEnv(debug ? { DEBUG: debug, DEBUG_COLORS: '0' } : {}),
       execArgv: [`--js-flags=${DEV_SERVER_V8_FLAGS.join(' ')}`],
       serviceName: 'SiteOrigin project runtime',
       stdio: 'pipe'
@@ -1066,16 +1064,7 @@ export class DevServer {
     trace('preview', `forked worker ${worker} for ${this.dir}`);
     this.proc = proc;
     proc.stdout?.on('data', (d) => this.log('info', String(d)));
-    proc.stderr?.on('data', (d) => {
-      if (!debug) return this.log('error', String(d));
-      // Opted into Vite's debug output: its lines go to the trace, and what else it printed to the log as before.
-      const rest: string[] = [];
-      for (const line of String(d).split('\n')) {
-        if (DEBUG_LINE.test(line)) trace('vite debug', maskSecrets(line).slice(0, 600));
-        else rest.push(line);
-      }
-      if (rest.join('').trim()) this.log('error', rest.join('\n'));
-    });
+    proc.stderr?.on('data', (d) => this.log('error', String(d)));
     /** Reached ready: what it does from here is the running server's, not the start's. */
     let ready = false;
     /** The first error it reported while starting without the start failing (a plugin's stray rejection), and its line. */
@@ -1138,12 +1127,14 @@ export class DevServer {
           for (const fn of this.publishedListeners) fn(Number(m.revision), Number.isSafeInteger(m.ticket) ? (m.ticket as number) : 0);
         } else if (m.type === 'ready') {
           perf.mark('runtime.ready', { worker });
+          // Its first word that it is ready is the start's end: one said again is no second start.
+          const first = !ready;
           ready = true;
           settle();
           this.restarts = 0;
           const at = Date.now();
           // A slow start that worked leaves its timings where a person reporting it later will find them (#3416).
-          if (at - steps[0].at >= SLOW_START_MS) {
+          if (first && at - steps[0].at >= SLOW_START_MS) {
             const line = slowStartLine(steps, at, parts);
             trace('preview', line);
             slowStartLog?.(line);
@@ -1151,6 +1142,7 @@ export class DevServer {
           this.set({ state: 'ready', url: m.url! });
         } else if (m.type === 'log') this.log(m.level ?? 'info', said);
         else if (m.type === 'trace' && said) trace('preview worker', said.slice(0, 600));
+        else if (m.type === 'vite-debug' && said) trace('vite debug', maskSecrets(said).slice(0, 1800));
         else if (m.type === 'start-failed') {
           this.log('error', said);
           if (ready) return;

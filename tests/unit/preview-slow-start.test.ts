@@ -86,6 +86,20 @@ describe('a slow preview start that works (#3416)', () => {
     expect(traced.some((l) => l.includes('A preview start took'))).toBe(false);
   });
 
+  it('writes its line once, however often the worker says it is ready', async () => {
+    vi.useFakeTimers();
+    const logged: string[] = [];
+    setSlowStartLog((line) => logged.push(line));
+    const dev = new DevServer('/project');
+    const started = dev.start();
+    const w = workers[0];
+    await vi.advanceTimersByTimeAsync(SLOW_START_MS);
+    w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    await started;
+    w.emit('message', { type: 'ready', url: 'http://127.0.0.1:1' });
+    expect(logged).toHaveLength(1);
+  });
+
   it('logs the steps alone when the worker sent no parts it can read', async () => {
     vi.useFakeTimers();
     const logged: string[] = [];
@@ -113,26 +127,25 @@ describe('Vite’s own debug output, opted into (#3416)', () => {
     expect(viteDebugNamespaces('vite:config,vite:deps')).toBe('vite:config,vite:deps');
   });
 
-  it('is off unless asked for: no DEBUG, and what the worker prints is its log as before', async () => {
+  it('is off unless asked for: the preview gets no DEBUG', async () => {
     const dev = new DevServer('/project');
     void dev.start();
-    const w = workers[0];
     expect(forked[0].env?.DEBUG).toBeUndefined();
-    w.stderr.emit('data', '2026-12-05T10:00:00.000Z vite:config resolved\n');
-    expect(traced.some((l) => l.startsWith('vite debug:'))).toBe(false);
-    expect(dev.logs.map((l) => l.message)).toEqual(['2026-12-05T10:00:00.000Z vite:config resolved\n']);
     await dev.stop();
   });
 
-  it('hands the preview DEBUG and sends its debug lines to the trace, keeping everything else in the log', async () => {
+  it('hands the preview DEBUG when asked for, and traces each record it sends, masked, never in its log', async () => {
     vi.stubEnv('SITEORIGIN_VITE_DEBUG', '1');
     const dev = new DevServer('/project');
     void dev.start();
     const w = workers[0];
-    expect(forked[0].env?.DEBUG).toBe('vite:*');
-    w.stderr.emit('data', '2026-12-05T10:00:00.000Z vite:config resolved\n2026-12-05T10:00:00.002Z vite:deps scanning\nError: a real failure\n');
-    expect(traced.filter((l) => l.startsWith('vite debug:'))).toEqual(['vite debug: 2026-12-05T10:00:00.000Z vite:config resolved', 'vite debug: 2026-12-05T10:00:00.002Z vite:deps scanning']);
-    expect(dev.logs.map((l) => l.message.trim())).toEqual(['Error: a real failure']);
+    expect(forked[0].env).toMatchObject({ DEBUG: 'vite:*', DEBUG_COLORS: '0' });
+    w.emit('message', { type: 'vite-debug', message: '2026-12-05T10:00:00.000Z vite:config {\n  define: { KEY: "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" }\n}' });
+    const records = traced.filter((l) => l.startsWith('vite debug:'));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toContain('vite:config {\n  define');
+    expect(records[0]).not.toContain('abcdefghijklmnopqrstuvwxyz0123456789');
+    expect(dev.logs).toEqual([]);
     await dev.stop();
   });
 });

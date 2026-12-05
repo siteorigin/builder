@@ -1,25 +1,24 @@
 import type { Plugin } from 'vite';
 
 /**
- * Where creating the preview's dev server spends its time (#3416). `vite.createServer` is one call: it loads the config
- * file, runs every plugin's config hooks (SvelteKit's sync among them), resolves the config, sets up the file watcher
- * and the environments (each with its dependency optimizer), then runs every plugin's configureServer hook. Plugins
- * placed first and last in those hooks mark where one part ends and the next begins, timed here in the worker, so a
- * slow start is named by what it was doing.
- *
- * Vite runs `config` and `configureServer` hooks one after another, in order (`order: 'pre'` first, `'post'` last), and
- * calls the `configResolved` hooks all at once without waiting between them: so the wait for any of those is counted
- * with the server's setup that follows it.
+ * Where creating the preview's dev server spends its time (#3416). Creating it loads the config file, runs every
+ * plugin's config hooks (SvelteKit's sync among them), resolves the config (its configResolved hooks among it), sets
+ * up the file watcher and the environments (each with its dependency optimizer), runs every plugin's configureServer
+ * hook, then installs the server's middleware. Plugins placed first and last in the config and configureServer hooks,
+ * which Vite runs one after another (`order: 'pre'` first, `'post'` last), mark where one part ends and the next
+ * begins, and the worker marks the config resolved where `resolveConfig` returns: Vite calls the configResolved hooks
+ * all at once, so no hook of them marks their end. Timed here in the worker, so a slow start is named by what it was
+ * doing. A project's own plugin placed as early can run before the first marker, and is counted with the part before.
  */
 
 /** The parts, in the order createServer goes through them, each as the trace and the log name it. */
 export const CREATE_PARTS = {
   'config file': 'loading the config file',
   'config hooks': 'running the plugins’ config hooks',
-  'resolving config': 'resolving the config',
+  'resolving config': 'resolving the config and running its configResolved hooks',
   'server setup': 'setting up the watcher and environments',
   'configureServer hooks': 'running the plugins’ configureServer hooks',
-  finishing: 'finishing the server'
+  finishing: 'installing the server’s middleware'
 } as const;
 export type CreatePart = keyof typeof CREATE_PARTS;
 const ORDER = Object.keys(CREATE_PARTS) as CreatePart[];
@@ -31,37 +30,42 @@ export interface CreatePartTime {
 }
 
 export interface CreateTimer {
-  /** Given to createServer, first among its plugins: they mark the parts and change nothing. */
+  /** Given to Vite, first among its plugins: they mark the parts and change nothing. */
   plugins: Plugin[];
-  /** createServer has returned: the parts it went through, with how long each took. */
+  /** `resolveConfig` has returned: the server's setup begins. */
+  resolved(): void;
+  /** createServer has returned, or failed: the parts it went through, with how long each took. Nothing is marked after. */
   done(): CreatePartTime[];
 }
 
 /**
- * Time a createServer call that starts now. `said` hears each part as it begins, with how long the one before took, so
- * a part that never ends is the last one said.
+ * Time creating a server, starting now. `said` hears each part as it begins, with how long the one before took, so a
+ * part that never ends is the last one said.
  */
 export function createTimer(said: (message: string) => void, now: () => number = () => performance.now()): CreateTimer {
   const times: CreatePartTime[] = [];
   let current = 0;
   let since = now();
-  /** Part `next` begins now; a part reached again, or one before the current one, changes nothing. */
+  let finished = false;
+  /**
+   * Part `next` begins now. A part reached again, or one before the current one, changes nothing, and nor does any once
+   * the server is created: a restart Vite makes itself (its config file changed) runs these hooks again.
+   */
   const reach = (next: CreatePart) => {
     const index = ORDER.indexOf(next);
-    if (index <= current) return;
+    if (finished || index <= current) return;
     const at = now();
-    // Parts a marker was not reached for are counted with the one before (a newer Vite that runs a hook elsewhere).
-    times.push({ part: ORDER[current], ms: at - since });
-    const ended = ORDER[current];
+    // A part whose marker never came is counted with the one before (a newer Vite that runs a hook elsewhere).
+    const ended = { part: ORDER[current], ms: at - since };
+    times.push(ended);
     current = index;
     since = at;
-    said(`creating the server: ${CREATE_PARTS[next]} (${ended} took ${Math.round(times[times.length - 1].ms)} ms)`);
+    said(`creating the server: ${CREATE_PARTS[next]} (${ended.part} took ${Math.round(ended.ms)} ms)`);
   };
   const first: Plugin = {
     name: 'siteorigin-create-timing-first',
     enforce: 'pre',
     config: { order: 'pre', handler: () => reach('config hooks') },
-    configResolved: { order: 'pre', handler: () => reach('server setup') },
     configureServer: { order: 'pre', handler: () => reach('configureServer hooks') }
   };
   const last: Plugin = {
@@ -73,9 +77,13 @@ export function createTimer(said: (message: string) => void, now: () => number =
   said(`creating the server: ${CREATE_PARTS['config file']}`);
   return {
     plugins: [first, last],
+    resolved: () => reach('server setup'),
     done() {
-      const ms = now() - since;
-      return [...times, { part: ORDER[current], ms }];
+      if (!finished) {
+        finished = true;
+        times.push({ part: ORDER[current], ms: now() - since });
+      }
+      return [...times];
     }
   };
 }

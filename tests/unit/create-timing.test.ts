@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createServer, type Plugin } from 'vite';
+import { createServer, resolveConfig, type Plugin } from 'vite';
 import { createTimer, formatMs, formatParts } from '../../src/runtime/create-timing';
 
 const dirs: string[] = [];
@@ -13,53 +13,76 @@ afterEach(() => {
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe('where creating the preview server spends its time (#3416)', () => {
-  it('names each part of a real createServer, with the slow one timed in the worker', async () => {
+  it('names each part of creating a real server as the worker does it, with the slow ones timed apart', async () => {
     const root = mkdtempSync(join(tmpdir(), 'create-timing-'));
     dirs.push(root);
     writeFileSync(join(root, 'index.html'), '<!doctype html><title>t</title>');
     const said: string[] = [];
     const timer = createTimer((m) => said.push(m));
-    // A plugin whose config hook is slow, as SvelteKit's sync can be, and whose configureServer hook takes a while.
+    let configs = 0;
+    // A plugin slow in each hook: a config hook (SvelteKit's sync can be), a configResolved hook Vite waits for with the
+    // others at once, a configureServer hook, and the callback that returns, run as the middleware is installed.
     const slow: Plugin = {
       name: 'slow',
       config: async () => {
+        configs++;
         await sleep(150);
+      },
+      configResolved: async () => {
+        await sleep(120);
       },
       configureServer: async () => {
         await sleep(60);
+        return () => {
+          const until = performance.now() + 40;
+          while (performance.now() < until);
+        };
       }
     };
-    const server = await createServer({ root, configFile: false, logLevel: 'silent', plugins: [...timer.plugins, slow], server: { middlewareMode: true, ws: false } });
+    const resolved = await resolveConfig({ root, configFile: false, logLevel: 'silent', plugins: [...timer.plugins, slow], server: { port: 0, ws: false } }, 'serve');
+    timer.resolved();
+    const server = await createServer(resolved);
     const parts = timer.done();
-    await server.close();
-    expect(parts.map((p) => p.part)).toEqual(['config file', 'config hooks', 'resolving config', 'server setup', 'configureServer hooks', 'finishing']);
-    const ms = Object.fromEntries(parts.map((p) => [p.part, p.ms]));
-    expect(ms['config hooks']).toBeGreaterThanOrEqual(140);
-    expect(ms['configureServer hooks']).toBeGreaterThanOrEqual(50);
-    // The slow part is the slowest, not counted with its neighbours.
-    expect(ms['config file']).toBeLessThan(140);
-    expect(ms['resolving config']).toBeLessThan(140);
-    // Each part is said as it begins, with how long the one before took: a part that never ends is the last said.
-    expect(said[0]).toBe('creating the server: loading the config file');
-    expect(said[1]).toMatch(/^creating the server: running the plugins’ config hooks \(config file took \d+ ms\)$/);
-    expect(said[2]).toMatch(/^creating the server: resolving the config \(config hooks took (1[4-9]\d|[2-9]\d\d|\d{4,}) ms\)$/);
-    expect(said.slice(3).map((m) => m.split(' (')[0])).toEqual([
-      'creating the server: setting up the watcher and environments',
-      'creating the server: running the plugins’ configureServer hooks',
-      'creating the server: finishing the server'
-    ]);
+    try {
+      expect(configs).toBe(1);
+      expect(parts.map((p) => p.part)).toEqual(['config file', 'config hooks', 'resolving config', 'server setup', 'configureServer hooks', 'finishing']);
+      const ms = Object.fromEntries(parts.map((p) => [p.part, p.ms]));
+      expect(ms['config hooks']).toBeGreaterThanOrEqual(140);
+      // The configResolved wait is the config's resolution, not the server's setup after it.
+      expect(ms['resolving config']).toBeGreaterThanOrEqual(110);
+      expect(ms['server setup']).toBeLessThan(110);
+      expect(ms['configureServer hooks']).toBeGreaterThanOrEqual(50);
+      expect(ms.finishing).toBeGreaterThanOrEqual(35);
+      expect(ms['config file']).toBeLessThan(110);
+      // Each part is said as it begins, with how long the one before took: a part that never ends is the last said.
+      expect(said[0]).toBe('creating the server: loading the config file');
+      expect(said[1]).toMatch(/^creating the server: running the plugins’ config hooks \(config file took \d+ ms\)$/);
+      expect(said[2]).toMatch(/^creating the server: resolving the config and running its configResolved hooks \(config hooks took (1[4-9]\d|[2-9]\d\d|\d{4,}) ms\)$/);
+      expect(said.slice(3).map((m) => m.split(' (')[0])).toEqual([
+        'creating the server: setting up the watcher and environments',
+        'creating the server: running the plugins’ configureServer hooks',
+        'creating the server: installing the server’s middleware'
+      ]);
+      // A restart Vite makes itself runs the hooks again: nothing more is timed or said.
+      await server.restart();
+      expect(configs).toBe(2);
+      expect(said).toHaveLength(6);
+      expect(timer.done()).toEqual(parts);
+    } finally {
+      await server.close();
+    }
   });
 
   it('counts a part whose marker never came with the one before, and a marker reached again changes nothing', () => {
     let t = 0;
     const said: string[] = [];
     const timer = createTimer((m) => said.push(m), () => t);
-    const [first, last] = timer.plugins as Array<{ config: { handler: () => void }; configResolved?: { handler: () => void }; configureServer: { handler: () => void } }>;
+    const [first, last] = timer.plugins as Array<{ config: { handler: () => void }; configureServer: { handler: () => void } }>;
     t = 100;
     first.config.handler();
     t = 300;
-    // No “config hooks done” marker: the config hooks run on into the server's setup.
-    first.configResolved!.handler();
+    // No “config hooks done” marker: the config hooks run on into the resolution.
+    timer.resolved();
     t = 350;
     first.config.handler();
     last.config.handler();
@@ -73,6 +96,20 @@ describe('where creating the preview server spends its time (#3416)', () => {
       { part: 'finishing', ms: 10 }
     ]);
     expect(said).toHaveLength(4);
+  });
+
+  it('marks nothing once done, as when creating the server failed', () => {
+    let t = 0;
+    const said: string[] = [];
+    const timer = createTimer((m) => said.push(m), () => t);
+    const [first] = timer.plugins as Array<{ config: { handler: () => void } }>;
+    t = 50;
+    expect(timer.done()).toEqual([{ part: 'config file', ms: 50 }]);
+    t = 80;
+    first.config.handler();
+    timer.resolved();
+    expect(said).toEqual(['creating the server: loading the config file']);
+    expect(timer.done()).toEqual([{ part: 'config file', ms: 50 }]);
   });
 
   it('formats the parts for a log line', () => {
