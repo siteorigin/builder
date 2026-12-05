@@ -912,8 +912,11 @@ describe('what a constrained local run sends first (#364)', () => {
    * measured on the section run.
    */
   const HEADING_ENTRANCE_BYTES = 100;
-  /** The motion style the site takes from its theme, told with its source (#3510): 19 bytes measured on the section run. */
-  const THEME_MOTION_BYTES = 24;
+  /**
+   * The motion style the site takes from its theme (#3510): the site's style with its source, and the selected section's
+   * entrance now coming from it, 55 bytes measured on the section run.
+   */
+  const THEME_MOTION_BYTES = 60;
   /**
    * Parallax (#3494): one more style property, named in the style tool's grammar and its brief, 20 bytes measured on
    * the section run.
