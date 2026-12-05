@@ -3021,7 +3021,7 @@ function linkRun(anchor) {
     }
     return [...kinds].sort().join();
   };
-  const same = (n, beside) => n && n.nodeType === 1 && n.tagName === 'A' && n.getAttribute('href') === anchor.getAttribute('href') && n.getAttribute('target') === anchor.getAttribute('target') && authoredRels(n).join() === authoredRels(anchor).join() && marks(n) !== marks(beside);
+  const same = (n, beside) => n && n.nodeType === 1 && n.tagName === 'A' && n.getAttribute('href') === anchor.getAttribute('href') && n.getAttribute('target') === anchor.getAttribute('target') && authoredRels(n).join() === authoredRels(anchor).join() && n.getAttribute(LINK_EVENT_ATTR) === anchor.getAttribute(LINK_EVENT_ATTR) && marks(n) !== marks(beside);
   const next = (n, dir) => {
     let m = dir < 0 ? n.previousSibling : n.nextSibling;
     // The page's own markers (comments) and spaces sit between the parts of one link.
@@ -3313,16 +3313,19 @@ function linkChecked(payload) {
   if (!linkRangeLive()) return linkProblem('The words to link have changed. Close this and select them again.');
   // The browser replaces the link it re-points, attributes and all. When the words were one link (every link they
   // touch goes to the same place and says the same), the new one still opens a new tab if that one did, to a page
-  // or a web address, and keeps what the author said about a web address while it still goes to one.
+  // or a web address, and keeps what the author said about a web address, and whether its clicks are counted, while
+  // it still goes to one.
   const { links, plain } = rangeLinks(ed.range);
   const was = links[0];
-  const one = !!was && !plain && links.every((a) => a.getAttribute('href') === was.getAttribute('href') && a.getAttribute('target') === was.getAttribute('target') && authoredRels(a).join() === authoredRels(was).join());
+  const one = !!was && !plain && links.every((a) => a.getAttribute('href') === was.getAttribute('href') && a.getAttribute('target') === was.getAttribute('target') && authoredRels(a).join() === authoredRels(was).join() && a.getAttribute(LINK_EVENT_ATTR) === was.getAttribute(LINK_EVENT_ATTR));
   const newTab = one && was.getAttribute('target') === '_blank' && /^(https?:|\/)/i.test(href);
-  const rels = one && /^https?:/i.test(href) && /^https?:/i.test(was.getAttribute('href')) ? authoredRels(was) : [];
+  const web = one && /^https?:/i.test(href) && /^https?:/i.test(was.getAttribute('href'));
+  const rels = web ? authoredRels(was) : [];
+  const event = web ? was.getAttribute(LINK_EVENT_ATTR) : null;
   closeLinkEditor(true);
   document.execCommand('createLink', false, href);
   const sel = getSelection();
-  const now = (newTab || rels.length) && sel.rangeCount ? sel.getRangeAt(0) : null;
+  const now = (newTab || rels.length || event !== null) && sel.rangeCount ? sel.getRangeAt(0) : null;
   if (now)
     for (const a of editing.el.querySelectorAll('a[href]')) {
       // A new link the browser joined to a neighbour going to the same place holds that neighbour's words too: it is
@@ -3330,6 +3333,7 @@ function linkChecked(payload) {
       if (a.getAttribute('href') !== href || !now.intersectsNode(a) || !coversAll(now, a)) continue;
       if (newTab) a.setAttribute('target', '_blank');
       if (rels.length) a.setAttribute('rel', rels.join(' '));
+      if (event !== null) a.setAttribute(LINK_EVENT_ATTR, event);
     }
   // The link's options are set after the browser's input: what is kept of the edit has them too.
   keepTyped();
@@ -3927,6 +3931,8 @@ function pastedHref(raw) {
 
 /** The relationships an author can declare on a link (LINK_RELS in the editor), in their order. */
 const LINK_RELS = ['nofollow', 'sponsored', 'ugc'];
+/** What a link whose clicks are counted carries (LINK_EVENT_ATTR in the editor): the event's name, or empty for its words. */
+const LINK_EVENT_ATTR = 'data-so-event';
 /** The authored relationships an anchor's rel holds: the security tokens a new tab adds are the site's, not the author's. */
 function authoredRels(a) {
   const has = new Set(String(a.getAttribute('rel') || '').toLowerCase().split(/[ \t\n\f\r]+/));
@@ -4150,6 +4156,7 @@ function richCopy(root) {
       if (n.getAttribute('target') === '_blank') out.newTab = true;
       const rel = authoredRels(n);
       if (rel.length) out.rel = rel;
+      if (n.hasAttribute(LINK_EVENT_ATTR)) out.event = n.getAttribute(LINK_EVENT_ATTR).slice(0, 200);
     }
     for (const c of n.childNodes) {
       const v = copy(c, depth + 1);

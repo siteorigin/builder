@@ -5,12 +5,14 @@
  */
 import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from './types';
 import { cleanBlocks, codeLang, linkFromTarget, mergeLists, spanRuns, type RichIndexes, type RichPages, type RichRoutes } from './richtext';
+import { withCount } from './link-count';
 
 /** A text node, or an element by tag name with its children. `b` and `i` carry an inline style's bold or
  *  italic (true) or its explicit removal (false), as the browser's own commands can leave them. `check` marks a
- *  check list, `href`, `newTab` and `rel` (its authored relationships, see LINK_RELS) a link, `lang` a block of code's
- *  language (on its `pre`, or the `code` directly inside it). */
-export type RichDomNode = string | { tag: string; b?: boolean; i?: boolean; check?: boolean; href?: string; newTab?: boolean; rel?: string[]; image?: RichDomImage; lang?: string; children: RichDomNode[] };
+ *  check list, `href`, `newTab`, `rel` (its authored relationships, see LINK_RELS) and `event` (how its clicks are
+ *  counted, as LINK_EVENT_ATTR says it: a name, or empty for its words) a link, `lang` a block of code's language (on
+ *  its `pre`, or the `code` directly inside it). */
+export type RichDomNode = string | { tag: string; b?: boolean; i?: boolean; check?: boolean; href?: string; newTab?: boolean; rel?: string[]; event?: string; image?: RichDomImage; lang?: string; children: RichDomNode[] };
 /** A picture placed in an article's text (the Posts writer's figures): read only in article mode. */
 export interface RichDomImage {
   assetId: string;
@@ -169,7 +171,9 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     }
     if (tag === 'a' && n.href !== undefined) {
       const rel = Array.isArray(n.rel) ? n.rel : [];
-      const link = article ? article.link(n.href, !!n.newTab, rel) : linkFromTarget(n.href, pages, !!n.newTab, rel, indexes, routes);
+      const found = article ? article.link(n.href, !!n.newTab, rel) : linkFromTarget(n.href, pages, !!n.newTab, rel, indexes, routes);
+      // Counted as it was, while it is still a link that can be.
+      const link = found && withCount(found, typeof n.event === 'string' ? { event: n.event } : undefined);
       if (link) inner.link = link;
       else droppedLinks++;
     }

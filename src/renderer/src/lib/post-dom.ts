@@ -5,9 +5,10 @@
  * destinations (a page by its address, a post as `entry:` and its ID). Pictures are single blocks the text flows
  * around: they are chosen and described in a dialog, never typed into.
  */
-import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
+import type { LinkCount, LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
 import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits, cleanBlocks, mapRuns, type RichIndexes, type RichPages, type RichRoutes } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
+import { LINK_EVENT_ATTR, eventText, linkCount, linkEventProblem } from '@shared/link-count';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { CODE_LINES } from '@shared/richtext-tree';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -32,6 +33,12 @@ function appendText(parent: Node, text: string) {
   });
 }
 
+/** How a counted anchor's clicks are counted, as its LINK_EVENT_ATTR says: under a name it can keep, or its words. */
+export function anchorCount(a: Element): LinkCount {
+  const event = eventText(a.getAttribute(LINK_EVENT_ATTR));
+  return event && !linkEventProblem(event) ? { event } : {};
+}
+
 function keepLink(a: HTMLElement, link: LinkValue, href: string) {
   a.dataset.link = JSON.stringify(link);
   a.dataset.href = href;
@@ -48,6 +55,9 @@ function appendSpans(parent: HTMLElement, spans: RichSpan[], state: ProjectState
       if (s.link.newTab) a.setAttribute('target', '_blank');
       const rels = linkRels(s.link);
       if (rels.length) a.setAttribute('rel', rels.join(' '));
+      // Whether its clicks are counted is its anchor's to say, as it is on the site: the link dialog changes it there.
+      const count = linkCount(s.link);
+      if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
       host.appendChild(a);
       host = a;
     }
@@ -230,6 +240,7 @@ function toDom(n: Node): RichDomNode | null {
     if (el.getAttribute('target') === '_blank') out.newTab = true;
     const rel = relsFromAttribute(el.getAttribute('rel'));
     if (rel.length) out.rel = rel;
+    if (el.hasAttribute(LINK_EVENT_ATTR)) out.event = anchorCount(el).event ?? '';
   }
   if (tag === 'ul' && el.classList.contains(CHECK_CLASS)) out.check = true;
   if (tag === 'pre' && el.dataset.lang) out.lang = el.dataset.lang;
