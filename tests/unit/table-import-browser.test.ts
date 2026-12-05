@@ -111,7 +111,7 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     // A first row naming the columns is taken as the header.
     expect(await dialog.getByTestId('table-import-headers').isChecked()).toBe(true);
     // Read cell by cell: each cell's text sits in a clamped block, so a row's innerText breaks lines around it.
-    const previewed = await dialog.locator('tbody tr').evaluateAll((rows) => rows.map((row) => [...(row as HTMLTableRowElement).cells].map((cell) => cell.innerText)));
+    const previewed = await dialog.locator('tbody tr').evaluateAll((rows) => rows.map((row) => Array.from((row as unknown as { cells: ArrayLike<{ innerText: string }> }).cells, (cell) => cell.innerText)));
     expect(previewed).toEqual([['Pie', '£7'], ['*Cake*', '£3']]);
     await shot(page, 'dialog');
     expect(await steps(page)).toEqual([]);
