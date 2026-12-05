@@ -505,13 +505,23 @@ function descendants(el: HElement, tag: string, out: HElement[] = []): HElement[
   return out;
 }
 
-/** The address an embedded post or video shows: a WordPress embed block's own, or its frame's. */
+/** The text of a node, leaving out its captions. */
+const textBesideCaptions = (n: HNode): string => (typeof n === 'string' ? n : n.tag === 'figcaption' ? '' : n.children.map(textBesideCaptions).join(''));
+
+/** The address an embedded post or video shows: a WordPress embed block's own (its wrapper's, never its caption's), or its frame's. */
 function embedAddress(el: HElement): string | null {
-  const cls = el.attrs.class ?? '';
-  const frame = descendants(el, 'iframe')[0];
-  const url = /\bwp-block-embed\b/.test(cls) ? oneLine(textOf(el)) : (frame?.attrs.src ?? '');
-  return /^https?:\/\/[^\s<>"]+$/i.test(url) ? url : null;
+  const tried: string[] = [];
+  if (/\bwp-block-embed\b/.test(el.attrs.class ?? '')) {
+    // The block's own wrapper, a child of its figure: one inside its caption belongs to something else.
+    const wrapper = childElements(el).find((c) => hasClass(c, 'wp-block-embed__wrapper'));
+    if (wrapper) tried.push(oneLine(textBesideCaptions(wrapper)));
+    tried.push(oneLine(textBesideCaptions(el)));
+  }
+  tried.push(descendants(el, 'iframe')[0]?.attrs.src ?? '');
+  return tried.find((url) => /^https?:\/\/[^\s<>"]+$/i.test(url)) ?? null;
 }
+
+const childElements = (el: HElement) => el.children.filter((c): c is HElement => typeof c !== 'string');
 
 /** What a WordPress post's own text names: its footnotes and the places its HTML gives an ID. */
 interface PostPlaces {
@@ -666,6 +676,11 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
         if (url) {
           report.embedLinks++;
           out.push({ tag: 'p', children: [{ tag: 'a', href: url, children: [url] }] });
+          // Its caption, as a paragraph under the link (#3643): the figure's own, not one of a figure inside it.
+          for (const cap of childElements(node).filter((c) => c.tag === 'figcaption')) {
+            const words = inlineOnly(convertKids(cap.children));
+            if (richTextToPlain(blocksFromDom(words, {}).blocks).trim()) out.push({ tag: 'p', children: words });
+          }
         } else if (descendants(node, 'iframe').length) for (const f of descendants(node, 'iframe')) noteEmbed(report, f.attrs.src ?? '');
         else out.push({ tag: 'div', children: kids() });
       }
