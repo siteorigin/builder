@@ -39,6 +39,8 @@ describe('Component Studio: the board of a variant axis', () => {
       expect(f.spec.props).toEqual(sample);
       expect(f.spec.variants?.size).toBe('lg');
     }
+    // Every frame is the studio's own request at its option, whatever else the view holds.
+    board.frames.forEach((f) => expect(f.spec).toStrictEqual(studioSpec(def, { ...view, variants: { ...view.variants, tone: f.option } })));
     // The default option is left out of the request, as the studio's own preview leaves it out.
     expect(board.frames[0].spec.variants).toEqual({ size: 'lg' });
     expect(board.frames[1].spec.variants).toEqual({ size: 'lg', tone: 'o1' });
@@ -47,6 +49,7 @@ describe('Component Studio: the board of a variant axis', () => {
   it('caps the frames and counts the options left out', () => {
     const def = withOptions(STUDIO_BOARD_MAX + 3);
     const board = studioBoard(def, { ...NEW_STUDIO, board: 'tone' })!;
+    expect(STUDIO_BOARD_MAX).toBe(6);
     expect(board.frames).toHaveLength(STUDIO_BOARD_MAX);
     expect(board.hidden).toBe(3);
     expect(board.frames.map((f) => f.option)).toEqual(Array.from({ length: STUDIO_BOARD_MAX }, (_, i) => `o${i}`));
@@ -57,13 +60,14 @@ describe('Component Studio: the board of a variant axis', () => {
     const board = studioBoard(def, { ...NEW_STUDIO, board: 'tone' }, { definitionId: def.id, axis: 'tone', variant: 'o1' })!;
     expect(board.frames.map((f) => f.spec.variants?.tone ?? 'o0')).toEqual(['o0', 'o1', 'o2']);
     // The look styled is the one the studio shows, so its frame is the current one.
-    expect(board.frames.find((f) => f.current)?.option).toBe('o1');
+    expect(board.frames.map((f) => f.current)).toEqual([false, true, false]);
     const other = studioBoard(def, { ...NEW_STUDIO, board: 'tone' }, { definitionId: def.id, axis: 'size', variant: 'lg' })!;
     expect(other.frames.every((f) => f.spec.variants?.size === 'lg')).toBe(true);
   });
 
   it('returns to editing the chosen option, with the board closed', () => {
     const view = { ...NEW_STUDIO, variants: { size: 'lg' }, board: 'tone' };
-    expect(studioBoardChoice(view, 'tone', 'o2')).toEqual({ variants: { size: 'lg', tone: 'o2' }, board: undefined });
+    expect(studioBoardChoice(view, 'tone', 'o2')).toStrictEqual({ variants: { size: 'lg', tone: 'o2' }, board: undefined });
+    expect(studioBoardChoice({ ...view, variants: { tone: 'o2' } }, 'tone', 'o0')).toStrictEqual({ variants: { tone: 'o0' }, board: undefined });
   });
 });

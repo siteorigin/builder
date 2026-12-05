@@ -52,7 +52,7 @@ export function chooseBoardFrame(definitionId: string, axis: string, option: str
   setStudioView(studioBoardChoice(view, axis, option));
 }
 
-export function StudioBoard({ def, url, viewport, scheme }: { def: ComponentDefinition; url: string | null; viewport: number; scheme?: PaletteScheme }) {
+export function StudioBoard({ def, url, viewport, scheme, bottom = 0 }: { def: ComponentDefinition; url: string | null; viewport: number; scheme?: PaletteScheme; bottom?: number }) {
   const uid = useId();
   const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
   const styled = useStore((s) => s.variantStyle);
@@ -84,7 +84,7 @@ export function StudioBoard({ def, url, viewport, scheme }: { def: ComponentDefi
       requestAnimationFrame(() => {
         const s = getState().definitionMode?.studio;
         const chosen = s && !s.board ? chosenAxis.current : null;
-        const back = (chosen && document.querySelector<HTMLElement>(`.studio-controls [data-studio-axis="${CSS.escape(chosen)}"]`)) || document.querySelector<HTMLElement>('.studio-controls [data-studio-board-open]');
+        const back = (chosen && document.querySelector<HTMLElement>(`.studio-controls [data-studio-axis="${CSS.escape(chosen)}"]`)) || document.querySelector<HTMLElement>('.studio-controls [data-studio-board-open]') || document.querySelector<HTMLElement>('.mode-band-done');
         if (document.activeElement === document.body || document.activeElement === null) back?.focus();
       });
     };
@@ -102,7 +102,7 @@ export function StudioBoard({ def, url, viewport, scheme }: { def: ComponentDefi
   const close = () => setStudioView({ board: undefined });
   const headingId = `${uid}-heading`;
   return (
-    <div className="studio-board" ref={ref} tabIndex={-1} role="region" aria-labelledby={headingId} data-testid="studio-board">
+    <div className="studio-board" ref={ref} tabIndex={-1} role="region" aria-labelledby={headingId} data-testid="studio-board" style={bottom ? { bottom } : undefined}>
       <div className="studio-board-head">
         <h2 id={headingId} className="studio-board-title">
           Every {board.label} option of {def.name}
@@ -166,9 +166,12 @@ function BoardFrame({ frame, name, url, revision, viewport, scale, height, schem
   const first = useRef(true);
   useEffect(() => {
     if (!from || !url) {
-      // No preview server to prepare on: what was shown goes with it.
+      // No preview server to prepare on: what was shown goes with it, and the next server's first preview is prepared at once.
       loads.end();
       setShown(null);
+      setProblem(null);
+      setReady(false);
+      first.current = true;
       return;
     }
     const spec = JSON.parse(specKey) as ComponentPreviewSpec;
@@ -223,6 +226,8 @@ function BoardFrame({ frame, name, url, revision, viewport, scale, height, schem
   useEffect(() => {
     if (!session) return;
     let view: FrameView | null = null;
+    // A preview whose page never says it is ready (its script failed before the bridge started) says so, never spins on.
+    const deadline = setTimeout(() => setProblem((was) => was ?? 'This option did not load.'), PREPARE_MS);
     const onMsg = (e: MessageEvent) => {
       const m = acceptMessage(e, el.current, origin, session, view);
       if (!m) return;
@@ -232,11 +237,13 @@ function BoardFrame({ frame, name, url, revision, viewport, scale, height, schem
       postToFrame(el.current, origin, session, 'mode', { mode: 'preview' }, view);
       const p = m.payload as { preview?: { mounted?: unknown; error?: unknown } };
       if (p.preview && p.preview.mounted === false) setProblem(typeof p.preview.error === 'string' ? `This option could not be shown: ${p.preview.error}` : 'This option could not be shown.');
+      clearTimeout(deadline);
       setReady(true);
     };
     window.addEventListener('message', onMsg);
     const off = api.on('preview:load-failed', (f) => f && f.frame === session && setProblem('This option did not load.'));
     return () => {
+      clearTimeout(deadline);
       window.removeEventListener('message', onMsg);
       off();
     };

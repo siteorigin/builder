@@ -1182,6 +1182,9 @@ export function Canvas() {
       // once the page catches up, resolved against the project as it is then; a double-click or menu is dropped, and so
       // is any pick the canvas would not take anyway (one from a page that is leaving).
       const gated = gatedPick(m.type, s.mode);
+      // Component Studio's board covers the frame: a pick it sends meanwhile (one made just before the board opened)
+      // is dropped, never acted on out of sight.
+      if (gated && s.definitionMode?.studio?.board) return;
       if (gated && pageBehind()) {
         if (gated === 'hold' && st && s.frameReady && !leavingForPage() && !canvasCovered(activeWorkspace(s))) {
           // When the click was made is kept through every wait, for the Inspector focus it may set aside (#1476).
@@ -4194,7 +4197,8 @@ export function Canvas() {
       {layoutBand && state && templateMode && (
         <TemplateStrip state={state} mode={templateMode} width={Math.max(0, Math.min(Math.max(frameW, TEMPLATE_BAND_MIN), size.w - 56))} left={size.w / 2} opening={opening} />
       )}
-      {boardShown && <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} />}
+      {/* Above the canvas's foot, whose notices (the AI at work, a page problem) stay in view and in reach. */}
+      {boardShown && <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
       <div
         className="canvas-scroll"
         inert={boardShown || undefined}
@@ -4685,7 +4689,7 @@ function kindIcon(state: ProjectState, ref: ElementRef, tag?: string) {
 /** A click held for the page to catch up, with what the editor showed when it was made (`right`: lib/right-rail rightSideKey). */
 type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
 const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
-const sceneKey = (s: ReturnType<typeof getState>): string => JSON.stringify([viewKey(s), s.mode, s.definitionMode?.definitionId ?? null, !!s.definitionMode?.studio]);
+const sceneKey = (s: ReturnType<typeof getState>): string => JSON.stringify([viewKey(s), s.mode, s.definitionMode?.definitionId ?? null, !!s.definitionMode?.studio, s.definitionMode?.studio?.board ?? null]);
 
 function stepKey(s: ReturnType<typeof getState>): string {
   return JSON.stringify([s.selection ? refKey(s.selection) : null, s.snapshot?.revision ?? null, s.pageId, s.templateMode ?? null, s.definitionMode?.definitionId ?? null, s.viewport]);

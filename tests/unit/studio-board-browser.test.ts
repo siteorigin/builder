@@ -139,9 +139,9 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     // The look being styled is what the canvas shows, so its frame is marked.
     expect(await page.locator('.studio-board-card.current').getAttribute('data-studio-board-option')).toBe('o2');
     expect(await page.getByTestId('studio-board-hidden').count()).toBe(0);
-    await page.getByRole('button', { name: /^Edit Soft/ }).click();
+    await page.getByRole('button', { name: /^Edit Plain/ }).click();
     await page.getByTestId('studio-board').waitFor({ state: 'detached' });
-    expect(await page.evaluate('[window.store.getState().definitionMode.studio, window.store.getState().variantStyle]')).toEqual([{ variants: { tone: 'o1' }, sample: 'defaults' }, null]);
+    expect(await page.evaluate('[window.store.getState().definitionMode.studio, window.store.getState().variantStyle]')).toEqual([{ variants: { tone: 'o0' }, sample: 'defaults' }, null]);
     // Every preview the board was given is let go of as it closes.
     await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa', 'k1aaaaaaaaaaaaaaaa', 'k2aaaaaaaaaaaaaaaa']);
   });
@@ -151,7 +151,8 @@ describe.skipIf(!browserInstalled)('Component Studio’s board of a variant axis
     await expect.poll(async () => (await asked()).length).toBe(3);
     await answer(0);
     await answer(1, false);
-    await page.getByRole('alert').filter({ hasText: 'It broke.' }).waitFor();
+    await page.locator('[data-studio-board-option="o1"] [role="alert"]').filter({ hasText: 'It broke.' }).waitFor();
+    expect(await page.getByRole('alert').count()).toBe(1);
     await page.evaluate("window.store.getState().definitionMode.studio.board && window.store.setState((s) => ({ definitionMode: { ...s.definitionMode, studio: { ...s.definitionMode.studio, board: undefined } } }))");
     await page.getByTestId('studio-board').waitFor({ state: 'detached' });
     await expect.poll(released).toEqual(['k0aaaaaaaaaaaaaaaa']);

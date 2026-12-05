@@ -737,6 +737,9 @@ export function Editor() {
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
       // Nor in the closed axis picker of Component Studio's board, which it closes.
       const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"]'));
+      // On Component Studio's board, the selection under it is out of sight: nothing but Escape, Undo and Redo and the
+      // editor-wide shortcuts acts from there (no Delete, move or paste on a layer it covers).
+      if ((e.target as Element | null)?.closest?.('[data-testid="studio-board"]') && e.key !== 'Escape' && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase()))) return;
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.

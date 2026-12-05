@@ -183,6 +183,17 @@ await win.locator('.canvas').focus();
 await win.keyboard.press(`${MOD}+Shift+z`);
 await eventually(async () => assert.match(await headingStyles(), /"textAlign":"center"/, 'Redo brings it back'), 15000);
 await eventually(async () => assert.equal(await alignOf(), 'center', 'and the preview follows'), 30000);
+// With the heading selected, the board covers it: Delete from the board removes nothing out of sight (#3465).
+const designBeforeBoard = JSON.stringify((await snapshot()).state.components[defId]);
+await band.locator('[data-studio-board-open]').click();
+await board.waitFor();
+await win.keyboard.press('Delete');
+await win.keyboard.press('Backspace');
+await win.waitForTimeout(500);
+assert.equal(JSON.stringify((await snapshot()).state.components[defId]), designBeforeBoard, 'Delete on the board leaves the design as it is');
+await win.keyboard.press('Escape');
+await board.waitFor({ state: 'detached' });
+assert.equal(await selectedHeading.count(), 1, 'the heading is still selected');
 
 step('Preview tries the component on its own, and Edit comes back to it (#2206)');
 const mode = (name) => win.locator('.toolbar').getByRole('radio', { name, exact: true });
