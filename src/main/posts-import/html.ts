@@ -484,6 +484,66 @@ const KEEP = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquot
 /** Blocks the reader has no kind of its own for: their words stay, as paragraphs. */
 const AS_BLOCK = new Set(['main', 'aside', 'nav', 'address', 'details', 'summary', 'dl', 'dt', 'dd', 'figcaption', 'fieldset', 'legend', 'center', 'hgroup', 'menu']);
 
+/** Blocks that hold the lines of a quote's words: paragraphs, and an attribution's footer or line of its own. */
+const QUOTE_LINE = new Set(['p', 'div', 'section', 'article', 'header', 'footer']);
+
+/**
+ * A quote's words as one quote (#3644): each paragraph, and the attribution under them (a block-editor Quote's or
+ * Pullquote's `<cite>`, or a `<footer>`), on a line of its own, where a block per paragraph would show each as a quote
+ * of its own. A quote holding more than words (a list, code, a heading, a picture, a quote within it) keeps its
+ * blocks, read as before.
+ */
+function quoteLines(nodes: RichDomNode[]): RichDomNode[] {
+  const lines: RichDomNode[][] = [];
+  let line: RichDomNode[] = [];
+  const close = () => {
+    if (line.some((n) => /\S/.test(textOfDom(n)))) lines.push(line);
+    line = [];
+  };
+  const inline = (n: RichDomNode): boolean => typeof n === 'string' || (!QUOTE_LINE.has(n.tag) && !KEEP_BLOCK.has(n.tag) && !n.image && n.children.every(inline));
+  const read = (list: RichDomNode[]): boolean => {
+    for (const n of list) {
+      if (typeof n !== 'string' && QUOTE_LINE.has(n.tag)) {
+        close();
+        if (!read(n.children)) return false;
+        close();
+      } else if (inline(n)) line.push(n);
+      else return false;
+    }
+    return true;
+  };
+  if (!read(nodes)) return nodes;
+  close();
+  // A break that ends a paragraph shows nothing (as a block's last break shows nothing): the line break between it and
+  // the next stands in its place. The last line's goes when its block is read.
+  lines.slice(0, -1).forEach(dropEndBreak);
+  return lines.flatMap((l, k) => (k ? [{ tag: 'br', children: [] }, ...l] : l));
+}
+
+/** Takes away the break that ends `nodes`, within the marks around it, unless words come after it. */
+function dropEndBreak(nodes: RichDomNode[]): 'dropped' | 'shown' | 'none' {
+  for (let k = nodes.length - 1; k >= 0; k--) {
+    const n = nodes[k];
+    if (typeof n === 'string') {
+      if (/[^ \t\r\n\f]/.test(n)) return 'shown';
+    } else if (n.tag === 'br') {
+      nodes.splice(k, 1);
+      return 'dropped';
+    } else {
+      const inner = dropEndBreak(n.children);
+      if (inner !== 'none') return inner;
+    }
+  }
+  return 'none';
+}
+
+/** Tags that make blocks of their own, which no line of a quote holds. */
+const KEEP_BLOCK = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'pre', 'hr', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'figure']);
+
+function textOfDom(n: RichDomNode): string {
+  return typeof n === 'string' ? n : n.children.map(textOfDom).join('');
+}
+
 const hasClass = (el: HElement, name: string) => (el.attrs.class ?? '').split(/\s+/).includes(name);
 /** The language a block of code names in its class (`language-bash`, `lang-bash`), the convention highlighters read. */
 const classLang = (el: HElement): string | undefined => {
@@ -709,7 +769,8 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
     else if (tag === 'pre' || tag === 'code') {
       const lang = classLang(node);
       out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
-    } else if (KEEP.has(tag)) out.push({ tag, children: kids() });
+    } else if (tag === 'blockquote') out.push({ tag, children: quoteLines(kids()) });
+    else if (KEEP.has(tag)) out.push({ tag, children: kids() });
     else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
   }

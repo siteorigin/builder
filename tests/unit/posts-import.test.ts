@@ -1869,6 +1869,14 @@ function mdFolder(files: Record<string, string>): string {
 }
 
 describe('reading Markdown posts: drafts, dates and text', () => {
+  it('reads a quote of two paragraphs as one quote (#3644)', async () => {
+    const source = await readMarkdownFolder(mdFolder({ 'quote.md': '---\ntitle: Quote\ndate: 2020-01-01\n---\n> First\n>\n> Second\n\nAfter.' }), {});
+    expect(source.posts[0].body).toEqual([
+      { type: 'blockquote', spans: [{ text: 'First\nSecond' }] },
+      { type: 'p', spans: [{ text: 'After.' }] }
+    ]);
+  });
+
   it('never publishes a post whose draft setting it could not read', async () => {
     const source = await readMarkdownFolder(
       mdFolder({
