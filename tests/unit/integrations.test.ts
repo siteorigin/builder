@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
-import type { ProjectState } from '@shared/types';
+import type { ProjectState, SiteDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -217,18 +217,29 @@ describe('the analytics services', () => {
 
 describe('what Site settings says of an added service (#3616)', () => {
   it('says it is set up and loads on the published website, behind consent while the site asks, never that it counts visits', () => {
-    expect(integrationStatus({})).toBe('Set up. It loads on the published website, never in the editor’s preview.');
-    expect(integrationStatus({ privacyConsent: true })).toBe('Set up. It loads on the published website once a visitor accepts, never in the editor’s preview.');
-    for (const site of [{}, { privacyConsent: true }]) expect(integrationStatus(site)).not.toMatch(/count/i);
+    const asking = 'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.';
+    expect(integrationStatus({})).toBe('Set up. Its code is on every page of the published website, never in the editor’s preview.');
+    expect(integrationStatus({ privacyConsent: true })).toBe(asking);
+    // A hand edit's value other than off asks too, as the generator does, so the status says so.
+    expect(integrationStatus({ privacyConsent: 'yes' } as unknown as Pick<SiteDoc, 'privacyConsent'>)).toBe(asking);
+    for (const site of [{}, { privacyConsent: true }] as Array<Pick<SiteDoc, 'privacyConsent'>>) expect(integrationStatus(site)).not.toMatch(/count|loads/i);
   });
 
-  it('links every service to its own site and to where its setting is found, and says what Plausible and Google Analytics need set there', () => {
-    for (const { links } of INTEGRATIONS) for (const url of [links.service, links.setting]) expect(new URL(url).protocol).toBe('https:');
+  it('links every service to its own site and to where its setting is found, and says what Plausible, Cloudflare and Google Analytics need set there', () => {
+    expect(Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.links]))).toEqual({
+      fathom: { service: 'https://app.usefathom.com/', setting: 'https://usefathom.com/docs/script/embed' },
+      plausible: { service: 'https://plausible.io/sites', setting: 'https://plausible.io/docs/plausible-script' },
+      umami: { service: 'https://cloud.umami.is/', setting: 'https://docs.umami.is/docs/collect-data' },
+      cloudflare: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
+      googleAnalytics: { service: 'https://analytics.google.com/', setting: 'https://support.google.com/analytics/answer/9539598' }
+    });
     const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
     expect(setup.plausible).toMatch(/domain in Plausible/);
     expect(setup.googleAnalytics).toMatch(/Page changes based on browser history events/);
-    // Fathom (data-spa), Umami and Cloudflare follow page changes themselves, and their IDs come from the site added there.
-    expect([setup.fathom, setup.umami, setup.cloudflare]).toEqual([undefined, undefined, undefined]);
+    // A site proxied through Cloudflare would get Cloudflare's own beacon, ahead of any consent.
+    expect(setup.cloudflare).toMatch(/JS snippet, not automatic setup/);
+    // Fathom (data-spa) and Umami follow page changes themselves, and their IDs come from the site added there.
+    expect([setup.fathom, setup.umami]).toEqual([undefined, undefined]);
   });
 });
 

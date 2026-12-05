@@ -249,6 +249,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     name: 'Cloudflare Web Analytics',
     summary: 'Free, privacy-first visit counts and page speed, without cookies.',
     links: { service: 'https://dash.cloudflare.com/?to=/:account/web-analytics', setting: 'https://developers.cloudflare.com/web-analytics/get-started/' },
+    setup: 'If the site is proxied through Cloudflare, set its Web Analytics up with the JS snippet, not automatic setup: Cloudflare’s own beacon would load before visitors are asked.',
     fields: [
       {
         key: 'token',
@@ -315,12 +316,12 @@ export const unknownIntegrations = (site: Pick<SiteDoc, 'integrations'>): string
 export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean => site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
 
 /**
- * What an added integration with usable settings says (#3616): only what Builder knows, that its code loads on the
- * published website (once a visitor accepts, while the site asks), never that visits are counted. Whether they are
+ * What an added integration with usable settings says (#3616): only what Builder knows, that its code is in the
+ * published website (run once a visitor accepts, while the site asks), never that it loads or that visits are counted. Whether they are
  * (the site published, the ID its own, the domain known to the service) only the service's dashboard can tell.
  */
 export const integrationStatus = (site: Pick<SiteDoc, 'privacyConsent'>): string =>
-  asksConsent(site) ? 'Set up. It loads on the published website once a visitor accepts, never in the editor’s preview.' : 'Set up. It loads on the published website, never in the editor’s preview.';
+  asksConsent(site) ? 'Set up. Its code is on every page of the published website, run once a visitor accepts, never in the editor’s preview.' : 'Set up. Its code is on every page of the published website, never in the editor’s preview.';
 
 /** Why a setting's value (as typed) cannot be used, or null when it can, empty included for an optional one. */
 export function integrationFieldProblem(field: IntegrationField, value: unknown): string | null {

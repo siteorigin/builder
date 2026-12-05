@@ -315,6 +315,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                       spellCheck={false}
                       autoComplete="off"
                       autoFocus={i === 0}
+                      aria-describedby={i === 0 && integration.setup ? `integration-${id}-setup` : undefined}
                       onChange={(e) => {
                         const v = e.target.value;
                         setTyped((t) => ({ ...t, [field.key]: v }));
