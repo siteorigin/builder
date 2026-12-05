@@ -1083,7 +1083,7 @@ export interface UnlinkedButton {
  * The placement's own field a definition binding reads: directly, for the definition the placement places, or
  * through the bindings that hand it to a component inside that design.
  */
-function placementField(b: unknown, scope: Scope): PlacementField | undefined {
+export function placementField(b: unknown, scope: Scope): PlacementField | undefined {
   if (!isBinding(b)) return undefined;
   // A computed list is the pages' rows, whatever it is handed to.
   if ('$prop' in b && scope.feedProps?.has(b.$prop)) return undefined;
@@ -1991,6 +1991,14 @@ export function renderedContent(state: ProjectState, tree: NodeTree): RenderedCo
 }
 
 /**
+ * Whether a value is read from a computed list's row: an item field inside a post card, or what a design is handed
+ * from a connected list or one of its rows.
+ */
+export function fromRow(b: unknown, scope: Scope): boolean {
+  return isBinding(b) && ((!!scope.computed && '$item' in b) || ('$prop' in b && !!scope.fedLists?.has(b.$prop)));
+}
+
+/**
  * renderedContent, and which of its entries markup the checks know shows: a design's node, or the text a shipped or
  * Foundation section's own markup shows. Any other is only read by code (`custom`), which may show it or not.
  */
@@ -2024,11 +2032,6 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
     const at = `${scope.trail ?? ''}|${defNodeId}|${(scope.path ?? []).join(',')}|${field}`;
     return { ...(f ? { source: { kind: 'prop' as const, ...f } } : { at }), defNodeId, direct, ...(direct && scope.path?.length ? { itemPath: scope.path } : {}) };
   };
-  /**
-   * A value read from a computed list's row: an item field inside a post card, or what a design is
-   * handed from a connected list or one of its rows.
-   */
-  const fromRow = (b: unknown, scope: Scope) => isBinding(b) && ((!!scope.computed && '$item' in b) || ('$prop' in b && !!scope.fedLists?.has(b.$prop)));
   walkRendered(state, tree, {
     text: (n, scope, reportId, inDef) => {
       const value = evaluate(n.text, scope);

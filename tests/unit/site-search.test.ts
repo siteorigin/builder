@@ -947,6 +947,8 @@ describe('tables and layout words on collection routes (#3442)', () => {
 
   it('never finds a neighbour by a section that shows its title', () => {
     let s = apply(records('structured'), [
+      { type: 'entry.create', collectionId: 'classes', entryId: 'en_glaze', title: 'Glaze mixing', draft: false, publishedAt: '2026-10-21' } as EditOperation,
+      { type: 'entry.update', collectionId: 'classes', entryId: 'en_glaze', searchHidden: true } as EditOperation,
       { type: 'entry.create', collectionId: 'classes', entryId: 'en_kiln', title: 'Kiln firing', draft: false, publishedAt: '2026-10-19' } as EditOperation,
       { type: 'entry.update', collectionId: 'classes', entryId: 'en_kiln', searchHidden: true } as EditOperation,
       { type: 'node.insert', owner: { kind: 'template', id: 'classes' }, componentId: 'cta.banner', props: { lead: 'Beside the next class' } } as EditOperation
@@ -957,6 +959,7 @@ describe('tables and layout words on collection routes (#3442)', () => {
     const text = textAt(s, '/classes/wheel-class/');
     expect(text).toContain('Beside the next class');
     expect(text.join()).not.toContain('Kiln firing');
+    expect(text.join()).not.toContain('Glaze mixing');
   });
 
   it('leaves the posts a section of an index’s layout lists to their own results', () => {
@@ -966,6 +969,19 @@ describe('tables and layout words on collection routes (#3442)', () => {
     ]);
     const text = textAt(s, '/classes/');
     expect(text).toContain('From the studio');
+    expect(text.join()).not.toContain('Wheel class');
+    expect(text.join()).not.toContain('October 20, 2026');
+  });
+
+  it('leaves the rows a price list on an index’s layout reads from its collection to their own results', () => {
+    let s = apply(records('structured'), [
+      { type: 'collection.update', collectionId: 'classes', archiveTemplate: 'start' } as EditOperation,
+      { type: 'node.insert', owner: { kind: 'archive', id: 'classes' }, componentId: 'pricing.menu', props: { heading: 'Our fees' } } as EditOperation
+    ]);
+    const menu = Object.values(s.collections.classes.settings.archiveTemplate!.nodes).find((n) => n.kind === 'instance' && s.components[n.definitionId]?.componentId === 'pricing.menu')!;
+    s = apply(s, [{ type: 'instance.setListSource', owner: { kind: 'archive', id: 'classes' }, nodeId: menu.id, prop: 'items', source: { query: { collectionId: 'classes' }, fields: { name: 'title' } } } as EditOperation]);
+    const text = textAt(s, '/classes/');
+    expect(text).toContain('Our fees');
     expect(text.join()).not.toContain('Wheel class');
   });
 });
