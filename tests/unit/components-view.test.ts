@@ -28,6 +28,9 @@ function site() {
   r = run(r.state, { type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Promo' });
   const promo = r.results[0].definitionId as string;
   r = run(r.state, { type: 'node.insert', owner: about, parentId: null, definitionId: promo });
+  // A Callout of the theme's, in a Section on About.
+  r = run(r.state, { type: 'node.insert', owner: about, parentId: null, componentId: 'layout.section' });
+  r = run(r.state, { type: 'node.insert', owner: about, parentId: r.results[0].nodeId as string, slot: 'content', componentId: 'block.callout' });
   r = run(r.state, { type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' });
   r = run(r.state, { type: 'component.createFromNode', owner: home, nodeId: r.results[0].nodeId as string, name: 'Spare' });
   const spare = r.results[0].definitionId as string;
@@ -38,7 +41,7 @@ function site() {
   // A copy of Promo (Make unique), an AI-made design, and a copy of one of the theme's designs (Edit everywhere).
   s.components.pc_copy = { ...structuredClone(s.components[promo]), id: 'pc_copy', name: 'Promo copy', provenance: { forkedFrom: promo, createdBy: 'user' } };
   s.components.pc_ai = { ...structuredClone(s.components[spare]), id: 'pc_ai', name: 'Hero band', description: 'A tall opening band', tags: ['banner'], provenance: { createdBy: 'ai' } };
-  const callout = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId !== 'layout.section' && d.category !== 'shell')!;
+  const callout = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'block.callout')!;
   s.components.pc_mine = { ...structuredClone(s.components[spare]), id: 'pc_mine', name: 'My band', provenance: { forkedFrom: callout.id, createdBy: 'user' } };
   return { s, home, about, promo, spare, badge, callout };
 }

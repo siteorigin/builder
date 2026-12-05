@@ -131,7 +131,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(await card('Badge').locator('.badge').allTextContents()).toEqual(['Code']);
     expect(await card('Zebra band').locator('.cmp-reach').textContent()).toBe('Saved from Old site');
     // Every card has one badge at most.
-    for (const n of await page.locator('.cmp-card').evaluateAll((all) => all.map((c) => c.querySelectorAll('.badge').length))) expect(n).toBeLessThanOrEqual(1);
+    for (const n of await page.evaluate<number[]>('[...document.querySelectorAll(".cmp-card")].map((c) => c.querySelectorAll(".badge").length)')) expect(n).toBeLessThanOrEqual(1);
     // Pictures: a project component's thumbnail, the theme's preview (or its sketch) for the theme's.
     expect(await card('Promo').locator('.component-thumb[data-definition-id]').count()).toBe(1);
     expect(await page.getByRole('list', { name: 'Theme components' }).locator('.component-thumb').count()).toBeGreaterThan(0);
@@ -189,7 +189,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await promo.click();
     await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
     expect(await page.locator('.cmp-card[aria-pressed="true"]').count()).toBe(1);
-    expect(await page.evaluate(() => (window as never as { store: { getState: () => { selection: unknown; modal: unknown } } }).store.getState().selection)).toBeNull();
+    expect(await page.evaluate('window.store.getState().selection')).toBeNull();
     // Kept through a search that hides it, and there again after.
     await search().fill('zebra');
     await search().fill('');
@@ -202,9 +202,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => empty.isVisible()).toBe(true);
     expect(await groupNames()).toEqual(['Your components', 'Header and footer', 'Theme components']);
     await empty.getByRole('button', { name: 'Ask the AI to build one' }).click();
-    expect(await page.evaluate(() => (window as never as { store: { getState: () => { aiOpen: boolean } } }).store.getState().aiOpen)).toBe(true);
+    expect(await page.evaluate('window.store.getState().aiOpen')).toBe(true);
     await empty.getByRole('button', { name: 'New component' }).click();
-    expect(await page.evaluate(() => (window as never as { store: { getState: () => { modal: { kind: string } | null } } }).store.getState().modal?.kind)).toBe('new-component');
+    expect(await page.evaluate('window.store.getState().modal?.kind')).toBe('new-component');
   });
 
   it('says when a search finds nothing, and Clear brings everything back', async () => {
