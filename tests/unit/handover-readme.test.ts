@@ -177,6 +177,14 @@ describe('the handover section of an exported README', () => {
     expect(readme.replace(/\n## Handover[\s\S]*?(?=\n## Notices)/, '')).toBe(projectReadme('Harbour Studio', false, undefined, false, true));
   });
 
+  it('lists Simple Analytics, Pirsch and Rybbit when added, without their codes (#3609)', () => {
+    const s = handoverSite();
+    s.site.integrations = { simpleAnalytics: {}, pirsch: { code: 'zddEQ4e6QGDno9GCe6dofGgWARPEyJWt' }, rybbit: { siteId: 'a1b2c3d4e5f6', host: 'https://rybbit.example.com' } };
+    const text = projectHandover(s, trees(s));
+    for (const name of ['Simple Analytics', 'Pirsch', 'Rybbit']) expect(text).toContain(`- ${name}: the service’s own account holds the data\n`);
+    for (const leak of ['zddEQ4e6', 'a1b2c3d4e5f6']) expect(text).not.toContain(leak);
+  });
+
   it('leaks no credential from an address, a token or a name, and survives odd settings', () => {
     const base = handoverSite();
     const owner: OwnerRef = { kind: 'page', id: base.site.homePageId };

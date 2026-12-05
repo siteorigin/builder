@@ -13,10 +13,18 @@
  * - Plausible Analytics: its script with the site's domain as Plausible knows it (`data-domain`), from plausible.io,
  *   or from the author's own address (a self-hosted Community Edition, or a proxy on their own domain), as
  *   https://plausible.io/docs/plausible-script describes. It follows page changes made without a reload itself.
+ * - Simple Analytics: its script, which counts each visit under the hostname it is made on, or under the hostname the
+ *   author gives instead (`data-hostname`, such as a staging copy counted as the live site), as
+ *   https://docs.simpleanalytics.com/script describes. It follows page changes made without a reload itself.
+ * - Pirsch: its script with the site's identification code (`data-code`), as
+ *   https://docs.pirsch.io/get-started/frontend-integration describes. It follows page changes itself.
  * - Umami: its script with the website's ID, from Umami Cloud or the author's own Umami, as
  *   https://docs.umami.is/docs/tracker-configuration describes.
  *   Plausible and Umami also take a script and a collector address of their own (#3618), for a proxy under a path of
  *   the site's own domain (/stats/js/script.js) or a renamed script, as their proxy guides set them up.
+ * - Rybbit: its script with the site's ID, from Rybbit Cloud or the author's own Rybbit, as
+ *   https://rybbit.com/docs/script describes. It fetches the site's tracking settings as it loads, then reports there.
+ *   It follows page changes made without a reload itself, unless that is turned off in the site's Rybbit settings.
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Google Analytics: the Google tag (gtag.js) with the measurement ID, as
@@ -36,7 +44,7 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'umami', 'cloudflare', 'googleAnalytics'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'googleAnalytics'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -138,7 +146,8 @@ function hostText(v: unknown): string {
   const t = trimmed(v);
   if (!t) return '';
   try {
-    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`).hostname.replace(/\.$/, '');
+    // An address with no host (file:///…) is kept as typed too, so it is never taken for an empty setting.
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(t) ? t : `https://${t}`).hostname.replace(/\.$/, '') || t.toLowerCase();
   } catch {
     return t.toLowerCase();
   }
@@ -241,6 +250,15 @@ export const FATHOM_SCRIPT = 'https://cdn.usefathom.com/script.js';
 export const FATHOM_ID_MAX = 16;
 /** Plausible's own service. */
 export const PLAUSIBLE_HOST = 'https://plausible.io';
+/** Simple Analytics' script, and where it reports visits. */
+export const SIMPLE_ANALYTICS_SCRIPT = 'https://scripts.simpleanalyticscdn.com/latest.js';
+const SIMPLE_ANALYTICS_REPORTS = 'https://queue.simpleanalyticscdn.com';
+/** Pirsch's script, served from where it reports visits. */
+export const PIRSCH_SCRIPT = 'https://api.pirsch.io/pa.js';
+/** Rybbit Cloud, which serves its script and takes its reports under /api. */
+export const RYBBIT_HOST = 'https://app.rybbit.io';
+/** A Rybbit site ID: twelve hex digits, or the number an older site has (a PostgreSQL serial, at most 2147483647). */
+const rybbitSiteId = (v: string): boolean => /^[0-9a-f]{12}$/.test(v) || (/^[1-9][0-9]{0,9}$/.test(v) && Number(v) <= 2147483647);
 /** Umami Cloud's script, and where it reports visits. */
 export const UMAMI_HOST = 'https://cloud.umami.is';
 const UMAMI_REPORTS = ['https://gateway.umami.is', 'https://api-gateway.umami.dev'];
@@ -396,6 +414,54 @@ export const INTEGRATIONS: readonly Integration[] = [
     formEvent: () => ({ ready: 'window.plausible', send: `(form) => new Promise((done) => window.plausible(${JSON.stringify(FORM_EVENT_NAME)}, { props: { form }, callback: () => done() }))` })
   },
   {
+    id: 'simpleAnalytics',
+    name: 'Simple Analytics',
+    summary: 'Privacy-first visit counts, without cookies.',
+    links: { service: 'https://dashboard.simpleanalytics.com/', setting: 'https://docs.simpleanalytics.com/script' },
+    setup: 'Add the site’s domain in Simple Analytics too: it counts visits only to a website added there.',
+    fields: [
+      {
+        key: 'hostname',
+        label: 'Hostname',
+        info: 'Only to count visits under another website in Simple Analytics, such as a staging copy counted as the live site: that website’s domain (example.com). Leave it empty to count each visit under the domain it is made on.',
+        placeholder: 'example.com',
+        max: 253,
+        optional: true,
+        text: hostText,
+        problem: (v) => (HOST.test(v) && v.includes('.') ? null : 'Enter the domain of the website in Simple Analytics to count visits under (example.com), or leave it empty.')
+      }
+    ],
+    // A domain is letters, digits, dots and dashes: it needs no escaping.
+    tags: (s) => `<script async src="${SIMPLE_ANALYTICS_SCRIPT}"${s.hostname ? ` data-hostname="${s.hostname}"` : ''}></script>`,
+    origins: [new URL(SIMPLE_ANALYTICS_SCRIPT).origin, SIMPLE_ANALYTICS_REPORTS],
+    // Its event names are letters, digits and underscores (anything else it turns into an underscore), so it takes
+    // Google Analytics' name; its callback runs once the event has been sent, or failed: https://docs.simpleanalytics.com/events
+    formEvent: () => ({ ready: 'window.sa_event', send: `(form) => new Promise((done) => window.sa_event(${JSON.stringify(GA_FORM_EVENT_NAME)}, { form }, () => done()))` })
+  },
+  {
+    id: 'pirsch',
+    name: 'Pirsch',
+    summary: 'Privacy-friendly visit counts, without cookies.',
+    links: { service: 'https://dashboard.pirsch.io/', setting: 'https://docs.pirsch.io/get-started/frontend-integration' },
+    fields: [
+      {
+        key: 'code',
+        label: 'Identification code',
+        info: 'The code in your Pirsch dashboard’s Integration settings, also in its snippet as data-code.',
+        placeholder: 'zddEQ4e6QGDno9GCe6dofGgWARPEyJWt',
+        max: 32,
+        missing: 'Enter the identification code from your Pirsch dashboard’s Integration settings.',
+        text: trimmed,
+        problem: (v) => (/^[A-Za-z0-9]{32}$/.test(v) ? null : 'A Pirsch identification code is 32 letters and digits, from its snippet’s data-code.')
+      }
+    ],
+    // The code is letters and digits alone, so it needs no escaping. The script finds its settings by its ID.
+    tags: (s) => `<script defer src="${PIRSCH_SCRIPT}" id="pianjs" data-code="${s.code}"></script>`,
+    origins: [new URL(PIRSCH_SCRIPT).origin],
+    // pirsch() returns the promise of its report, and its metadata values are text: https://docs.pirsch.io/advanced/events
+    formEvent: () => ({ ready: 'window.pirsch', send: `(form) => window.pirsch(${JSON.stringify(FORM_EVENT_NAME)}, { meta: { form } })` })
+  },
+  {
     id: 'umami',
     name: 'Umami',
     summary: 'Open-source visit counts and events, without cookies.',
@@ -438,6 +504,45 @@ export const INTEGRATIONS: readonly Integration[] = [
     },
     // umami.track returns the promise of its report: https://docs.umami.is/docs/tracker-functions
     formEvent: () => ({ ready: 'window.umami?.track', send: `(form) => window.umami.track(${JSON.stringify(FORM_EVENT_NAME)}, { form })` })
+  },
+  {
+    id: 'rybbit',
+    name: 'Rybbit',
+    summary: 'Open-source visit counts and events, without cookies.',
+    links: { service: 'https://app.rybbit.io/', setting: 'https://rybbit.com/docs/script' },
+    fields: [
+      {
+        key: 'siteId',
+        label: 'Site ID',
+        info: 'The ID in your Rybbit site’s settings, also in its tracking script as data-site-id.',
+        placeholder: 'a1b2c3d4e5f6',
+        max: 12,
+        missing: 'Enter the site ID from your Rybbit site’s settings.',
+        text: (v) => trimmed(v).toLowerCase(),
+        problem: (v) => (rybbitSiteId(v) ? null : 'A Rybbit site ID is 12 letters and digits, such as a1b2c3d4e5f6, or an older site’s number.')
+      },
+      {
+        key: 'host',
+        label: 'Custom domain',
+        info: 'Only for Rybbit you host yourself: the address it is served from, such as https://rybbit.example.com. Leave it empty for Rybbit Cloud.',
+        placeholder: RYBBIT_HOST,
+        max: ADDRESS_MAX,
+        optional: true,
+        takesAddress: true,
+        text: addressText,
+        problem: (v) => addressProblem(v, 'Rybbit')
+      }
+    ],
+    // The ID is hex or digits alone, and the address an origin: neither needs escaping.
+    tags: (s) => `<script defer src="${s.host || RYBBIT_HOST}/api/script.js" data-site-id="${s.siteId}"></script>`,
+    origins: [RYBBIT_HOST],
+    // The script, the site's tracking settings it fetches first, and everywhere it reports.
+    ownRequests: (s) =>
+      s.host
+        ? ['/api/script.js', `/api/site/tracking-config/${s.siteId}`, '/api/track', '/api/identify', '/api/replay.js', `/api/session-replay/record/${s.siteId}`, `/api/site/${s.siteId}/feature-flags/evaluate`].map((path) => `${s.host}${path}`)
+        : [],
+    // rybbit.event queues until the site's tracking settings arrive, then sends: https://rybbit.com/docs/track-events
+    formEvent: () => ({ ready: 'window.rybbit?.event', send: `(form) => window.rybbit.event(${JSON.stringify(FORM_EVENT_NAME)}, { form })` })
   },
   {
     id: 'cloudflare',
@@ -537,7 +642,7 @@ export function integrationFieldProblem(field: IntegrationField, value: unknown)
  */
 export function integrationSettings(site: Pick<SiteDoc, 'integrations'>, id: IntegrationId): Record<string, string> | null {
   const own = ownIntegrations(site)[id];
-  if (!own || typeof own !== 'object' || Array.isArray(own) || unknownSetting(id, own)) return null;
+  if (!own || typeof own !== 'object' || Array.isArray(own) || unknownSetting(id, own) !== null) return null;
   const out: Record<string, string> = {};
   for (const field of integration(id).fields) {
     const value = (own as Record<string, unknown>)[field.key];
@@ -560,7 +665,7 @@ export function integrationProblem(site: Pick<SiteDoc, 'integrations'>, id: Inte
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return 'Its settings are not a set of settings.';
   // A setting it does not have (a misspelt "hots") may have been meant for one it does: none is guessed at.
   const unknown = unknownSetting(id, settings);
-  if (unknown) return `“${unknown}” is not one of its settings (${integration(id).fields.map((f) => f.key).join(', ')}).`;
+  if (unknown !== null) return `“${unknown}” is not one of its settings (${integration(id).fields.map((f) => f.key).join(', ')}).`;
   for (const field of integration(id).fields) {
     const value = (settings as Record<string, unknown>)[field.key];
     if (value !== undefined && typeof value !== 'string') return `${field.label}: it is not text.`;
@@ -599,7 +704,7 @@ const ownPaths = new Set<string>();
 const thisComputer = (hostname: string): boolean => hostname === '127.0.0.1' || hostname === '[::1]' || hostname === 'localhost' || hostname.endsWith('.localhost');
 
 /**
- * Remembers the addresses of a site's self-hosted integrations (a Plausible or Umami at the author's own address),
+ * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami or Rybbit at the author's own address),
  * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
  * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
  * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host
@@ -646,7 +751,7 @@ export function integrationRequest(url: string): boolean {
 export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url);
 
 /**
- * The tags of the integrations served from the author's own address (a self-hosted Plausible or Umami): code from an
+ * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami or Rybbit): code from an
  * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
  * (engine/head-code-review.ts).
  */

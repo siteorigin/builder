@@ -207,7 +207,7 @@ controller.reviewShoot = (url, width, signal) =>
 const pageChecker = createPageChecker();
 controller.pageCheck = (url, signal, measureUntil, status, cookie) => (win && !win.isDestroyed() ? pageChecker.check(url, signal, measureUntil, status, cookie) : Promise.resolve({ status: 'unchecked' as const, detail: 'The editor is closed.' }));
 /** Opens a public website the author named for the AI assistant to read its design (#3273), in a hidden window of its own. */
-const websiteInspector = createWebsiteInspector();
+const websiteInspector = createWebsiteInspector({ site: () => controller.session?.state.site });
 /** Pictures each project's page for its next opening (#1766), in a hidden window of its own, kept in the app's data folder. */
 const keptCamera = createKeptPageCamera();
 controller.keepPages({
