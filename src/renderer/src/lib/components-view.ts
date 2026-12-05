@@ -57,11 +57,12 @@ export function passesFilter(e: LibraryEntry, f: ComponentsFilter, developerMode
 /** The words a component is found by: its name, its description, its tags and its category, by its key and its label. */
 export function searchText(e: LibraryEntry): string {
   const def = e.source === 'saved' ? undefined : e.def;
-  const category = def?.category ?? (e.source === 'saved' ? e.saved.category : undefined);
-  const tags = def?.tags ?? (e.source === 'saved' ? e.saved.tags : undefined);
-  // A definition brought in from a package keeps whatever tags it came with: only words are searched.
-  const words = Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [];
-  return [e.name, e.description, ...words, category ?? '', category ? (CATEGORY_LABELS[category] ?? '') : ''].join(' ');
+  // A project's documents are read as they are stored (a hand edit can leave anything here): only words are searched.
+  const word = (v: unknown) => (typeof v === 'string' ? v : '');
+  const category = word(def?.category ?? (e.source === 'saved' ? e.saved.category : undefined));
+  const tags: unknown = def?.tags ?? (e.source === 'saved' ? e.saved.tags : undefined);
+  const words = Array.isArray(tags) ? tags.map(word) : [];
+  return [word(e.name), word(e.description), ...words, category, category && Object.hasOwn(CATEGORY_LABELS, category) ? CATEGORY_LABELS[category] : ''].join(' ');
 }
 
 /** A card's one badge, and the tone it is drawn in. */

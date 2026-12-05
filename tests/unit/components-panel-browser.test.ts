@@ -239,7 +239,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await search().fill('nothing like this');
     const empty = page.locator('.cmp-empty[data-empty="search"]');
     await expect.poll(() => empty.textContent()).toContain('No components match “nothing like this”.');
-    expect(await groupNames()).toEqual([]);
+    // The theme's own toggle stays beside it, to be turned off on its own.
+    expect(await groupNames()).toEqual(['Theme components']);
+    expect(await themeToggle().getAttribute('aria-pressed')).toBe('true');
     await empty.getByRole('button', { name: 'Clear' }).click();
     await expect.poll(() => search().inputValue()).toBe('');
     await expect.poll(() => filter('All').getAttribute('aria-pressed')).toBe('true');
@@ -247,5 +249,12 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     // The theme's toggle is cleared too: its whole catalogue is back.
     expect(await themeToggle().getAttribute('aria-pressed')).toBe('false');
     expect(await page.locator('.cmp-group[data-group="theme"] .cmp-card[data-source="catalog"]').count()).toBeGreaterThan(0);
+    // Turned off on its own, the toggle leaves the search as it was.
+    await themeToggle().click();
+    await search().fill('nothing like this');
+    await expect.poll(groupNames).toEqual(['Theme components']);
+    await themeToggle().click();
+    await expect.poll(groupNames).toEqual([]);
+    expect(await search().inputValue()).toBe('nothing like this');
   });
 });

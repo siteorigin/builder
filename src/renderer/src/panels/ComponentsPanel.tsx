@@ -198,14 +198,18 @@ export function ComponentsPanel() {
       </div>
       <div className="panel-body cmp-body">
         {nothingFound ? (
-          <div className="cmp-empty" data-empty="search" role="status">
-            <p>No components match{q.trim() ? ` “${q.trim()}”` : ''}.</p>
-            <div className="cmp-empty-actions">
-              <button className="btn btn-sm" onClick={clear}>
-                Clear
-              </button>
+          <>
+            <div className="cmp-empty" data-empty="search" role="status">
+              <p>No components match{q.trim() ? ` “${q.trim()}”` : ''}.</p>
+              <div className="cmp-empty-actions">
+                <button className="btn btn-sm" onClick={clear}>
+                  Clear
+                </button>
+              </div>
             </div>
-          </div>
+            {/* The theme's own toggle stays to be turned off on its own, without clearing the search. */}
+            {themeInUse && groups.filter((g) => g.id === 'theme').map(group)}
+          </>
         ) : (
           groups.map(group)
         )}

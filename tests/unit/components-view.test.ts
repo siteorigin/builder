@@ -111,6 +111,10 @@ describe('the Components tab’s search and filters', () => {
     // Tags that aren't words (a definition imported as it came) are left out rather than breaking the search.
     const odd = componentLibrary({ ...s, components: { ...s.components, pc_ai: { ...s.components.pc_ai, tags: 'banner' as never } } });
     expect(searchText(entry(odd, 'Hero band'))).not.toContain('b a n n e r');
+    // Nor does a category or a tag that can't be read as words (a hand edit).
+    const hostile = { toString: 1, valueOf: 1 };
+    const worse = componentLibrary({ ...s, components: { ...s.components, pc_ai: { ...s.components.pc_ai, category: hostile as never, tags: [hostile, 'banner'] as never } } });
+    expect(searchText(entry(worse, 'Hero band'))).toContain('banner');
     const shell = componentsView(lib, s, Q({ query: 'shell' }));
     expect(rowsOf(shell, 'shell').length).toBeGreaterThan(0);
     // A search that finds nothing leaves every group empty.

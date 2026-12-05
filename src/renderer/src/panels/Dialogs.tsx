@@ -518,7 +518,8 @@ export function NewComponentModal() {
                 setTouched(true);
                 setName(e.target.value);
               }}
-              onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && void start()}
+              // Enter takes the main action: Build with AI when the dialog was opened to build one with the AI.
+              onKeyDown={(e) => e.key === 'Enter' && !isImeComposing(e) && (aiFirst ? build() : void start())}
             />
           </Field>
           <Field
