@@ -12,7 +12,7 @@ export const LEFT_TABS = [
   { id: 'layers', group: 'tools', label: 'Layers', icon: <Layers /> },
   { id: 'insert', group: 'tools', label: 'Insert', icon: <Plus /> },
   // Every component the site has or can use, in one place (#3469): its own, the header and footer, its theme's and the
-  // personal library's. The host's alone: no live-session guest has it.
+  // personal library's. A live session's viewer and collaborator browse it read-only (#3472); a copy editor has none.
   { id: 'components', group: 'tools', label: 'Components', icon: <Component /> },
   { id: 'assets', group: 'tools', label: 'Assets', icon: <Images /> },
   // The Content workspace (#675): every collection's entries (a blog's posts, a team, projects), and the writer.

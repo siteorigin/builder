@@ -4,16 +4,21 @@
  * personal library, each card with its picture, at most one badge and how far it reaches. A card is selected here;
  * what can be done with the one selected comes with the issues that follow (opening it, Edit with AI, Copy).
  *
- * A site-builder library, not Storybook: no prop tables, docs or stories. The host's alone, and hidden in Content mode.
+ * A site-builder library, not Storybook: no prop tables, docs or stories. Hidden in Content mode. A live session's
+ * viewer and collaborator browse it read-only (#3472): each project component sketched (the host's thumbnails are
+ * drawn on the host's computer), the theme's from this computer's own copy of its pack, where each is used, and a way
+ * to each placement on the host's pages; nothing that makes or changes a definition (definitionActionsOffered).
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { Library, Search, X } from 'lucide-react';
+import { Component, FileCode2, FileText, LayoutTemplate, Library, PanelBottom, PanelTop, Search, X } from 'lucide-react';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { findTheme } from '@catalogue/index';
 import { definitionPack } from '@engine/install';
-import { setState, useStore } from '../store';
-import { componentLibrary, type LibraryEntry } from '../lib/component-library';
-import { badgeOf, componentsFilters, componentsView, reachLine, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
+import { setState, toast, useStore } from '../store';
+import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib/component-library';
+import { badgeOf, componentsFilters, componentsView, definitionActionsOffered, reachLine, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
+import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
+import { openComponentStudio } from '../lib/actions';
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { aiFeaturesOn } from '../lib/ai-features';
 import { ComponentThumb, SavedComponentThumb } from '../components/ComponentThumb';
@@ -36,8 +41,11 @@ function PackThumb({ def, st }: { def: ComponentDefinition; st: ProjectState }) 
   );
 }
 
-/** A card's picture: a project component's thumbnail, the theme's preview for one of the theme's, or a saved one's. */
-function CardThumb({ entry, st, active }: { entry: LibraryEntry; st: ProjectState; active: boolean }) {
+/**
+ * A card's picture: a project component's thumbnail, the theme's preview for one of the theme's, or a saved one's. A
+ * live session's guest sketches the project's own: their thumbnails are drawn by the host's preview, which has none to share.
+ */
+function CardThumb({ entry, st, active, guest }: { entry: LibraryEntry; st: ProjectState; active: boolean; guest: boolean }) {
   if (entry.source === 'saved')
     return (
       <SavedComponentThumb
@@ -51,8 +59,70 @@ function CardThumb({ entry, st, active }: { entry: LibraryEntry; st: ProjectStat
         }
       />
     );
+  if (entry.def.owner === 'project' && guest)
+    return (
+      <span className="insert-lib-thumb component-thumb" aria-hidden="true" data-definition-id={entry.def.id} data-thumb="sketch">
+        <DesignSketch def={entry.def} st={st} />
+      </span>
+    );
   if (entry.def.owner === 'project') return <ComponentThumb definitionId={entry.def.id} active={active} fallback={<DesignSketch def={entry.def} st={st} />} />;
   return <PackThumb def={entry.def} st={st} />;
+}
+
+/** What going to a place does, as its row's tooltip says it: a page or the shared header or footer shows it on a page. */
+const placeAction = (p: OverviewPlace) => (p.owner.kind === 'page' || p.owner.kind === 'shell' ? 'View on page' : p.owner.kind === 'component' ? 'Open that design in Component Studio' : 'Open the layout');
+
+const placeIcon = (p: OverviewPlace) =>
+  p.owner.kind === 'shell' ? p.owner.id === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : p.owner.kind === 'component' ? <Component aria-hidden="true" /> : p.owner.kind === 'page' ? <FileText aria-hidden="true" /> : <LayoutTemplate aria-hidden="true" />;
+
+/**
+ * Where the selected card's component is used (#3472), as Component Studio's overview lists it: each place a way to
+ * its first placement there, the Components tab left open beside it. A guest goes only to the host's pages and the
+ * shared parts they show; any other place (a collection's layout, another component's design, the code that places
+ * it) stays listed, says why it is out of reach, and goes nowhere.
+ */
+function CardPlaces({ entry, st, guest }: { entry: InstalledEntry; st: ProjectState; guest: boolean }) {
+  const { def } = entry;
+  const places = useMemo(() => overviewPlaces(st, def, guest), [st, def, guest]);
+  const coded = useMemo(() => codeParents(st, def), [st, def]);
+  const studioRefused = 'Component Studio is the host’s in a live session.';
+  return (
+    <div className="cmp-places" role="group" aria-label={`Where ${entry.name} is used`} data-cmp-places={entry.key}>
+      {places.length || coded.length ? (
+        <ul className="cmp-place-list">
+          {places.map((p) => (
+            <li key={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}>
+              <Tooltip side="right" state={p.unavailable ?? placeAction(p)}>
+                <button
+                  type="button"
+                  className="cmp-place"
+                  data-place={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}
+                  aria-disabled={p.unavailable ? true : undefined}
+                  onClick={() => (p.unavailable ? toast(p.unavailable, 'info') : void showOverviewPlace(def.id, p, 'components'))}
+                >
+                  {placeIcon(p)}
+                  <span>{p.label}</span>
+                </button>
+              </Tooltip>
+            </li>
+          ))}
+          {/* Code that places it has no node of its own for it: the way there is that component's studio, the host's alone. */}
+          {coded.map((d) => (
+            <li key={`code:${d.id}`}>
+              <Tooltip side="right" state={guest ? studioRefused : `Open ${d.name} in Component Studio`}>
+                <button type="button" className="cmp-place" data-place={`code:${d.id}`} aria-disabled={guest ? true : undefined} onClick={() => (guest ? toast(studioRefused, 'info') : void openComponentStudio(d.id))}>
+                  <FileCode2 aria-hidden="true" />
+                  <span>In the code of {d.name}</span>
+                </button>
+              </Tooltip>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="cmp-note">Not placed anywhere yet.</p>
+      )}
+    </div>
+  );
 }
 
 export function ComponentsPanel() {
@@ -87,12 +157,18 @@ export function ComponentsPanel() {
   const noOwn = ownGroup?.total === 0;
   const nothingFound = narrowed && groups.every((g) => !g.rows.length);
   const readOnly = !!snap.readOnly;
+  // A live session's guest browses the host's components and changes none of them.
+  const guest = !definitionActionsOffered(snap);
 
   // Create component, with Build with AI as its main action: the author names and describes it, and the chat sends the
   // request as one for a new component (componentRequestContext), as Build with AI always does.
   const askAi = () => setState({ modal: { kind: 'new-component', build: true } });
 
-  const ownEmpty = (
+  const ownEmpty = guest ? (
+    <div className="cmp-empty" data-empty="own">
+      <p>This site has no components of its own yet.</p>
+    </div>
+  ) : (
     <div className="cmp-empty" data-empty="own">
       <p>You haven’t made any components of your own yet. Make one from scratch, or have the AI build one from what your site already has.</p>
       <div className="cmp-empty-actions">
@@ -124,7 +200,7 @@ export function ComponentsPanel() {
           onClick={() => setPicked({ opening: snap.workspaceKey, key: entry.key })}
         >
           <span className="insert-lib-pic">
-            <CardThumb entry={entry} st={st} active={open} />
+            <CardThumb entry={entry} st={st} active={open} guest={guest} />
           </span>
           <span className="cmp-txt">
             <strong>{entry.name}</strong>
@@ -136,6 +212,7 @@ export function ComponentsPanel() {
             </span>
           )}
         </button>
+        {on && 'usage' in entry && <CardPlaces entry={entry} st={st} guest={guest} />}
       </li>
     );
   };

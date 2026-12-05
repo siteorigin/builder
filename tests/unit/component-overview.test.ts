@@ -17,6 +17,9 @@ interface EditorState {
   snapshot: ProjectSnapshot | null;
   selection: ElementRef | null;
   pageId: string | null;
+  mode: string;
+  leftTab: string | null;
+  rightTab: string;
   definitionMode: { definitionId: string; returnPageId: string; studio?: { variants: Record<string, string>; sample: string } } | null;
   templateMode: { collectionId: string; entryId: string | null; archive?: boolean } | null;
   variantStyle: { definitionId: string; axis: string; variant: string } | null;
@@ -32,10 +35,10 @@ interface Place {
   unavailable?: string;
 }
 const overview = (await load('../../src/renderer/src/lib/component-overview')) as {
-  overviewPlaces: (state: ProjectState, def: { id: string }) => Place[];
+  overviewPlaces: (state: ProjectState, def: { id: string }, guest?: boolean) => Place[];
   codeParents: (state: ProjectState, def: { id: string }) => ComponentDefinition[];
   componentLineage: (state: ProjectState, def: ComponentDefinition) => string[];
-  showOverviewPlace: (definitionId: string, place: { owner: OwnerRef; nodeId: string }) => boolean;
+  showOverviewPlace: (definitionId: string, place: { owner: OwnerRef; nodeId: string }, sidebar?: string) => boolean;
 };
 const actions = (await load('../../src/renderer/src/lib/actions')) as { showStudioVariant: (definitionId: string, axis: string, option: string) => void };
 
@@ -180,6 +183,93 @@ describe('where a component is used, in Component Studio’s overview', () => {
     expect(store.getState().definitionMode?.definitionId).toBe(c.id);
     expect(store.getState().selection).toBeNull();
     expect(store.getState().toasts.at(-1)?.text).toBe('That placement has been removed since the list was shown.');
+  });
+});
+
+describe('where a component is used, for a live session’s guest in the Components tab (#3472)', () => {
+  beforeEach(() => store.setState({ snapshot: null, selection: null, templateMode: null, definitionMode: null, variantStyle: null, mode: 'edit', toasts: [], modal: null, leftTab: 'components', rightTab: 'inspect' }));
+
+  /** The host's project as a guest is shown it, on `pageId`, with the Components tab open. */
+  const asGuest = (state: ProjectState, pageId: string, patch: Record<string, unknown> = {}) =>
+    store.setState({ snapshot: { state, revision: 1, workspaceKey: 'remote:join-1' } as unknown as ProjectSnapshot, pageId, definitionMode: null, templateMode: null, selection: null, mode: 'edit', leftTab: 'components', ...patch });
+
+  /** The overview's site, with the Offer card also inside an Offer wrap design and in the Notes archive layout. */
+  function everywhere() {
+    const c = site();
+    const wrap = run(c.s, { ...CARD, name: 'Offer wrap', variantAxes: undefined } as EditOperation);
+    const wrapId = wrap.results[0].definitionId as string;
+    let s = run(wrap.state, { type: 'node.insert', owner: { kind: 'component', id: wrapId }, parentId: 'root', definitionId: c.id }).state;
+    s = run(s, { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }).state;
+    const archived = run(s, { type: 'node.insert', owner: { kind: 'archive', id: 'notes' }, parentId: null, definitionId: c.id });
+    return { ...c, s: archived.state, wrapId, inArchive: archived.results[0].nodeId as string };
+  }
+  const LAYOUT = 'Collection layouts are the host’s to open in a live session.';
+  const DESIGN = 'Component designs are the host’s to open in a live session.';
+  const NO_PAGE = 'No page shows this placement, so it can’t be viewed in a live session.';
+
+  it('lists every place for a guest, and says why it can’t go to a layout or another design', () => {
+    const c = everywhere();
+    const rows = (guest: boolean, s = c.s) => overview.overviewPlaces(s, { id: c.id }, guest).map((p) => [p.label, p.unavailable]);
+    // The host goes everywhere the studio goes.
+    expect(rows(false)).toEqual([
+      ['Shared footer', undefined],
+      ['Home', undefined],
+      ['About', undefined],
+      ['Notes archive layout', undefined],
+      ['Inside Offer wrap', undefined]
+    ]);
+    expect(rows(true)).toEqual([
+      ['Shared footer', undefined],
+      ['Home', undefined],
+      ['About', undefined],
+      ['Notes archive layout', LAYOUT],
+      ['Inside Offer wrap', DESIGN]
+    ]);
+    // A footer no page shows is out of a guest's reach: only a collection's layout could show it.
+    const noFooter = structuredClone(c.s);
+    for (const p of Object.values(noFooter.pages)) p.showFooter = false;
+    expect(rows(true, noFooter)[0]).toEqual(['Shared footer', NO_PAGE]);
+    expect(rows(false, noFooter)[0]).toEqual(['Shared footer', undefined]);
+  });
+
+  it('takes a guest to a placement on a page, out of Preview, with the Components tab left open', () => {
+    const c = everywhere();
+    asGuest(c.s, c.home.id, { mode: 'preview' });
+    expect(overview.showOverviewPlace(c.id, { owner: c.about, nodeId: c.onAbout }, 'components')).toBe(true);
+    const now = store.getState();
+    expect(now.pageId).toBe(c.about.id);
+    expect(now.selection).toEqual({ owner: c.about, instancePath: [], nodeId: c.onAbout });
+    expect(now.mode).toBe('edit');
+    expect(now.leftTab).toBe('components');
+    expect(now.rightTab).toBe('inspect');
+    expect(now.definitionMode).toBeNull();
+  });
+
+  it('refuses a guest a layout, another design or a footer no page shows now, whatever the list said, and nothing moves', () => {
+    const c = everywhere();
+    const stays = () => {
+      const now = store.getState();
+      expect([now.pageId, now.selection, now.mode, now.leftTab, now.definitionMode, now.templateMode]).toEqual([c.home.id, null, 'preview', 'components', null, null]);
+    };
+    asGuest(c.s, c.home.id, { mode: 'preview' });
+    expect(overview.showOverviewPlace(c.id, { owner: { kind: 'archive', id: 'notes' }, nodeId: c.inArchive }, 'components')).toBe(false);
+    expect(store.getState().toasts.at(-1)?.text).toBe(LAYOUT);
+    stays();
+    const inWrap = Object.keys(c.s.components[c.wrapId].tree!.nodes).find((id) => id !== 'root')!;
+    expect(overview.showOverviewPlace(c.id, { owner: { kind: 'component', id: c.wrapId }, nodeId: inWrap }, 'components')).toBe(false);
+    expect(store.getState().toasts.at(-1)?.text).toBe(DESIGN);
+    stays();
+    // The footer row was listed while a page showed it; the host has turned the footer off on every page since.
+    const noFooter = structuredClone(c.s);
+    for (const p of Object.values(noFooter.pages)) p.showFooter = false;
+    asGuest(noFooter, c.home.id, { mode: 'preview' });
+    expect(overview.showOverviewPlace(c.id, { owner: FOOTER, nodeId: c.inFooter }, 'components')).toBe(false);
+    expect(store.getState().toasts.at(-1)?.text).toBe(NO_PAGE);
+    stays();
+    // The host's own copy of the same project goes to the layout.
+    store.setState({ snapshot: { state: c.s, revision: 1, workspaceKey: 'opening#1' } as unknown as ProjectSnapshot });
+    expect(overview.showOverviewPlace(c.id, { owner: { kind: 'archive', id: 'notes' }, nodeId: c.inArchive }, 'components')).toBe(true);
+    expect(store.getState().selection).toMatchObject({ owner: { kind: 'archive', id: 'notes' }, nodeId: c.inArchive });
   });
 });
 
