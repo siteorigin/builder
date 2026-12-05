@@ -1091,12 +1091,18 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       const writes = fsp.writeFile.bind(fsp);
       // Stopped as the tools moved in: nothing of the project's marks them, but npm's record and the app's note of it,
       // written as the install ended, moved in with them.
+      const tried: string[] = [];
       vi.spyOn(fsp, 'writeFile').mockImplementation(async (path, ...rest) => {
-        if (String(path).startsWith(project) && /(deps|\.siteorigin-tools)\.json$/.test(String(path))) throw new Error('The app stopped.');
+        if (String(path).startsWith(project) && /(deps|\.siteorigin-tools)\.json$/.test(String(path))) {
+          tried.push(basename(String(path)));
+          throw new Error('The app stopped.');
+        }
         return writes(path, ...rest);
       });
       await expect(stage().adopt(() => undefined, owner())).rejects.toThrow('The app stopped.');
       vi.restoreAllMocks();
+      // The note that moved in is never written again, so a stop part way through writing it cannot spoil it.
+      expect(tried).toEqual(['deps.json']);
       expect(existsSync(join(project, needed[0].location, 'package.json'))).toBe(true);
       expect(existsSync(marker())).toBe(false);
       const runs = npm.runs.length;

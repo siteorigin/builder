@@ -283,7 +283,11 @@ async function notedRecord(dir: string): Promise<string | null> {
 
 /** The app's note of npm's `record` of an install it ran, read as the install ended: rewritten since, it never matches. */
 async function noteRecord(dir: string, record: string | null): Promise<void> {
-  if (record !== null && (await ownModules(dir))) await fs.writeFile(recordNote(dir), JSON.stringify({ record: sha(record) }));
+  if (record === null || !(await ownModules(dir))) return;
+  const note = JSON.stringify({ record: sha(record) });
+  // Noted already (tools moved in with theirs): never written again, so a stop part way through cannot spoil it.
+  if ((await fs.readFile(recordNote(dir), 'utf8').catch(() => null)) === note) return;
+  await fs.writeFile(recordNote(dir), note);
 }
 
 /** `dir`'s node_modules, there as a folder of its own (npm installs into no other). */
