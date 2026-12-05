@@ -10972,7 +10972,7 @@ describe('the site motion style and each section\'s entrance (#3499)', () => {
       return [call(id, 'update_site_brand', args)];
     };
     env = await setup([
-      (req) => ((told = editorContext(req).site.motion), [call('t1', 'update_site_brand', { motionSpeed: 'brisk' })]),
+      (req) => ((told = editorContext(req).project.site.motion), [call('t1', 'update_site_brand', { motionSpeed: 'brisk' })]),
       next('t2', { motionEntrance: '' }),
       next('t3', { motionEntrance: 'lift', motionSpeed: 'standard' }),
       next('t4', { motionEntrance: 'none' }),
