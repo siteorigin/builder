@@ -9,18 +9,19 @@
  * then its published collection entries (blog posts and the like), less drafts and those the author hides from site
  * search, each with its current address, its title, its language and the way that runs, the browser title the author
  * gave it, its description, and the words it shows: the content the page itself renders (never the shared header and
- * footer, which every page has), or an entry's excerpt and text. A landing page is found by its heading and the collection's own description alone: what
- * it lists is the entries', each found, or hidden, by its own settings. Old addresses kept for renamed pages and posts
+ * footer, which every page has), or an entry's excerpt, text and the words of its layout. A landing page is found by its
+ * heading, the collection's own description and the words of its own layout: what it lists is the entries', each found,
+ * or hidden, by its own settings. Old addresses kept for renamed pages and posts
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
 import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
-import { codePartsHidden, entryArticle, evaluate, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
+import { archiveLayout, codePartsHidden, entryArticle, evaluate, hiddenInDesignEverywhere, renderedContent, shippedCode, walkRendered, type RenderedContent } from './checks';
 import { showsBody } from './entry-template';
 import { isMenuSection, menuSection } from './menu-section';
-import { collectionKind, siteEntries } from '@shared/collections';
+import { siteEntries } from '@shared/collections';
 import { archiveWords, collectionIndexRoutes } from '@shared/archives';
 import { isDraftPage, publishedState, resolveLink } from './index';
 import { shippedOutline } from './shipped-outlines';
@@ -103,13 +104,21 @@ export function hiddenLayers(tree: NodeTree): Set<string> {
  * A line shown twice is listed once.
  */
 export function pageText(state: ProjectState, page: PageDoc): string {
-  const hidden = hiddenLayers(page);
-  const shown = shownWords(state, page, hidden);
+  return [...treeLines(state, page)].join('\n');
+}
+
+/**
+ * pageText's lines, of a page or of a collection's layout. `ownOnly` leaves out what a computed list (a list of
+ * posts) shows: the words of other documents.
+ */
+function treeLines(state: ProjectState, tree: NodeTree, ownOnly = false): Set<string> {
+  const hidden = hiddenLayers(tree);
+  const shown = shownWords(state, tree, hidden, ownOnly);
   const content: Array<{ layer: string; line: string }> = [];
-  for (const c of renderedContent(state, page)) {
+  for (const c of renderedContent(state, tree)) {
     // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown. A
     // table's words come from shownWords, which leaves out a table a design hides.
-    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c)) continue;
+    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c) || (ownOnly && c.computed)) continue;
     const line = oneLine(textOf(c.value, c.rich));
     if (line) content.push({ layer: c.nodeId, line });
   }
@@ -143,7 +152,7 @@ export function pageText(state: ProjectState, page: PageDoc): string {
     if (last.get(c.layer) === i) put(shown.extra(c.layer));
   });
   through(undefined);
-  return [...out].join('\n');
+  return out;
 }
 
 /** A table's column name or cell, which search reads with the table (shownWords), never as a field of its own. */
@@ -155,19 +164,6 @@ function textOf(value: unknown, rich: boolean | undefined): string {
   return rich && Array.isArray(value) ? plain(value) : '';
 }
 
-/** The words a tree shows, one line per field that shows any, less the content `skip` says is found otherwise. */
-function treeText(state: ProjectState, tree: NodeTree, skip?: (c: RenderedContent) => boolean): string {
-  const lines: string[] = [];
-  const hidden = hiddenLayers(tree);
-  for (const c of renderedContent(state, tree)) {
-    // Where a link goes is not something the visitor reads, and what custom code shows of a setting is unknown.
-    if (c.kind !== 'text' || c.custom || hidden.has(c.nodeId) || tableWord(c) || skip?.(c)) continue;
-    const line = oneLine(textOf(c.value, c.rich));
-    if (line) lines.push(line);
-  }
-  return lines.join('\n');
-}
-
 /**
  * The words of Foundation's sections as the Markdown copies read them (generator/markdown.ts): through the designs
  * that stand for their markup (shipped-outlines.ts), which know the words the canvas cannot type over (a featured
@@ -176,7 +172,7 @@ function treeText(state: ProjectState, tree: NodeTree, skip?: (c: RenderedConten
  * reach, and leaves out what is hidden at every size: the page's own layers (`hidden`), and a section's parts its
  * placement hides.
  */
-function shownWords(state: ProjectState, page: PageDoc, hidden: Set<string>): { order: string[]; outline: (layer: string) => string[]; extra: (layer: string) => string[] } {
+function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, ownOnly: boolean): { order: string[]; outline: (layer: string) => string[]; extra: (layer: string) => string[] } {
   const order: string[] = [];
   const outlined = new Map<string, string[]>();
   const extras = new Map<string, string[]>();
@@ -190,7 +186,7 @@ function shownWords(state: ProjectState, page: PageDoc, hidden: Set<string>): { 
     }
   };
   const outlines = new WeakSet<ComponentDefinition>();
-  walkRendered(state, page, {
+  walkRendered(state, tree, {
     kept: true,
     // Every layer of the page in its order, for the words of one that shows nothing else.
     enter: (n) => void order.push(n.id),
@@ -201,16 +197,16 @@ function shownWords(state: ProjectState, page: PageDoc, hidden: Set<string>): { 
     },
     prune: (n, scope, reportId, def) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)),
     text: (n, scope, reportId, _inDef, def) => {
-      if (def && outlines.has(def)) add(outlined, reportId, [textOf(evaluate(n.text, scope), n.rich)]);
+      if (def && outlines.has(def) && !(ownOnly && scope.computed)) add(outlined, reportId, [textOf(evaluate(n.text, scope), n.rich)]);
     },
     link: (n, scope, reportId, _inDef, _ownId, def) => {
-      if (!def || !outlines.has(def)) return;
+      if (!def || !outlines.has(def) || (ownOnly && scope.computed)) return;
       // A button with nowhere to go is left out of the site; a plain link still shows its words.
       const appearance = String(evaluate(n.appearance, scope) ?? '');
       if (appearance === 'plain' || appearance === 'link' || resolveLink(evaluate(n.link, scope) as LinkValue | undefined, { state })) add(outlined, reportId, [evaluate(n.label, scope)]);
     },
-    code: (def, props, reportId, _placement, n) => {
-      if (codePartsHidden(def, n, ['root'])) return;
+    code: (def, props, reportId, _placement, n, scope) => {
+      if (codePartsHidden(def, n, ['root']) || (ownOnly && scope.computed)) return;
       // The theme's own table and comparison, as the app ships them: any other code's markup decides what it shows.
       if (!rendersAsShipped(def)) return;
       if (def.componentId === 'pricing.compare') add(extras, reportId, comparisonWords(state, def, props, n));
@@ -295,31 +291,46 @@ const FOUND_OTHERWISE: ReadonlySet<string> = new Set(['title', 'excerpt', 'body'
 /** Whether an entry field is the names of the entry's terms, which search reads from the entry, not its page. */
 const readsTerms = (field: string | undefined): boolean => field !== undefined && (field.startsWith('terms.') || field === 'categories' || field === 'categories.links' || field === 'tags.links');
 
-/** The entry field a piece of an entry's page reads, by the layout's own binding at the node that shows it. */
-function readsEntry(template: NodeTree | undefined, c: RenderedContent): string | undefined {
-  const node = template?.nodes && Object.hasOwn(template.nodes, c.nodeId) ? (template.nodes[c.nodeId] as unknown as Record<string, unknown>) : undefined;
-  if (!node || !c.source) return undefined;
-  const props = node.props as Record<string, unknown> | undefined;
-  const binding = c.source.kind === 'node' ? node[c.source.field] : !('itemId' in c.source && c.source.itemId) && props && Object.hasOwn(props, c.source.prop) ? props[c.source.prop] : undefined;
-  return isEntryBinding(binding) ? binding.$entry : undefined;
+/** Stands where an entry's page shows a field search reads otherwise (a private-use character no one writes). */
+const ELSEWHERE = '\uf8ff';
+
+/**
+ * An entry's page with a marker for each value it shows of a field search reads from the entry, or leaves to another
+ * record. The place stays filled, so everything a design shows beside it is still shown, and both walks of the tree
+ * (its fields, and the words only a section's markup knows) meet the marker instead of the value.
+ */
+function markFoundOtherwise(template: NodeTree | undefined, article: NodeTree): NodeTree {
+  const mark = (holder: Record<string, unknown>, key: string, binding: unknown) => {
+    if (!isEntryBinding(binding) || !(FOUND_OTHERWISE.has(binding.$entry) || readsTerms(binding.$entry))) return;
+    const value = holder[key];
+    if (typeof value === 'string' && value) holder[key] = ELSEWHERE;
+    else if (Array.isArray(value) && value.length) holder[key] = toRichText(ELSEWHERE);
+  };
+  for (const [id, node] of Object.entries(article.nodes)) {
+    const bound = template?.nodes && Object.hasOwn(template.nodes, id) ? (template.nodes[id] as unknown as Record<string, unknown>) : undefined;
+    if (!bound || !node) continue;
+    const r = node as unknown as Record<string, unknown>;
+    for (const key of ['text', 'label']) mark(r, key, bound[key]);
+    const props = r.props as Record<string, unknown> | undefined;
+    if (props) for (const [key, binding] of Object.entries((bound.props ?? {}) as Record<string, unknown>)) mark(props, key, binding);
+  }
+  return article;
 }
 
 /**
  * The words of an entry search finds: its excerpt, and its text where its page shows it (a collection layout without
- * the entry's text leaves it off the website, as the Markdown copies do), one line per field that has any. A record
- * (an entry of a structured collection) is also found by everything else its page shows: its custom fields as its
- * layout places them (a price as the site writes it, a choice by its label), and the layout's own words, less what a
- * condition or a hide leaves off its page. Every entry is found by the names of its terms, one line per grouping.
+ * the entry's text leaves it off the website, as the Markdown copies do), one line per field that has any. It is also
+ * found by everything else its page shows, as a page is: its fields as its layout places them (a price as the site
+ * writes it, a choice by its label), and the layout's own words and tables, less what a condition or a hide leaves
+ * off its page. Every entry is found by the names of its terms, one line per grouping.
  */
 export function entryText(state: ProjectState, collection: Collection, entry: EntryDoc): string {
   // The page in full, its text included, so a section that shows something only beside the text shows it here too;
   // the text itself is read once, from the entry.
   const article = entryArticle(state, collection, entry, { body: true });
   const lines = [oneLine(entry.excerpt), showsBody(collection, article) ? oneLine(plain(entry.body)) : ''];
-  if (collectionKind(collection.settings) === 'structured') {
-    const template = collection.settings.template;
-    lines.push(treeText(state, article, (c) => readsTerms(readsEntry(template, c)) || FOUND_OTHERWISE.has(readsEntry(template, c) ?? '')));
-  }
+  // Marked after showsBody has read the page as it is.
+  for (const line of treeLines(state, markFoundOtherwise(collection.settings.template, article))) lines.push(oneLine(line.replaceAll(ELSEWHERE, '')));
   // The names of its terms, in every grouping, whether or not its page shows them: visitors look for an entry by the
   // category, tag or region it is filed under.
   for (const taxonomy of Object.keys(collection.settings.taxonomies ?? {})) lines.push(oneLine(entryTermLabels(collection, entry, taxonomy).join(', ')));
@@ -354,7 +365,9 @@ export function buildSearchIndex(state: ProjectState): SearchEntry[] {
     // Named by the heading it shows. Its description is the author's own only: the one written for search engines in
     // its absence is the site's, which would find every collection by the same words.
     const title = oneLine(archiveWords(live, { collectionId, page: 1, pages: 1 }).heading) || route;
-    const found: SearchEntry = { route, title, ...locale(live.collections[collectionId].settings), text: '' };
+    // And by the words of its own layout, never by what it lists.
+    const layout = archiveLayout(live, collectionId);
+    const found: SearchEntry = { route, title, ...locale(live.collections[collectionId].settings), text: layout ? [...treeLines(live, layout, true)].join('\n') : '' };
     const description = oneLine(live.collections[collectionId].settings.description);
     if (description) found.description = description;
     out.push(found);
