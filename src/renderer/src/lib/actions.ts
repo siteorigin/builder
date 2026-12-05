@@ -1815,7 +1815,9 @@ export function askAiAboutComponent(definitionId: string) {
   if (!aiChatOffered(s) && !aiChatUnavailable(s)) return;
   const unavailable = aiChatUnavailable(s);
   if (unavailable) return void toast(unavailable, 'info');
-  setState({ aiOpen: true, selection: null, layerSet: null, chatMode: 'edit', chatTargetSite: null, chatContextEnabled: { page: true, scope: 'selection' } });
+  // Asked from the studio's Preview, what Edit would select again is let go too: back in Edit, the request stays about
+  // the whole component rather than the part selected before Preview.
+  setState({ aiOpen: true, selection: null, layerSet: null, chatMode: 'edit', chatTargetSite: null, chatContextEnabled: { page: true, scope: 'selection' }, ...(s.mode === 'preview' ? { previewReturn: null } : {}) });
   saveLocal({ chatMode: 'edit' });
   setTimeout(() => (document.querySelector<HTMLElement>('#editor-ai .composer textarea') ?? document.querySelector<HTMLElement>('#editor-ai .ai-column-title'))?.focus(), 50);
 }

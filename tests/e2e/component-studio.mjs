@@ -295,10 +295,13 @@ await win.locator('.cmdk [role="option"]', { hasText: 'in Component Studio' }).f
 await band.filter({ hasText: `${def.name} in Component Studio` }).waitFor();
 await inStudio(`[data-so-node="${root}"]`).first().waitFor({ timeout: 60000 });
 const overview = inspector.locator('[data-studio-overview]');
+const selectedRef = async () => JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null');
+await eventually(async () => assert.deepEqual(await selectedRef(), { owner: { kind: 'component', id: defId }, instancePath: [], nodeId: root }, 'the studio opens with the whole design selected'), 15000);
 assert.equal(await overview.count(), 0, 'the overview waits while the design’s root is selected');
 await win.locator('.canvas').focus();
 await win.keyboard.press('Escape');
 await overview.waitFor();
+assert.equal(await selectedRef(), null, 'nothing is selected');
 assert.equal(await band.count(), 1, 'the studio stays open');
 const homeTitle = (await snapshot()).state.pages[pageId].title;
 assert.deepEqual(await overview.locator('[data-studio-overview-places] button').allInnerTexts(), [homeTitle], 'its one placement, on the home page');
@@ -314,8 +317,9 @@ await frame.locator(`.so-${defKey(defId)}--${axis}-${option}`).first().waitFor({
 assert.equal((await snapshot()).revision, overviewed.revision, 'choosing a variant there saves nothing');
 await overview.getByRole('button', { name: homeTitle, exact: true }).click();
 await band.waitFor({ state: 'detached' });
-await eventually(async () => assert.equal(JSON.parse((await win.locator('.canvas').getAttribute('data-selected-ref')) ?? 'null')?.nodeId, nested, 'the placement is selected on its page'), 15000);
+await eventually(async () => assert.equal((await selectedRef())?.nodeId, nested, 'the placement is selected on its page'), 15000);
 await eventually(async () => assert.equal(await framePath(), '/', 'the canvas shows the home page'), 30000);
+await frame.locator(`[data-so-node="${nested}"]`).first().waitFor({ timeout: 30000 });
 assert.equal((await snapshot()).revision, overviewed.revision, 'going there saves nothing');
 
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');

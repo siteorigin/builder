@@ -1,6 +1,6 @@
 /**
  * Component Studio's overview of the component it shows (#3462), with nothing inside it selected: where it is used
- * (each placement, a way to go there), and where it came from. Only reads the project: going to a placement changes
+ * (each place, a way to go there), and where it came from. Only reads the project: going to a placement changes
  * the editor's view, never the project.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
@@ -9,25 +9,46 @@ import { getState, toast } from '../store';
 import { openEditorDestination } from './open-destination';
 import { treeFor } from './model';
 import { placementRows, type PlacementRow } from './removal-review';
+import { dependentsOf } from '@engine/definitions';
 
-/** One placement as the overview lists it: where it is, and why it can't be gone to when it can't. */
-export interface OverviewPlace extends PlacementRow {
-  /** The link's words: the place, told apart from others there ("Home · in Team · 2 of 3"). */
+/** One place the component is used, as the overview lists it: where it is, and why it can't be gone to when it can't. */
+export interface OverviewPlace {
+  owner: PlacementRow['owner'];
+  /** The placement a link goes to: the place's first, in the order they appear there. */
+  nodeId: string;
+  /** The link's words: the place, with how many placements it holds when more than one ("Home · 3 placements"). */
   label: string;
+  /** How many placements of the component the place holds. */
+  count: number;
   /** Why the editor has nowhere to show it now (an archive layout whose archive pages are off). */
   unavailable?: string;
 }
 
 /**
- * Every placement of `def`, in site order (the shared header and footer, pages in the site's order, collection
- * layouts, then other components' designs), each named where it is.
+ * Each place `def` is used, one row per place, in site order (the shared header and footer, pages in the site's order,
+ * collection layouts, then other components' designs), each named where it is and going to its first placement there.
  */
 export function overviewPlaces(state: ProjectState, def: Pick<ComponentDefinition, 'id'>): OverviewPlace[] {
-  return placementRows(state, def.id).map((r): OverviewPlace => {
-    const label = r.where ? `${r.place} · ${r.where}` : r.place;
+  const out: OverviewPlace[] = [];
+  // placementRows lists the placements of one place together, in the order they appear there.
+  for (const r of placementRows(state, def.id)) {
+    const last = out.at(-1);
+    if (last && last.owner.kind === r.owner.kind && last.owner.id === r.owner.id) {
+      last.count++;
+      last.label = `${r.place} · ${last.count} placements`;
+      continue;
+    }
     const settings = r.owner.kind === 'archive' && Object.hasOwn(state.collections ?? {}, r.owner.id) ? state.collections[r.owner.id].settings : undefined;
-    return { ...r, label, ...(r.owner.kind === 'archive' && !(settings && hasArchivePages(settings)) ? { unavailable: 'Archive pages are off, so no page shows this layout.' } : {}) };
-  });
+    out.push({ owner: r.owner, nodeId: r.nodeId, label: r.place, count: 1, ...(r.owner.kind === 'archive' && !(settings && hasArchivePages(settings)) ? { unavailable: 'Archive pages are off, so no page shows this layout.' } : {}) });
+  }
+  return out;
+}
+
+/** The project's code components whose source places `def`: they have no node for it, so they are listed apart. */
+export function codeParents(state: ProjectState, def: Pick<ComponentDefinition, 'id'>): ComponentDefinition[] {
+  return dependentsOf(state, def.id)
+    .filter((d) => d.owner === 'project')
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
 }
 
 /**

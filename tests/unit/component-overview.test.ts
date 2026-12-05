@@ -59,19 +59,37 @@ describe('where a component is used, in Component Studio’s overview', () => {
 
   it('lists a component used on two pages and in the shared footer, one row each, in site order', () => {
     const c = site();
-    expect(overview.overviewPlaces(c.s, { id: c.id }).map((p) => [p.owner, p.nodeId, p.label, p.unavailable])).toEqual([
-      [FOOTER, c.inFooter, 'Shared footer', undefined],
-      [c.home, c.onHome, 'Home', undefined],
-      [c.about, c.onAbout, 'About', undefined]
+    expect(overview.overviewPlaces(c.s, { id: c.id }).map((p) => [p.owner, p.nodeId, p.label, p.count, p.unavailable])).toEqual([
+      [FOOTER, c.inFooter, 'Shared footer', 1, undefined],
+      [c.home, c.onHome, 'Home', 1, undefined],
+      [c.about, c.onAbout, 'About', 1, undefined]
     ]);
+    // Pages follow the site's order, not the order the placements were made in.
+    const reordered = structuredClone(c.s);
+    reordered.site.pageOrder = [c.about.id, ...reordered.site.pageOrder.filter((id) => id !== c.about.id)];
+    expect(overview.overviewPlaces(reordered, { id: c.id }).map((p) => p.label)).toEqual(['Shared footer', 'About', 'Home']);
   });
 
-  it('names a parent design and tells several placements on one page apart', () => {
+  it('names a parent design, and counts several placements in one place, going to the first there', () => {
     const c = site();
     const wrap = run(c.s, { ...CARD, name: 'Offer wrap', variantAxes: undefined } as EditOperation);
     const wrapId = wrap.results[0].definitionId as string;
-    const s = run(wrap.state, { type: 'node.insert', owner: { kind: 'component', id: wrapId }, parentId: 'root', definitionId: c.id }, { type: 'node.insert', owner: c.about, parentId: null, index: 0, definitionId: c.id }).state;
-    expect(overview.overviewPlaces(s, { id: c.id }).map((p) => p.label)).toEqual(['Shared footer', 'Home', 'About · at the top · 1 of 2', 'About · after Offer card · 2 of 2', 'Inside Offer wrap']);
+    const more = run(wrap.state, { type: 'node.insert', owner: { kind: 'component', id: wrapId }, parentId: 'root', definitionId: c.id }, { type: 'node.insert', owner: c.about, parentId: null, index: 0, definitionId: c.id });
+    const [inWrap, first] = more.results.map((r) => r.nodeId as string);
+    expect(overview.overviewPlaces(more.state, { id: c.id }).map((p) => [p.owner, p.nodeId, p.label, p.count])).toEqual([
+      [FOOTER, c.inFooter, 'Shared footer', 1],
+      [c.home, c.onHome, 'Home', 1],
+      [c.about, first, 'About · 2 placements', 2],
+      [{ kind: 'component', id: wrapId }, inWrap, 'Inside Offer wrap', 1]
+    ]);
+  });
+
+  it('lists the code components whose source places it apart, since they have no node for it', () => {
+    const c = site();
+    const coder = { ...c.s.components[c.id], id: 'c_coder', name: 'Coder', kind: 'code' as const, owner: 'project' as const, tree: undefined, dependencies: [c.id] };
+    const s = { ...c.s, components: { ...c.s.components, [coder.id]: coder } };
+    expect(overview.codeParents(s, { id: c.id }).map((d) => d.id)).toEqual(['c_coder']);
+    expect(overview.codeParents(c.s, { id: c.id })).toEqual([]);
   });
 
   it('marks a placement in an archive layout no page shows as one it can’t go to', () => {
@@ -98,6 +116,8 @@ describe('where a component is used, in Component Studio’s overview', () => {
   it('goes to the shared footer on the page the studio returns to', () => {
     const c = site();
     open(c.s, c.id, c.about.id);
+    // The page shown behind the studio is not the one it returns to: the return page is preferred.
+    store.setState({ pageId: c.home.id });
     expect(overview.showOverviewPlace(c.id, { owner: FOOTER, nodeId: c.inFooter })).toBe(true);
     expect(store.getState().definitionMode).toBeNull();
     expect(store.getState().pageId).toBe(c.about.id);
@@ -112,7 +132,7 @@ describe('where a component is used, in Component Studio’s overview', () => {
     const nodeId = inside.results[0].nodeId as string;
     open(inside.state, c.id, c.about.id);
     expect(overview.showOverviewPlace(c.id, { owner: { kind: 'component', id: wrapId }, nodeId })).toBe(true);
-    expect(store.getState().definitionMode).toMatchObject({ definitionId: wrapId, returnPageId: c.about.id });
+    expect(store.getState().definitionMode).toMatchObject({ definitionId: wrapId, returnPageId: c.about.id, studio: { variants: {}, sample: 'defaults' } });
     expect(store.getState().selection).toEqual({ owner: { kind: 'component', id: wrapId }, instancePath: [], nodeId });
   });
 
@@ -124,19 +144,39 @@ describe('where a component is used, in Component Studio’s overview', () => {
     expect(store.getState().definitionMode?.definitionId).toBe(c.id);
     expect(store.getState().toasts.at(-1)?.text).toBe('That placement has been removed since the list was shown.');
   });
+
+  it('never goes to another component placed at the same node since the list was shown', () => {
+    const c = site();
+    const other = run(c.s, { ...CARD, name: 'Other card' } as EditOperation);
+    const s = structuredClone(other.state);
+    (s.pages[c.about.id].nodes[c.onAbout] as { definitionId: string }).definitionId = other.results[0].definitionId as string;
+    open(s, c.id, c.home.id);
+    expect(overview.showOverviewPlace(c.id, { owner: c.about, nodeId: c.onAbout })).toBe(false);
+    expect(store.getState().definitionMode?.definitionId).toBe(c.id);
+    expect(store.getState().selection).toBeNull();
+    expect(store.getState().toasts.at(-1)?.text).toBe('That placement has been removed since the list was shown.');
+  });
 });
 
 describe('a variant chosen in the overview', () => {
-  it('switches what the studio previews, and lets go of a look being styled on that axis', () => {
+  it('switches what the studio previews, and lets go of a look being styled on that axis only', () => {
     const c = site();
     open(c.s, c.id, c.home.id);
-    store.setState({ variantStyle: { definitionId: c.id, axis: 'tone', variant: 'plain' } });
+    store.setState({ definitionMode: { ...store.getState().definitionMode!, studio: { variants: { size: 'large' }, sample: 'defaults' } } });
+    const styling = { definitionId: c.id, axis: 'tone', variant: 'plain' };
+    store.setState({ variantStyle: styling });
+    // The look being styled chosen again, or another axis changed, keeps it.
+    actions.showStudioVariant(c.id, 'tone', 'plain');
+    expect(store.getState().variantStyle).toEqual(styling);
+    actions.showStudioVariant(c.id, 'size', 'small');
+    expect(store.getState().variantStyle).toEqual(styling);
     actions.showStudioVariant(c.id, 'tone', 'bold');
-    expect(store.getState().definitionMode?.studio?.variants).toEqual({ tone: 'bold' });
+    // The other axis's choice stays.
+    expect(store.getState().definitionMode?.studio?.variants).toEqual({ size: 'small', tone: 'bold' });
     expect(store.getState().variantStyle).toBeNull();
     // Another component's choice never reaches the studio open.
     actions.showStudioVariant('other', 'tone', 'plain');
-    expect(store.getState().definitionMode?.studio?.variants).toEqual({ tone: 'bold' });
+    expect(store.getState().definitionMode?.studio?.variants).toEqual({ size: 'small', tone: 'bold' });
   });
 });
 
@@ -159,6 +199,13 @@ describe('where a component came from', () => {
   it('says an import, and that the AI made it, and nothing for one simply made here', () => {
     const imported = def({ importedFrom: 'c_elsewhere', createdBy: 'ai' });
     expect(overview.componentLineage(withMine(imported), imported)).toEqual(['Imported from a component file or your personal library', 'Made with AI']);
+    // Each is said on its own.
+    const userImport = def({ importedFrom: 'c_elsewhere', createdBy: 'user' });
+    expect(overview.componentLineage(withMine(userImport), userImport)).toEqual(['Imported from a component file or your personal library']);
+    const aiMade = def({ createdBy: 'ai' });
+    expect(overview.componentLineage(withMine(aiMade), aiMade)).toEqual(['Made with AI']);
+    const aiCopy = def({ forkedFrom: theme.id, importedFrom: 'ignored', createdBy: 'ai' });
+    expect(overview.componentLineage(withMine(aiCopy), aiCopy)).toEqual([`Copy of the theme’s ${theme.name}`, 'Made with AI']);
     const made = def({ createdBy: 'user' });
     expect(overview.componentLineage(withMine(made), made)).toEqual([]);
     expect(overview.componentLineage(withMine(def(undefined)), def(undefined))).toEqual([]);

@@ -14,7 +14,8 @@ import type { OwnerRef, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-// The Inspector is bundled from a string below, which Vitest's import graph can't see: these let a change to it pick this test.
+// The Inspector is bundled from a string below, which Vitest's import graph can't see: these let a change to the
+// modules this change touched pick this test.
 import '../../src/renderer/src/panels/Inspector.tsx?raw';
 import '../../src/renderer/src/lib/component-overview.ts?raw';
 import '../../src/renderer/src/lib/actions.ts?raw';
@@ -35,7 +36,7 @@ const ENTRY = [
   // As the editor does before it first renders.
   'window.packs = (list) => registerPacks(list);',
   "const root = createRoot(document.getElementById('root'));",
-  "window.view = () => { const s = useStore.getState(); return { definitionMode: s.definitionMode, selection: s.selection, pageId: s.pageId, aiOpen: s.aiOpen, chatMode: s.chatMode, chatTargetSite: s.chatTargetSite }; };",
+  "window.view = () => { const s = useStore.getState(); return { definitionMode: s.definitionMode, selection: s.selection, pageId: s.pageId, aiOpen: s.aiOpen, chatMode: s.chatMode, chatTargetSite: s.chatTargetSite, previewReturn: s.previewReturn }; };",
   // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
   // (App.tsx, project:changed), and then the answer.
   // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
@@ -123,7 +124,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
   let context: BrowserContext;
   let page: Page;
   let errors: string[];
-  const { s, definitionId, home, about, footer, onAbout, inFooter } = project();
+  const { s, definitionId, home, about, footer, onHome, onAbout, inFooter } = project();
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -151,23 +152,38 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
     expect(errors).toEqual([]);
   });
 
-  type View = { definitionMode: { definitionId: string; returnPageId: string; studio?: { variants: Record<string, string> } } | null; selection: { owner: OwnerRef; instancePath: string[]; nodeId: string } | null; pageId: string | null; aiOpen: boolean; chatMode: string; chatTargetSite: string | null };
+  type View = { definitionMode: { definitionId: string; returnPageId: string; studio?: { variants: Record<string, string> } } | null; selection: { owner: OwnerRef; instancePath: string[]; nodeId: string } | null; pageId: string | null; aiOpen: boolean; chatMode: string; chatTargetSite: string | null; previewReturn: unknown };
   const view = () => page.evaluate(() => (globalThis as unknown as { view: () => View }).view());
-  const studio = (patch: Record<string, unknown> = {}) =>
-    page.evaluate(([state, p]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, p), [s, { leftTab: null, pageId: home.id, definitionMode: { definitionId, returnPageId: home.id, studio: { variants: {}, sample: 'defaults' } }, selection: null, ...patch }] as const);
+  const studio = (patch: Record<string, unknown> = {}, state: ProjectState = s) =>
+    page.evaluate(([state, p]) => (globalThis as unknown as { show: (s: unknown, p: unknown) => void }).show(state, p), [state, { leftTab: null, pageId: home.id, definitionMode: { definitionId, returnPageId: home.id, studio: { variants: {}, sample: 'defaults' } }, selection: null, ...patch }] as const);
   const overview = () => page.locator('#dock-panel-inspect [data-studio-overview]');
   const places = () => overview().locator('[data-studio-overview-places] button').allTextContents();
 
   it('lists each place the component is used, with nothing inside it selected', async () => {
     await studio();
     await expect.poll(places).toEqual(['Shared footer', 'Home', 'About']);
-    expect(await overview().locator(`[data-place="shell:footer:${inFooter}"]`).count()).toBe(1);
+    expect(await overview().locator('[data-studio-overview-places] button').evaluateAll((bs) => bs.map((b) => b.getAttribute('data-place')))).toEqual([`shell:footer:${inFooter}`, `page:${home.id}:${onHome}`, `page:${about.id}:${onAbout}`]);
   });
 
-  it('shows nothing of it while a part of the component is selected', async () => {
+  it('shows nothing of it while something is selected, even outside the component', async () => {
+    // A pick outside the design still shows the component's header and parts, but the overview is for nothing selected.
+    await studio({ selection: { owner: home, instancePath: [], nodeId: onHome } });
+    await expect.poll(() => page.locator('#dock-panel-inspect .insp-part-list').count()).toBeGreaterThan(0);
+    expect(await overview().count()).toBe(0);
     await studio({ selection: { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: s.components[definitionId].tree!.rootIds[0] } });
     await expect.poll(() => page.locator('#dock-panel-inspect .insp-head').count()).toBeGreaterThan(0);
     expect(await overview().count()).toBe(0);
+  });
+
+  it('says a component placed nowhere is not placed yet', async () => {
+    const bare = structuredClone(s);
+    for (const tree of [bare.pages[home.id], bare.pages[about.id], bare.site.shell.footer]) {
+      for (const [id, n] of Object.entries(tree.nodes)) if (n.kind === 'instance' && n.definitionId === definitionId) delete tree.nodes[id];
+      tree.rootIds = tree.rootIds.filter((id) => Object.hasOwn(tree.nodes, id));
+    }
+    await studio({}, bare);
+    await expect.poll(() => overview().locator('.insp-note').textContent()).toBe('Not placed anywhere yet.');
+    expect(await overview().locator('[data-studio-overview-places]').count()).toBe(0);
   });
 
   it('goes to a placement, out of the studio, with it selected', async () => {
@@ -177,7 +193,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
   });
 
   it('goes to the shared footer on the page the studio returns to', async () => {
-    await studio();
+    await studio({ pageId: about.id, definitionMode: { definitionId, returnPageId: home.id, studio: { variants: {}, sample: 'defaults' } } });
     await overview().getByRole('button', { name: 'Shared footer' }).click();
     await expect.poll(view).toMatchObject({ definitionMode: null, pageId: home.id, selection: { owner: footer, instancePath: [], nodeId: inFooter } });
   });
@@ -193,8 +209,21 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
   });
 
   it('opens the chat in Edit about the whole component, never site-wide', async () => {
-    await studio({ chatMode: 'ask', chatTargetSite: 'w' });
+    await studio({ chatMode: 'ask', chatTargetSite: `component:${definitionId}`, chatContextEnabled: { page: true, scope: 'page' } });
     await overview().getByRole('button', { name: 'Edit Offer card with AI…' }).click();
     await expect.poll(view).toMatchObject({ aiOpen: true, chatMode: 'edit', chatTargetSite: null, selection: null, definitionMode: { definitionId } });
+  });
+
+  it('asked from the studio’s Preview, lets go of the part Edit would select again', async () => {
+    const part = { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: s.components[definitionId].tree!.rootIds[0] };
+    await studio({ mode: 'preview', previewReturn: { pageId: home.id, ref: part, revision: 1, definitionId } });
+    await overview().getByRole('button', { name: 'Edit Offer card with AI…' }).click();
+    await expect.poll(view).toMatchObject({ aiOpen: true, previewReturn: null, selection: null });
+  });
+
+  it('offers no Edit with AI with AI features off', async () => {
+    await studio({ settings: { ai: { enabled: false } } });
+    await expect.poll(places).toEqual(['Shared footer', 'Home', 'About']);
+    expect(await overview().getByRole('button', { name: /with AI/ }).count()).toBe(0);
   });
 });

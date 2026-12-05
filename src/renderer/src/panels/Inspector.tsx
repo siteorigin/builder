@@ -87,7 +87,7 @@ import { templateKindOf } from '@engine/storefront-templates';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
 import { previewedState, studioChoices, studioVariants } from '../lib/studio';
-import { componentLineage, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
+import { codeParents, componentLineage, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
 import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
@@ -127,7 +127,7 @@ import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@sha
 import { canDuplicate } from '../lib/duplicate-component';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
 import { partDeletable } from '../lib/part-delete';
-import { askAiAbout, askAiAboutComponent, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, showStudioVariant, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
+import { askAiAbout, askAiAboutComponent, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openComponentStudio, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, showStudioVariant, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
 import { wrapItems } from './WrapItems';
 import { collectionLanguage, isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
 import { translationReview } from '@shared/translation-review';
@@ -3088,6 +3088,7 @@ function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDef
   const styled = useStore((s) => s.variantStyle);
   const offered = useStore(editWithAiOffered);
   const places = useMemo(() => overviewPlaces(state, def), [state, def]);
+  const coded = useMemo(() => codeParents(state, def), [state, def]);
   if (!view || !none) return null;
   const lineage = componentLineage(state, def);
   const axes = axesOf(def);
@@ -3103,14 +3104,25 @@ function StudioOverview({ state, def }: { state: ProjectState; def: ComponentDef
         <h3 id={`${uid}-used`} className="studio-overview-head">
           Where used
         </h3>
-        {places.length ? (
+        {places.length || coded.length ? (
           <ul className="studio-overview-places" data-studio-overview-places>
             {places.map((p) => (
-              <li key={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}>
-                <Tooltip label={p.unavailable ?? `Go to this placement`}>
+              <li key={`${p.owner.kind}:${p.owner.id}`}>
+                <Tooltip label={p.unavailable ?? (p.count > 1 ? 'Go to the first placement here' : 'Go to this placement')}>
                   <button type="button" className="insp-mini" data-place={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`} aria-disabled={p.unavailable ? true : undefined} onClick={() => (p.unavailable ? toast(p.unavailable, 'info') : void showOverviewPlace(def.id, p))}>
                     {p.owner.kind === 'shell' ? p.owner.id === 'footer' ? <PanelBottom aria-hidden="true" /> : <PanelTop aria-hidden="true" /> : p.owner.kind === 'component' ? <Component aria-hidden="true" /> : p.owner.kind === 'page' ? <FileText aria-hidden="true" /> : <LayoutTemplate aria-hidden="true" />}
                     <span>{p.label}</span>
+                  </button>
+                </Tooltip>
+              </li>
+            ))}
+            {/* Code that places it has no node of its own for it: the way there is that component's studio. */}
+            {coded.map((d) => (
+              <li key={`code:${d.id}`}>
+                <Tooltip label={`Open ${d.name} in Component Studio`}>
+                  <button type="button" className="insp-mini" data-place={`code:${d.id}`} onClick={() => void openComponentStudio(d.id)}>
+                    <FileCode2 aria-hidden="true" />
+                    <span>In the code of {d.name}</span>
                   </button>
                 </Tooltip>
               </li>
