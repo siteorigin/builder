@@ -6,6 +6,7 @@ import type { ElementRef, InstanceNode, OwnerRef } from '@shared/types';
 import type { ComponentCopy } from '@shared/api';
 import type { ProjectSnapshot, SavedInsertPlace } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
+import { listThemes } from '@catalogue/index';
 import { ProjectSession } from '../../src/main/project/session';
 import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
 
@@ -95,7 +96,10 @@ function refresh<T>(r: T): T {
 }
 
 async function loadEditor() {
+  const packs = listThemes();
   vi.resetModules();
+  // The editor has the app's theme packs, as main.tsx registers them: its own catalogue once the modules load again.
+  (await load('../../src/catalogue/index')).registerPacks(packs);
   actions = await load('../../src/renderer/src/lib/actions');
   store = await load('../../src/renderer/src/store');
   clipboard = await load('../../src/renderer/src/lib/clipboard');
@@ -108,7 +112,8 @@ beforeEach(async () => {
   dirs.push(d);
   session = await ProjectSession.create(d, createStarterState('business', 'Studio', false));
   app = new AppClipboard();
-  bridge.project.pasteComponent.mockClear();
+  // Back to the stand-in's own answer: a refusal a test queued and never used doesn't carry into the next one.
+  bridge.project.pasteComponent.mockReset();
   opening = 'opening#component-clipboard';
   await loadEditor();
   setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: session.state.site.homePageId, definitionMode: null, templateMode: null, mode: 'edit' });
@@ -332,18 +337,75 @@ describe('Copy component', () => {
     expect(lastToast()).toMatchObject({ kind: 'info', text: 'This project already has a different Pricing card, so it was added as Pricing card 2. A link was left out.' });
   });
 
-  it('says why a theme’s component, or a copy the app no longer holds, is not pasted into another project (#3475)', async () => {
-    const gallery = sectionOf('media.gallery');
-    const definitionId = nodeOf(homeId(), gallery).definitionId;
-    await copyComponent(definitionId, 'Gallery');
+  it('pastes a theme’s component into another project through the app, placed as that project’s version of it (#3480)', async () => {
+    // The theme's Callout box, a block: placed into a section, as Insert places one.
+    const page = { kind: 'page' as const, id: homeId() };
+    const made = await bridge.project.apply(
+      {
+        operations: [
+          { type: 'node.insert', newNodeId: 'n_calloutsection', owner: page, parentId: null, componentId: 'layout.section' },
+          { type: 'node.insert', owner: page, parentId: 'n_calloutsection', slot: 'content', componentId: 'block.callout' },
+          { type: 'node.insert', newNodeId: 'n_targetsection', owner: contact(), parentId: null, index: 0, componentId: 'layout.section' }
+        ]
+      },
+      { label: 'Callout' }
+    );
+    expect(made.ok).toBe(true);
+    const definitionId = 'foundation.block.callout';
+    expect(session.state.components[definitionId]).toMatchObject({ owner: 'theme', name: 'Callout box' });
+    expect(clipboard.copyComponent(definitionId)).toBe(true);
+    await vi.waitFor(() => expect(lastToast()?.text).toBe('Copied Callout box. Paste it on any page with ⌘V, in this project or another using the Foundation theme.'));
+    const held = app.get() as ComponentCopy;
+    expect(held.theme).toMatchObject({ packId: 'foundation', componentId: 'block.callout' });
+    // Another project using the theme, which hasn't placed the Callout box yet: on offer, and planned for the theme's
+    // own, a block, so it goes into the selected section rather than after it.
     clipboard.forgetCopy();
-    setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot });
+    const another = (installed: boolean, themeId = session.state.site.themeId) =>
+      setState({ snapshot: { ...getState().snapshot!, state: { ...session.state, site: { ...session.state.site, themeId }, manifest: { ...session.state.manifest, projectId: 'another' }, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => installed || id !== definitionId)) } } as ProjectSnapshot });
     actions.selectPage(contactId());
-    // A theme's component: not on offer, and ⌘V says why.
-    expect(items().paste).toMatchObject({ label: 'Paste', disabled: true });
+    another(false);
+    expect(items().paste).toMatchObject({ label: 'Paste Callout box', disabled: false });
+    const first = roots(contactId())[0];
+    expect(first).toBe('n_targetsection');
+    setState({ selection: ref(contact(), first) });
     expect(clipboard.pasteCopy()).toBe(true);
-    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'info', text: expect.stringMatching(/^Nothing was pasted\. Gallery comes with the theme/) }));
-    expect(bridge.project.pasteComponent).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(1));
+    const [copyId, place, key, , again] = vi.mocked(bridge.project.pasteComponent).mock.calls[0];
+    expect([copyId, key, again]).toEqual([held.id, opening, undefined]);
+    expect(place).toMatchObject({ owner: contact(), parentId: first, slot: expect.any(String) });
+    await vi.waitFor(() => expect(placementsOf(definitionId, contactId())).toHaveLength(1));
+    // The stand-in's answer, once the editor has been shown the change: the session holds the placement before it
+    // has saved it, and the stand-in's refresh (this project's own snapshot) must not land after another one's below.
+    await vi.mocked(bridge.project.pasteComponent).mock.results[0].value;
+    const pasted = placementsOf(definitionId, contactId())[0].id;
+    // Selected, with what main said; never a note that it took another name.
+    another(true);
+    await vi.waitFor(() => expect(getState().selection).toEqual(ref(contact(), pasted)));
+    expect(lastToast()).toMatchObject({ kind: 'info', text: 'A link was left out.' });
+    // A refusal from main is said where it was pasted, and nothing lands.
+    bridge.project.pasteComponent.mockResolvedValueOnce({ ok: false, message: 'Nothing was pasted. This project’s Callout box was changed outside the Foundation theme, so it is no longer the theme’s own Callout box.' } as never);
+    const count = placementsOf(definitionId, contactId()).length;
+    const sent = bridge.project.pasteComponent.mock.calls.length;
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(sent + 1), { timeout: 5000 });
+    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'error', text: expect.stringMatching(/changed outside the Foundation theme/) }));
+    expect(placementsOf(definitionId, contactId())).toHaveLength(count);
+    // A project using another theme, without the Callout box, is told so before any place is planned.
+    another(false, 'foundation-alt');
+    const calls = bridge.project.pasteComponent.mock.calls.length;
+    expect(clipboard.pasteCopy()).toBe(true);
+    await vi.waitFor(() => expect(lastToast()).toMatchObject({ kind: 'info', text: 'Nothing was pasted. Callout box comes with the Foundation theme, which this project doesn’t use.' }));
+    expect(bridge.project.pasteComponent).toHaveBeenCalledTimes(calls);
+    // Taken up again when the editor loads, still on offer elsewhere.
+    await loadEditor();
+    setState({ toasts: [], selection: null, layerSet: null, slotTarget: null, pageId: contactId(), definitionMode: null, templateMode: null, mode: 'edit' });
+    refresh(null);
+    another(true);
+    clipboard.restoreHeldCopy();
+    await vi.waitFor(() => expect(clipboard.copiedHere()).toMatchObject({ kind: 'component', label: 'Callout box', travels: true }));
+  });
+
+  it('says why a copy the app no longer holds is not pasted into another project (#3475)', async () => {
     // The app took another copy meanwhile (another window's, say): what it says is said, and nothing lands.
     const { definitionId: card } = await pricingCard();
     await copyComponent(card, 'Pricing card');

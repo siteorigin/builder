@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HeldCopy } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { AppClipboard, componentCopy } from '../../src/main/app-clipboard';
+import { definitionHash } from '@shared/definition-hash';
 
 // The app's one clipboard for the editor's Copy (#3467): the latest Copy wins, of content or of a component, in the
 // order the Copies were asked for, and a refused one leaves what was held.
@@ -86,11 +87,22 @@ describe('a component as the app’s clipboard holds it', () => {
     expect(gallery.owner).toBe('theme');
     expect(componentCopy(state, '/sites/studio', gallery.id)).toEqual({
       ok: true,
-      copy: { kind: 'component', id: expect.stringMatching(/^cp_/), dir: '/sites/studio', projectId: state.manifest.projectId, definitionId: gallery.id, label: gallery.name, role: 'section', origin: `/${gallery.id}`, theme: { packId: state.site.themeId, componentId: 'media.gallery' } }
+      copy: { kind: 'component', id: expect.stringMatching(/^cp_/), dir: '/sites/studio', projectId: state.manifest.projectId, definitionId: gallery.id, label: gallery.name, role: 'section', origin: `/${gallery.id}`, theme: { packId: state.site.themeId, packName: 'Foundation', componentId: 'media.gallery', version: state.themeLock.components[gallery.id].version, hash: definitionHash(gallery) } }
     });
     // Each copy is one of its own, which a Paste into another project names (#3475).
     const [a, b] = [componentCopy(state, '/sites/studio', gallery.id), componentCopy(state, '/sites/studio', gallery.id)];
     expect(a.ok && b.ok && a.copy.id !== b.copy.id).toBe(true);
+  });
+
+  it('keeps one changed outside its theme to its own project: it is no longer the theme’s original (#3480)', () => {
+    const changed = structuredClone(state);
+    const gallery = Object.values(changed.components).find((d) => d.componentId === 'media.gallery')!;
+    gallery.description = 'Edited by hand.';
+    expect(componentCopy(changed, '/sites/studio', gallery.id)).toMatchObject({ ok: true, copy: { theme: { componentId: 'media.gallery', hash: definitionHash(gallery) }, stays: `Its design was changed outside the Foundation theme, so it is no longer the theme’s own ${gallery.name}.` } });
+    // One the project has no record of installing is no theme original either.
+    delete changed.themeLock.components[gallery.id];
+    gallery.description = placed('media.gallery').description;
+    expect(componentCopy(changed, '/sites/studio', gallery.id)).toMatchObject({ ok: true, copy: { stays: expect.stringMatching(/changed outside/) } });
   });
 
   it('refuses one the project does not have, and the shared header and footer', () => {
