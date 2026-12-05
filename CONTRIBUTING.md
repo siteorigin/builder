@@ -46,6 +46,7 @@ Other scripts:
 | Command | What it does |
 | --- | --- |
 | `npm run test:export-build` | The export integrity test, plus a standalone `npm ci && npm run build` of the exported source (spec I07). Slower, and needs the npm registry. |
+| `npm run test:analytics` | Each analytics integration on a production build of a small site, opened in headless Chromium with the service's real script served from a local copy: every page counted once, with consent and without (#3608). Needs no app build. Its first run needs the npm registry and the services' own servers, to fetch their scripts into `.tmp/analytics-scripts/`; `-- --refresh` fetches them again. |
 | `npm run test:ai` | The real-provider agent test: OpenAI with `OPENAI_API_KEY`, or Anthropic with `PROVIDER=anthropic` and `ANTHROPIC_API_KEY`. It costs money: run it only when asked. |
 | `npm run pack && npm run test:packaged` | Launches the packaged app with a minimal `PATH` (so it relies on its bundled Node) and creates and previews a project. On a Mac it expects the arm64 build; set `APP_BIN` to the executable for any other layout. Unlike the scripts above, it uses `WORK` itself (default `so-packaged` in the OS temp folder), clears it at the start and leaves its screenshot there, so point `WORK` only at a disposable folder. |
 | `npm run test:model-smoke` | An external model (Codex) takes the principal journey with only the test driver's MCP tools. It costs Codex usage: run it on purpose, after `npm run build` (see "Interaction coverage"). |
