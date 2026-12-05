@@ -375,13 +375,22 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await idField().press('Enter');
     expect(await patches()).toHaveLength(2);
     expect((await patches()).at(-1)).toEqual({ integrations: { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } });
-    // Pasted into an added one, both are saved together, the old label replaced.
+    // Pasted into an added one, both are saved together in one change, the old label replaced.
     await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321', label: 'Old_Label1' } } }));
-    await paste(idField(), SEND_TO);
+    await paste(idField(), "'AW-555/Quote_Lead'");
     await page.locator('#elsewhere').click();
-    expect((await patches()).at(-1)).toEqual({ integrations: { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } } });
+    expect(await patches()).toHaveLength(3);
+    expect((await patches()).at(-1)).toEqual({ integrations: { googleAds: { conversionId: 'AW-555', label: 'Quote_Lead' } } });
+    // A label in it that cannot be used is refused whole, saying why, and nothing is sent.
+    await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321', label: 'Old_Label1' } } }));
+    await paste(idField(), `AW-555/${'a'.repeat(65)}`);
+    await page.locator('#elsewhere').click();
+    expect(await page.getByText('Conversion label is at most 64 characters.').count()).toBe(1);
+    expect(await patches()).toHaveLength(3);
     // Its status says it sets cookies for advertising, and whether forms are recorded.
     expect(await page.locator('#integration-googleAds-summary').textContent()).toContain('Sets cookies for advertising, and records each form the website sends as the conversion.');
+    await mount('integrations', site({ integrations: { googleAds: { conversionId: 'AW-987654321' } } }));
+    expect(await page.locator('#integration-googleAds-summary').textContent()).toContain('Sets cookies for advertising. Records no conversion until it has a conversion label.');
   });
 
   it('takes a proxied Plausible’s script and collector address, each saved alone, and says what a bad one needs (#3618)', async () => {

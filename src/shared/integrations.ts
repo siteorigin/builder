@@ -92,6 +92,11 @@ export interface IntegrationField {
   missing?: string;
   /** It may be the site's own domain, which Site settings suggests. */
   siteDomain?: true;
+  /**
+   * The settings that belong to this one's value (a conversion label belongs to its Google Ads account): changed, it
+   * clears them, unless the same change gives them too.
+   */
+  resets?: readonly string[];
   /** An address can be pasted here and is reduced to what is kept, so only that, never what is typed, has to fit `max`. */
   takesAddress?: true;
   /** The other settings a value pasted here names, by their keys ("" for one to be left empty), or null for none. */
@@ -142,7 +147,8 @@ interface IntegrationBase {
    * For a service with a consent API of its own (the Google tag's signals are googleTag's), on a site that asks
    * visitors for consent: `granted`, a script that follows its tags and waits with them, so it runs once the visitor
    * accepts and tells the service so; `denied`, a script statement the consent script runs while the service is loaded,
-   * when the visitor's yes no longer holds, before the page reloads (consentDenials). Both from its settings.
+   * when the visitor's yes no longer holds, before the page reloads (consentDenials). Both from its settings. A Google
+   * service's `granted` is never written: the shared Google tag says its yes (googleConsent).
    */
   consent?(settings: Readonly<Record<string, string>>): { granted?: string; denied: string };
   /**
@@ -876,7 +882,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     // Its own on the site's domain: the conversion linker's _gcl_au, and the ad click IDs it keeps (_gcl_aw, _gcl_dc, _gcl_gb…).
     cookies: /^_gcl_[a-z]+$/,
     advertising: true,
-    handover: 'it records the site’s Google Ads conversions',
+    handover: 'it is the Google tag of the site’s Google Ads account',
     // What measuring a conversion needs: its cookies, and sending what it learns of the visitor to Google for ads.
     // Personalised ads (remarketing) are not what it is added for, so ad_personalization stays denied.
     googleConsent: ['ad_storage', 'ad_user_data'],
@@ -891,6 +897,8 @@ export const INTEGRATIONS: readonly Integration[] = [
         missing: 'Enter the conversion ID from Google Ads, starting AW-.',
         // A whole send_to pasted for it (from a conversion action's event snippet) is split into the ID and its label.
         takesAddress: true,
+        // A label is another account's once the ID changes.
+        resets: ['label'],
         fills: (v) => {
           const sendTo = googleAdsSendTo(v);
           return sendTo ? { conversionId: sendTo.id, label: sendTo.label } : null;
@@ -916,6 +924,9 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     status: (s) => (s.label ? 'Sets cookies for advertising, and records each form the website sends as the conversion.' : 'Sets cookies for advertising. Records no conversion until it has a conversion label.'),
     googleTagId: (s) => s.conversionId,
+    // The Google tag hears a withdrawal on its queue (consentDenials); this forgets the ad click the conversion linker
+    // may have kept in local storage beside its cookies. Granted, there is nothing of its own to say.
+    consent: () => ({ granted: '', denied: `try { localStorage.removeItem('_gcl_ls'); } catch {}` }),
     origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ADS_REPORTS],
     // The conversion, to this conversion action alone, with a callback once it has been sent:
     // https://support.google.com/google-ads/answer/6331304 and https://developers.google.com/tag-platform/gtagjs/routing

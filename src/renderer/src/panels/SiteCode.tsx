@@ -239,7 +239,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
         checked={asks}
         onChange={(v) => onChange({ privacyConsent: v })}
         label="Ask visitors for consent"
-        hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : 'Turn on to ask each visitor before analytics load.'}
+        hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : 'Turn on to ask each visitor before analytics and advertising load.'}
         info="Integrations, the forms’ Cloudflare Turnstile checks, and the head code’s scripts and outside resources wait until a visitor accepts; with Reject, none loads. A Privacy settings button after the footer changes the choice, and Visitor text changes the banner’s words."
       />
       {/* The services, one row each: a list under the switch that governs them all. */}

@@ -626,9 +626,11 @@ describe('Google Ads (#3623)', () => {
     for (const pasted of [`${AW}/${LABEL}`, `'${AW}/${LABEL}'`, ` "aw-123456789/${LABEL}" `]) expect(id.fills!(pasted), pasted).toEqual({ conversionId: AW, label: LABEL });
     for (const not of [AW, `'${AW}/${LABEL}"`, `${AW}/`, `${AW}/a b`]) expect(id.fills!(not), not).toBeNull();
     // Sent alone, as an edit does, it is refused rather than kept without its label, the label given or not.
-    for (const settings of [{ conversionId: `${AW}/${LABEL}` }, { conversionId: `${AW}/${LABEL}`, label: LABEL }])
+    for (const settings of [{ conversionId: `${AW}/${LABEL}` }, { conversionId: `${AW}/${LABEL}`, label: LABEL }] as Record<string, string>[])
       expect(refusal(fresh(), ads(settings))).toMatch(/^Google Ads: Enter the conversion ID alone \(the part of send_to before the slash\)/);
-    for (const bad of ['G-AB12CD34EF', 'AW-', 'AW-ABC123456', '123456789', `${AW}x`, 'AW-1'.padEnd(25, '0'), '<script>'])
+    // Up to 20 digits.
+    expect(run(fresh(), ads({ conversionId: `AW-${'1'.repeat(20)}` })).site.integrations).toEqual({ googleAds: { conversionId: `AW-${'1'.repeat(20)}` } });
+    for (const bad of ['G-AB12CD34EF', 'AW-', 'AW-ABC123456', '123456789', `${AW}x`, `AW-${'1'.repeat(21)}`, '<script>'])
       expect(refusal(fresh(), ads({ conversionId: bad })), bad).toMatch(/^Google Ads: (?:A Google Ads conversion ID starts AW-|Conversion ID is at most)/);
     for (const bad of ['Ab C123', 'AbC/D123', '<script>', 'a'.repeat(65)]) expect(refusal(fresh(), ads({ conversionId: AW, label: bad })), bad).toMatch(/^Google Ads: (?:A conversion label|Conversion label is at most)/);
     expect(refusal(fresh(), ads({ label: LABEL }))).toMatch(/^Google Ads: Enter the conversion ID/);
@@ -637,6 +639,16 @@ describe('Google Ads (#3623)', () => {
     const added = run(fresh(), ads());
     expect(run(added, ads({ conversionId: AW, label: '' })).site.integrations).toEqual({ googleAds: { conversionId: AW } });
     expect(addedIntegrations(run(added, integrations({ googleAds: null })).site)).toEqual([]);
+  });
+
+  it('forgets the label when the conversion ID moves to another account, unless the same change gives one', () => {
+    const added = run(fresh(), ads());
+    // A label is its own account's: kept, it would send conversions to AW-987654321/<the old account's label>.
+    expect(run(added, ads({ conversionId: 'AW-987654321' })).site.integrations).toEqual({ googleAds: { conversionId: 'AW-987654321' } });
+    expect(run(added, ads({ conversionId: 'AW-987654321', label: 'New_Label1' })).site.integrations).toEqual({ googleAds: { conversionId: 'AW-987654321', label: 'New_Label1' } });
+    // The same ID, however it is typed, keeps it; so does a change of the label alone.
+    expect(run(added, ads({ conversionId: ' aw-123456789 ' })).site.integrations).toEqual({ googleAds: { conversionId: AW, label: LABEL } });
+    expect(run(added, ads({ label: 'Other_1' })).site.integrations).toEqual({ googleAds: { conversionId: AW, label: 'Other_1' } });
   });
 
   it('shares one Google tag with Google Analytics, loading gtag.js once and configuring both IDs', () => {
@@ -677,8 +689,10 @@ describe('Google Ads (#3623)', () => {
     expect(head.slice(0, head.indexOf('<template'))).not.toContain(AW);
     expect(head).toContain(`window.dataLayer.push((function () { return arguments; })('consent', 'update', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }))`);
     const names = new RegExp(`^(?:${integrationCookies(asking.site)})$`);
-    expect(['_gcl_au', '_gcl_aw', '_gcl_dc', '_gcl_gb'].filter((n) => names.test(n))).toHaveLength(4);
-    expect(['_gcl', 'gcl_au', '_gcl_au_x', '_ga', 'session'].filter((n) => names.test(n))).toEqual([]);
+    expect(['_gcl_au', '_gcl_aw', '_gcl_dc', '_gcl_gb', '_gcl_test'].filter((n) => names.test(n))).toHaveLength(5);
+    expect(['_gcl', 'gcl_au', '_gcl_au_x', '_gcl_au1', '_ga', 'session'].filter((n) => names.test(n))).toEqual([]);
+    // The ad click its conversion linker may keep in local storage goes too.
+    expect(head).toContain(`try { localStorage.removeItem('_gcl_ls'); } catch {}`);
     // Not asked, it is Google's own snippet, with nothing about consent.
     const open = publishedHead(run(asking, { type: 'site.update', privacyConsent: false }));
     expect(open).not.toContain("'consent'");
@@ -692,6 +706,8 @@ describe('Google Ads (#3623)', () => {
     });
     const s = run(fresh(), ads());
     expect(formEventsScript(s.site)).toContain(`send_to: "${AW}/${LABEL}"`);
+    // Each its own destination.
+    expect(formEventsScript(run(s, ads({ conversionId: 'AW-555', label: 'Quote_Lead' })).site)).toContain(`'conversion', { send_to: "AW-555/Quote_Lead"`);
     // Without a label the tag is there, and no form is recorded.
     const bare = run(fresh(), ads({ conversionId: AW }));
     expect(integration('googleAds').formEvent!({ conversionId: AW })).toBeNull();
@@ -703,7 +719,7 @@ describe('Google Ads (#3623)', () => {
     expect(both).toContain(`'conversion', { send_to: "${AW}/${LABEL}"`);
   });
 
-  it('says in Site settings, the AI’s summary and the handover README that it sets cookies for advertising', () => {
+  it('says in Site settings that it sets cookies for advertising, and tells the AI its settings', () => {
     const g = integration('googleAds');
     expect(g.summary).toMatch(/Sets cookies for advertising\.$/);
     expect(g.status!({ conversionId: AW, label: LABEL })).toBe('Sets cookies for advertising, and records each form the website sends as the conversion.');
@@ -717,7 +733,9 @@ describe('Google Ads (#3623)', () => {
   it('is never in the editor’s preview, and Builder’s hidden windows send nothing to it', () => {
     const s = run(fresh(), ads());
     expect(generateProject(s).get(LAYOUT)).toContain(AW);
-    expect(generateProject(s, { instrument: true }).get(LAYOUT)).not.toContain(AW);
+    const preview = generateProject(s, { instrument: true }).get(LAYOUT)!;
+    expect(preview).not.toContain(AW);
+    expect(preview).not.toContain('googletagmanager');
     for (const url of [`https://www.googletagmanager.com/gtag/js?id=${AW}`, 'https://googleads.g.doubleclick.net/pagead/viewthroughconversion/123456789/', 'https://www.googleadservices.com/pagead/conversion/123456789/'])
       expect(quietRequest(url, 'script'), url).toBe(true);
   });

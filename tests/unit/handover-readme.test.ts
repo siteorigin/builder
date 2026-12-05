@@ -256,8 +256,8 @@ describe('the handover section of an exported README', () => {
     const s = handoverSite();
     s.site.integrations = { googleAds: { conversionId: 'AW-123456789', label: 'AbC-D_efG123' } };
     const line = () => projectHandover(s, trees(s)).split('\n').find((l) => l.startsWith('- Google Ads:'));
-    expect(line()).toBe('- Google Ads: the service’s own account holds the data; it records the site’s Google Ads conversions; it sets cookies for advertising');
+    expect(line()).toBe('- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising');
     s.site.privacyConsent = true;
-    expect(line()).toBe('- Google Ads: the service’s own account holds the data; it records the site’s Google Ads conversions; it sets cookies for advertising, and loads only after a visitor agrees');
+    expect(line()).toBe('- Google Ads: the service’s own account holds the data; it is the Google tag of the site’s Google Ads account; it sets cookies for advertising, and loads only after a visitor agrees');
   });
 });

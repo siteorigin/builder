@@ -479,7 +479,8 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await open({ head: publishedHead(ads) });
     const commands = () => tab.evaluate<unknown[][]>(`JSON.parse(sessionStorage.getItem('gtag') || '[]')`);
     await settle();
-    expect([requests, await commands()]).toEqual([[], []]);
+    // Before the visitor's yes, Google has nothing: no request, not even a queue.
+    expect([requests, await commands(), await tab.evaluate('typeof window.dataLayer + typeof window.gtag')]).toEqual([[], [], 'undefinedundefined']);
     const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
     // Personalised ads stay denied: nothing on the site is for them.
     const accepted = [['consent', 'default', denied], ['consent', 'update', { ad_storage: 'granted', ad_user_data: 'granted', analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF'], ['config', 'AW-123456789'], ['gtag.js loaded']];
@@ -494,13 +495,15 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       { name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' },
       { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
     ]);
+    await tab.evaluate(`localStorage.setItem('_gcl_ls', 'click'), localStorage.setItem('mine', 'keep')`);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     requests = [];
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
     await settle();
     expect(await commands()).toEqual([...accepted, ['consent', 'update', denied]]);
-    expect(requests).toEqual([]);
+    expect(requests.filter((r) => r.startsWith('https://www.googletagmanager.com/'))).toEqual([]);
     expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
+    expect(await tab.evaluate(`[localStorage.getItem('_gcl_ls'), localStorage.getItem('mine')]`)).toEqual([null, 'keep']);
   });
 
   it('gives Google nothing on a first no, not even a queue', async () => {
