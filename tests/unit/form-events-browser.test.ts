@@ -1,0 +1,161 @@
+/**
+ * Counting sent forms in the site's analytics (#3613), in a real headless Chromium: the published head of a site with
+ * every integration, its services' scripts answered by stand-ins that record each call, and a form's signal
+ * (FORM_SUBMITTED_EVENT) raised as the theme's forms raise it once their service took a message. Each service that
+ * takes events records one, with the form's name; Cloudflare, which takes none, is left alone; and on a site that asks,
+ * nothing is recorded until the visitor accepts, or once they withdraw.
+ */
+import { existsSync } from 'node:fs';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { publishedHead } from '@generator/index';
+import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS, publishedHeadParts } from '@generator/privacy-consent';
+import { formEventsScript } from '@generator/form-events';
+import { FORM_SUBMITTED_EVENT, type IntegrationId } from '@shared/integrations';
+import { builtInVisitorText } from '@shared/visitor-text';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://form-events.test';
+const UUID = '94db1cb1-74f4-4a40-ad6c-962362670409';
+const ALL = {
+  fathom: { siteId: 'ABCDEFGH' },
+  plausible: { site: 'example.com' },
+  umami: { websiteId: UUID },
+  cloudflare: { token: '0123456789abcdef0123456789abcdef' },
+  googleAnalytics: { measurementId: 'G-TEST1234' }
+};
+
+function site(integrations: Partial<Record<IntegrationId, Record<string, string>>>, privacyConsent = false): ProjectState {
+  return applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', integrations, ...(privacyConsent ? { privacyConsent: true } : {}) }]).state;
+}
+
+/** The layout's banner markup, in English, as the consent test draws it. */
+const words = builtInVisitorText('en') as Record<string, string>;
+const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+const page = (head: string) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.calls = [];</script>\n${head}</head><body>\n${plain(CONSENT_BANNER)}\n<main id="main"><h1>Riverside</h1></main>\n${plain(CONSENT_SETTINGS)}</body></html>`;
+
+/**
+ * Each service's script, standing in for the real one: its call records what it was given. Google's processes the
+ * commands gtag() queued in dataLayer, and the ones after, calling an event's callback as gtag.js does once it has sent.
+ */
+const SCRIPTS: Record<string, string> = {
+  'https://cdn.usefathom.com/script.js': `window.fathom = { trackEvent: (name, options) => calls.push(['fathom', name, options ?? null]) };`,
+  'https://plausible.io/js/script.js': `window.plausible = (name, options) => { calls.push(['plausible', name, options.props]); setTimeout(options.callback, 10); };`,
+  'https://cloud.umami.is/script.js': `window.umami = { track: (name, data) => (calls.push(['umami', name, data]), Promise.resolve({ ok: true })) };`,
+  'https://static.cloudflareinsights.com/beacon.min.js': `window.cloudflareLoaded = true;`,
+  'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': `const run = (a) => { if (a[0] !== 'event') return; const { event_callback, ...params } = a[2]; calls.push(['ga', a[1], params]); setTimeout(event_callback, 10); };
+for (const a of dataLayer) run(a);
+dataLayer.push = (a) => run(a);`
+};
+
+describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytics', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let context: BrowserContext;
+  let tab: Page;
+  let errors: string[];
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true });
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  beforeEach(() => {
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  /** Opens the home page with this head, the services' scripts each arriving after `delay` ms. */
+  const open = async (head: string, delay = 0) => {
+    context = await browser.newContext();
+    context.setDefaultTimeout(5_000);
+    tab = await context.newPage();
+    tab.on('pageerror', (e) => errors.push(e.message));
+    await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
+    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|cloud\.umami\.is|static\.cloudflareinsights\.com|www\.googletagmanager\.com)\//, async (route) => {
+      if (delay) await new Promise((done) => setTimeout(done, delay));
+      const body = SCRIPTS[route.request().url()];
+      await (body === undefined ? route.abort() : route.fulfill({ contentType: 'text/javascript', body }));
+    });
+    // Anything the stand-ins do not answer (a report) never leaves.
+    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|cloud\.umami\.is|static\.cloudflareinsights\.com|www\.googletagmanager\.com)/, (route) => route.abort());
+    await tab.goto(`${SITE}/`, { waitUntil: 'load' });
+  };
+
+  /** Says a form went, as the theme's forms do, and waits for the reports it is handed (as the page after sending does). */
+  const sent = (form: unknown) =>
+    tab.evaluate(`(async () => {
+      const reports = [];
+      document.dispatchEvent(new CustomEvent(${JSON.stringify(FORM_SUBMITTED_EVENT)}, { detail: { form: ${JSON.stringify(form)}, waitUntil: (r) => reports.push(r) } }));
+      await Promise.all(reports);
+      return reports.length;
+    })()`);
+  const calls = () => tab.evaluate<unknown[]>('window.calls');
+
+  it('records one event in each service that takes them, by the form’s name, and leaves Cloudflare alone', async () => {
+    await open(publishedHead(site(ALL)));
+    await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
+    expect(await sent('contact')).toBe(4);
+    expect(await calls()).toEqual(
+      expect.arrayContaining([
+        ['fathom', 'Form submitted: contact', null],
+        ['plausible', 'Form submitted', { form: 'contact' }],
+        ['umami', 'Form submitted', { form: 'contact' }],
+        ['ga', 'form_submitted', { form_id: 'contact', send_to: 'G-TEST1234', event_timeout: 1000 }]
+      ])
+    );
+    expect(await calls()).toHaveLength(4);
+    expect(await tab.evaluate('window.cloudflareLoaded')).toBe(true);
+    // Every send counts, and nothing else does: a signal without a form's name is no form.
+    await sent('newsletter');
+    await sent('');
+    await sent({ name: 'Ada' });
+    expect(((await calls()) as unknown[][]).filter((c) => JSON.stringify(c).includes('newsletter'))).toHaveLength(4);
+    expect(await calls()).toHaveLength(8);
+  });
+
+  it('waits for a service whose script arrives late, and installs its listener once however often it runs', async () => {
+    const head = publishedHead(site({ umami: ALL.umami }));
+    await open(head, 600);
+    // Run again, as a second copy of the head would: still one listener.
+    await tab.evaluate(`(() => { const s = document.createElement('script'); s.textContent = ${JSON.stringify(formEventsScript(site({ umami: ALL.umami }).site).replace(/^<script>|<\/script>$/g, ''))}; document.head.append(s); })()`);
+    expect(await sent('contact')).toBe(1);
+    expect(await calls()).toEqual([['umami', 'Form submitted', { form: 'contact' }]]);
+  });
+
+  it('writes nothing for a site whose services take no events, and one listener after the services’ tags otherwise', () => {
+    expect(formEventsScript(site({ cloudflare: ALL.cloudflare }).site)).toBe('');
+    expect(publishedHead(site({ cloudflare: ALL.cloudflare }))).not.toContain(FORM_SUBMITTED_EVENT);
+    expect(publishedHead(site({}))).not.toContain(FORM_SUBMITTED_EVENT);
+    const head = publishedHead(site(ALL));
+    expect(head.split(FORM_SUBMITTED_EVENT)).toHaveLength(2);
+    expect(head.indexOf(FORM_SUBMITTED_EVENT)).toBeGreaterThan(head.indexOf('googletagmanager'));
+    // On a site that asks, it waits with them.
+    const parts = publishedHeadParts(site(ALL, true).site);
+    expect(parts.now).not.toContain(FORM_SUBMITTED_EVENT);
+    expect(parts.waits).toContain(FORM_SUBMITTED_EVENT);
+  });
+
+  it('records nothing before the visitor accepts, or once they reject or withdraw', async () => {
+    await open(publishedHead(site(ALL, true)));
+    expect(await sent('contact')).toBe(0);
+    await tab.getByRole('button', { name: 'Reject' }).click();
+    expect(await sent('contact')).toBe(0);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(() => tab.evaluate('typeof window.umami?.track')).toBe('function');
+    expect(await sent('contact')).toBe(4);
+    expect(await calls()).toHaveLength(4);
+    // The choice cleared, as a withdrawal does before the page reloads: nothing more is recorded.
+    await tab.evaluate(`document.documentElement.removeAttribute('data-so-consent-choice')`);
+    await sent('contact');
+    expect(await calls()).toHaveLength(4);
+  });
+});

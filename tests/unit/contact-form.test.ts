@@ -152,9 +152,11 @@ window.unmountForms = () => {
   return chunk.code;
 }
 
-// Counts sends in the page itself, so a second send is seen the moment it starts, not when it is intercepted.
+// Counts sends in the page itself, so a second send is seen the moment it starts, not when it is intercepted, and the
+// forms the site's analytics are told went (#3613), handing each a report the test settles (window.report).
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="shell"></div><main id="app"></main>
-<script>window.fetches = 0; const send = window.fetch; window.fetch = function (...args) { window.fetches++; return send.apply(this, args); };</script>
+<script>window.fetches = 0; const send = window.fetch; window.fetch = function (...args) { window.fetches++; return send.apply(this, args); };
+window.counted = []; document.addEventListener('siteorigin:form-submitted', (event) => { const keys = Object.keys(event.detail).sort().join(); window.counted.push(keys === 'form,waitUntil' ? event.detail.form : 'other detail: ' + keys); if (window.report) event.detail.waitUntil(window.report); });</script>
 <script src="/form.js"></script></body></html>`;
 
 interface Post {
@@ -250,6 +252,8 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       notice: () => page.locator('.so-form__status--setup[role="status"]').innerText(),
       /** Calls to fetch so far, counted in the page as each send starts. */
       fetches: () => page.evaluate<number>('window.fetches'),
+      /** The forms the site's analytics have been told went, by name, in order. */
+      counted: () => page.evaluate<string[]>('window.counted'),
       nextPost: () =>
         new Promise<Post>((resolve, reject) => {
           if (waiting.length) return resolve(waiting.shift()!);
@@ -2273,5 +2277,120 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         expect(await picked()).toBe('');
       });
     }, 20_000);
+  });
+  describe('counted in the site’s analytics (#3613)', () => {
+    const PROPS = { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: FIELDS };
+    const fill = async (field: (label: string) => ReturnType<Page['locator']>) => {
+      await field('Name').fill('Ada');
+      await field('Email').fill('ada@example.com');
+      await field('Message').fill('Hello');
+    };
+
+    it('tells them once per message the service took, by the form’s name, and never of a failed, refused or dropped one', async () => {
+      await withForm({ ...PROPS, provider: 'netlify', formName: ' Enquiries ' }, async ({ page, field, button, status, alert, counted, nextPost }) => {
+        // Refused before it sends: nothing to count.
+        await button.click();
+        expect(await counted()).toEqual([]);
+        await fill(field);
+        await button.click();
+        await (await nextPost()).respond(500);
+        await expect.poll(alert).toBe(FAILED);
+        expect(await counted()).toEqual([]);
+        // A send that never reaches the service.
+        await page.route(`${ORIGIN}/contact/`, (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()), { times: 1 });
+        await button.click();
+        await expect.poll(alert).toBe(FAILED);
+        expect(await counted()).toEqual([]);
+        await button.click();
+        await (await nextPost()).respond(200);
+        await expect.poll(status).toBe(SENT);
+        expect(await counted()).toEqual(['Enquiries']);
+        await fill(field);
+        await button.click();
+        await (await nextPost()).respond(201);
+        await expect.poll(status).toBe(SENT);
+        expect(await counted()).toEqual(['Enquiries', 'Enquiries']);
+      });
+      // A bot's message, dropped quietly without a send, looks sent and is never counted.
+      await withForm(PROPS, async ({ page, field, button, status, counted, fetches }) => {
+        await fill(field);
+        await page.evaluate(`for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = true) : (bait.value = 'bot')`);
+        await button.click();
+        await expect.poll(status).toBe(SENT);
+        await page.waitForTimeout(100);
+        expect(await fetches()).toBe(0);
+        expect(await counted()).toEqual([]);
+      });
+    }, 30_000);
+
+    it('names a form by its default when it has no name, and counts the signup form too', async () => {
+      await withForm({ ...PROPS, formName: '' }, async ({ field, button, status, counted, nextPost }) => {
+        await fill(field);
+        await button.click();
+        await (await nextPost()).respond(200);
+        await expect.poll(status).toBe(SENT);
+        expect(await counted()).toEqual(['contact']);
+      });
+      await withForm(
+        { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }] },
+        async ({ field, page, nextPost, counted }) => {
+          await field('Email').fill('ada@example.com');
+          await page.locator('form button[type="submit"]').click();
+          await (await nextPost()).respond(200);
+          await expect.poll(counted).toEqual(['newsletter']);
+        },
+        await bundleForm('block.signup')
+      );
+    }, 60_000);
+
+    it('counts a message once when it goes after the visitor has left, never its copy given back, and not one that failed', async () => {
+      await withForm(PROPS, async ({ page, field, button, counted, leave, arrive, nextPost }) => {
+        await fill(field);
+        await button.click();
+        const post = await nextPost();
+        const kept = await leave();
+        // Back gives the copy back as still sending: it neither sends nor counts.
+        await arrive([PROPS], kept);
+        await post.respond(200);
+        await expect.poll(counted).toEqual(['contact']);
+        await page.waitForTimeout(200);
+        expect(await counted()).toEqual(['contact']);
+      });
+      await withForm(PROPS, async ({ page, field, button, counted, leave, arrive, nextPost, values }) => {
+        await fill(field);
+        await button.click();
+        const post = await nextPost();
+        const kept = await leave();
+        await post.respond(503);
+        // The answers come back to send again, and nothing was counted.
+        await arrive([PROPS], kept);
+        await expect.poll(values).toEqual(['Ada', 'ada@example.com', 'Hello']);
+        await page.waitForTimeout(200);
+        expect(await counted()).toEqual([]);
+      });
+    }, 30_000);
+
+    it('waits for the reports before the page after sending, a second at most', async () => {
+      const props = { ...PROPS, redirect: { href: '/thanks/' } };
+      await withForm(props, async ({ page, field, button, nextPost }) => {
+        await page.evaluate(`window.report = new Promise((done) => (window.reported = done))`);
+        await fill(field);
+        await button.click();
+        await (await nextPost()).respond(200);
+        await page.waitForTimeout(300);
+        expect(new URL(page.url()).pathname).toBe('/contact/');
+        await Promise.all([page.waitForURL(`${ORIGIN}/thanks/`), page.evaluate('window.reported()')]);
+      });
+      // A report that never settles holds the visitor a second, then they go.
+      await withForm(props, async ({ page, field, button, nextPost }) => {
+        await page.evaluate(`window.report = new Promise(() => {})`);
+        await fill(field);
+        await button.click();
+        const post = await nextPost();
+        const answered = Date.now();
+        await Promise.all([page.waitForURL(`${ORIGIN}/thanks/`, { timeout: 4000 }), post.respond(200)]);
+        expect(Date.now() - answered).toBeGreaterThanOrEqual(900);
+      });
+    }, 30_000);
   });
 });
