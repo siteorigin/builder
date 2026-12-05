@@ -212,4 +212,14 @@ describe('the handover section of an exported README', () => {
     const ownersOwn = projectReadme('Mine').replace('## Notices', `${HANDOVER_HEADING}\n\nCall Sam for the keys.\n\n## Notices`);
     expect(isGeneratedReadme(ownersOwn)).toBe(false);
   });
+
+  it('says every integration waits for consent once the site asks, and which set cookies', () => {
+    const s = handoverSite();
+    s.site.integrations = { cloudflare: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' }, googleAnalytics: { measurementId: 'G-ABC12345' } };
+    const line = (name: string) => projectHandover(s, trees(s)).split('\n').find((l) => l.startsWith(`- ${name}:`));
+    for (const name of ['Cloudflare Web Analytics', 'Google Analytics']) expect(line(name)).not.toContain('agrees');
+    s.site.privacyConsent = true;
+    expect(line('Cloudflare Web Analytics')).toBe('- Cloudflare Web Analytics: the service’s own account holds the data; it sets no cookies, and loads only after a visitor agrees');
+    expect(line('Google Analytics')).toBe('- Google Analytics: the service’s own account holds the data; it sets cookies, and loads only after a visitor agrees');
+  });
 });
