@@ -995,12 +995,7 @@ function placedComponent(
   });
   const overrides: Record<string, unknown> = {};
   for (const [part, rows] of byPart) {
-    const rules = styleRules(
-      rows.map((j) => n.overrides![j]),
-      `${at}.overrides`,
-      issues,
-      rows
-    );
+    const rules = styleRules(rows.map((j) => n.overrides![j]), `${at}.overrides`, issues, rows);
     if (rules) overrides[part] = rules;
   }
   delete out.props;
