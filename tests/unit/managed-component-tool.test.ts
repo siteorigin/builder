@@ -186,6 +186,7 @@ describe('upsert_managed_component: its schema (#359)', () => {
     const calls = [
       pricing({ placeOnPage: { pageId: '/', index: 0 } }),
       { name: 'Deep', nodes: chain },
+      { name: 'Quiet', nodes: [{ kind: 'element', id: 'root', appear: 'none' }] },
       { name: 'Pricing table', repair: true, removeNodes: ['badge'], removeProperties: ['note'], nodes: [{ kind: 'text', id: 'name', tag: 'h3', text: { $item: 'name' } }] },
       { name: 'Notes', properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }, { type: 'choices', name: 'topics', label: 'Topics', default: [{ label: 'Kitchens' }] }], nodes: [{ kind: 'element', id: 'root' }] },
       ...COMPONENT_BLUEPRINTS.map((b) => b.args)
@@ -600,6 +601,11 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect((def.properties.plans.default as ListItem[]).find((p) => p.id === 'basic')!.price).toBe(long);
     // An ellipsis the call means is kept as it is.
     expect(def.tree!.nodes.name).toMatchObject({ text: 'Plans…' });
+    // A container's entrance turned off (for the site's motion style) is written back as it was read.
+    const quiet = pricing({ definitionId: id });
+    quiet.nodes[0] = { ...quiet.nodes[0], appear: 'none' } as never;
+    expect((await call(quiet)).ok).toBe(true);
+    expect(s.state.components[id].tree!.nodes.root).toMatchObject({ appear: 'none' });
   });
 
   it('keeps a row a repair cannot address, and names a malformed definitionId instead of failing on it', async () => {

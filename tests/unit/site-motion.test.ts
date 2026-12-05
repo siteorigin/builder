@@ -66,24 +66,26 @@ describe('the site’s motion style', () => {
     expect(raw({ entrance: 'fade', speed: 'brisk', delay: 2 })).toThrow(/an entrance and a speed only, not delay/);
     expect(raw(undefined)).toThrow(/an entrance and a speed, or null to remove it/);
     expect(raw('lift')).toThrow(/an entrance and a speed, or null to remove it/);
+    expect(raw(['lift', 'brisk'])).toThrow(/an entrance and a speed, or null to remove it/);
   });
 
   it('sets, replaces and removes the style in the tokens document, and a site without one has none', () => {
-    let s = createStarterState('business', 'Motion Studio', false);
+    let s = apply(createStarterState('business', 'Motion Studio', false), { type: 'token.set', tokenId: 'color.brand', value: '#336699' }, { type: 'token.setColorScheme', mode: 'system' });
+    const rest = structuredClone(s.tokens);
     expect(Object.hasOwn(s.tokens, 'motion')).toBe(false);
     expect(siteMotion(s.tokens)).toBeUndefined();
     s = apply(s, motion({ entrance: 'lift', speed: 'brisk' }));
-    expect(s.tokens.motion).toEqual({ entrance: 'lift', speed: 'brisk' });
+    expect(s.tokens).toEqual({ ...rest, motion: { entrance: 'lift', speed: 'brisk' } });
     s = apply(s, motion({ entrance: 'none', speed: 'leisurely' }));
     expect(siteMotion(s.tokens)).toEqual({ entrance: 'none', speed: 'leisurely' });
     s = apply(s, motion(null));
-    expect(Object.hasOwn(s.tokens, 'motion')).toBe(false);
+    expect(s.tokens).toEqual(rest);
     // Removing one the site doesn't have is no change.
     expect(apply(s, motion(null)).tokens).toEqual(s.tokens);
   });
 
   it('reads a hand-edited style only when the editor knows it, as no style otherwise', () => {
-    for (const bad of [{ entrance: 'zoom', speed: 'standard' }, { entrance: 'lift' }, { entrance: 'lift', speed: 'slow' }, [], 'lift', null])
+    for (const bad of [{ entrance: 'zoom', speed: 'standard' }, { entrance: 'lift' }, { speed: 'brisk' }, { entrance: 'lift', speed: 'slow' }, [], 'lift', null])
       expect(siteMotion({ motion: bad as unknown as SiteMotion }), JSON.stringify(bad)).toBeUndefined();
     expect(siteMotion({ motion: { entrance: 'scale-subtle', speed: 'brisk', extra: 1 } as unknown as SiteMotion })).toEqual({ entrance: 'scale-subtle', speed: 'brisk' });
     const { s, hero } = withHero();
@@ -108,6 +110,7 @@ describe('the site’s motion style', () => {
       expect(onDisk().motion).toEqual({ entrance: 'fade', speed: 'brisk' });
       expect(entries()).toBe(start + 1);
       expect(s.historyInfo().undoLabel).toBe('Site motion');
+      expect(s.historyInfo().entries.at(-1)?.label).toBe('Site motion');
       // The same style again changes nothing and records nothing.
       expect((await s.apply({ operations: [motion({ entrance: 'fade', speed: 'brisk' })] }, { label: 'Again' })).ok).toBe(true);
       expect(entries()).toBe(start + 1);
@@ -132,12 +135,34 @@ describe('the site’s motion style', () => {
     });
   });
 
+  it('records nothing for the style the site has already, stored in any key order', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-motion-'));
+    try {
+      const start = createStarterState('business', 'Motion Studio', false);
+      start.tokens.motion = { speed: 'brisk', entrance: 'fade' } as SiteMotion;
+      const s = await ProjectSession.create(dir, start);
+      const file = join(dir, 'siteorigin/tokens.json');
+      const before = readFileSync(file, 'utf8');
+      const entries = s.historyInfo().entries.length;
+      expect((await s.apply({ operations: [motion({ entrance: 'fade', speed: 'brisk' })] }, { label: 'Same' })).ok).toBe(true);
+      expect(s.historyInfo().entries.length).toBe(entries);
+      expect(readFileSync(file, 'utf8')).toBe(before);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('changes nothing the site generates while only the style is set', () => {
-    const { s } = withHero();
+    // With an entrance of the section's own on the page, so a speed would have something to change.
+    const { s: start, hero } = withHero();
+    const s = apply(start, appear(page(start), hero, 'fade'));
     const before = generateProject(s);
-    const after = generateProject(apply(s, motion({ entrance: 'lift', speed: 'leisurely' })));
-    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
-    for (const [path, text] of before) expect(after.get(path), path).toBe(text);
+    expect([...before.values()].some((text) => text.includes('data-appear'))).toBe(true);
+    for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
+      const after = generateProject(apply(s, motion({ entrance: 'lift', speed })));
+      expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+      for (const [path, text] of before) expect(after.get(path), `${speed}: ${path}`).toBe(text);
+    }
   });
 
   it('is held back from the assistant until it reaches the website', async () => {
@@ -146,9 +171,13 @@ describe('the site’s motion style', () => {
     const offered = JSON.stringify(tools.find((t) => t.name === 'apply_operations')!.parameters);
     expect(offered).toContain('token.setColorScheme');
     expect(offered).not.toContain('token.setMotion');
-    const host = { state: () => s, revision: () => 7 } as unknown as ToolHost;
-    const sent = (await executeTool('apply_operations', JSON.stringify({ expectedRevision: 7, operations: [motion({ entrance: 'lift', speed: 'standard' })] }), host, 'c1')).content as { error?: { message: string } };
+    let applied = 0;
+    const host = { state: () => s, revision: () => 7, apply: async () => (applied++, { ok: true }) } as unknown as ToolHost;
+    // Anywhere in the batch, after an operation it may send.
+    const operations = [{ type: 'site.update', tagline: 'Calm rooms' }, motion({ entrance: 'lift', speed: 'standard' })];
+    const sent = (await executeTool('apply_operations', JSON.stringify({ expectedRevision: 7, operations }), host, 'c1')).content as { error?: { message: string } };
     expect(sent.error?.message).toMatch(/token\.setMotion is not available here/);
+    expect(applied).toBe(0);
   });
 });
 
@@ -166,6 +195,10 @@ describe('the entrance a section or container gets', () => {
     expect(resolveEntrance(s, page(s), hero)).toEqual({ preset: undefined, source: 'off' });
     s = apply(s, appear(page(s), hero, null));
     expect(resolveEntrance(s, page(s), hero)).toEqual({ preset: 'fade', source: 'design' });
+    // A value the editor doesn't know (a hand edit) is no choice.
+    const unknown = structuredClone(s);
+    (home(unknown).nodes[hero] as InstanceNode).appear = 'spin' as never;
+    expect(resolveEntrance(unknown, page(s), hero)).toEqual({ preset: 'fade', source: 'design' });
     // The design's `none` is its choice: the site's style passes the section by, though the section may still choose.
     s = apply(s, appear(design, root, 'none'));
     expect(resolveEntrance(s, page(s), hero)).toEqual({ preset: undefined, source: 'design' });
@@ -199,6 +232,8 @@ describe('the entrance a section or container gets', () => {
     expect(at(wrap(s, 'scale-subtle'))).toEqual({ preset: 'scale-subtle', source: 'design' });
     expect(at(wrap(s, 'none'))).toEqual({ preset: undefined, source: 'design' });
     expect(at(apply(wrap(s, 'none'), appear(page(s), placed.id, 'fade')))).toEqual({ preset: 'fade', source: 'node' });
+    // The inner design's own `none`, with the wrapper choosing nothing, is the outer design's too.
+    expect(at(apply(s, appear({ kind: 'component', id: hero.id }, hero.tree!.rootIds[0], 'none')))).toEqual({ preset: undefined, source: 'design' });
   });
 
   it('gives code that takes its placement’s entrance a choice from each level, and code that can’t take one none', () => {
@@ -217,6 +252,8 @@ describe('the entrance a section or container gets', () => {
     for (const source of ['<script>let { so_appear = \'fade\' } = $props();</script>\n<section data-appear={so_appear}>Hi</section>', '<section>Hi</section>']) {
       const t = structuredClone(s);
       t.components[def.id] = { ...def, source };
+      delete (home(t).nodes[hero] as InstanceNode).appear;
+      expect(resolveEntrance(t, page(t), hero), source).toEqual(NOTHING);
       (home(t).nodes[hero] as InstanceNode).appear = 'lift';
       expect(resolveEntrance(t, page(t), hero), source).toEqual(NOTHING);
     }
@@ -234,6 +271,7 @@ describe('the entrance a section or container gets', () => {
     const r = applyOperations(s, [{ type: 'node.insert', owner: page(s), parentId: null, primitive: 'container' }]);
     const box = r.results[0].nodeId as string;
     expect(resolveEntrance(r.state, page(s), box)).toEqual({ preset: 'fade', source: 'site' });
+    expect(resolveEntrance(apply(r.state, motion({ entrance: 'none', speed: 'brisk' })), page(s), box)).toEqual({ preset: undefined, source: 'site' });
     const off = apply(r.state, appear(page(s), box, 'none'));
     expect((home(off).nodes[box] as ElementNode).appear).toBe('none');
     expect(resolveEntrance(off, page(s), box)).toEqual({ preset: undefined, source: 'off' });
@@ -281,7 +319,17 @@ describe('the entrance a section or container gets', () => {
     // A draft page's sections take it, as they will once published.
     const about = s.site.pageOrder.find((id) => id !== s.site.homePageId)!;
     const draft = place(apply(s, { type: 'page.update', pageId: about, draft: true }), { kind: 'page', id: about }, def);
+    expect(draft.s.pages[about].draft).toBe(true);
     expect(resolveEntrance(draft.s, { kind: 'page', id: about }, draft.id)).toEqual({ preset: 'lift', source: 'site' });
+    // A collection's layout, though its sections are at its top level: that is #3506's to decide.
+    const withNotes = apply(s, { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' });
+    for (const layout of [{ kind: 'template', id: 'notes' }, { kind: 'archive', id: 'notes' }] as OwnerRef[]) {
+      const inLayout = place(withNotes, layout, def);
+      const tree = layout.kind === 'template' ? inLayout.s.collections.notes.settings.template : inLayout.s.collections.notes.settings.archiveTemplate;
+      expect(tree!.rootIds).toContain(inLayout.id);
+      expect(resolveEntrance(inLayout.s, layout, inLayout.id)).toEqual(NOTHING);
+      expect(resolveEntrance(apply(inLayout.s, appear(layout, inLayout.id, 'fade')), layout, inLayout.id)).toEqual({ preset: 'fade', source: 'node' });
+    }
     // What isn't a section or container, and what isn't there, has none.
     const text = Object.values(banner.tree!.nodes).find((n) => n.kind === 'text')!;
     expect(resolveEntrance(s, { kind: 'component', id: banner.id }, text.id)).toEqual(NOTHING);
@@ -317,5 +365,8 @@ describe('the entrance a section or container gets', () => {
     const placement = home(made.state).rootIds[home(s).rootIds.indexOf(box)];
     expect(home(made.state).nodes[placement]).toMatchObject({ kind: 'instance', appear: 'none' });
     expect(resolveEntrance(made.state, page(s), placement)).toEqual({ preset: undefined, source: 'off' });
+    // The choice is that placement's: another placement of the new design takes the site's.
+    const second = place(made.state, page(s), { id: (home(made.state).nodes[placement] as InstanceNode).definitionId });
+    expect(resolveEntrance(second.s, page(s), second.id)).toEqual({ preset: 'lift', source: 'site' });
   });
 });

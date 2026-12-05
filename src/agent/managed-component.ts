@@ -104,7 +104,7 @@ const PROP_VALUE = z.union([z.string(), z.number(), z.boolean(), IMAGE]);
 const APPEAR = z
   .enum([...APPEAR_PRESETS, 'none'] as unknown as [string, ...string[]])
   .optional()
-  .describe('How it enters when first scrolled into view. "none": no entrance, even where the site\'s motion style would give one.');
+  .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
 
 const NODE = z.discriminatedUnion('kind', [
   z

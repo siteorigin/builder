@@ -3994,6 +3994,9 @@ function tokenSetMotion(state: ProjectState, op: Op<'token.setMotion'>): OpResul
   if (Object.keys(extra).length) fail(`A motion style has an entrance and a speed only, not ${Object.keys(extra).join(', ')}.`);
   if (!(entrance === 'none' || isAppearPreset(entrance))) fail(`A site's entrance is none, ${APPEAR_PRESETS.join(', ')}.`);
   if (!isMotionSpeed(speed)) fail(`A site's motion speed is ${MOTION_SPEEDS.join(', ')}.`);
+  // The style it has already (stored in any key order) is no change, so it records no History step.
+  const was = state.tokens.motion as Record<string, unknown> | undefined;
+  if (was && Object.keys(was).length === 2 && was.entrance === entrance && was.speed === speed) return {};
   state.tokens.motion = { entrance, speed };
   return {};
 }
