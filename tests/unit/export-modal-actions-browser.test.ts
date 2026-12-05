@@ -3371,7 +3371,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
   };
   const CONTACT = { form: 'contact', title: 'Contact', url: 'https://test-studio.netlify.app/contact/' };
-  const focusedField = () => page.evaluate('document.activeElement?.getAttribute("placeholder") ?? document.activeElement?.textContent ?? null');
+  /** The summary focused, by its text, inside Use your own domain: null for focus anywhere else. */
+  const focusedSummary = () => page.evaluate('document.activeElement?.matches("[data-testid=publish-domains] .publish-domains-fold > summary") ? document.activeElement.textContent : null');
 
   it('lists what to do after a first publish as short steps, each with one button the receipt doesn’t have (#2664, #3526)', async () => {
     await open({ setup: 'window.__domainsOn = true;' });
@@ -3405,7 +3406,11 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await hide.getAttribute('aria-expanded')).toBe('true');
     const code = next.getByRole('img', { name: 'QR code for https://test-studio.netlify.app' });
     expect(await code.isVisible()).toBe(true);
-    expect(await code.evaluate((el) => (el.getBoundingClientRect().width >= 140 ? el.querySelector('rect')?.getAttribute('fill') : null))).toBe('#fff');
+    expect((await code.boundingBox())!.width).toBeGreaterThanOrEqual(140);
+    // Dark on white, whatever the theme.
+    expect(await code.locator('rect').getAttribute('fill')).toBe('#fff');
+    expect(await code.locator('path').getAttribute('fill')).toBe('#000');
+    expect((await code.locator('path').getAttribute('d'))!.length).toBeGreaterThan(100);
     expect(await page.evaluate(`document.getElementById(${JSON.stringify(await hide.getAttribute('aria-controls'))}) === document.querySelector('[data-testid="publish-next-qr"]').parentElement`)).toBe(true);
     await hide.click();
     expect(await next.getByTestId('publish-next-qr').count()).toBe(0);
@@ -3416,10 +3421,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
     // Add a domain opens Use your own domain, below, at its field: the dialog stays.
     const domains = page.getByTestId('publish-domains');
-    expect(await domains.locator('details').evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false);
+    expect(await domains.locator('details').first().getAttribute('open')).toBeNull();
     await next.getByRole('button', { name: 'Add a domain' }).click();
-    await expect.poll(() => domains.locator('details').evaluate((d) => (d as HTMLDetailsElement).open)).toBe(true);
-    await expect.poll(focusedField).toBe('www.yourbusiness.com');
+    await expect.poll(() => domains.locator('details').first().getAttribute('open')).toBe('');
+    // At its own summary, with the field to type the domain into open under it.
+    await expect.poll(focusedSummary).toBe('Use your own domain');
+    expect(await domains.getByPlaceholder('www.yourbusiness.com').isVisible()).toBe(true);
     expect(await page.evaluate('window.__modal')).not.toBeNull();
   });
 
@@ -3433,16 +3440,19 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await next.getByRole('button', { name: 'Add a domain' }).click();
     const domains = page.getByTestId('publish-domains');
     await expect.poll(() => domains.getByRole('button', { name: /Open Netlify domain settings/ }).isVisible()).toBe(true);
-    await expect.poll(() => page.evaluate('document.activeElement?.closest("summary") !== null')).toBe(true);
+    await expect.poll(focusedSummary).toBe('Use your own domain');
+    expect(await domains.locator('details').first().getAttribute('open')).toBe('');
 
     // A signup form says so in its own words, and a failed check at the host waits for the site to answer.
     await page.context().close();
     await open();
     await publishButton().click();
     await expect.poll(() => page.evaluate('window.__publishes.length')).toBeGreaterThan(0);
-    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'signup', formTests: ['News (/news/)'], formPage: { form: 'signup', title: 'News', url: 'https://test-studio.netlify.app/news/' } })})`);
+    await page.evaluate(`window.__settlePublish(${JSON.stringify({ ok: false, code: 'smoke-failed', message: 'The live site answered HTTP 500 at /.', receipt: RECEIPT, receiptSaved: true, warnings: [], notes: [], firstPublish: true, form: 'contact', formTests: ['News (/news/)'], formPage: { form: 'signup', title: 'News', url: 'https://test-studio.netlify.app/news/' } })})`);
     await expect.poll(() => page.getByTestId('publish-next').count()).toBe(1);
     expect(await page.getByTestId('publish-next-form').innerText()).toBe('Test your signup form\nOpen the News page\nOnce the live site answers, sign up and check that it reaches you.');
+    await page.getByTestId('publish-next-form').getByRole('button', { name: 'Open the News page' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "open").map((c) => c[1])')).toEqual(['https://test-studio.netlify.app/news/']);
 
     // The notes stay folded under their own count, the steps open beside them (#3110).
     await page.context().close();
@@ -3902,6 +3912,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const next = page.getByTestId('publish-next');
     await expect.poll(() => next.innerText()).toContain('Test your contact form');
     expect(await next.getByRole('button', { name: 'Open the Contact page' }).count()).toBe(1);
+    await next.getByRole('button', { name: 'Open the Contact page' }).click();
+    await expect.poll(() => page.evaluate('window.__calls.filter((c) => c[0] === "open").map((c) => c[1])')).toEqual(['https://test-studio.netlify.app/contact/']);
     expect(await page.getByTestId('publish-form-test').count()).toBe(0);
   });
 

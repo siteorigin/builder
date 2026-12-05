@@ -201,11 +201,15 @@ export interface FormTestPage {
 }
 
 /**
- * The one form a first publish's next steps open the page of, for a test (#3526): of those `formTestPages` reads, the
- * first contact form on a page a visitor opens, else the first signup form on one, with that page. Null with neither.
+ * The one form a first publish's next steps open the page of, for a test (#3526), on the live site at `receiptUrl`: of
+ * those `formTestPages` reads, the first contact form on a page a visitor opens other than the live site's own address
+ * (which the receipt's Open live site opens already), else the first signup form on one. Null with neither.
  */
-export function formTestPage(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site']): FormTestPage | null {
-  const placed = formsToTest(now, before, provider, site).flatMap((f) => (f.at ? [{ form: formNoun(f.def) === 'signup form' ? ('signup' as const) : ('contact' as const), ...f.at }] : []));
+export function formTestPage(now: Array<{ form: WebsiteForm; print: string }>, before: Record<string, string> | null, provider: string, site: ProjectState['site'], receiptUrl: string): HostingFormPage | null {
+  const placed = formsToTest(now, before, provider, site).flatMap((f) => {
+    const at = f.at && formPageAt({ form: formNoun(f.def) === 'signup form' ? 'signup' : 'contact', ...f.at }, receiptUrl, site);
+    return at ? [at] : [];
+  });
   return placed.find((p) => p.form === 'contact') ?? placed[0] ?? null;
 }
 

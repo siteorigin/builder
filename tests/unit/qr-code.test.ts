@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { encode } from 'uqr';
-import { qrPath } from '../../src/renderer/src/components/QrCode';
+import { qrPath } from '../../src/renderer/src/lib/qr';
 
 /** The modules a path from qrPath fills, read back off its rectangles. */
 function filled(d: string, size: number): boolean[][] {
   const grid = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
-  for (const [, x, y, w] of d.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) for (let i = 0; i < Number(w); i++) grid[Number(y)][Number(x) + i] = true;
+  // Each run a closed one-module-high rectangle, and nothing else in the path.
+  const runs = [...d.matchAll(/M(\d+) (\d+)h(\d+)v1h-(\d+)z/g)];
+  expect(runs.map((r) => r[0]).join('')).toBe(d);
+  for (const [, x, y, w, back] of runs) {
+    expect(back).toBe(w);
+    for (let i = 0; i < Number(w); i++) grid[Number(y)][Number(x) + i] = true;
+  }
   return grid;
 }
 
@@ -29,7 +35,11 @@ describe('qrPath (#3526)', () => {
     expect(grid[5][5]).toBe(false);
   });
 
-  it('draws a different code for a different address', () => {
-    expect(qrPath('https://example.com/').d).not.toBe(qrPath(url).d);
+  it('draws the code of each address it is given', () => {
+    // Two addresses of the same length, so only what they say tells them apart.
+    const other = 'https://books-z9y8x7.netlify.app/';
+    expect(other.length).toBe(url.length);
+    expect(filled(qrPath(other).d, qrPath(other).size)).toEqual(encode(other, { ecc: 'M', border: 4 }).data);
+    expect(qrPath(other).d).not.toBe(qrPath(url).d);
   });
 });

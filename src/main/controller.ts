@@ -28,7 +28,7 @@ import { isFileAddress, routeUrl, slugify } from '@shared/routes';
 import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Diagnostic } from '@engine/validate';
-import { formPageAt, formPrint, formTestPage, formTestPages, hostFormNotes, websiteForms, withHostFormNotes } from '@engine/website-forms';
+import { formPrint, formTestPage, formTestPages, hostFormNotes, websiteForms, withHostFormNotes } from '@engine/website-forms';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
@@ -11821,7 +11821,6 @@ export class Controller {
         const digest = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 16);
         const forms = websiteForms(live).map((form) => ({ form: { ...form, key: digest(form.key) }, print: digest(formPrint(form)) }));
         const formTests = formTestPages(forms, bound.receipt?.forms ?? null, bound.provider, live.site);
-        const formAt = formTestPage(forms, bound.receipt?.forms ?? null, bound.provider, live.site);
         let confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, digest: d.digest, kind: bound.kind, mode: bound.mode, ...(behindHost ? { hostProtected: true as const } : {}), forms: Object.fromEntries(forms.slice(0, HOSTING_RECEIPT_FORMS).map((f) => [f.form.key, f.print])) };
         let receiptSaved: boolean;
         // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
@@ -11871,7 +11870,7 @@ export class Controller {
         // website (#2616) answers at none of them but Home: they are kept for the whole site's return.
         if (!isHoldingWebsite(live)) await this.notePublished(s, live, warn, (n) => void notes.push(n));
         const shown = clean(notes);
-        const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests, formPage: formAt ? formPageAt(formAt, receipt.url, live.site) : null };
+        const next = { firstPublish: !bound.receipt, form: websiteForm(live), formTests, formPage: formTestPage(forms, bound.receipt?.forms ?? null, bound.provider, live.site, receipt.url) };
         outcome.result =
           smoke && smoke.status !== 'passed'
             ? { ok: false, code: 'smoke-failed', message: Controller.smokeSaid(bound, smoke, unavailable, locked, behindHost), receipt, receiptSaved, ...next, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }

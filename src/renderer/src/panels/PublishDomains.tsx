@@ -1424,14 +1424,14 @@ export function PublishDomainsSection({ hosting, opening, readOnly, editable, pu
     setRowOpen({});
     setSendWww(wwwFirst);
   }, [scopeKey]);
-  // Opened from a first publish's next steps (#3526): unfolded, scrolled to, and the domain field focused, else its summary.
+  // Opened from a first publish's next steps (#3526): unfolded, scrolled to, and its summary focused, a place that stays
+  // whatever the field becomes (a domain added meanwhile turns it into Add another domain).
   const [revealAsked, setRevealAsked] = useState(0);
   const reveal = useCallback(() => (setFoldOpen(true), setRevealAsked((n) => n + 1)), []);
   useEffect(() => {
     if (!revealAsked) return;
-    const at = inputRef.current ?? sectionRef.current?.querySelector<HTMLElement>('.publish-domains-fold > summary');
     sectionRef.current?.scrollIntoView({ block: 'nearest' });
-    at?.focus();
+    sectionRef.current?.querySelector<HTMLElement>('.publish-domains-fold > summary')?.focus();
   }, [revealAsked]);
   const shown = !!binding && reachable && isCloudHostingProvider(binding.provider) && (!!binding.receipt || !!state.domains?.length || Object.keys(state.left).length > 0);
   // Somewhere to add one: the field, or the host's own settings where it can't be added from here. Never read-only.

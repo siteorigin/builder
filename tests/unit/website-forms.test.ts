@@ -199,27 +199,39 @@ describe('the receipt’s test inquiry', () => {
   });
 
   it('opens one form’s page from a first publish’s next steps: a contact form before a signup form (#3526)', () => {
+    const LIVE = 'https://studio.netlify.app/';
+    const at = (title: string, route: string, form: 'contact' | 'signup' = 'contact') => ({ form, title, url: `https://studio.netlify.app${route}` });
     const { s } = lookbook(ENDPOINT);
-    expect(formTestPage(prints(s), null, 'netlify', s.site)).toEqual({ form: 'contact', title: 'Lookbook', route: '/lookbook/' });
+    expect(formTestPage(prints(s), null, 'netlify', s.site, LIVE)).toEqual(at('Lookbook', '/lookbook/'));
+    // Only forms that can send on the host: Netlify Forms on Cloudflare reaches no one.
+    const netlify = lookbook(NETLIFY).s;
+    expect(formTestPage(prints(netlify), null, 'cloudflare', netlify.site, LIVE)).toBeNull();
+    expect(formTestPage(prints(netlify), null, 'netlify', netlify.site, LIVE)).toEqual(at('Lookbook', '/lookbook/'));
     // A signup form on a page before it: the contact form's page is still the one opened.
     const both = applyOperations(s, [{ type: 'page.create', pageId: 'pg_news', title: 'News', route: '/news/' }]).state;
     const signup = makeInstance(both.components[installComponent(both, 'block.signup')], ENDPOINT);
     both.pages.pg_news.nodes[signup.id] = signup;
     both.pages.pg_news.rootIds.push(signup.id);
     both.site.pageOrder = ['pg_news', ...both.site.pageOrder.filter((id) => id !== 'pg_news')];
-    expect(formTestPage(prints(both), null, 'netlify', both.site)).toEqual({ form: 'contact', title: 'Lookbook', route: '/lookbook/' });
+    expect(formTestPage(prints(both), null, 'netlify', both.site, LIVE)).toEqual(at('Lookbook', '/lookbook/'));
     // With the contact form unable to send, the signup form's page, called by its own kind.
     const lookbookForm = prints(both).find(({ form }) => form.page.startsWith('Lookbook'))!.form;
-    both.pages.pg_lookbook.nodes[lookbookForm.nodeId].props.endpoint = '';
-    expect(formTestPage(prints(both), null, 'netlify', both.site)).toEqual({ form: 'signup', title: 'News', route: '/news/' });
+    (both.pages.pg_lookbook.nodes[lookbookForm.nodeId] as InstanceNode).props.endpoint = '';
+    expect(formTestPage(prints(both), null, 'netlify', both.site, LIVE)).toEqual(at('News', '/news/', 'signup'));
     // None that can send: no page.
     const { s: unsent } = lookbook({ provider: 'endpoint', endpoint: '' });
-    expect(formTestPage(prints(unsent), null, 'netlify', unsent.site)).toBeNull();
-    // A header form is opened on a page that shows it.
+    expect(formTestPage(prints(unsent), null, 'netlify', unsent.site, LIVE)).toBeNull();
+    // A header form is tested from the first page that shows it, here Home, the live site's own address: no step.
     const header = createStarterState('blank', 'Test Studio', false);
     place(header, header.site.shell.header, ENDPOINT);
-    const home = header.pages[header.site.homePageId];
-    expect(formTestPage(prints(header), null, 'netlify', header.site)).toEqual({ form: 'contact', title: home.title, route: home.route });
+    expect(formTestPage(prints(header), null, 'netlify', header.site, LIVE)).toBeNull();
+    // A form on Home ahead of one on Contact: Contact's page, not none (Home is what Open live site opens).
+    const home = createStarterState('blank', 'Test Studio', false);
+    place(home, home.pages[home.site.homePageId], ENDPOINT);
+    const withContact = applyOperations(home, [{ type: 'page.create', pageId: 'pg_contact', title: 'Contact', route: '/contact/' }]).state;
+    place(withContact, withContact.pages.pg_contact, ENDPOINT);
+    expect(prints(withContact).map(({ form }) => form.page)).toEqual([expect.stringContaining('(/)'), 'Contact (/contact/)']);
+    expect(formTestPage(prints(withContact), null, 'netlify', withContact.site, LIVE)).toEqual(at('Contact', '/contact/'));
   });
 
   it('puts the form’s page on the live site, and leaves out the live site’s own address (#3526)', () => {
