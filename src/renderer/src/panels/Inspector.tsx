@@ -859,6 +859,7 @@ function CopyPropFields({ state, owner, node, def, props, tables }: { state: Pro
         // Named by its property, as a placement's own Content names it, so Find and replace's Open lands on it.
         return (
           <div key={key} data-field={key}>
+            <CountsLinks.Provider value={countsLinks(def)}>
             <PropField
               name={key}
               schema={schema}
@@ -873,6 +874,7 @@ function CopyPropFields({ state, owner, node, def, props, tables }: { state: Pro
               typedAt={def.kind === 'code' ? here : undefined}
               copyOnly
             />
+            </CountsLinks.Provider>
           </div>
         );
       })}
@@ -912,7 +914,9 @@ function CopyListFields({ state, owner, node, def, lists }: { state: ProjectStat
                     return (
                       <div key={field} data-field={field}>
                         <FieldHome part={`item:${item.id}:${field}`} alive={rowAlive(owner, node.id, prop, item.id, field)}>
+                          <CountsLinks.Provider value={countsLinks(def)}>
                           <ScalarField schema={f} value={value} state={state} onChange={set} copyOnly {...(refused(prop)(at) ? { error: refused(prop)(at) } : {})} />
+                          </CountsLinks.Provider>
                         </FieldHome>
                       </div>
                     );
@@ -2416,6 +2420,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   );
                 return (
                   <div key={i} data-field={b.prop}>
+                  <CountsLinks.Provider value={countsLinks(def)}>
                   <PropField
                     name={b.prop}
                     schema={asCodeTakes(state, def, b.prop, schema)}
@@ -2437,6 +2442,7 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                     place={schema.type === 'list' ? { ref: parent, list: b.prop! } : undefined}
                     pickImages={pickImagesField(def, b.prop, schema)}
                   />
+                  </CountsLinks.Provider>
                   </div>
                 );
               }
@@ -2456,7 +2462,9 @@ function PartInspector({ state, selection, tokens, everywhere }: { state: Projec
                   <div key={`${itemId}:${b.item}`} data-field={b.item} {...reveal.handlers}>
                     {/* The same place as this row's field in the section's own list, so text kept there is found here too. */}
                     <FieldHome part={`prop:${listProp}|item:${itemId}:${b.item}`} alive={rowAlive(instOwner, instNodeId, listProp, itemId, b.item!)}>
+                      <CountsLinks.Provider value={countsLinks(def)}>
                       <ScalarField schema={asCodeTakes(state, def, listProp, field, b.item!)} value={value} state={state} onChange={edit} hint={teaser?.hint ?? (mixedReach ? `This ${itemLabel} only.` : undefined)} placeholder={teaser?.placeholder} onLive={field.type === 'string' ? reveal.typed(b.item!) : undefined} onRevert={field.type === 'string' ? reveal.reverted(b.item!) : undefined} {...flagged(b.kind)} {...(refused(listProp)({ itemId, field: b.item! }) ? { error: refused(listProp)({ itemId, field: b.item! }) } : {})} />
+                      </CountsLinks.Provider>
                     </FieldHome>
                   </div>
                 );
@@ -2750,6 +2758,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
         <Section title="Text" id="part-text" level={LEVEL}>
           {textProps.map(({ prop, schema }) => (
             <div key={prop} data-field={prop}>
+              <CountsLinks.Provider value={countsLinks(def)}>
               <PropField
                 name={prop}
                 schema={asCodeTakes(state, def, prop, schema)}
@@ -2761,6 +2770,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 read={() => readProp(owner, inst.id, prop)}
                 alive={propAlive(owner, inst.id, prop)}
               />
+              </CountsLinks.Provider>
             </div>
           ))}
         </Section>
@@ -3349,7 +3359,9 @@ function DefaultField({ state, def, prop, field, schema, onChange, label, conten
   return (
     <div data-field={prop} data-content={content}>
       <FieldHome root={`default:${def.id}:${prop}`} alive={() => Object.hasOwn(getState().snapshot?.state.components[def.id]?.properties ?? {}, prop)}>
+        <CountsLinks.Provider value={countsLinks(def)}>
         <ScalarField schema={asCodeTakes(state, def, prop, schema, field)} value={schema.default} state={state} label={label ?? schema.label} hint={`Each placement fills this in. ${reachText(defaultReach(state, def.id, prop))}`} onChange={onChange} everywhere />
+        </CountsLinks.Provider>
       </FieldHome>
     </div>
   );
@@ -3573,6 +3585,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 </FieldHome>
               );
             const input = (
+              <CountsLinks.Provider value={countsLinks(placedDef)}>
               <PropField
                 key={key}
                 name={key}
@@ -3598,6 +3611,7 @@ function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; de
                 template={template}
                 pickImages={pickImagesField(placedDef, key, schema)}
               />
+              </CountsLinks.Provider>
             );
             // A table the placement holds itself can become one each placement of the design fills in (#3455).
             if (schema.type !== 'table') return input;
