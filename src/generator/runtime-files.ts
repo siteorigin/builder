@@ -77,7 +77,8 @@ export function linkSvelte(instrument = false): string {
 /** The Link helper as visitors get it. */
 export const LINK_SVELTE = linkSvelte();
 
-export const IMAGE_SVELTE = `<script>
+export function imageSvelte(settle = false): string {
+  return `<script>
 	/**
 	 * Renders a resolved image, or a neutral placeholder when no image is chosen.
 	 * Images in the first section of a page load eagerly with high priority (they are usually the
@@ -85,10 +86,30 @@ export const IMAGE_SVELTE = `<script>
 	 * has no alternative text of its own; a decorative image keeps an empty alt and says it as hidden text.
 	 * An image with WebP or AVIF copies (\`sources\`) is a <picture>: the browser takes the first set it can show,
 	 * at the width \`sizes\` says, and falls back to the image's own format. The <picture> lays out no box of its
-	 * own, so the <img> sits in the layout, with its classes and attributes, as it does without one.
+	 * own, so the <img> sits in the layout, with its classes and attributes, as it does without one.${
+     settle
+       ? `
+	 * An image that settles in (\`data-appear="settle"\`, see the site's entrances) sits in a frame instead: a
+	 * <picture> that is the image to the page (\`so-img\`, its classes and its attributes) and clips it, while the
+	 * <img> fills it, so the picture eases to its size inside a box that never moves. Its placeholder shows at once.`
+       : ''
+   }
 	 */
 	import { asset } from '$app/paths';
-	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ...rest } = $props();
+	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${settle ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, " : ''}...rest } = $props();${
+     settle
+       ? `
+	const framed = $derived(appear === 'settle' && !!image?.src);
+	// The placeholder has nothing to settle: it shows at once. Any other entrance is the image's own, as ever.
+	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });
+	// In a frame, what only an <img> understands (how it loads, its load and error handlers, its words) stays on it;
+	// the frame takes the rest (classes, styles, IDs, focus, roles and other handlers, which the picture's events
+	// bubble to).
+	const imageOnly = (key) => /^(onload|onerror|alt|crossorigin|usemap|ismap|loading|decoding|fetchpriority|referrerpolicy|elementtiming)$/i.test(key);
+	const imageAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => imageOnly(key))));
+	const frameAttrs = $derived(Object.fromEntries(Object.entries(rest).filter(([key]) => !imageOnly(key))));`
+       : ''
+   }
 	const fallback = $derived(String(fallbackAlt ?? '').trim());
 	const label = $derived(image?.decorative ? '' : String(image?.alt ?? '').trim() || fallback);
 	const url = (path) => (path.startsWith('/') && !path.startsWith('//') ? asset(path.slice(1)) : path);
@@ -108,7 +129,7 @@ export const IMAGE_SVELTE = `<script>
 	);
 </script>
 
-{#snippet picture()}
+{#snippet picture(${settle ? 'cls, attrs' : ''})}
 	<img
 		src={url(image.src)}
 		{srcset}
@@ -119,21 +140,32 @@ export const IMAGE_SVELTE = `<script>
 		loading={eager ? 'eager' : 'lazy'}
 		fetchpriority={eager ? 'high' : undefined}
 		decoding={eager ? undefined : 'async'}
-		class={['so-img', className]}
-		{...rest}
+		${settle ? 'class={cls}\n\t\t{...entrance}\n\t\t{...attrs}' : "class={['so-img', className]}\n\t\t{...rest}"}
 	/>
 {/snippet}
 
-{#if image?.src}
-	{#if sources.length}
+{#if image?.src}${
+    settle
+      ? `
+	{#if framed}
+		<picture class={['so-img', 'so-img-frame', className]} {...frameAttrs}>
+			{#each sources as source (source.type)}
+				<source type={source.type} srcset={source.srcset} {sizes} />
+			{/each}
+			{@render picture(undefined, imageAttrs)}
+		</picture>
+	{:else if sources.length}`
+      : `
+	{#if sources.length}`
+  }
 		<picture>
 			{#each sources as source (source.type)}
 				<source type={source.type} srcset={source.srcset} {sizes} />
 			{/each}
-			{@render picture()}
+			{@render picture(${settle ? "['so-img', className], rest" : ''})}
 		</picture>
 	{:else}
-		{@render picture()}
+		{@render picture(${settle ? "['so-img', className], rest" : ''})}
 	{/if}
 	{#if image.decorative && fallback}<span class="so-visually-hidden">{fallback}</span>{/if}
 {:else}
@@ -141,7 +173,7 @@ export const IMAGE_SVELTE = `<script>
 		class={['so-img', 'so-img--placeholder', className]}
 		role={label ? 'img' : undefined}
 		aria-label={label || undefined}
-		aria-hidden={label ? undefined : 'true'}
+		aria-hidden={label ? undefined : 'true'}${settle ? '\n\t\t{...entrance}' : ''}
 		{...rest}
 	>
 		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -154,16 +186,43 @@ export const IMAGE_SVELTE = `<script>
 {/if}
 
 <style>
-	picture {
+	picture${settle ? ':not(.so-img-frame)' : ''} {
 		display: contents;
 	}
 	/* With the <picture> laid out as its contents, its <source> elements would each be an item of a flex or grid
 	   parent, taking a gap of their own above the picture. They are never drawn, so they take no place either. */
 	source {
 		display: none;
+	}${
+    settle
+      ? `
+	/* A picture settling in sits in its frame, which is the image to the page: it takes the image's place, size and
+	   styles, and clips the picture, which fills it (stretched to a frame whose height is capped too) and keeps its
+	   fit and focus. Any style of the image's beats these. */
+	:global(:where(.so-img-frame)) {
+		display: flex;
+		max-width: 100%;
+		min-height: 0;
+		overflow: clip;
 	}
+	:global(.so-img-frame > img) {
+		flex: 1 1 auto;
+		align-self: stretch;
+		width: 100%;
+		min-width: 0;
+		height: auto;
+		max-width: none;
+		object-fit: inherit;
+		object-position: inherit;
+	}`
+      : ''
+  }
 </style>
 `;
+}
+
+/** The Image helper of a site without entrances. */
+export const IMAGE_SVELTE = imageSvelte();
 
 /**
  * The Action helper: what clicking a container does (`ElementNode.action`). One link wraps the whole container, which

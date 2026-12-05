@@ -37,7 +37,7 @@ import { tooLongMessage } from '@shared/text-limits';
 import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { handoverPublication } from '@shared/handover-note';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
-import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
+import { repeatProp, APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isImageAppearPreset, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, MOTION_SPEEDS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { isMotionSpeed } from '@shared/motion';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
 import { editedPoint, editProblem, editSourceOf, sameEdit, settleEdit, turnedSize } from '@shared/image-edit';
@@ -3625,7 +3625,14 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       return {};
     }
     case 'appear': {
-      if (node.kind !== 'element' && node.kind !== 'instance') fail('Only sections and containers have an entrance.');
+      if (node.kind === 'image') {
+        // An image settles in or simply shows: it has no design underneath whose entrance `none` could turn off.
+        if (v === null || v === undefined || v === '' || v === 'none') delete node.appear;
+        else if (isImageAppearPreset(v)) node.appear = v;
+        else fail(`An image's entrance is ${IMAGE_APPEAR_PRESETS.join(', ')}, or none.`);
+        return {};
+      }
+      if (node.kind !== 'element' && node.kind !== 'instance') fail('Only sections, containers and images have an entrance.');
       const a = v === null || v === undefined || v === '' ? null : v;
       // A section's entrance lands on its component's root element, which managed components place, and code where
       // its markup puts data-appear={so_appear}. One left behind when the component changed can still be cleared.

@@ -12,7 +12,7 @@ import { z } from 'zod';
 import type { EditOperation, Op } from '@shared/ops';
 import type { ComponentDefinition, LinkValue, PropSchema, ProjectState, TokenGroup, UiStateSchema } from '@shared/types';
 import { linkRels, withRels } from '@shared/link-rel';
-import { APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
+import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, COMPONENT_CATEGORIES, DIVIDER_SHAPES, ELEMENT_ACTIONS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from '@shared/types';
 import { TABLE_LIMITS } from '@engine/table';
 import { MAX_CHOICES } from '@engine/values';
 import { CONTAINER_SCOPE_HELP, STYLE_PROP_MAP } from '@shared/styles';
@@ -105,6 +105,7 @@ const APPEAR = z
   .enum([...APPEAR_PRESETS, 'none'] as unknown as [string, ...string[]])
   .optional()
   .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
+const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('"settle": the image fades in while easing from slightly larger to its size inside its frame, the first time it scrolls into view. For photos and galleries; leave it out for logos and icons.');
 
 const NODE = z.discriminatedUnion('kind', [
   z
@@ -143,7 +144,7 @@ const NODE = z.discriminatedUnion('kind', [
       ...CONDITIONS
     })
     .strict(),
-  z.object({ kind: z.literal('image'), ...NODE_HEAD, image: bindable(IMAGE), fallbackAlt: bindable(z.string()).optional(), styles: STYLES, ...CONDITIONS }).strict(),
+  z.object({ kind: z.literal('image'), ...NODE_HEAD, image: bindable(IMAGE), fallbackAlt: bindable(z.string()).optional(), appear: IMAGE_APPEAR, styles: STYLES, ...CONDITIONS }).strict(),
   z
     .object({
       kind: z.literal('link'),

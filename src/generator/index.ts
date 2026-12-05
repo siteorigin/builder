@@ -48,7 +48,7 @@ import type {
 import { COPYRIGHT_PROP, copyrightYearParts } from '@shared/site-name';
 import { CODE_TEXT_HOOK, CODE_TEXT_HOOK_JS } from '@shared/code-text';
 import { audioAssetPath, audioUrlProblem, isAudioValue, type ResolvedAudio } from '@shared/audio';
-import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
+import { isCollectionLoop, isRowLoop, repeatProp, CONTAINER_SCOPES, DIVIDER_ICON, ELEMENT_TAGS, GENERATOR_VERSION, LIST_FEEDS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, conditionRef, isAppearPreset, isImageAppearPreset, isBinding, isBindingRef, isComparison, isContainerScope, isEntryBinding, isGroupStyleState, isStateRef, parseStyleScopeKey, slotChildren, slotFallback, stateInitial, styleScopeKey, type Condition, type ContainerScope, type GroupStyleState, type StyleScope } from '@shared/types';
 import { INTERACTION_GROUP_CLASS, groupLookup, isInteractionGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import {
   CONTAINER_QUERIES,
@@ -91,7 +91,7 @@ import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { resolveAssetIcon } from '@shared/asset-icons';
-import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
+import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, imageSvelte, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, SHELL_LANGUAGE_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { isFileAddress, routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
 import { encodedSuffix, isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateHtaccess, generateServerHeaders, generateVercelConfig, routeHeaders, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, HTACCESS_FILE, NOJEKYLL_FILE, SERVER_HEADERS_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
@@ -1093,6 +1093,8 @@ function nodeDisplay(layout: unknown): string | null {
  * element (a bound appearance counts as a button); `revert` would fall back to the browser's default instead.
  */
 export function naturalDisplay(node: GraphNode | undefined): string {
+  // A picture settling in is its frame, which lays the picture out as a flex box (see SoImage).
+  if (node?.kind === 'image' && isImageAppearPreset(node.appear)) return 'flex';
   return node?.kind === 'image' || node?.kind === 'icon' ? 'block' : node?.kind === 'link' ? (node.appearance === 'link' || node.appearance === 'plain' ? 'inline' : 'inline-flex') : 'revert';
 }
 
@@ -2978,6 +2980,14 @@ function staggerKey(ctx: EmitCtx): string {
 function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // A site no visitor can meet an entrance on (a design's only placement turned it off, nothing places it) shows none.
   if (!ctx.standalone && !appearPlumbing(ctx.state)) return '';
+  if (node.kind === 'image') {
+    // An image settles in by its own choice, at a design's root too, where its placements follow it (entranceCapable):
+    // SoImage frames it, so the picture eases to its size inside a box that stays where it is.
+    if (!isImageAppearPreset(node.appear)) return '';
+    const out = ` data-appear=${js(node.appear)}`;
+    if (isDefRoot(ctx, node)) return ctx.standalone ? out : `${out} data-appear-stagger={so_stagger}`;
+    return ctx.staggered?.has(node.id) ? `${out} data-appear-stagger={${ctx.items[ctx.items.length - 1]}.id}` : out;
+  }
   const own = node.kind === 'element' && isAppearPreset(node.appear) ? node.appear : undefined;
   let out = '';
   if (isDefRoot(ctx, node) && ctx.standalone) {
@@ -7262,7 +7272,8 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   // What the site says on its own, ahead of every helper and component that imports it.
   put(`${RUNTIME_DIR}/${VISITOR_TEXT_FILE}`, () => file('visitor-text.js', generateVisitorTextJs));
   put(`${RUNTIME_DIR}/Link.svelte`, () => linkSvelte(!!opts.instrument));
-  put(`${RUNTIME_DIR}/Image.svelte`, () => IMAGE_SVELTE);
+  // A site with entrances gets the picture that frames an image settling in; any other, the plain one.
+  put(`${RUNTIME_DIR}/Image.svelte`, () => imageSvelte(appearPlumbing(state)));
   put(`${RUNTIME_DIR}/Action.svelte`, () => ACTION_SVELTE);
   put(`${RUNTIME_DIR}/Carousel.svelte`, () => CAROUSEL_SVELTE);
   put(`${RUNTIME_DIR}/carousel.js`, () => CAROUSEL_JS);

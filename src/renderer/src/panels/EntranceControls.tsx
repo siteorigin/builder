@@ -1,5 +1,5 @@
-import type { AppearPreset, ElementNode, InstanceNode, OwnerRef, RepeatNode } from '@shared/types';
-import { APPEAR_PRESETS, isAppearPreset } from '@shared/types';
+import type { AppearPreset, ElementNode, ImageAppearPreset, ImageNode, InstanceNode, OwnerRef, RepeatNode } from '@shared/types';
+import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset } from '@shared/types';
 import { applyOps, getState } from '../store';
 import { Field, SwitchRow } from '../components/ui';
 import { forLabel, refTo } from '../lib/edit-label';
@@ -12,9 +12,12 @@ function named(what: string, owner: OwnerRef, nodeId: string): string {
 
 /** Each entrance as the Inspector names it. */
 export const APPEAR_LABELS: Record<AppearPreset, string> = { fade: 'Fade in', lift: 'Lift in', 'scale-subtle': 'Subtle scale' };
+/** Each image entrance as the Inspector names it. */
+export const IMAGE_APPEAR_LABELS: Record<ImageAppearPreset, string> = { settle: 'Settle in' };
 
 /** The entrance a node shows, in words for a section's summary line ("Lift in"), or nothing. */
-export function appearSummary(node: ElementNode | InstanceNode, design?: AppearPreset): string | undefined {
+export function appearSummary(node: ElementNode | InstanceNode | ImageNode, design?: AppearPreset): string | undefined {
+  if (node.kind === 'image') return isImageAppearPreset(node.appear) ? IMAGE_APPEAR_LABELS[node.appear] : undefined;
   if (node.appear === 'none') return undefined;
   // A value the editor does not know (a hand-edited file) is no entrance: the site ignores it too.
   const own = isAppearPreset(node.appear) ? node.appear : design;
@@ -47,6 +50,25 @@ export function EntranceField({ owner, node, design }: { owner: OwnerRef; node: 
         {APPEAR_PRESETS.map((p) => (
           <option key={p} value={p}>
             {APPEAR_LABELS[p]}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+const IMAGE_HINT = 'Fades in while it eases to its size inside its frame, the first time it scrolls into view; an image already on screen shows at once. Without JavaScript, in print and for visitors who ask for reduced motion, it simply shows.';
+
+/** How an image enters when it first scrolls into view: it settles in, or simply shows. */
+export function ImageEntranceField({ owner, node }: { owner: OwnerRef; node: ImageNode }) {
+  const set = (value: string) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'appear', value: value || null }], named(value ? 'Set entrance' : 'Clear entrance', owner, node.id));
+  return (
+    <Field label="Entrance" hint={IMAGE_HINT}>
+      <select className="select" value={isImageAppearPreset(node.appear) ? node.appear : ''} onChange={(e) => set(e.target.value)}>
+        <option value="">None</option>
+        {IMAGE_APPEAR_PRESETS.map((p) => (
+          <option key={p} value={p}>
+            {IMAGE_APPEAR_LABELS[p]}
           </option>
         ))}
       </select>

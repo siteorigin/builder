@@ -273,6 +273,14 @@ export const OVERLAY_MODES: readonly OverlayMode[] = ['dialog', 'drawer-start', 
 export type AppearPreset = 'fade' | 'lift' | 'scale-subtle';
 export const APPEAR_PRESETS: AppearPreset[] = ['fade', 'lift', 'scale-subtle'];
 export const isAppearPreset = (v: unknown): v is AppearPreset => typeof v === 'string' && (APPEAR_PRESETS as string[]).includes(v);
+/**
+ * How an image enters the first time it scrolls into view (`ImageNode.appear`): `settle` fades it in while it eases
+ * from slightly larger to its size inside its own frame, so its box never moves and its crop holds. Only images take
+ * it, and images take only it: a photo that slides is what visitors most often want switched off.
+ */
+export type ImageAppearPreset = 'settle';
+export const IMAGE_APPEAR_PRESETS: ImageAppearPreset[] = ['settle'];
+export const isImageAppearPreset = (v: unknown): v is ImageAppearPreset => typeof v === 'string' && (IMAGE_APPEAR_PRESETS as string[]).includes(v);
 
 // ---------------------------------------------------------------------------
 // Property schema
@@ -673,6 +681,8 @@ export interface ImageNode extends NodeBase {
   image: Bindable<ImageValue>;
   /** What the image stands for, used as its alternative text when it has none (shown as hidden text when decorative). */
   fallbackAlt?: Bindable<string>;
+  /** How the image enters when it first scrolls into view. Absent: it is simply there. */
+  appear?: ImageAppearPreset;
 }
 export type ButtonAppearance = 'primary' | 'secondary' | 'text' | 'light' | 'link' | 'plain';
 export interface LinkNode extends NodeBase {

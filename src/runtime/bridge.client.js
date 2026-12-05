@@ -6582,7 +6582,8 @@ window.addEventListener('message', async (e) => {
       const y = Number(m.payload.y);
       const hit = Number.isFinite(x) && Number.isFinite(y) ? document.elementFromPoint(x, y) : null;
       const el = hit ? innermost(hit) : null;
-      const pic = hit && hit.closest('.so-img, img, picture');
+      // A picture settling in is its frame (SoImage's), which holds still while the image inside it scales.
+      const pic = hit && (hit.closest('.so-img-frame') || hit.closest('.so-img, img, picture'));
       let picture = null;
       if (pic) {
         const img = pic.tagName === 'IMG' ? pic : pic.querySelector('img');

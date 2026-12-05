@@ -796,6 +796,7 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
       base.kind = 'image';
       base.image = n.image;
       if (n.styles) base.styles = n.styles;
+      if (n.appear) base.appear = n.appear;
       break;
     case 'link':
       base.kind = 'button';

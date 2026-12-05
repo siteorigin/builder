@@ -5,7 +5,7 @@
  */
 import { variantOptions } from '@shared/variants';
 import { z } from 'zod';
-import { DIVIDER_ICON, DIVIDER_SHAPES, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, isBinding, isGroupStyleState, type ButtonAppearance, type ComponentDefinition, type ElementRef, type GraphNode, type NodeTree, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
+import { DIVIDER_ICON, DIVIDER_SHAPES, IMAGE_APPEAR_PRESETS, STYLE_SCOPES, STYLE_STATES, TEXT_TAGS, isBinding, isGroupStyleState, type ButtonAppearance, type ComponentDefinition, type ElementRef, type GraphNode, type NodeTree, type OwnerRef, type ProjectState, type PropSchema } from '@shared/types';
 import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { TILE_SIZE } from '@shared/background-image';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, placementStyleControls, stateStyleError, styleOptionWords } from '@shared/styles';
@@ -121,7 +121,10 @@ const APPEARANCES: readonly ButtonAppearance[] = ['primary', 'secondary', 'text'
 /** Content fields of a basic element, expressed as properties so one tool edits every kind of selection. */
 const NODE_FIELDS: Partial<Record<GraphNode['kind'], Record<string, PropSchema>>> = {
   text: { text: { type: 'string', label: 'Text', default: '', multiline: true, maxLength: 20000 }, tag: choice('HTML tag: heading level, paragraph, or inline, quote, term or caption text', TEXT_TAG_CHOICES) },
-  image: { image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } } },
+  image: {
+    image: { type: 'image', label: 'Image', default: { assetId: null, alt: '' } },
+    appear: choice('Entrance: "settle" fades the photo in while it eases to its size inside its frame, the first time it scrolls into view; "" for none', ['', ...IMAGE_APPEAR_PRESETS])
+  },
   link: {
     label: { type: 'string', label: 'Button label', default: '' },
     link: { type: 'link', label: 'Destination', default: { type: 'none', target: '' } },

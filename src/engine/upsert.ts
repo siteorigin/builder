@@ -7,8 +7,8 @@
  * contract can no longer take.
  */
 import { isBackgroundImageValue } from '@shared/background-image';
-import type { Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
-import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isBinding, isStateRef, parseStyleScopeKey } from '@shared/types';
+import type { Binding, ComponentDefinition, DividerNode, ElementNode, GraphNode, ImageNode, InstanceNode, LinkNode, LinkValue, ListItem, ListProp, NodeTree, ObjectProp, OverlayMode, PartDef, ProjectState, PropSchema, SlotDef, StateAction, StyleValue, TextNode, UiStateSchema, VariantAxis } from '@shared/types';
+import { ELEMENT_ACTIONS, ICON_POSITIONS, SCHEMA_VERSION, isCollectionLoop, isAppearPreset, isImageAppearPreset, isBinding, isStateRef, parseStyleScopeKey } from '@shared/types';
 import type { Op } from '@shared/ops';
 import { STYLE_PROP_MAP, isStylePropRef, partStyleControls, styleSetFor } from '@shared/styles';
 import { slugify } from '@shared/routes';
@@ -483,6 +483,10 @@ function designNode(state: ProjectState, s: DesignNode, ctx: DesignContext): Gra
     case 'image': {
       const n: GraphNode = { ...base, kind: 'image', image: bound(s.image) ? clone(s.image) : normalizeImage(s.image, state, label) } as GraphNode;
       if (s.fallbackAlt !== undefined && text(s.fallbackAlt, 300)) (n as { fallbackAlt?: unknown }).fallbackAlt = text(s.fallbackAlt, 300);
+      if (s.appear !== undefined && s.appear !== 'none' && s.appear !== '') {
+        if (!isImageAppearPreset(s.appear)) refuse('an image\'s entrance is settle or none.');
+        (n as ImageNode).appear = s.appear as ImageNode['appear'];
+      }
       return n;
     }
     case 'link': {

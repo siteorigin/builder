@@ -66,7 +66,7 @@ export function placementFields(state: ProjectState, def: ComponentDefinition | 
   if (node && node.kind !== 'instance') {
     const anchored = node.kind !== 'repeat' && node.kind !== 'slot';
     out.set('anchor', anchored ? null : 'a list or slot has no anchor');
-    out.set('appear', node.kind === 'element' ? null : 'only sections and containers have an entrance');
+    out.set('appear', node.kind === 'element' ? null : node.kind === 'image' ? 'an image\'s entrance is one of its props (props.appear)' : 'only sections, containers and images have an entrance');
     for (const f of ['webmcpToolName', 'webmcpToolDescription'] as const) out.set(f, 'only a contact or signup form has a WebMCP tool');
     return out;
   }

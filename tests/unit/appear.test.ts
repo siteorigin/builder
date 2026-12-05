@@ -129,8 +129,8 @@ describe('entrance operations', () => {
     const hero = section(s, 'project.hero');
     expect(() => apply(s, [appear(owner(s), hero.id, 'spin')])).toThrow(/fade, lift, scale-subtle or none/);
     expect(() => apply(s, [appear(owner(s), hero.id, true)])).toThrow(/fade, lift, scale-subtle or none/);
-    expect(() => apply(s, [appear(design, 'card-title', 'fade')])).toThrow(/Only sections and containers/);
-    expect(() => apply(s, [appear(design, 'cards', 'fade')])).toThrow(/Only sections and containers/);
+    expect(() => apply(s, [appear(design, 'card-title', 'fade')])).toThrow(/Only sections, containers and images/);
+    expect(() => apply(s, [appear(design, 'cards', 'fade')])).toThrow(/Only sections, containers and images/);
     expect(() => apply(s, [stagger(design, 'card', true)])).toThrow(/Only a repeated list/);
     expect(() => apply(s, [stagger(design, 'cards', 'yes')])).toThrow(/true or false/);
     // The shared header is a code component that places no entrance: its markup is its own.
