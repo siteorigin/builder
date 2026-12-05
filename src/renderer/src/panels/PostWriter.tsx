@@ -1,7 +1,7 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { ArrowLeft, Bold, Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CircleHelp, Ellipsis, Clock, Code, Eye, FileCheck, FileText, LoaderCircle, FileX, ImageOff, PenLine, ImagePlus, Info, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, LayoutTemplate, Library, ListOrdered, Maximize2, Minimize2, Minus, Newspaper, Plus, Search, Settings2, Table, TriangleAlert, Unlink, Upload } from 'lucide-react';
-import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
+import type { Collection, EntryDoc, ImageValue, LinkCount, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
 import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
@@ -29,6 +29,9 @@ import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
 import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
+import { LinkCountControls } from '../components/LinkCountControls';
+import { LINK_EVENT_ATTR } from '@shared/link-count';
+import { anchorCount } from '../lib/post-dom';
 import { entrySeoSummary } from '../lib/sharing';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { AssetImage } from '../components/AssetImage';
@@ -489,6 +492,8 @@ type Dialog =
       url: string;
       rel: LinkRel[];
       newTab: boolean;
+      /** How a web address's clicks are counted (none: they are not), as its anchor says (LINK_EVENT_ATTR). */
+      count?: LinkCount;
       error?: LinkError;
     };
 
@@ -1040,12 +1045,15 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       // The anchor's own rel, which is what the post keeps (see post-dom), and whether it opens a new tab, which the
       // browser's new link for the words would otherwise lose.
       rel: a && root.current?.contains(a) ? relsFromAttribute(a.getAttribute('rel')) : [],
-      newTab: range && root.current ? opensNewTab(root.current, range) : false
+      newTab: range && root.current ? opensNewTab(root.current, range) : false,
+      // Whether its clicks are counted is its anchor's to say too.
+      count: a && root.current?.contains(a) && a.hasAttribute(LINK_EVENT_ATTR) ? anchorCount(a) : undefined
     });
   };
   const applyLink = (d: Extract<Dialog, { kind: 'link' }>) => {
     let href = '';
     let rels: LinkRel[] = [];
+    let count: LinkCount | undefined;
     let dest: string | undefined;
     // A section the link went to stays while it still goes to that page.
     if (d.to === 'page') href = Object.hasOwn(state.pages, d.page) ? state.pages[d.page].route + (d.section?.page === d.page ? `#${d.section.id}` : '') : '';
@@ -1058,7 +1066,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       else {
         // The site's RSS feed stays at its address on this site (#3139).
         href = link.type === 'storefront' ? `${STOREFRONT_LINK_PREFIX}${link.target}` : link.type === 'feed' ? t : /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
-        if (link.type === 'url') rels = d.rel;
+        if (link.type === 'url') {
+          rels = d.rel;
+          count = d.count;
+        }
       }
     }
     if (!href && !dest) dest = 'Choose where the link goes.';
@@ -1076,17 +1087,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
         a.setAttribute('href', href);
         if (rels.length) a.setAttribute('rel', rels.join(' '));
         if (newTab) a.setAttribute('target', '_blank');
+        if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
         a.textContent = words;
         document.execCommand('insertHTML', false, a.outerHTML);
         return;
       }
       document.execCommand('createLink', false, href);
-      // The browser makes new links for the words, with nothing but the address: the ticked relationships and the new
-      // tab go on each of them.
+      // The browser makes new links for the words, with nothing but the address: the ticked relationships, the new
+      // tab and the count go on each of them, and a count the link no longer has comes off one it re-pointed.
       const sel = document.getSelection();
-      const now = (rels.length || newTab) && sel?.rangeCount ? sel.getRangeAt(0) : null;
+      const now = sel?.rangeCount ? sel.getRangeAt(0) : null;
       root.current?.querySelectorAll('a[href]').forEach((a) => {
         if (!now || a.getAttribute('href') !== href || !now.intersectsNode(a)) return;
+        if (count) a.setAttribute(LINK_EVENT_ATTR, count.event ?? '');
+        else a.removeAttribute(LINK_EVENT_ATTR);
         if (rels.length) a.setAttribute('rel', rels.join(' '));
         // A new link the browser joined to a neighbour going to the same place holds that neighbour's words too: they
         // keep the tab they opened in.
@@ -2812,6 +2826,7 @@ function LinkDialog({ dialog, state, self, home, onChange, onApply, onCancel, on
         {/* An email or a call opens its own app, and goes to no site to say anything about. */}
         {!nothing && !mailOrPhone && <SwitchRow checked={dialog.newTab} onChange={(newTab) => set({ newTab })} label="Open in a new tab" />}
         {dialog.to === 'url' && !mailOrPhone && <LinkRelControls value={dialog.rel} onChange={(rel) => set({ rel })} />}
+        {dialog.to === 'url' && !mailOrPhone && <LinkCountControls value={dialog.count} live site={state.site} words={dialog.text} onChange={(count) => set({ count })} />}
       </div>
     </Modal>
   );
