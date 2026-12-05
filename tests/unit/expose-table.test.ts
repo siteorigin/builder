@@ -61,7 +61,7 @@ describe('Expose a placed table as a property (#3455)', () => {
     const plan = exposeTableProperty(h.s, h.def(h.s), h.node(h.s), 'table', 'Rates')!;
     expect(plan.prop).toBe('rates');
     // The default is a copy of the placement's table, never the same object.
-    const planned = (plan.operations[0] as { schema: { default: TableValue } }).schema.default;
+    const planned = (plan.operations[0] as unknown as { schema: { default: TableValue } }).schema.default;
     expect(planned).toEqual(RATES);
     expect(planned).not.toBe(h.node(h.s).props.table);
     expect(planned.rows[0]).not.toBe((h.node(h.s).props.table as TableValue).rows[0]);
@@ -82,7 +82,9 @@ describe('Expose a placed table as a property (#3455)', () => {
     const h = designWithTable(RATES);
     const s = apply(h.s, exposeTableProperty(h.s, h.def(h.s), h.node(h.s), 'table', 'Rates')!.operations);
     // An edit sent to the bound child is refused, as before.
-    expect(() => applyOperations(s, [{ type: 'instance.editTable', owner: { kind: 'component', id: h.design }, nodeId: h.tableNode, prop: 'table', action: 'setCell', rowId: 'row_a', columnId: 'col_fee', value: [{ text: '$400' }] } as EditOperation])).toThrow(/enclosing component.s "Rates" property/);
+    const bound = () => applyOperations(s, [{ type: 'instance.editTable', owner: { kind: 'component', id: h.design }, nodeId: h.tableNode, prop: 'table', action: 'setCell', rowId: 'row_a', columnId: 'col_fee', value: [{ text: '$400' }] } as EditOperation]);
+    expect(bound).toThrow(EngineError);
+    expect(bound).toThrow(/enclosing component.s "Rates" property/);
     // Studio's editor for a bound table edits the owning property's default by row and column ID.
     const t = apply(s, [tableDefaultOp(h.design, 'rates', { action: 'setCell', rowId: 'row_a', columnId: 'col_fee', value: [{ text: '$400' }] })]);
     expect((h.def(t).properties.rates.default as TableValue).rows[0].cells.col_fee).toEqual([{ text: '$400' }]);
@@ -112,6 +114,14 @@ describe('Expose a placed table as a property (#3455)', () => {
     const h = designWithTable(RATES);
     const edited = h.def(apply(h.s, exposeTableProperty(h.s, h.def(h.s), h.node(h.s), 'table', 'Rates')!.operations)).properties.rates;
     expect('sampleDefault' in edited).toBe(false);
+    // One cell of the block's sample rewritten, its column names kept: the author's own table now.
+    const sampled = designWithTable();
+    const one = structuredClone(sampled.s);
+    const t = sampled.node(one).props.table as TableValue;
+    const col = t.columns[0].id;
+    t.rows[0].cells[col] = [{ text: 'Our own words' }];
+    const cellEdited = exposeTableProperty(one, sampled.def(one), sampled.node(one), 'table', 'Rates')!;
+    expect('sampleDefault' in sampled.def(apply(one, cellEdited.operations)).properties.rates).toBe(false);
     // An unmarked table, shown as the block's default, stays unmarked; one not shown in full stays unpublished.
     const plain = designWithTable();
     const blockId = plain.node(plain.s).definitionId;
