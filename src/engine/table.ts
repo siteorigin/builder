@@ -224,7 +224,9 @@ function importRows(table: TableValue, edit: TableEdit, label: string, cell: Cel
     if (mode === 'append') {
       const own = table.columns.map((c) => c.label.trim());
       const same = names.length === own.length && names.every((n, i) => n.toLowerCase() === own[i].toLowerCase());
-      if (!same) fail(`${label}: the first row doesn’t name this table’s columns in order (${own.join(', ')}). Turn off “First row is headers” if it isn’t a header, or choose Replace to use its names.`);
+      const stranger = names.find((n) => n && !own.some((o) => o.toLowerCase() === n.toLowerCase()));
+      const what = stranger ? `names “${stranger}”, which isn’t one of this table’s columns` : 'doesn’t name this table’s columns in order';
+      if (!same) fail(`${label}: the first row ${what} (${own.join(', ')}). Turn off “First row is column names” if it holds values, or choose Replace to use its names.`);
     } else {
       if (names.length > TABLE_LIMITS.columns) fail(`${label}: a table has at most ${TABLE_LIMITS.columns} columns, and the first row names ${names.length}.`);
       const free = [...table.columns];

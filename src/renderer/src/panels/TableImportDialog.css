@@ -2,16 +2,41 @@
   /* Rows brought into a table at once (see TableImportDialog.tsx): the pasted text, how to read it, then a preview. */
   .table-import { display: flex; flex-direction: column; gap: 10px; min-width: 0; font-size: 13px; }
   .table-import-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .table-import .textarea.table-import-text { min-height: 120px; max-height: 220px; field-sizing: fixed; white-space: pre; tab-size: 12; font-family: var(--mono); font-size: 12px; }
-  .table-import-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
-  .table-import-options label { display: inline-flex; align-items: center; gap: 6px; }
-  .table-import-options .select { width: auto; max-width: 100%; }
+  /* Pasted cells line up at their tabs, as they do in the sheet they came from; the box grows only downwards. */
+  .table-import .textarea.table-import-text { min-height: 120px; max-height: 220px; field-sizing: fixed; resize: vertical; white-space: pre; tab-size: 16; font-family: var(--mono); font-size: 12px; }
+  .table-import-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
+  .table-import-options label { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; }
+  /* As wide as its longest reading ("Automatic: Tab-separated (spreadsheet cells)"), so the choices after it stay put. */
+  .table-import-options .select { width: 300px; max-width: 100%; }
   .table-import-mode { display: flex; flex-wrap: wrap; gap: 4px 16px; flex-basis: 100%; }
-  .table-import-preview { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  /* The preview: named, with what the import does to the table said over it. */
+  .table-import-preview { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 4px; }
   .table-import-preview p { margin: 0; }
+  .table-import-preview-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .table-import-shown { font-weight: 400; font-variant-numeric: tabular-nums; }
+  .table-import-head-end { display: inline-flex; align-items: baseline; gap: 10px; }
+  .table-import-whole { height: 22px; margin: -4px 0; padding: 0 6px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .table-import-whole[aria-pressed='true'] { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-control); }
+  .table-import-guess { margin: -2px 0 0; }
+  /* Replacing takes away what is there: said in danger ink, with its mark. */
+  .table-import-replaces { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.5; color: var(--red-ink); }
+  .table-import-replaces > svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
   .table-import-scroll { overflow: auto; border: 1px solid var(--border-control); border-radius: var(--r-sm); }
-  .table-import-scroll table { min-width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
-  .table-import-scroll :is(th, td) { max-width: 220px; padding: 5px 8px; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
-  .table-import-scroll th { background: var(--panel-2); border-bottom: 1px solid var(--border-strong); font-weight: 600; color: var(--text-2); }
-  .table-import-scroll tr + tr td { border-top: 1px solid var(--border); }
+  .table-import-scroll table { min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .table-import-scroll :is(th, td) { max-width: 220px; padding: 5px 8px; text-align: left; vertical-align: top; }
+  .table-import-scroll :is(th, td).is-center { text-align: center; }
+  .table-import-scroll :is(th, td).is-end { text-align: right; }
+  /* A long value wraps to two lines, as it does in the editor's grid. */
+  .table-import-scroll td > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
+  .table-import-preview.is-whole .table-import-scroll td > span { display: block; overflow: visible; }
+  .table-import-scroll thead tr { background: var(--panel-2); }
+  .table-import-scroll th { background: var(--panel-2); border-bottom: 1px solid var(--border-strong); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .table-import-scroll tr + tr :is(td, th) { border-top: 1px solid var(--border); }
+  /* A row that can't go in: its line, marked, and the cells it has past the table's last column, with no column to go in. */
+  .table-import-scroll .table-import-line { width: 1%; white-space: nowrap; font-weight: 400; color: var(--text-2); }
+  .table-import-scroll tbody .table-import-line { background: none; border-bottom: 0; }
+  .table-import-scroll tr.is-problem .table-import-line { font-weight: 600; color: var(--red-ink); }
+  .table-import-line > svg { width: 12px; height: 12px; margin-right: 4px; vertical-align: -2px; }
+  .table-import-scroll th.is-extra { font-style: italic; color: var(--red-ink); }
+  .table-import-scroll td.is-extra { background: var(--red-soft); color: var(--red-ink); }
 }

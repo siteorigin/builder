@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, ClipboardPaste, Copy, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, ChevronsDown, ClipboardPaste, Copy, Plus, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2 } from 'lucide-react';
 import type { TableProp } from '@shared/types';
 import type { TableEdit } from '@engine/table';
 import type { RichPages } from '@shared/richtext';
@@ -46,6 +46,9 @@ type After = { at: number; from: string } & (
 /** A column's values as the grid shows them, sitting where the site puts them. */
 const alignClass = (align: string) => (align === 'start' ? '' : ` is-${align}`);
 
+/** The face of a column's alignment menu: where its values sit, drawn. */
+const ALIGN_ICONS = { start: TextAlignStart, center: TextAlignCenter, end: TextAlignEnd } as const;
+
 /**
  * A table property, shown as the table it is: a header over its values, each row a disclosure that opens one field
  * per column in place, and below it the columns, named, aligned, reordered, added and removed. A cell's field edits
@@ -80,13 +83,15 @@ export function TableEditor({
   const wantFocus = useRef<{ key: string; from: string; until: number; owner?: Element | null } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const recheck = useRef<(() => void) | null>(null);
+  // A row opened or closed by hand stays where it was on screen, though the table grows or shrinks around it.
+  const anchor = useRef<{ id: string; top: number } | null>(null);
   const [importing, setImporting] = useState(false);
   // An accepted import may be shown before or after its answer comes, so the answer asks for another look.
   const [accepted, setAccepted] = useState(0);
   // The table is a tab stop of its own only while it has something to scroll to. While it is wider than the panel,
   // its first column stays put beside the disclosures, and each side that has more to see is shaded.
   const [scrolls, setScrolls] = useState(false);
-  const [edges, setEdges] = useState({ wide: false, tall: false, clipped: false, left: false, right: false });
+  const [edges, setEdges] = useState({ wide: false, long: false, left: false, right: false });
   const uid = useId();
   const key = (k: string) => `${uid}${k}`;
   const find = (k: string) => document.getElementById(key(k));
@@ -148,39 +153,86 @@ export function TableEditor({
     const el = find(want.key);
     if (!el) return;
     wantFocus.current = null;
-    el.focus();
+    // Already focused after a move, so focusing it again wouldn't bring it back into view where the move took it.
+    el.scrollIntoView({ block: 'nearest' });
+    el.focus({ preventScroll: true });
     if (want.key.startsWith('colname-') && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) el.select();
   });
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const check = () => {
+    const check = (scrolled?: unknown) => {
       // What is visible of the table, scrollbars aside: an open row's fields are this wide however far it scrolls.
       el.style.setProperty('--table-view', `${el.clientWidth}px`);
       // The sticky header's real height (a long column name wraps), so a focused control never scrolls under it.
-      el.style.setProperty('--table-head', `${el.querySelector('thead')?.getBoundingClientRect().height ?? 28}px`);
+      // On the frame, whose background carries the header's band on behind a vertical scrollbar.
+      el.parentElement?.style.setProperty('--table-head', `${el.querySelector('thead')?.getBoundingClientRect().height ?? 28}px`);
       // The sideways scrollbar's height, so the shade for more columns stops above it.
       el.parentElement?.style.setProperty('--table-bar', `${el.offsetHeight - el.clientHeight}px`);
+      // And the upright one's width, so that shade stops beside it.
+      el.parentElement?.style.setProperty('--table-side', `${el.offsetWidth - el.clientWidth}px`);
+      // Where the first column ends, for the shade over what scrolls under it.
+      const name = el.querySelector('thead th:nth-child(2)');
+      el.parentElement?.style.setProperty('--table-first', `${name ? name.getBoundingClientRect().right - el.getBoundingClientRect().left : 24}px`);
+      // Measured without the room a wide table's sticky column takes, which would otherwise keep a table that fits
+      // wide. A scroll changes no widths, so it measures as it stands.
+      const frame = el.parentElement;
+      const was = scrolled !== true && !!frame?.classList.contains('is-wide');
+      if (was) frame?.classList.remove('is-wide');
       const wide = el.scrollWidth > el.clientWidth + 1;
-      const tall = el.scrollHeight > el.clientHeight + 1;
-      setScrolls(wide || tall);
-      // A column name cut short in the header: its whole name is in the Columns list.
-      const clipped = [...el.querySelectorAll('thead .table-grid-text')].some((t) => t.scrollHeight > t.clientHeight + 1);
-      const next = { wide, tall, clipped, left: wide && el.scrollLeft > 1, right: wide && el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
-      setEdges((p) => (p.wide === next.wide && p.tall === next.tall && p.clipped === next.clipped && p.left === next.left && p.right === next.right ? p : next));
+      if (was) frame?.classList.add('is-wide');
+      setScrolls(wide || el.scrollHeight > el.clientHeight + 1);
+      // Longer than the frame holds with every row closed: its columns are far below, whether or not a row is open
+      // (the open row's fields don't count, so opening one in a short table doesn't bring the way to them).
+      const fields = el.querySelector('.table-grid-body:not([hidden])')?.getBoundingClientRect().height ?? 0;
+      const long = el.scrollHeight - fields > Math.min(520, window.innerHeight * 0.6) + 1;
+      const next = { wide, long, left: wide && el.scrollLeft > 1, right: wide && el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
+      setEdges((p) => (p.wide === next.wide && p.long === next.long && p.left === next.left && p.right === next.right ? p : next));
     };
     check();
     recheck.current = check;
     const seen = new ResizeObserver(check);
     seen.observe(el);
     if (el.firstElementChild) seen.observe(el.firstElementChild);
-    el.addEventListener('scroll', check, { passive: true });
+    const scrolled = () => check(true);
+    el.addEventListener('scroll', scrolled, { passive: true });
     return () => {
       seen.disconnect();
-      el.removeEventListener('scroll', check);
+      el.removeEventListener('scroll', scrolled);
     };
   }, []);
-  // A renamed column can be cut short in the header (or no longer be) without the table changing size.
+  // The row just opened or closed keeps its place on screen: first by scrolling the table (a long one scrolls in its
+  // own frame while every row is closed), then the Inspector around it.
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    anchor.current = null;
+    const row = a && find(`rowhead-${a.id}`)?.closest('tr');
+    if (!a || !row) return;
+    const el = scroller.current;
+    if (el && el.scrollHeight > el.clientHeight + 1) {
+      el.scrollTop += row.getBoundingClientRect().top - a.top;
+      // The frame may now end above where the row was (a row closed far down a long table): the row stays inside it.
+      const box = el.getBoundingClientRect();
+      const at = row.getBoundingClientRect();
+      const head = el.querySelector('thead')?.getBoundingClientRect().height ?? 0;
+      if (at.bottom > box.bottom) el.scrollTop += at.bottom - box.bottom;
+      else if (at.top < box.top + head) el.scrollTop -= box.top + head - at.top;
+    }
+    let shift = row.getBoundingClientRect().top - a.top;
+    for (let box: HTMLElement | null = el?.parentElement ?? null; box && Math.abs(shift) > 1; box = box.parentElement) {
+      if (box.scrollHeight <= box.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
+      const before = box.scrollTop;
+      box.scrollTop += shift;
+      shift -= box.scrollTop - before;
+    }
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Open (or close) a row by hand, keeping it where it is on screen. */
+  const toggle = (id: string | null, at: string) => {
+    const row = find(`rowhead-${at}`)?.closest('tr');
+    anchor.current = row ? { id: at, top: row.getBoundingClientRect().top } : null;
+    setOpen(id);
+  };
+  // A renamed column can change the first column's width, or the header's height, without the table changing size.
   const names = columns.map((c, i) => columnTitle(c, i)).join('\n');
   useLayoutEffect(() => recheck.current?.(), [names]);
   /** Send a step, remembering it until it lands; a step the project refuses is forgotten at once. */
@@ -214,18 +266,40 @@ export function TableEditor({
     if (open === rowId) return void find(`cell-${rowId}-${columnId}`)?.focus();
     // The press may have focused the scrolling frame: that is where the step left focus, so it may move on from there.
     wantFocus.current = { key: `cell-${rowId}-${columnId}`, from: `rowhead-${rowId}`, until: Date.now() + FOCUS_MS, owner: document.activeElement };
-    setOpen(rowId);
+    toggle(rowId, rowId);
+  };
+  /** A click on a column's name in the header goes to its name in Columns, to rename, align or move it. */
+  const editColumn = (columnId: string) => {
+    const el = find(`colname-${columnId}`);
+    el?.scrollIntoView({ block: 'nearest' });
+    el?.focus({ preventScroll: true });
   };
   const hasOpen = rows.some((r) => r.id === open);
-  const frame = `table-grid-frame${edges.wide ? ' is-wide' : ''}${edges.left ? ' more-left' : ''}${edges.right ? ' more-right' : ''}${hasOpen ? ' has-open' : ''}`;
+  const frame = `table-grid-frame${edges.wide ? ' is-wide' : ''}${edges.long ? ' is-long' : ''}${edges.left ? ' more-left' : ''}${edges.right ? ' more-right' : ''}${hasOpen ? ' has-open' : ''}`;
   return (
-    <div className="field table-editor" role="group" aria-labelledby={key('label')} aria-describedby={refused ?? missingNote(schema, table) ? key('error') : undefined} data-table={name}>
-      <div className="field-label" id={key('label')}>
-        <span className="grow">
+    <div className="field table-editor" role="group" aria-labelledby={`${key('label')} ${key('count')}`} aria-describedby={refused ?? missingNote(schema, table) ? key('error') : undefined} data-table={name}>
+      <div className="field-label">
+        <span className="grow" id={key('label')}>
           {schema.label}
           {schema.required && <RequiredMark />}
         </span>
-        <span className="insp-count">{tableCount(table)}</span>
+        {/* A long table puts its columns far below: a way straight to them, past every row, landing on the first of
+            their controls. On the title line, which has room for its words at every width. */}
+        {edges.long && (
+          <button
+            className="btn btn-sm btn-ghost table-jump"
+            aria-label="Go to columns"
+            onClick={() => {
+              find('columns')?.closest('.table-editor-part')?.scrollIntoView({ block: 'start' });
+              find('addcol')?.focus({ preventScroll: true });
+            }}
+          >
+            <ChevronsDown aria-hidden="true" /> Columns
+          </button>
+        )}
+        <span className="insp-count" id={key('count')}>
+          {tableCount(table)}
+        </span>
       </div>
       {(refused ?? missingNote(schema, table)) && (
         <div className="field-error" id={key('error')}>
@@ -236,40 +310,27 @@ export function TableEditor({
       <div className="table-editor-part" role="group" aria-labelledby={key('rows')}>
         <div className="table-editor-heading">
           <span id={key('rows')}>Rows</span>
-          {/* A long table puts its columns far below, and a cut-short header has its whole name there: a way straight
-              to them, past every row, landing on the first of their controls. */}
-          {(edges.tall || edges.clipped) && (
-            <Tooltip label="Go to columns">
-              <button
-                className="btn btn-sm btn-ghost table-jump"
-                aria-label="Go to columns"
-                onClick={() => {
-                  find('columns')?.closest('.table-editor-part')?.scrollIntoView({ block: 'start' });
-                  find('addcol')?.focus({ preventScroll: true });
-                }}
-              >
-                <ArrowDown aria-hidden="true" /> Columns
+          {/* The heading's actions keep their places, so Add row is always at the end of this line. */}
+          <span className="table-editor-actions">
+            {/* Open at the row limit too: replacing the rows needs no room. */}
+            <Tooltip state="Paste rows from a spreadsheet, or read them from a file">
+              <button className="btn btn-sm btn-ghost table-import-open" id={key('import')} aria-haspopup="dialog" aria-label="Import rows…" onClick={() => setImporting(true)}>
+                <ClipboardPaste /> Import…
               </button>
             </Tooltip>
-          )}
-          {/* Open at the row limit too: replacing the rows needs no room. */}
-          <Tooltip state="Paste rows from a spreadsheet, or read them from a file">
-            <button className="btn btn-sm btn-ghost table-import-open" id={key('import')} aria-haspopup="dialog" aria-label="Import rows…" onClick={() => setImporting(true)}>
-              <ClipboardPaste /> Import…
+            <button
+              className="btn btn-sm insp-add"
+              id={key('addrow')}
+              aria-disabled={addRowBlocked ? true : undefined}
+              aria-describedby={addRowBlocked ? key('addrow-note') : undefined}
+              onClick={() => {
+                if (addRowBlocked) return;
+                step({ kind: 'addedRow', before: rows.map((x) => x.id), at: Date.now(), from: 'addrow' }, { action: 'insertRow' });
+              }}
+            >
+              <Plus /> Add row
             </button>
-          </Tooltip>
-          <button
-            className="btn btn-sm insp-add"
-            id={key('addrow')}
-            aria-disabled={addRowBlocked ? true : undefined}
-            aria-describedby={addRowBlocked ? key('addrow-note') : undefined}
-            onClick={() => {
-              if (addRowBlocked) return;
-              step({ kind: 'addedRow', before: rows.map((x) => x.id), at: Date.now(), from: 'addrow' }, { action: 'insertRow' });
-            }}
-          >
-            <Plus /> Add row
-          </button>
+          </span>
         </div>
         {addRowBlocked && (
           <p className="insp-note table-editor-note" id={key('addrow-note')}>
@@ -288,23 +349,19 @@ export function TableEditor({
                   </th>
                   {columns.map((c, ci) => (
                     <Tooltip key={c.id} label={clip(columnTitle(c, ci))} skip={untruncated}>
-                      <th scope="col" className={alignClass(columnAlignment(c)).trim() || undefined}>
+                      {/* A pointer's way to the column's own controls below; the keyboard reaches them in Columns. */}
+                      <th scope="col" className={alignClass(columnAlignment(c)).trim() || undefined} onClick={() => editColumn(c.id)}>
                         <span className="table-grid-text">{columnTitle(c, ci)}</span>
                       </th>
                     </Tooltip>
                   ))}
-                  {rows.length > 0 && (
-                    <th scope="col" className="table-grid-actions">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  )}
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
                   <tr>
                     <td className="table-grid-span" colSpan={columns.length + 1}>
-                      <p className="table-grid-empty">No rows yet. Add a row to fill in these columns.</p>
+                      <p className="table-grid-empty">No rows yet. Add a row, or import them from a spreadsheet.</p>
                     </td>
                   </tr>
                 )}
@@ -315,9 +372,13 @@ export function TableEditor({
                   return (
                     <Fragment key={r.id}>
                       <tr className={`table-grid-row${isOpen ? ' is-open' : ''}`}>
-                        <th scope="row" className="list-editor-head table-grid-toggle">
+                        <th scope="row" className="list-editor-head table-grid-toggle" onClick={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          find(`rowhead-${r.id}`)?.focus({ preventScroll: true });
+                          toggle(isOpen ? null : r.id, r.id);
+                        }}>
                           <Tooltip label={isOpen ? 'Close row' : 'Edit row'}>
-                            <button className="title" id={key(`rowhead-${r.id}`)} aria-expanded={isOpen} aria-controls={key(`rowbody-${r.id}`)} onClick={() => setOpen(isOpen ? null : r.id)}>
+                            <button className="title" id={key(`rowhead-${r.id}`)} aria-expanded={isOpen} aria-controls={key(`rowbody-${r.id}`)} onClick={() => toggle(isOpen ? null : r.id, r.id)}>
                               <ChevronRight size={14} aria-hidden="true" />
                               <span className="sr-only">{title}</span>
                             </button>
@@ -329,26 +390,16 @@ export function TableEditor({
                           const unnamed = ci === 0 && !text.trim();
                           return (
                             <Tooltip key={c.id} label={clip(text)} skip={untruncated}>
-                              <td className={alignClass(columnAlignment(c)).trim() || undefined} data-cell={`${r.id} ${c.id}`} onClick={() => editCell(r.id, c.id)}>
+                              <td className={alignClass(columnAlignment(c)).trim() || undefined} data-cell={`${r.id} ${c.id}`} data-bold={ci === 0 ? (unnamed ? `Row ${i + 1}` : text) : undefined} onClick={() => editCell(r.id, c.id)}>
                                 <span className={`table-grid-text${unnamed ? ' table-grid-blank' : ''}`}>{unnamed ? `Row ${i + 1}` : text}</span>
                               </td>
                             </Tooltip>
                           );
                         })}
-                        {/* A closed row keeps Remove in a lane of its own at the row's end (out of the tab order), so it never covers a value; an open row has it with its fields. */}
-                        <td className="table-grid-actions">
-                          {!isOpen && (
-                            <Tooltip label="Remove row">
-                              <button className="icon-btn sm table-remove" id={key(`rowdel-${r.id}`)} tabIndex={-1} aria-label={`Remove row ${title}`} onClick={removeRow}>
-                                <Trash2 />
-                              </button>
-                            </Tooltip>
-                          )}
-                        </td>
                       </tr>
                       {/* The controlled region always exists, so aria-controls resolves while the row is closed. */}
                       <tr id={key(`rowbody-${r.id}`)} className="table-grid-body" hidden={!isOpen} data-row={r.id}>
-                        <td className="table-grid-span" colSpan={columns.length + 2}>
+                        <td className="table-grid-span" colSpan={columns.length + 1}>
                           {isOpen && (
                             <div className="list-editor-body table-grid-form">
                               {columns.map((c, ci) => (
@@ -360,18 +411,17 @@ export function TableEditor({
                                       wrap
                                       className="textarea table-text"
                                       value={cellSource(r, c.id, pages)}
-                                      aria-describedby={key(`cellhint-${r.id}`)}
+                                      aria-describedby={ci === 0 ? key(`cellhint-${r.id}`) : undefined}
                                       onCommit={(v) => void onTable({ action: 'setCell', rowId: r.id, columnId: c.id, value: v })}
                                     />
                                   </Field>
                                 </div>
                               ))}
                               <p className="insp-note table-cell-hint" id={key(`cellhint-${r.id}`)}>
-                                **bold**, *italic*, [words](/page/) for a link
+                                Type <code>**bold**</code>, <code>*italic*</code> or <code>[words](/page/)</code> for a link.
                               </p>
                               <div className="table-row-tools">
                                 <span className="table-row-move">
-                                  <span aria-hidden="true">Move</span>
                                   <span className="table-move">
                                     <Tooltip label={i === 0 ? 'Already first' : 'Move up'}>
                                       <button className="icon-btn md" id={key(`rowup-${r.id}`)} aria-label={`Move row ${title} up`} aria-disabled={i === 0 || undefined} onClick={() => i > 0 && move('row', r.id, i, 'up', title)}>
@@ -386,7 +436,7 @@ export function TableEditor({
                                   </span>
                                 </span>
                                 <span className="table-row-actions">
-                                  <Tooltip state={addRowBlocked ? undefined : 'Add a copy of this row below it'}>
+                                  <Tooltip state={addRowBlocked ?? 'Add a copy of this row below it'}>
                                     <button
                                       className="btn btn-sm table-duplicate"
                                       id={key(`rowdup-${r.id}`)}
@@ -398,11 +448,11 @@ export function TableEditor({
                                         step({ kind: 'addedRow', before: rows.map((x) => x.id), announce: `Row ${title} duplicated`, at: Date.now(), from: `rowdup-${r.id}` }, { action: 'duplicateRow', rowId: r.id });
                                       }}
                                     >
-                                      <Copy /> Duplicate row
+                                      <Copy /> Duplicate
                                     </button>
                                   </Tooltip>
                                   <button className="btn btn-sm table-remove" id={key(`rowdel-${r.id}`)} aria-label={`Remove row ${title}`} onClick={removeRow}>
-                                    <Trash2 /> Remove row
+                                    <Trash2 /> Remove
                                   </button>
                                 </span>
                               </div>
@@ -444,7 +494,7 @@ export function TableEditor({
         {columns.length > 0 && (
           <div className="table-cols-head" aria-hidden="true">
             <span className="table-cols-name">Name</span>
-            <span className="table-cols-align">Alignment</span>
+            <span className="table-cols-align">Align</span>
           </div>
         )}
         {/* Numbered in the order the site shows them, left to right. */}
@@ -469,19 +519,26 @@ export function TableEditor({
                   />
                 </div>
                 <Tooltip label="Alignment" state="Where the column’s values sit. End lines up prices, times and other figures.">
-                  <select
-                    id={key(`colalign-${c.id}`)}
-                    className="select sm table-col-align"
-                    aria-label={`Column ${title} alignment`}
-                    value={columnAlignment(c)}
-                    onChange={(e) => void onTable({ action: 'alignColumn', columnId: c.id, value: e.target.value })}
-                  >
-                    {ALIGN_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
+                  {/* A menu drawn as the alignment it holds, so the name beside it keeps the row's room; its choices are words. */}
+                  <span className="table-col-align">
+                    {(() => {
+                      const Icon = ALIGN_ICONS[columnAlignment(c)];
+                      return <Icon aria-hidden="true" />;
+                    })()}
+                    <select
+                      id={key(`colalign-${c.id}`)}
+                      className="select sm"
+                      aria-label={`Column ${title} alignment`}
+                      value={columnAlignment(c)}
+                      onChange={(e) => void onTable({ action: 'alignColumn', columnId: c.id, value: e.target.value })}
+                    >
+                      {ALIGN_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                 </Tooltip>
                 <span className="table-move">
                   {/* At either end the move there is off but keeps its Tab stop, as a list's moves do. */}
@@ -496,7 +553,7 @@ export function TableEditor({
                     </button>
                   </Tooltip>
                 </span>
-                <Tooltip label="Remove column" state={removeColumnBlocked ? undefined : 'Its cells go with it'}>
+                <Tooltip label="Remove column" state={removeColumnBlocked ?? 'Its cells go with it'}>
                   <button
                     className="icon-btn md table-remove"
                     id={key(`coldel-${c.id}`)}

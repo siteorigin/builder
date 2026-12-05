@@ -8,30 +8,42 @@
   /* Columns are the table's shape, a step back from its content: set apart by space, not a rule, since the rule is the
      table block's own edge among the Content fields and a second one would read as the next block. */
   .table-editor-part + .table-editor-part { margin-top: 10px; }
-  .table-editor-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 26px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  /* The part's name, then its actions at the end of the same line, each always in its own place: Add row last. */
+  .table-editor-heading { display: flex; align-items: center; gap: 6px; min-height: 26px; font-size: 12px; font-weight: 600; color: var(--text-2); }
   .table-editor-heading .insp-add { margin-left: auto; }
-  .table-editor-heading .table-jump { margin-left: auto; padding: 0 7px; color: var(--text-2); font-weight: 500; }
-  .table-editor-heading .table-jump svg { width: 13px; height: 13px; }
-  .table-editor-heading .table-import-open { margin-left: auto; padding: 0 7px; color: var(--text-2); font-weight: 500; }
+  .table-editor-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  /* The way to the columns, on the title line before the count, as quiet as Import… and no taller than the line. */
+  .table-editor > .field-label .table-jump { height: 22px; margin: -2px 0; padding: 0 6px; gap: 4px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  .table-editor > .field-label .table-jump svg { width: 13px; height: 13px; }
+  .table-editor-heading .table-import-open { padding: 0 7px; color: var(--text-2); font-weight: 500; }
   .table-editor-heading .table-import-open svg { width: 13px; height: 13px; }
-  .table-editor-heading .table-jump + .table-import-open { margin-left: 0; }
-  .table-editor-heading :is(.table-jump, .table-import-open) ~ .insp-add { margin-left: 0; }
   .table-editor :is(.btn, .icon-btn)[aria-disabled='true'] { cursor: not-allowed; }
   .table-editor .table-editor-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); }
   .table-move { display: inline-flex; align-items: center; gap: 2px; }
   /* Remove stands apart and warns on hover, as in the other list editors. */
-  .table-editor .icon-btn.table-remove:hover:not(:disabled, [aria-disabled='true']) { background: var(--red-soft); color: var(--red); }
+  .table-editor .icon-btn.table-remove:hover:not(:disabled, [aria-disabled='true']) { background: var(--red-soft); color: var(--red-ink); }
   .table-editor .btn.table-remove:hover:not(:disabled, [aria-disabled='true']) { border-color: var(--red); background: var(--red-soft); color: var(--red-ink); }
   /* A value that wraps instead of hiding its end; it grows with its text, and Enter still saves it. */
   .table-wrap { min-width: 0; }
   .table-editor .textarea.table-text { display: block; min-height: 30px; max-height: none; padding: 5px 9px; line-height: 18px; resize: none; overflow: hidden; overflow-wrap: anywhere; }
   .table-editor .textarea.table-text.sm { min-height: 26px; padding: 4px 8px; font-size: 12px; line-height: 16px; }
+  /* A column's name breaks between words; only a word longer than the field breaks inside itself. */
+  .table-col .textarea.table-text { overflow-wrap: break-word; }
 
-  /* The table: a header over its values, scrolling in its own frame with the disclosures and header in view. */
-  .table-grid-frame { position: relative; border: 1px solid var(--border-control); border-radius: var(--r-sm); background: var(--raised); overflow: hidden; }
-  .table-grid-scroll { max-height: min(520px, 60vh); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; scroll-padding: calc(var(--table-head, 28px) + 2px) 0 0 24px; }
-  .table-grid-frame.is-wide .table-grid-scroll { scroll-padding-left: 136px; }
-  .table-grid-scroll:focus-visible { outline-offset: -2px; }
+  /* The table: a header over its values. A long one scrolls in its own frame with the disclosures and header in view;
+     while a row is open the frame takes its whole height, so the row's fields and tools scroll with the Inspector
+     rather than in a second scroller inside it. */
+  .table-grid-frame { --head: var(--panel-2); position: relative; container-type: inline-size; border: 1px solid var(--border-control); border-radius: var(--r-sm); overflow: hidden; }
+  /* The header's band and rule run on under a vertical scrollbar, to the frame's edge. */
+  .table-grid-frame { background: linear-gradient(to bottom, var(--head) calc(var(--table-head, 28px) - 1px), var(--border-strong) 0 var(--table-head, 28px), var(--raised) 0); }
+  /* Only the header is sticky over something focusable: the disclosures and an open row's fields stay at the left. */
+  .table-grid-scroll { max-height: min(520px, 60vh); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; scroll-padding-top: calc(var(--table-head, 28px) + 2px); }
+  .table-grid-frame.has-open .table-grid-scroll { max-height: none; }
+  /* A long table keeps its scrollbar's room while a row is open, so its columns keep their widths. */
+  .table-grid-frame.is-long .table-grid-scroll { scrollbar-gutter: stable; }
+  .table-grid-scroll:focus-visible { outline: none; }
+  /* The table's scrolling region draws its focus on the frame, outside, where sticky cells can't cover it. */
+  .table-grid-frame:has(> .table-grid-scroll:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
   .table-grid { min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
   .table-grid th, .table-grid td { padding: 0; text-align: left; vertical-align: top; font-weight: 400; }
   .table-grid thead tr { background: var(--panel-2); }
@@ -43,82 +55,105 @@
   .table-grid tbody :is(td, th) { border-top: 1px solid var(--rule); background: var(--row); box-shadow: 1px 0 0 var(--row); }
   /* The disclosure lane sits on a whole pixel and above the cell after it: it needs no overpaint, which would cut the rule. */
   .table-grid tbody .table-grid-toggle { box-shadow: none; }
-  .table-grid-row > td:not(.table-grid-actions) { min-width: 48px; max-width: 136px; padding: 7px 5px; line-height: 16px; color: var(--text); cursor: text; }
-  /* Values wrap to two lines and column names to three; a row's name, in the first column, is never cut. */
+  .table-grid-row > td { min-width: 48px; max-width: 136px; padding: 7px 5px; line-height: 16px; color: var(--text); cursor: pointer; }
+  /* Values wrap to two lines, and a row's name (its first column) and the column names to three; the rest of a long
+     one is in its tooltip and its field. */
   .table-grid-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: break-word; }
-  .table-grid thead th > .table-grid-text { -webkit-line-clamp: 3; }
-  .table-grid-row > td:nth-child(2) > .table-grid-text { display: block; overflow: visible; }
-  /* An open row's name is in full in the field just below it, so the row itself stays two lines. */
-  .table-grid-row.is-open > td:nth-child(2) > .table-grid-text { display: -webkit-box; overflow: hidden; }
-  .table-grid.is-single :is(thead th, .table-grid-row > td):not(.table-grid-toggle, .table-grid-actions) { width: 100%; max-width: 0; }
+  :is(.table-grid thead th, .table-grid-row > td:nth-child(2)) > .table-grid-text { -webkit-line-clamp: 3; }
+  .table-grid.is-single :is(thead th, .table-grid-row > td):not(.table-grid-toggle) { width: 100%; max-width: 0; }
   .table-grid-blank { font-style: italic; color: var(--text-2); }
-  /* A value is a way in: pointing at one marks the field it opens, with a 3:1 edge on the row's own colour. */
-  .table-grid-row > td:not(.table-grid-actions):hover { outline: 1px solid var(--border-control); outline-offset: -1px; }
-  .table-grid-row.is-open > td:not(.table-grid-actions):hover { outline-color: var(--accent-text); }
+  /* A value is a way in to its field, a row's lane to its fields, and a column's name to its controls: pointing at
+     one shades it, over whatever colour its row has. */
+  .table-grid-row > :is(td, .table-grid-toggle) { cursor: pointer; }
+  .table-grid-row > :is(td, .table-grid-toggle):hover { background: color-mix(in srgb, var(--text) 5%, var(--row)); }
+  /* Pointing anywhere in a closed row wakes its disclosure: the row is what opens. */
+  .table-grid-row:hover .list-editor-head button.title:not([aria-expanded='true']) { color: var(--text); }
+  .table-grid thead th:not(.table-grid-toggle) { cursor: pointer; }
+  .table-grid thead th:not(.table-grid-toggle):hover { background: color-mix(in srgb, var(--text) 6%, var(--panel-2)); color: var(--text); }
   .table-grid .table-grid-toggle { position: sticky; left: 0; z-index: 1; width: 24px; min-width: 24px; max-width: 24px; padding: 0; }
   .table-grid thead .table-grid-toggle { z-index: 3; box-shadow: none; }
   /* Wider than the panel: the first column stays beside the disclosures, so a row never loses its name. */
   /* Six or more columns never fit the panel: each takes room for a short name or value on one line. */
-  .table-grid.is-many :is(thead th, .table-grid-row > td):not(.table-grid-toggle, .table-grid-actions) { min-width: 84px; }
-  .table-grid-frame.is-wide .table-grid-row > td:nth-child(2) { position: sticky; left: 24px; z-index: 1; max-width: 112px; box-shadow: inset -1px 0 0 var(--border); }
-  .table-grid-frame.is-wide .table-grid thead th:nth-child(2) { left: 24px; z-index: 3; max-width: 112px; box-shadow: inset -1px 0 0 var(--border); }
-  .table-grid-frame.is-wide.more-left .table-grid-row > td:nth-child(2), .table-grid-frame.is-wide.more-left .table-grid thead th:nth-child(2) { box-shadow: inset -1px 0 0 var(--border), 6px 0 6px -6px var(--scrim); }
+  .table-grid.is-many :is(thead th, .table-grid-row > td):not(.table-grid-toggle, :nth-child(2)) { min-width: 84px; }
+  /* Its edge is a rule, firmer while columns are scrolled under it; their shade is drawn once, down the whole frame. */
+  .table-grid-frame.is-wide .table-grid-row > td:nth-child(2) { position: sticky; left: 24px; z-index: 1; max-width: 112px; padding-right: 8px; box-shadow: inset -1px 0 0 var(--border); }
+  .table-grid-frame.is-wide .table-grid thead th:nth-child(2) { left: 24px; z-index: 3; max-width: 112px; padding-right: 8px; box-shadow: inset -1px 0 0 var(--border); }
+  .table-grid-frame.is-wide.more-left :is(.table-grid-row > td, .table-grid thead th):nth-child(2) { box-shadow: inset -1px 0 0 var(--border-strong); }
+  .table-grid-frame.is-wide :is(.table-grid-row > td, .table-grid thead th):nth-child(3) { padding-left: 8px; }
+  .table-grid-frame::before { content: ''; position: absolute; top: 0; left: var(--table-first, 24px); bottom: var(--table-bar, 0px); z-index: 4; width: 10px; background: linear-gradient(to right, color-mix(in srgb, var(--scrim) 35%, transparent), transparent); opacity: 0; pointer-events: none; transition: opacity 120ms; }
+  .table-grid-frame.is-wide.more-left::before { opacity: 1; }
   .table-grid th.list-editor-head { display: table-cell; }
   .table-grid .list-editor-head button.title { width: 24px; height: 30px; padding: 0; justify-content: center; color: var(--text-2); }
   .table-grid .list-editor-head button.title > svg { flex: none; transition: transform 120ms; }
   .table-grid .list-editor-head button.title[aria-expanded='true'] { color: var(--accent-text); }
   .table-grid .list-editor-head button.title[aria-expanded='true'] > svg { transform: rotate(90deg); }
-  /* Controls in the frame's clipped edges draw their focus inside; the open row's fields draw it outside, as everywhere. */
-  .table-grid :is(.table-grid-toggle, .table-grid-actions) :focus-visible { outline-offset: -2px; }
+  /* Controls in the frame's clipped edge draw their focus inside; the open row's fields draw it outside, as everywhere. */
+  .table-grid .table-grid-toggle :focus-visible { outline-offset: -2px; }
   .table-grid-row:hover { --row: color-mix(in srgb, var(--text) 4%, var(--raised)); }
   /* The open row: a tinted band with its name in bold, its fields below, closed off by a firmer line. */
   .table-grid-row.is-open { --row: color-mix(in srgb, var(--accent) 10%, var(--raised)); }
   .table-grid-row.is-open > td:nth-child(2) { font-weight: 600; }
   :where(:root[data-appearance='dark']) { .table-grid-row.is-open { --row: color-mix(in srgb, var(--accent) 15%, var(--raised)); } }
+  /* In dark, --panel-2 sits close to the rows' --raised: the header takes the darker --panel, as the open row's tray does. */
+  :where(:root[data-appearance='dark']) {
+    .table-grid-frame { --head: var(--panel); }
+    .table-grid thead tr, .table-grid thead th { background: var(--panel); }
+    .table-grid thead th { box-shadow: 1px 0 0 var(--panel); }
+    .table-grid thead th:not(.table-grid-toggle):hover { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
+  }
   .table-grid-body:not([hidden]) + .table-grid-row { --rule: var(--border-strong); }
-  /* A closed row's Remove has a lane of its own at the row's end, so it never covers a value: on a wide table it scrolls
-     with the last column rather than sitting over the others. It shows when the row is hovered or holds focus; an open
-     row has it with its fields. */
-  .table-grid .table-grid-actions { width: 24px; min-width: 24px; max-width: 24px; padding: 0; }
-  .table-grid thead .table-grid-actions { overflow: hidden; }
-  .table-grid tbody .table-grid-actions { box-shadow: none; }
-  .table-grid-row > .table-grid-actions .icon-btn { margin-top: 3px; opacity: 0; }
-  .table-grid-row:hover > .table-grid-actions .icon-btn, .table-grid-row > .table-grid-actions .icon-btn:focus { opacity: 1; }
-  @media (hover: none) { .table-grid-row > .table-grid-actions .icon-btn { opacity: 1; } }
-  /* More to see on the right: a soft shade over the frame's edge, above the scrollbar, that takes no clicks. Not while
-     a row is open, whose fields span the frame. */
-  .table-grid-frame::after { content: ''; position: absolute; top: 0; right: 0; bottom: var(--table-bar, 0px); z-index: 4; width: 14px; background: linear-gradient(to left, color-mix(in srgb, var(--scrim) 40%, transparent), transparent); opacity: 0; pointer-events: none; transition: opacity 120ms; }
-  .table-grid-frame.more-right:not(.has-open)::after { opacity: 1; }
-  .table-row-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); }
-  .table-row-tools { flex-wrap: wrap; }
-  .table-row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
-  .table-row-move { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
+  /* More to see on the right: a soft shade over the frame's edge, above the scrollbar, that takes no clicks. An open
+     row's fields, which span the frame, sit over both shades. */
+  .table-grid-frame::after { content: ''; position: absolute; top: 0; right: var(--table-side, 0px); bottom: var(--table-bar, 0px); z-index: 4; width: 14px; background: linear-gradient(to left, color-mix(in srgb, var(--scrim) 40%, transparent), transparent); opacity: 0; pointer-events: none; transition: opacity 120ms; }
+  .table-grid-frame.more-right::after { opacity: 1; }
+  /* The open row's tools on one line: its moves first, as in Columns, then Duplicate and Remove at the end. */
+  .table-row-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .table-row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
+  .table-row-actions .btn-sm { padding: 0 7px; }
+  .table-row-move { display: inline-flex; align-items: center; }
+  /* As in Columns: 24px wide beside a 26px-high row, so the moves and both actions keep one line at the narrowest dock. */
+  .table-row-move .icon-btn.md { width: 24px; }
   /* An open row's fields stay in view however far the table is scrolled sideways. */
   .table-grid .table-grid-span { max-width: 0; }
-  .table-editor .table-grid .table-grid-form { position: sticky; left: 0; width: var(--table-view, 100%); gap: 10px; border-top: 0; padding: 12px 10px 10px; }
+  .table-editor .table-grid .table-grid-form { position: sticky; left: 0; z-index: 5; width: var(--table-view, 100%); gap: 10px; border-top: 0; padding: 12px 10px 10px; }
   /* In dark, the fields lift off a tray darker than the rows, as they do off the panel above. */
   :where(:root[data-appearance='dark']) { .table-grid .table-grid-form { background: var(--panel); } }
   /* The empty table's note starts where its first column does. */
-  .table-grid-empty { position: sticky; left: 0; width: var(--table-view, 100%); margin: 0; padding: 12px 10px 12px 29px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+  .table-grid-empty { position: sticky; left: 0; z-index: 5; width: var(--table-view, 100%); background: var(--raised); margin: 0; padding: 12px 10px 12px 29px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
 
   /* The columns, numbered in the order the site shows them: name, move pair, and Remove set apart. */
   .table-cols { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .table-col { display: flex; align-items: flex-start; gap: 4px; }
   .table-col-num { flex: none; width: 16px; height: 26px; display: grid; place-items: center end; font-size: 12px; font-weight: 600; color: var(--text-3); }
   .table-col > .table-wrap { flex: 1; margin-right: 2px; }
-  .table-col > :is(.table-move, .table-remove) { flex: none; }
+  .table-col > :is(.table-move, .table-remove, .table-col-align) { flex: none; }
   /* As tall as the name beside them, and no wider than before, so the name keeps its room and the heading its place. */
   .table-col .icon-btn.md { width: 24px; }
   .table-col > .table-remove { margin-left: 6px; }
-  /* A column's alignment, beside its name: short enough to leave the name most of the row. */
-  .table-col > .table-col-align { flex: none; width: 76px; }
-  /* Over the rows, each word over the control it names: the name after the 20px number, the alignment over its
-     76px menu, clear of the move pair and Remove (88px) at the end. */
+  /* A column's alignment, beside its name: a menu drawn as the alignment it holds (its words are in the menu and the
+     tooltip), so the name keeps most of the row. */
+  .table-col-align { position: relative; width: 44px; height: 26px; }
+  .table-col-align > .select { width: 100%; height: 100%; min-height: 0; padding: 0 0 0 26px; background-position: right 7px center; color: transparent; }
+  .table-col-align > .select option { color: var(--text); }
+  .table-col-align > svg { position: absolute; top: 6px; left: 8px; width: 14px; height: 14px; color: var(--text); pointer-events: none; }
+  /* Over the rows, each word over the control it names: the name after the 20px number, Align over its 44px menu,
+     clear of the move pair and Remove (88px) at the end. */
   .table-cols-head { display: flex; gap: 6px; padding: 0 88px 0 20px; margin-bottom: -2px; font-size: 12px; font-weight: 500; line-height: 16px; color: var(--text-2); }
   .table-cols-name { flex: 1; min-width: 0; }
-  .table-cols-align { flex: none; width: 76px; }
+  .table-cols-align { flex: none; width: 44px; }
   /* The grid shows each column's values where the site puts them. */
   .table-grid :is(thead th, .table-grid-row > td).is-center { text-align: center; }
   .table-grid :is(thead th, .table-grid-row > td).is-end { text-align: right; }
-  .table-cell-hint { margin: 0; }
+  .table-cell-hint { margin: -2px 0 0; color: var(--text-2); }
+  .table-cell-hint code { white-space: nowrap; padding: 0 3px; border-radius: 4px; background: var(--active); font-family: var(--mono); font-size: 11px; color: var(--text); }
+  /* At the narrowest dock a short table still fits: its cells give up some padding, and a short column the floor it
+     keeps for its name, before it scrolls. The first column already has the space in the disclosures' lane before it. */
+  @container (max-width: 270px) {
+    .table-grid :is(thead th, .table-grid-row > td):not(.table-grid-toggle) { min-width: 36px; padding-left: 3px; padding-right: 3px; }
+    .table-grid :is(thead th, .table-grid-row > td):last-child:not(:nth-child(2)) { padding-right: 4px; }
+    .table-grid-empty { padding-left: 27px; }
+  }
+  /* The open row's name is bold: every row's first cell keeps room for its name in bold, so opening one doesn't move
+     the columns. */
+  .table-grid-row > td:nth-child(2)::after { content: attr(data-bold); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
 }
