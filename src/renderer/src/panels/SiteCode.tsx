@@ -1,12 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { ExternalLink } from 'lucide-react';
 import type { SiteDoc } from '@shared/types';
 import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
-import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
+import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, integrationStatus, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
 import { readVerification, VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, verificationCode, verificationProblem, verificationSet, type VerificationService } from '@shared/site-verification';
 import { DraftInput, Field, SwitchRow, type DraftProblem } from '../components/ui';
 import type { SiteSettingsSection } from '@shared/api';
 import { revealSiteSection } from '../lib/site-settings';
-import { setState } from '../store';
+import { api, setState } from '../store';
 
 /**
  * What the Integrations section's closed heading says: how many are added, and whether visitors are asked first.
@@ -164,6 +165,31 @@ function placeholderFor(field: IntegrationField, site: SiteDoc): string {
   }
 }
 
+/**
+ * An added (or being added) integration's way to its service (#3616): its site, to sign up or open the dashboard, the
+ * docs page that says where its setting is found, and anything the service needs set on its side to count properly.
+ */
+function IntegrationLinks({ integration: { id, name, fields, links, setup } }: { integration: Integration }) {
+  return (
+    <div className="site-integration-links">
+      {setup && (
+        <p className="site-integration-setup" id={`integration-${id}-setup`}>
+          {setup}
+        </p>
+      )}
+      <div className="site-integration-link-row">
+        <button type="button" className="link-btn site-integration-link" onClick={() => void api.app.openExternal(links.service)}>
+          Open {name} <ExternalLink size={12} aria-hidden />
+        </button>
+        <button type="button" className="link-btn site-integration-link" onClick={() => void api.app.openExternal(links.setting)}>
+          Where to find the {settingName(fields[0])}
+          <span className="sr-only"> for {name}</span> <ExternalLink size={12} aria-hidden />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** The settings typed in an integration's Add form, as the operation takes them: what is typed, kept as its setting keeps it. */
 const typedSettings = ({ fields }: Integration, typed: Record<string, string>) => Object.fromEntries(fields.map((f) => [f.key, f.text(typed[f.key] ?? '')]));
 
@@ -200,7 +226,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
       {/* The services, one row each: a list under the switch that governs them all. */}
       <div className="site-integrations">
       {INTEGRATIONS.map((integration) => {
-        const { id, name, summary, working: workingText, fields } = integration;
+        const { id, name, summary, fields } = integration;
         const on = added.includes(id);
         const own = on ? ((site.integrations as Record<string, unknown> | undefined)?.[id] as Record<string, unknown> | undefined) : undefined;
         const raw = (field: IntegrationField): unknown => (own && typeof own === 'object' ? own[field.key] : undefined);
@@ -229,7 +255,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
                 <span className="site-integration-summary" id={`integration-${id}-summary`}>
-                  {working ? workingText : on ? `Added, but not counting visits until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}` : summary}
+                  {working ? integrationStatus(site) : on ? `Added, but left out of the website until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}` : summary}
                   {on && integration.cookies && !asks && ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
                 </span>
               </div>
@@ -245,6 +271,7 @@ export function IntegrationFields({ site, turnstile = false, onChange }: { site:
                 )
               )}
             </div>
+            {(on || adding === id) && <IntegrationLinks integration={integration} />}
             {on &&
               fields.map((field) => {
                 const stored = raw(field);

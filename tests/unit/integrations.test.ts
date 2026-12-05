@@ -14,7 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, INTEGRATIONS, integrationHead, integrationStatus, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -212,6 +212,23 @@ describe('the analytics services', () => {
     const coded = run(s, { type: 'site.update', headCode: '<meta name="a" content="b">' });
     expect(headCodeChange(coded, run(coded, { type: 'site.update', headCode: '' }))).toBeNull();
     expect(headCodeChange(coded, run(coded, integrations({ plausible: null })))).toBeNull();
+  });
+});
+
+describe('what Site settings says of an added service (#3616)', () => {
+  it('says it is set up and loads on the published website, behind consent while the site asks, never that it counts visits', () => {
+    expect(integrationStatus({})).toBe('Set up. It loads on the published website, never in the editor’s preview.');
+    expect(integrationStatus({ privacyConsent: true })).toBe('Set up. It loads on the published website once a visitor accepts, never in the editor’s preview.');
+    for (const site of [{}, { privacyConsent: true }]) expect(integrationStatus(site)).not.toMatch(/count/i);
+  });
+
+  it('links every service to its own site and to where its setting is found, and says what Plausible and Google Analytics need set there', () => {
+    for (const { links } of INTEGRATIONS) for (const url of [links.service, links.setting]) expect(new URL(url).protocol).toBe('https:');
+    const setup = Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.setup]));
+    expect(setup.plausible).toMatch(/domain in Plausible/);
+    expect(setup.googleAnalytics).toMatch(/Page changes based on browser history events/);
+    // Fathom (data-spa), Umami and Cloudflare follow page changes themselves, and their IDs come from the site added there.
+    expect([setup.fathom, setup.umami, setup.cloudflare]).toEqual([undefined, undefined, undefined]);
   });
 });
 
