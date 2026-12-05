@@ -315,7 +315,7 @@ describe('a page that asks for plain HTML, on a site with a motion style (#3497)
   const motion = (entrance: 'lift' | 'none'): EditOperation => ({ type: 'token.setMotion', motion: { entrance, speed: 'standard' } });
   const appear = (pageId: string, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner: page(pageId), nodeId, field: 'appear', value });
   const runtime = 'src/lib/siteorigin/runtime/appear.js';
-  const entrances = (files: Map<string, string>, s: ProjectState, pageId: string) => files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear|data-appear)="[^"]*"/g) ?? [];
+  const entrances = (files: Map<string, string>, s: ProjectState, pageId: string) => (files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g) ?? []).map((m) => m.replace(/=\{("[^"]*")\}$/, '=$1'));
 
   it('stays plain HTML when its only motion is the site’s, its sections simply showing, while other pages play it', () => {
     const cache = new GenerationCache();

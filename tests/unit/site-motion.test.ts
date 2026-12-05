@@ -172,9 +172,8 @@ describe('the site’s motion style', () => {
 
 describe('the site’s motion style in the generated site (#3497)', () => {
   const runtime = `${RUNTIME_DIR}/${APPEAR_FILE}`;
-  const homeFile = (s: ProjectState) => pageFile(home(s));
   /** What a page passes or puts on each of its top-level sections, in order: the placement's `so_appear`, or the container's `data-appear`. */
-  const given = (files: Map<string, string>, s: ProjectState) => files.get(homeFile(s))!.match(/\b(?:so_appear|data-appear)="[^"]*"/g) ?? [];
+  const given = (files: Map<string, string>, s: ProjectState, pageId = s.site.homePageId) => (files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g) ?? []).map((m) => m.replace(/=\{("[^"]*")\}$/, '=$1'));
   /** The site plays entrances: the observer's file, its start in the layout and its rules in the site stylesheet. */
   const plays = (files: Map<string, string>) => {
     const parts = [files.has(runtime), files.get('src/routes/+layout.svelte')!.includes('observeAppear'), files.get(`${STYLES_DIR}/site.css`)!.includes('so-appear-wait')];
@@ -202,9 +201,11 @@ describe('the site’s motion style in the generated site (#3497)', () => {
     expect(taking).toContain(codeSection(s));
     expect(given(files, s)).toEqual(taking.map(() => 'so_appear="lift"'));
     // The shared header and footer never take it.
-    expect(files.get('src/routes/+layout.svelte')).not.toMatch(/so_appear="lift"|data-appear="lift"/);
+    const LIFT = /so_appear=\{"lift"\}|data-appear="lift"/;
+    expect(files.get('src/routes/+layout.svelte')).not.toMatch(LIFT);
     // Nor does the design's own file: what it shows comes from its placement.
-    expect([...files].filter(([path]) => path !== homeFile(s) && path.endsWith('.svelte')).some(([, text]) => /so_appear="lift"|data-appear="lift"/.test(text))).toBe(false);
+    const pageFiles = new Set(s.site.pageOrder.map((id) => pageFile(s.pages[id])));
+    expect([...files].filter(([path]) => !pageFiles.has(path) && path.endsWith('.svelte')).filter(([, text]) => LIFT.test(text)).map(([path]) => path)).toEqual([]);
 
     // A top-level container takes it as its own markup; one nested in a section never does.
     const sec = applyOperations(s, [{ type: 'node.insert', owner: page(s), parentId: null, componentId: 'layout.section' }]);
@@ -217,8 +218,7 @@ describe('the site’s motion style in the generated site (#3497)', () => {
     // Every other page of the site plays it too.
     for (const id of t.site.pageOrder.filter((p) => p !== t.site.homePageId)) {
       const other = t.pages[id];
-      const shown = out.get(pageFile(other))!;
-      expect(shown.match(/so_appear="lift"/g)?.length ?? 0, other.title).toBe(other.rootIds.filter((n) => resolveEntrance(t, { kind: 'page', id }, n).source === 'site').length);
+      expect(given(out, t, id).filter((e) => e.endsWith('"lift"')), other.title).toHaveLength(other.rootIds.filter((n) => resolveEntrance(t, { kind: 'page', id }, n).source === 'site').length);
     }
   });
 
@@ -242,10 +242,16 @@ describe('the site’s motion style in the generated site (#3497)', () => {
     const siteOff = apply(start, motion({ entrance: 'none', speed: 'brisk' }));
     expect(plays(generateProject(siteOff))).toBe(false);
     expect(given(generateProject(siteOff), siteOff)).toEqual([]);
-    const allOff = apply(s, ...home(s).rootIds.map((id) => appear(page(s), id, 'none')));
+    // Turned off on Home, it still plays on the site's other pages; turned off on every page, nowhere.
+    const homeOff = apply(s, ...home(s).rootIds.map((id) => appear(page(s), id, 'none')));
+    expect(fromSite(homeOff)).toEqual([]);
+    expect(given(generateProject(homeOff), homeOff).filter((e) => e !== 'so_appear="none"')).toEqual([]);
+    expect(plays(generateProject(homeOff))).toBe(true);
+    const taking = s.site.pageOrder.flatMap((id) => s.pages[id].rootIds.filter((n) => resolveEntrance(s, { kind: 'page', id }, n).source === 'site').map((n) => appear({ kind: 'page', id }, n, 'none')));
+    expect(taking.length).toBeGreaterThan(home(s).rootIds.length);
+    const allOff = apply(s, ...taking);
     expect(usesAppear(allOff)).toBe(false);
-    // Turned off on Home, it still plays on the site's other pages.
-    expect(plays(generateProject(allOff))).toBe(allOff.site.pageOrder.some((id) => id !== allOff.site.homePageId && allOff.pages[id].rootIds.some((n) => resolveEntrance(allOff, { kind: 'page', id }, n).source === 'site')));
+    expect(plays(generateProject(allOff))).toBe(false);
   });
 
   it('leaves out a design whose root places another design its placement turns off', () => {
@@ -279,7 +285,7 @@ describe('the site’s motion style in the generated site (#3497)', () => {
     const css = generateProject(own).get(`${STYLES_DIR}/site.css`)!;
     expect(css).toContain('animation: so-appear-fade var(--so-appear-duration) cubic-bezier(0.22, 1, 0.36, 1) backwards;');
     for (let i = 1; i <= 4; i++) expect(css).toContain(`[data-appear-step="${i}"] { animation-delay: calc(var(--so-appear-step) * ${i}); }`);
-    expect(css).not.toMatch(/0\.6s|\b90ms/);
+    expect(css).not.toMatch(/\b0\.6s\b|animation-delay: \d/);
     for (const speed of ['brisk', 'standard', 'leisurely'] as const) {
       expect(vars(apply(start, motion({ entrance: 'lift', speed }))), speed).toEqual([APPEAR_TIMING[speed].duration, APPEAR_TIMING[speed].step]);
       // A style that turns the site's entrance off still sets the speed of the ones sections choose.
