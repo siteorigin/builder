@@ -104,7 +104,11 @@ describe('the motion helpers module', () => {
     // Every rule inside it needs an attribute only the helpers set.
     const rules = inside.split('\n').filter((l) => l.includes('{'));
     expect(rules.length).toBeGreaterThan(10);
-    for (const rule of rules) expect(rule, rule).toMatch(/^\s*\[data-so-(?:reveal|marquee)/);
+    for (const rule of rules) {
+      // Each selector of the rule (commas inside :is() and :not() aside).
+      const selectors = rule.slice(0, rule.indexOf('{')).replace(/\((?:[^()]|\([^()]*\))*\)/g, '()').split(',');
+      for (const selector of selectors) expect(selector.trim(), rule).toMatch(/^\[data-so-(?:reveal|marquee)/);
+    }
     expect(inside).toContain('[data-so-marquee="moving"] > * { animation: so-motion-marquee');
     expect(inside).toContain('animation: so-motion-fade var(--so-appear-duration, 600ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;');
     for (let i = 1; i <= 4; i++) expect(inside).toContain(`[data-so-reveal-step="${i}"] { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}); }`);
@@ -141,10 +145,12 @@ describe('shipping the helpers', () => {
     expect(css).toContain(motionCss('standard'));
     expect(css.match(/--so-appear-duration:/g)).toHaveLength(1);
     expect(clean.get(SITE_CSS)).not.toMatch(/so-motion|--so-appear-duration/);
+    // The editor's copy has them too.
+    expect(dev.get(COMPONENTS_CSS)).toContain(motionCss('standard'));
   });
 
   it('counts every way of naming the module, whoever’s code names it, and stops once none does', () => {
-    for (const from of ['../runtime/motion.js', '#lib/siteorigin/runtime/motion.js', '../runtime/motion', '../../lib/siteorigin/runtime/motion.js', '../runtime/./motion.js', '../runtime//motion.js', '../custom/../runtime/motion.js', '../runtime/motion.js?v=2']) expect(usesMotion(withCode(usingAll(from)).s), from).toBe(true);
+    for (const from of ['../runtime/motion.js', '#lib/siteorigin/runtime/motion.js', '../runtime/motion', '../../lib/siteorigin/runtime/motion.js', '../runtime/./motion.js', '../runtime//motion.js', '../custom/../runtime/motion.js', '../runtime/motion.js?v=2', '../runtime/motion.js?raw']) expect(usesMotion(withCode(usingAll(from)).s), from).toBe(true);
     for (const from of ['../runtime/motion.js/x.js', '../runtime/emotion.js', '../runtime/motion/index.js', '../runtime/../motion.js']) expect(usesMotion(withCode(usingAll(from)).s), from).toBe(false);
     // Another module of the same name elsewhere is not the helpers.
     expect(usesMotion(withCode(`<script>\n\timport { reveal } from './my-motion.js';\n</script>\n<p use:reveal>x</p>\n`).s)).toBe(false);
@@ -184,7 +190,7 @@ describe('shipping the helpers', () => {
       for (const path of [SITE_CSS, COMPONENTS_CSS]) expect(files.get(path)!.match(/:root \{ --so-appear-duration: \d+ms; --so-appear-step: \d+ms; \}/g), `${speed} ${path}`).toEqual([root]);
       // Without entrances, the helpers' rules set the same speed.
       const alone = apply(s, { type: 'token.setMotion', motion: { entrance: 'none', speed } });
-      expect(generateProject(alone, {}, cache).get(COMPONENTS_CSS), speed).toContain(root);
+      expect(generateProject(alone, {}, cache).get(COMPONENTS_CSS), speed).toContain(motionCss(speed));
     }
   });
 

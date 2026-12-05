@@ -235,6 +235,16 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       // The component writing its style afresh does not lose it.
       await page.evaluate(`document.getElementById('band').setAttribute('style', 'height: 200px')`);
       await page.waitForFunction(`Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) > 0.3`);
+      // Moved down while wholly on screen (no edge of the screen crossed, its size the same), it follows too.
+      const placed = `(() => { const box = document.getElementById('band').getBoundingClientRect(); const want = Math.min(1, Math.max(0, (innerHeight - box.top) / (innerHeight + box.height))); return Math.abs(Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) - want) < 0.001; })()`;
+      await page.evaluate(`document.body.style.overflowAnchor = 'none'; document.getElementById('band').scrollIntoView({ block: 'center' })`);
+      await page.waitForFunction(placed);
+      const progress = () => page.evaluate<number>(`Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress'))`);
+      const was = await progress();
+      await page.evaluate(`document.querySelector('#heading + div').style.height = '300px'`);
+      expect(await page.evaluate(`document.getElementById('band').getBoundingClientRect().bottom < innerHeight`)).toBe(true);
+      await page.waitForFunction(placed);
+      expect(await progress()).toBeLessThan(was - 0.05);
     } finally {
       await close();
     }
@@ -276,6 +286,12 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('paused');
       await page.evaluate(`window.__made.ticker.update({ paused: false })`);
       expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('running');
+      // Pointed at, it pauses too.
+      await scrollTo(page, '#ticker');
+      await page.hover('#ticker');
+      expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('paused');
+      await page.mouse.move(0, 0);
+      expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('running');
     } finally {
       await close();
     }
@@ -296,8 +312,31 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.waitForFunction(`document.querySelector('#ticker > ul:last-child li:nth-child(3) a').textContent === 'Renamed'`);
       await page.evaluate(`window.__made.ticker.update({ paused: false })`);
       // Something inside the copy changing on its own (a custom element settling) never sets off copy after copy.
-      const kept = await page.evaluate<boolean>(`new Promise((done) => { const copy = document.querySelector('#ticker > ul:last-child'); queueMicrotask(() => copy.querySelector('li').setAttribute('data-ready', '1')); setTimeout(() => done(document.querySelector('#ticker > ul:last-child') === copy), 150); })`);
+      // (An attribute set, a child added, and one that changes and then takes itself away.)
+      const kept = await page.evaluate<boolean>(`new Promise((done) => {
+        const copy = document.querySelector('#ticker > ul:last-child');
+        queueMicrotask(() => {
+          copy.querySelector('li').setAttribute('data-ready', '1');
+          copy.querySelector('li a').append(document.createElement('b'));
+          const gone = copy.querySelector('li:nth-child(2) a');
+          gone.setAttribute('data-ready', '1');
+          gone.remove();
+        });
+        setTimeout(() => done(document.querySelector('#ticker > ul:last-child') === copy), 150);
+      })`);
       expect(kept).toBe(true);
+      // The component's own style on the row reaches the copy.
+      await page.evaluate(`document.getElementById('row').style.color = 'rgb(0, 128, 0)'`);
+      await page.waitForFunction(`document.querySelector('#ticker > ul:last-child').style.color === 'rgb(0, 128, 0)'`);
+      await page.evaluate(`document.getElementById('row').style.removeProperty('color')`);
+      // A click on the copy is the row's: what the component does with a click happens, and the copy's link is not followed.
+      const clicked = await page.evaluate(`(() => {
+        let got = 0;
+        document.getElementById('logo-3').addEventListener('click', (e) => (e.preventDefault(), got++));
+        document.querySelector('#ticker > ul:last-child li:nth-child(4) a').click();
+        return { got, hash: location.hash };
+      })()`);
+      expect(clicked).toEqual({ got: 1, hash: '' });
       // A press on a link holds the row where it is under the pointer, so the click lands.
       const box = (await page.locator('#logo-1').boundingBox())!;
       await page.mouse.move(box.x + 5, box.y + 5);
@@ -320,28 +359,44 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       // The component's own style written while the row moves is what stays once it stops.
       await page.evaluate(`document.getElementById('ticker').style.setProperty('overflow-x', 'auto')`);
       await page.waitForFunction(`document.getElementById('ticker').style.getPropertyValue('overflow-x') === 'clip'`);
+      // Even when it is the value this sets, made important.
+      await page.evaluate(`document.getElementById('ticker').style.setProperty('overflow-x', 'clip', 'important')`);
+      await page.waitForTimeout(100);
       // Wide enough to hold the row: it wraps as written, with no copy.
       await page.evaluate(`document.getElementById('ticker').style.width = '1240px'`);
       await page.waitForFunction(`!document.getElementById('ticker').hasAttribute('data-so-marquee')`);
-      expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 1240px; overflow-x: auto;', rowStyle: null });
+      expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 1240px; overflow-x: clip !important;', rowStyle: null });
     } finally {
       await close();
     }
   });
 
-  it('starts a reversed, paused strip with the row itself in view', async () => {
-    const { page, close } = await open({ before: 'window.__tickerOptions = { reverse: true, paused: true };' });
+  it('starts a reversed strip with the row itself in view, and turns without a jump', async () => {
+    // A row the component sizes to its strip (a flex basis of 100%) still moves at its own width.
+    const { page, close } = await open({ before: `window.__tickerOptions = { reverse: true, paused: true }; document.getElementById('row').style.cssText = 'flex-basis: 100%; min-width: 0';` });
     try {
       await page.waitForFunction(`document.getElementById('ticker').getAttribute('data-so-marquee') === 'moving'`);
-      const shown = await page.evaluate(`(() => {
-        const t = document.getElementById('ticker');
-        // Where each row is drawn, against the strip's own start.
-        const from = t.getBoundingClientRect().left;
-        const at = (el) => Math.round(el.getBoundingClientRect().left - from);
-        return { first: t.firstElementChild.getAttribute('aria-hidden'), shift: t.style.getPropertyValue('--so-marquee-shift'), row: at(document.getElementById('row')), copy: at(t.firstElementChild) };
-      })()`);
+      // Where each row is drawn, against the strip's own start.
+      const shown = () =>
+        page.evaluate<{ first: string | null; shift: string; row: number; copy: number }>(`(() => {
+          const t = document.getElementById('ticker');
+          const from = t.getBoundingClientRect().left;
+          const at = (el) => Math.round(el.getBoundingClientRect().left - from);
+          return { first: t.firstElementChild.getAttribute('aria-hidden'), shift: t.style.getPropertyValue('--so-marquee-shift'), row: at(document.getElementById('row')), copy: at(t.querySelector('[aria-hidden]')) };
+        })()`);
       // The copy leads, out of view, and the row is where the strip starts; the row moves towards the end of the line.
-      expect(shown).toEqual({ first: 'true', shift: '-928px', row: 0, copy: -928 });
+      expect(await shown()).toEqual({ first: 'true', shift: '-928px', row: 0, copy: -928 });
+      // A quarter of the way along, turned forwards and back: each time the picture stays where it was (the row and the
+      // copy look alike, so one takes the other's place).
+      await page.evaluate(`for (const a of document.getElementById('ticker').getAnimations({ subtree: true })) a.currentTime = a.effect.getComputedTiming().duration / 4`);
+      const before = await shown();
+      expect(before).toMatchObject({ row: 232, copy: -696 });
+      await page.evaluate(`window.__made.ticker.update({ paused: true })`);
+      await page.waitForFunction(`!document.getElementById('ticker').hasAttribute('data-so-marquee-reverse') && document.getElementById('ticker').lastElementChild.hasAttribute('aria-hidden')`);
+      expect(await shown()).toMatchObject({ first: null, row: before.copy, copy: before.row });
+      await page.evaluate(`window.__made.ticker.update({ paused: true, reverse: true })`);
+      await page.waitForFunction(`document.getElementById('ticker').hasAttribute('data-so-marquee-reverse')`);
+      expect(await shown()).toMatchObject({ first: 'true', row: before.row, copy: before.copy });
     } finally {
       await close();
     }
@@ -446,6 +501,9 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.evaluate('scrollTo(0, 0)');
       await page.setViewportSize({ width: 1000, height: 700 });
+      await page.keyboard.press('Shift');
+      await page.focus('#logo-2');
+      await page.evaluate(`document.activeElement.blur()`);
       await settled(page);
       expect(await traces(page)).toEqual(STILL);
     } finally {

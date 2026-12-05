@@ -134,8 +134,9 @@ export function motionJs(instrument = false): string {
  * - \`use:marquee\`: an element holding one row (a list of logos, say) moves that row past without a seam while it is
  *   wider than the element, pausing while it is pointed at, while \`use:marquee={{ paused }}\` is true (give visitors a
  *   button for it), and holding still as the wrapped row while keyboard focus is inside. \`reverse: true\` moves it the
- *   other way. The copy of the row that closes the loop is hidden from assistive technology and the keyboard (its links
- *   still open with a click); it is made from the row's markup, so a canvas in it shows what was drawn when it was made.
+ *   other way. The copy of the row that closes the loop is hidden from assistive technology and the keyboard, and a
+ *   click on it is a click on the row's own element in the same place; it is made from the row's markup, so a canvas in
+ *   it shows what was drawn when it was made.
  */
 const MOTION = 'screen and (prefers-reduced-motion: no-preference)';
 const EFFECTS = ['fade', 'lift', 'scale'];
@@ -452,7 +453,12 @@ export function scrollProgress(node) {
 		// Any scrolling, of the page or of something that holds the element, moves it; so does the page moving it.
 		addEventListener('scroll', queue, { passive: true, capture: true });
 		addEventListener('resize', queue);
-		if (typeof ResizeObserver === 'function') (ro = new ResizeObserver(queue)).observe(node);
+		// The page growing or shrinking above it (content arriving, say) moves it too.
+		if (typeof ResizeObserver === 'function') {
+			ro = new ResizeObserver(queue);
+			ro.observe(node);
+			ro.observe(document.body);
+		}
 		if (typeof IntersectionObserver === 'function') (io = new IntersectionObserver(queue, { threshold: [0, 0.25, 0.5, 0.75, 1] })).observe(node);
 		(mo = new MutationObserver(kept)).observe(node, { attributes: true, attributeFilter: ['style'] });
 		paint();
@@ -482,64 +488,63 @@ export function marquee(node, options) {
 	let row = null;
 	let copy = null;
 	let fresh = false;
+	// Which way the row was last laid out to move (null while it is not), so turning it keeps the picture where it is.
+	let placed = null;
 	let ro = null;
 	let mo = null;
-	// Every copy this has made, so changes inside one (or its coming and going) are never taken for the page's own.
+	// Every copy this has made, so changes inside one are never taken for the page's own.
 	const copies = new WeakSet();
 	// The inline styles this sets, each with what the element had before and what this wrote, so stopping gives back
 	// every one the page has not changed since; and whether the element had a style attribute at all.
 	const styled = new Map();
+	const ours = (el, prop, was) => el.style.getPropertyValue(prop) === was.ours && !el.style.getPropertyPriority(prop);
 	const set = (el, prop, value) => {
 		let had = styled.get(el);
 		if (!had) styled.set(el, (had = { attr: el.hasAttribute('style'), props: new Map() }));
 		const was = had.props.get(prop);
 		// The page's own value, as it was before this first wrote here, or as the page has written it since.
-		if (!was || el.style.getPropertyValue(prop) !== was.ours) had.props.set(prop, { value: el.style.getPropertyValue(prop), priority: el.style.getPropertyPriority(prop) });
+		if (!was || !ours(el, prop, was)) had.props.set(prop, { value: el.style.getPropertyValue(prop), priority: el.style.getPropertyPriority(prop) });
 		had.props.get(prop).ours = value;
 		el.style.setProperty(prop, value);
 	};
-	const unstyle = () => {
+	// Gives every element (or only \`one\`) back its own styles: each the page has not written over since.
+	const unstyle = (one) => {
 		for (const [el, had] of styled) {
+			if (one && el !== one) continue;
 			for (const [prop, was] of had.props) {
-				if (el.style.getPropertyValue(prop) !== was.ours) continue;
+				if (!ours(el, prop, was)) continue;
 				if (was.value) el.style.setProperty(prop, was.value, was.priority);
 				else el.style.removeProperty(prop);
 			}
 			// Read before it goes: a browser can otherwise write the emptied styles back out to the attribute later.
 			if (!had.attr && !el.style.length && el.getAttribute('style') !== null) el.removeAttribute('style');
+			styled.delete(el);
 		}
-		styled.clear();
-	};
-	// Whether the page has written over a style this set (a style attribute written afresh).
-	const overwritten = () => {
-		for (const [el, had] of styled) for (const [prop, was] of had.props) if (el.style.getPropertyValue(prop) !== was.ours) return true;
-		return false;
 	};
 	const flags = () => {
 		node.toggleAttribute('data-so-marquee-paused', on && !!opts.paused);
-		node.toggleAttribute('data-so-marquee-reverse', on && !!opts.reverse);
 	};
 	// Back to the row as written: no copy, no motion, the element's own styles.
 	const still = () => {
 		copy?.remove();
 		copy = null;
+		placed = null;
 		node.removeAttribute('data-so-marquee');
+		node.removeAttribute('data-so-marquee-reverse');
 		unstyle();
 	};
-	const measure = () => {
-		frame = 0;
+	const arrange = () => {
 		const rows = [...node.children].filter((el) => el !== copy);
-		if (!on || held || rows.length !== 1) {
-			// A row taken away is let go of.
-			if (row && !rows.includes(row)) {
-				ro?.unobserve(row);
-				row = null;
-			}
-			return still();
+		const next = rows.length === 1 ? rows[0] : null;
+		// A row taken away or replaced is let go of, with its own styles back.
+		if (row && row !== next) {
+			ro?.unobserve(row);
+			unstyle(row);
+			row = null;
 		}
-		if (rows[0] !== row) {
-			if (row) ro?.unobserve(row);
-			row = rows[0];
+		if (!on || held || !next) return still();
+		if (!row) {
+			row = next;
 			ro.observe(row);
 			fresh = false;
 		}
@@ -549,8 +554,11 @@ export function marquee(node, options) {
 		set(node, 'flex-direction', 'row');
 		set(node, 'flex-wrap', 'nowrap');
 		set(node, 'overflow-x', 'clip');
+		set(row, 'flex-grow', '0');
 		set(row, 'flex-shrink', '0');
+		set(row, 'flex-basis', 'auto');
 		set(row, 'width', 'max-content');
+		set(row, 'max-width', 'none');
 		// Layout sizes, which a scaled element leaves as they are (and the row's own motion never changes).
 		const scale = node.offsetWidth ? node.getBoundingClientRect().width / node.offsetWidth || 1 : 1;
 		const width = row.getBoundingClientRect().width / scale;
@@ -559,14 +567,15 @@ export function marquee(node, options) {
 		const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
 		set(node, 'column-gap', gap + 'px');
 		const reverse = !!opts.reverse;
-		if (!copy || !fresh || (copy.nextElementSibling === row) !== reverse) {
+		if (!copy || !fresh || placed !== reverse) {
 			copy?.remove();
 			copy = row.cloneNode(true);
 			copies.add(copy);
-			// A picture of the row: never read out, out of the tab order, with no ID or editor marker of its own. Its links
-			// still open with a click, as the row's would, since a visitor sees the copy as often as the row.
-			for (const el of [copy, ...copy.querySelectorAll('*')]) for (const { name } of [...el.attributes]) if (name === 'id' || name.startsWith('data-so-')) el.removeAttribute(name);
-			for (const el of copy.querySelectorAll('a[href], area[href], button, input, select, textarea, iframe, summary, [tabindex], [contenteditable]')) el.setAttribute('tabindex', '-1');
+			// A picture of the row: never read out, out of the tab order, with no ID or editor marker of its own. A click
+			// on it is passed to the row (see \`forward\`), since a visitor sees the copy as often as the row.
+			const all = [copy, ...copy.querySelectorAll('*')];
+			for (const el of all) for (const { name } of [...el.attributes]) if (name === 'id' || name.startsWith('data-so-')) el.removeAttribute(name);
+			for (const el of all) if (el.matches('a[href], area[href], button, input, select, textarea, iframe, summary, [tabindex], [contenteditable]')) el.setAttribute('tabindex', '-1');
 			copy.setAttribute('aria-hidden', 'true');
 			// A drawing the component made on a canvas is markup's to copy only as a blank canvas: the copy takes the picture.
 			const drawn = row.querySelectorAll('canvas');
@@ -587,41 +596,67 @@ export function marquee(node, options) {
 		const pace = ${MARQUEE_PACE} * ${APPEAR_TIMING.standard.duration} / duration();
 		set(node, '--so-marquee-shift', -distance + 'px');
 		set(node, '--so-marquee-duration', (Math.abs(distance) / pace).toFixed(2) + 's');
+		node.toggleAttribute('data-so-marquee-reverse', reverse);
 		node.setAttribute('data-so-marquee', 'moving');
 		// A page without the site's stylesheet has nothing to move it: the row as written.
 		if (getComputedStyle(row).animationName !== 'so-motion-marquee') return still();
-		// A copy made afresh while the row moves starts where the row is, so the two stay one track.
 		const [moving] = row.getAnimations?.() ?? [];
+		// Turned the other way, it goes on from the same picture, at the other end of the track: the row is where the copy
+		// was (and the two look alike).
+		const cycle = moving?.effect?.getComputedTiming().duration;
+		if (placed !== null && placed !== reverse && cycle > 0) moving.currentTime = (cycle - (moving.currentTime % cycle)) % cycle;
+		placed = reverse;
+		// A copy made afresh while the row moves starts where the row is, so the two stay one track.
 		for (const a of copy.getAnimations?.() ?? []) if (moving && a.currentTime !== moving.currentTime) a.currentTime = moving.currentTime;
-	};
-	const queue = () => {
-		if (!frame) frame = requestAnimationFrame(measure);
 	};
 	const inCopy = (n) => {
 		for (; n; n = n.parentNode) if (copies.has(n)) return true;
 		return false;
 	};
-	// The page's own changes: the row's content (copied afresh), rows coming and going, or a style this set written
-	// over. What this does itself (its copies, its own attributes and styles) is passed over.
-	const changed = (records) => {
+	// Whether the page has changed the element: the row's content or styles (copied afresh) or anything else of it
+	// (measured again). What this does itself is taken out as it does it (see \`measure\`), its flags here; changes inside
+	// a copy, or to what has since left the element, are passed over.
+	const sort = (records) => {
 		let page = false;
 		for (const r of records) {
-			if (inCopy(r.target)) continue;
-			if (r.type === 'childList' && r.target === node && [...r.addedNodes, ...r.removedNodes].every((n) => copies.has(n))) continue;
-			if (r.type === 'attributes' && (r.target === node || r.target === row) && (r.attributeName === 'style' || r.attributeName.startsWith('data-so-marquee'))) {
-				if (r.attributeName === 'style' && overwritten()) page = true;
-				continue;
-			}
-			fresh = false;
+			if (inCopy(r.target) || !node.contains(r.target)) continue;
+			if (r.type === 'attributes' && r.target === node && r.attributeName.startsWith('data-so-marquee')) continue;
+			if (r.target !== node || r.type === 'childList') fresh = false;
 			page = true;
 		}
-		if (page) queue();
+		return page;
+	};
+	const measure = () => {
+		frame = 0;
+		// The page's changes so far; then this lays the row out, and passes over its own changes.
+		if (mo) sort(mo.takeRecords());
+		arrange();
+		mo?.takeRecords();
+	};
+	const queue = () => {
+		if (!frame) frame = requestAnimationFrame(measure);
+	};
+	const changed = (records) => {
+		if (sort(records)) queue();
+	};
+	// A click on the copy is a click on the row's own element in the same place, so what the component does with it
+	// (its handlers are not copied with the markup) happens either way.
+	const forward = (e) => {
+		if (!copy || !row || !(e.target instanceof Node) || !copy.contains(e.target)) return;
+		const path = [];
+		for (let n = e.target; n !== copy; n = n.parentNode) path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+		let twin = row;
+		for (const i of path) twin = twin?.childNodes[i];
+		if (!(twin instanceof Element)) return;
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		twin.dispatchEvent(new MouseEvent('click', e));
 	};
 	// Keyboard focus inside holds the row still, as written, so what has focus is in view. A click's focus does not:
 	// the row is already still under the pointer, and moving it would take the link from under the click.
 	const keyboard = (el) => el instanceof Element && el.matches(':focus-visible');
 	const focused = (e) => {
-		if (held || !keyboard(e.target)) return;
+		if (held || inCopy(e.target) || !keyboard(e.target)) return;
 		held = true;
 		queue();
 	};
@@ -656,19 +691,21 @@ export function marquee(node, options) {
 	if (typeof ResizeObserver !== 'function' || typeof MutationObserver !== 'function') return {};
 	node.addEventListener('focusin', focused);
 	node.addEventListener('focusout', blurred);
+	node.addEventListener('click', forward, true);
 	const unwatch = watch((allowed) => (allowed ? start() : stop()));
 	return {
 		update(next) {
 			const turned = !!(next || {}).reverse !== !!opts.reverse;
 			opts = next || {};
 			flags();
-			if (turned) queue();
+			if (turned && on) queue();
 		},
 		destroy() {
 			unwatch();
 			stop();
 			node.removeEventListener('focusin', focused);
 			node.removeEventListener('focusout', blurred);
+			node.removeEventListener('click', forward, true);
 		}
 	};
 }
