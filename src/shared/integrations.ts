@@ -343,7 +343,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     name: 'Plausible Analytics',
     summary: 'Simple, open-source visit counts, without cookies.',
     links: { service: 'https://plausible.io/sites', setting: 'https://plausible.io/docs/plausible-script' },
-    setup: 'Add the site’s domain in Plausible too: it counts visits only to a site added there.',
+    setup: `Add the site’s domain in Plausible too: it counts visits only to a site added there. To see the forms sent, add “${FORM_EVENT_NAME}” as a custom event goal in Plausible.`,
     fields: [
       {
         key: 'site',

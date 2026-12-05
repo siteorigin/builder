@@ -221,8 +221,9 @@ describe('the analytics services', () => {
     }
   });
 
-  it('knows which services count the forms the website sends (#3613)', () => {
+  it('knows which services count the forms the website sends, and says where Plausible needs a goal to show them (#3613)', () => {
     expect(INTEGRATIONS.filter((i) => i.formEvent).map((i) => i.id)).toEqual(['fathom', 'plausible', 'umami', 'googleAnalytics']);
+    expect(integration('plausible').setup).toContain('To see the forms sent, add “Form submitted” as a custom event goal in Plausible.');
   });
 
   it('refuses settings a service cannot use, saying which and why, and changes nothing in the batch', () => {

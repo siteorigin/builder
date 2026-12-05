@@ -2323,25 +2323,43 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       });
     }, 30_000);
 
-    it('names a form by its default when it has no name, and counts the signup form too', async () => {
-      await withForm({ ...PROPS, formName: '' }, async ({ field, button, status, counted, nextPost }) => {
-        await fill(field);
-        await button.click();
-        await (await nextPost()).respond(200);
-        await expect.poll(status).toBe(SENT);
-        expect(await counted()).toEqual(['contact']);
-      });
-      await withForm(
-        { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }] },
-        async ({ field, page, nextPost, counted }) => {
-          await field('Email').fill('ada@example.com');
-          await page.locator('form button[type="submit"]').click();
+    it('names a form by its name whatever sends it, by its default without one, and counts the signup form too', async () => {
+      for (const [formName, named] of [[' Sales ', 'Sales'], ['', 'contact']]) {
+        await withForm({ ...PROPS, formName }, async ({ field, button, status, counted, nextPost }) => {
+          await fill(field);
+          await button.click();
           await (await nextPost()).respond(200);
-          await expect.poll(counted).toEqual(['newsletter']);
-        },
-        await bundleForm('block.signup')
-      );
-    }, 60_000);
+          await expect.poll(status).toBe(SENT);
+          expect(await counted()).toEqual([named]);
+        });
+      }
+      const signup = await bundleForm('block.signup');
+      const email = [{ id: 'f1', label: 'Email', name: 'email', type: 'email', required: true, placeholder: '' }];
+      for (const [formName, named] of [['Updates', 'Updates'], [undefined, 'newsletter']]) {
+        await withForm(
+          { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: email, ...(formName === undefined ? {} : { formName }) },
+          async ({ field, page, nextPost, counted }) => {
+            const send = page.locator('form button[type="submit"]');
+            await field('Email').fill('ada@example.com');
+            // Its failed send and its spam trap count nothing either.
+            await send.click();
+            await (await nextPost()).respond(500);
+            await page.waitForTimeout(100);
+            expect(await counted()).toEqual([]);
+            await page.evaluate(`for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = true) : (bait.value = 'bot')`);
+            await send.click();
+            await page.waitForTimeout(100);
+            expect(await counted()).toEqual([]);
+            await page.evaluate(`for (const bait of document.querySelectorAll('.so-form__bait')) bait.type === 'checkbox' ? (bait.checked = false) : (bait.value = '')`);
+            await field('Email').fill('ada@example.com');
+            await send.click();
+            await (await nextPost()).respond(200);
+            await expect.poll(counted).toEqual([named]);
+          },
+          signup
+        );
+      }
+    }, 90_000);
 
     it('counts a message once when it goes after the visitor has left, never its copy given back, and not one that failed', async () => {
       await withForm(PROPS, async ({ page, field, button, counted, leave, arrive, nextPost }) => {
@@ -2372,12 +2390,17 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
 
     it('waits for the reports before the page after sending, a second at most', async () => {
       const props = { ...PROPS, redirect: { href: '/thanks/' } };
-      await withForm(props, async ({ page, field, button, nextPost }) => {
+      await withForm(props, async ({ page, field, button, status, nextPost, fetches }) => {
         await page.evaluate(`void (window.report = new Promise((done) => (window.reported = done)))`);
         await fill(field);
         await button.click();
         await (await nextPost()).respond(200);
+        await expect.poll(status).toBe(SENT);
+        // On its way to the page after sending, the form sends nothing more.
+        await fill(field);
+        await button.click();
         await page.waitForTimeout(300);
+        expect(await fetches()).toBe(1);
         expect(new URL(page.url()).pathname).toBe('/contact/');
         await Promise.all([page.waitForURL(`${ORIGIN}/thanks/`), page.evaluate('window.reported()')]);
       });
@@ -2390,6 +2413,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         const answered = Date.now();
         await Promise.all([page.waitForURL(`${ORIGIN}/thanks/`, { timeout: 4000 }), post.respond(200)]);
         expect(Date.now() - answered).toBeGreaterThanOrEqual(900);
+        expect(Date.now() - answered).toBeLessThan(1900);
       });
     }, 30_000);
   });
