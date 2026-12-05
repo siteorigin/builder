@@ -89,6 +89,7 @@ import { HashMemo } from './hash-memo';
 import { captureSnapshotInventory, foldName, GENERATED_MANIFEST, listSnapshotFiles, MAX_SNAPSHOT_FILE } from './snapshot-inventory';
 import { projectFilesIn } from './authored-files';
 import { GitError, type FileInput } from '../git/protocol';
+import { keepGeneratedLocal } from '../runtime/cloud-files';
 
 export const LOCAL_DIR = '.siteorigin';
 
@@ -1577,6 +1578,8 @@ export class ProjectSession extends EventEmitter {
     // Recorded durably: a journal written later relies on the blobs folder being there after a power loss. Each is
     // flushed even when it exists, since an app that stopped part way may have created it, or a file in it, without.
     for (const d of ['history/blobs', 'sessions', 'cache/dev', 'recovery']) await ensureDir(this.local(d));
+    // The cache just made, and any other generated folder here already, kept out of a cloud drive's reach.
+    void keepGeneratedLocal(this.dir);
     // Flushed together: each must be on disk before anything relies on it (recovery, a journal), not before the others,
     // and all have settled before this returns, failed or not.
     const flushed = [this.dir, this.local(), this.local('history'), this.local('history', 'blobs'), this.local('sessions')];

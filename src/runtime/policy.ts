@@ -3,8 +3,15 @@ import { realpathSync } from 'node:fs';
 import { isPreviewTarget } from '@shared/live/preview';
 import { sep } from 'node:path';
 
-/** Folders of the project the dev server does not watch, and the build configuration files it does not either. */
-const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output', '.svelte-kit/cloudflare', '.vercel', '.netlify', '.wrangler'];
+/**
+ * Folders of the project the dev server does not watch (nor a cloud drive's conflict copies of them), and the build
+ * configuration files it does not either.
+ */
+const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output', '.svelte-kit/cloudflare', '.vercel', '.netlify', '.wrangler', '.git', 'test-results'];
+/** Watched themselves in part, so only a cloud drive's conflict copies of them, which nothing uses, are left out. */
+const UNWATCHED_COPIES = ['.svelte-kit'];
+/** What a cloud drive (iCloud) puts after a folder's name for a conflict copy of it: `node_modules 2`, `… 3`, …. */
+const CONFLICT_COPY = /^ ([2-9]|[1-9]\d+)(\/|$)/;
 const UNWATCHED_FILES = ['vite.config.js', 'vite.config.ts', 'svelte.config.js', 'package.json', 'package-lock.json'];
 /** The local environment files at the project's top (any case, as a Windows path is compared). */
 export const LOCAL_ENV = /^\.env(\..*)?$/i;
@@ -28,10 +35,12 @@ export function unwatched(dir: string, platform: NodeJS.Platform = process.platf
   const root = norm(dir);
   const dirs = UNWATCHED_DIRS.map((d) => norm(`${root}/${d}`));
   const files = new Set(UNWATCHED_FILES.map((f) => norm(`${root}/${f}`)));
+  const copied = [...dirs, ...UNWATCHED_COPIES.map((d) => norm(`${root}/${d}`))];
+  const copyOf = (p: string, d: string) => p.startsWith(d) && CONFLICT_COPY.test(p.slice(d.length));
   const top = `${root}/`;
   return (path: string) => {
     const p = norm(path);
-    if (files.has(p) || dirs.some((d) => p === d || p.startsWith(`${d}/`))) return true;
+    if (files.has(p) || dirs.some((d) => p === d || p.startsWith(`${d}/`)) || copied.some((d) => copyOf(p, d))) return true;
     // The local environment files Vite reads (.env, .env.local, .env.development, …, and the editor's own temporary
     // copies of one): Vite would restart the server in place when one changed, around the publication gate; the editor
     // starts the preview again itself once it has changed one (#1481).
