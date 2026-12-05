@@ -1012,12 +1012,12 @@ export const OPERATION_SCHEMAS = {
         })
         .strict()
         .nullable()
-        .describe('The site\'s motion style, or null to remove it, so each section shows only the entrance it or its design chooses.')
+        .describe('The site\'s own motion style, or null to remove it, so the site follows its theme\'s default motion style again (none when the theme declares none).')
     })
     .describe('Set or remove the site\'s motion style: one entrance for the top-level sections of its pages and collection layouts, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'),
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })
-    .describe('Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values.'),
+    .describe('Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values. The site\'s own motion style is removed, so it follows its theme\'s again.'),
   'token.create': z.object({
     type: z.literal('token.create'),
     group: z.enum(['color', 'font', 'text', 'space', 'container', 'radius', 'shadow', 'border']),

@@ -60,7 +60,10 @@ describe('starter and generator', () => {
     const clean = generateProject(s);
     for (const [path, content] of clean) {
       const shipped = codeFiles.has(path) ? await withoutCodeMarkers(content) : content;
-      expect(shipped.includes('data-so-'), path).toBe(false);
+      // The entrance observer (Foundation's sections lift in, #3510) marks a heading's words and lines itself, on
+      // visitors' pages too: the site's own markup, not the editor's.
+      const own = path.endsWith('/runtime/appear.js') ? shipped.replace(/\bdata-so-(?:word|line)\b/g, '') : shipped;
+      expect(own.includes('data-so-'), path).toBe(false);
     }
     const dev = generateProject(s, { instrument: true });
     expect(dev.get('src/routes/+page.svelte')).toContain('__so=');

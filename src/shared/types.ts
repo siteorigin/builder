@@ -1285,8 +1285,9 @@ export interface TokensDoc {
    */
   darkPending?: true;
   /**
-   * The site's motion style (see shared/motion.ts, engine/entrance.ts). Absent: the site has none, and each section and
-   * container shows only the entrance it or its design chooses, as it always did.
+   * The site's own motion style (see shared/motion.ts, catalogue/motion.ts, engine/entrance.ts). Absent: the site
+   * follows its theme's default motion style (the pack's `defaults.motion`), or, when the theme declares none, each
+   * section and container shows only the entrance it or its design chooses.
    */
   motion?: SiteMotion;
 }
