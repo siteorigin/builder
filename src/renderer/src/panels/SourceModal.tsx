@@ -285,7 +285,7 @@ export function SourceModal({ definitionId }: { definitionId: string }) {
  * The editor of one code component's Svelte source and properties, framed by the code workspace (`frame`). A
  * component made from its settings shows its generated source, read only.
  */
-export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onDraftDefaults }: {
+export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onDraftDefaults, onCodeDirty, reveal }: {
   definitionId: string;
   frame: (f: EditorFrame) => ReactElement;
   leave: LeaveGuard;
@@ -293,6 +293,10 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   onSaved?: () => void;
   /** Told the defaults edited in Properties and not saved yet, by property name, so the preview can show them (#3152). */
   onDraftDefaults?: (defaults: Record<string, unknown>) => void;
+  /** Told whether the source has edits not saved yet, which a preview of the saved component does not show. */
+  onCodeDirty?: (dirty: boolean) => void;
+  /** A line to go to (a check's problem), asked for again with each new `at`. */
+  reveal?: { line: number; at: number } | null;
 }) {
   const def = useStore((s) => s.snapshot?.state.components[definitionId]);
   // Fixed by the AI only while AI features are on (#3385) and its provider is set up.
@@ -415,6 +419,10 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
   const code = edit ?? src?.source ?? '';
   const codeDirty = !!src && edit !== null && edit !== src.source;
   const dirty = !!src && (codeDirty || propsDirty || typing);
+  const toldCode = useRef(onCodeDirty);
+  toldCode.current = onCodeDirty;
+  useEffect(() => toldCode.current?.(codeDirty), [codeDirty]);
+  useEffect(() => () => toldCode.current?.(false), []);
   // Leaving the project (closing the window, quitting) asks about unsaved code, as closing this editor does.
   const unsavedCode = !!src?.editable && dirty;
   useEffect(() => {
@@ -501,6 +509,10 @@ export function ComponentSourceEditor({ definitionId, frame, leave, onSaved, onD
     setTab('source');
     setTimeout(() => editor.current?.goTo(line));
   };
+  const loaded = !!src;
+  useEffect(() => {
+    if (reveal && loaded) goToLine(reveal.line);
+  }, [reveal?.at, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const changeCode = (v: string) => {
     setEdit(v);
     setBaseHash((b) => b ?? src?.hash ?? null);
