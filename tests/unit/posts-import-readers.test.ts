@@ -158,6 +158,20 @@ describe('the HTML reader', () => {
       { type: 'p', spans: [{ text: url, link }] },
       { type: 'p', spans: [{ text: 'A short film' }] }
     ]);
+    // The address is the wrapper's, whatever else the figure says; each of its own captions follows in order.
+    expect(htmlToRichText(`<figure class="wp-block-embed">Watch: <div class="wp-block-embed__wrapper">${url}</div><figcaption>One</figcaption><figcaption>Two</figcaption></figure>`, opts())).toEqual([
+      { type: 'p', spans: [{ text: url, link }] },
+      { type: 'p', spans: [{ text: 'One' }] },
+      { type: 'p', spans: [{ text: 'Two' }] }
+    ]);
+    // A wrapper holding no address leaves the figure's own text to give it.
+    expect(htmlToRichText(`<figure class="wp-block-embed"><div class="wp-block-embed__wrapper"><iframe></iframe></div>${url}</figure>`, opts())).toEqual([{ type: 'p', spans: [{ text: url, link }] }]);
+    // A figure inside the caption keeps its caption to itself: the outer one reads it once.
+    const inner = 'https://www.youtube.com/watch?v=inner';
+    expect(htmlToRichText(`<figure class="wp-block-embed">${url}<figcaption>Outer <figure class="wp-block-embed"><div class="wp-block-embed__wrapper">${inner}</div><figcaption>Inner</figcaption></figure></figcaption></figure>`, opts())).toEqual([
+      { type: 'p', spans: [{ text: url, link }] },
+      { type: 'p', spans: [{ text: 'Outer\n' }, { text: inner, link: { type: 'url', target: inner } }, { text: '\nInner' }] }
+    ]);
     // A framed embed's caption is kept too; an empty caption adds nothing.
     expect(htmlToRichText(`<figure><iframe src="https://player.vimeo.com/video/1"></iframe><figcaption>Clip</figcaption></figure><figure><iframe src="https://player.vimeo.com/video/2"></iframe><figcaption> </figcaption></figure>`, opts())).toEqual([
       { type: 'p', spans: [{ text: 'https://player.vimeo.com/video/1', link: { type: 'url', target: 'https://player.vimeo.com/video/1' } }] },
