@@ -40,7 +40,8 @@ import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { composerKeyHint } from '../lib/shortcut-keys';
-import { afterSendCopy, attachedCopyFor, copyToAttach, withAttachedCopy } from '../lib/chatCopiedComponent';
+import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../lib/chatCopiedComponent';
+import { componentCopyHere, confirmedComponentCopy } from '../lib/clipboard';
 import { insertMention, mentionMenuShows, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
 import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
@@ -520,8 +521,8 @@ export function Chat() {
   const textFiles = useStore((s) => textFilesFor(s.chatTextFiles, s.conversation?.id));
   // The copied component attached to the message (#3476), and the one Copy component holds, which the composer offers.
   const attachedCopy = useStore((s) => attachedCopyFor(s.chatCopiedComponent, s.conversation?.id));
-  const offerCopyId = useStore((s) => copyToAttach(s)?.definitionId ?? null);
-  const offerCopyLabel = useStore((s) => copyToAttach(s)?.label ?? '');
+  const offerCopyId = useStore((s) => componentCopyHere(s)?.definitionId ?? null);
+  const offerCopyLabel = useStore((s) => componentCopyHere(s)?.label ?? '');
   const selection = useStore((s) => s.selection);
   // The layers selected together with it in Layers (#2064): the next message limited to the selection is about them all.
   const layerSet = useStore((s) => s.layerSet);
@@ -2044,7 +2045,7 @@ export function Chat() {
           if (!stillOpen()) return;
           retargetDrops(null, null);
           // A queued follow-up goes with the messages it followed (#1998).
-          replaceThread(c, { chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatQueue: {} });
+          replaceThread(c, { chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatCopiedComponent: {}, chatQueue: {} });
           focusComposer();
         },
         (e: Error) => stillOpen() && toast(e.message || 'Could not clear the history.', 'error')
@@ -2062,7 +2063,7 @@ export function Chat() {
     const ai = getState().settings?.ai;
     const carried: ChatModel | null = chatModel && !sameChatModel(chatModel, defaultModel) ? { ...chatModel, ...(chatModel.provider === 'local' && ai ? { localServer: localServerKey(ai.local.baseURL) } : {}) } : null;
     const opened = api.ai.newConversation().finally(() => (freshing.current = false));
-    show(opened, (c) => (moveWidened(from, c.id), { chatDrafts: moveDraft(getState().chatDrafts, from, c.id), chatImages: moveImages(getState().chatImages, from, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id), chatModels: carryPick(getState().chatModels, from, c.id, carried) }));
+    show(opened, (c) => (moveWidened(from, c.id), { chatDrafts: moveDraft(getState().chatDrafts, from, c.id), chatImages: moveImages(getState().chatImages, from, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, from, c.id), chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, from, c.id), chatModels: carryPick(getState().chatModels, from, c.id, carried) }));
   };
 
   /**
@@ -2953,6 +2954,7 @@ export function Chat() {
                   onRemove={() => {
                     if (!conversation) return;
                     setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, null) });
+                    setAnnounce(`${attachedCopy.label} is no longer attached to your message.`);
                     focusComposer();
                   }}
                 />
@@ -2962,9 +2964,15 @@ export function Chat() {
                   <AttachCopyOffer
                     label={offerCopyLabel}
                     onAttach={() => {
-                      const copy = copyToAttach(getState());
-                      if (!copy) return;
-                      setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
+                      const offered = offerCopyId;
+                      const opening = getState().snapshot?.workspaceKey;
+                      // Only a copy the app has taken is attached, and only the one offered: a Copy refused meanwhile, or
+                      // replaced by another, attaches nothing.
+                      void confirmedComponentCopy().then((copy) => {
+                        if (!copy || copy.definitionId !== offered || getState().snapshot?.workspaceKey !== opening) return;
+                        setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
+                        setAnnounce(`${copy.label} is attached to your message.`);
+                      });
                       focusComposer();
                     }}
                   />
@@ -3727,7 +3735,10 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
   const originalFiles = Array.isArray(request?.context?.textFiles) ? request.context.textFiles.flatMap((f) => readTextFile(f) ?? []) : [];
   const attachedFiles = textFilesFor(getState().chatTextFiles, conv.id);
   const filesKey = (list: readonly { id: string }[]) => list.map((f) => f.id).join('\n');
-  const otherImages = (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) || (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles));
+  // And the copied component it was sent with (#3476).
+  const originalCopy = request?.context?.copiedComponent && typeof request.context.copiedComponent.definitionId === 'string' ? request.context.copiedComponent : null;
+  const attachedCopyNow = attachedCopyFor(getState().chatCopiedComponent, conv.id);
+  const otherImages = (attached.length > 0 && attached.join('\n') !== originalImages.join('\n')) || (attachedFiles.length > 0 && filesKey(attachedFiles) !== filesKey(originalFiles)) || (!!attachedCopyNow && attachedCopyNow.definitionId !== originalCopy?.definitionId);
   // Never discard something the user is writing without asking.
   if ((typed && typed !== original?.trim()) || otherImages) {
     const ok = await confirmDialog({
@@ -3790,7 +3801,7 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
       chatImages: withImages(getState().chatImages, conv.id, originalImages),
       chatTextFiles: withTextFiles(getState().chatTextFiles, conv.id, originalFiles),
       // The copied component it was sent with (#3476), by the ID it named then.
-      chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conv.id, ctx?.copiedComponent && typeof ctx.copiedComponent.definitionId === 'string' ? ctx.copiedComponent : null),
+      chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conv.id, originalCopy),
       // Editing a component everywhere happens in Edit, never in Preview.
       ...(view ? { ...(view.pageId ? { pageId: view.pageId } : {}), definitionMode: view.definitionMode, ...(view.definitionMode ? { mode: 'edit' as const } : {}) } : {}),
       selection: view?.selection ?? null,

@@ -1591,7 +1591,7 @@ export async function openSeoChat(h: SeoHandoff, saved = false): Promise<boolean
   }
   let conversation = s.conversation;
   // Files still being added to it make it the author's message too: the request never joins them.
-  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length || textFilesFor(s.chatTextFiles, conversation.id).length || draftPending(conversation.id)) {
+  if (draftFor(s.chatDrafts, conversation.id).trim() || imagesFor(s.chatImages, conversation.id).length || textFilesFor(s.chatTextFiles, conversation.id).length || Object.hasOwn(s.chatCopiedComponent, conversation.id) || draftPending(conversation.id)) {
     seoOpening = true;
     try {
       conversation = await api.ai.newConversation();

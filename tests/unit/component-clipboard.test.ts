@@ -70,9 +70,10 @@ let clipboard: {
   forgetCopy: () => void;
   restoreHeldCopy: () => void;
   copiedHere: () => unknown;
+  componentCopyHere: () => { definitionId: string; label: string } | null;
+  confirmedComponentCopy: () => Promise<{ definitionId: string; label: string } | null>;
   componentPastePlace: (definitionId: string) => { at: unknown; refusal: string | null };
 };
-let attach: { copyToAttach: (s: EditorState) => { definitionId: string; label: string } | null };
 let menus: { copyPasteItems: (a: { copy: (() => void) | null; paste: (() => void) | null }) => Item[] };
 const getState = () => store.getState();
 const setState = (p: Partial<EditorState>) => store.setState(p);
@@ -88,7 +89,6 @@ async function loadEditor() {
   store = await load('../../src/renderer/src/store');
   clipboard = await load('../../src/renderer/src/lib/clipboard');
   menus = await load('../../src/renderer/src/panels/CopyPaste');
-  attach = await load('../../src/renderer/src/lib/chatCopiedComponent');
 }
 
 const dirs: string[] = [];
@@ -387,22 +387,34 @@ describe('one clipboard: the latest copy wins', () => {
 describe('the copied component offered to an AI chat message (#3476)', () => {
   it('is the component Copy component holds in this project, and nothing else on the clipboard', async () => {
     const { definitionId } = await pricingCard();
-    expect(attach.copyToAttach(getState())).toBeNull();
+    expect(clipboard.componentCopyHere()).toBeNull();
+    expect(await clipboard.confirmedComponentCopy()).toBeNull();
     await copyComponent(definitionId, 'Pricing card');
-    expect(attach.copyToAttach(getState())).toEqual({ definitionId, label: 'Pricing card' });
+    expect(clipboard.componentCopyHere()).toEqual({ definitionId, label: 'Pricing card' });
+    expect(await clipboard.confirmedComponentCopy()).toEqual({ definitionId, label: 'Pricing card' });
     // Another project open: not offered.
     const shown = getState().snapshot!;
     setState({ snapshot: { ...shown, state: { ...session.state, manifest: { ...session.state.manifest, projectId: 'another' } } } as ProjectSnapshot });
-    expect(attach.copyToAttach(getState())).toBeNull();
+    expect(clipboard.componentCopyHere()).toBeNull();
     setState({ snapshot: shown });
     // Deleted from the project since it was copied: not offered.
     setState({ snapshot: { ...shown, state: { ...session.state, components: Object.fromEntries(Object.entries(session.state.components).filter(([id]) => id !== definitionId)) } } as ProjectSnapshot });
-    expect(attach.copyToAttach(getState())).toBeNull();
+    expect(clipboard.componentCopyHere()).toBeNull();
     setState({ snapshot: shown });
     // Content copied from a page replaces it, and is never offered.
     setState({ selection: ref(home(), roots(session.state.site.homePageId)[0]) });
     expect(clipboard.copySelection()).toBe(true);
     await vi.waitFor(() => expect(clipboard.copiedHere()).toMatchObject({ kind: 'element' }));
-    expect(attach.copyToAttach(getState())).toBeNull();
+    expect(clipboard.componentCopyHere()).toBeNull();
+    expect(await clipboard.confirmedComponentCopy()).toBeNull();
+  });
+
+  it('attaches nothing when the Copy it would attach is refused', async () => {
+    const { definitionId } = await pricingCard();
+    // The project the Copy is taken in has closed by the time the app takes it: refused.
+    opening = 'opening#gone';
+    expect(clipboard.copyComponent(definitionId)).toBe(true);
+    expect(clipboard.componentCopyHere()).toEqual({ definitionId, label: 'Pricing card' });
+    expect(await clipboard.confirmedComponentCopy()).toBeNull();
   });
 });

@@ -2,12 +2,10 @@
  * The copied component attached to an AI chat message (#3476), as the composer keeps it: one per conversation's unsent
  * message, sent with that message alone by its ID, and left attached when another was attached while it was sending.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { chatContextFor, composerScope } from '../../src/renderer/src/lib/chatTarget';
-
-vi.stubGlobal('window', { builder: { platform: 'darwin' } });
-const { afterSendCopy, attachedCopyFor, withAttachedCopy } = await import('../../src/renderer/src/lib/chatCopiedComponent');
+import { afterSendCopy, attachedCopyFor, moveAttachedCopy, withAttachedCopy } from '../../src/renderer/src/lib/chatCopiedComponent';
 
 describe('a copied component attached to an unsent message', () => {
   const card = { definitionId: 'def_card', label: 'Promo Card' };
@@ -20,6 +18,14 @@ describe('a copied component attached to an unsent message', () => {
     expect(withAttachedCopy(one, 'c1', { ...card })).toBe(one);
     expect(attachedCopyFor(withAttachedCopy(one, 'c1', { definitionId: 'def_other', label: 'Other' }), 'c1')).toEqual({ definitionId: 'def_other', label: 'Other' });
     expect(withAttachedCopy(one, 'c1', null)).toEqual({});
+    expect(withAttachedCopy(one, 'c1', { definitionId: 'def_card', label: 'Renamed' })).toEqual({ c1: { definitionId: 'def_card', label: 'Renamed' } });
+  });
+
+  it('moves with the message to a new conversation', () => {
+    const one = withAttachedCopy({}, 'c1', card);
+    expect(moveAttachedCopy(one, 'c1', 'c2')).toEqual({ c2: card });
+    expect(moveAttachedCopy(one, 'c3', 'c2')).toBe(one);
+    expect(moveAttachedCopy(one, 'c1', 'c1')).toBe(one);
   });
 
   it('leaves the message once it is sent, unless another was attached meanwhile', () => {

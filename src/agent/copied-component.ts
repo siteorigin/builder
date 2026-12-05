@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { definitionRole } from '@engine/insert-role';
 import { insertOps, placeFor, slotRefusal, type InsertAt } from '../renderer/src/lib/insert-at';
-import { newId } from '@shared/ids';
+import { stableHash } from '@shared/ids';
 
 /** The guidance a run hears when its request has a copied component attached. */
 export const COPIED_COMPONENT_GUIDANCE =
@@ -35,30 +35,50 @@ export function attachedComponentNow(state: ProjectState, attached: ChatCopiedCo
   return { definitionId: def.id, name: def.name, placesAs: definitionRole(state, def.id), ...(def.owner === 'theme' ? { theme: true } : {}) };
 }
 
-/** Where place_attached_component is asked to put the component: on a page, beside or into `nodeId`, or at `index`. */
-export type AttachedPlace = { pageId: string; nodeId?: string; index?: number };
+/** Where place_attached_component is asked to put the component: on a page, beside or into `nodeId` (into its `slot`,
+ *  for a placed component's), or at `index`. */
+export type AttachedPlace = { pageId: string; nodeId?: string; slot?: string; index?: number };
 
 /**
  * The operations that place a fresh copy of the attached component as Insert and Paste would (renderer/lib/insert-at):
  * with `nodeId`, where Insert puts it with that node selected (a section after the top-level section holding it; an
  * element into a container or slot it names, else just after it); with `index`, at that position among the page's
  * sections; with neither, where Insert puts it with nothing selected. An element put among the sections goes into a
- * new Section of its own. `nodeId` names the placement made.
+ * new Section of its own. `nodeId` names the placement made. `key` (the tool call's) names the new nodes, so the same
+ * call made again asks for the same change, which the project answers once.
  */
-export function attachedPlacement(state: ProjectState, attached: ChatCopiedComponent, place: AttachedPlace): { ok: true; ops: EditOperation[]; nodeId: string; name: string } | { ok: false; message: string } {
+export function attachedPlacement(state: ProjectState, attached: ChatCopiedComponent, place: AttachedPlace, key: string): { ok: true; ops: EditOperation[]; nodeId: string; name: string } | { ok: false; message: string } {
   const def = own(state.components, attached.definitionId);
   if (!def || def.category === 'shell') return { ok: false, message: `${attached.label || 'The attached component'} is no longer in this project, so it can't be placed.` };
   const page = own(state.pages, place.pageId);
   if (!page) return { ok: false, message: `No page "${place.pageId}".` };
   const owner = { kind: 'page' as const, id: page.id };
-  if (place.nodeId !== undefined && !own(page.nodes, place.nodeId)) return { ok: false, message: `No node "${place.nodeId}" on page ${page.id}. Read the page for its node IDs.` };
+  const near = place.nodeId !== undefined ? own(page.nodes, place.nodeId) : undefined;
+  if (place.nodeId !== undefined && !near) return { ok: false, message: `No node "${place.nodeId}" on page ${page.id}. Read the page for its node IDs.` };
+  if (place.slot !== undefined) {
+    const slots = near?.kind === 'instance' ? own(state.components, near.definitionId)?.slots : undefined;
+    if (!slots || !Object.hasOwn(slots, place.slot)) return { ok: false, message: `slot "${place.slot}" is not one of ${near?.kind === 'instance' ? `that component's slots (${Object.keys(slots ?? {}).join(', ') || 'none'})` : 'a placed component’s slots: give the nodeId of the component that has it'}.` };
+  }
   const role = definitionRole(state, def.id);
   const sel = place.nodeId !== undefined ? { owner, instancePath: [], nodeId: place.nodeId } : null;
-  const at: InsertAt | null = place.index !== undefined ? { owner, parentId: null, index: Math.min(place.index, page.rootIds.length) } : placeFor(state, owner, role, sel, def.id);
+  // A slot named goes as one picked on the canvas does: the element goes into it, whatever is placed there already.
+  const at: InsertAt | null =
+    place.index !== undefined
+      ? { owner, parentId: null, index: Math.min(place.index, page.rootIds.length) }
+      : place.slot !== undefined && sel
+        ? { owner, parentId: sel.nodeId, slot: place.slot }
+        : placeFor(state, owner, role, sel, def.id);
   if (!at) return { ok: false, message: `There is no place there for ${def.name}.` };
   const spec = { definitionId: def.id };
   const refusal = slotRefusal(state, at, spec);
   if (refusal) return { ok: false, message: `${def.name} can't go there. ${refusal}` };
-  const nodeId = newId('n');
-  return { ok: true, ops: insertOps(at, spec, role, nodeId), nodeId, name: def.name };
+  // Insert names its new nodes at random; here each is named from the call, so a call made again is the same change.
+  const made = insertOps(at, spec, role, 'n_placed');
+  const named = new Map<string, string>();
+  for (const op of made) if (op.type === 'node.insert' && op.newNodeId) named.set(op.newNodeId, keyedId(`${key}:${named.size}`));
+  const ops = made.map((op) => (op.type === 'node.insert' ? { ...op, ...(op.newNodeId ? { newNodeId: named.get(op.newNodeId)! } : {}), ...(op.parentId && named.has(op.parentId) ? { parentId: named.get(op.parentId)! } : {}) } : op));
+  return { ok: true, ops, nodeId: named.get('n_placed')!, name: def.name };
 }
+
+/** A node ID made from `seed`, in the form newId gives one. */
+const keyedId = (seed: string): string => `n_${(stableHash(seed) + stableHash(`${seed}#`)).padStart(8, '0').slice(0, 8)}`;

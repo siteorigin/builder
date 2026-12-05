@@ -3063,9 +3063,9 @@ export class Orchestrator {
       const wanted = { save: open('save_to_library'), use: open('use_library') };
       // An image can be wanted in anything a request changes (#3272): a page, a post, a layout or a component.
       if (open('import_images') && t.mode !== 'ask') t = { ...t, tools: [...t.tools, importImageTool()] };
-      // The copied component the author attached (#3476) is placed on a page by its own tool, in a run that edits pages:
-      // never a question's, a post's, a layout's or a component design's.
-      if (attachedCopy && (t.mode === 'selection' || t.mode === 'page' || t.mode === 'site' || t.mode === 'general')) t = { ...t, tools: [...t.tools, attachedComponentTool()] };
+      // The copied component the author attached (#3476) is placed on a page by its own tool, in a run that may change a
+      // page: never a question's, a post's, a layout's or a component design's.
+      if (attachedCopy && (t.mode === 'selection' || t.mode === 'page' || t.mode === 'site' || t.mode === 'general') && (authority.kind === 'site' || authority.kind === 'page' || (authority.kind === 'selection' && authority.owner.kind === 'page'))) t = { ...t, tools: [...t.tools, attachedComponentTool()] };
       return (wanted.save || wanted.use) && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(wanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t;
     };
     // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.

@@ -71,6 +71,28 @@ export function copiedHere(s = getState()): State['copyNote'] {
   return (note.kind === 'element' ? note.opening === s.snapshot.workspaceKey : sameProject(note, s.snapshot)) ? note : null;
 }
 
+/**
+ * The component Copy component holds, for the AI chat to offer to attach (#3476): when it was copied in the project
+ * open now and is still one of its components. Content copied from a page is never offered.
+ */
+export function componentCopyHere(s = getState()): { definitionId: string; label: string } | null {
+  const note = copiedHere(s);
+  if (note?.kind !== 'component' || !s.snapshot || !Object.hasOwn(s.snapshot.state.components, note.definitionId)) return null;
+  return { definitionId: note.definitionId, label: note.label };
+}
+
+/**
+ * The component the app's clipboard holds once its Copy has been taken (#3476), for a message to attach: null when
+ * the latest Copy is not a component, was refused, or has been replaced by another Copy in the meantime.
+ */
+export async function confirmedComponentCopy(): Promise<{ definitionId: string; label: string } | null> {
+  const kept = latest();
+  if (kept?.kind !== 'component') return null;
+  const copy = await kept.copy;
+  if (!copy || latest() !== kept || !componentCopyHere()) return null;
+  return { definitionId: copy.definitionId, label: copy.label };
+}
+
 /** Each project holds its own copies of content, so they are forgotten when the project closes; a Paste in the next
  *  one says why nothing was pasted, naming the latest copy not refused in front of the author (one still being taken
  *  counts). A copied component is the app's, and stays (with nothing before it to fall back to). */

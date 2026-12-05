@@ -10903,6 +10903,24 @@ describe('a copied component attached to a message (#3476)', () => {
     expect((home.nodes[placed.nodeId!] as InstanceNode).definitionId).toBe('def_card');
   });
 
+  it('answers the same call made again once, placing one copy', async () => {
+    const results: Array<{ ok?: boolean; nodeId?: string }> = [];
+    let args: Record<string, unknown> = {};
+    const env = await setup(
+      [
+        () => ((args = { expectedRevision: env.session.revision, pageId: env.session.state.site.homePageId, index: 1 }), [call('p1', 'place_attached_component', args)]),
+        (req) => (results.push(lastResult(req)), [call('p1', 'place_attached_component', args)]),
+        (req) => (results.push(lastResult(req)), finish('Placed the card.'))
+      ],
+      { prepare }
+    );
+    const before = homeOf(structuredClone(env.session.state)).rootIds.length;
+    await env.run('Add this as the second section', { scope: 'page', copiedComponent: { definitionId: 'def_card', label: 'Promo Card' } });
+    expect(results.map((r) => r.ok)).toEqual([true, true]);
+    expect(results[1].nodeId).toBe(results[0].nodeId);
+    expect(homeOf(env.session.state).rootIds).toHaveLength(before + 1);
+  });
+
   it('says nothing of the clipboard to a message with nothing attached, and places nothing', async () => {
     let request: CanonicalModelRequest | null = null;
     let forced: { ok?: boolean; error?: { message?: string } } = {};

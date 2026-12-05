@@ -329,6 +329,7 @@ export const TOOL_ARGS = {
       .max(200)
       .optional()
       .describe('A node on the page to place it by, as Insert does with that node selected: a section goes just after the top-level section holding the node; an element goes into the container or component slot the node is, else just after it.'),
+    slot: z.string().min(1).max(100).optional().describe("With nodeId of a placed component: the slot of it to put the component in, when it should not go in the first."),
     index: z.number().int().min(0).optional().describe("Instead of nodeId: its position among the page's sections (0 is first). An element goes in a new section of its own there.")
   }),
   upsert_page_with_sections: UPSERT_ARGS,
@@ -470,7 +471,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   insert_saved_component:
     "Insert a component from the author's personal library (savedId and digest from search_components) into this project, placed on a page: among its sections, or inside parentId (slot, index). Its design, the components it needs, its site styles and images come with it, as one change of this request's. One with code needs Developer mode and the author's say-so, which the app asks for: when they decline, nothing is inserted. Returns the definitionId and the nodeId placed.",
   place_attached_component:
-    'Place a fresh copy of the component the user attached to this message (attachedComponent in <editor_context>), with its starting content, on a page, the way Insert and Paste place it: by nodeId (after the section holding it, or into it for an element), at index among the sections, or with neither where Insert would put it. It is always the attached component, whatever names the message uses. One change of this request\'s. Returns the nodeId placed.',
+    'Place a fresh copy of the component the user attached to this message (attachedComponent in <editor_context>), with its starting content, on a page, the way Insert and Paste place it: by nodeId (after the section holding it, or into it for an element; slot picks one of a placed component's slots), at index among the sections, or with neither where Insert would put it. It is always the attached component, whatever names the message uses. One change of this request\'s. Returns the nodeId placed.',
   save_version:
     'Save a named version of the site (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. when "now" saves the site as it is before this request changes anything: for a version asked for first ("save a backup, then redesign…") or with no changes; it is refused once the request has changed the site. when "after_changes" saves the site as this request\'s changes leave it, once they are checked and kept after your reply: for a version asked for after the changes ("…, then save a version called v2"); it is not saved if the request does not finish. It changes nothing in the site and adds no Undo step. Say a "now" version was saved only after this succeeds, and an "after_changes" one only that it will be saved once your changes are kept.',
   list_versions: LIST_VERSIONS_DESCRIPTION,
@@ -3240,9 +3241,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const attached = host.attachedComponent?.() ?? null;
       if (!attached) return toolError('SCOPE_MISMATCH', 'No component is attached to this message. A component is placed from the clipboard only when the author attaches it; otherwise use search_components and node.insert.', { recoverable: false });
       if (a.nodeId !== undefined && a.index !== undefined) return toolError('INVALID_ARGUMENT', 'Give nodeId or index, not both.');
+      if (a.slot !== undefined && a.nodeId === undefined) return toolError('INVALID_ARGUMENT', 'slot goes with the nodeId of the placed component that has it.');
       const pageId = pageIdFor(state, a.pageId);
       if (!pageId) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
-      const plan = attachedPlacement(state, attached, { pageId, ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}), ...(a.index !== undefined ? { index: a.index } : {}) });
+      const plan = attachedPlacement(state, attached, { pageId, ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}), ...(a.slot !== undefined ? { slot: a.slot } : {}), ...(a.index !== undefined ? { index: a.index } : {}) }, `${callId}@${a.expectedRevision}`);
       if (!plan.ok) return toolError('INVALID_ARGUMENT', `${plan.message} Nothing was placed.`, { recoverable: Object.hasOwn(state.components, attached.definitionId) });
       const locked = contentModeRefusal(state, plan.ops);
       if (locked) return toolError('SCOPE_MISMATCH', locked.message, { recoverable: false, details: CONTENT_MODE_DETAILS });
