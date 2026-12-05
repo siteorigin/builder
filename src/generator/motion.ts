@@ -457,7 +457,7 @@ export function scrollProgress(node) {
 		if (typeof ResizeObserver === 'function') {
 			ro = new ResizeObserver(queue);
 			ro.observe(node);
-			ro.observe(document.body);
+			if (document.body) ro.observe(document.body);
 		}
 		if (typeof IntersectionObserver === 'function') (io = new IntersectionObserver(queue, { threshold: [0, 0.25, 0.5, 0.75, 1] })).observe(node);
 		(mo = new MutationObserver(kept)).observe(node, { attributes: true, attributeFilter: ['style'] });
@@ -567,6 +567,10 @@ export function marquee(node, options) {
 		const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
 		set(node, 'column-gap', gap + 'px');
 		const reverse = !!opts.reverse;
+		// Turning the other way: where the row's motion has got to, as a share of its cycle, before its length changes.
+		const was = placed !== null && placed !== reverse ? track(row) : null;
+		const timing = was?.effect?.getComputedTiming();
+		const phase = timing?.duration > 0 && typeof was.currentTime === 'number' ? (was.currentTime % timing.duration) / timing.duration : null;
 		if (!copy || !fresh || placed !== reverse) {
 			copy?.remove();
 			copy = row.cloneNode(true);
@@ -600,15 +604,18 @@ export function marquee(node, options) {
 		node.setAttribute('data-so-marquee', 'moving');
 		// A page without the site's stylesheet has nothing to move it: the row as written.
 		if (getComputedStyle(row).animationName !== 'so-motion-marquee') return still();
-		const [moving] = row.getAnimations?.() ?? [];
+		const moving = track(row);
 		// Turned the other way, it goes on from the same picture, at the other end of the track: the row is where the copy
 		// was (and the two look alike).
 		const cycle = moving?.effect?.getComputedTiming().duration;
-		if (placed !== null && placed !== reverse && cycle > 0) moving.currentTime = (cycle - (moving.currentTime % cycle)) % cycle;
+		if (phase !== null && cycle > 0) moving.currentTime = ((1 - phase) % 1) * cycle;
 		placed = reverse;
 		// A copy made afresh while the row moves starts where the row is, so the two stay one track.
-		for (const a of copy.getAnimations?.() ?? []) if (moving && a.currentTime !== moving.currentTime) a.currentTime = moving.currentTime;
+		const copied = track(copy);
+		if (moving && copied && copied.currentTime !== moving.currentTime) copied.currentTime = moving.currentTime;
 	};
+	// An element's own motion along the track (not a transition of its colour, say).
+	const track = (el) => el.getAnimations?.().find((a) => a.animationName === 'so-motion-marquee');
 	const inCopy = (n) => {
 		for (; n; n = n.parentNode) if (copies.has(n)) return true;
 		return false;
@@ -639,24 +646,38 @@ export function marquee(node, options) {
 	const changed = (records) => {
 		if (sort(records)) queue();
 	};
-	// A click on the copy is a click on the row's own element in the same place, so what the component does with it
-	// (its handlers are not copied with the markup) happens either way.
-	const forward = (e) => {
-		if (!copy || !row || !(e.target instanceof Node) || !copy.contains(e.target)) return;
+	// The row's own element in the same place as one in the copy, while the copy is up to date.
+	const twinOf = (el) => {
+		// The page's changes so far: a copy the page has just changed the row under stands for nothing.
+		if (mo) changed(mo.takeRecords());
+		if (!copy || !row || !fresh || !copy.contains(el)) return null;
 		const path = [];
-		for (let n = e.target; n !== copy; n = n.parentNode) path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+		for (let n = el; n !== copy; n = n.parentNode) path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
 		let twin = row;
 		for (const i of path) twin = twin?.childNodes[i];
-		if (!(twin instanceof Element)) return;
+		return twin instanceof Element ? twin : null;
+	};
+	// A click on the copy is a click on the row's own element in the same place, so what the component does with it
+	// (its handlers are not copied with the markup) happens either way. One the page has already handled is left at that.
+	const forward = (e) => {
+		if (!copy || !(e.target instanceof Node) || !copy.contains(e.target)) return;
+		const twin = e.defaultPrevented ? null : twinOf(e.target);
 		e.preventDefault();
 		e.stopImmediatePropagation();
-		twin.dispatchEvent(new MouseEvent('click', e));
+		twin?.dispatchEvent(new e.constructor(e.type, e));
 	};
 	// Keyboard focus inside holds the row still, as written, so what has focus is in view. A click's focus does not:
 	// the row is already still under the pointer, and moving it would take the link from under the click.
 	const keyboard = (el) => el instanceof Element && el.matches(':focus-visible');
 	const focused = (e) => {
-		if (held || inCopy(e.target) || !keyboard(e.target)) return;
+		if (inCopy(e.target)) {
+			// Focus that lands in the copy (a press on a field there) goes to the row's own element instead.
+			const twin = twinOf(e.target);
+			if (twin && typeof twin.focus === 'function') twin.focus();
+			else e.target.blur?.();
+			return;
+		}
+		if (held || !keyboard(e.target)) return;
 		held = true;
 		queue();
 	};

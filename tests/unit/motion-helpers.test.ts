@@ -145,8 +145,9 @@ describe('shipping the helpers', () => {
     expect(css).toContain(motionCss('standard'));
     expect(css.match(/--so-appear-duration:/g)).toHaveLength(1);
     expect(clean.get(SITE_CSS)).not.toMatch(/so-motion|--so-appear-duration/);
-    // The editor's copy has them too.
+    // The editor's copy has them too, in the same place.
     expect(dev.get(COMPONENTS_CSS)).toContain(motionCss('standard'));
+    expect(dev.get(SITE_CSS)).not.toMatch(/so-motion|--so-appear-duration/);
   });
 
   it('counts every way of naming the module, whoever’s code names it, and stops once none does', () => {
@@ -187,7 +188,10 @@ describe('shipping the helpers', () => {
       expect(files.has(`${RUNTIME_DIR}/${APPEAR_FILE}`), speed).toBe(true);
       expect(files.get(SITE_CSS), speed).toContain(appearCss(speed));
       expect(files.get(COMPONENTS_CSS), speed).toContain(motionCss(speed));
-      for (const path of [SITE_CSS, COMPONENTS_CSS]) expect(files.get(path)!.match(/:root \{ --so-appear-duration: \d+ms; --so-appear-step: \d+ms; \}/g), `${speed} ${path}`).toEqual([root]);
+      for (const path of [SITE_CSS, COMPONENTS_CSS]) {
+        expect(files.get(path)!.match(/:root \{ --so-appear-duration: \d+ms; --so-appear-step: \d+ms; \}/g), `${speed} ${path}`).toEqual([root]);
+        expect(files.get(path)!.match(/--so-appear-(?:duration|step):/g), `${speed} ${path}`).toHaveLength(2);
+      }
       // Without entrances, the helpers' rules set the same speed.
       const alone = apply(s, { type: 'token.setMotion', motion: { entrance: 'none', speed } });
       expect(generateProject(alone, {}, cache).get(COMPONENTS_CSS), speed).toContain(motionCss(speed));

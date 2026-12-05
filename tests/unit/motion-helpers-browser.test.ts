@@ -288,10 +288,11 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('running');
       // Pointed at, it pauses too.
       await scrollTo(page, '#ticker');
+      const states = () => page.evaluate<string[]>(`[...document.getElementById('ticker').children].map((el) => getComputedStyle(el).animationPlayState)`);
       await page.hover('#ticker');
-      expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('paused');
+      expect(await states()).toEqual(['paused', 'paused']);
       await page.mouse.move(0, 0);
-      expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('running');
+      expect(await states()).toEqual(['running', 'running']);
     } finally {
       await close();
     }
@@ -329,14 +330,32 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.evaluate(`document.getElementById('row').style.color = 'rgb(0, 128, 0)'`);
       await page.waitForFunction(`document.querySelector('#ticker > ul:last-child').style.color === 'rgb(0, 128, 0)'`);
       await page.evaluate(`document.getElementById('row').style.removeProperty('color')`);
+      await page.waitForFunction(`document.querySelector('#ticker > ul:last-child').style.color === ''`);
       // A click on the copy is the row's: what the component does with a click happens, and the copy's link is not followed.
       const clicked = await page.evaluate(`(() => {
-        let got = 0;
-        document.getElementById('logo-3').addEventListener('click', (e) => (e.preventDefault(), got++));
-        document.querySelector('#ticker > ul:last-child li:nth-child(4) a').click();
+        const got = [];
+        for (const a of document.querySelectorAll('#row a')) a.addEventListener('click', (e) => (e.preventDefault(), got.push(a.id)));
+        const copied = (n) => document.querySelector('#ticker > ul:last-child li:nth-child(' + n + ') a');
+        copied(4).click();
+        // One the page has already handled is left at that.
+        const handled = (e) => e.preventDefault();
+        document.addEventListener('click', handled, true);
+        copied(5).click();
+        document.removeEventListener('click', handled, true);
+        // A copy the component has just changed the row under (its frame not yet come) passes nothing on.
+        const first = document.querySelector('#row li');
+        first.remove();
+        copied(6).click();
+        document.getElementById('row').prepend(first);
         return { got, hash: location.hash };
       })()`);
-      expect(clicked).toEqual({ got: 1, hash: '' });
+      expect(clicked).toEqual({ got: ['logo-3'], hash: '' });
+      // (The copy made again on the next frame.)
+      await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+      // Focus that lands in the copy goes to the row's own element.
+      await page.evaluate(`document.querySelector('#ticker > ul:last-child li:nth-child(3) a').focus()`);
+      expect(await page.evaluate(`document.activeElement.id`)).toBe('logo-2');
+      await page.evaluate(`document.activeElement.blur()`);
       // A press on a link holds the row where it is under the pointer, so the click lands.
       const box = (await page.locator('#logo-1').boundingBox())!;
       await page.mouse.move(box.x + 5, box.y + 5);
@@ -394,8 +413,17 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.evaluate(`window.__made.ticker.update({ paused: true })`);
       await page.waitForFunction(`!document.getElementById('ticker').hasAttribute('data-so-marquee-reverse') && document.getElementById('ticker').lastElementChild.hasAttribute('aria-hidden')`);
       expect(await shown()).toMatchObject({ first: null, row: before.copy, copy: before.row });
-      await page.evaluate(`window.__made.ticker.update({ paused: true, reverse: true })`);
+      // Turned back while the row's colour changes and the site's speed changes with it.
+      await page.evaluate(`(() => {
+        const row = document.getElementById('row');
+        row.style.transition = 'color 5s';
+        row.style.color = 'rgb(0, 0, 255)';
+        getComputedStyle(row).color;
+        document.documentElement.style.setProperty('--so-appear-duration', '800ms');
+        window.__made.ticker.update({ paused: true, reverse: true });
+      })()`);
       await page.waitForFunction(`document.getElementById('ticker').hasAttribute('data-so-marquee-reverse')`);
+      expect(await page.evaluate(`document.getElementById('row').getAnimations().length`)).toBe(2);
       expect(await shown()).toMatchObject({ first: 'true', row: before.row, copy: before.copy });
     } finally {
       await close();
