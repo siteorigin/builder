@@ -129,6 +129,8 @@ function markup(source: string): { root: Seen; problems: string[] } {
           else if (m.type === 'MemberExpression' && isId(m.object, 'so_o')) seen.part = String((m.property as AstNode).name);
           // `so_oi?.[item.id]?.part`, the part's item class.
           else if (m.type === 'MemberExpression' && member(m.object as AstNode)?.type === 'MemberExpression' && isId((member(m.object as AstNode) as AstNode).object, 'so_oi')) seen.itemPart = String((m.property as AstNode).name);
+          // `so_px?.part && 'so-px'`, the parallax frame a placement turns on (#3504): it frames the picture and paints no text.
+          else if (item.type === 'LogicalExpression' && member(item.left as AstNode)?.type === 'MemberExpression' && isId((member(item.left as AstNode) as AstNode).object, 'so_px') && (item.right as AstNode).value === 'so-px') continue;
           // The root's options (`hero--tone-${variant_tone}`) and what the page gives it; nothing else.
           else if (!(depth === 0 && (item.type === 'TemplateLiteral' || isId(item, 'className') || (m.type === 'MemberExpression' && isId(m.object, 'so_o'))))) problems.push(`<${seen.tag}> at ${n.start} has a class this does not read.`);
         }
