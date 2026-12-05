@@ -1,7 +1,7 @@
 import './PostsPanel.css';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Copy, FileDown, FilePen, FileText, FileCheck, FileUp, FolderOpen, LayoutTemplate, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { aiHandoffOffered, guestHeld, shellRole } from '../lib/remote-session';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
@@ -1622,7 +1622,7 @@ export function PostsPanel() {
       disabled: !!postsRefused && !withPages,
       onSelect: () => void importFrom('wordpress')
     },
-    { label: 'Folder of Markdown posts…', icon: <FileDown />, description: postsRefused ?? 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('markdown') }
+    { label: 'Folder of Markdown posts…', icon: <FolderOpen />, description: postsRefused ?? 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('markdown') }
   ];
   const openImport = (el: HTMLElement) => menu.openAt(el, importItems, importTitle);
 
@@ -1656,11 +1656,12 @@ export function PostsPanel() {
       ...(groupings.length > 0 && !readOnly ? [{ label: `${termsManagerTitle(collection)}…`, icon: <Tags />, description: `Add, rename or delete ${termsManagerTitle(collection).toLowerCase()}.`, onSelect: () => setManaging(true) }] : []),
       ...(canImport && !readOnly
         ? [
-            { ...importItems[1], label: 'Import a WordPress export…' },
-            { ...importItems[2], label: 'Import a folder of Markdown posts…' }
+            // While one is read, neither can start another: they say so, as the panel's Import button does.
+            { ...importItems[1], label: 'Import a WordPress export…', ...(reading ? { description: 'Another import is being read.', disabled: true } : {}) },
+            { ...importItems[2], label: 'Import a folder of Markdown posts…', ...(reading ? { description: 'Another import is being read.', disabled: true } : {}) }
           ]
         : pagesAlone && !snap.readOnly
-          ? [{ ...importItems[1], label: 'Import a WordPress export…' }]
+          ? [{ ...importItems[1], label: 'Import a WordPress export…', ...(reading ? { description: 'Another import is being read.', disabled: true } : {}) }]
           : []),
       // Records come from and go to spreadsheets: a synced collection's are exported, never imported.
       ...(!dated && !readOnly
@@ -1746,11 +1747,18 @@ export function PostsPanel() {
   };
 
   const importButton = canImport && !guest && !snap.readOnly && (
-    <Tooltip label="Import posts" skip={labelFits}>
-      <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label="Import posts" disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
-        <FileDown aria-hidden="true" /> <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
-      </button>
-    </Tooltip>
+    <>
+      <Tooltip label="Import posts" skip={labelFits}>
+        {/* While the chosen export is read, the button says so and turns: the review opens when it is done. */}
+        <button className="btn btn-sm btn-ghost posts-head-menu" {...menu.triggerProps('import')} data-testid="posts-import" aria-label={reading ? 'Reading the posts to import' : 'Import posts'} aria-busy={reading || undefined} disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
+          {reading ? <Spinner decorative /> : <FileDown aria-hidden="true" />} <span className="posts-head-label">{reading ? 'Reading…' : 'Import…'}</span>
+        </button>
+      </Tooltip>
+      {/* Said as well as shown, from a region there before it changes (WCAG 4.1.3). */}
+      <span className="sr-only" role="status">
+        {reading ? 'Reading the posts to import…' : ''}
+      </span>
+    </>
   );
 
   // No collection yet: the centre offers the starters; the sidebar keeps its header, neutral status and host-only Import.

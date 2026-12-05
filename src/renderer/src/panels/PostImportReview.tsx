@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Download, FileDown, TriangleAlert } from 'lucide-react';
 import { NOT_IN_FOLDER } from '@shared/api';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
-import { Modal } from '../components/ui';
+import { Modal, Spinner } from '../components/ui';
 import { flushOpenPost } from '../lib/post-draft';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './ImportReview';
 import './ImportReview.css';
@@ -39,8 +39,8 @@ export async function reviewPostImport(kind: PostImportKind, collectionId: strin
 const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
 /** `types` in the order the review lists them, so the same choice always reads the same. */
 const ordered = (p: PostImportPreview, types: string[]) => (p.postTypes ?? []).map((t) => t.type).filter((t) => types.includes(t));
-/** A post type as the review names it: WordPress's own posts by their name, a custom type by its key, all the export says. */
-const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type);
+/** A post type as the review names it: WordPress's own posts by their name, a custom type by its key read as words. */
+const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 
 /** The titles a reason names, in brackets after its count: "3 pages (“About”, “Contact” and “Team”): …". */
 const NAMES = / \((?:“[^”]*”|\d+ untitled)(?:,? (?:and )?(?:“[^”]*”|\d+ untitled))*\)/;
@@ -52,11 +52,30 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} 
  * `pages` of `newPages`.
  */
 function searchSettingsSaid(posts: number, pages: number, newPosts: number, newPages: number): string {
-  if (posts && pages) return `${plural(posts, 'post', 'posts')} and ${plural(pages, 'page', 'pages')} bring their own from the SEO plugin`;
-  if (posts) return `${plural(posts, 'post brings its', 'posts bring their')} own from the SEO plugin`;
-  if (pages) return `${plural(pages, 'page brings its', 'pages bring their')} own from the SEO plugin`;
-  return `No new ${newPosts && newPages ? 'post or page' : newPosts ? 'post' : 'page'} brings its own from the SEO plugin`;
+  if (posts && pages) return `${plural(posts, 'post', 'posts')} and ${plural(pages, 'page', 'pages')} bring their own, from an SEO plugin on the old site`;
+  if (posts) return `${plural(posts, 'post brings its', 'posts bring their')} own, from an SEO plugin on the old site`;
+  if (pages) return `${plural(pages, 'page brings its', 'pages bring their')} own, from an SEO plugin on the old site`;
+  return `None in the export for the new ${newPosts && newPages ? 'posts or pages' : newPosts ? 'posts' : 'pages'}`;
 }
+type SummaryRow = [string, ReactNode] | false | null | undefined | 0 | '';
+/**
+ * The summary's rows in their groups (what comes in, what it changes here, what is lost, where from): each group after
+ * the first that has a row opens with a little more space, so the eye finds the losses without reading every label.
+ */
+const summaryGroups = (...groups: SummaryRow[][]) => {
+  let before = false;
+  return groups.flatMap((g) => {
+    const rows = g.filter((r): r is [string, ReactNode] => !!r);
+    const out = rows.map((r, i): [string, ReactNode] | [string, ReactNode, 'gap'] => (i === 0 && before ? [r[0], r[1], 'gap'] : r));
+    if (rows.length) before = true;
+    return out;
+  });
+};
+
+/** Names past this many are counted rather than listed in the summary: a large blog's tags would bury its choices. */
+const TERMS_SHOWN = 8;
+const someOf = (names: string[]) => (names.length > TERMS_SHOWN ? `${names.slice(0, TERMS_SHOWN).join(', ')} and ${(names.length - TERMS_SHOWN).toLocaleString()} more` : names.join(', '));
+
 /** Routine posts past this many are folded behind a counted disclosure, so the posts to check stay in view. */
 const ROUTINE_SHOWN = 8;
 
@@ -139,7 +158,7 @@ function PlainPosts({ posts, language }: { posts: PostImportPreviewPost[]; langu
     <>
       {more && !short && (
         <label className="post-import-details">
-          <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => setOn(!on))} /> Show old addresses, pictures and terms
+          <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => setOn(!on))} /> Show old addresses, pictures, categories and tags
         </label>
       )}
       <ul className={`post-import-lines${more ? '' : ' wrap'}`}>
@@ -235,7 +254,7 @@ function OldSiteLinks({ links, site }: { links: PostImportPreview['oldSiteLinks'
   const list = (
     <>
       <p className="import-review-what">
-        The {kinds} keep these links as they are. Once this site is published at {site ?? 'the old site’s address'}, a link to an address it has no page at leads to Page not found: Project health then lists those on published {kinds}.
+        The links are kept as they are. If this site is published at {site ?? 'the old site’s address'} without a page at one of them, that link shows Page not found, and Project health lists it.
       </p>
       <ul className="import-names single" data-testid="post-import-old-links">
         {links.map((l) => (
@@ -287,6 +306,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   // The post types ticked, which the review shown brings once it is read again with them.
   const [types, setTypes] = useState(() => chosenTypes(first));
   const [reading, setReading] = useState(false);
+  // Read again for the ticked post types, rather than for a page choice or a download: only then does Post types say so.
+  const [readingTypes, setReadingTypes] = useState(false);
   // Downloading the missing pictures from the old site, which the author asked for (#2131).
   const [downloading, setDownloading] = useState(false);
   const typesChanged = types.join('\n') !== chosenTypes(preview).join('\n');
@@ -300,10 +321,15 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   }, []);
   const typesRef = useRef<HTMLSpanElement>(null);
   const frontRef = useRef<HTMLSpanElement>(null);
-  const startersRef = useRef<HTMLSpanElement>(null);
+  const startersRef = useRef<HTMLDivElement>(null);
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
   // it. A starter page's choice is named by its page's key (#3097).
-  const refocus = useRef<'types' | 'front' | `starter:${string}` | null>(null);
+  const refocus = useRef<'types' | 'front' | 'download' | `starter:${string}` | null>(null);
+  const typesApplyRef = useRef<HTMLButtonElement>(null);
+  // Where each page of its own came in, by its old address: kept when a choice puts it at that address instead, so
+  // the way back still says what it costs.
+  const landed = useRef(new Map<string, string>());
+  const downloadRef = useRef<HTMLButtonElement>(null);
   // Downloaded, the button that had focus is gone: focus goes to what came of it.
   const downloadedRef = useRef<HTMLElement | null>(null);
   const refocusDownload = useRef(false);
@@ -316,7 +342,13 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     if (!refocus.current || reading) return;
     const was = refocus.current;
     refocus.current = null;
+    // Moved on meanwhile (to Cancel, say): focus stays where the author put it.
+    const at = document.activeElement as HTMLElement | null;
+    if (at && at !== document.body && !(at as HTMLInputElement).disabled) return;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    // Not read again: focus goes back to the button pressed, which stays.
+    if (was === 'download') return downloadRef.current?.focus();
+    if (was === 'types' && typesApplyRef.current && !typesApplyRef.current.disabled) return typesApplyRef.current.focus();
     if (was.startsWith('starter:')) {
       const key = was.slice('starter:'.length);
       const group = [...(startersRef.current?.querySelectorAll<HTMLElement>('[data-starter-key]') ?? [])].find((g) => g.dataset.starterKey === key);
@@ -327,6 +359,12 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
   }, [preview.id, reading]);
   const [done, setDone] = useState<PostImportResult | null>(null);
+  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  useEffect(() => {
+    if (copied !== 'yes') return;
+    const t = setTimeout(() => setCopied(null), 2500);
+    return () => clearTimeout(t);
+  }, [copied]);
   const [own] = useState(() => getState().modal);
   const resultRef = useRef<HTMLParagraphElement>(null);
   // Posts imported before are skipped unless the author chooses to update them from the source (#1519).
@@ -346,6 +384,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const offersMenu = preview.collection.create && (toHeader || toFooter);
   const close = () => {
     if (getState().modal === own) setState({ modal: null });
+    // Opened from a button that was disabled while the export was read, the dialog has nothing to give focus back to:
+    // it goes to the panel's Import, where the author started.
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('[data-testid="posts-import"]')?.focus();
+    });
   };
   const cancel = () => {
     // Reading again is no reason to stay: the review goes, and the one read for it is canceled when it comes.
@@ -383,6 +426,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const updates = updating?.posts ?? 0;
   const pageUpdates = updating?.pages ?? 0;
   const drafts = fresh.filter((p) => p.draft).length;
+  // Published at the source, kept as drafts here: each says why in its row.
+  const heldBack = fresh.filter((p) => p.draft && p.draftReason).length;
   const problems = chosen.problems;
   const blocked = problems.length > 0;
   // Every post and page is already here, and the posts are skipped: importing would do nothing.
@@ -394,7 +439,6 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const hosts = chosen.downloads?.hosts ?? [];
   const downloaded = chosen.downloads?.downloaded ?? 0;
   const downloadFailed = chosen.downloads?.failed ?? 0;
-  const shownBy = { posts: 'the posts', pages: 'the pages', both: 'the posts and pages' }[chosen.downloads?.from ?? 'posts'];
   const missingList = (
     <ul className="import-names single">
       {missing.map((m, i) => (
@@ -416,7 +460,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     from = 'types'
   }: { download?: PostImportExisting; intoHome?: boolean; replaceStarter?: string[]; from?: 'types' | 'front' | `starter:${string}` } = {}) => {
     setReading(true);
+    setReadingTypes(!download && from === 'types');
     if (download) setDownloading(true);
+    // Only Update review applies the ticked post types: any other read again keeps this review's, and the ticks wait.
+    const asked = !download && from === 'types' ? types : chosenTypes(preview);
+    const pending = !download && from !== 'types' && typesChanged ? types : null;
     let r: PostImportReviewResult;
     try {
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
@@ -426,14 +474,15 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, intoHome, replaceStarter)
           : await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [true] : []))
         : replacing
-          ? await api.project.refreshPostImport(preview.id, opening, types, undefined, intoHome, replaceStarter)
+          ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter)
           : intoHome
-            ? await api.project.refreshPostImport(preview.id, opening, types, undefined, true)
-            : await api.project.refreshPostImport(preview.id, opening, types);
+            ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, true)
+            : await api.project.refreshPostImport(preview.id, opening, asked);
     } catch {
       r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The export could not be read again. Try again.' };
     } finally {
       setReading(false);
+      setReadingTypes(false);
       setDownloading(false);
     }
     // Closed meanwhile: the new review is no one's.
@@ -442,12 +491,12 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       return;
     }
     if (!r.ok) {
-      // The front page's choice was disabled while the export was read: focus goes back to the choice that stands.
-      if (from !== 'types') refocus.current = from;
+      // The choice or button was disabled while the export was read: focus goes back to it, as it stands.
+      refocus.current = download ? 'download' : from;
       return void (r.message && toast(r.message, 'error'));
     }
     setPreview(r.preview);
-    setTypes(chosenTypes(r.preview));
+    setTypes(pending ? ordered(r.preview, pending) : chosenTypes(r.preview));
     // The choice made for what is already here stands, while the new review still offers it.
     setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
     if (download) refocusDownload.current = true;
@@ -459,14 +508,16 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     try {
       r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing);
     } catch {
-      r = { ok: false, message: 'The posts could not be imported: the project could not be saved. Check that there is space on the disk, then try again.' };
+      r = { ok: false, message: `The ${withPosts || !preview.pages.length ? 'posts' : 'pages'} could not be imported. Try again.` };
     } finally {
       setBusy(false);
     }
     if (getState().snapshot?.workspaceKey !== opening) return close();
     if (!r.ok) {
       close();
-      return toast(r.message ?? 'The posts were not imported.', 'error');
+      // The review is used up by trying: the way back in is choosing the export or folder again, offered beside the reason.
+      const again = { label: 'Try again…', run: () => void reviewPostImport(preview.kind, preview.collection.create ? null : preview.collection.id, opening), opening };
+      return toast(r.message ?? 'The posts were not imported.', 'error', again);
     }
     // Pictures that could not be added are each listed in the dialog, which stays over the first post; otherwise the
     // dialog goes and a notice says the import is done, with its Undo.
@@ -478,12 +529,36 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     // with what to do about it above its text.
     if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening)
       setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
-    if (!r.notes?.length && !notDownloaded) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
+    const leftOut = missing.length ? `${plural(missing.length, 'picture was', 'pictures were')} left out, as the review said.` : '';
+    if (!r.notes?.length && !notDownloaded) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
   };
 
   if (done) {
     const undo = done.entryId && done.revision !== undefined ? undoAction({ entryId: done.entryId, revision: done.revision, workspaceKey: opening }) : undefined;
     const notes = done.notes ?? [];
+    // Said of posts, or of posts and pages, as the import brought them.
+    const withPagesDone = (done.importedPages ?? newPages.length) + (done.updatedPages ?? pageUpdates) > 0;
+    // Only updated, nothing new: it is an update, undone as one.
+    const noun = !(done.imported ?? n) && !(done.importedPages ?? newPages.length) ? 'update' : 'import';
+    // The posts and pages the pictures belong in, each counted once.
+    const affected = new Set([...notes.flatMap((note) => note.posts), ...missing.map((m) => m.post)]).size;
+    const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + missing.length === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without them`);
+    const dlSaid = downloadFailed ? `, ${downloadFailed === missing.length ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : '';
+    const itsHome = withPagesDone ? 'its post or page' : 'its post';
+    const menuSaid = done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? blogMenuSaid(done, offer) : '';
+    // The list of what to put back outlives the dialog: copied as plain lines, a file to a line.
+    const copyList = () =>
+      void navigator.clipboard
+        ?.writeText(
+          [
+            ...notes.map((note) => `${note.file}${note.posts.length ? ` (in ${note.posts.map((t) => `“${t}”`).join(', ')})` : ''}: ${note.reason}`),
+            ...missing.map((m) => `${m.ref.split('/').pop() || m.ref} (in “${m.post}”): ${m.problem}. ${m.ref}`)
+          ].join('\n')
+        )
+        .then(
+          () => setCopied('yes'),
+          () => setCopied('no')
+        );
     return (
       <Modal
         title={importedLabel(done.imported ?? n, done.updated ?? 0, done.importedPages ?? newPages.length, done.updatedPages ?? pageUpdates).slice(0, -1)}
@@ -500,10 +575,18 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                   close();
                 }}
               >
-                Undo import
+                {noun === 'update' ? 'Undo update' : 'Undo import'}
               </button>
             )}
             <span className="spacer" />
+            {/* Said, not only shown: the label goes back once it has been read. A copy that fails says how else to keep it. */}
+            <span className="sr-only" role="status">
+              {copied === 'yes' ? 'Copied the list.' : copied === 'no' ? 'The list could not be copied. Select the text in the dialog and copy it instead.' : ''}
+            </span>
+            {copied === 'no' && <span className="post-import-copy-failed">Could not copy: select the list and copy it.</span>}
+            <button className="btn post-import-copy" onClick={copyList} data-testid="post-import-copy-list">
+              {copied === 'yes' ? 'Copied' : 'Copy list'}
+            </button>
             <button className="btn" onClick={close}>
               Close
             </button>
@@ -512,43 +595,59 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       >
         <p className="import-result-lead" ref={resultRef} tabIndex={-1} data-testid="post-import-result-lead">
           {notes.length
-            ? `The import is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${missing.length > 0 ? `, and ${missing.length.toLocaleString()} more ${missing.length === 1 ? 'was' : 'were'} left out during review` : ''}, so `
-            : `The import is done, but ${plural(missing.length, 'picture was', 'pictures were')} left out during review${downloadFailed ? `, ${downloadFailed === missing.length ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : ''}, so `}
-          {notes.length + missing.length === 1 ? 'its post or page shows without it' : 'their posts and pages show without them'}.
-        </p>
-        {(done.addedToNavigation !== undefined || done.addedToFooter !== undefined) && <p className="import-result-steps">{blogMenuSaid(done, offer)}</p>}
-        <p className="import-result-steps">
-          {!notes.length
-            ? `To put ${missing.length === 1 ? 'it' : 'them'} back, add ${missing.length === 1 ? 'the picture' : 'each picture'} to Assets, then place it in ${missing.length === 1 ? 'its post or page' : 'each listed post or page'}.`
-            : notes.length === 1
-            ? `To put it back, fix the file as described below, add it to Assets, then place it in ${notes[0].posts.length > 1 ? 'each listed post or page' : 'its post or page'}. Or undo the import, fix the file, and import again.`
-            : 'To put them back, fix each file as described below, add it to Assets, then place it in each listed post or page. Or undo the import, fix the files, and import again.'}
+            ? `The ${noun} is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${missing.length > 0 ? ` and ${missing.length.toLocaleString()} ${missing.length === 1 ? 'was' : 'were'} missing${dlSaid}` : ''}, so ${without(affected)}.`
+            : `The ${noun} is done, but ${plural(missing.length, 'missing picture was', 'missing pictures were')} left out${dlSaid}, so ${without(affected)}.`}
+          {undo ? ` Undo ${noun} takes the whole ${noun} back.` : ''}
         </p>
         {notes.length > 0 && (
-        <section className="import-review-group" aria-labelledby="post-import-not-added">
-          <ReviewHeading id="post-import-not-added">{plural(notes.length, 'picture', 'pictures')} not added</ReviewHeading>
-          <ul className="import-review">
-            {notes.map((note, i) => (
-              <li key={i} className="import-review-row refuse">
-                <div className="import-review-name">
-                  <b>{note.file}</b>
-                  {note.posts.length > 0 && <span className="muted">In {note.posts.map((t) => `“${t}”`).join(', ')}</span>}
-                </div>
-                <p className="import-review-what">
-                  <TriangleAlert className="import-review-warn" aria-hidden="true" /> <span>{note.reason.charAt(0).toUpperCase() + note.reason.slice(1)}</span>
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
+          <section className="import-review-group" aria-labelledby="post-import-not-added">
+            <ReviewHeading id="post-import-not-added">
+              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {plural(notes.length, 'picture', 'pictures')} not added
+            </ReviewHeading>
+            <p className="import-result-steps">
+              {notes.length === 1 ? 'Fix the file as described, add it to Assets, then place it in ' : 'Fix each file as described, add it to Assets, then place it in '}
+              {notes.length === 1 && notes[0].posts.length <= 1 ? `${itsHome}.` : withPagesDone ? 'each post or page it names.' : 'each post it names.'}
+            </p>
+            <ul className="import-review post-import-checks">
+              {notes.map((note, i) => (
+                <li key={i} className="import-review-row post-import-row">
+                  <div className="import-review-name">
+                    <b>{note.file}</b>
+                    {note.posts.length > 0 && <span className="muted">In {note.posts.map((t) => `“${t}”`).join(', ')}</span>}
+                  </div>
+                  <p className="import-review-what">
+                    <span>{note.reason.charAt(0).toUpperCase() + note.reason.slice(1)}</span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {missing.length > 0 && (
           // What the review already said would be left out stays on the list of what to put back.
           <section className="import-review-group" aria-labelledby="post-import-left-out">
-            <ReviewHeading id="post-import-left-out">{plural(missing.length, 'picture', 'pictures')} left out, as the review said</ReviewHeading>
-            {missingList}
+            <ReviewHeading id="post-import-left-out">
+              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {plural(missing.length, 'missing picture', 'missing pictures')} left out
+            </ReviewHeading>
+            <p className="import-result-steps">{missing.length === 1 ? `Find the picture, add it to Assets, then place it in ${itsHome}.` : `Find each picture, add it to Assets, then place it in the ${withPagesDone ? 'post or page' : 'post'} it names.`}</p>
+            {/* The same rows as the pictures not added: the file, where it goes, what is wrong, then where it was. */}
+            <ul className="import-review post-import-checks">
+              {missing.map((m, i) => (
+                <li key={i} className="import-review-row post-import-row">
+                  <div className="import-review-name">
+                    <b>{m.ref.split('/').pop() || m.ref}</b>
+                    <span className="muted">In “{m.post}”</span>
+                  </div>
+                  <p className="import-review-what">
+                    <span>{m.problem.charAt(0).toUpperCase() + m.problem.slice(1)}.</span>
+                  </p>
+                  <span className="import-review-meta">{m.ref}</span>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
+        {menuSaid && <p className="import-result-steps import-result-menu">{menuSaid}</p>}
       </Modal>
     );
   }
@@ -558,7 +657,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const where = preview.collection.create ? `${preview.collection.name}, a new collection at ${preview.collection.route}` : `${preview.collection.name} at ${preview.collection.route}`;
   const toCheck = fresh.filter(needsCheck);
   const routine = fresh.filter((p) => !needsCheck(p));
-  const newTerms = [chosen.newTerms.categories.length ? `${chosen.newTerms.categories.length === 1 ? 'Category' : 'Categories'}: ${chosen.newTerms.categories.join(', ')}` : '', chosen.newTerms.tags.length ? `${chosen.newTerms.tags.length === 1 ? 'Tag' : 'Tags'}: ${chosen.newTerms.tags.join(', ')}` : ''].filter(Boolean);
+  const newTerms = [chosen.newTerms.categories.length ? `${chosen.newTerms.categories.length === 1 ? 'Category' : 'Categories'}: ${someOf(chosen.newTerms.categories)}` : '', chosen.newTerms.tags.length ? `${chosen.newTerms.tags.length === 1 ? 'Tag' : 'Tags'}: ${someOf(chosen.newTerms.tags)}` : ''].filter(Boolean);
   // Reasons naming many items keep the summary to their counts; every name is in the list under it.
   const skippedLong = preview.skipped.join(' ').length > 240;
   const missingLabel = `${plural(missing.length, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
@@ -582,29 +681,40 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const pagesToCheck = newPages.filter(pageNeedsCheck);
   const routinePages = newPages.filter((p) => !pagesToCheck.includes(p));
   // Updating a post puts what reading it changed over the one already here: those are shown in full.
-  const updatedToCheck = updating ? already.filter((p) => !p.unread && needsCheck(p)) : [];
+  // One whose text could not be read stays as it is, and says why, with them.
+  const updatedToCheck = updating ? already.filter((p) => p.unread || needsCheck(p) || (p.draftHere !== undefined && p.draft !== p.draftHere)) : [];
   // A page updating leaves as it is shows why.
-  const updatedPagesToCheck = updating ? pagesHere.filter((p) => p.unread || p.kept || pageNeedsCheck(p)) : [];
-  const unreadPages = pagesHere.filter((p) => p.unread).length;
-  const pagesHereLabel = `${plural(pagesHere.length, 'page is', 'pages are')} already in the project${
-    !updating
-      ? `, so ${pagesHere.length === 1 ? 'it' : 'they'} will be ${leftAs(pagesHere.length)}`
-      : !unreadPages && !homeKept
-        ? `, so ${pagesHere.length === 1 ? 'it' : 'they'} will be updated from ${fromSource}`
-        : `: ${[`${pageUpdates.toLocaleString()} will be updated from ${fromSource}`, unreadPages ? `${unreadPages.toLocaleString()} whose text could not be read will be ${leftAs(unreadPages)}` : '', homeKept ? 'the Home page will be left as it is' : ''].filter(Boolean).join(', and ')}`
-  }`;
+  const updatedPagesToCheck = updating ? pagesHere.filter((p) => p.unread || p.kept || pageNeedsCheck(p) || (p.draftHere !== undefined && p.draft !== p.draftHere)) : [];
+  // A fold of what is already here counts the rows inside it, those shown open above it being "other".
+  const hereFold = (k: number, other: boolean, one: string, many: string) => `${plural(k, `${other ? 'other ' : ''}${one} already here`, `${other ? 'other ' : ''}${many} already here`)}, ${updating ? `updated from ${fromSource}` : leftAs(k)}`;
+  const postsHereRest = already.filter((p) => !updatedToCheck.includes(p));
+  // What updating does to whether each is published: the export's say over the one here (#2276).
+  const statusChanged = (want: boolean) => (updating ? [...already, ...pagesHere].filter((p) => !p.unread && !('kept' in p && p.kept) && p.draftHere !== undefined && p.draft === want && p.draftHere !== want).length : 0);
+  const toDrafts = statusChanged(true);
+  const toPublished = statusChanged(false);
+  // Before Update is chosen, what it would do to whether they are published, from the review's own say (#2276).
+  const flips = (want: boolean) => [...preview.posts, ...preview.pages].filter((p) => p.existing && !p.unread && !('kept' in p && p.kept) && p.draftHere !== undefined && p.draft === want && p.draftHere !== want).length;
+  const wouldDraft = flips(true);
+  const wouldPublish = flips(false);
+  // Each one updating takes off the site or puts on it says so in its row.
+  const statusNote = (p: { draft: boolean; draftHere?: boolean; unread?: boolean; kept?: boolean }) =>
+    !updating || p.unread || p.kept || p.draftHere === undefined || p.draft === p.draftHere ? '' : p.draft ? 'Updating makes it a draft, so it comes off the site at the next publish.' : 'Updating publishes it at the next publish.';
+  const pagesHereRest = pagesHere.filter((p) => !updatedPagesToCheck.includes(p));
+  // Ruled lists of what needs a look, under a heading that counts them.
+  const checkGroup = (id: string, heading: string, rows: ReactNode) => (
+    <section className="import-review-group" aria-labelledby={id}>
+      <ReviewHeading id={id}>{heading}</ReviewHeading>
+      <ul className="import-review post-import-checks">{rows}</ul>
+    </section>
+  );
+  const checkHeading = (k: number, one: string, many: string) => (k === 1 ? `Check this ${one}` : `Check these ${plural(k, one, many)}`);
   const posts = (
     <>
-      {toCheck.length > 0 && (
-        <section className="import-review-group" aria-labelledby="post-import-check">
-          <ReviewHeading id="post-import-check">{toCheck.length === 1 ? 'Check this post' : `Check these ${plural(toCheck.length, 'post', 'posts')}`}</ReviewHeading>
-          <ul className="import-review">
-            {toCheck.map((p, i) => (
-              <PostRow key={i} p={p} language={language} />
-            ))}
-          </ul>
-        </section>
-      )}
+      {/* Everything with something to read first, posts then pages; what comes in as it is after, folded when long. */}
+      {toCheck.length > 0 && checkGroup('post-import-check', checkHeading(toCheck.length, 'post', 'posts'), toCheck.map((p, i) => <PostRow key={i} p={p} language={language} />))}
+      {updatedToCheck.length > 0 && checkGroup('post-import-check-updated', updatedToCheck.length === 1 ? 'Check this post already here' : `Check these ${plural(updatedToCheck.length, 'post', 'posts')} already here`, updatedToCheck.map((p, i) => <PostRow key={i} p={statusNote(p) ? { ...p, notes: [statusNote(p), ...p.notes] } : p} language={language} />))}
+      {pagesToCheck.length > 0 && checkGroup('post-import-pages-check', checkHeading(pagesToCheck.length, 'page', 'pages'), pagesToCheck.map((p, i) => <PageRow key={i} p={p} />))}
+      {updatedPagesToCheck.length > 0 && checkGroup('post-import-pages-check-updated', updatedPagesToCheck.length === 1 ? 'Check this page already here' : `Check these ${plural(updatedPagesToCheck.length, 'page', 'pages')} already here`, updatedPagesToCheck.map((p, i) => <PageRow key={i} p={statusNote(p) ? { ...p, notes: [statusNote(p), ...p.notes] } : p} />))}
       {routine.length > 0 &&
         (() => {
           const label = `${plural(routine.length, toCheck.length ? 'other new post comes' : already.length ? 'new post comes' : 'post comes', toCheck.length ? 'other new posts come' : already.length ? 'new posts come' : 'posts come')} in as ${routine.length === 1 ? 'it is' : 'they are'}`;
@@ -620,28 +730,6 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             </section>
           );
         })()}
-      {already.length > 0 && (
-        <ReviewDisclosure className="import-review-group" summary={here} testId="post-import-existing">
-          {updatedToCheck.length > 0 && (
-            <ul className="import-review">
-              {updatedToCheck.map((p, i) => (
-                <PostRow key={i} p={p} language={language} />
-              ))}
-            </ul>
-          )}
-          <PlainPosts posts={already.filter((p) => !updatedToCheck.includes(p))} language={language} />
-        </ReviewDisclosure>
-      )}
-      {pagesToCheck.length > 0 && (
-        <section className="import-review-group" aria-labelledby="post-import-pages-check">
-          <ReviewHeading id="post-import-pages-check">{pagesToCheck.length === 1 ? 'Check this page' : `Check these ${plural(pagesToCheck.length, 'page', 'pages')}`}</ReviewHeading>
-          <ul className="import-review">
-            {pagesToCheck.map((p, i) => (
-              <PageRow key={i} p={p} />
-            ))}
-          </ul>
-        </section>
-      )}
       {routinePages.length > 0 &&
         (() => {
           const label = `${plural(routinePages.length, pagesToCheck.length ? 'other page comes' : 'page comes', pagesToCheck.length ? 'other pages come' : 'pages come')} in as ${routinePages.length === 1 ? 'it is' : 'they are'}`;
@@ -657,19 +745,227 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             </section>
           );
         })()}
-      {pagesHere.length > 0 && (
-        <ReviewDisclosure className="import-review-group" summary={pagesHereLabel} testId="post-import-pages-existing">
-          {updatedPagesToCheck.length > 0 && (
-            <ul className="import-review">
-              {updatedPagesToCheck.map((p, i) => (
-                <PageRow key={i} p={p} />
-              ))}
-            </ul>
-          )}
-          <PlainPages pages={pagesHere.filter((p) => !updatedPagesToCheck.includes(p))} />
+      {postsHereRest.length > 0 && (
+        <ReviewDisclosure className="import-review-group" summary={hereFold(postsHereRest.length, updatedToCheck.length > 0, 'post', 'posts')} testId="post-import-existing">
+          <PlainPosts posts={postsHereRest} language={language} />
+        </ReviewDisclosure>
+      )}
+      {pagesHereRest.length > 0 && (
+        <ReviewDisclosure className="import-review-group" summary={hereFold(pagesHereRest.length, updatedPagesToCheck.length > 0, 'page', 'pages')} testId="post-import-pages-existing">
+          <PlainPages pages={pagesHereRest} />
         </ReviewDisclosure>
       )}
     </>
+  );
+  // What the old addresses come to: the posts' and pages' own and the posts' categories' and tags' archives, counted
+  // together. Those kept for drafts start working once their posts or pages are published; those of a term no published
+  // post is filed under yet, once one is.
+  const addressesLost = postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length;
+  const addressesSaid = (() => {
+    const pending = postAddresses.pending + preview.pageAddresses.pending;
+    const filing = chosen.archiveRedirects.pending;
+    const now = postAddresses.kept + preview.pageAddresses.kept + chosen.archiveRedirects.kept - pending - filing;
+    const later = [
+      pending ? `${pending.toLocaleString()} once ${pending === 1 ? `its ${postAddresses.pending ? 'post' : 'page'} is` : `their ${!preview.pageAddresses.pending ? 'posts are' : !postAddresses.pending ? 'pages are' : 'posts and pages are'}`} published` : '',
+      filing ? `${filing.toLocaleString()} once a post filed under ${filing === 1 ? 'its category or tag' : 'their categories or tags'} is published` : ''
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    // None kept at all, only lost: the loss says it whole rather than after a "None keep working".
+    if (!now && !later) return addressesLost ? '' : 'None keep working';
+    return now ? `${plural(now, 'keeps', 'keep')} working${later ? ` · ${later}` : ''}` : `${later.charAt(0).toUpperCase()}${later.slice(1)}`;
+  })();
+  // The pages a choice puts the export's over: Home, and the starter's pages it replaces (#2155, #3097).
+  const replaced = [
+    preview.frontPage?.into ? (preview.frontPage.sections ? `Home’s title and search settings, by those of “${preview.frontPage.title}”, whose text goes below Home’s ${plural(preview.frontPage.sections, 'section', 'sections')}` : `Home’s title, text and search settings, by those of “${preview.frontPage.title}”`) : '',
+    ...(preview.starterPages ?? []).filter((sp) => sp.into).map((sp) => `The starter’s “${sp.starter}” at ${sp.route}, and its sections, by “${sp.title}”`)
+  ].filter(Boolean);
+  // A page choice offered, the row is there whichever is chosen, so choosing never moves the choices under it.
+  const offersPages = !blocked && (!!preview.frontPage || !!preview.starterPages?.length);
+  // Where a page of its own comes in, said before it is chosen: the review in hand has it only while it is chosen.
+  for (const pg of preview.pages) if (!pg.existing && pg.oldPath && pg.route !== pg.oldPath) landed.current.set(pg.oldPath, pg.route);
+  const landsAt = (old: string) => landed.current.get(old);
+  // The first list of what to check, and the one that says why an old address is lost: where the summary's counts lead.
+  const checkFirst = toCheck.length ? 'post-import-check' : updatedToCheck.length ? 'post-import-check-updated' : pagesToCheck.length ? 'post-import-pages-check' : 'post-import-pages-check-updated';
+  const lostAt = blocked || nothing ? '' : [...toCheck, ...updatedToCheck].some((p) => p.notes.length) && postAddresses.lost ? (toCheck.length ? 'post-import-check' : 'post-import-check-updated') : preview.pageAddresses.lost && pagesToCheck.length ? 'post-import-pages-check' : '';
+  // A count in the summary that leads to its list: the list's heading scrolls into view and takes focus.
+  const jump = (id: string, text: string, label: string) => (
+    <button
+      type="button"
+      className="link-btn import-summary-jump"
+      aria-label={label}
+      onClick={() => {
+        const to = document.getElementById(id);
+        if (!to) return;
+        to.tabIndex = -1;
+        to.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        to.focus({ preventScroll: true });
+      }}
+    >
+      {text}
+    </button>
+  );
+  const checkCount = [toCheck.length + updatedToCheck.length ? plural(toCheck.length + updatedToCheck.length, 'post', 'posts') : '', pagesToCheck.length + updatedPagesToCheck.length ? plural(pagesToCheck.length + updatedPagesToCheck.length, 'page', 'pages') : ''].filter(Boolean).join(' and ');
+  // An option and what it does, said before it is chosen; `warn` marks one that puts the export over what is here.
+  const option = (input: ReactNode, label: ReactNode, note: string, noteId: string, warn = false) => (
+    <span className={`post-import-option${warn ? ' warn' : ''}`}>
+      <label>
+        {input} {label}
+      </label>
+      <span className="post-import-option-note" id={noteId}>
+        {warn && <TriangleAlert className="import-review-warn" aria-hidden="true" />}
+        {note}
+      </span>
+    </span>
+  );
+  // Enter chooses a radio, as Space and the arrows do.
+  const enterChooses = (choose: () => void) => (e: KeyboardEvent<HTMLInputElement>) => enterToggles(e, choose);
+  const kindsHere = already.length && pagesHere.length ? 'posts and pages' : pagesHere.length ? 'pages' : 'posts';
+  const choices = [
+    hereCount > 0 && (
+      <div key="existing" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-existing-title-${preview.id}`}>{`The ${kindsHere} already in the project`}</h4>
+        {/* Each group is named by its visible title, so Tab into it says what the choice is about. */}
+        <span className="post-import-options" role="radiogroup" aria-labelledby={`post-import-existing-title-${preview.id}`}>
+          {option(
+            <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'skip'} disabled={busy || reading} onChange={() => setExisting('skip')} onKeyDown={enterChooses(() => setExisting('skip'))} aria-describedby={`post-import-skip-${preview.id}`} />,
+            'Skip them',
+            `They stay as they are, with any changes made to them here.`,
+            `post-import-skip-${preview.id}`
+          )}
+          {option(
+            <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'update'} disabled={busy || reading} onChange={() => setExisting('update')} onKeyDown={enterChooses(() => setExisting('update'))} aria-describedby={`post-import-update-${preview.id}`} data-testid="post-import-update" />,
+            `Update them from ${fromSource}`,
+            `Their text and settings come in again from ${fromSource}, over any changes made to them here.${wouldDraft ? ` ${plural(wouldDraft, 'published one becomes a draft', 'published ones become drafts')}.` : ''}${wouldPublish ? ` ${plural(wouldPublish, 'draft is', 'drafts are')} published.` : ''}`,
+            `post-import-update-${preview.id}`,
+            existing === 'update'
+          )}
+        </span>
+      </div>
+    ),
+    offersTypes && (
+      <div key="types" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-types-title-${preview.id}`}>
+          Post types
+        </h4>
+        <span className="post-import-types" role="group" aria-labelledby={`post-import-types-title-${preview.id}`} data-testid="post-import-types" ref={typesRef}>
+          {preview.postTypes!.map((t) => (
+            <label key={t.type}>
+              <input
+                type="checkbox"
+                checked={types.includes(t.type)}
+                disabled={busy || reading || !t.count}
+                onChange={(e) => setTypes(ordered(preview, e.target.checked ? [...types, t.type] : types.filter((x) => x !== t.type)))}
+                onKeyDown={(e) => enterToggles(e, () => setTypes(ordered(preview, types.includes(t.type) ? types.filter((x) => x !== t.type) : [...types, t.type])))}
+              />{' '}
+              {typeLabel(t.type)} <span className="muted">{t.count.toLocaleString()}</span>
+            </label>
+          ))}
+        </span>
+        <span className="post-import-types-where">{`The ticked types come in as posts, in ${where}.`}</span>
+      </div>
+    ),
+    !blocked && preview.frontPage && (
+      <div key="front" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-front-title-${preview.id}`}>{`The old front page, “${preview.frontPage.title}”`}</h4>
+        <span className="post-import-options" role="radiogroup" aria-labelledby={`post-import-front-title-${preview.id}`} data-testid="post-import-front-page" ref={frontRef}>
+          {[false, true].map((into) => (
+            <Fragment key={String(into)}>
+              {option(
+                <input type="radio" name={`post-import-front-${preview.id}`} checked={preview.frontPage!.into === into} disabled={busy || reading} onChange={() => void reread({ intoHome: into, from: 'front' })} onKeyDown={enterChooses(() => preview.frontPage!.into !== into && void reread({ intoHome: into, from: 'front' }))} aria-describedby={`post-import-front-${preview.id}-${into}`} />,
+                into ? 'Add to Home (/)' : 'A page of its own',
+                !into
+                  ? `It becomes a new page${landsAt('/') ? ` at ${landsAt('/')}` : ''}, and Home stays as it is.`
+                  : preview.frontPage!.sections
+                    ? `Its text goes below Home’s ${plural(preview.frontPage!.sections, 'section', 'sections')}, which all stay, and its title and any search settings replace Home’s.`
+                    : 'Its text, title and any search settings replace Home’s.',
+                `post-import-front-${preview.id}-${into}`,
+                into && preview.frontPage!.into
+              )}
+            </Fragment>
+          ))}
+        </span>
+      </div>
+    ),
+    !blocked && !!preview.starterPages?.length && (
+      <div key="starters" className="post-import-starters" ref={startersRef} data-testid="post-import-starter-pages">
+        {preview.starterPages.map((sp) => (
+          <div key={sp.key} className="post-import-choice">
+            <h4 className="post-import-choice-title" id={`post-import-starter-title-${preview.id}-${sp.key}`}>{`“${sp.title}”, at the address of the starter’s “${sp.starter}”`}</h4>
+            <span className="post-import-options" role="radiogroup" aria-labelledby={`post-import-starter-title-${preview.id}-${sp.key}`} data-starter-key={sp.key}>
+              {[false, true].map((into) => {
+                const choose = () => {
+                  const others = (preview.starterPages ?? []).filter((o) => o.into && o.key !== sp.key).map((o) => o.key);
+                  void reread({ replaceStarter: into ? [...others, sp.key] : others, from: `starter:${sp.key}` });
+                };
+                return (
+                  <Fragment key={String(into)}>
+                    {option(
+                      <input type="radio" name={`post-import-starter-${preview.id}-${sp.key}`} checked={sp.into === into} disabled={busy || reading} onChange={choose} onKeyDown={enterChooses(() => sp.into !== into && choose())} aria-describedby={`post-import-starter-${preview.id}-${sp.key}-${into}`} />,
+                      into ? `Replace the starter’s “${sp.starter}” (${sp.route})` : 'A page of its own',
+                      into
+                        ? `It takes the starter page’s place at ${sp.route}: that page’s sections go, and every link to it leads here.`
+                        : landsAt(sp.route)
+                          ? `It comes in at ${landsAt(sp.route)}, and the starter’s “${sp.starter}” keeps ${sp.route}, so the old site’s links to ${sp.route} lead there.`
+                          : `It gets an address of its own, and the starter’s “${sp.starter}” stays at ${sp.route}.`,
+                      `post-import-starter-${preview.id}-${sp.key}-${into}`,
+                      into && sp.into
+                    )}
+                  </Fragment>
+                );
+              })}
+            </span>
+          </div>
+        ))}
+      </div>
+    ),
+    !blocked && offersMenu && (
+      <div key="menu" className="post-import-choice">
+        <h4 className="post-import-choice-title">Site menus</h4>
+        <label className="post-import-menu">
+          <input type="checkbox" checked={toMenu} disabled={busy || reading} onChange={(e) => setToMenu(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))} /> {blogMenuLabel(offer)}
+        </label>
+      </div>
+    )
+  ].filter(Boolean);
+  // One place says what the dialog is doing, there from the start so each change is announced (WCAG 4.1.3).
+  const status = busy
+    ? `${!n && !newPages.length ? 'Updating' : 'Importing'}… This can take a minute with many pictures.`
+    : downloading
+      ? `Downloading the pictures from ${hosts.join(', ')}…`
+      : reading
+        ? `Reading ${fromSource} again…`
+        : '';
+  const statusLine = (
+    <span className="post-import-status" role="status" data-testid="post-import-status">
+      {(busy || reading) && <Spinner decorative />}
+      {status}
+    </span>
+  );
+  // The pictures the posts show that are not there: listed, and the ones the old site may still have offered to download.
+  const downloads = (offered > 0 || downloadFailed > 0 || downloaded > 0) && !blocked && !nothing;
+  const picturesSection = (missing.length > 0 || downloads) && (
+    <section className="import-review-group post-import-missing" aria-labelledby="post-import-missing" data-testid={downloads ? 'post-import-download' : undefined}>
+      <ReviewHeading id="post-import-missing">
+        {missing.length > 0 ? <TriangleAlert className="import-review-warn" aria-hidden="true" /> : <Download aria-hidden="true" />} {missing.length > 0 ? missingLabel : 'Pictures from the old site'}
+      </ReviewHeading>
+      {(downloaded > 0 || downloadFailed > 0) && (
+        <p className="post-import-download-result" ref={(el) => void (downloadedRef.current = el)} tabIndex={-1} data-testid="post-import-download-result">
+          {[downloaded ? `${plural(downloaded, 'picture was', 'pictures were')} downloaded, and ${downloaded === 1 ? 'is' : 'are'} added to Assets when you ${!n && !newPages.length ? 'update' : 'import'}.` : '', downloadFailed ? `${plural(downloadFailed, 'picture', 'pictures')} could not be downloaded: ${downloadFailed === 1 ? 'it is' : 'they are'} listed below, with why.` : ''].filter(Boolean).join(' ')}
+        </p>
+      )}
+      {missing.length > 0 && (missing.length <= 3 ? missingList : <ReviewDisclosure className="post-import-missing-all" summary={`Show the ${plural(missing.length, 'picture', 'pictures')}`}>{missingList}</ReviewDisclosure>)}
+      {downloads && offered > 0 && (
+        <div className="post-import-download-apply">
+          <button className="btn btn-sm" ref={downloadRef} data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || typesChanged}>
+            <Download aria-hidden="true" /> {downloading ? 'Downloading…' : `Download ${plural(offered, 'picture', 'pictures')}`}
+          </button>
+          <span className="post-import-download-what">
+            {offered === missing.length ? (offered === 1 ? 'It may still be' : 'They may still be') : `${plural(offered, 'of them', 'of them')} may still be`} on {hosts.join(', ')}. Downloading asks {hosts.length === 1 ? 'that site' : 'those sites'} for {offered === 1 ? 'this picture' : 'these pictures'} only, over a secure connection, and adds {offered === 1 ? 'it' : 'them'} to Assets when you {!n && !newPages.length ? 'update' : 'import'}.
+          </span>
+        </div>
+      )}
+    </section>
   );
   return (
     <Modal
@@ -694,17 +990,38 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       wide
       footer={
         blocked || nothing ? (
-          <button className="btn" onClick={cancel}>
-            Close
-          </button>
+          <>
+            {statusLine}
+            <span className="post-import-actions">
+              <button className="btn" onClick={cancel}>
+                Close
+              </button>
+            {(typesChanged || readingTypes) && (
+              // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
+              <button className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
+                {readingTypes ? 'Reading…' : 'Update review'}
+              </button>
+            )}
+            </span>
+          </>
         ) : (
           <>
+            {statusLine}
+            <span className="post-import-actions">
             <button className="btn" onClick={cancel} disabled={busy}>
               Cancel
             </button>
-            <button className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading || typesChanged}>
-              {busy ? 'Importing…' : importLabel(n, updates, newPages.length, pageUpdates)}
-            </button>
+            {typesChanged || readingTypes ? (
+              // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
+              <button className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
+                {readingTypes ? 'Reading…' : 'Update review'}
+              </button>
+            ) : (
+              <button className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading}>
+                {busy ? (!n && !newPages.length ? 'Updating…' : 'Importing…') : importLabel(n, updates, newPages.length, pageUpdates)}
+              </button>
+            )}
+            </span>
           </>
         )
       }
@@ -722,28 +1039,71 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       )}
       <ReviewSummary
         focusFirst={!blocked}
-        rows={[
-          withPosts && [already.length ? 'New posts' : 'Posts', !n ? 'None' : [plural(n - drafts, 'published', 'published'), drafts ? plural(drafts, 'draft', 'drafts') : ''].filter(Boolean).join(' · ')],
-          preview.pages.length > 0 && [
-            'Pages',
+        rows={summaryGroups(
+          [
+          // What comes in, and where to.
+          // Nothing new: the title and Already here say so once, without a row of Nones.
+          withPosts &&
+            !nothing && [
+            already.length ? 'New posts' : 'Posts',
+            !n ? (
+              'None'
+            ) : (
+              <>
+                {[plural(n - drafts, 'published', 'published'), drafts ? plural(drafts, 'draft', 'drafts') : ''].filter(Boolean).join(' · ')}
+                {heldBack > 0 &&
+                  (preview.kind === 'wordpress' ? (
+                    <span className="import-summary-replaced">{`, ${heldBack === drafts ? (heldBack === 1 ? 'it' : 'all') : `${heldBack.toLocaleString()} of them`} published on the old site`}</span>
+                  ) : (
+                    `, ${heldBack === drafts ? (heldBack === 1 ? 'it' : 'all') : `${heldBack.toLocaleString()} of them`} kept as ${heldBack === 1 ? 'a draft' : 'drafts'} on import`
+                  ))}
+              </>
+            )
+          ],
+          withPosts && ['Into', where],
+          !nothing &&
+            preview.pages.length > 0 && [
+            pagesHere.length ? 'New pages' : 'Pages',
             <span data-testid="post-import-pages-count">
-              {[!newPages.length ? 'None new' : [plural(newPages.length - pageDrafts, 'published', 'published'), pageDrafts ? plural(pageDrafts, 'draft', 'drafts') : ''].filter(Boolean).join(' · '), pagesHere.length ? `${pagesHere.length.toLocaleString()} already here` : ''].filter(Boolean).join(' · ')}
+              {/* Those already here are counted once, with the posts, under Already here. */}
+              {!newPages.length ? 'None' : [plural(newPages.length - pageDrafts, 'published', 'published'), pageDrafts ? plural(pageDrafts, 'draft', 'drafts') : ''].filter(Boolean).join(' · ')}
             </span>
           ],
+          ],
+          [
+          // What it changes of what is here.
           hereCount > 0 && [
             'Already here',
-            <>
-              <span data-testid="post-import-existing-count">{alreadyLabel}.</span>
-              <span className="post-import-existing" role="radiogroup" aria-label={`What to do with the ${already.length && pagesHere.length ? 'posts and pages' : pagesHere.length ? 'pages' : 'posts'} already in the project`}>
-                <label>
-                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'skip'} disabled={busy || reading} onChange={() => setExisting('skip')} /> Skip them
-                </label>
-                <label>
-                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'update'} disabled={busy || reading} onChange={() => setExisting('update')} data-testid="post-import-update" /> Update them from {fromSource}
-                </label>
-              </span>
-            </>
+            <span data-testid="post-import-existing-count">
+              {alreadyLabel}.
+              {updating && !blocked && updates + pageUpdates > 0 && (
+                <span className="import-summary-replaced">
+                  {unreadAll || homeKept ? ' Changes made here to the ones updated are lost' : ' Changes made to them here are lost'}
+                  {toDrafts ? `, and ${plural(toDrafts, 'published one becomes a draft', 'published ones become drafts')}` : ''}.
+                </span>
+              )}
+              {updating && !blocked && toPublished > 0 && ` ${plural(toPublished, 'draft is', 'drafts are')} published.`}
+            </span>
           ],
+          (replaced.length > 0 || offersPages) && [
+            'Replaced',
+            replaced.length ? (
+              <ul className="import-summary-list" data-testid="post-import-replaced">
+                {replaced.map((r) => (
+                  <li key={r} className="import-summary-replaced">
+                    {r}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              'None'
+            )
+          ],
+          !blocked && !nothing && offersMenu && ['Site menus', toMenu ? blogMenuLabel(offer).replace(/^Add /, 'Adds ') : 'Left as they are'],
+          !!checkCount && !blocked && !nothing && ['To check', jump(checkFirst, `${checkCount}, listed below`, `${checkCount} to check: go to the list`)],
+          ],
+          [
+          // What is lost on the way in.
           (chosen.pictures > 0 || missing.length > 0) && [
             'Pictures',
             <>
@@ -751,128 +1111,30 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               {!!chosen.downloads?.downloaded && <span data-testid="post-import-downloaded">{` (${chosen.downloads.downloaded.toLocaleString()} downloaded from the old site)`}</span>}
               {missing.length > 0 && (
                 <>
-                  {' · '}
-                  <span className="import-summary-loss">{missing.length.toLocaleString()} {missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}</span>
+                  <span className="import-summary-loss">
+                    {'\u00a0· '}
+                    {jump('post-import-missing', `${missing.length.toLocaleString()} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}`, `${plural(missing.length, 'picture', 'pictures')} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}: go to the list`)}
+                  </span>
+                  {offered > 0 && !blocked && (
+                    <>
+                      {' · '}
+                      {jump('post-import-missing', `${offered === missing.length ? (offered === 1 ? 'it' : 'all') : offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`, `${plural(offered, 'picture', 'pictures')} may be downloaded from ${hosts.join(', ')}: go to Download`)}
+                    </>
+                  )}
                 </>
               )}
             </>
           ],
-          // Each reason as the reader gave it: one may cover several items, so they are listed rather than counted.
-          preview.skipped.length > 0 && [
-            'Not imported',
-            <ul className="import-summary-list">
-              {(skippedLong ? preview.skipped.map((s) => s.replace(NAMES, '')) : preview.skipped).map((s, i) => (
-                <li key={i}>{s}</li>
-              ))}
-            </ul>
-          ],
-          offersTypes && [
-            'Post types',
-            <>
-              <span className="post-import-types" role="group" aria-label="Post types to import" data-testid="post-import-types" ref={typesRef}>
-                {preview.postTypes!.map((t) => (
-                  <label key={t.type}>
-                    <input
-                      type="checkbox"
-                      checked={types.includes(t.type)}
-                      disabled={busy || reading || !t.count}
-                      onChange={(e) => setTypes(ordered(preview, e.target.checked ? [...types, t.type] : types.filter((x) => x !== t.type)))}
-                      onKeyDown={(e) => enterToggles(e, () => setTypes(ordered(preview, types.includes(t.type) ? types.filter((x) => x !== t.type) : [...types, t.type])))}
-                    />{' '}
-                    {typeLabel(t.type)} <span className="muted">{t.count.toLocaleString()}</span>
-                  </label>
-                ))}
-              </span>
-              {(typesChanged || (reading && !downloading)) && (
-                <span className="post-import-types-apply">
-                  <button className="btn btn-sm" data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
-                    {reading ? 'Reading…' : 'Update review'}
-                  </button>
-                  <span className="muted" role="status">
-                    {reading ? 'Reading the export again with the ticked types.' : 'The review shows the ticked types once it is updated.'}
-                  </span>
-                </span>
-              )}
-            </>
-          ],
-          preview.frontPage && [
-            'Front page',
-            <>
-              <span className="post-import-existing" role="radiogroup" aria-label={`Where the front page “${preview.frontPage.title}” goes`} data-testid="post-import-front-page" ref={frontRef}>
-                {[false, true].map((into) => (
-                  <label key={String(into)}>
-                    <input type="radio" name={`post-import-front-${preview.id}`} checked={preview.frontPage!.into === into} disabled={busy || reading} onChange={() => void reread({ intoHome: into, from: 'front' })} /> {into ? 'Add to Home (/)' : 'A page of its own'}
-                  </label>
-                ))}
-              </span>
-              <span className="muted" role="status">
-                {reading
-                  ? 'Reading the export again.'
-                  : !preview.frontPage.into
-                    ? `“${preview.frontPage.title}” becomes a new page, and Home stays as it is.`
-                    : preview.frontPage.sections
-                      ? `Its text goes below Home’s ${plural(preview.frontPage.sections, 'section', 'sections')}, which all stay. Home takes its title and any search settings.`
-                      : 'Home takes its title, text and any search settings.'}
-              </span>
-            </>
-          ],
-          !!preview.starterPages?.length && [
-            preview.starterPages.length === 1 ? 'Starter page' : 'Starter pages',
-            <span className="post-import-starters" ref={startersRef} data-testid="post-import-starter-pages">
-              {preview.starterPages.map((sp) => (
-                <span key={sp.key} className="post-import-starter">
-                  <span className="post-import-existing" role="radiogroup" aria-label={`Where “${sp.title}” goes`} data-starter-key={sp.key}>
-                    {[false, true].map((into) => (
-                      <label key={String(into)}>
-                        <input
-                          type="radio"
-                          name={`post-import-starter-${preview.id}-${sp.key}`}
-                          checked={sp.into === into}
-                          disabled={busy || reading}
-                          onChange={() => {
-                            const others = (preview.starterPages ?? []).filter((o) => o.into && o.key !== sp.key).map((o) => o.key);
-                            void reread({ replaceStarter: into ? [...others, sp.key] : others, from: `starter:${sp.key}` });
-                          }}
-                        />{' '}
-                        {into ? `Replace the starter’s “${sp.starter}” (${sp.route})` : 'A page of its own'}
-                      </label>
-                    ))}
-                  </span>
-                  <span className="muted" role="status">
-                    {reading
-                      ? 'Reading the export again.'
-                      : sp.into
-                        ? `“${sp.title}” takes the place of the starter’s “${sp.starter}” page at ${sp.route}: its sections go, and every link to it leads here.`
-                        : `“${sp.title}” gets an address of its own, and the starter’s “${sp.starter}” page stays at ${sp.route}.`}
-                  </span>
-                </span>
-              ))}
-            </span>
-          ],
-          withPosts && ['Into', where],
-          ['From', sourceOf(preview)],
           (postAddresses.kept > 0 || postAddresses.lost > 0 || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
             'Old addresses',
             <>
-              {(() => {
-                // The posts' and pages' old addresses and the posts' categories' and tags' archives, counted together.
-                // Those kept for drafts start working once their posts or pages are published; those of a term no
-                // published post is filed under yet, once one is.
-                const pending = postAddresses.pending + preview.pageAddresses.pending;
-                const filing = chosen.archiveRedirects.pending;
-                const now = postAddresses.kept + preview.pageAddresses.kept + chosen.archiveRedirects.kept - pending - filing;
-                const later = [
-                  pending ? `${pending.toLocaleString()} once ${pending === 1 ? `its ${postAddresses.pending ? 'post' : 'page'} is` : `their ${!preview.pageAddresses.pending ? 'posts are' : !postAddresses.pending ? 'pages are' : 'posts and pages are'}`} published` : '',
-                  filing ? `${filing.toLocaleString()} once a post filed under ${filing === 1 ? 'its category or tag' : 'their categories or tags'} is published` : ''
-                ]
-                  .filter(Boolean)
-                  .join(' · ');
-                return now ? `${plural(now, 'keeps', 'keep')} working${later ? ` · ${later}` : ''}` : later ? `${later.charAt(0).toUpperCase()}${later.slice(1)}` : 'None keep working';
-              })()}
-              {postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length > 0 && (
+              {addressesSaid}
+              {addressesLost > 0 && (
                 <>
-                  {' · '}
-                  <span className="import-summary-loss">{(postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length).toLocaleString()} can’t</span>
+                  <span className="import-summary-loss">
+                    {addressesSaid ? '\u00a0· ' : ''}
+                    {lostAt ? jump(lostAt, addressesSaid ? `${addressesLost.toLocaleString()} can’t` : `${addressesLost.toLocaleString()} can’t keep working`, `${plural(addressesLost, 'old address', 'old addresses')} can’t keep working: go to the list that says why`) : addressesSaid ? `${addressesLost.toLocaleString()} can’t` : `${addressesLost.toLocaleString()} can’t keep working`}
+                  </span>
                 </>
               )}
               {chosen.archiveRedirects.lost.length > 0 && (
@@ -886,58 +1148,34 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               )}
             </>
           ],
+          // Each reason as the reader gave it: one may cover several items, so they are listed rather than counted.
+          preview.skipped.length > 0 && [
+            'Not imported',
+            <ul className="import-summary-list">
+              {(skippedLong ? preview.skipped.map((s) => s.replace(NAMES, '')) : preview.skipped).map((s, i) => (
+                <li key={i}>{s}</li>
+              ))}
+            </ul>
+          ],
+          ],
+          [
+          // Where it comes from, and what it brings along.
+          ['From', sourceOf(preview)],
           newTerms.length > 0 && ['New categories and tags', newTerms.join(' · ')],
           // A WordPress site's SEO plugin keeps each post's and page's search title and description: the review says whether they came.
           preview.kind === 'wordpress' && (n > 0 || newPages.length > 0) && ['Search settings', <span data-testid="post-import-search-settings">{searchSettingsSaid(preview.searchSettings, preview.pageSearchSettings, n, newPages.length)}</span>]
-        ]}
+          ]
+        )}
       >
-        {blocked || nothing ? 'Nothing has been imported.' : 'Nothing changes until you import, and you can undo the import in one step.'}
+        {busy ? `You can undo this ${!n && !newPages.length ? 'update' : 'import'} in one step once it is done.` : typesChanged && !readingTypes ? <span className="import-summary-stale">These counts are for the post types as they were. Update the review to see the ticked ones.</span> : blocked ? 'Nothing has been imported.' : nothing ? `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.` : `Nothing changes until you ${!n && !newPages.length ? 'update' : 'import'}, and you can undo it in one step.`}
       </ReviewSummary>
-      {!blocked && offersMenu && (
-        <label className="post-import-menu">
-          <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))} /> {blogMenuLabel(offer)}
-        </label>
-      )}
-      {!blocked && !nothing && (offered > 0 || downloadFailed > 0 || downloaded > 0) && (
-        <section className="import-review-group post-import-download" aria-labelledby="post-import-download" data-testid="post-import-download">
-          <ReviewHeading id="post-import-download">
-            <Download aria-hidden="true" /> {offered > 0 ? `${plural(offered, 'missing picture', 'missing pictures')} may still be on the old site` : 'Pictures from the old site'}
-          </ReviewHeading>
-          {(downloaded > 0 || downloadFailed > 0) && (
-            <p className="post-import-download-result" ref={(el) => void (downloadedRef.current = el)} tabIndex={-1} data-testid="post-import-download-result">
-              {[downloaded ? `${plural(downloaded, 'picture was', 'pictures were')} downloaded, and ${downloaded === 1 ? 'is' : 'are'} added to Assets when you import.` : '', downloadFailed ? `${plural(downloadFailed, 'picture', 'pictures')} could not be downloaded: ${downloadFailed === 1 ? 'it is' : 'they are'} listed with the pictures left out, with why.` : ''].filter(Boolean).join(' ')}
-            </p>
-          )}
-          {offered > 0 && (
-            <>
-              <p className="post-import-download-what">
-                {offered === 1 ? `A picture ${shownBy} show is not in the chosen folder.` : `${plural(offered, 'picture', 'pictures')} ${shownBy} show are not in the chosen folder.`} Downloading {offered === 1 ? 'it' : 'them'} connects to {hosts.join(', ')} over the internet (HTTPS) and asks for those pictures alone, following a server’s redirect to another secure address when it gives one. Nothing is downloaded unless you choose to. Pictures that download are added to Assets when you import; any that can’t be are listed with why.
-              </p>
-              <span className="post-import-download-apply">
-                <button className="btn btn-sm" data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || typesChanged}>
-                  {downloading ? 'Downloading…' : `Download ${plural(offered, 'picture', 'pictures')}`}
-                </button>
-                <span className="muted" role="status">
-                  {downloading ? `Downloading from ${hosts.join(', ')}. This can take a few minutes for many pictures.` : typesChanged ? 'Update the review with the ticked post types first.' : ''}
-                </span>
-              </span>
-            </>
-          )}
+      {choices.length > 0 && (
+        <section className="import-review-group post-import-choices" aria-labelledby="post-import-choices">
+          <ReviewHeading id="post-import-choices">{blocked || nothing ? 'Choices' : !n && !newPages.length ? 'Before you update' : 'Before you import'}</ReviewHeading>
+          {choices}
         </section>
       )}
-      {missing.length > 0 &&
-        (missing.length <= 3 ? (
-          <section className="import-review-group post-import-missing" aria-labelledby="post-import-missing">
-            <ReviewHeading id="post-import-missing">
-              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {missingLabel}
-            </ReviewHeading>
-            {missingList}
-          </section>
-        ) : (
-          <ReviewDisclosure className="import-review-group post-import-missing" icon={<TriangleAlert className="import-review-warn" aria-hidden="true" />} summary={missingLabel}>
-            {missingList}
-          </ReviewDisclosure>
-        ))}
+      {picturesSection}
       {chosen.oldSiteLinks.length > 0 && <OldSiteLinks links={chosen.oldSiteLinks} site={preview.site} />}
       {skippedLong && (
         <ReviewDisclosure className="import-review-group" summary="What is not imported, item by item">
@@ -949,7 +1187,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
         </ReviewDisclosure>
       )}
       {blocked ? (
-        <ReviewDisclosure className="import-review-group" summary={`The ${madeLabel(preview.posts.length, preview.pages.length)} it would import`}>
+        <ReviewDisclosure className="import-review-group" summary={`The ${n + updates + newPages.length + pageUpdates ? madeLabel(n + updates, newPages.length + pageUpdates) : madeLabel(preview.posts.length, preview.pages.length)} it would import`}>
           {posts}
         </ReviewDisclosure>
       ) : (

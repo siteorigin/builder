@@ -37,13 +37,14 @@ export function ReviewHeading({ id, children }: { id: string; children: ReactNod
  * The review's facts, before any list: one row per question the author asks (how many, changed how, where to),
  * label beside value, falling to label above value in a narrow dialog.
  */
-export function ReviewSummary({ rows, children, focusFirst }: { rows: Array<[string, ReactNode] | false | null | undefined>; children?: ReactNode; focusFirst?: boolean }) {
+export function ReviewSummary({ rows, children, focusFirst }: { rows: Array<[string, ReactNode] | [string, ReactNode, 'gap'] | false | null | undefined>; children?: ReactNode; focusFirst?: boolean }) {
   return (
     // `focusFirst`: the dialog opens on its facts, not on a control further down that would scroll them away.
     <div className="import-summary" {...(focusFirst ? { tabIndex: -1, 'data-autofocus': true } : {})}>
       <dl>
-        {rows.filter((r): r is [string, ReactNode] => !!r).map(([label, value]) => (
-          <div key={label}>
+        {/* A row marked 'gap' opens a group of rows, with a little more space above it. */}
+        {rows.filter((r): r is [string, ReactNode] | [string, ReactNode, 'gap'] => !!r).map(([label, value, gap]) => (
+          <div key={label} className={gap ? 'import-summary-gap' : undefined}>
             <dt>{label}</dt>
             <dd>{value}</dd>
           </div>
