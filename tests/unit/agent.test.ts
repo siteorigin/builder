@@ -224,6 +224,8 @@ describe('who made a component (#3461)', () => {
           })
         ],
         () => [call('c2', 'upsert_managed_component', COMPONENT_BLUEPRINTS[0].args)],
+        // Rebuilt whole by the run, the component made by hand is still the author's.
+        () => [call('c3', 'upsert_managed_component', { ...COMPONENT_BLUEPRINTS[1].args, definitionId: 'proj.byhand-a1b2c' })],
         () => finish('Made the components.')
       ],
       { codeEnabled: true }
@@ -239,8 +241,10 @@ describe('who made a component (#3461)', () => {
     expect(createdBy(session.state, 'Pricing')).toBe('ai');
     expect(createdBy(session.state, 'Greeting')).toBe('ai');
     expect(createdBy(session.state, COMPONENT_BLUEPRINTS[0].args.name as string)).toBe('ai');
-    // The run's edit to a component made by hand leaves it the author's.
-    expect(createdBy(session.state, 'By hand, renamed')).toBe('user');
+    // The run's edits to a component made by hand leave it the author's.
+    const byHandDef = session.state.components['proj.byhand-a1b2c'];
+    expect(byHandDef.name).toBe(COMPONENT_BLUEPRINTS[1].args.name);
+    expect(byHandDef.provenance?.createdBy).toBe('user');
     // And the author's edit to one the run made leaves it the run's.
     const pricing = Object.values(session.state.components).find((d) => d.name === 'Pricing')!;
     const renamed = await session.apply({ operations: [{ type: 'component.rename', definitionId: pricing.id, name: 'Pricing, renamed' }] as EditOperation[] }, { label: 'Rename', source: 'user' });
