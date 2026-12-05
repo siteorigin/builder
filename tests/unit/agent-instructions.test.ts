@@ -202,26 +202,31 @@ describe('agent instructions match the tool definitions (#815)', () => {
       // The runtime Table, its import and its props.
       '<Table table={schedule} /> from "../runtime/Table.svelte" (optional: caption, label, rowHeaders, class)',
       // The stored shape, with its links as stored, and the shape the component receives.
-      '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: spans } }] }',
-      'with links { type, target }',
+      '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: [spans] } }] }',
+      'col_ or row_ then up to 32 lowercase letters or digits',
+      'spans { text, strong?, em?, link? } with links { type, target }',
       'each link { href, newTab?, rel?, download? } or dropped',
       'never the default',
       // The published mark, set unless the component shows only part of the table.
       'Set published: true on a table property by default',
+      'omit it when the component filters rows, hides columns or puts the table behind a toggle',
       // Edits by ID.
       'by row and column ID (instance.editTable)'
     ];
     runs.forEach((req, i) => {
       for (const words of contract) expect(req.system.includes(words), `${i} ${words}`).toBe(offered[i]);
       // data-so-text is for typing on the canvas, and promises nothing more.
-      expect(req.system.includes("data-so-text={so_text?.('heading')}"), `${i} data-so-text`).toBe(offered[i]);
+      expect(req.system.includes("data-so-text={so_text?.('heading')} (so_text from $props()) on the element showing a string property"), `${i} data-so-text`).toBe(offered[i]);
       expect(req.system.includes('only lets an author type over that text on the canvas'), `${i} canvas only`).toBe(offered[i]);
       expect(req.system.includes('it makes nothing searchable'), `${i} not searchable`).toBe(offered[i]);
     });
-    // A native model reads the same contract in createCode's own schema.
+    // A native model reads the same contract in createCode's own properties schema.
     const apply = runs[0].tools.find((t) => t.name === 'apply_operations')!;
-    const described = JSON.stringify(apply.parameters);
-    for (const words of contract) expect(described.includes(JSON.stringify(words).slice(1, -1)), words).toBe(true);
+    const createCode = JSON.stringify(apply.parameters).match(/\{[^{}]*"const":"component\.createCode"[\s\S]*?"additionalProperties"/)?.[0] ?? '';
+    expect(createCode).not.toBe('');
+    // Its own schema, not another operation's.
+    expect(createCode).not.toMatch(/"const":"component\.(?!createCode")/);
+    for (const words of contract) expect(createCode.includes(JSON.stringify(words).slice(1, -1)), words).toBe(true);
   });
 });
 

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ChatContext, RunResult } from '@shared/api';
+import type { ChatContext, ChatMessage } from '@shared/api';
 import type { ComponentDefinition, TableProp } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
@@ -98,7 +98,7 @@ describe('a table component written as code by the AI (#3453)', () => {
       }
     ]);
     let busy = false;
-    let result: RunResult | undefined;
+    let result: ChatMessage['result'];
     const orch = new Orchestrator({
       session: () => session,
       adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
