@@ -2,7 +2,7 @@
  * Reading a table's cells and columns wherever they are shown or searched: tolerant of a damaged saved value, so a
  * reader never fails on one (the engine reports it, see engine/validate.ts TABLE_DAMAGED).
  */
-import type { LinkValue, RichSpan, TableAlign } from './types';
+import type { ComponentDefinition, LinkValue, RichSpan, TableAlign } from './types';
 import { cleanSpans, spansText } from './richtext';
 
 const isLink = (v: unknown): v is LinkValue => !!v && typeof v === 'object' && typeof (v as LinkValue).type === 'string' && typeof (v as LinkValue).target === 'string';
@@ -19,6 +19,15 @@ export function cellSpans(v: unknown): RichSpan[] {
     })
   );
 }
+
+/**
+ * Whether a component's markup shows this property's table in full (TableProp.published): the one test of a table
+ * that is page content, for checks, find and replace, sample review and the table projection (generator/table-content.ts).
+ */
+export const publishesTable = (def: Pick<ComponentDefinition, 'properties'>, prop: string): boolean => {
+  const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  return schema?.type === 'table' && schema.published === true;
+};
 
 /** A cell's words, as a visitor reads them: no marks, no destinations. */
 export const cellWords = (v: unknown): string => spansText(cellSpans(v));
