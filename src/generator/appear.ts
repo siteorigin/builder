@@ -562,7 +562,10 @@ export function usesAppear(state: ProjectState): boolean {
   // What the site's structure shows, read without any placement's props; then only the gated placements' own choice,
   // so an edit to a placement's text never walks the project again (src/generator/cache.ts).
   const found = derived(state, 'appearScan', appearScan);
-  return found === true || found.some((ref) => gateOpenAt(state, ref));
+  if (found === true) return true;
+  // The site's motion style on a page, which asks whether the page is served as plain HTML (and so reads placements).
+  if (state.site.pageOrder.some((id) => Object.hasOwn(state.pages, id) && Object.keys(siteEntrances(state, id)).length > 0)) return true;
+  return found.some((ref) => gateOpenAt(state, ref));
 }
 
 /** Where a placement with a gated entrance sits: the tree that holds it, the node and its component. */
@@ -660,13 +663,11 @@ function appearScan(state: ProjectState): true | GateRef[] {
     if (found.length && shown()) for (const ref of found) add(gates, ref);
     return false;
   };
-  const pageIds = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id));
-  const pages = pageIds.map((id) => state.pages[id]);
+  const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   const parts = ['header', 'footer'] as const;
   const onPages = parts.filter((part) => pages.some((p) => showsPart(p, part)));
   if (pages.some((p) => shows(p, { kind: 'page', id: p.id }))) return true;
   if (onPages.some((part) => shows(state.site.shell[part], { kind: 'shell', id: part }))) return true;
-  if (pageIds.some((id) => Object.keys(siteEntrances(state, id)).length > 0)) return true;
   // The rest only a collection's pages can show: its entry layout while an entry has a page, its archive layout while
   // an archive page shows it, and a shared part no page shows (those pages always show both). Which pages there are is
   // read from every entry, so it is asked only for what holds an entrance.
