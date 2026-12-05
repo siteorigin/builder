@@ -326,6 +326,21 @@ describe.skipIf(!browserInstalled)('Foundation’s Logo strip ticker in a browse
     await page.close();
   });
 
+  it('closes the loop with the row’s own gap, however it is written', async () => {
+    const { page } = await open();
+    await page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
+    // An author's Gap on the Logo row, as a percentage: the seam is the gap the logos are laid out with.
+    await page.addStyleTag({ content: '#app .logos__row { column-gap: 3% !important; }' });
+    await page.waitForFunction(`(() => {
+      const [a, b] = document.querySelector('#app .logos__row').children;
+      return Math.abs(parseFloat(getComputedStyle(document.querySelector('#app .logos__row')).paddingInlineEnd) - (b.offsetLeft - a.offsetLeft - a.offsetWidth)) < 1;
+    })()`);
+    const many = await stripOf(page, 0);
+    expect(many.seam).toBeGreaterThan(0);
+    expect(await endpoint(page)).toBeCloseTo(-(many.span + many.seam), 0);
+    await page.close();
+  });
+
   it('moves rightward on a right-to-left page', async () => {
     const { page } = await open({ dir: 'rtl' });
     await page.waitForFunction(`document.querySelector('#app .logos')?.classList.contains('logos--moving')`);
