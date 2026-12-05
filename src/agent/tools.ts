@@ -3246,6 +3246,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (!pageId) return toolError('INVALID_ARGUMENT', `No page "${a.pageId}". Pages: ${state.site.pageOrder.join(', ')}`);
       const plan = attachedPlacement(state, attached, { pageId, ...(a.nodeId !== undefined ? { nodeId: a.nodeId } : {}), ...(a.slot !== undefined ? { slot: a.slot } : {}), ...(a.index !== undefined ? { index: a.index } : {}) }, `${callId}@${a.expectedRevision}`);
       if (!plan.ok) return toolError('INVALID_ARGUMENT', `${plan.message} Nothing was placed.`, { recoverable: Object.hasOwn(state.components, attached.definitionId) });
+      // Made already by this same call: what it placed, with nothing changed again.
+      if (!plan.ops.length) return { ok: true, content: { ok: true, revision: host.revision(), nodeId: plan.nodeId, name: plan.name, definitionId: attached.definitionId, pageId, placedAlready: true } };
       const locked = contentModeRefusal(state, plan.ops);
       if (locked) return toolError('SCOPE_MISMATCH', locked.message, { recoverable: false, details: CONTENT_MODE_DETAILS });
       const res = await host.apply(plan.ops, a.expectedRevision, `Place ${plan.name}`, callId);

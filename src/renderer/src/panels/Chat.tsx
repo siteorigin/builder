@@ -1991,7 +1991,7 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id), chatModels: carryPick(getState().chatModels, d.id, c.id) })) }))
+              ...unsent.map((d) => ({ label: plainMentions(d.text).trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id), chatTextFiles: moveTextFiles(getState().chatTextFiles, d.id, c.id), chatCopiedComponent: moveAttachedCopy(getState().chatCopiedComponent, d.id, c.id), chatModels: carryPick(getState().chatModels, d.id, c.id) })) }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
@@ -2966,10 +2966,12 @@ export function Chat() {
                     onAttach={() => {
                       const offered = offerCopyId;
                       const opening = getState().snapshot?.workspaceKey;
+                      const draftNow = draftFor(getState().chatDrafts, conversation.id);
                       // Only a copy the app has taken is attached, and only the one offered: a Copy refused meanwhile, or
                       // replaced by another, attaches nothing.
                       void confirmedComponentCopy().then((copy) => {
-                        if (!copy || copy.definitionId !== offered || getState().snapshot?.workspaceKey !== opening) return;
+                        // Nor into a message sent, or a conversation left, while the Copy was being taken.
+                        if (!copy || copy.definitionId !== offered || getState().snapshot?.workspaceKey !== opening || getState().conversation?.id !== conversation.id || draftFor(getState().chatDrafts, conversation.id) !== draftNow) return;
                         setState({ chatCopiedComponent: withAttachedCopy(getState().chatCopiedComponent, conversation.id, copy) });
                         setAnnounce(`${copy.label} is attached to your message.`);
                       });
@@ -3770,7 +3772,7 @@ async function putBackRequest(conversationId: string, request: Pick<ChatMessage,
     // Only into the conversation it came from, still open after the post's text was saved.
     if (getState().conversation?.id !== conv.id) return false;
     // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
-    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles))) {
+    if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles) || attachedCopyFor(getState().chatCopiedComponent, conv.id)?.definitionId !== attachedCopyNow?.definitionId)) {
       const nowState = getState().snapshot?.state;
       const openCol = nowState && Object.hasOwn(nowState.collections ?? {}, view.post.collectionId) ? nowState.collections[view.post.collectionId] : undefined;
       const openNoun = openCol ? entryNounLower(openCol) : inSentence(postEntryNoun(ctx?.post, nowState));

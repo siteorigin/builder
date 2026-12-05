@@ -52,12 +52,19 @@ export function attachedPlacement(state: ProjectState, attached: ChatCopiedCompo
   if (!def || def.category === 'shell') return { ok: false, message: `${attached.label || 'The attached component'} is no longer in this project, so it can't be placed.` };
   const page = own(state.pages, place.pageId);
   if (!page) return { ok: false, message: `No page "${place.pageId}".` };
+  // The same call made again, once it has placed the component: answered with what it placed, changing nothing.
+  const placedId = keyedId(`${key}:placed`);
+  const placed = own(page.nodes, placedId);
+  if (placed?.kind === 'instance' && placed.definitionId === def.id) return { ok: true, ops: [], nodeId: placedId, name: def.name };
   const owner = { kind: 'page' as const, id: page.id };
   const near = place.nodeId !== undefined ? own(page.nodes, place.nodeId) : undefined;
   if (place.nodeId !== undefined && !near) return { ok: false, message: `No node "${place.nodeId}" on page ${page.id}. Read the page for its node IDs.` };
   if (place.slot !== undefined) {
-    const slots = near?.kind === 'instance' ? own(state.components, near.definitionId)?.slots : undefined;
-    if (!slots || !Object.hasOwn(slots, place.slot)) return { ok: false, message: `slot "${place.slot}" is not one of ${near?.kind === 'instance' ? `that component's slots (${Object.keys(slots ?? {}).join(', ') || 'none'})` : 'a placed component’s slots: give the nodeId of the component that has it'}.` };
+    const holder = near?.kind === 'instance' ? own(state.components, near.definitionId) : undefined;
+    const slots = holder?.slots;
+    // Only a slot its design shows: what goes in one it leaves out is never seen (a code design shows each it declares).
+    const shown = holder?.kind !== 'managed' || Object.values(holder.tree?.nodes ?? {}).some((n) => n.kind === 'slot' && n.slot === place.slot);
+    if (!slots || !Object.hasOwn(slots, place.slot) || !shown) return { ok: false, message: `slot "${place.slot}" is not one of ${near?.kind === 'instance' ? `that component's slots (${Object.keys(slots ?? {}).join(', ') || 'none'})` : 'a placed component’s slots: give the nodeId of the component that has it'}.` };
   }
   const role = definitionRole(state, def.id);
   const sel = place.nodeId !== undefined ? { owner, instancePath: [], nodeId: place.nodeId } : null;
@@ -73,12 +80,14 @@ export function attachedPlacement(state: ProjectState, attached: ChatCopiedCompo
   const refusal = slotRefusal(state, at, spec);
   if (refusal) return { ok: false, message: `${def.name} can't go there. ${refusal}` };
   // Insert names its new nodes at random; here each is named from the call, so a call made again is the same change.
-  const made = insertOps(at, spec, role, 'n_placed');
-  const named = new Map<string, string>();
-  for (const op of made) if (op.type === 'node.insert' && op.newNodeId) named.set(op.newNodeId, keyedId(`${key}:${named.size}`));
+  const made = insertOps(at, spec, role, PLACED);
+  const named = new Map<string, string>([[PLACED, placedId]]);
+  for (const op of made) if (op.type === 'node.insert' && op.newNodeId && !named.has(op.newNodeId)) named.set(op.newNodeId, keyedId(`${key}:${named.size}`));
   const ops = made.map((op) => (op.type === 'node.insert' ? { ...op, ...(op.newNodeId ? { newNodeId: named.get(op.newNodeId)! } : {}), ...(op.parentId && named.has(op.parentId) ? { parentId: named.get(op.parentId)! } : {}) } : op));
-  return { ok: true, ops, nodeId: named.get('n_placed')!, name: def.name };
+  return { ok: true, ops, nodeId: placedId, name: def.name };
 }
 
-/** A node ID made from `seed`, in the form newId gives one. */
-const keyedId = (seed: string): string => `n_${(stableHash(seed) + stableHash(`${seed}#`)).padStart(8, '0').slice(0, 8)}`;
+/** What the placement is called until it is named from the call: never a node's ID. */
+const PLACED = 'placed:attached';
+/** A node ID made from `seed`, in the form newId gives one (longer, so two calls' IDs never meet). */
+const keyedId = (seed: string): string => `n_${[`${seed}`, `${seed}#`, `${seed}##`].map((x) => stableHash(x).padStart(7, '0')).join('')}`;
