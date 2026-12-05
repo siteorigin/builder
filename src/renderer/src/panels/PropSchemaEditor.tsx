@@ -521,10 +521,10 @@ function RowEditor({ row, open, problem, readOnly, onToggle, onChange, onRetype,
               <input type="checkbox" checked={s.published === true} onChange={(e) => set({ published: e.target.checked ? true : undefined })} aria-describedby={`${uid}-published`} /> Shown to visitors in full
             </label>
             <span className="field-hint" id={`${uid}-published`}>
-              On when your code shows every column and row, so checks, search and the Markdown export read the table as page content.
+              On when your code shows every column and row, so the table counts as page content.
             </span>
             <label className="schema-check">
-              <input type="checkbox" checked={s.sampleDefault === true} onChange={(e) => set({ sampleDefault: e.target.checked ? true : undefined })} /> Its starting rows are sample content
+              <input type="checkbox" checked={s.sampleDefault === true} onChange={(e) => set({ sampleDefault: e.target.checked })} /> Its starting rows are sample content
             </label>
             <TableCodeNote name={row.name} />
           </>

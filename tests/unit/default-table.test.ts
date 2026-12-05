@@ -14,6 +14,7 @@ import { cellWords } from '@shared/table-cells';
 import { toolDefinitions } from '@agent/tools';
 import { fieldKey, readField, savedRowName, shownField, tableRowNameEdit, tableStep, typedText } from '../../src/renderer/src/lib/held';
 import { tableDefaultKey, tableDefaultOp, tableMarkOp, tableSnippet } from '../../src/renderer/src/lib/default-table';
+import { retype } from '../../src/renderer/src/lib/prop-schema';
 
 const home = (s: ProjectState) => ({ kind: 'page' as const, id: s.site.homePageId });
 
@@ -50,12 +51,19 @@ describe('a new table property', () => {
     ]);
     // Every column and row has its ID from the start, so the editor's steps can name them.
     for (const x of [...t.columns, ...t.rows]) expect(x.id).toMatch(/^(col|row)_[a-z0-9]+$/);
+    expect(new Set([...t.columns, ...t.rows].map((x) => x.id)).size).toBe(5);
   });
   it('keeps a default it is given, and the author’s word on the mark', () => {
     const given = normalizePropSchema({ type: 'table', label: 'Hours', default: { columns: ['Day'], rows: [] } }, state, 'hours');
     expect(given.sampleDefault).toBeUndefined();
     expect((given.default as TableValue).rows).toEqual([]);
     expect(normalizePropSchema({ type: 'table', label: 'Prices', sampleDefault: false }, state, 'prices').sampleDefault).toBeUndefined();
+    // The code component's property editor shows a new table's starting rows as sample content, as they are saved,
+    // and an author who unticks it saves an explicit false, which the starter grid keeps unmarked.
+    const row = retype({ key: 'k', name: 'hours', schema: { type: 'string', label: 'Hours' } }, 'table');
+    expect(row.schema.sampleDefault).toBe(true);
+    expect(normalizePropSchema(row.schema, state, 'hours').sampleDefault).toBe(true);
+    expect(normalizePropSchema({ ...row.schema, sampleDefault: false }, state, 'hours').sampleDefault).toBeUndefined();
     // A required table starts with rows, so it can be added without one.
     expect((normalizePropSchema({ type: 'table', label: 'Prices', required: true }, state, 'prices').default as TableValue).rows).toHaveLength(3);
   });
@@ -66,7 +74,7 @@ describe('editing a design’s default table by step', () => {
     const { state, definitionId, nodes } = placed();
     const t = tableOf(state, definitionId);
     const r = applyOperations(state, [step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' })]);
-    expect(words(tableOf(r.state, definitionId))[1]).toEqual(['Tea', 'What it includes']);
+    expect(words(tableOf(r.state, definitionId))).toEqual([['Item', 'Details'], ['Tea', 'What it includes'], ['Second item', 'What it includes'], ['Third item', 'What it includes']]);
     // The IDs stay, so the next step still names the same row and column.
     expect(tableOf(r.state, definitionId).rows.map((x) => x.id)).toEqual(t.rows.map((x) => x.id));
     for (const n of nodes) expect(Object.hasOwn((r.state.pages[r.state.site.homePageId].nodes[n] as InstanceNode).props, 'prices')).toBe(false);
@@ -89,6 +97,9 @@ describe('editing a design’s default table by step', () => {
       ['Second item', 'Two cups', ''],
       ['Third item', 'What it includes', '']
     ]);
+    // The cell keeps its formatting, not only its words.
+    const done = tableOf(s, definitionId);
+    expect(done.rows.find((x) => x.id === t.rows[1].id)!.cells[t.columns[1].id]).toEqual([{ text: 'Two', bold: true }, { text: ' cups' }]);
   });
 
   it('leaves a placement with its own table as it is', () => {
@@ -98,7 +109,7 @@ describe('editing a design’s default table by step', () => {
     const s = applyOperations(own, [step(definitionId, { action: 'removeRow', rowId: t.rows[0].id })]).state;
     expect(tableOf(s, definitionId).rows).toHaveLength(2);
     const kept = (s.pages[s.site.homePageId].nodes[nodes[0]] as InstanceNode).props.prices as TableValue;
-    expect(words(kept)[1]).toEqual(['Mine', 'What it includes']);
+    expect(words(kept).slice(1)).toEqual([['Mine', 'What it includes'], ['Second item', 'What it includes'], ['Third item', 'What it includes']]);
   });
 
   it('refuses a step on a row or column that has gone, a step beside a whole value, and a step on another type', () => {
@@ -107,6 +118,7 @@ describe('editing a design’s default table by step', () => {
     const gone = applyOperations(state, [step(definitionId, { action: 'removeRow', rowId: t.rows[0].id })]).state;
     expect(() => applyOperations(gone, [step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Late' })])).toThrow(/row/);
     expect(() => applyOperations(state, [{ type: 'component.setPropDefault', definitionId, prop: 'prices', value: { columns: ['A'], rows: [] }, tableEdit: { action: 'insertRow' } } as EditOperation])).toThrow(/not both/);
+    expect(() => applyOperations(state, [step(definitionId, { action: 'setCell', rowId: t.rows[1].id, columnId: 'col_gone', value: 'Late' })])).toThrow(/column/);
     const text = applyOperations(state, [{ type: 'component.setPropSchema', definitionId, prop: 'title', schema: { type: 'string', label: 'Title', default: 'Hi' } }]).state;
     expect(() => applyOperations(text, [{ type: 'component.setPropDefault', definitionId, prop: 'title', tableEdit: { action: 'insertRow' } } as EditOperation])).toThrow(/not a table property/);
   });
@@ -122,6 +134,8 @@ describe('editing a design’s default table by step', () => {
     const t = tableOf(state, definitionId);
     expect(validateOperation(tableDefaultOp(definitionId, 'prices', { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Tea' }))).toEqual({ ok: true, op: expect.anything() });
     expect(validateOperation(step(definitionId, { action: 'setCell', bogus: 1 })).ok).toBe(false);
+    const sent = applyOperations(state, [tableDefaultOp(definitionId, 'prices', { action: 'renameColumn', columnId: t.columns[0].id, value: 'Plan' })]).state;
+    expect(tableOf(sent, definitionId).columns[0].label).toBe('Plan');
     const apply = toolDefinitions().find((d) => d.name === 'apply_operations')!;
     expect(JSON.stringify(apply.parameters)).toContain('component.setPropDefault');
     expect(JSON.stringify(apply.parameters)).not.toContain('tableEdit');
@@ -156,6 +170,7 @@ describe('a default table cell as a typed field', () => {
     // Each cell is its own field; typing more in the same cell is the same field.
     const other = step(definitionId, { action: 'setCell', rowId: t.rows[1].id, columnId: t.columns[1].id, value: 'Typed' });
     expect(fieldKey([cell])).not.toBe(fieldKey([other]));
+    expect(fieldKey([cell])).not.toBe(fieldKey([step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[0].id, value: 'Typed' })]));
     expect(fieldKey([cell])).toBe(fieldKey([step(definitionId, { action: 'setCell', rowId: t.rows[0].id, columnId: t.columns[1].id, value: 'More' })]));
     // A row removed meanwhile is gone, not another row's cell.
     const without = applyOperations(state, [step(definitionId, { action: 'removeRow', rowId: t.rows[0].id })]).state;
@@ -194,13 +209,15 @@ describe('the default table’s controls', () => {
     expect(tableOf(s, definitionId)).toEqual(tableOf(state, definitionId));
     s = applyOperations(s, [tableMarkOp(s.components[definitionId], 'prices', 'published', true)!]).state;
     expect(s.components[definitionId].properties.prices).toMatchObject({ published: true });
+    s = applyOperations(s, [tableMarkOp(s.components[definitionId], 'prices', 'published', false)!]).state;
+    expect(s.components[definitionId].properties.prices).not.toHaveProperty('published');
     expect(tableMarkOp(def, 'missing', 'published', true)).toBeNull();
   });
 
   it('gives a code component a snippet that shows the property with the runtime Table', () => {
-    expect(tableSnippet('hours')).toContain("import Table from '../runtime/Table.svelte';");
-    expect(tableSnippet('hours')).toContain('let { hours } = $props();');
-    expect(tableSnippet('hours')).toContain('<Table table={hours} />');
+    expect(tableSnippet('hours')).toBe("<script>\n  import Table from '../runtime/Table.svelte';\n\n  let { hours } = $props();\n</script>\n\n<Table table={hours} />\n");
+    // Names that would not compile, or would shadow the import, give the generic one.
+    for (const bad of ['default', 'Table', 'class', '2col']) expect(tableSnippet(bad)).toContain('<Table table={table} />');
     // A name that is not yet a valid one still gives code that compiles.
     expect(tableSnippet('')).toContain('<Table table={table} />');
   });

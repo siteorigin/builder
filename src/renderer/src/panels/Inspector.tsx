@@ -3246,6 +3246,15 @@ function CodeOverview({ state, def }: { state: ProjectState; def: ComponentDefin
           </button>
         </div>
       )}
+      {/* A project code component's default tables, edited as a design's are (#3452): its other defaults are set in its code. */}
+      {def.owner === 'project' &&
+        Object.entries(def.properties)
+          .filter(([, schema]) => schema.type === 'table')
+          .map(([prop, schema]) => (
+            <Section key={prop} title={`Default ${schema.label.toLowerCase()}`} id={`def-table-${prop}`} level={LEVEL} scope="Filled in on each placement">
+              <DefaultTableField state={state} def={def} prop={prop} />
+            </Section>
+          ))}
     </>
   );
 }

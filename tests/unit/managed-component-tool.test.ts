@@ -772,6 +772,20 @@ describe('upsert_managed_component: building in one call (#359)', () => {
     expect(s.state.components[id].properties.hours).not.toHaveProperty('published');
   });
 
+  it('keeps a table’s default through a rebuild that leaves it out, instead of the starter grid (#3452)', async () => {
+    const { s, call } = await session();
+    const notes = (extra: Record<string, unknown> = {}) => ({ name: 'Notes', properties: [{ type: 'table', name: 'hours', label: 'Hours', default: { columns: ['Day', 'Open'], rows: [['Mon', '9–5']] } }], nodes: [{ kind: 'element', id: 'root' }], ...extra });
+    const made = await call(notes());
+    expect(made.ok).toBe(true);
+    const id = made.content.definitionId;
+    const before = s.state.components[id].properties.hours;
+    expect(before.sampleDefault).toBeUndefined();
+    expect((await call(notes({ definitionId: id, properties: [{ type: 'table', name: 'hours', label: 'Hours' }] }))).ok).toBe(true);
+    // The authored grid, its IDs and its unmarked state all stay.
+    expect(s.state.components[id].properties.hours.default).toEqual(before.default);
+    expect(s.state.components[id].properties.hours.sampleDefault).toBeUndefined();
+  });
+
   it('rebuilds a placed component whole, keeping its placement values, and places it again', async () => {
     const { s, call, home } = await session();
     const made = await call(pricing({ placeOnPage: { pageId: home } }));

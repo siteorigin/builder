@@ -6,6 +6,7 @@
 import type { EditOperation } from '@shared/ops';
 import type { ComponentDefinition } from '@shared/types';
 import type { TableEdit } from '@engine/table';
+import { checkPropName } from '@engine/schema';
 
 /** One step of the table editor's on a design's default table. */
 export function tableDefaultOp(definitionId: string, prop: string, edit: TableEdit): EditOperation {
@@ -39,6 +40,18 @@ export function tableMarkOp(def: ComponentDefinition, prop: string, mark: TableM
 
 /** A copyable start for a code component that shows a table property in full with the site runtime's Table. */
 export function tableSnippet(prop: string): string {
-  const name = /^[A-Za-z_$][\w$]*$/.test(prop) ? prop : 'table';
+  // A name the property cannot have yet (one being typed, a reserved word, the import's own) gives the generic one.
+  const name = usableName(prop) ? prop : 'table';
   return `<script>\n  import Table from '../runtime/Table.svelte';\n\n  let { ${name} } = $props();\n</script>\n\n<Table table={${name}} />\n`;
+}
+
+/** Whether a property name can be the snippet's prop: one the schema accepts, and never the Table import's name. */
+function usableName(prop: string): boolean {
+  if (prop === 'Table') return false;
+  try {
+    checkPropName(prop);
+    return true;
+  } catch {
+    return false;
+  }
 }
