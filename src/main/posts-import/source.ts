@@ -112,7 +112,7 @@ export interface SourcePage {
   /** The slug it had, if any; the plan makes one from the title otherwise. */
   slug: string;
   draft: boolean;
-  /** Why a page published at the source arrives as a draft (private, password-protected...). */
+  /** Why it arrives as a draft when it isn't one at the source alone (private, password-protected...). */
   draftReason?: string;
   /** The text: a picture's assetId is a media key, and a link to another imported page goes to `page:<key>`. */
   body: RichText;

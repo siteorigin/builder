@@ -44,16 +44,17 @@ export function wordpressDay(...dates: string[]): string | null {
 
 /**
  * Why a WordPress status keeps a post a draft, and whether it was published on the old site (`live`), with or without a
- * password. Undefined: the item is not imported. A password counts only for a published post: any other status says why.
+ * password. Undefined: the item is not imported. The status says why first, and a password is named beside it (#3646).
  */
 function statusDraft(status: string, password: string): { draft: boolean; reason?: string; live?: true } | undefined {
   if (status === 'trash' || status === 'auto-draft' || status === 'inherit') return undefined;
+  const locked = (reason: string, joint = ' and') => ({ draft: true, reason: password ? `${reason}${joint} password-protected` : reason });
   if (status === 'publish') return password ? { draft: true, reason: 'it was password-protected', live: true } : { draft: false, live: true };
-  if (status === 'draft') return { draft: true };
-  if (status === 'future') return { draft: true, reason: 'it was scheduled, not yet published' };
-  if (status === 'pending') return { draft: true, reason: 'it was waiting for review' };
-  if (status === 'private') return { draft: true, reason: 'it was private' };
-  return { draft: true, reason: `its status (${status.slice(0, 20) || 'none'}) is not one the import knows` };
+  if (status === 'draft') return password ? { draft: true, reason: 'it was password-protected' } : { draft: true };
+  if (status === 'future') return locked('it was scheduled, not yet published', ', and');
+  if (status === 'pending') return locked('it was waiting for review');
+  if (status === 'private') return locked('it was private');
+  return locked(`its status (${status.slice(0, 20) || 'none'}) is not one the import knows`, ', and it was');
 }
 
 const metaValue = (item: XmlElement, key: string) => childElements(item, 'wp:postmeta').find((m) => childText(m, 'wp:meta_key') === key);
