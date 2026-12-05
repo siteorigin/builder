@@ -92,7 +92,7 @@ function CardPlaces({ entry, st, guest }: { entry: InstalledEntry; st: ProjectSt
         <ul className="cmp-place-list">
           {places.map((p) => (
             <li key={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}>
-              <Tooltip side="right" state={p.unavailable ?? placeAction(p)}>
+              <Tooltip side="right" label={p.label} clipped state={p.unavailable ?? placeAction(p)}>
                 <button
                   type="button"
                   className="cmp-place"
@@ -109,7 +109,7 @@ function CardPlaces({ entry, st, guest }: { entry: InstalledEntry; st: ProjectSt
           {/* Code that places it has no node of its own for it: the way there is that component's studio, the host's alone. */}
           {coded.map((d) => (
             <li key={`code:${d.id}`}>
-              <Tooltip side="right" state={guest ? studioRefused : `Open ${d.name} in Component Studio`}>
+              <Tooltip side="right" label={`In the code of ${d.name}`} clipped state={guest ? studioRefused : `Open ${d.name} in Component Studio`}>
                 <button type="button" className="cmp-place" data-place={`code:${d.id}`} aria-disabled={guest ? true : undefined} onClick={() => (guest ? toast(studioRefused, 'info') : void openComponentStudio(d.id))}>
                   <FileCode2 aria-hidden="true" />
                   <span>In the code of {d.name}</span>

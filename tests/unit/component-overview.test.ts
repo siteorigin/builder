@@ -232,6 +232,27 @@ describe('where a component is used, for a live session’s guest in the Compone
     expect(rows(false, noFooter)[0]).toEqual(['Shared footer', undefined]);
   });
 
+  it('asks of a placement in the French footer whether a French page shows it, not whether any page shows the footer', () => {
+    const c = everywhere();
+    // About is in French, and the Offer card is the French footer's: only About shows it, while Home shows the footer.
+    const fr = structuredClone(c.s);
+    fr.pages[c.about.id].language = 'fr';
+    fr.site.shell.footer.nodes[c.inFooter].language = 'fr';
+    expect(overview.overviewPlaces(fr, { id: c.id }, true)[0]).toMatchObject({ owner: FOOTER, unavailable: undefined });
+    // About's footer turned off: Home still shows the footer, but not the French one.
+    const off = structuredClone(fr);
+    off.pages[c.about.id].showFooter = false;
+    expect(overview.overviewPlaces(off, { id: c.id }, true)[0]).toMatchObject({ owner: FOOTER, unavailable: NO_PAGE });
+    asGuest(off, c.home.id, { mode: 'preview' });
+    expect(overview.showOverviewPlace(c.id, { owner: FOOTER, nodeId: c.inFooter }, 'components')).toBe(false);
+    expect(store.getState().toasts.at(-1)?.text).toBe(NO_PAGE);
+    expect([store.getState().pageId, store.getState().selection]).toEqual([c.home.id, null]);
+    // With About's French footer on, the guest goes to it on About.
+    asGuest(fr, c.home.id);
+    expect(overview.showOverviewPlace(c.id, { owner: FOOTER, nodeId: c.inFooter }, 'components')).toBe(true);
+    expect([store.getState().pageId, store.getState().selection]).toEqual([c.about.id, { owner: FOOTER, instancePath: [], nodeId: c.inFooter }]);
+  });
+
   it('takes a guest to a placement on a page, out of Preview, with the Components tab left open', () => {
     const c = everywhere();
     asGuest(c.s, c.home.id, { mode: 'preview' });

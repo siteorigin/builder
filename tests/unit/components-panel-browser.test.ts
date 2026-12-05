@@ -235,17 +235,23 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(await empty.isVisible()).toBe(true);
   });
 
-  /** The business site with the Promo also in the Notes archive layout: a place the host opens and a guest can't. */
+  /**
+   * The business site with the Promo also in the Notes archive layout and needed by the Badge's code: places the host
+   * opens and a guest can't.
+   */
   function withLayout(): ProjectState {
     const s = withComponents();
     const promo = Object.values(s.components).find((d) => d.name === 'Promo')!.id;
     let r = applyOperations(s, [{ type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } }, { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }]);
     r = applyOperations(r.state, [{ type: 'node.insert', owner: { kind: 'archive', id: 'notes' }, parentId: null, definitionId: promo }]);
-    return r.state;
+    const out = structuredClone(r.state);
+    Object.values(out.components).find((d) => d.name === 'Badge')!.dependencies = [promo];
+    return out;
   }
   const promoCard = () => page.locator('.cmp-card[data-source="own"]', { hasText: 'Promo' });
   const places = (name: string) => page.getByRole('group', { name: `Where ${name} is used`, exact: true });
   const LAYOUT = 'Collection layouts are the host’s to open in a live session.';
+  const STUDIO = 'Component Studio is the host’s in a live session.';
 
   it.each([
     ['the host', undefined],
@@ -265,12 +271,26 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     const layout = places('Promo').getByRole('button', { name: 'Notes archive layout', exact: true });
     expect(await layout.getAttribute('aria-description')).toBe(guest ? LAYOUT : 'Open the layout');
     expect(await layout.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
+    // So is the code that places it, which opens in Component Studio.
+    const code = places('Promo').getByRole('button', { name: 'In the code of Badge', exact: true });
+    expect(await code.getAttribute('aria-description')).toBe(guest ? STUDIO : 'Open Badge in Component Studio');
+    expect(await code.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
+    // The selected card's row holds the card and its places, and nothing else to act on.
+    const row = page.locator('.cmp-row', { has: promoCard() });
+    expect(await row.getByRole('button').count()).toBe(1 + (await places('Promo').getByRole('button').count()));
+    expect(await places('Promo').getByRole('button').count()).toBe(3);
     if (guest) {
       // Still reached from the keyboard, to hear why.
-      await layout.focus();
-      await page.keyboard.press('Enter');
-      await expect.poll(() => page.evaluate('window.store.getState().toasts.at(-1)?.text')).toBe(LAYOUT);
+      for (const [row, why] of [
+        [layout, LAYOUT],
+        [code, STUDIO]
+      ] as const) {
+        await row.focus();
+        await page.keyboard.press('Enter');
+        await expect.poll(() => page.evaluate('window.store.getState().toasts.at(-1)?.text')).toBe(why);
+      }
       expect(await page.evaluate('window.store.getState().selection')).toBeNull();
+      expect(await page.evaluate('window.store.getState().definitionMode')).toBeNull();
     }
     // View on page selects the placement on its page, and the tab stays open with its card selected.
     await page.evaluate('window.store.setState({ pageId: "elsewhere" })');
