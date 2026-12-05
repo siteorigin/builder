@@ -27,7 +27,8 @@ export function linkSvelte(instrument = false): string {
 	 * whatever it looks like; a button with neither is left out (keeping only its id, so links to it still land).
 	 * Other links without a destination render as their text. With \`card\` (a tag), the link is a
 	 * whole container: an anchor around everything inside it, or that tag when there is nowhere to go. A link to one
-	 * of the site's documents downloads it under its own file name.
+	 * of the site's documents downloads it under its own file name. A link whose clicks the site's analytics count
+	 * (\`event\`: a name, or empty for the link's own words) says so in data-so-event, which the site's click listener reads.
 	 */
 	import { resolve } from '$app/paths';
 	let { link = null, appearance = '', card = '', so_control = false, class: className = '', children, ...rest } = $props();
@@ -37,6 +38,8 @@ export function linkSvelte(instrument = false): string {
 	// code ({ ...link, newTab: true }) still gets them.
 	const rel = $derived([...new Set([...(link?.newTab ? ['noopener', 'noreferrer'] : []), ...(typeof link?.rel === 'string' ? link.rel.split(/\\s+/) : [])].filter(Boolean))].join(' ') || undefined);
 	const download = $derived(href && safe.startsWith('/') && typeof link?.download === 'string' && link.download ? link.download : undefined);
+	// A link whose clicks the site's analytics count: the event's name, or empty for the link's own words.
+	const event = $derived(typeof link?.event === 'string' ? link.event : undefined);
 	const BUTTONS = ['primary', 'secondary', 'text', 'light'];
 	const button = $derived(BUTTONS.includes(appearance));
 	const kind = $derived(button ? \`so-btn so-btn--\${appearance}\` : appearance === 'plain' ? 'so-plain-link' : 'so-link');
@@ -50,6 +53,7 @@ export function linkSvelte(instrument = false): string {
 			class={['so-card-link', className]}
 			target={link?.newTab ? '_blank' : undefined}
 			{rel}
+			data-so-event={event}
 			{...rest}>{@render children?.()}</a
 		>
 	{:else}
@@ -62,6 +66,7 @@ export function linkSvelte(instrument = false): string {
 		class={[kind, className]}
 		target={link?.newTab ? '_blank' : undefined}
 		{rel}
+		data-so-event={event}
 		{...rest}>{@render children?.()}</a
 	>
 {:else if (button || so_control) && typeof rest.onclick === 'function'}
@@ -452,7 +457,8 @@ export const ACTION_SVELTE = `<script>
 		{href}
 		class="so-card-link so-action"
 		target={link?.newTab ? '_blank' : undefined}
-		{rel}>{@render children?.()}</a
+		{rel}
+		data-so-event={typeof link?.event === 'string' ? link.event : undefined}>{@render children?.()}</a
 	>
 {:else}
 	{@render children?.()}

@@ -1,6 +1,7 @@
-import type { AudioValue, ChoiceOption, Collection, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import type { AudioValue, ChoiceOption, Collection, ImageValue, LinkCount, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
+import { eventText, linkEventProblem, withCount } from '@shared/link-count';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
 import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, STOREFRONT_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns, type RichRoutes } from '@shared/richtext';
 import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
@@ -67,6 +68,24 @@ function collectionTerm(c: Collection, raw: unknown, label: string): { taxonomy:
   return t?.terms && Object.hasOwn(t.terms, id as string) && isTermId(id) ? { taxonomy: taxonomy as string, id: id as string } : undefined;
 }
 
+/**
+ * Whether a link's clicks are counted, and under what name (LinkValue.count), as an edit gives it: off when it is left
+ * out (or false or null), the link's own words for `{}` or true, and a name for `{ event }`. A name that cannot be
+ * used is refused, never cut short. Whether the link can be counted at all is its kind's to say (withCount).
+ */
+function linkCountOf(raw: unknown, label: string): LinkCount | undefined {
+  if (raw === undefined || raw === null || raw === false) return undefined;
+  if (raw === true) return {};
+  const shape = `${label}: count is { event?: "name" } (the event's name, or left out for the link's own words), or left out when clicks are not counted.`;
+  if (typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some((k) => k !== 'event')) fail(shape);
+  const given: unknown = (raw as LinkCount).event;
+  if (given !== undefined && given !== null && typeof given !== 'string') fail(shape);
+  const event = eventText(given);
+  const problem = event ? linkEventProblem(event) : null;
+  if (problem) fail(`${label}: ${problem}`);
+  return event ? { event } : {};
+}
+
 export function normalizeLink(v: unknown, state: ProjectState, label: string, scope: LinkScope = {}): LinkValue {
   if (v === null || v === undefined || v === '') return { type: 'none', target: '' };
   if (typeof v === 'string') {
@@ -106,6 +125,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
+  const count = linkCountOf(l.count, label);
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
   // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
@@ -143,7 +163,7 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
     case 'document':
       if (own(state.assets.assets, target)?.kind !== 'document') fail(`${label}: document "${target.slice(0, 60)}" is not in the library.`);
       // A download goes nowhere else: it has no section and opens no tab of its own.
-      return { type, target };
+      return withCount({ type, target }, count);
     case 'collection': {
       const c = own(state.collections ?? {}, target);
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
@@ -189,7 +209,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   // a hand edit) is read for what it can say and never refuses the edit, which may not even be about this link.
   const rels = type === 'url' ? canonicalRels(l.rel) : [];
   if (rels.length) out.rel = rels;
-  return out;
+  // Counted clicks are a web address's or a document's: any other kind of link lets the mark go.
+  return withCount(out, count);
 }
 
 /** `storedAlt` is the description already saved for this image: one longer than the limit, saved before it had one,
