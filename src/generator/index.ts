@@ -1892,6 +1892,9 @@ export function generateComponentsCss(state: ProjectState): string {
   // Asked as one answer, so a change to a page's content makes this file again only when the answer changes.
   if (derived(state, 'dividerShapes', usesDividerShapes)) parts.push(bandCss());
   if (derived(state, 'listEmpty', usesListEmpty)) parts.push(listEmptyCss());
+  // The motion helpers' rules at the site's speed, while some code imports them (see generator/motion.ts): here rather
+  // than in site.css, so a code component previewed alone moves as it does on its page.
+  if (motionHelpers(state)) parts.push(siteMotionCss(state).trimEnd());
   for (const def of sortedDefs(state)) {
     if (def.kind !== 'managed' || !def.tree) continue;
     // A design's pictures are named in its own .svelte file (see designFileCss), never here.
@@ -2108,10 +2111,7 @@ export function generateSiteCss(state: ProjectState): string {
     }
   }
   // The entrance rules, while the site has entrances, at its speed: they only ever animate what the observer arms.
-  const entrances = appearPlumbing(state);
-  // The motion helpers' rules, while some code imports them (see generator/motion.ts), with the site's speed unless
-  // the entrance rules already set it.
-  const appear = `${entrances ? `\n${siteAppearCss(state)}` : ''}${motionHelpers(state) ? `\n${siteMotionCss(state, entrances)}` : ''}`;
+  const appear = appearPlumbing(state) ? `\n${siteAppearCss(state)}` : '';
   // The parallax rules, while some node has parallax.
   const parallax = parallaxNodes(state).size ? `\n${PARALLAX_CSS}` : '';
   // The visitor's Light/Dark switch, while the site has one.

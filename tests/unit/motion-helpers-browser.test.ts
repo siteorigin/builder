@@ -49,7 +49,7 @@ const made = {
 	list: reveal(document.getElementById('list'), { stagger: true }),
 	heading: revealWords(document.getElementById('heading')),
 	band: scrollProgress(document.getElementById('band')),
-	ticker: marquee(document.getElementById('ticker'), { paused: false })
+	ticker: marquee(document.getElementById('ticker'), window.__tickerOptions ?? { paused: false })
 };
 window.__made = made;
 // The heading's text node, as the component holds it to update it (Svelte's set_text).
@@ -112,7 +112,7 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
   });
 
   it('leaves what is on screen alone and brings the rest in once, as it scrolls into view', async () => {
-    const { page, close } = await open();
+    const { page, close } = await open({ speed: 'brisk' });
     try {
       await armed(page);
       expect(await read(page, '#seen')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
@@ -122,7 +122,7 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       const running = await read(page, '#card');
       expect(running.animation).toBe('so-motion-fade, so-motion-lift');
       // At the site's speed.
-      expect(running.duration.split(', ')[0]).toBe('0.6s');
+      expect(running.duration.split(', ')[0]).toBe('0.4s');
       await page.waitForFunction(`!document.getElementById('card').hasAttribute('data-so-reveal')`, undefined, { timeout: 4000 });
       expect(await read(page, '#card')).toMatchObject({ opacity: '1', animation: 'none' });
       // Once: scrolled away and back, it simply stays.
@@ -131,6 +131,15 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await scrollTo(page, '#card');
       await settled(page);
       expect(await read(page, '#card')).toMatchObject({ state: null, opacity: '1' });
+    } finally {
+      await close();
+    }
+  });
+
+  it('arms what is below the screen even while a list elsewhere keeps changing', async () => {
+    const { page, close } = await open({ before: `setInterval(() => document.getElementById('list').append(Object.assign(document.createElement('li'), { textContent: 'More' })), 50);` });
+    try {
+      await page.waitForFunction(`document.getElementById('card').getAttribute('data-so-reveal') === 'waiting'`, undefined, { timeout: 2000 });
     } finally {
       await close();
     }
@@ -167,6 +176,10 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await scrollTo(page, '#heading');
       await page.waitForFunction(`document.getElementById('heading').getAttribute('data-so-reveal') === 'running'`);
       expect((await traces(page)).words).toBe(HEADING.split(' ').length);
+      // One after another.
+      const delays = await page.evaluate<number[]>(`[...document.querySelectorAll('[data-so-word]')].map((w) => parseFloat(w.style.getPropertyValue('--so-word-delay')))`);
+      expect(delays[0]).toBe(0);
+      for (let i = 1; i < delays.length; i++) expect(delays[i], String(i)).toBeGreaterThan(delays[i - 1]);
       // The words are the heading's own text: one heading, with its whole name.
       expect(await named(page, HEADING)).toBe(1);
       expect(await page.evaluate(`document.getElementById('heading').textContent`)).toBe(HEADING);
@@ -189,7 +202,8 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.waitForFunction(`document.querySelectorAll('[data-so-word]').length > 0`);
       // As Svelte updates the text node it holds, mid-entrance.
       await page.evaluate(`window.__text.nodeValue = 'Kitchens that work'`);
-      await page.waitForFunction(`!document.getElementById('heading').hasAttribute('data-so-reveal')`);
+      // At once, long before the words would have finished coming in.
+      await page.waitForFunction(`!document.getElementById('heading').hasAttribute('data-so-reveal')`, undefined, { timeout: 300 });
       expect(await page.evaluate(`document.getElementById('heading').textContent`)).toBe('Kitchens that work');
       expect(await named(page, 'Kitchens that work')).toBe(1);
       expect((await traces(page)).words).toBe(0);
@@ -207,12 +221,20 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       const at = async (y: number) => {
         await page.evaluate(`scrollTo(0, ${y})`);
         await page.waitForFunction(`(() => { const box = document.getElementById('band').getBoundingClientRect(); const want = Math.min(1, Math.max(0, (innerHeight - box.top) / (innerHeight + box.height))); return Math.abs(Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) - want) < 0.001; })()`);
-        return Number(await page.evaluate(`document.getElementById('band').style.getPropertyValue('--so-scroll-progress')`));
+        return page.evaluate<string>(`document.getElementById('band').style.getPropertyValue('--so-scroll-progress')`);
       };
       // From 0 as its top reaches the bottom of the screen, to 1 as its bottom leaves the top.
-      expect(await at(Math.floor(top) - 800)).toBe(0);
-      expect(await at(Math.round(top - 720 + 460))).toBeCloseTo(0.5, 2);
-      expect(await at(Math.ceil(top) + 250)).toBe(1);
+      expect(await at(Math.floor(top) - 800)).toBe('0');
+      expect(Number(await at(Math.round(top - 720 + 460)))).toBeCloseTo(0.5, 2);
+      expect(await at(Math.ceil(top) + 250)).toBe('1');
+      // The page moving it without a scroll (what was above it taken away) moves its progress too.
+      await page.evaluate(`scrollTo(0, ${Math.floor(top) - 800})`);
+      await page.waitForFunction(`document.getElementById('band').style.getPropertyValue('--so-scroll-progress') === '0'`);
+      await page.evaluate(`document.querySelector('#heading + div').style.height = '200px'`);
+      await page.waitForFunction(`Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) > 0.3`);
+      // The component writing its style afresh does not lose it.
+      await page.evaluate(`document.getElementById('band').setAttribute('style', 'height: 200px')`);
+      await page.waitForFunction(`Number(document.getElementById('band').style.getPropertyValue('--so-scroll-progress')) > 0.3`);
     } finally {
       await close();
     }
@@ -229,6 +251,7 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
           rows: t.children.length,
           hidden: copy.getAttribute('aria-hidden'),
           inert: copy.inert,
+          tabbable: [...copy.querySelectorAll('a')].filter((a) => a.tabIndex !== -1).length,
           ids: copy.querySelectorAll('[id]').length,
           names: [...copy.querySelectorAll('a')].map((a) => a.textContent),
           shift: t.style.getPropertyValue('--so-marquee-shift'),
@@ -239,13 +262,16 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
         };
       })()`);
       // Eight logos of 100px and their 16px gaps, then one more gap before the copy: 928px, at the brisk pace of 60px/s.
-      expect(ticker).toEqual({ rows: 2, hidden: 'true', inert: true, ids: 0, names: Array.from({ length: 8 }, (_, i) => `Logo ${i + 1}`), shift: '-928px', duration: '15.47s', animation: 'so-motion-marquee', gap: 16, drawn: [204, 0, 0, 255] });
+      expect(ticker).toEqual({ rows: 2, hidden: 'true', inert: false, tabbable: 0, ids: 0, names: Array.from({ length: 8 }, (_, i) => `Logo ${i + 1}`), shift: '-928px', duration: '15.47s', animation: 'so-motion-marquee', gap: 16, drawn: [204, 0, 0, 255] });
       // Only the row is there for assistive technology.
       expect(await page.getByRole('link', { name: 'Logo 1', exact: true }).count()).toBe(1);
+      // The row moves: its place on screen changes with time, as its animation runs.
       const at = () => page.evaluate<number>(`document.getElementById('row').getAnimations()[0].currentTime`);
-      const first = await at();
-      await page.waitForTimeout(200);
+      const left = () => page.evaluate<number>(`document.getElementById('row').getBoundingClientRect().left`);
+      const [first, from] = [await at(), await left()];
+      await page.waitForTimeout(300);
       expect(await at()).toBeGreaterThan(first);
+      expect(await left()).toBeLessThan(from);
       await page.evaluate(`window.__made.ticker.update({ paused: true })`);
       expect(await page.evaluate(`getComputedStyle(document.getElementById('row')).animationPlayState`)).toBe('paused');
       await page.evaluate(`window.__made.ticker.update({ paused: false })`);
@@ -265,16 +291,57 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(await page.evaluate(`document.getElementById('ticker').style.getPropertyValue('--so-marquee-shift')`)).toBe('-1044px');
       // The copy keeps step with the row it closes the loop for.
       expect(await page.evaluate<boolean>(`(() => { const [a, b] = [...document.getElementById('ticker').children].map((r) => r.getAnimations()[0]); return Math.abs(a.currentTime - b.currentTime) < 50; })()`)).toBe(true);
-      // Keyboard focus inside: the row as written, every link in view; focus gone, it moves again.
+      // A name changed in the same moment the component pauses the strip still reaches the copy.
+      await page.evaluate(`document.querySelector('#logo-2').textContent = 'Renamed'; window.__made.ticker.update({ paused: true })`);
+      await page.waitForFunction(`document.querySelector('#ticker > ul:last-child li:nth-child(3) a').textContent === 'Renamed'`);
+      await page.evaluate(`window.__made.ticker.update({ paused: false })`);
+      // Something inside the copy changing on its own (a custom element settling) never sets off copy after copy.
+      const kept = await page.evaluate<boolean>(`new Promise((done) => { const copy = document.querySelector('#ticker > ul:last-child'); queueMicrotask(() => copy.querySelector('li').setAttribute('data-ready', '1')); setTimeout(() => done(document.querySelector('#ticker > ul:last-child') === copy), 150); })`);
+      expect(kept).toBe(true);
+      // A press on a link holds the row where it is under the pointer, so the click lands.
+      const box = (await page.locator('#logo-1').boundingBox())!;
+      await page.mouse.move(box.x + 5, box.y + 5);
+      await page.mouse.down();
+      await page.waitForTimeout(100);
+      expect(await page.evaluate(`document.getElementById('ticker').getAttribute('data-so-marquee')`)).toBe('moving');
+      await page.mouse.up();
+      await page.mouse.move(0, 0);
+      await page.evaluate(`document.activeElement.blur()`);
+      // Keyboard focus inside: the row as written, every link in view, while focus moves within it; focus gone, it moves again.
+      // (A key pressed first, so focus that script moves shows as keyboard focus: WebKit's Tab passes links by.)
+      await page.keyboard.press('Shift');
       await page.focus('#logo-7');
       await page.waitForFunction(`!document.getElementById('ticker').hasAttribute('data-so-marquee')`);
+      await page.focus('#logo-6');
+      await page.waitForTimeout(100);
       expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 400px;', rowStyle: null });
       await page.evaluate(`document.activeElement.blur()`);
       await page.waitForFunction(`document.getElementById('ticker').getAttribute('data-so-marquee') === 'moving'`);
+      // The component's own style written while the row moves is what stays once it stops.
+      await page.evaluate(`document.getElementById('ticker').style.setProperty('overflow-x', 'auto')`);
+      await page.waitForFunction(`document.getElementById('ticker').style.getPropertyValue('overflow-x') === 'clip'`);
       // Wide enough to hold the row: it wraps as written, with no copy.
       await page.evaluate(`document.getElementById('ticker').style.width = '1240px'`);
       await page.waitForFunction(`!document.getElementById('ticker').hasAttribute('data-so-marquee')`);
-      expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 1240px;', rowStyle: null });
+      expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 1240px; overflow-x: auto;', rowStyle: null });
+    } finally {
+      await close();
+    }
+  });
+
+  it('starts a reversed, paused strip with the row itself in view', async () => {
+    const { page, close } = await open({ before: 'window.__tickerOptions = { reverse: true, paused: true };' });
+    try {
+      await page.waitForFunction(`document.getElementById('ticker').getAttribute('data-so-marquee') === 'moving'`);
+      const shown = await page.evaluate(`(() => {
+        const t = document.getElementById('ticker');
+        // Where each row is drawn, against the strip's own start.
+        const from = t.getBoundingClientRect().left;
+        const at = (el) => Math.round(el.getBoundingClientRect().left - from);
+        return { first: t.firstElementChild.getAttribute('aria-hidden'), shift: t.style.getPropertyValue('--so-marquee-shift'), row: at(document.getElementById('row')), copy: at(t.firstElementChild) };
+      })()`);
+      // The copy leads, out of view, and the row is where the strip starts; the row moves towards the end of the line.
+      expect(shown).toEqual({ first: 'true', shift: '-928px', row: 0, copy: -928 });
     } finally {
       await close();
     }
@@ -336,6 +403,13 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       // The marquee lets go once the browser says the page is printing: the row as written, no copy.
       await page.waitForFunction(`document.querySelectorAll('#ticker > ul').length === 1`);
       expect(await traces(page)).toMatchObject({ rows: 1, tickerStyle: 'width: 400px;', rowStyle: null });
+      // Printing told only by its events (a browser that never re-evaluates the media query for print) lets go too.
+      await page.emulateMedia({ media: 'screen' });
+      await page.waitForFunction(`document.getElementById('ticker').getAttribute('data-so-marquee') === 'moving'`);
+      await page.evaluate(`dispatchEvent(new Event('beforeprint'))`);
+      expect(await page.evaluate(`document.querySelectorAll('#ticker > ul').length`)).toBe(1);
+      await page.evaluate(`dispatchEvent(new Event('afterprint'))`);
+      await page.waitForFunction(`document.getElementById('ticker').getAttribute('data-so-marquee') === 'moving'`);
     } finally {
       await close();
     }
@@ -367,6 +441,13 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       await page.evaluate(`for (const made of Object.values(window.__made)) made.destroy?.()`);
       expect(await traces(page)).toEqual(STILL);
       expect(await page.evaluate(`document.getElementById('heading').firstChild === window.__text`)).toBe(true);
+      // Nothing is listening any more: the visitor's setting changing back and forth, scrolling and resizing start nothing.
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.evaluate('scrollTo(0, 0)');
+      await page.setViewportSize({ width: 1000, height: 700 });
+      await settled(page);
+      expect(await traces(page)).toEqual(STILL);
     } finally {
       await close();
     }
