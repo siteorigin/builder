@@ -1387,8 +1387,8 @@ function withEndpointTools(
  * The site's Shopify store beside a run's tools (#3222): every tool to a whole-site run, the reads to a question, and to
  * a run limited to a page or a selection on one (#3604) the reads and the bind tools, since choosing a product or
  * collection for one of its own placements is a change of that size. Connecting a store and installing its endpoints
- * change the whole site, so they wait for a wider scope. A post, a collection layout or a component's own design gets
- * none: no bind tool names a placement in them. Only with a host for it, never for a live-session guest, and only when
+ * change the whole site, so they wait for a wider scope. A post's run reads the catalogue alone, and a collection layout
+ * or a component's own design gets none: no bind tool names a placement in them. Only with a host for it, never for a live-session guest, and only when
  * the request asks about the shop, as the endpoint tools are. The endpoints' install only where endpoints are offered
  * (Developer mode) on a site with a server.
  */
@@ -1404,8 +1404,19 @@ function withShopifyTools(
   const within = opts.selection?.owner ?? opts.group;
   const placed = !!within && (within.kind === 'page' || within.kind === 'shell') && !opts.definition && !opts.definitionTarget;
   const pageSized = run.mode === 'page' || ((run.mode === 'selection' || run.mode === 'general') && placed);
+  // A post's run may name a product or link to one in its text: it reads the catalogue, and chooses for no placement.
   const names =
-    run.mode === 'site' ? SHOPIFY_TOOLS.filter((n) => n !== 'install_shopify_endpoints' || install) : run.mode === 'ask' ? (scoped ? [] : SHOPIFY_READS) : pageSized ? SHOPIFY_PAGE_TOOLS : [];
+    run.mode === 'site'
+      ? SHOPIFY_TOOLS.filter((n) => n !== 'install_shopify_endpoints' || install)
+      : run.mode === 'ask'
+        ? scoped
+          ? []
+          : SHOPIFY_READS
+        : pageSized
+          ? SHOPIFY_PAGE_TOOLS
+          : run.mode === 'entry'
+            ? (['list_shopify_catalogue'] as ToolName[])
+            : [];
   const extra = names.filter((n) => !run.tools.some((t) => t.name === n)).map(plainTool);
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }

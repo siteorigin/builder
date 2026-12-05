@@ -7,7 +7,7 @@
  * limited to that post.
  */
 import type { ChatContext, ChatMention } from '@shared/api';
-import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, ElementRef, GraphNode, InstanceNode, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { entryLabel, entryNoun, entryNounLower, keptPublishedAddresses, POSTS_COLLECTION_ID, postEntryNoun } from '@shared/collections';
 import type { EditOperation, OperationType } from '@shared/ops';
@@ -795,9 +795,11 @@ function checkLayoutOne(state: ProjectState, op: EditOperation, authority: Extra
  * write, so a run limited to either may choose again what one of its own placements shows. Null for any other place
  * (a component's starting value, a collection layout, a deeper path): that reaches every placement, so it stays wider.
  */
-function remapAsSetProp(state: ProjectState, op: Extract<EditOperation, { type: 'shopify.remapBinding' }>): EditOperation | null {
-  const p = op.place;
-  if ('definitionId' in p || (p.owner.kind !== 'page' && p.owner.kind !== 'shell') || p.path[0] !== 'props' || typeof p.path[1] !== 'string') return null;
+function remapAsSetProp(state: ProjectState, op: Extract<EditOperation, { type: 'shopify.remapBinding' }>, grants: AuthorityGrants): EditOperation | null {
+  // Only a bind tool's own change, whose grant the session checks again: never a remap the model wrote itself.
+  if (grants.shopifyWrite?.kind !== 'bind') return null;
+  const p = op.place as ValuePlace | undefined;
+  if (!p || typeof p !== 'object' || !Array.isArray(p.path) || 'definitionId' in p || !p.owner || (p.owner.kind !== 'page' && p.owner.kind !== 'shell') || p.path[0] !== 'props' || typeof p.path[1] !== 'string') return null;
   const prop = p.path[1];
   if (p.path.length === 2) return { type: 'instance.setProp', owner: p.owner, nodeId: p.nodeId, prop, value: op.to } as EditOperation;
   if (p.path.length !== 4 || typeof p.path[2] !== 'number' || typeof p.path[3] !== 'string') return null;
@@ -842,7 +844,7 @@ function checkPageOne(state: ProjectState, op: EditOperation, authority: Extract
     case 'theme.refresh':
       return themeRefreshWithin(state, op, grants, label, (o) => mine(o));
     case 'shopify.remapBinding': {
-      const write = remapAsSetProp(state, op);
+      const write = remapAsSetProp(state, op, grants);
       return write ? checkPageOne(state, write, authority, grants) : `${op.type} changes more than ${label}.`;
     }
   }
@@ -916,7 +918,7 @@ function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Aut
   const sameOwner = (o: OwnerRef) => o.kind === authority.owner.kind && o.id === authority.owner.id;
   // What a selected placement shows from the store, chosen again, is the property write it amounts to (#3604).
   if (op.type === 'shopify.remapBinding') {
-    const write = remapAsSetProp(state, op);
+    const write = remapAsSetProp(state, op, grants);
     return write ? checkOne(state, write, authority, grants) : `${op.type} changes more than ${authority.label}.`;
   }
   const part = selectedPart(state, authority);

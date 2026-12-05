@@ -12,6 +12,8 @@ import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
 import { applyOperations } from '@engine/apply';
+import { installComponent } from '@engine/install';
+import { emptyShopifyChoices } from '@engine/shopify-bindings';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import type { ShopifyBinding, ShopifyConnection } from '@shared/shopify/connection';
@@ -22,7 +24,7 @@ import { CATALOGUE_COLLECTIONS_QUERY, CATALOGUE_PRODUCTS_QUERY, cleanStoreText, 
 import { asksForShopify, contentModeToolRefusal, executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority } from '@agent/scope';
 import { activityLabel } from '@agent/activity-label';
-import { runConnectShopifyDemo, shopifyGuidance, type ShopifyCatalogueItem, type ShopifyToolHost } from '@agent/shopify-tools';
+import { emptyShopifyIssue, emptyShopifyNudge, runConnectShopifyDemo, shopifyGuidance, type ShopifyCatalogueItem, type ShopifyToolHost } from '@agent/shopify-tools';
 import { newMacroMemory } from '@agent/macros';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { hang, json, requestProblems, shopifyFetch, type ShopifySent } from './shopify-fake';
@@ -180,7 +182,8 @@ describe('what a model is offered', () => {
     const home = s.state.site.homePageId;
     const heroId = s.state.pages[home].rootIds[0];
     // A request limited to the About page that asks for a collection: it reads the store and chooses one on that page.
-    const about = toolsForRun({ ...base, page: { route: '/' } });
+    const aboutRoute = Object.values(s.state.pages).find((p) => p.title === 'About')!.route;
+    const about = toolsForRun({ ...base, page: { route: aboutRoute } });
     expect(about.mode).toBe('page');
     expect(shopTools(about)).toEqual(page);
     expect(shopTools(toolsForRun({ ...base, page: { route: '/' }, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 } }))).toEqual(page);
@@ -189,6 +192,8 @@ describe('what a model is offered', () => {
     expect(shopTools(toolsForRun({ ...base, group: { kind: 'page', id: home } }))).toEqual(page);
     // Still none for a request not about the shop, a guest's, or one with no host for the store.
     for (const over of [{ shopifyRequest: false }, { delegated: true }, { shopify: false }]) expect(shopTools(toolsForRun({ ...base, page: { route: '/' }, ...over })), JSON.stringify(over)).toEqual([]);
+    // A post's run reads the catalogue, to name a product or link to one in its text: it chooses for no placement.
+    expect(shopTools(toolsForRun({ ...base, entry: { collectionId: 'posts', entryId: 'e_1' } } as never))).toEqual(['list_shopify_catalogue']);
     // Nor for a component's own design or a collection layout, whose placements a bind tool never names.
     expect(shopTools(toolsForRun({ ...base, definition: true, definitionTarget: { definitionId: 'proj.card' } } as never))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, layout: { owner: { kind: 'template', id: 'posts' } } } as never))).toEqual([]);
@@ -207,6 +212,9 @@ describe('what a model is offered', () => {
     expect(checkAuthority(s.state, [remap(owner.id)], selected, grants)).toBeNull();
     const second = s.state.pages[owner.id].rootIds.find((id) => id !== heroId)!;
     expect(checkAuthority(s.state, [remap(owner.id, second)], selected, grants)).toMatch(/outside the hero/);
+    // Only as a bind tool's own change: a remap the model wrote itself is wider, as before.
+    expect(checkAuthority(s.state, [remap(owner.id)], onPage)).toMatch(/changes more than the Home page/);
+    expect(checkAuthority(s.state, [remap(owner.id)], selected)).toMatch(/changes more than the hero/);
     // A component's starting value is every placement's: never a page's or a selection's to change.
     const inDesign = { type: 'shopify.remapBinding', place: { definitionId: 'proj.card', path: ['properties', 'featured', 'default'] }, from: OLD_PRODUCT, to: cedar } as unknown as EditOperation;
     expect(checkAuthority(s.state, [inDesign], onPage, grants)).not.toBeNull();
@@ -243,6 +251,10 @@ describe('what a model is offered', () => {
     expect(page).toContain('bind_shopify_collection');
     expect(page).toMatch(/Connecting a store or installing its endpoints changes the whole site.*allow the whole site first/);
     for (const g of [all, reads]) expect(g).not.toMatch(/allow the whole site first/);
+    // A post's run reads the catalogue alone, and hears of nothing else.
+    const post = shopifyGuidance((n) => n === 'list_shopify_catalogue');
+    expect(post).toContain('list_shopify_catalogue reads its products and collections.');
+    expect(post).not.toMatch(/inspect_unresolved|bind_shopify|connect_shopify|install_shopify/);
   });
 
   it('labels each call in its own words, never a store address or handle the model gave', () => {
@@ -330,6 +342,77 @@ describe('connecting a demo store', () => {
     expect(errorOf(await call(hostless.host, 'connect_shopify_demo', { store: 'candles.mock.shop' }))?.code).toBe('SCOPE_MISMATCH');
     expect(asked).toEqual([]);
     expect(hostless.asked).toEqual([]);
+  });
+});
+
+describe('a shop section left showing nothing (#3604)', () => {
+  const SHELF: ShopifyBinding = { kind: 'collection', connectionId: CANDLES.connectionId, id: 'gid://shopify/Collection/616', handle: 'earthen-glow-vessels' };
+  const CANDLE: ShopifyBinding = { kind: 'product', connectionId: CANDLES.connectionId, id: 'gid://shopify/Product/4444', handle: 'deep-orange-soy-candle' };
+  /** A connected site with Foundation's shop sections installed, and `ops` placing some on the home page and in the footer. */
+  const placed = (state: ProjectState, ops: (ids: Record<'grid' | 'card' | 'details' | 'shelves', string>, home: { kind: 'page'; id: string }) => EditOperation[]) => {
+    const ids = { grid: installComponent(state, 'shop.product-grid'), card: installComponent(state, 'shop.product-card'), details: installComponent(state, 'shop.product-details'), shelves: installComponent(state, 'shop.collection-grid') };
+    const home = { kind: 'page' as const, id: state.site.homePageId };
+    const before = state.pages[home.id].rootIds;
+    const r = applyOperations(state, ops(ids, home));
+    return { state: r.state, ids, home, added: r.state.pages[home.id].rootIds.filter((id) => !before.includes(id)) };
+  };
+
+  it('names each grid, card or details the run placed or emptied with no product or collection chosen, and none already waiting or chosen', () => {
+    const start = createStarterState('business', 'Harbour Lane', false);
+    start.site.shopify = CANDLES;
+    // Before the run: a grid already waiting for its collection (the author's), and one showing a collection.
+    const was = placed(start, (ids, home) => [
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.grid },
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.grid }
+    ]);
+    const [waiting, chosen] = was.added;
+    const before = applyOperations(was.state, [{ type: 'instance.setProp', owner: was.home, nodeId: chosen, prop: 'collection', value: SHELF }]).state;
+    expect(emptyShopifyChoices(before, before)).toEqual([]);
+    // The run: a new grid, card and details with nothing chosen, a collection grid (which lists the store's own), a grid
+    // of chosen products, a card with its product; the waiting grid's heading changed and the chosen one emptied.
+    const now = placed(structuredClone(before), (ids, home) => [
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.grid },
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.card },
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.details },
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.shelves },
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.grid },
+      { type: 'node.insert', owner: home, parentId: null, definitionId: ids.card },
+      { type: 'instance.setProp', owner: home, nodeId: waiting, prop: 'heading', value: 'Shop our candles' },
+      { type: 'instance.setProp', owner: home, nodeId: chosen, prop: 'collection', value: null }
+    ]);
+    const [grid, card, details, shelves, manual, chosenCard] = now.added;
+    let after = applyOperations(now.state, [
+      { type: 'instance.setProp', owner: now.home, nodeId: manual, prop: 'source', value: 'manual' },
+      { type: 'instance.setProp', owner: now.home, nodeId: manual, prop: 'products', value: [{ product: null }, { product: CANDLE }] },
+      { type: 'instance.setProp', owner: now.home, nodeId: chosenCard, prop: 'product', value: CANDLE }
+    ]).state;
+    const found = emptyShopifyChoices(before, after);
+    expect(found.map((e) => [e.nodeId, e.prop, e.kind])).toEqual([
+      [chosen, 'collection', 'collection'],
+      [grid, 'collection', 'collection'],
+      [card, 'product', 'product'],
+      [details, 'product', 'product']
+    ]);
+    expect(found.every((e) => e.owner.kind === 'page' && e.owner.id === now.home.id && e.label === 'Home')).toBe(true);
+    expect(found.map((e) => e.nodeId)).not.toContain(shelves);
+    // A grid of chosen products with none chosen shows nothing either, its collection never read.
+    after = applyOperations(after, [{ type: 'instance.setProp', owner: now.home, nodeId: manual, prop: 'products', value: [{ product: null }] }]).state;
+    expect(emptyShopifyChoices(before, after).find((e) => e.nodeId === manual)).toMatchObject({ prop: 'products', kind: 'product' });
+    // A placement made another component is the run's too, as is one in the shared footer.
+    const footer = placed(structuredClone(before), (ids) => [{ type: 'node.insert', owner: { kind: 'shell', id: 'footer' }, parentId: null, definitionId: ids.card }]);
+    expect(emptyShopifyChoices(before, footer.state).map((e) => [e.owner, e.label, e.prop])).toEqual([[{ kind: 'shell', id: 'footer' }, 'Footer', 'product']]);
+  });
+
+  it('sends the run back with each one’s target, and lists what it left in the author’s words', () => {
+    const owner = { kind: 'page' as const, id: 'pg_about' };
+    const grid = { owner, nodeId: 'n_grid', prop: 'collection', kind: 'collection' as const, name: 'Product grid', label: 'About' };
+    const manual = { ...grid, nodeId: 'n_manual', prop: 'products', kind: 'product' as const };
+    const nudge = emptyShopifyNudge([grid, manual]);
+    expect(nudge).toMatch(/list_shopify_catalogue.*bind_shopify_collection or bind_shopify_product/);
+    expect(nudge).toContain('- Product grid on About (owner {"kind":"page","id":"pg_about"}, nodeId "n_grid", prop "collection"): no collection is chosen.');
+    expect(nudge).toContain('nodeId "n_manual", prop "products"): none of its products is chosen.');
+    expect(emptyShopifyIssue(grid)).toBe('Product grid on About shows visitors nothing: no collection is chosen. Choose its collection in the Inspector.');
+    expect(emptyShopifyIssue(manual)).toBe('Product grid on About shows visitors nothing: none of its products is chosen. Choose its products in the Inspector.');
   });
 });
 

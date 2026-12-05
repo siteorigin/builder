@@ -13,7 +13,8 @@ import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import { hasSources, type SourceToolHost } from './source-tools';
 import type { EndpointToolHost } from './endpoint-tools';
-import { shopifyGuidance, type ShopifyToolHost } from './shopify-tools';
+import { emptyShopifyIssue, emptyShopifyNudge, shopifyGuidance, type ShopifyToolHost } from './shopify-tools';
+import { emptyShopifyChoices } from '@engine/shopify-bindings';
 import { runsOnNode } from '@shared/deploy-target';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import { withoutNoteFeedback, type LiveNote, type NoteChange } from '@shared/live/notes';
@@ -3461,6 +3462,8 @@ export class Orchestrator {
     let lookedUp = false;
     /** Told once about components that are not reusable yet; apart from `nudged`, so neither nudge uses up the other. */
     let reuseNudged = false;
+    /** Whether the run was sent back to choose a product or collection for a shop section it left showing nothing (#3604). */
+    let shopNudged = false;
     /** Sent back once for a reply that says it changed the site when nothing changed (#2762). */
     let claimNudged = false;
     /** Whether the run had any change refused, to the site or off it, such as its notes (#2762). */
@@ -4891,6 +4894,20 @@ export class Orchestrator {
               ...rejected.map((r) => `The page ${r} was not built.`),
               ...absent.map(notCreated)
             ];
+            // A shop section the run placed or emptied that shows visitors nothing for want of a product or collection
+            // (#3604) is sent back once, while the run can read the store and choose one; what it leaves is listed on the
+            // result, never refused, as the reusability findings below are.
+            const unchosen = emptyShopifyChoices(session.runStartState?.() ?? startState, session.state);
+            const canChoose = !!session.state.site.shopify && current.tools.some((t) => t.name === 'bind_shopify_product' || t.name === 'bind_shopify_collection');
+            if (unchosen.length && !unfinished.length && !shopNudged && canChoose && roomToFix()) {
+              shopNudged = true;
+              finalText = '';
+              msg.text = '';
+              this.setStatus('running');
+              addActivity('Checking the shop sections show something', 'completeness').status = 'done';
+              items.push({ kind: 'user', text: emptyShopifyNudge(unchosen) });
+              continue outer;
+            }
             // A finished request whose new or changed components would show the same sample in every placement is sent
             // back once to bind their content, link site styles and expose their parts. What it leaves is listed on the
             // result, never refused.
@@ -4921,7 +4938,7 @@ export class Orchestrator {
               msg.text = '';
               continue outer;
             }
-            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
+            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e) })), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
             // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
             const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);

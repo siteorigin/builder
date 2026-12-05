@@ -167,3 +167,74 @@ export function shopifyGrantRefusal(state: ProjectState, ops: readonly EditOpera
   if (op.type === 'instance.setProp' && item) return sameBinding(op.value, grant.binding) ? null : 'A Shopify bind tool sets only the product or collection it looked up.';
   return 'A Shopify bind tool sets one placement’s product or collection, and nothing else.';
 }
+
+/** A shop section that would show visitors nothing (#3604): where it is, and the choice it is waiting for. */
+export interface EmptyShopifyChoice {
+  owner: OwnerRef;
+  nodeId: string;
+  /** Its property that shows nothing until a product or collection is chosen in it (a list's, for a grid's chosen products). */
+  prop: string;
+  kind: 'product' | 'collection';
+  /** The section as the Layers panel names it, and the page or part it is on. */
+  name: string;
+  label: string;
+}
+
+type ShopChoice = { prop: string; kind: 'product' | 'collection' } | null;
+
+/** A product chosen in a section's `product`, as a card or the product details keep one. */
+const productChosen = (value: (prop: string) => unknown): ShopChoice => (isShopifyBinding(value('product')) ? null : { prop: 'product', kind: 'product' });
+
+/**
+ * What each of Foundation's shop sections shows nothing without, by component ID, read from its values: the Product grid
+ * a collection (or, set to "Products I choose", one chosen product), and a Product card or Product details a product. Each
+ * reads a product or collection from the address only on the storefront's own product and collection pages, which are
+ * component templates, never a page or the header and footer. The Collection grid lists the store's collections while
+ * none is chosen, so it always shows something. Its schema alone can't say this: a grid's unchosen collection is fine
+ * while it shows chosen products.
+ */
+const SHOP_CHOICES: Readonly<Record<string, (value: (prop: string) => unknown) => ShopChoice>> = {
+  'shop.product-grid': (value) => {
+    if (value('source') !== 'manual') return isShopifyBinding(value('collection')) ? null : { prop: 'collection', kind: 'collection' };
+    const items = value('products');
+    return Array.isArray(items) && items.some((i) => !!i && typeof i === 'object' && isShopifyBinding((i as Record<string, unknown>).product)) ? null : { prop: 'products', kind: 'product' };
+  },
+  'shop.product-card': productChosen,
+  'shop.product-details': productChosen
+};
+
+/** The choice a placement of a shop section is waiting for, or null when it has one (or is no shop section). */
+function emptyChoice(state: ProjectState, node: GraphNode | undefined): ShopChoice {
+  if (node?.kind !== 'instance') return null;
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const rule = def && Object.hasOwn(SHOP_CHOICES, def.componentId) ? SHOP_CHOICES[def.componentId] : undefined;
+  if (!def || !rule) return null;
+  // Its own value, or the starting value it follows.
+  return rule((prop) => (Object.hasOwn(node.props ?? {}, prop) ? node.props[prop] : def.properties[prop]?.default));
+}
+
+/**
+ * The shop sections on the site's pages and in its header and footer that show nothing for want of a product or
+ * collection (#3604), which a run placed or left that way: each one new since `before`, given another component, or
+ * emptied of what it showed. One already waiting before the run, and still the same component, is the author's own.
+ */
+export function emptyShopifyChoices(before: ProjectState, after: ProjectState): EmptyShopifyChoice[] {
+  const out: EmptyShopifyChoice[] = [];
+  for (const { owner, tree, label } of allTrees(after)) {
+    if (owner.kind !== 'page' && owner.kind !== 'shell') continue;
+    let prior: Record<string, GraphNode> = {};
+    try {
+      prior = getTree(before, owner).nodes;
+    } catch {
+      prior = {};
+    }
+    for (const n of Object.values(tree.nodes)) {
+      const empty = emptyChoice(after, n);
+      if (!empty || n.kind !== 'instance') continue;
+      const was = Object.hasOwn(prior, n.id) ? prior[n.id] : undefined;
+      if (was?.kind === 'instance' && was.definitionId === n.definitionId && emptyChoice(before, was)) continue;
+      out.push({ owner, nodeId: n.id, ...empty, name: n.name || (after.components[n.definitionId]?.name ?? 'Shop section'), label });
+    }
+  }
+  return out;
+}
