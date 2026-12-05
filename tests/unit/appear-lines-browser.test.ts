@@ -20,10 +20,11 @@ if (!ENGINES.length) describe.skip('line reveals in a browser (needs Chromium or
 const FONT = readFileSync(new URL('../../node_modules/@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2', import.meta.url));
 const SITE = 'https://site.test/';
 
-const LONG = 'Homes built around the way you live, with light in every room and space for the things that matter most to your family';
+const LONG = 'Homes built around the way you live, with light in every room, space for the things that matter most to your family, and a garden to grow into together';
+const SIZED = 'Rooms with light from morning until evening, a kitchen at the heart of it and quiet corners for reading late into the night';
 const ARABIC = 'منازل مبنية حول طريقة عيشك مع ضوء في كل غرفة';
 const WIDE = 'A calm studio for homes and the people who live in them';
-const INDENTED = 'Homes built around the way you live, with light in every room';
+const JUSTIFIED = 'Homes built around the way you live, with light in every room and a garden';
 const SPACER = '<div style="height: 1400px"></div>';
 /** Each heading below the screen, far enough from the next that each enters alone. */
 const BODY = [
@@ -31,9 +32,9 @@ const BODY = [
   `<h2 id="rtl" dir="rtl" data-appear="lines" style="width: 320px">${ARABIC}</h2>`,
   '<h2 id="short" data-appear="lines">Welcome home</h2>',
   `<h2 id="wide" data-appear="lines" style="width: auto">${WIDE}</h2>`,
-  `<h2 id="indented" data-appear="lines" style="text-indent: 3em">${INDENTED}</h2>`,
+  `<h2 id="justified" data-appear="lines" style="text-align: justify">${JUSTIFIED}</h2>`,
   '<h2 id="linked" data-appear="lines">Read <a href="#guide">the guide</a> first</h2>',
-  `<h2 id="sized" data-appear="lines">${LONG}</h2>`
+  `<h2 id="sized" data-appear="lines">${SIZED}</h2>`
 ]
   .map((h) => SPACER + h)
   .join('\n');
@@ -268,7 +269,7 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
       expect((await read(page, '#sized')).split).toBe(true);
       await page.evaluate(`${q('#sized')}.style.width = '520px'`);
       await page.waitForFunction(`${stateOf('#sized')} === null`, undefined, { timeout: 2_000 });
-      expect(await read(page, '#sized')).toMatchObject({ lines: [], split: false, text: LONG });
+      expect(await read(page, '#sized')).toMatchObject({ lines: [], split: false, text: SIZED });
     } finally {
       await close();
     }
@@ -309,12 +310,11 @@ describe.each(ENGINES)('line reveals in %s', { timeout: 20_000 }, (name, engine)
   it('brings the words in instead where setting lines apart would move them, and fades a heading with a link in whole', async () => {
     const { page, close } = await open({ extraCss: SLOW });
     try {
-      expect((await rows(page, '#indented')).length).toBeGreaterThan(1);
-      await enter(page, '#indented');
-      // Its first line is indented: each line on its own would be.
-      const indented = await read(page, '#indented');
-      expect(indented).toMatchObject({ split: false, lines: [], words: INDENTED.split(' ').length, text: INDENTED, animation: 'none' });
-      expect(await page.evaluate<boolean>(`${q('#indented')}.hasAttribute('data-appear-words')`)).toBe(true);
+      expect((await rows(page, '#justified')).length).toBeGreaterThan(1);
+      await enter(page, '#justified');
+      // Its first line is justified: each line on its own would be its last, and not.
+      expect(await read(page, '#justified')).toMatchObject({ split: false, lines: [], words: JUSTIFIED.split(' ').length, text: JUSTIFIED, animation: 'none' });
+      expect(await page.evaluate<boolean>(`${q('#justified')}.hasAttribute('data-appear-words')`)).toBe(true);
       await enter(page, '#linked');
       expect(await read(page, '#linked')).toMatchObject({ split: false, lines: [], words: 0, animation: 'so-appear-fade' });
       expect(await named(page, 'Read the guide first')).toBe(1);

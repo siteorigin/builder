@@ -1,8 +1,8 @@
 /**
- * A heading's word reveal (issue #3495): setting and clearing `words` on plain-text headings through operations and the
- * managed design tool, refusing it on body text, rich text and containers, and what the generator writes: the marker on
- * the heading itself (its text untouched, so a site without JavaScript shows it as written), the observer and its rules
- * only while a visitor can meet one, and a page that is no longer plain HTML.
+ * A heading's word reveal (issue #3495) and line reveal (#3505): setting and clearing `words` and `lines` on plain-text
+ * headings through operations and the managed design tool, refusing them on body text, rich text and containers, and
+ * what the generator writes: the marker on the heading itself (its text untouched, so a site without JavaScript shows
+ * it as written), the observer and its rules only while a visitor can meet one, and a page that is no longer plain HTML.
  */
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
@@ -248,5 +248,60 @@ describe('a heading’s word reveal in the generated site', () => {
     const page = [...files.entries()].find(([path]) => path.endsWith('hello-there-world/+page.svelte'))![1];
     expect(page).toMatch(/<h1 [^>]*data-appear="words"[^>]*>\{"Hello there world"\}<\/h1>/);
     expect(files.has(runtime)).toBe(true);
+  });
+});
+
+describe('a heading’s line reveal (#3505)', () => {
+  it('sets lines on a page’s heading in place of words, clears it, and refuses it on body text and containers', () => {
+    const { s, heading, paragraph } = withTexts();
+    let next = apply(s, [appear(owner(s), heading, 'words'), appear(owner(s), heading, 'lines')]);
+    expect((home(next).nodes[heading] as TextNode).appear).toBe('lines');
+    next = apply(next, [appear(owner(s), heading, null)]);
+    expect(Object.hasOwn(home(next).nodes[heading], 'appear')).toBe(false);
+    expect(() => apply(s, [appear(owner(s), paragraph, 'lines')])).toThrow(/Only a heading .* can reveal its words or lines/);
+    expect(() => apply(s, [appear(owner(s), home(s).rootIds[0], 'lines')])).toThrow(/fade, lift, scale-subtle or none/);
+    // Lines left on a heading that becomes body text go with it.
+    const body = apply(apply(s, [appear(owner(s), heading, 'lines')]), [{ type: 'node.setContent', owner: owner(s), nodeId: heading, field: 'tag', value: 'p' }]);
+    expect(Object.hasOwn(home(body).nodes[heading], 'appear')).toBe(false);
+  });
+
+  it('takes lines on a heading through the managed design tool, and refuses it on body text', () => {
+    const s = createStarterState('blank', 'Blank', false);
+    const upsert = (nodes: unknown[]): EditOperation => ({ type: 'component.upsert', name: 'Reveal', properties: {}, nodes } as unknown as EditOperation);
+    const root = { kind: 'element', id: 'root', tag: 'section', children: ['title'] };
+    const next = apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'h2', text: 'Rise in', appear: 'lines' }])]);
+    expect((Object.values(next.components).find((d) => d.name === 'Reveal')!.tree!.nodes.title as TextNode).appear).toBe('lines');
+    expect(() => apply(s, [upsert([root, { kind: 'text', id: 'title', tag: 'p', text: 'Body', appear: 'lines' }])])).toThrow(/can reveal its words or lines, never body text/);
+  });
+
+  it('marks the heading for its lines, keeps its text as written, and needs the observer and its script', () => {
+    const { s, heading } = withTexts();
+    const next = apply(s, [appear(owner(s), heading, 'lines')]);
+    expect(usesAppear(next)).toBe(true);
+    const files = generateProject(next);
+    compiles(files);
+    const page = [...files.entries()].find(([path, src]) => path.endsWith('+page.svelte') && src.includes('Homes built around you'))![1];
+    expect(page).toMatch(/<h2 [^>]*data-appear="lines"[^>]*>\{"Homes built around you"\}<\/h2>/);
+    expect(files.get(runtime)).toContain("'lines'");
+    expect(files.get(`${STYLES_DIR}/site.css`)).toContain('@keyframes so-appear-line');
+    expect(staticHtmlVerdict(next, next.site.homePageId)).toMatchObject({ blocker: 'appear' });
+  });
+
+  it('gives a heading root’s lines to its placement unless the placement turns them off, and a design’s rich heading fades in whole', () => {
+    const { s, def, placed } = withHeadingRoot();
+    const next = apply(s, [appear(def, 'root', 'lines')]);
+    expect(designAppear(next, next.components[def.id])).toBe('lines');
+    expect(generateProject(next).get(defFile(next.components[def.id]))!).toMatch(/<h2 [^>]*data-appear=\{so_appear === 'none' \? undefined : so_appear \?\? "lines"\}/);
+    expect(resolveEntrance(apply(next, [{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard' } }]), owner(s), placed.id)).toEqual({ preset: 'lines', source: 'design' });
+    const off = apply(next, [appear(owner(s), placed.id, 'none')]);
+    expect(usesAppear(off)).toBe(false);
+    expect(staticHtmlVerdict(off, off.site.homePageId)).not.toMatchObject({ blocker: 'appear' });
+    // Rich text that is one heading takes lines too, and fades in whole as it does with words.
+    const rich = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, primitive: 'richtext', text: '### Read [the guide](https://example.com/guide) first' }] as EditOperation[]);
+    const richId = rich.results[0].nodeId as string;
+    const withRich = apply(rich.state, [appear(owner(s), richId, 'lines')]);
+    const page = [...generateProject(withRich).values()].find((src) => src.includes('the guide'))!;
+    expect(page).toMatch(/<SoRichText [^\n]*data-appear="fade"/);
+    expect(page).not.toContain('data-appear="lines"');
   });
 });
