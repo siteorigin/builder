@@ -2310,23 +2310,33 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
 export const SEARCHSOCKET_CONFIG_FILE = 'searchsocket.config.ts';
 
 /**
- * The SearchSocket configuration a Source export starts with while Site search asks SearchSocket: index the built
+ * The SearchSocket configuration a Source export starts with while Site search uses Upstash search: index the built
  * website's pages, as `npm run build` writes them. It holds no secret: the keys indexing needs come from the
  * environment it runs in, and the website only ever asks the service's public search address.
  */
-export const SEARCHSOCKET_CONFIG = `// Written by SiteOrigin Builder because Site settings choose SearchSocket for Site search. It is yours to change:
-// an export never writes it again while it is here.
+export const SEARCHSOCKET_CONFIG = `// Written by SiteOrigin Builder because Site settings choose Upstash search (SearchSocket) for Site search. It is
+// yours to change: an export never writes it again while it is here.
 //
-// SearchSocket (https://github.com/gregpriday/searchsocket) indexes this website once it is built:
+// Upstash search is SearchSocket (https://github.com/gregpriday/searchsocket) with its index in Upstash Vector, not the
+// separate Upstash Search product. It takes three things:
+//
+// 1. An Upstash Vector index: Hybrid, embedding with openai/text-embedding-3-small (dense) and BM25 (sparse), so it
+//    embeds the text itself. Upstash no longer offers the bge-large-en-v1.5 model SearchSocket's Quickstart names.
+//    Create it at https://console.upstash.com/vector and copy its UPSTASH_VECTOR_REST_URL and
+//    UPSTASH_VECTOR_REST_TOKEN.
+// 2. A deployment running SearchSocket's search endpoint (/api/search), with both variables set on its server, as
+//    https://github.com/gregpriday/searchsocket#quickstart sets it up. It must let this website's address ask it
+//    (api.cors.allowOrigins in its own configuration).
+// 3. Its public search address, pasted into Site settings › Site search.
+//
+// This file indexes this website once it is built, reading the same two variables from the environment it runs in:
 //
 //   npm run build
 //   npx searchsocket index
 //
-// The index is kept in Upstash Vector, so indexing reads UPSTASH_VECTOR_REST_URL and UPSTASH_VECTOR_REST_TOKEN from
-// the environment it runs in. Keep them out of this file and out of the website: visitors' browsers only ever ask the
-// public search address set in Site settings, served by the SearchSocket deployment that holds the keys. That
-// deployment must let this website's address ask it (api.cors.allowOrigins in its own configuration), and index into
-// the same project and scope it searches: give project.id (and scope) here as that deployment has them.
+// (or add SearchSocket's Vite plugin and set SEARCHSOCKET_AUTO_INDEX=1 to index on every build). Keep the keys out of this file and out of
+// the website: visitors' browsers only ever ask the public search address. Index into the same project and scope the
+// deployment searches: give project.id (and scope) here as that deployment has them.
 //
 // Pages left out of site search in SiteOrigin Builder say so themselves (searchsocket:noindex). Whether search engines
 // may list a page is a separate setting, so robots noindex is not read as one.

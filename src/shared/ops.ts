@@ -1081,8 +1081,8 @@ export const OPERATION_SCHEMAS = {
     webmcp: z.boolean().optional().describe('WebMCP: declare each contact and signup form, and site search, as tools AI agents in visitors\' browsers can use. Default false.'),
     search: z
       .object({
-        provider: z.enum(['builtin', 'searchsocket']).optional().describe('"builtin" (default): Site search finds pages in an index written with the site. "searchsocket": it asks the SearchSocket service at endpoint, which the author hosts and which indexes the built site.'),
-        endpoint: z.string().max(SEARCH_ENDPOINT_MAX).optional().describe('The SearchSocket service\'s public search address (https://…/api/search). "" removes it.'),
+        provider: z.enum(['builtin', 'searchsocket']).optional().describe('"builtin" (default): Site search finds pages in an index written with the site. "searchsocket": Upstash search (SearchSocket): it asks the author\'s SearchSocket deployment at endpoint, which holds the Upstash Vector keys (never the site). Setup: console.upstash.com/vector, github.com/gregpriday/searchsocket#quickstart.'),
+        endpoint: z.string().max(SEARCH_ENDPOINT_MAX).optional().describe('The public search address of the author\'s SearchSocket deployment (https://…/api/search). "" removes it.'),
         pathPrefix: z.string().max(SEARCH_PATH_PREFIX_MAX).optional().describe('Only results whose address starts with this ("/docs/"). "" is the whole site.'),
         scrollToText: z.boolean().optional().describe('A result opens its page scrolled to the passage found. Default true.')
       })

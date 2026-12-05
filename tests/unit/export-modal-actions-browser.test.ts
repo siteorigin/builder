@@ -982,7 +982,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const box = page.getByTestId('export-visitor-review');
     expect(await box.locator('.export-review-head').innerText()).toBe('Visitors can’t search the site yet');
     const row = box.getByTestId('export-search-note');
-    expect(await row.locator('.export-review-what').innerText()).toMatch(/^Site search asks SearchSocket, but no Search address is set, so every search on the website fails\./);
+    expect(await row.locator('.export-review-what').innerText()).toMatch(/^Site search uses Upstash search \(SearchSocket\), but no Search address is set, so every search on the website fails\./);
     expect(await row.getByRole('button', { name: 'Go to Site search' }).count()).toBe(1);
     // Nothing stops the export.
     expect(await inReach()).toEqual([true, true]);

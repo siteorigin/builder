@@ -628,6 +628,13 @@
   /* A short file sized to its lines (the shared code view is a tall pane), its long lines wrapped. */
   .code-view.agents-preview { height: auto; max-height: 280px; padding: 10px 12px; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+  /* ---------- Site search (SiteSearchFields.tsx) ---------- */
+  /* What Upstash search needs, then the two places it is set up, as links out. */
+  .site-search-setup { display: flex; flex-direction: column; gap: 6px; }
+  .site-search-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .site-search-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+  .site-search-link > svg { flex: none; }
+
   /* ---------- Visitor text (VisitorText.tsx) ---------- */
   /* Each wording is a row of its own: name (with its reset while changed), field, then what it is. Rows stand apart so
      a note never reads as the next row's. */
