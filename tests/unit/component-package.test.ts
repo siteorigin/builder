@@ -1367,6 +1367,26 @@ describe('updating a component from a newer package (#2204)', () => {
     expect(client.state.pages[owner.id]).toEqual(before.pages[owner.id]);
   });
 
+  it('keeps who made the component here when a package made by the AI updates it in place, and says so of a new one (#3461)', async () => {
+    const { studio, sourceId, client, defId } = await placedThrice();
+    expect(client.state.components[defId].provenance?.createdBy).toBe('user');
+    ok(await studio.apply({ operations: [suiteCard(2, { definitionId: sourceId })] }, { label: 'Rebuild' }));
+    const v2 = await exportTo(studio, sourceId);
+    // The newer version's package says the AI made it.
+    const file = JSON.parse(readFileSync(v2.path, 'utf8')) as { definitions: Array<{ provenance?: { createdBy?: string } }> };
+    for (const d of file.definitions) d.provenance = { ...d.provenance, createdBy: 'ai' };
+    writeFileSync(v2.path, JSON.stringify(file));
+    ok(await importInto(client, v2.path, { replace: defId }));
+    expect(client.state.components[defId].provenance?.createdBy).toBe('user');
+    const fresh = await blank('Fresh');
+    const landed = ok(await importInto(fresh, v2.path)).results!.at(-1)!.definitionId as string;
+    expect(fresh.state.components[landed].provenance?.createdBy).toBe('ai');
+    // And the other way: a package made by hand updating one the AI made leaves it the AI's.
+    const byHand = await exportTo(studio, sourceId);
+    ok(await importInto(fresh, byHand.path, { replace: landed }));
+    expect(fresh.state.components[landed].provenance?.createdBy).toBe('ai');
+  });
+
   it('refuses an update whose new version drops a slot a placement fills, changing nothing', async () => {
     const { studio, sourceId, client, defId } = await placedThrice();
     ok(await studio.apply({ operations: [suiteCard(2, { definitionId: sourceId, noSlot: true })] }, { label: 'Rebuild' }));

@@ -1030,7 +1030,9 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       ...(prov.pack ? { pack: prov.pack } : {}),
       ...(prov.packVersion ? { packVersion: prov.packVersion } : {}),
       ...(prov.componentId ? { componentId: prov.componentId } : {}),
-      createdBy: prov.createdBy === 'ai' ? 'ai' : 'user',
+      // Who made it is the package's word for a component new here; one it updates in place keeps who made it, or that
+      // nobody said (#3461).
+      ...(target && id === target.id ? (target.provenance?.createdBy ? { createdBy: target.provenance.createdBy } : {}) : { createdBy: prov.createdBy === 'ai' ? 'ai' : 'user' }),
       // Which component of the project it came from it is, so importing a newer version can update it (#2204). One
       // updated from its own export keeps the component it was imported from before.
       importedFrom: target && def.id === target.id && target.provenance?.importedFrom ? target.provenance.importedFrom : def.id

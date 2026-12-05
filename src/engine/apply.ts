@@ -244,6 +244,12 @@ export interface ApplyContext {
    * returns as it ends. Unset, nothing is timed.
    */
   span?: (name: string) => () => void;
+  /**
+   * Who made the batch: the main process's word, from the trusted source of the commit (an AI run is 'ai'), never
+   * anything an operation says. Each project component the batch creates records it as its provenance's createdBy;
+   * a component that was already in the project keeps what it has. Unset, the batch is the user's.
+   */
+  author?: 'user' | 'ai';
 }
 
 const UNTIMED = () => {};
@@ -5680,6 +5686,20 @@ function addressesInUse(state: ProjectState): Set<string> {
 }
 
 /** What a copy of a component keeps of where it came from: not the import it landed as (#2204), as it is a component of its own. */
+/**
+ * Each project component the batch created records who made it (ApplyContext.author). One imported from a package
+ * keeps what the package says of it, and a component the project already had keeps its own, whoever edits it now.
+ */
+function recordCreator(before: ProjectState, draft: ProjectState, author: 'user' | 'ai'): void {
+  // The very map the project had: the batch added no component.
+  if (draft.components === before.components) return;
+  for (const [id, def] of Object.entries(draft.components)) {
+    if (Object.hasOwn(before.components, id) || def.owner !== 'project' || def.provenance?.importedFrom) continue;
+    if (def.provenance?.createdBy === author) continue;
+    draft.components[id] = { ...def, provenance: { ...def.provenance, createdBy: author } };
+  }
+}
+
 function copiedProvenance(def: ComponentDefinition): ComponentDefinition['provenance'] {
   const { importedFrom: _imported, ...rest } = def.provenance ?? {};
   return rest;
@@ -5715,6 +5735,7 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
   // A sync attaches its collection and says where each entry it wrote came from.
   if (ctx.sourceSync) finishSourceSync(working, ctx.sourceSync, state);
   const draft = finished(working);
+  recordCreator(state, draft, ctx.author ?? 'user');
   // What the batch changed on a page linked to versions in other languages marks those for review (#2127).
   let step = span('apply.translationReview');
   settleTranslationReview(state, draft);

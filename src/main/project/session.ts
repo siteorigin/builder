@@ -4359,7 +4359,9 @@ export class ProjectSession extends EventEmitter {
         codeNames: (source: string) => names.get(source),
         ...(opts.componentImport ? { componentImport: opts.componentImport } : {}),
         ...(opts.sourceSync ? { sourceSync: opts.sourceSync } : {}),
-        ...(perf.on ? { span: (name: string) => perf.span(name) } : {})
+        ...(perf.on ? { span: (name: string) => perf.span(name) } : {}),
+        // Who made it, from how it reached the session: the components it creates record it (#3461).
+        author: opts.source === 'ai' || opts.runId ? ('ai' as const) : ('user' as const)
       };
       const code = opts.codeAllowed === false ? developerModeRefusal(this.state, ops, context) : null;
       if (code) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `${code} Turn on Developer mode in Settings to work with code.`, recoverable: true } };
