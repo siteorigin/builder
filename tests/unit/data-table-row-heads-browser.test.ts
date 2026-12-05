@@ -50,9 +50,8 @@ function exportedSite({ rowHeaders, tone, heading, link }: Fixture) {
     table: { columns, rows },
     caption: 'Weekday departures',
     rowHeaders,
-    variant_tone: tone,
     ...(heading === undefined ? {} : { heading })
-  });
+  }, { tone });
   home.nodes[node.id] = node;
   home.rootIds = [node.id];
   return generateProject(s);
@@ -289,6 +288,38 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
         })()`)) as { tag: string; text: string; start: number; edge: number };
         expect([r.tag, r.text]).toEqual(['A', 'Book 06:15']);
         expect(r.start).toBeGreaterThanOrEqual(r.edge - 1);
+      } finally {
+        await page.close();
+      }
+    },
+    60_000
+  );
+
+  it.runIf(installed)(
+    'paints the pinned headings in the dark tone’s own ground and text, whatever text colour the section is given (#3454)',
+    async () => {
+      const page = await open('on-inverse', 390);
+      try {
+        const read = () =>
+          page.evaluate(`(() => {
+            const section = document.querySelector('section.so-table');
+            const head = ${REGION}.querySelector('tbody th');
+            const s = getComputedStyle(section);
+            const h = getComputedStyle(head);
+            return { tone: section.className.includes('so-table--tone-inverse'), ground: s.backgroundColor, ink: s.color, fill: h.backgroundImage, text: h.color };
+          })()`) as Promise<{ tone: boolean; ground: string; ink: string; fill: string; text: string }>;
+        const before = await read();
+        expect(before.tone).toBe(true);
+        // The fill is the section's own dark ground, drawn over the canvas.
+        expect(before.fill).toContain(before.ground);
+        // Its text is the dark tone's own, not the page's.
+        expect(before.text).toBe(before.ink);
+        // A placement that gives the section other text keeps the headings readable on their dark fill.
+        await page.evaluate(`document.querySelector('section.so-table').style.color = 'rgb(17, 17, 17)'`);
+        const after = await read();
+        expect(after.fill).toBe(before.fill);
+        expect(after.text).toBe(before.text);
+        expect(after.text).not.toBe('rgb(17, 17, 17)');
       } finally {
         await page.close();
       }

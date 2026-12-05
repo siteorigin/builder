@@ -19,7 +19,8 @@ import { tableCell } from '@engine/values';
 import { cellWords } from '@shared/table-cells';
 import { validateState } from '@engine/validate';
 import { isSampleFinding, samplePlace } from '@engine/sample-content';
-import { generateProject, defFile } from '@generator/index';
+import { generateProject, defFile, RUNTIME_DIR } from '@generator/index';
+import { TABLE_FILE } from '@generator/table';
 import { compactPropsSchema, hasOpenSchema, propJsonSchema } from '@agent/propschema';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { selectionTools } from '@agent/selection';
@@ -415,7 +416,9 @@ describe('the Data table section', () => {
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: 'Raku firing' })]).state;
     const files = generateProject(s);
     const def = s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId];
-    expect(files.get(defFile(def))).toMatch(/<th [^>]*scope="col"/);
+    // The section draws its table with the site's runtime Table (#3454), which heads each column for screen readers.
+    expect(files.get(defFile(def))).toMatch(/<SoTable\s[^>]*\{table\}/);
+    expect(files.get(`${RUNTIME_DIR}/${TABLE_FILE}`)).toMatch(/<th [^>]*scope="col"/);
     const page = files.get('src/routes/about/+page.svelte')!;
     expect(page).toContain('"col_workshop"');
     expect(page).toContain('Raku firing');
