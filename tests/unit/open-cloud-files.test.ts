@@ -46,6 +46,8 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { DOWNLOADS_AT_ONCE, darwinCloudFiles, setCloudFiles } = await import('../../src/main/runtime/cloud-files');
+const { KeptPages } = await import('../../src/main/kept-pages');
+const { KeptPageStore } = await import('../../src/main/kept-page-store');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -115,6 +117,12 @@ function cloudDrive() {
     inFlight: 0,
     most: 0,
     held: false,
+    /** Stops answering looks, as a drive that cannot be reached does. */
+    unanswered: false,
+    /** The files downloaded, in the order they landed. */
+    landed: [] as string[],
+    /** Called after each download lands. */
+    after: () => {},
     release: () => {},
     evict(dir: string) {
       for (const file of projectFiles(dir)) {
@@ -134,6 +142,7 @@ function cloudDrive() {
     keepLocal: async () => true,
     cloudOnlyFiles: async (dir, opts) => {
       drive.looks.push(opts?.first ? 'first' : 'all');
+      if (drive.unanswered) return null;
       const found = [...drive.cloud.keys()].filter((f) => f.startsWith(dir + sep));
       return opts?.first ? found.slice(0, 1) : found;
     },
@@ -148,6 +157,8 @@ function cloudDrive() {
         writeFileSync(file, drive.cloud.get(file)!);
         drive.cloud.delete(file);
         drive.events.push('downloaded');
+        drive.landed.push(file);
+        drive.after();
         return true;
       } finally {
         drive.inFlight--;
@@ -192,7 +203,8 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     expect(drive.most).toBeGreaterThan(1);
     expect(drive.most).toBeLessThanOrEqual(DOWNLOADS_AT_ONCE);
     expect(drive.events.indexOf('session')).toBe(evicted.length);
-    expect(drive.looks).toEqual(['all']);
+    // Looked at once more once they were down, finding nothing left in the cloud.
+    expect(drive.looks).toEqual(['all', 'all']);
     // The project opened as it is, read from its real files.
     expect(c.snapshot()?.dir).toBe(dir);
     // The dialog counted them: none down at first, then up to all of them, then it was taken away.
@@ -205,6 +217,66 @@ describe('opening a project a cloud drive left in the cloud only (#3413)', () =>
     // Trust was given to the configuration as it is, not to its placeholders: opened again, it is trusted.
     expect((await c.closeProject()).ok).toBe(true);
     expect(await c.open(dir)).toEqual({ ok: true });
+  });
+
+  it('looks once more once they are down, and downloads what the drive let go again meanwhile', async () => {
+    const dir = await makeProject('again');
+    const drive = cloudDrive();
+    const evicted = drive.evict(dir);
+    // Once a few are down, the drive lets the first of them go again (a newer copy from another device, say).
+    let again = '';
+    drive.after = () => {
+      if (drive.landed.length !== 3) return;
+      again = drive.landed[0];
+      drive.cloud.set(again, readFileSync(again));
+      writeFileSync(again, PLACEHOLDER);
+    };
+    const { c, sent } = controller();
+    expect(await c.trustAndOpen(dir)).toEqual({ ok: true });
+    expect(drive.looks).toEqual(['all', 'all']);
+    expect(drive.landed.filter((f) => f === again)).toHaveLength(2);
+    expect(readFileSync(again, 'utf8')).not.toBe(PLACEHOLDER);
+    // The dialog counted it too.
+    expect(sent.at(-2)).toEqual(expect.objectContaining({ done: evicted.length + 1, total: evicted.length + 1 }));
+    expect(sent.at(-1)).toBeNull();
+  });
+
+  it('says plainly when the folder stops answering the look, and reads nothing of the project', async () => {
+    const dir = await makeProject('unanswered');
+    const drive = cloudDrive();
+    drive.evict(dir);
+    drive.unanswered = true;
+    const { c, sent } = controller();
+    const r = await c.trustAndOpen(dir);
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('couldn’t check whether this project’s files are on this Mac');
+    expect(r.message).toContain('connected to the internet');
+    expect(r.message).toContain(dir);
+    expect(drive.downloads).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(existsSync(join(dir, '.siteorigin/lock.json'))).toBe(false);
+    expect(c.snapshot()).toBeNull();
+  });
+
+  it('begins no check of the picture kept of a project with files in the cloud only, and still hands over its bytes', async () => {
+    const dir = await makeProject('pictured');
+    const drive = cloudDrive();
+    const { c } = controller();
+    c.keepPages({ store: new KeptPageStore(temp('kept')), shoot: async () => ({ ok: false }) as never, build: () => 'build' });
+    const check = vi.spyOn(KeptPages.prototype, 'check');
+    const peek = vi.spyOn(KeptPages.prototype, 'peek');
+    // On the disk as it is: its check begins, once the look has found nothing in the cloud only.
+    await c.keptPicture(dir);
+    await until(() => check.mock.calls.length === 1, 'the check to begin');
+    expect(drive.looks).toEqual(['first']);
+    // Some of it in the cloud only: the picture is still asked for, and no check begins.
+    drive.evict(dir);
+    check.mockClear();
+    await c.keptPicture(dir);
+    await until(() => drive.looks.length === 2, 'the look');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(check).not.toHaveBeenCalled();
+    expect(peek).toHaveBeenCalledTimes(2);
   });
 
   it('pays only for the look when nothing is in the cloud only', async () => {

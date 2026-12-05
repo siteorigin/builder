@@ -23,7 +23,7 @@ export interface CloudFiles {
   /**
    * The files under `dir` in the cloud only, by path, never through a link, and none of its website tools
    * (`node_modules`, looked at and set up again on their own: dependenciesReady). With `first`, at most the first one
-   * found. Null when nothing could be looked at.
+   * found. Null when they could not be looked at: a look that stalls is a drive not answering.
    */
   cloudOnlyFiles(dir: string, opts?: { first?: boolean }): Promise<string[] | null>;
   /** Download `file`, in the cloud only, by reading it through: whether it was read. Ending `signal` stops it. */
@@ -54,10 +54,11 @@ const listCloudOnly = (dir: string, first: boolean) =>
       // Each path ends in a NUL: whatever follows the last one is a path cut off by a stop, or nothing.
       const found = String(stdout ?? '').split('\0');
       found.pop();
-      // A folder it may not enter is passed over, and the rest still looked at (find exits 1 then); a look that was
-      // stopped (too long, too much) found what it found by then, and nothing found means nothing is known.
-      const finished = !error || (typeof error.code === 'number' && !error.killed);
-      resolve(finished || found.length > 0 ? found : null);
+      // Stopped at its deadline: the walk stalled on a folder the drive was asked for and did not send.
+      if (error?.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return resolve(null);
+      // A folder it may not enter is passed over and the rest still walked (find exits 1 then); a listing too long to
+      // take whole is taken as far as it goes; a find that could not run looked at nothing.
+      resolve(!error || typeof error.code === 'number' || found.length > 0 ? found : null);
     });
   });
 
@@ -124,51 +125,57 @@ export const darwinCloudFiles = darwin;
 export const DOWNLOADS_AT_ONCE = 16;
 
 /**
- * What downloadCloudOnly did: `none` when nothing under the folder is in the cloud only (or nothing could be looked
- * at), `done` once all `total` files it found have been downloaded, `failed` at the first one that could not be (with
- * `done` downloaded by then), and `cancelled` when its signal ended while it was downloading.
+ * What downloadCloudOnly did: `none` when nothing under the folder is in the cloud only, `done` once all `total` files
+ * it found have been downloaded, `failed` at the first one that could not be (with `done` downloaded by then),
+ * `cancelled` when its signal ended while it was downloading, and `unanswered` when the folder could not be looked at.
  */
-export type CloudDownload = { state: 'none' } | { state: 'done'; total: number } | { state: 'failed'; total: number; done: number; file: string } | { state: 'cancelled' };
+export type CloudDownload = { state: 'none' } | { state: 'done'; total: number } | { state: 'failed'; total: number; done: number; file: string } | { state: 'cancelled' } | { state: 'unanswered' };
 
 /**
  * Download every file under `dir` a cloud drive left in the cloud only (CloudFiles.cloudOnlyFiles), DOWNLOADS_AT_ONCE
  * at a time, telling `onProgress` how many of how many are down: first with none, then after each one. At the first
  * that cannot be downloaded the rest are stopped, as they are when `signal` ends. A file gone since it was found
- * needs nothing.
+ * needs nothing. Once they are down the folder is looked at once more, and what the drive left in the cloud only
+ * meanwhile (a newer copy from another device, a file let go again) is downloaded too, the same way.
  */
 export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }): Promise<CloudDownload> {
   // The checks this download began with, whatever a test stands in with meanwhile.
   const drive = current;
-  const files = await drive.cloudOnlyFiles(dir);
-  if (!files?.length) return { state: 'none' };
-  if (opts.signal.aborted) return { state: 'cancelled' };
-  const stop = new AbortController();
-  const off = () => stop.abort();
-  opts.signal.addEventListener('abort', off, { once: true });
-  let next = 0;
-  let done = 0;
-  let failed: string | null = null;
   const gone = (file: string) => fs.lstat(file).then(() => false, () => true);
-  const lane = async () => {
-    while (!stop.signal.aborted && next < files.length) {
-      const file = files[next++];
-      const ok = (await drive.download(file, stop.signal)) || (!stop.signal.aborted && (await gone(file)));
-      if (stop.signal.aborted) return;
-      if (!ok) {
-        failed = file;
-        stop.abort();
-        return;
+  let done = 0;
+  let total = 0;
+  for (let look = 0; look < 2; look++) {
+    const files = await drive.cloudOnlyFiles(dir);
+    if (!files) return { state: 'unanswered' };
+    if (!files.length) break;
+    if (opts.signal.aborted) return { state: 'cancelled' };
+    total += files.length;
+    const stop = new AbortController();
+    const off = () => stop.abort();
+    opts.signal.addEventListener('abort', off, { once: true });
+    let next = 0;
+    let failed: string | null = null;
+    const lane = async () => {
+      while (!stop.signal.aborted && next < files.length) {
+        const file = files[next++];
+        const ok = (await drive.download(file, stop.signal)) || (!stop.signal.aborted && (await gone(file)));
+        if (stop.signal.aborted) return;
+        if (!ok) {
+          failed = file;
+          stop.abort();
+          return;
+        }
+        opts.onProgress?.(++done, total);
       }
-      opts.onProgress?.(++done, files.length);
+    };
+    opts.onProgress?.(done, total);
+    try {
+      await Promise.all(Array.from({ length: Math.min(DOWNLOADS_AT_ONCE, files.length) }, lane));
+    } finally {
+      opts.signal.removeEventListener('abort', off);
     }
-  };
-  opts.onProgress?.(0, files.length);
-  try {
-    await Promise.all(Array.from({ length: Math.min(DOWNLOADS_AT_ONCE, files.length) }, lane));
-  } finally {
-    opts.signal.removeEventListener('abort', off);
+    if (failed !== null) return { state: 'failed', total, done, file: failed };
+    if (opts.signal.aborted) return { state: 'cancelled' };
   }
-  if (failed !== null) return { state: 'failed', total: files.length, done, file: failed };
-  if (opts.signal.aborted) return { state: 'cancelled' };
-  return { state: 'done', total: files.length };
+  return total ? { state: 'done', total } : { state: 'none' };
 }

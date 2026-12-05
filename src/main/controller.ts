@@ -2412,11 +2412,11 @@ export class Controller {
     const began = Date.now();
     // Sent a few times a second at most, as unpacking is; only this open's own dialog is ever taken away by it.
     let sent = 0;
+    let found = 0;
     const progress = (done: number, total: number) => {
-      if (done === 0) {
-        trace('open', `${total} ${total === 1 ? 'file is' : 'files are'} in the cloud only: downloading them first`);
-        this.downloading = abort;
-      }
+      if (total !== found) trace('open', `${total - found} ${total - found === 1 ? 'file is' : 'files are'} in the cloud only: downloading ${found ? 'them too' : 'them first'}`);
+      if (done === 0) this.downloading = abort;
+      found = total;
       const now = Date.now();
       if (this.downloading !== abort || (done !== 0 && done !== total && now - sent < 150)) return;
       sent = now;
@@ -2432,6 +2432,10 @@ export class Controller {
       }
     }
     if (r.state === 'none') return null;
+    if (r.state === 'unanswered') {
+      trace('open', `the look for files in the cloud only stopped answering after ${Date.now() - began}ms`);
+      return { ok: false, message: inFolder('SiteOrigin Builder couldn’t check whether this project’s files are on this Mac: its folder stopped responding, as it does when a cloud drive can’t be reached. Check that this Mac is connected to the internet, then open the project again', dir) };
+    }
     if (r.state === 'cancelled') {
       trace('open', `downloading called off after ${Date.now() - began}ms`);
       return { ok: false };
@@ -3584,7 +3588,21 @@ export class Controller {
    */
   async keptPicture(dir: unknown): Promise<{ token: string; type: string; bytes: Uint8Array } | null> {
     if (typeof dir !== 'string' || !this.kept || this.remote.active) return null;
-    const found = await this.kept.peek(canonicalDir(dir), this.session?.settleMs ?? 3000).catch(() => null);
+    const at = canonicalDir(dir);
+    const settleMs = this.session?.settleMs ?? 3000;
+    const kept = this.kept;
+    // Its check begins too, unless a cloud drive left some of the project's files in the cloud only (#3413): each read
+    // would then wait on a download of its own, holding one of the few threads every file read here shares. The open
+    // downloads them first, many at once, and begins the check itself.
+    void cloudFiles()
+      .cloudOnlyFiles(at, { first: true })
+      .then(
+        (offloaded) => {
+          if (offloaded?.length === 0) void kept.check(at, settleMs);
+        },
+        () => undefined
+      );
+    const found = await kept.peek(at, settleMs, { check: false }).catch(() => null);
     return found ? { token: found.token, type: found.format === 'png' ? 'image/png' : 'image/jpeg', bytes: new Uint8Array(found.bytes) } : null;
   }
 
