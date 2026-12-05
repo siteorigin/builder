@@ -27,9 +27,8 @@ import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
 import { openEditorDestination, SITE_SECTION_NAMES } from '../lib/open-destination';
 import { siteSectionShown } from '../lib/site-settings';
-import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishChecksText, sampleContactsLine, sampleItemsText, storePagesOf, uncheckedAddresses, type CatalogueCount, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishChecksText, sampleContactsLine, sampleItemsText, siteOwnRoutes, storePagesOf, uncheckedAddresses, type CatalogueCount, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { isShopifyConnection } from '@shared/shopify/connection';
-import { routeOwners } from '@shared/collections';
 import { hasStorefront } from '@engine/storefront-templates';
 import { auditForHealth } from '../lib/seo-health';
 import { holdHeight } from '../lib/hold-height';
@@ -878,7 +877,7 @@ export function ExportModal() {
   const site = state?.site;
   const catalogue = useCatalogueCount(useStore((s) => s.snapshot?.workspaceKey), site, !node && !held && site?.storefront?.prerender !== false);
   // The addresses the website's own content holds, as the build gives them the place of the store's pages.
-  const ownRoutes = useMemo(() => (state && hasStorefront(state.site) ? routeOwners(publishedState(state)).map((o) => o.route) : []), [state]);
+  const ownRoutes = useMemo(() => (state && hasStorefront(state.site) ? siteOwnRoutes(publishedState(state)) : []), [state]);
   const pagesText = useMemo(() => (plan ? pagesSummaryText(plan, site ? storePagesOf(site, ownRoutes, catalogue) : null) : null), [plan, site, ownRoutes, catalogue]);
   // What the website shows now, read once for every note about an earlier export.
   const liveTrees = useMemo(() => (state ? websiteTrees(publishedState(state)) : []), [state]);

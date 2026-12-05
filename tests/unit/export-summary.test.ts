@@ -8,13 +8,13 @@ import type { PageDoc, ProjectState, SiteDoc } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import type { SeoFinding } from '@shared/seo';
 import type { EditOperation } from '@shared/ops';
-import { routeOwners, siteEntries, type SiteEntry } from '@shared/collections';
+import { siteEntries, type SiteEntry } from '@shared/collections';
 import { createStarterState } from '@catalogue/starters';
 import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
 import { publishedState } from '@generator/index';
-import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, storePagesOf, builtStore, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, siteOwnRoutes, storePagesOf, builtStore, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
@@ -195,9 +195,18 @@ describe('a connected store’s pages in the summary (#3605)', () => {
     expect(summary(shopSite(), counted(48, 7), three, [], ['/', '/about/', '/contact/', '/shop/']).rest).toBe(' Home, About and Contact. It also publishes pages for 48 products and 7 collections from the store.');
     const drafted = run(createStarterState('business', 'Riverside Studio', false), { type: 'page.create', pageId: 'pg_goods01', title: 'Our goods', route: '/shop/' }, { type: 'page.update', pageId: 'pg_goods01', draft: true });
     const plan = publicationPlan(drafted);
-    const routes = routeOwners(publishedState(drafted)).map((o) => o.route);
+    const routes = siteOwnRoutes(publishedState(drafted));
     expect(routes).not.toContain('/shop/');
     expect(pagesSummaryText(plan, storePagesOf({ ...drafted.site, shopify: STORE }, routes, counted(48, 7))).published.rest).toContain('It also publishes the shop, with pages for 48 products and 7 collections.');
+  });
+
+  it('leaves the shop’s address to the store when an old address there leads nowhere', () => {
+    const base = createStarterState('business', 'Riverside Studio', false);
+    const about = Object.values(base.pages).find((p) => p.route === '/about/')!;
+    const withRedirect = (redirects: unknown) => ({ ...base, site: { ...base.site, redirects } }) as ProjectState;
+    expect(siteOwnRoutes(withRedirect([{ from: '/shop/', pageId: about.id }]))).toContain('/shop/');
+    expect(siteOwnRoutes(withRedirect([{ from: '/shop/', pageId: 'pg_gone' }]))).not.toContain('/shop/');
+    expect(siteOwnRoutes(withRedirect([{ from: '/products/old-item/', to: '/about/' }]))).toContain('/products/old-item/');
   });
 
   it('puts the shop after entries whose names have an “and” of their own', () => {
