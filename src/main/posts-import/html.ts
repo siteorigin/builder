@@ -497,12 +497,6 @@ function quoteLines(nodes: RichDomNode[]): RichDomNode[] {
   const lines: RichDomNode[][] = [];
   let line: RichDomNode[] = [];
   const close = () => {
-    // A break that ends a paragraph, and the space around its words, is the line break the next one starts with.
-    while (line.length && (typeof line[line.length - 1] === 'string' ? !(line[line.length - 1] as string).trim() : (line[line.length - 1] as { tag: string }).tag === 'br')) line.pop();
-    while (line.length && typeof line[0] === 'string' && !(line[0] as string).trim()) line.shift();
-    if (line.length && typeof line[0] === 'string') line[0] = (line[0] as string).trimStart();
-    const end = line.length - 1;
-    if (end >= 0 && typeof line[end] === 'string') line[end] = (line[end] as string).trimEnd();
     if (line.some((n) => /\S/.test(textOfDom(n)))) lines.push(line);
     line = [];
   };
@@ -520,7 +514,27 @@ function quoteLines(nodes: RichDomNode[]): RichDomNode[] {
   };
   if (!read(nodes)) return nodes;
   close();
+  // A break that ends a paragraph shows nothing (as a block's last break shows nothing): the line break between it and
+  // the next stands in its place. The last line's goes when its block is read.
+  lines.slice(0, -1).forEach(dropEndBreak);
   return lines.flatMap((l, k) => (k ? [{ tag: 'br', children: [] }, ...l] : l));
+}
+
+/** Takes away the break that ends `nodes`, within the marks around it, unless words come after it. */
+function dropEndBreak(nodes: RichDomNode[]): 'dropped' | 'shown' | 'none' {
+  for (let k = nodes.length - 1; k >= 0; k--) {
+    const n = nodes[k];
+    if (typeof n === 'string') {
+      if (/[^ \t\r\n\f]/.test(n)) return 'shown';
+    } else if (n.tag === 'br') {
+      nodes.splice(k, 1);
+      return 'dropped';
+    } else {
+      const inner = dropEndBreak(n.children);
+      if (inner !== 'none') return inner;
+    }
+  }
+  return 'none';
 }
 
 /** Tags that make blocks of their own, which no line of a quote holds. */

@@ -100,6 +100,10 @@ describe('the HTML reader', () => {
     ]);
     // Empty paragraphs and a paragraph's closing break add no lines.
     expect(htmlToRichText('<blockquote><p></p><p>One<br></p><p>&nbsp;</p><p><br></p><p> Two </p></blockquote>', opts())).toEqual(quote('One\nTwo'));
+    // A closing break inside a paragraph's marks is the paragraph's own too, and an indent at a line's start stays.
+    expect(htmlToRichText('<blockquote><p><em>One<br></em></p><p><em> </em></p><p>&emsp;Two</p></blockquote>', opts())).toEqual([
+      { type: 'blockquote', spans: [{ text: 'One', em: true }, { text: '\n\u2003Two' }] }
+    ]);
     // Two quotes stay two.
     expect(htmlToRichText('<blockquote><p>One</p></blockquote><blockquote><p>Two</p></blockquote>', opts())).toEqual([...quote('One'), ...quote('Two')]);
     // A quote holding more than words keeps its blocks, read as before.
@@ -108,6 +112,8 @@ describe('the HTML reader', () => {
       { type: 'ul', items: [[{ text: 'One' }]] },
       ...quote('A gardener')
     ]);
+    // So does one with a picture, inside a link.
+    expect(htmlToRichText('<blockquote><p>Words</p><p><a href="https://example.com/"><img src="b.jpg" alt=""></a></p></blockquote>', opts())).toEqual([...quote('Words'), { type: 'image', assetId: 'm:b.jpg', alt: '' }]);
   });
 
   it('drops scripts, styles, frames, forms and event handlers, and counts them', () => {
