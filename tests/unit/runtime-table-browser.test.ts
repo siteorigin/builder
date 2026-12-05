@@ -50,6 +50,23 @@ const PAGE_SVELTE = `<script>
 <button type="button" onclick={() => (more = true)}>More</button>
 `;
 
+/**
+ * Tables given part classes, as a component passes the classes the styles a site sets on its parts arrive in: one
+ * tightened through the padding variables, one with pinned row headings tightened the same way, one left as it is.
+ */
+const PARTS_SVELTE = `<script>
+	import SoTable from '../runtime/Table.svelte';
+	let { hours } = $props();
+	const parts = { tableClass: 't-table', columnHeadClass: 't-col', rowHeadClass: 't-row', cellClass: 't-cell' };
+</script>
+
+<div style="--so-table-cell-padding-block: 4px; --so-table-cell-padding-inline: 6px">
+	<SoTable table={hours} caption="Compact" class="compact" {...parts} />
+	<SoTable table={hours} caption="Pinned" class="pinned" rowHeaders {...parts} />
+</div>
+<SoTable table={hours} caption="Standard" class="standard" {...parts} />
+`;
+
 /** A code component of the site drawing its table property with the runtime Table, as an author or the AI writes it. */
 const HOURS_SOURCE = `<script>
 	import SoTable from '../runtime/Table.svelte';
@@ -65,7 +82,7 @@ const HOURS_SOURCE = `<script>
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const pageNamed = (s: ProjectState, title: string) => Object.values(s.pages).find((p) => p.title === title)!;
 
-type Case = 'page' | 'placed';
+type Case = 'page' | 'placed' | 'parts';
 
 /** Home with the Hours code component placed, its table linking to About. */
 function placedHours(): { state: ProjectState; sourcePath: string } {
@@ -133,7 +150,7 @@ function tables(state: ProjectState): { hours: ResolvedTableValue; prices: Resol
 
 /** The exported site's runtime files with the test page, bundled to render on the server or to hydrate in the browser. */
 async function bundle(files: Map<string, string>, placed: string, generate: 'server' | 'client'): Promise<string> {
-  const pages = `import Page from ${JSON.stringify(GEN + 'test/Page.svelte')}; import Placed from ${JSON.stringify(GEN + placed)}; const pages = { page: Page, placed: Placed };`;
+  const pages = `import Page from ${JSON.stringify(GEN + 'test/Page.svelte')}; import Parts from ${JSON.stringify(GEN + 'test/Parts.svelte')}; import Placed from ${JSON.stringify(GEN + placed)}; const pages = { page: Page, parts: Parts, placed: Placed };`;
   const entry =
     generate === 'server'
       ? `import { render } from 'svelte/server'; ${pages} export const renderCase = (name, props) => render(pages[name], { props });`
@@ -198,13 +215,15 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     placedPath = sourcePath.slice(lib.length);
     const files = new Map<string, string>([...exported].filter(([path]) => path.startsWith(lib) && /\.(svelte|js)$/.test(path)).map(([path, text]) => [path.slice(lib.length), text]));
     files.set('test/Page.svelte', PAGE_SVELTE);
+    files.set('test/Parts.svelte', PARTS_SVELTE);
+    props.parts = { hours: props.page.hours };
     const [client, server] = await Promise.all([bundle(files, placedPath, 'client'), bundle(files, placedPath, 'server')]);
     script = client;
     dir = mkdtempSync(join(tmpdir(), 'so-runtime-table-'));
     const file = join(dir, 'server.mjs');
     writeFileSync(file, server);
     const { renderCase } = (await import(pathToFileURL(file).href)) as { renderCase: (name: Case, p: Record<string, unknown>) => { head: string; body: string } };
-    for (const name of ['page', 'placed'] as const) markup[name] = renderCase(name, props[name]);
+    for (const name of ['page', 'placed', 'parts'] as const) markup[name] = renderCase(name, props[name]);
     browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
   }, 90_000);
 
@@ -425,6 +444,56 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
         expect(Math.abs(startAfter.x - startBefore.x)).toBeLessThan(1);
       });
     }
+  });
+
+  it('gives a component’s part classes to the table, its headings and its cells, and takes its padding from the variables', async () => {
+    await serve({ name: 'parts', width: 1000 }, async (page, problems) => {
+      // The styles a site sets on a part, as the generator writes them for a code component (three of its class), put
+      // before the helper's own so that they win by weight alone, pinned headings included.
+      await page.evaluate(() => {
+        const style = document.createElement('style');
+        style.textContent = '.t-row.t-row.t-row { background-color: rgb(1, 2, 3); color: rgb(4, 5, 6); padding-inline-end: 7px } .t-cell.t-cell.t-cell { border-block-end-color: rgb(7, 8, 9) } .t-col.t-col.t-col { padding-block-start: 11px } .t-table.t-table.t-table { background-color: rgb(9, 9, 9) }';
+        document.head.prepend(style);
+      });
+      const classes = await page.evaluate(() =>
+        ['compact', 'pinned', 'standard'].map((name) => {
+          const region = document.querySelector(`.${name}`)!;
+          const has = (sel: string, cls: string) => [...region.querySelectorAll(sel)].map((e: any) => e.classList.contains(cls));
+          return {
+            name,
+            table: region.querySelector('table').classList.contains('t-table'),
+            region: ['t-table', 't-col', 't-row', 't-cell'].some((c) => region.classList.contains(c)),
+            columnHeads: has('thead th', 't-col'),
+            rowHeads: has('tbody th', 't-row'),
+            cells: has('tbody td', 't-cell'),
+            crossed: region.querySelectorAll('thead .t-row, thead .t-cell, tbody th.t-cell, tbody th.t-col, td.t-row, td.t-col').length
+          };
+        })
+      );
+      const five = [true, true, true, true, true];
+      expect(classes).toEqual([
+        { name: 'compact', table: true, region: false, columnHeads: five, rowHeads: [], cells: [...five, ...five], crossed: 0 },
+        { name: 'pinned', table: true, region: false, columnHeads: five, rowHeads: [true, true], cells: [true, true, true, true, true, true, true, true], crossed: 0 },
+        { name: 'standard', table: true, region: false, columnHeads: five, rowHeads: [], cells: [...five, ...five], crossed: 0 }
+      ]);
+      const style = (sel: string) =>
+        page.locator(sel).first().evaluate((el: any) => {
+          const s = getComputedStyle(el);
+          return { block: s.paddingTop, start: s.paddingLeft, end: s.paddingRight, position: s.position, fill: s.backgroundColor, ink: s.color, rule: s.borderBottomColor };
+        });
+      // Tightened through the variables: the cells' padding, the first column still flush with the table's start.
+      expect(await style('.compact tbody td:nth-child(2)')).toMatchObject({ block: '4px', start: '6px', end: '6px', rule: 'rgb(7, 8, 9)' });
+      expect(await style('.compact tbody td:first-child')).toMatchObject({ block: '4px', start: '0px', end: '6px' });
+      // Pinned, the values' padding follows the variable too, and a row heading takes the styles set on it over the
+      // pinned fill, still sticking at the start.
+      expect(await style('.pinned tbody td')).toMatchObject({ block: '4px', start: '6px', end: '6px' });
+      expect(await style('.pinned tbody th')).toEqual({ block: '4px', start: '0px', end: '7px', position: 'sticky', fill: 'rgb(1, 2, 3)', ink: 'rgb(4, 5, 6)', rule: expect.any(String) });
+      // Untouched, a cell keeps the helper's own padding; a column heading and the table take what is set on them.
+      expect(await style('.standard tbody td:nth-child(2)')).toMatchObject({ block: '12.8px', start: '16px', end: '16px' });
+      expect(await style('.standard thead th')).toMatchObject({ block: '11px' });
+      expect(await style('.standard table')).toMatchObject({ fill: 'rgb(9, 9, 9)' });
+      expect(problems).toEqual([]);
+    });
   });
 
   it('prints every column on the sheet, each row whole, the column names in the table head and nothing pinned', async () => {
