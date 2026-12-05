@@ -1,5 +1,5 @@
 import type { AppearPreset, ComponentDefinition, MotionSpeed, NodeTree, OwnerRef, ProjectState } from '@shared/types';
-import { isAppearPreset, isImageAppearPreset } from '@shared/types';
+import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, REVEAL_EDGES, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, revealPreset, type RevealEdge } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
 import { siteMotion } from '@shared/motion';
 import { hasArchivePages, hasDetailPages, siteEntries } from '@shared/collections';
@@ -13,7 +13,8 @@ import { resolveEntrance } from '@engine/entrance';
 
 /**
  * Entrances: a section or container with an `appear` preset fades, lifts or scales in the first time it scrolls into
- * view, an image that settles in fades in while it eases to its size inside its own frame, and a heading with `words`
+ * view, an image that settles in fades in while it eases to its size inside its own frame (or reveals, uncovering from
+ * one edge within it), and a heading with `words`
  * brings its words in one after another. The markup only names the preset (`data-appear`); a site that uses one also
  * gets a small observer, started by its layout, and the rules below in its site stylesheet. Content is never hidden until the observer arms it, so a
  * page without JavaScript (or before it runs), a printout, a visitor who asks for reduced motion and the editor's
@@ -37,6 +38,41 @@ const MAX_STEP = 6;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;
+
+/** How long an entrance takes (at the site's speed), and how a reveal moves: slow off the edge and slow into place. */
+const DURATION = 'var(--so-appear-duration)';
+const REVEAL_EASE = 'cubic-bezier(0.65, 0, 0.35, 1)';
+
+/** Where a reveal's <picture> starts (off the frame past its edge), and the <img> inside it (as far the other way). */
+const REVEAL_FROM: Record<RevealEdge, [string, string]> = {
+  bottom: ['translateY(100%)', 'translateY(-100%)'],
+  top: ['translateY(-100%)', 'translateY(100%)'],
+  left: ['translateX(-100%)', 'translateX(100%)'],
+  right: ['translateX(100%)', 'translateX(-100%)']
+};
+
+/** A reveal's movements, edge by edge: its <picture> slides in while the <img> slides out of it, so the photo holds still. */
+const REVEAL_KEYFRAMES = REVEAL_EDGES.map((edge) => {
+  const [mask, image] = REVEAL_FROM[edge];
+  return `@keyframes so-appear-mask-${edge} { from { transform: ${mask}; } }
+@keyframes so-appear-reveal-${edge} { from { transform: ${image}; } }
+@keyframes so-appear-reveal-${edge}-settle { from { transform: ${image} scale(1.03); } }`;
+}).join('\n');
+
+/** The rules that play them, the <picture>'s and the <img>'s on one curve and with one delay. */
+function revealRules(): string {
+  const running = (preset: string) => `.so-img-frame > picture > [data-appear="${preset}"][data-appear-state="running"]`;
+  const rules = REVEAL_EDGES.flatMap((edge) =>
+    [false, true].map((settle) => {
+      const preset = revealPreset(edge, settle);
+      return `  ${running(preset)} { animation-name: so-appear-reveal-${edge}${settle ? '-settle' : ''}; animation-timing-function: ${REVEAL_EASE}; }
+  .so-img-frame > picture:has(> [data-appear="${preset}"][data-appear-state="running"]) { animation: so-appear-mask-${edge} ${DURATION} ${REVEAL_EASE} backwards; }`;
+    })
+  );
+  // The <picture> starts with its picture's stagger, so the photo stays covered until it does.
+  const steps = Array.from({ length: MAX_STEP }, (_, i) => `  .so-img-frame > picture:has(> [data-appear-state="running"][data-appear-step="${i + 1}"]) { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`);
+  return [...rules, ...steps].join('\n');
+}
 
 /**
  * How long an entrance plays, and how much later each step of a staggered list starts than the one before, at each
@@ -62,10 +98,13 @@ export const APPEAR_TIMING: Readonly<Record<MotionSpeed, { duration: number; ste
  * delay, as an inline block (a transform needs one) only while it does, so the heading lays out as written before and
  * after.
  *
- * An image that settles in sits in a frame (SoImage's <picture class="so-img so-img-frame">, whose own rules lay it
- * out wherever SoImage draws it), which takes the image's place, size and styles, while the image fills it. Only the
- * image moves, scaling towards its size inside the frame, which clips it at its corners, so the box never moves and
- * its crop holds. An unframed image marked to settle only fades.
+ * An image that enters sits in a frame (SoImage's <span class="so-img so-img-frame">, whose own rules lay it out
+ * wherever SoImage draws it), which takes the image's place, size and styles, while the <picture> inside fills it and
+ * the image fills that. The frame never moves and clips what does at its corners, so the box holds and so does its
+ * crop. Settling in, the image scales towards its size. Revealing, the <picture> slides in from past an edge while the
+ * image inside it slides out by exactly as much, on the same curve, so the photo holds still and only the edge of
+ * what shows moves: two transforms, which browsers run off the main thread, where an animated clip-path is redrawn
+ * on every frame. A reveal does not fade: the covered picture is hidden until the edge passes it.
  */
 export function appearCss(speed: MotionSpeed = 'standard'): string {
   const { duration, step } = APPEAR_TIMING[speed] ?? APPEAR_TIMING.standard;
@@ -77,6 +116,7 @@ export function appearCss(speed: MotionSpeed = 'standard'): string {
 @keyframes so-appear-drop { from { transform: translateY(-1.25rem); } }
 @keyframes so-appear-scale { from { transform: scale(0.96); } }
 @keyframes so-appear-settle { from { transform: scale(1.03); } }
+${REVEAL_KEYFRAMES}
 @keyframes so-appear-word { from { opacity: 0; transform: translateY(0.75rem); } }
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
@@ -84,11 +124,12 @@ export function appearCss(speed: MotionSpeed = 'standard'): string {
   [data-appear="lift"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-lift; }
   [data-appear="lift"][data-appear-from="above"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-drop; }
   [data-appear="scale-subtle"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-scale; }
-  .so-img-frame > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }
+  .so-img-frame > picture > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }
 ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state="running"][data-appear-step="${i + 1}"] { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`).join('\n')}
   [data-appear-words][data-appear-state] [data-so-word] { display: inline-block; }
   [data-appear-words][data-appear-state="running"]:not(:focus-within) { animation: none; }
   [data-appear-words][data-appear-state="running"]:not(:focus-within) [data-so-word] { animation: so-appear-word 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--so-word-delay, 0ms) backwards; }
+${revealRules()}
 }
 `;
 }
@@ -175,7 +216,7 @@ export function appearJs(instrument = false): string {
     : '';
   return `// Generated by SiteOrigin Builder. Do not edit: changes are overwritten.
 /**
- * Entrances: an element marked data-appear (fade, lift or scale-subtle, or settle for an image) that is still below
+ * Entrances: an element marked data-appear (fade, lift or scale-subtle, settle or a reveal for an image) that is still below
  * the screen when the page starts comes in the first time it scrolls into view. An image comes in once it has loaded
  * (its loading is the browser's, as ever); one that fails to load, or takes too long, simply shows. Everything shows without this script, in print and for
  * visitors who ask for reduced motion: the site's stylesheet only animates what this script arms (data-appear-state),
@@ -186,7 +227,7 @@ export function appearJs(instrument = false): string {
  * data-appear="words" brings its words in one after another: its text is split into words only while they come in,
  * and only where that moves nothing (see split).
  */
-const PRESETS = ['fade', 'lift', 'scale-subtle', 'settle', 'words'];
+const PRESETS = [${[...APPEAR_PRESETS, ...IMAGE_APPEAR_PRESETS, ...TEXT_APPEAR_PRESETS].map((p) => `'${p}'`).join(', ')}];
 /**
  * How much later each step of a staggered list starts than the one before, in ms: the site's stylesheet sets it at its
  * speed (--so-appear-step), and a page without it takes the standard step.
@@ -343,8 +384,8 @@ export function observeAppear() {
 		// Each list counts its own steps: a key names its list, then (after a space) its item.
 		const lists = new Map();
 		for (const el of entering) {
-			// Something inside has keyboard focus: it shows at once.
-			if (el.matches(':focus-within')) {
+			// Something inside has keyboard focus, or an image's own frame or the link or button around it has: it shows at once.
+			if (el.matches(':focus-within') || (el.tagName === 'IMG' && [el.closest('.so-img-frame'), el.closest('a[href], button')].some((around) => around?.matches(':focus-within')))) {
 				clear(el);
 				continue;
 			}
@@ -465,7 +506,7 @@ export function observeAppear() {
 	// An entrance is over when it ends, or when it stops early (the element was hidden). A heading's words are over when
 	// the last of them ends, or when any stops early.
 	const done = (e) => {
-		if (e.animationName === 'so-appear-fade' && marked.has(e.target) && e.target.getAttribute('data-appear-state') === 'running') clear(e.target);
+		if ((e.animationName === 'so-appear-fade' || e.animationName.startsWith('so-appear-reveal-')) && marked.has(e.target) && e.target.getAttribute('data-appear-state') === 'running') clear(e.target);
 		if (e.animationName !== 'so-appear-word') return;
 		for (const [el, run] of runs) if (run.spans.includes(e.target) && (e.type === 'animationcancel' || e.target === run.spans[run.spans.length - 1])) clear(el);
 	};
@@ -478,9 +519,9 @@ export function observeAppear() {
 		for (const el of [...runs.keys()]) clear(el);
 	};
 	// Keyboard focus moving inside shows it at once, and for good: it never comes in again behind the visitor's back.
-	// So does focus on a link or button around an image (a photo that opens full size).
+	// So does focus on a link or button around an image (a photo that opens full size), or on its own frame.
 	const focused = (e) => {
-		const around = e.target instanceof Element && e.target.matches('a[href], button') ? e.target : null;
+		const around = e.target instanceof Element && e.target.matches('a[href], button, .so-img-frame') ? e.target : null;
 		for (const el of marked) if (el.contains(e.target) || (around && el.tagName === 'IMG' && around.contains(el))) clear(el);
 	};
 	const stop = () => {

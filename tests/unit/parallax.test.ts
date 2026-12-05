@@ -159,7 +159,7 @@ describe('the stylesheet', () => {
     expect(outside).toContain('.so-px-layer {\n\tdisplay: none;\n}');
     // The frame's layout is SoImage's own (shared with an image that settles in): only a parallax frame's picture moves.
     expect(PARALLAX_CSS).not.toContain('.so-img-frame');
-    expect(motion).toContain('.so-px-frame > img, .so-px-layer::before {\n\t\t\tanimation: so-parallax linear both;');
+    expect(motion).toContain('.so-px-frame > picture > img, .so-px-layer::before {\n\t\t\tanimation: so-parallax linear both;');
     // The timeline is the frame's and the box's own, never the layer's, which a box set to Overflow Hidden would scroll.
     expect(block(motion, '.so-px-frame, .so-px {')).toContain('view-timeline: --so-px block;');
     expect(PARALLAX_CSS.match(/view-timeline:/g)).toHaveLength(1);
@@ -266,11 +266,27 @@ describe('the markup', () => {
     const runtime = [...files].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1];
     // SoImage's frame, the one an image that settles in takes, marked as moving.
     expect(runtime).toContain(`const framed = $derived(frame && !!image?.src);`);
-    expect(runtime).toContain(`<picture class={['so-img', 'so-img-frame', frame && 'so-px-frame', className]} {...frameAttrs}>`);
+    expect(runtime).toContain(`<span class={['so-img', 'so-img-frame', frame && 'so-px-frame', className]} {...frameAttrs}>`);
     const plain = generateProject(studio());
     expect(plain.get(pageFile(home(studio())))!).not.toContain(' frame ');
     // A site without parallax (or entrances) keeps the plain helper.
     expect([...plain].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1]).not.toContain('frame');
+  });
+
+  it('frames an image that both reveals and drifts once, giving its entrance to the frame', () => {
+    let s = style(studio(), 'n_pic', 'parallax', 'subtle');
+    s = apply(s, [{ type: 'node.setContent', owner: owner(s), nodeId: 'n_pic', field: 'appear', value: 'reveal-left' }]);
+    const files = generateProject(s);
+    const tag = /<SoImage [^\n]*\/>/.exec(files.get(pageFile(home(s)))!)![0];
+    expect(tag).toContain(' frame ');
+    expect(tag).toContain('data-appear="reveal-left"');
+    const runtime = [...files].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1];
+    // One frame for both: the entrance goes on it, so the picture drifts all the while and never jumps.
+    expect(runtime).toContain('const framed = $derived((entering || frame) && !!image?.src);');
+    expect(runtime).toContain(`<span class={['so-img', 'so-img-frame', frame && 'so-px-frame', className]} {...frameAttrs} {...(frame ? entrance : {})}>`);
+    expect(runtime).toContain('{...(frame ? {} : entrance)}');
+    // The picture that drifts is the <img> inside the reveal's <picture>.
+    expect(generateSiteCss(s)).toContain('.so-px-frame > picture > img, .so-px-layer::before {');
   });
 
   it('gives a box with parallax its layer, first, and its class', () => {

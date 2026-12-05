@@ -5,10 +5,11 @@
  *
  * Two frames carry a moving picture, each only where some style anywhere in the project gives that node parallax (see
  * the generator's `parallaxFramed`), so every other image and box is written as before:
- * - An image node is drawn inside SoImage's frame (`<picture class="so-img so-img-frame">`, the frame an image that
- *   settles in uses too, laid out by SoImage's own rules), marked `so-px-frame`. The frame takes the image's classes,
- *   attributes and every style, and clips; the <img> inside fills it, cropped and focused as the image's fit and focus
- *   say. An image that also settles in takes its entrance first: the entrance's rules are the stronger.
+ * - An image node is drawn inside SoImage's frame (`<span class="so-img so-img-frame">` around a <picture>, the frame
+ *   an image that enters uses too, laid out by SoImage's own rules), marked `so-px-frame`. The frame takes the image's
+ *   classes, attributes and every style, and clips; the <img> inside fills it, cropped and focused as the image's fit
+ *   and focus say. An image that also enters (settling in or revealing) gives its entrance to the frame, which fades
+ *   in while the picture keeps drifting.
  * - A box with a background image (`so-px`) takes a decorative layer as its first child (`so-px-layer`), clipped to
  *   the box, that paints the picture again beneath the content, with its scrim still over it. While the layer shows,
  *   the box paints no picture of its own (`--so-px-hide`, see background.ts), so the picture is never drawn twice.
@@ -51,7 +52,7 @@ export const whereMoving = (rule: string) => `${SUPPORTS} {\n\t${MOTION} {\n${ru
 export const parallaxLayerMarkup = (pad: string) => `${pad}<span class="${PARALLAX_LAYER_CLASS}" aria-hidden="true"></span>`;
 
 const none = PARALLAX_PRESETS.none;
-const MOVED = `.${PARALLAX_FRAME_CLASS} > img, .${PARALLAX_LAYER_CLASS}::before`;
+const MOVED = `.${PARALLAX_FRAME_CLASS} > picture > img, .${PARALLAX_LAYER_CLASS}::before`;
 
 /**
  * The rules, appended to site.css while some node has parallax. Each frame starts its variables still, at no weight,

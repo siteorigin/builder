@@ -110,7 +110,7 @@ const APPEAR = z
   .enum([...APPEAR_PRESETS, 'none'] as unknown as [string, ...string[]])
   .optional()
   .describe('How it enters when first scrolled into view. "none": turned off, whatever a design or the site\'s motion style would give it.');
-const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('"settle": the image fades in while easing from slightly larger to its size inside its frame, the first time it scrolls into view. For photos and galleries; leave it out for logos and icons.');
+const IMAGE_APPEAR = z.enum(IMAGE_APPEAR_PRESETS as unknown as [string, ...string[]]).optional().describe('On first scroll into view: "settle" fades in, easing to size in its frame; "reveal" uncovers from the bottom edge ("reveal-top", "reveal-left", "reveal-right": that edge; append "-settle" to any reveal to also ease). For photos, not logos.');
 const APPEAR_FROM = z.enum(APPEAR_FROMS as unknown as [string, ...string[]]).optional().describe('A lift only: "above" comes down into place, for content low on the screen. Defaults to "below".');
 const APPEAR_DELAY = z
   .number()

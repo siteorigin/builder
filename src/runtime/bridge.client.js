@@ -7128,7 +7128,7 @@ style.textContent =
   ' [data-so-replay="lift"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-lift !important; }' +
   ' [data-so-replay="lift"][data-appear-from="above"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-drop !important; }' +
   ' [data-so-replay="scale-subtle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-scale !important; }' +
-  ' .so-img-frame > [data-so-replay="settle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-settle !important; }' +
+  ' .so-img-frame > picture > [data-so-replay="settle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-settle !important; }' +
   [1, 2, 3, 4, 5, 6].map((i) => ` [data-so-replay][data-so-replay-step="${i}"]:not(#so-editor) { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}) !important; }`).join('') +
   ' }' +
   // A component's dialog or drawer in Edit: hidden in its place until the author shows it with the button beside it,

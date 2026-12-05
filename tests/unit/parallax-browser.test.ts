@@ -202,7 +202,7 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
 
   it('renders the framed image and the band’s layer, with no script on the page', () => {
     // The picture also settles in: its frame takes the entrance (a fade), so the picture inside never stops drifting.
-    expect(body).toMatch(/<picture class="so-img so-img-frame so-px-frame so-n-n_pic[^"]*"[^>]*data-appear="settle"[^>]*>\s*(?:<source [^>]*>\s*)*<img (?![^>]*data-appear)/);
+    expect(body).toMatch(/<span class="so-img so-img-frame so-px-frame so-n-n_pic[^"]*"[^>]*data-appear="settle"[^>]*>\s*<picture class="so-img-mask[^"]*">\s*(?:<source [^>]*>\s*)*<img (?![^>]*data-appear)/);
     expect(body).toMatch(/<section class="so-n-n_band so-px"[^>]*><span class="so-px-layer" aria-hidden="true"><\/span>/);
     expect(body).not.toContain('<script');
   });

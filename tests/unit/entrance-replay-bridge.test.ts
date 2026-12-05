@@ -42,7 +42,7 @@ const FRAME = `<!doctype html><html><head><style>${appearCss()} body { margin: 0
     <section id="code-hidden" data-appear="scale-subtle" style="display: none">Wide only</section>
     <section id="code-inner" data-appear="scale-subtle">Code</section></div></div>
   <div style="display: contents" data-so-ctx="page:p" data-so-node="code-site" data-so-code="true"><section id="code-site-root">Theme section</section></div>
-  <picture class="so-img-frame" style="display: block; overflow: hidden; width: 40px; height: 20px"><img id="pic" data-so-ctx="page:p" data-so-node="pic" data-appear="settle" style="display: block; width: 40px; height: 20px" alt=""></picture>
+  <span class="so-img-frame" style="display: block; overflow: hidden; width: 40px; height: 20px"><picture class="so-img-mask" style="display: block; overflow: hidden"><img id="pic" data-so-ctx="page:p" data-so-node="pic" data-appear="settle" style="display: block; width: 40px; height: 20px" alt=""></picture></span>
   <section id="drop" data-so-ctx="page:p" data-so-node="drop" data-appear="lift" data-appear-from="above" data-appear-delay="2">Drop</section>
   <div class="tall"></div>
   <section id="below" data-so-ctx="page:p" data-so-node="below" data-appear="fade">Below</section>
