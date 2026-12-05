@@ -148,6 +148,8 @@ describe('a store’s collection chosen in a run limited to one page (#3604)', (
     expect(env.adapter.requests.filter((r) => lastUser(r).includes('These shop sections show visitors nothing'))).toHaveLength(1);
     expect(env.placed()!.props.collection ?? null).toBeNull();
     expect(result?.status, JSON.stringify(result)).toBe('partial');
+    // Continue is offered, the grid kept for it.
+    expect(result?.incomplete).toBe(true);
     expect(result?.summary).toContain('Product grid on About shows visitors nothing: no collection is chosen.');
     expect(result?.checks).toContainEqual({ status: 'issue', text: 'Product grid on About shows visitors nothing: no collection is chosen. Choose its collection in the Inspector.' });
   });
@@ -159,6 +161,6 @@ describe('a store’s collection chosen in a run limited to one page (#3604)', (
     expect(env.adapter.requests.some((r) => lastUser(r).includes('These shop sections show visitors nothing'))).toBe(false);
     expect(env.adapter.requests[0].tools.map((t) => t.name)).not.toContain('bind_shopify_collection');
     expect(result?.status, JSON.stringify(result)).toBe('completed');
-    expect(result?.checks).toContainEqual({ status: 'issue', text: 'Product grid on About shows visitors nothing: no collection is chosen. Choose its collection in the Inspector.' });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'Product grid on About shows visitors nothing: no collection is chosen. Connect a store in Site settings > Shopify, then choose its collection in the Inspector.' });
   });
 });

@@ -4398,6 +4398,8 @@ export class Orchestrator {
       }
       v.status = 'done';
       const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
+      // A shop section it placed with nothing chosen yet (#3604), read against the run's checkpoint before it is cleared.
+      const unchosen = emptyShopifyChoices(session.runStartState?.() ?? startState, session.state);
       const committed = await completeRun(`AI (partial): ${cutAtWord(plainText(requestText), 60)}`);
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
@@ -4412,8 +4414,7 @@ export class Orchestrator {
           ...buildChecks(diags, unresolved),
           ...links.missing.map((r): ChatCheck => ({ status: 'issue', text: `Links to ${r} do not go anywhere yet.` })),
           ...missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })),
-          // A shop section it placed with nothing chosen yet (#3604).
-          ...emptyShopifyChoices(session.runStartState?.() ?? startState, session.state).map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e) })),
+          ...unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) })),
           { status: 'issue', text: `Stopped at ${what} before the request was finished.` }
         ],
         canUndo: committed,
@@ -4898,8 +4899,8 @@ export class Orchestrator {
             ];
             // A shop section the run placed or emptied that shows visitors nothing for want of a product or collection
             // (#3604) is sent back once, while the run can read the store and choose one. One it still leaves, though it
-            // could choose, leaves the request unfinished (its work kept, Continue offered); one it had no way to choose
-            // (no store connected, no bind tool) is listed on the result for the author.
+            // could choose (sent back or out of room to be), leaves the request unfinished (its work kept, Continue
+            // offered); one it had no way to choose (no store connected, no bind tool) is listed on the result.
             const unchosen = emptyShopifyChoices(session.runStartState?.() ?? startState, session.state);
             const canChoose = !!session.state.site.shopify && current.tools.some((t) => t.name === 'bind_shopify_product' || t.name === 'bind_shopify_collection');
             if (unchosen.length && !shopNudged && canChoose && roomToFix()) {
@@ -4911,7 +4912,6 @@ export class Orchestrator {
               items.push({ kind: 'user', text: emptyShopifyNudge(unchosen) });
               continue outer;
             }
-            if (shopNudged && canChoose) unfinished.push(...unchosen.map(emptyShopifyIssue));
             // A finished request whose new or changed components would show the same sample in every placement is sent
             // back once to bind their content, link site styles and expose their parts. What it leaves is listed on the
             // result, never refused.
@@ -4925,6 +4925,8 @@ export class Orchestrator {
               items.push({ kind: 'user', text: reusabilityNudge(fixable, current.mode === 'definition') });
               continue outer;
             }
+            // After the reusability repair is decided, which the shop sections never hold up.
+            if (canChoose) unfinished.push(...unchosen.map((e) => emptyShopifyIssue(e)));
             // The application checks the pages the run changed in the preview itself (#742). What the run broke goes back
             // to the model on the validation errors' repair budget.
             const { broke, unresolved } = await previewCheck();
@@ -4942,7 +4944,7 @@ export class Orchestrator {
               msg.text = '';
               continue outer;
             }
-            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...(shopNudged && canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e) }))), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
+            const checks: ChatCheck[] = [...buildChecks(diags, unresolved), ...(canChoose ? [] : unchosen.map((e): ChatCheck => ({ status: 'issue', text: emptyShopifyIssue(e, !!session.state.site.shopify) }))), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text }))];
             // What it did to the site's endpoints and variables (#1974) is listed with its document changes.
             const changes = [...describeOps(executedOps, startState, session.state, opResults), ...(endpointHost?.changes() ?? []).map((label) => ({ label })), ...(shopifyHost?.changes() ?? []).map((label) => ({ label })), ...noteChangeLabels(noteStage.changes()).map((label) => ({ label }))];
             const label = turnName(finalText, userMsg.text);

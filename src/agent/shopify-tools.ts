@@ -143,8 +143,9 @@ export function emptyShopifyNudge(empty: readonly EmptyShopifyChoice[]): string 
   ].join('\n');
 }
 
-/** A shop section the run left showing nothing, as its result lists it (#3604). */
-export const emptyShopifyIssue = (e: EmptyShopifyChoice): string => `${e.name} on ${e.label} shows visitors nothing: ${choiceWanted(e)}. Choose ${e.prop === 'products' ? 'its products' : `its ${e.kind}`} in the Inspector.`;
+/** A shop section the run left showing nothing, as its result lists it (#3604): with no store connected, connect one first. */
+export const emptyShopifyIssue = (e: EmptyShopifyChoice, connected = true): string =>
+  `${e.name} on ${e.label} shows visitors nothing: ${choiceWanted(e)}. ${connected ? 'Choose' : 'Connect a store in Site settings > Shopify, then choose'} ${e.prop === 'products' ? 'its products' : `its ${e.kind}`} in the Inspector.`;
 
 const cannot = () => toolError('SCOPE_MISMATCH', 'The site\'s Shopify store cannot be reached from this request. Tell the author.', { recoverable: false });
 const notConnected = () => toolError('VALIDATION_FAILED', 'The site is not connected to a Shopify store. Where connect_shopify_demo is offered, connect a demo store with it when the author asks for one; their own store is theirs to connect in Site settings > Shopify.', { recoverable: false });

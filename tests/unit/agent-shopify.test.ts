@@ -190,6 +190,9 @@ describe('what a model is offered', () => {
     // One element selected, or several layers together, as one page's are.
     expect(shopTools(toolsForRun({ ...base, selection: { owner: { kind: 'page', id: home }, nodeId: heroId } as never }))).toEqual(page);
     expect(shopTools(toolsForRun({ ...base, group: { kind: 'page', id: home } }))).toEqual(page);
+    // Or in the shared header and footer.
+    const footerNode = s.state.site.shell.footer.rootIds[0];
+    expect(shopTools(toolsForRun({ ...base, selection: { owner: { kind: 'shell', id: 'footer' }, nodeId: footerNode } as never }))).toEqual(page);
     // Still none for a request not about the shop, a guest's, or one with no host for the store.
     for (const over of [{ shopifyRequest: false }, { delegated: true }, { shopify: false }]) expect(shopTools(toolsForRun({ ...base, page: { route: '/' }, ...over })), JSON.stringify(over)).toEqual([]);
     // A post's run reads the catalogue, to name a product or link to one in its text: it chooses for no placement.
@@ -461,6 +464,16 @@ describe('a shop section left showing nothing (#3604)', () => {
     expect(routed('/collections/earthen-glow-vessels/', (i) => [i.grid, i.card])).toEqual(['product']);
     expect(routed('/fr/collections/earthen-glow-vessels/', (i) => [i.grid])).toEqual([]);
     expect(routed('/our-story/', (i) => [i.card])).toEqual(['product']);
+    // Only while nothing is chosen and a store is connected: one of another store shows nothing, address or not.
+    const stale = structuredClone(before);
+    stale.pages[about.id].route = '/products/deep-orange-soy-candle/';
+    const staleCard = placed(stale, (i) => [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, parentId: null, definitionId: i.card, props: { product: OLD_PRODUCT } }]);
+    expect(emptyShopifyChoices(before, staleCard.state).filter((e) => e.owner.id === about.id).map((e) => e.prop)).toEqual(['product']);
+    const unconnected = structuredClone(before);
+    delete unconnected.site.shopify;
+    unconnected.pages[about.id].route = '/products/deep-orange-soy-candle/';
+    const bare = placed(unconnected, (i) => [{ type: 'node.insert', owner: { kind: 'page', id: about.id }, parentId: null, definitionId: i.card }]);
+    expect(emptyShopifyChoices(unconnected, bare.state).filter((e) => e.owner.id === about.id).map((e) => e.prop)).toEqual(['product']);
   });
 
   it('sends the run back with each one’s target, and lists what it left in the author’s words', () => {
@@ -475,6 +488,7 @@ describe('a shop section left showing nothing (#3604)', () => {
     expect(emptyShopifyIssue(manual)).toBe('Product grid on About shows visitors nothing: none of its products is chosen. Choose its products in the Inspector.');
     const card = { ...grid, nodeId: 'n_card', prop: 'product', kind: 'product' as const, name: 'Product card' };
     expect(emptyShopifyIssue(card)).toBe('Product card on About shows visitors nothing: no product is chosen. Choose its product in the Inspector.');
+    expect(emptyShopifyIssue(card, false)).toBe('Product card on About shows visitors nothing: no product is chosen. Connect a store in Site settings > Shopify, then choose its product in the Inspector.');
     expect(emptyShopifyNudge([card])).toContain('nodeId "n_card", prop "product"): no product is chosen.');
     expect(nudge).toContain('add an item first, then name it by its itemId with field "product"');
   });

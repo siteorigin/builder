@@ -213,11 +213,10 @@ function emptyChoice(state: ProjectState, owner: OwnerRef, node: GraphNode | und
   if (!def || !rule) return null;
   const connection = currentConnectionId(state);
   // Its own value, or the starting value it follows.
-  const empty = rule(
-    (prop) => (Object.hasOwn(node.props ?? {}, prop) ? node.props[prop] : def.properties[prop]?.default),
-    (v, kind) => isShopifyBinding(v) && v.kind === kind && v.connectionId === connection
-  );
-  if (!empty || empty.prop === 'products' || owner.kind !== 'page') return empty;
+  const value = (prop: string) => (Object.hasOwn(node.props ?? {}, prop) ? node.props[prop] : def.properties[prop]?.default);
+  const empty = rule(value, (v, kind) => isShopifyBinding(v) && v.kind === kind && v.connectionId === connection);
+  // The address is read only while nothing is chosen (one of another store shows nothing) and a store is connected.
+  if (!empty || empty.prop === 'products' || owner.kind !== 'page' || !connection || (value(empty.prop) !== null && value(empty.prop) !== undefined)) return empty;
   const page = Object.hasOwn(state.pages, owner.id) ? state.pages[owner.id] : undefined;
   return page && typeof page.route === 'string' && routeNames(page.route, empty.kind) ? null : empty;
 }
