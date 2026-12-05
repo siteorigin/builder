@@ -169,9 +169,10 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 		const of = data;
 		again(stop.signal).then(
 			(now) => (asked = { of, now, failed: false }),
-			() => {
-				// A page built in another market than the buyer's never keeps showing that market's prices.
-				if (!stop.signal.aborted && (!of.storefront || of.foreign)) asked = { of, now: null, failed: true };
+			(e) => {
+				// A page built in another market than the buyer's never keeps showing that market's prices. One asked for in a
+				// market the buyer has since left says nothing: the page's load asks in theirs.
+				if (!stop.signal.aborted && e?.name !== 'AbortError' && (!of.storefront || of.foreign)) asked = { of, now: null, failed: true };
 			}
 		);
 	});
@@ -274,6 +275,18 @@ export function ask(kind, { handle, url, fetch, signal, own = false }) {
 	if (kind === 'collection') return loadCollection(client, handle, list);
 	if (kind === 'search') return loadSearch(client, query.get('q') ?? '', list);
 	return loadShop(client, list);
+}
+
+/**
+ * StorefrontPage's \`again\`: the page the visitor arrived at, asked for in the buyer's market once it has started. An
+ * answer that comes after they chose another market is not theirs, and is never shown: the page's load asks in the new one.
+ */
+export async function refresh(kind, { handle, url, signal }) {
+	const before = chosenMarket();
+	const now = await ask(kind, { handle, url, signal });
+	const after = chosenMarket();
+	if ((before || after) && !sameMarket(before, after)) throw new DOMException('The buyer chose another market.', 'AbortError');
+	return now;
 }
 
 /**
@@ -483,11 +496,11 @@ const routePage = (kind: RouteKind, node: boolean) =>
     : `${PAGE_NOTE}<script>
 	import { page } from '$app/state';
 	import StorefrontPage from 'LIB/StorefrontPage.svelte';
-	import { ask, replayed } from 'LIB/ask.js';
+	import { refresh, replayed } from 'LIB/ask.js';
 
 	let { data } = $props();
 	// A page made by the build asks the store again once it has started; one that has just asked does not.
-	const again = replayed && ((signal) => ask(${js(kind)}, { handle: page.params.handle, url: page.url, signal }));
+	const again = replayed && ((signal) => refresh(${js(kind)}, { handle: page.params.handle, url: page.url, signal }));
 </script>
 
 <StorefrontPage {data} {again} />

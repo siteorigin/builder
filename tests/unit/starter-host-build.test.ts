@@ -917,10 +917,17 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
     try {
       const context = await browser.newContext();
       let down = true;
+      // What the browser asked for: the store's products, by the market they were asked in, and the files beside pages.
+      const heard: string[] = [];
       // The folder as a host serves it, and a store the browser cannot reach until it is let through.
       await context.route('**/*', (route) => {
         const url = new URL(route.request().url());
-        if (url.hostname.endsWith('myshopify.com')) return down ? route.abort('failed') : route.fulfill({ json: store, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+        if (url.hostname.endsWith('myshopify.com')) {
+          const sent = route.request().method() === 'POST' ? (route.request().postDataJSON() as { query: string; variables?: { country?: string } }) : null;
+          if (sent?.query.includes('GetProduct')) heard.push(`GetProduct ${sent.variables?.country ?? ''}`);
+          return down ? route.abort('failed') : route.fulfill({ json: store, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
+        }
+        if (url.pathname.endsWith('/built.json')) heard.push(`file ${url.pathname}`);
         const file = join(site, 'build', decodeURIComponent(url.pathname.replace(/^\/venue/, '').replace(/\/$/, '/index.html')));
         const there = url.pathname.startsWith('/venue/') && existsSync(file) && lstatSync(file).isFile();
         return route.fulfill({ status: there ? 200 : 404, path: there ? file : join(site, 'build/404.html') });
@@ -942,11 +949,15 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
       await market('GB-EN');
       await page.goto(`https://harbour.example${PRODUCT}`);
       await kept();
-      // Followed from the shop's page, whose product links lead to it.
+      // Followed from the shop's page, whose product links lead to it: in the same page, which asks the store, then reads the file.
       await page.goto('https://harbour.example/venue/shop/');
+      await page.evaluate('window.stayed = true');
+      heard.length = 0;
       await page.locator('a[href$="/products/deep-orange-soy-candle/"]').first().click();
       await page.waitForURL(`**${PRODUCT}`);
       await kept();
+      expect(await page.evaluate('window.stayed')).toBe(true);
+      expect(heard.slice(0, 2)).toEqual(['GetProduct GB', `file ${PRODUCT}built.json`]);
       // A buyer in another market is never shown the build's prices: the product's title stays above the note.
       await market('US-EN');
       await page.goto(`https://harbour.example${PRODUCT}`);
@@ -955,11 +966,13 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
       expect(await page.title()).toBe('Deep Orange Soy Candle · Harbour Lane');
       expect(await page.locator('.shop-buy__button').count()).toBe(0);
       expect(await page.locator('script[type="application/ld+json"]').allInnerTexts()).not.toContainEqual(expect.stringContaining('"Offer"'));
-      // Once the store answers again, Try again shows the product in the buyer's market.
+      // Once the store answers again, Try again shows the product, asked for in the buyer's market.
       down = false;
+      heard.length = 0;
       await page.getByRole('button', { name: 'Try again' }).click();
       await page.locator('.shop-buy__button:not([disabled])').waitFor({ timeout: 20_000 });
       expect(await page.getByText('The store could not be reached').count()).toBe(0);
+      expect(heard[0]).toBe('GetProduct US');
     } finally {
       await browser.close();
     }
