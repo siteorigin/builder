@@ -166,7 +166,7 @@ describe('an image’s entrance in the generated site', () => {
       const files = generateProject(s, { instrument });
       expect(files.get(pageFile(home(s)))).toMatch(/<SoImage image=\{[^}]*\}[^>]*\bdata-appear="settle"/);
       const helper = files.get(imageFile)!;
-      expect(helper).toContain("<picture class={['so-img-frame', className]} {...rest}>");
+      expect(helper).toContain("<picture class={['so-img', 'so-img-frame', className]} {...rest}>");
       expect(helper).toContain("const framed = $derived(appear === 'settle' && !!image?.src);");
       expect(files.get(runtime)).toBe(appearJs(instrument));
       expect(files.get(`${STYLES_DIR}/site.css`)).toContain(APPEAR_CSS);

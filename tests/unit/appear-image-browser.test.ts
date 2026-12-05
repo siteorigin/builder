@@ -1,0 +1,283 @@
+/**
+ * Images settling in (#3493) in real headless browsers: a page with settling images, prerendered as the exported site
+ * renders it, with its generated stylesheets and observer, served from its own origin so each picture's response can
+ * be held or fail. An image on screen at load shows at once; one below waits until it is in view and its picture has
+ * loaded, then fades in while it eases to its size inside a frame that never moves; one that fails shows at once.
+ * The frame takes the box the image has without an entrance, and nothing is hidden without JavaScript or for a
+ * visitor who asks for reduced motion.
+ */
+import { existsSync } from 'node:fs';
+import { crc32, deflateSync } from 'node:zlib';
+import { chromium, webkit, type Browser, type BrowserContextOptions, type BrowserType, type Page, type Route } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AssetRecord, ComponentDefinition, ImageNode, InstanceNode, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { makeInstance } from '@engine/install';
+import { P, prop } from '@catalogue/dsl';
+import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { appearJs } from '@generator/appear';
+import { projectDesign } from './fixtures/packs';
+import { renderRoute } from './fixtures/render-route';
+
+const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
+const ORIGIN = 'http://site.test';
+
+/** A PNG `width` by `height`, its left half red and its right half blue, so a crop or a scale shows in its pixels. */
+function png(width: number, height: number): Buffer {
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x++) row.set(x < width / 2 ? [220, 40, 40] : [40, 40, 220], 1 + x * 3);
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, 'latin1');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0);
+    return Buffer.concat([head, data, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))), chunk('IEND', Buffer.alloc(0))]);
+}
+const PNG = png(800, 600);
+
+/** A library picture of 800 by 600, with no smaller copies. */
+const picture = (id: string): AssetRecord => ({ id, name: id, file: `static/assets/${id}.png`, mime: 'image/png', bytes: PNG.length, width: 800, height: 600, hash: id, kind: 'image', variants: [], createdAt: '2026-01-01T00:00:00.000Z' });
+
+/**
+ * A blank site whose Home shows a lead section as tall as the screen with a photo on it, then three photo cards far
+ * below, each in a framed card style (full width, 4:3, cropped, rounded): one whose picture the test holds, one
+ * whose picture fails, and one that loads as usual. With `settle`, every photo settles in.
+ */
+function site(settle: boolean): ProjectState {
+  const s = createStarterState('blank', 'Settle Studio', false);
+  for (const id of ['lead', 'held', 'broken', 'plain']) s.assets.assets[id] = picture(id);
+  const appear = settle ? { appear: 'settle' as const } : {};
+  const lead = projectDesign(s, {
+    componentId: 'project.lead',
+    name: 'Lead',
+    properties: { photo: P.image('Photo') },
+    parts: { root: { nodeId: 'root', label: 'Lead' } },
+    build: (b) => b.el('root', 'section', { name: 'Lead', styles: { base: { minHeight: '760px' } } }, [b.image('photo', prop('photo'), { name: 'Photo', styles: { base: { width: '320px' } } })])
+  });
+  const card = projectDesign(s, {
+    componentId: 'project.photo-card',
+    name: 'Photo card',
+    properties: { photo: P.image('Photo') },
+    parts: { root: { nodeId: 'root', label: 'Photo card' } },
+    build: (b) =>
+      b.el('root', 'section', { name: 'Photo card', styles: { base: { paddingBlock: '48px', paddingInline: '40px', marginBlockEnd: '900px' } } }, [
+        b.image('photo', prop('photo'), { name: 'Photo', styles: { base: { width: 'fill', aspectRatio: '4 / 3', objectFit: 'cover', objectPosition: '20% 50%', radius: '24px' } } })
+      ])
+  });
+  for (const def of [lead, card]) Object.assign(def.tree!.nodes.photo as ImageNode, appear);
+  const home = s.pages[s.site.homePageId];
+  const place = (def: ComponentDefinition, asset: string) => {
+    const placed: InstanceNode = makeInstance(def, { photo: { assetId: asset, alt: `${asset} photo` } });
+    home.nodes[placed.id] = placed;
+    home.rootIds.push(placed.id);
+  };
+  place(lead, 'lead');
+  place(card, 'held');
+  place(card, 'broken');
+  place(card, 'plain');
+  return s;
+}
+
+/** The page as visitors get it, and its stylesheets. */
+async function page(settle: boolean): Promise<{ body: string; css: string }> {
+  const s = site(settle);
+  const files = generateProject(s);
+  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  return { body: await renderRoute(files, pageFile(s.pages[s.site.homePageId])), css };
+}
+
+let settled = { body: '', css: '' };
+let still = { body: '', css: '' };
+
+beforeAll(async () => {
+  [settled, still] = await Promise.all([page(true), page(false)]);
+}, 60_000);
+
+describe('a settling image, prerendered', () => {
+  it('sits in a frame that is the image to the page, with the preset on the picture inside it', () => {
+    const frames = settled.body.match(/<picture class="so-img so-img-frame [^"]*"[^>]*>\s*<img [^>]*>/g) ?? [];
+    expect(frames).toHaveLength(4);
+    for (const frame of frames) {
+      expect(frame).toMatch(/<img [^>]*data-appear="settle"/);
+      // The image's own classes are its frame's; the picture inside carries none of them.
+      expect(frame).not.toMatch(/<img [^>]*class="[^"]/);
+    }
+    // Its loading is as it was: the first section's eager, the rest lazy.
+    expect(frames[0]).toMatch(/loading="eager"[^>]*fetchpriority="high"/);
+    expect(frames.slice(1).every((f) => /loading="lazy"/.test(f))).toBe(true);
+    expect(still.body).not.toContain('so-img-frame');
+    expect(still.body).not.toContain('data-appear');
+  });
+});
+
+if (!ENGINES.length) describe.skip('settling images in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
+
+type Read = { state: string | null; opacity: string; animation: string; transform: string; frame: number[]; image: number[]; overflow: string };
+const img = (asset: string) => `document.querySelector('img[alt="${asset} photo"]')`;
+/** The image's entrance state, opacity, animation and scale, and its frame's box and its own (left, top, width, height). */
+const READ = (asset: string) =>
+  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); return { state: el.getAttribute('data-appear-state'), opacity: cs.opacity, animation: cs.animationName, transform: cs.transform, frame: box(el.parentElement.getBoundingClientRect()), image: box(el.getBoundingClientRect()), overflow: getComputedStyle(el.parentElement).overflow }; })()`;
+const stateOf = (asset: string) => `${img(asset)}.getAttribute('data-appear-state')`;
+
+describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, engine) => {
+  let browser: Browser;
+
+  beforeAll(async () => {
+    browser = await engine.launch({ headless: true, executablePath: engine.executablePath(), timeout: 30_000 });
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  /**
+   * The page served from its own origin, with the observer started as the layout starts it (`script: false`: without
+   * it). The held picture's response waits for `release()`; the broken one's fails.
+   */
+  async function open(options: BrowserContextOptions & { which?: typeof settled; script?: boolean; extraCss?: string } = {}) {
+    const { which = settled, script: run = true, extraCss = '', ...contextOptions } = options;
+    const context = await browser.newContext({ viewport: { width: 1000, height: 720 }, ...contextOptions });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const script = run ? `<script type="module">${appearJs()}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>${which.css}\n${extraCss}</style></head><body><main id="main">${which.body}</main>${script}</body></html>`;
+    await context.route(`${ORIGIN}/**`, async (route: Route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/') return route.fulfill({ status: 200, contentType: 'text/html', body: html });
+      if (path.includes('broken')) return route.fulfill({ status: 404, body: '' });
+      if (path.includes('held')) await held;
+      return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+    });
+    const page = await context.newPage();
+    await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
+    if (run) await page.waitForFunction('window.__ready === true');
+    return { page, release, close: () => context.close() };
+  }
+  const read = (page: Page, asset: string) => page.evaluate<Read>(READ(asset));
+
+  it('gives the frame the box the image has without an entrance', async () => {
+    const plain = await open({ which: still, script: false });
+    const framed = await open({ script: false });
+    try {
+      for (const asset of ['lead', 'held', 'plain']) {
+        const box = await plain.page.evaluate<number[]>(`(() => { const r = ${img(asset)}.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); })()`);
+        const now = await read(framed.page, asset);
+        expect(now.frame, asset).toEqual(box);
+        // The picture fills its frame, which clips it.
+        expect(now.image, asset).toEqual(box);
+        expect(now.overflow).toBe('clip');
+      }
+    } finally {
+      plain.release();
+      framed.release();
+      await plain.close();
+      await framed.close();
+    }
+  });
+
+  it('shows every image without JavaScript', async () => {
+    const { page, release, close } = await open({ script: false });
+    try {
+      for (const asset of ['lead', 'held', 'plain']) expect(await read(page, asset)).toMatchObject({ state: null, opacity: '1', animation: 'none', transform: 'none' });
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('leaves an image on screen at load alone, and settles one in only once it is in view and its picture has loaded', async () => {
+    // Slowed down, so the image is caught while it settles.
+    const { page, release, close } = await open({ extraCss: '[data-appear-state="running"] { animation-duration: 20s !important; }' });
+    try {
+      expect(await read(page, 'lead')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+      const before = await read(page, 'held');
+      expect(before).toMatchObject({ state: 'waiting', opacity: '0' });
+      await page.evaluate(`${img('held')}.scrollIntoView({ block: 'center' })`);
+      // In view, it waits for its picture: an entrance spent on an empty box would show nothing.
+      await page.waitForTimeout(300);
+      expect(await read(page, 'held')).toMatchObject({ state: 'waiting', opacity: '0' });
+      release();
+      await page.waitForFunction(`${stateOf('held')} === 'running'`);
+      await page.waitForTimeout(200);
+      const now = await read(page, 'held');
+      // Larger than its frame, easing towards it, while the frame stays exactly where it was.
+      const scale = Number(/^matrix\(([^,]+)/.exec(now.transform)?.[1]);
+      expect(scale).toBeGreaterThan(1);
+      expect(scale).toBeLessThanOrEqual(1.04);
+      expect(now.frame).toEqual(before.frame);
+      expect(now.image[2]).toBeGreaterThan(now.frame[2]);
+      expect(parseFloat(now.opacity)).toBeLessThan(1);
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('plays the entrance once, and leaves nothing of it behind', async () => {
+    const { page, release, close } = await open();
+    try {
+      release();
+      const before = await read(page, 'plain');
+      await page.evaluate(`${img('plain')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForFunction(`${stateOf('plain')} === 'running'`);
+      await page.waitForFunction(`${stateOf('plain')} === null`, undefined, { timeout: 5_000 });
+      const after = await read(page, 'plain');
+      expect(after).toMatchObject({ state: null, opacity: '1', animation: 'none', transform: 'none' });
+      expect(after.frame).toEqual(before.frame);
+      expect(after.image).toEqual(before.frame);
+      // Scrolled away and back, it simply shows.
+      await page.evaluate('window.scrollTo(0, 0)');
+      await page.evaluate(`${img('plain')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForTimeout(100);
+      expect(await read(page, 'plain')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('shows an image whose picture fails at once', async () => {
+    const { page, release, close } = await open();
+    try {
+      expect((await read(page, 'broken')).state).toBe('waiting');
+      await page.evaluate(`${img('broken')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForFunction(`${stateOf('broken')} === null`, undefined, { timeout: 5_000 });
+      expect(await read(page, 'broken')).toMatchObject({ opacity: '1', animation: 'none' });
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('arms nothing for a visitor who asks for reduced motion, and keeps nothing waiting once stopped', async () => {
+    const reduced = await open({ reducedMotion: 'reduce' });
+    try {
+      for (const asset of ['held', 'plain']) expect(await read(reduced.page, asset)).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+    } finally {
+      reduced.release();
+      await reduced.close();
+    }
+    const { page, release, close } = await open();
+    try {
+      await page.evaluate(`${img('held')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForTimeout(100);
+      expect((await read(page, 'held')).state).toBe('waiting');
+      await page.evaluate('window.__stop()');
+      expect(await read(page, 'held')).toMatchObject({ state: null, opacity: '1' });
+      // Its picture arriving later starts nothing.
+      release();
+      await page.waitForFunction(`${img('held')}.complete`);
+      expect((await read(page, 'held')).state).toBe(null);
+    } finally {
+      release();
+      await close();
+    }
+  });
+});

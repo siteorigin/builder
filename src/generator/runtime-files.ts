@@ -90,8 +90,8 @@ export function imageSvelte(settle = false): string {
      settle
        ? `
 	 * An image that settles in (\`data-appear="settle"\`, see the site's entrances) sits in a frame instead: a
-	 * <picture> that takes its place, its classes and its attributes, and clips it, so the picture eases to its size
-	 * inside a box that never moves. Its placeholder shows at once.`
+	 * <picture> that is the image to the page (\`so-img\`, its classes and its attributes) and clips it, while the
+	 * <img> fills it, so the picture eases to its size inside a box that never moves. Its placeholder shows at once.`
        : ''
    }
 	 */
@@ -142,11 +142,11 @@ export function imageSvelte(settle = false): string {
     settle
       ? `
 	{#if framed}
-		<picture class={['so-img-frame', className]} {...rest}>
+		<picture class={['so-img', 'so-img-frame', className]} {...rest}>
 			{#each sources as source (source.type)}
 				<source type={source.type} srcset={source.srcset} {sizes} />
 			{/each}
-			{@render picture('so-img', {})}
+			{@render picture(undefined, {})}
 		</picture>
 	{:else if sources.length}`
       : `

@@ -5,12 +5,7 @@
  * print, with reduced motion and in the editor's Edit mode, and otherwise only what is below the screen waiting, then
  * coming in as it scrolls into view, items of a staggered list one after another, each keeping its own shift.
  */
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { compile } from 'svelte/compiler';
-import { build, type Rolldown } from 'vite';
+import { existsSync } from 'node:fs';
 import { chromium, webkit, type Browser, type BrowserContextOptions, type BrowserType, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
@@ -22,9 +17,9 @@ import { P, item, prop, tok } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import { appearJs } from '@generator/appear';
+import { renderRoute } from './fixtures/render-route';
 
 const ENGINES = ([['chromium', chromium], ['webkit', webkit]] as Array<[string, BrowserType]>).filter(([, engine]) => existsSync(engine.executablePath()));
-const GEN = '\0gen:';
 
 const CARD = { layout: 'stack', gap: tok('space.md'), paddingBlock: tok('space.xl'), paddingInline: tok('space.xl'), border: tok('border.default'), radius: tok('radius.lg') } as const;
 
@@ -149,54 +144,6 @@ function listsSite(): ProjectState {
     set(cards, 'card', 'appear', 'lift'),
     set(cards, 'cards', 'appearStagger', true)
   ]).state;
-}
-
-/** The page's body HTML as the exported site prerenders it, without hydration comments. */
-async function renderRoute(files: Map<string, string>, route: string): Promise<string> {
-  const entry = `export { render } from 'svelte/server';\nexport { default as Page } from ${JSON.stringify(GEN + route)};`;
-  const out = (await build({
-    configFile: false,
-    logLevel: 'silent',
-    ssr: { noExternal: true },
-    plugins: [
-      {
-        name: 'generated-route',
-        enforce: 'pre',
-        resolveId(id, importer) {
-          if (id === '\0entry' || id.startsWith(GEN)) return id;
-          if (id === '$app/paths' || id === '$app/state' || id === '$app/navigation') return `\0${id}`;
-          if (importer?.startsWith(GEN) && id.startsWith('.')) {
-            const path = posix.join(posix.dirname(importer.slice(GEN.length)), id);
-            if (files.has(path)) return GEN + path;
-          }
-          return null;
-        },
-        load(id) {
-          if (id === '\0entry') return entry;
-          if (id === '\0$app/paths') return "export const resolve = (p) => p; export const asset = (p) => '/' + p; export const base = '';";
-          if (id === '\0$app/state') return "export const page = { route: { id: '/' }, url: new URL('https://site.test/') };";
-          if (id === '\0$app/navigation') return 'export const afterNavigate = () => {}; export const onNavigate = () => {}; export const beforeNavigate = () => {};';
-          if (!id.startsWith(GEN)) return null;
-          const path = id.slice(GEN.length);
-          const source = files.get(path)!;
-          const code = path.endsWith('.svelte') ? compile(source, { filename: path, generate: 'server', runes: true }).js.code : source;
-          return { code, moduleType: 'js' };
-        }
-      }
-    ],
-    build: { write: false, ssr: true, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'esm', codeSplitting: false } } }
-  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
-  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
-  if (!chunk || chunk.type !== 'chunk') throw new Error('The route did not bundle');
-  const dir = mkdtempSync(join(tmpdir(), 'so-appear-route-'));
-  try {
-    const file = join(dir, 'route.mjs');
-    writeFileSync(file, chunk.code);
-    const mod = (await import(pathToFileURL(file).href)) as { render: (c: unknown, o: { props: Record<string, unknown> }) => { body: string }; Page: unknown };
-    return mod.render(mod.Page, { props: {} }).body.replace(/<!--[\s\S]*?-->/g, '');
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 }
 
 let body = '';

@@ -29,11 +29,11 @@ const STEP_MS = 90;
  * and scale animate `transform`, which the editor's own shift, scale and turn styles (`translate`, `scale`, `rotate`)
  * never use, so a moved card lands where it was placed. Keyboard focus inside shows an element at once.
  *
- * An image that settles in sits in a frame (SoImage's <picture class="so-img-frame">, or one code writes), which takes
- * the image's place, size and styles in print and without JavaScript too, while the image fills it and keeps its fit
- * and focus (inherited). Only the image moves, scaling towards its size inside the frame, which clips it at its
- * corners, so the box never moves and its crop holds. An unframed image marked to settle only fades. The frame's own
- * rules are `:where()`, so any style of the image's beats them.
+ * An image that settles in sits in a frame (SoImage's <picture class="so-img so-img-frame">, or one code writes),
+ * which takes the image's place, size and styles in print and without JavaScript too, while the image fills it and
+ * keeps its fit and focus (inherited). Only the image moves, scaling towards its size inside the frame, which clips it
+ * at its corners, so the box never moves and its crop holds. An unframed image marked to settle only fades. The
+ * frame's own rules are `:where()`, so any style of the image's beats them.
  */
 export const APPEAR_CSS = `/* Entrances (runtime/${APPEAR_FILE}): only what that script arms, only on screens and without reduced motion. */
 @keyframes so-appear-wait { from, to { opacity: 0; } }
@@ -41,8 +41,8 @@ export const APPEAR_CSS = `/* Entrances (runtime/${APPEAR_FILE}): only what that
 @keyframes so-appear-lift { from { transform: translateY(1.25rem); } }
 @keyframes so-appear-scale { from { transform: scale(0.96); } }
 @keyframes so-appear-settle { from { transform: scale(1.04); } }
-:where(.so-img-frame) { display: block; width: fit-content; max-width: 100%; min-height: 0; overflow: clip; }
-:where(.so-img-frame) > img { display: block; width: 100%; height: 100%; object-fit: inherit; object-position: inherit; }
+:where(.so-img-frame) { display: block; max-width: 100%; min-height: 0; overflow: clip; }
+.so-img-frame > img { display: block; width: 100%; height: 100%; max-width: none; object-fit: inherit; object-position: inherit; }
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
   [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
