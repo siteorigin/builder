@@ -667,6 +667,7 @@ describe('the library through the app (#372)', () => {
     expect(twice).toMatchObject({ ok: true, name: 'Feature band', definitionId: r.definitionId });
     expect(twice.nodeId).not.toBe(r.nodeId);
     expect(s.state.pages[place.owner.id].nodes[twice.nodeId!]).toMatchObject({ kind: 'instance', definitionId: r.definitionId });
+    expect(s.state.pages[place.owner.id].rootIds).toEqual(expect.arrayContaining([r.nodeId, twice.nodeId]));
     expect(Object.keys(s.state.components)).toHaveLength(defs);
     expect(Object.values(s.state.components).filter((d) => d.name === 'Feature band')).toHaveLength(1);
     expect(s.historyInfo().entries.length).toBe(entries + 2);
@@ -675,7 +676,10 @@ describe('the library through the app (#372)', () => {
     ok(await s.apply({ operations: [{ type: 'node.insert', owner: { kind: 'component', id: landed.id }, parentId: landed.tree!.rootIds[0], slot: 'content', primitive: 'heading', text: 'Changed here' }] }, { label: 'Edit' }));
     const third = await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision);
     expect(third).toMatchObject({ ok: true, name: 'Feature band 2' });
+    expect(third.definitionId).toEqual(expect.any(String));
     expect(third.definitionId).not.toBe(r.definitionId);
+    expect(s.state.components[third.definitionId!]).toMatchObject({ name: 'Feature band 2' });
+    expect(s.state.pages[place.owner.id].nodes[third.nodeId!]).toMatchObject({ kind: 'instance', definitionId: third.definitionId });
     expect(Object.keys(s.state.components)).toHaveLength(defs + 1);
     expect(env.asked).toEqual([]);
     // Out of date: the project has moved on since the place was worked out.
