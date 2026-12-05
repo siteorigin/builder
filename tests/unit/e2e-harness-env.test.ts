@@ -8,13 +8,14 @@ describe('the e2e harness launch environment', () => {
     const env = launchEnv('/scratch/run', {}, { SITEORIGIN_DOCUMENTS: '/Users/me/Documents', PATH: '/bin' });
     expect(env.SITEORIGIN_USER_DATA).toBe(join('/scratch/run', 'userdata'));
     expect(env.SITEORIGIN_DOCUMENTS).toBe(join('/scratch/run', 'documents'));
+    expect(env.SITEORIGIN_HOME).toBe(join('/scratch/run', 'home'));
     expect(env.OPENAI_API_KEY).toBe('');
     expect(env.PATH).toBe('/bin');
   });
 
   it('lets a script override a provider key but never the Documents folder', () => {
     expect(launchEnv('/s', { OPENAI_API_KEY: 'k' }, {}).OPENAI_API_KEY).toBe('k');
-    expect(launchEnv('/s', { SITEORIGIN_DOCUMENTS: '/elsewhere' }, {}).SITEORIGIN_DOCUMENTS).toBe(join('/s', 'documents'));
+    expect(launchEnv('/s', { SITEORIGIN_DOCUMENTS: '/elsewhere', SITEORIGIN_HOME: '/elsewhere' }, {}).SITEORIGIN_HOME).toBe(join('/s', 'home'));
   });
 
   it('launch() hands the app that environment', async () => {

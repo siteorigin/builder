@@ -43,7 +43,7 @@ const TRUST_LONG = { name: 'Kōwhai Garden Supplies & Landscaping Co-operative o
 const UNPACK = { name: 'Harbour Lane Studio', dir: home, folder: 'harbour-lane-studio', done: 0, total: 486 };
 const UNPACK_LONG = { name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region', dir: '/Users/alex/Documents/Client work/2026', folder: 'kowhai-garden-supplies-landscaping-co-operative-of-the-greater-wellington-region', done: 1204, total: 3318 };
 // The main process's own messages for these outcomes (src/main/controller.ts).
-const TRUST_FAILED = `SiteOrigin Builder does not have permission to open the files in ${TRUST.dir}. Move the project folder somewhere you own, such as your Documents folder, then open it again.`;
+const TRUST_FAILED = `SiteOrigin Builder does not have permission to open the files in ${TRUST.dir}. Move the project folder somewhere you own, such as your projects folder, then open it again.`;
 const UNPACK_FAILED = `There is not enough space to unpack Harbour Lane Studio in ${home}. Free up some space, or open the ZIP file again and choose a folder on another drive.`;
 const taken = (slug) => `A folder named “${slug}” is already there. Choose another name or folder.`;
 const NO_PERMISSION = '/Volumes/Archive/Sites';

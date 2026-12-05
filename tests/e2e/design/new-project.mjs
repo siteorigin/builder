@@ -42,7 +42,7 @@ const TRUST = { name: 'Harbour Lane Studio', dir: '/Users/alex/Downloads/harbour
 const TRUST_LONG = { name: 'Kōwhai Garden Supplies & Landscaping Co-operative of the Greater Wellington Region', dir: '/Users/alex/Downloads/from-client/2026/final-handover/kowhai-garden-supplies-and-landscaping-co-operative-of-the-greater-wellington-region', reason: 'unpacked' };
 // The main process's own messages for these failures (src/main/controller.ts).
 const CREATE_ERROR = '/Users/alex/Websites/harbour-lane-studio already exists and is not empty. Choose another name or folder.';
-const NO_PERMISSION = 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your Documents and try again.';
+const NO_PERMISSION = 'SiteOrigin Builder does not have permission to write to that folder. Choose a folder in your projects folder and try again.';
 
 // The renderer's seam: every channel it reads for this flow answers from a fixture the script controls.
 await app.evaluate(({ ipcMain }) => {

@@ -238,7 +238,7 @@ export interface SessionPaths {
   root: string;
   profile: string;
   workspace: string;
-  /** Where new projects go by default: the app's Documents/SiteOrigin. */
+  /** Where new projects go by default: the app's ~/SiteOrigin, in the session's workspace (its stand-in for the home folder). */
   projects: string;
   /** Files for choosers to be answered with (files.stageImport). */
   imports: string;
@@ -267,6 +267,8 @@ export function sessionEnv(
     XDG_DATA_HOME: join(paths.home, '.local', 'share'),
     SITEORIGIN_USER_DATA: paths.profile,
     SITEORIGIN_DOCUMENTS: paths.workspace,
+    // The app's own home for default locations is the workspace, so ~/SiteOrigin is inside the folder choosers may name.
+    SITEORIGIN_HOME: paths.workspace,
     OPENAI_API_KEY: '',
     ANTHROPIC_API_KEY: ''
   });
