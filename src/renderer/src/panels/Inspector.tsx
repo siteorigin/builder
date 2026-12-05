@@ -47,7 +47,7 @@ import {
   ClipboardCopy
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
-import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, NodeTree, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
+import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageNode, ImageValue, NodeTree, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, isEntryListLoop, isRowLoop, isStateRef, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { contentHiddenProps } from '@shared/hidden-fields';
@@ -81,7 +81,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { TURNSTILE_PROP, formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
 import { CHOICE_SOURCE_TYPES, takesChoiceSources } from '@shared/form-choice-sources';
 import { FormChoiceSource } from './FormChoiceSource';
-import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, getTree, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
+import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, enclosingRepeatProp, getTree, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
 import { hoverPresetTarget } from '@engine/hover-presets';
 import type { HoverPresetsAt } from './HoverPresets';
 import { lockCommand, selectionLock, type SelectionLock } from '../lib/locks';
@@ -2057,7 +2057,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
         </div>
       </Section>
       )}
-      <Section title="Advanced" id="advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(node, designAppear(state, def))].filter(Boolean).join(' · ') || undefined}>
+      <Section title="Advanced" id="advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(' · ') || undefined}>
         <Field label="Layer name">
           <DraftInput value={node.name ?? ''} placeholder={def.name} onCommit={(v) => void applyOps([{ type: 'node.rename', owner, nodeId: node.id, name: v }], editLabel(state, 'Rename', here, v.trim() ? `to ${v.trim()}` : undefined))} />
         </Field>
@@ -2067,7 +2067,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           </Field>
         )}
         {/* One left from before the component changed shows, so it can be cleared. */}
-        {(entrance || node.appear !== undefined) && <EntranceField owner={owner} node={node} design={designAppear(state, def)} />}
+        {(entrance || node.appear !== undefined) && <EntranceField state={state} owner={owner} node={node} />}
         {webMcpOn(state.site) && isWebMcpForm(def) && <FormToolFields state={state} owner={owner} node={node} def={def} />}
         {dev && (
           <p className="mono faint insp-note" style={{ userSelect: 'text' }}>
@@ -3023,11 +3023,11 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
         />
       </Section>
       )}
-      <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, (node.kind === 'element' || node.kind === 'image' || headingEntrance) && appearSummary(node)].filter(Boolean).join(' · ') || undefined}>
+      <Section title="Advanced" id="prim-advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, (node.kind === 'element' || node.kind === 'image' || headingEntrance) && appearSummary(state, owner, node as ElementNode | ImageNode | TextNode)].filter(Boolean).join(' · ') || undefined}>
         <Field label="Anchor ID" hint="Lets links jump straight to this element, as #services.">
           <DraftInput value={node.anchor ?? ''} placeholder="e.g. services" onCommit={(v) => content('anchor', v)} />
         </Field>
-        {(node.kind === 'element' || headingEntrance) && <EntranceField owner={owner} node={node} />}
+        {(node.kind === 'element' || headingEntrance) && <EntranceField state={state} owner={owner} node={node as ElementNode | TextNode} />}
         {node.kind === 'image' && <ImageEntranceField owner={owner} node={node} />}
       </Section>
     </>
@@ -3838,14 +3838,14 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           id="def-entrance"
           defaultOpen={false}
           level={LEVEL}
-          scope={node.kind === 'repeat' ? (node.appearStagger ? 'Staggered' : undefined) : appearSummary(node, node.kind === 'instance' ? designAppear(state, placedDef) : undefined)}
+          scope={node.kind === 'repeat' ? (node.appearStagger ? 'Staggered' : undefined) : appearSummary(state, owner, node)}
         >
           {node.kind === 'repeat' ? (
             <StaggerSwitch owner={owner} node={node} />
           ) : node.kind === 'image' ? (
             <ImageEntranceField owner={owner} node={node} />
           ) : (
-            <EntranceField owner={owner} node={node} design={node.kind === 'instance' ? designAppear(state, placedDef) : undefined} />
+            <EntranceField state={state} owner={owner} node={node} />
           )}
         </Section>
       )}

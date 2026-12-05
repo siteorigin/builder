@@ -1072,7 +1072,7 @@ ${shared}
 ${themeGuidance(theme)}`;
   return `You build and edit websites made of ready-made section components.
 - upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
-- update_site_brand sets the site name, tagline, contact details, colors, fonts and type scale everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
+- update_site_brand sets the site name, tagline, contact details, colors, fonts, type scale and motion style everywhere at once, and the dark palette (colorScheme), favicon, text direction, header menu order and not-found page wording.
 - update_page_seo sets a page's search settings, and its structuredData (Event, Product or Service JSON-LD, built in: never custom head code) from dates, venues or prices the author gave or the page already shows, never invented; update_site_seo the site's address, language, favicon, publisher identity, crawler policy, llms.txt and Site search service.
 - delete_page deletes a page, pointing links to it at replacementPageId; manage_pages duplicates a page, reorders the pages or makes one the Home page; manage_redirects adds, changes or removes a redirect from an old address.
 - ${SEO_GUIDANCE_SHORT}
@@ -1142,7 +1142,9 @@ const componentBuildGuidance = (inspect: boolean): string => `Making a new reusa
  * What new source must be to compile (the checks compile in runes mode), said before the first draft so it is not
  * learned from a refused one (#1113). In the instructions, since a grammar-constrained model reads no schema descriptions.
  */
-const CODE_SOURCE_GUIDANCE = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click. Draw a table property with <Table table={...} /> from "../runtime/Table.svelte".`;
+const CODE_SOURCE_BASICS = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click.`;
+/** How code draws a table property (#3444): left out of a small site run widened for a component, which has no room for it. */
+const CODE_SOURCE_GUIDANCE = `${CODE_SOURCE_BASICS} Draw a table property with <Table table={...} /> from "../runtime/Table.svelte".`;
 
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every
@@ -1416,8 +1418,16 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean, destination: string): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '');
+  return modeInstructions(state, run, constrained, destination) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (run.importAsked ? IMPORT_AGAIN_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '') + (run.webPageAsked && !offered('fetch_web_page') ? WEB_PAGE_ADDRESS_GUIDANCE : '') + (run.mode !== 'ask' && offered('update_site_brand') ? MOTION_GUIDANCE : '');
 }
+
+/**
+ * The motion rulebook (#3499): how requests about animation map onto entrances and the site's motion style. Told to a
+ * run that can set the style; it depends on the tools alone, so the instructions stay the same on every turn. A run
+ * without it learns "none" from the appear field's own description.
+ */
+const MOTION_GUIDANCE =
+  '\n\nMotion: entrances are fade, lift, scale-subtle or none. Motion for the whole site is one update_site_brand call (motionEntrance, motionSpeed). Subtle or calmer: fade, or leisurely speed. Livelier: lift, brisk speed. To stop one section animating, set its appear to "none" and keep the site style. Never animate the header, footer, navigation or long-form text. Stagger only short lists. Keep each section\'s own entrance.';
 
 /** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
 const LOCK_GUIDANCE =
@@ -1488,7 +1498,7 @@ function basePrompt(state: ProjectState, run: RunTools, constrained: boolean): s
   if (run.focused) {
     const text = focusedPrompt(state, run.mode, run.tools.some((t) => t.name === 'search_assets'), constrained, run.mode === 'definition' && run.tools.some((t) => t.name === 'inspect_element'), run.tools.some((t) => t.name === 'upsert_managed_component'), !!run.code);
     // A small site run offered code (widened from a page for a component) is told how new source must be written.
-    return run.mode === 'site' && offersCreateCode(run.tools) ? `${text}\n\nOnly when the user asks for code, write the component with apply_operations component.createCode. ${CODE_SOURCE_GUIDANCE}` : text;
+    return run.mode === 'site' && offersCreateCode(run.tools) ? `${text}\n\nOnly when the user asks for code, write the component with apply_operations component.createCode. ${CODE_SOURCE_BASICS}` : text;
   }
   const theme = getTheme(state.site.themeId);
   const preferred =

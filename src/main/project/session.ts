@@ -90,6 +90,7 @@ import { captureSnapshotInventory, foldName, GENERATED_MANIFEST, listSnapshotFil
 import { projectFilesIn } from './authored-files';
 import { GitError, type FileInput } from '../git/protocol';
 import { makeLocalFolder } from '../runtime/cloud-files';
+import { changedComponents } from '../runtime/ai-turn-captures';
 
 export const LOCAL_DIR = '.siteorigin';
 
@@ -553,6 +554,21 @@ export interface HistoryEntry {
    * back or put back while Content mode is on. One made before it was turned on may be the design it protects.
    */
   contentMode?: true;
+  /**
+   * On an AI run's step, the component definitions it changed in place (there before and after it), by ID with the
+   * name each had after it: the ones pictured before and after the turn (#3466, main/runtime/ai-turn-captures).
+   */
+  components?: Array<{ id: string; name: string }>;
+}
+
+/** What a committed AI run hands the pictures of the components it changed (see HistoryEntry.components). */
+export interface AiTurnCommitted {
+  entryId: string;
+  runId: string;
+  components: Array<{ id: string; name: string }>;
+  /** The project as the run found it, and as it left it: each a frozen state, never changed. */
+  before: ProjectState;
+  after: ProjectState;
 }
 
 /**
@@ -4884,7 +4900,7 @@ export class ProjectSession extends EventEmitter {
    * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step. A change
    * saved as steps (CommitOptions.steps) gives each of its steps, in order, with its own key, `entryId` holding the last.
    */
-  private planHistory(docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
+  private planHistory(docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): { history: HistoryFile; pruned: boolean; entryId: string } {
     const h = structuredClone(this.history);
     noteDropped(h, h.entries.slice(h.cursor), 'undone');
     h.entries = h.entries.slice(0, h.cursor);
@@ -4900,7 +4916,7 @@ export class ProjectSession extends EventEmitter {
   }
 
   /** Record `docs` as a step at the end of `h`, joined to its last when it carries it on (`coalesceKey`); its entry's ID. */
-  private recordStep(h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true }, revision: number, files?: HistoryEntry['files']): string {
+  private recordStep(h: HistoryFile, docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']): string {
     const last = h.entries[h.entries.length - 1];
     let id: string;
     // Only a change that carries on from where the last step left its documents: one made in between without a step of
@@ -4937,7 +4953,8 @@ export class ProjectSession extends EventEmitter {
         ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),
         ...(opts.notes?.length ? { notes: opts.notes } : {}),
         ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {}),
-        ...(contentMode ? { contentMode: true as const } : {})
+        ...(contentMode ? { contentMode: true as const } : {}),
+        ...(opts.components?.length ? { components: opts.components } : {})
       });
     }
     return id;
@@ -6999,6 +7016,16 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
+   * The AI turn History holds as step `entryId`, with the components it changed in place (HistoryEntry.components);
+   * null when History holds no such AI step (any more).
+   */
+  aiTurnComponents(entryId: string): { entryId: string; runId: string; components: Array<{ id: string; name: string }> } | null {
+    const entry = this.history.entries.find((e) => e.id === entryId);
+    if (!entry || entry.source !== 'ai' || !entry.runId) return null;
+    return { entryId, runId: entry.runId, components: (entry.components ?? []).map((c) => ({ id: c.id, name: c.name })) };
+  }
+
+  /**
    * What an AI turn's History step changed, the changes applied after it and how each stands with it, and whether the
    * turn can be taken back on its own (issue 164). It never writes.
    */
@@ -7580,8 +7607,11 @@ export class ProjectSession extends EventEmitter {
       // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
       // still has a step, so its turn can be undone.
       const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
+      // The components it changed in place, pictured before and after it once it is kept (#3466).
+      const after = this.state;
+      const components = changedComponents(run.beforeState, after, Object.keys(changed)).map((id) => ({ id, name: after.components[id].name }));
       // Content mode's step (#2403) only when all it saved passed the check: files the run wrote beside its documents never did.
-      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, contentMode: contentModeOn(this.state) && !Object.keys(files).length, ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
+      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, contentMode: contentModeOn(this.state) && !Object.keys(files).length, ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}), ...(components.length ? { components } : {}) }, this.revision, files) : null;
       if (stillWanted && !stillWanted()) throw new Error('Canceled');
       // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
       this.activeRun = null;
@@ -7618,6 +7648,14 @@ export class ProjectSession extends EventEmitter {
       }
       if (planned && (planned.pruned || --this.gcCountdown <= 0)) this.sweepSoon();
       this.emitNotes(pending);
+      // Told once the step is kept, never awaited: picturing the components takes place outside the session's queue.
+      if (planned && components.length) {
+        try {
+          this.emit('ai-turn', { entryId: planned.entryId, runId: run.id, components, before: run.beforeState, after } satisfies AiTurnCommitted);
+        } catch {
+          // A listener that fails takes nothing from the turn, which is kept.
+        }
+      }
       this.emit('history');
       return !!planned;
     }

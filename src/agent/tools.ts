@@ -3,7 +3,7 @@ import type { AssetRecord, ComponentDefinition, ElementRef, InstanceNode, NodeTr
 import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
-import { EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
+import { CODE_PROPERTIES_HELP, EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
@@ -22,7 +22,7 @@ import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/col
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
 import { placementChoices, releasedSource, themeDesignReference } from './theme-design-reference';
-import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
+import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead, entranceSummary } from './context';
 import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
@@ -634,7 +634,7 @@ const NEVER_OFFERED = new Set<OperationType>([
   'node.paste',
   // A lock is the author's (#2404): the assistant leaves locked content as it is, and never unlocks it.
   'node.setLocked',
-  // The site's motion style reaches the assistant with its guidance and the entrances it reads (#3499).
+  // The site's motion style is set with the rest of the site's styles, through update_site_brand (#3499).
   'token.setMotion',
   'collection.create',
   'collection.update',
@@ -804,9 +804,10 @@ const COMPONENT_CHECK: ToolName = 'inspect_component';
 /**
  * The operation union the model is shown for a run; the app still checks every operation it receives. `only` narrows it.
  * `layout`: a run limited to a collection's layout binds its elements there: to the entry its page is for (`entry`, the
- * entry layout) or to a loop's row alone (`row`, the index layout).
+ * entry layout) or to a loop's row alone (`row`, the index layout). `focused`: a focused run (a small window or a
+ * grammar), whose component.createCode leaves out how code draws a table (CODE_TABLE_HELP).
  */
-function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: ReadonlySet<OperationType>, layout?: 'entry' | 'row', ownerless = false) {
+function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: ReadonlySet<OperationType>, layout?: 'entry' | 'row', ownerless = false, focused = false) {
   const schemas = (Object.keys(OPERATION_SCHEMAS) as OperationType[])
     .filter((t) => !NEVER_OFFERED.has(t) && (codeEnabled || !CODE_OPERATIONS.has(t)) && (definitionOps || !DEFINITION_OPERATIONS.has(t) || (layout && t === 'node.setBinding')) && (!only || only.has(t)))
     .map((t) =>
@@ -818,6 +819,8 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
             ? OPERATION_SCHEMAS[t].omit({ index: true })
             : t === 'component.create'
               ? OPERATION_SCHEMAS[t].omit({ definitionId: true })
+              : t === 'component.createCode' && focused
+              ? OPERATION_SCHEMAS[t].extend({ properties: OPERATION_SCHEMAS[t].shape.properties.describe(CODE_PROPERTIES_HELP) })
               : t === 'asset.replace'
               ? OPERATION_SCHEMAS[t].omit({ keepAlt: true, uses: true })
               : t === 'instance.swapComponent'
@@ -843,15 +846,16 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
 
 /**
  * Tool definitions for one run. Without Developer mode, code tools and code operations are left out. Component
- * contract operations are offered when `definitionOps` says the run may change a component's design.
+ * contract operations are offered when `definitionOps` says the run may change a component's design. `focused` gives
+ * the operations as a focused run is offered them (offeredOperations).
  */
-export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: boolean; operations?: ReadonlySet<OperationType>; layout?: 'entry' | 'row' } = {}): ToolDefinition[] {
+export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: boolean; operations?: ReadonlySet<OperationType>; layout?: 'entry' | 'row'; focused?: boolean } = {}): ToolDefinition[] {
   const codeEnabled = opts.codeEnabled ?? true;
   const definitionOps = opts.definitionOps ?? codeEnabled;
   return (Object.keys(TOOL_ARGS) as ToolName[])
     .filter((name) => !TASK_TOOLS.has(name) && (codeEnabled || !CODE_TOOLS.has(name)))
     .map((name) => {
-      const args = name === 'apply_operations' ? TOOL_ARGS.apply_operations.extend({ operations: z.array(offeredOperations(codeEnabled, definitionOps, opts.operations, opts.layout)).min(1).max(MAX_BATCH_OPERATIONS) }) : TOOL_ARGS[name];
+      const args = name === 'apply_operations' ? TOOL_ARGS.apply_operations.extend({ operations: z.array(offeredOperations(codeEnabled, definitionOps, opts.operations, opts.layout, false, opts.focused)).min(1).max(MAX_BATCH_OPERATIONS) }) : TOOL_ARGS[name];
       const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
       delete schema.$schema;
       return { name, ...describe(name), parameters: schema };
@@ -1624,7 +1628,7 @@ function runTools(opts: {
   // A small model's page tool changes top-level sections alone: it may update only what it can then change.
   // A page run asks to widen before it makes a component, so once allowed a small model asked for one can also write it
   // in code: that one operation, and the page tool places what it made.
-  const code = focused && codeEnabled && opts.widenedFromPage && (opts.componentRequest || opts.svelteRequest) ? toolDefinitions({ codeEnabled, definitionOps: false, operations: new Set<OperationType>(['component.createCode']) }).filter((t) => t.name === 'apply_operations') : [];
+  const code = focused && codeEnabled && opts.widenedFromPage && (opts.componentRequest || opts.svelteRequest) ? toolDefinitions({ codeEnabled, definitionOps: false, operations: new Set<OperationType>(['component.createCode']), focused }).filter((t) => t.name === 'apply_operations') : [];
   return { tools: [...macros, ...content, ...kept, ...code, ...update(focused ? { kind: 'sections' } : { kind: 'site' }), ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK) : general)], mode: 'site', focused };
 }
 
@@ -2615,7 +2619,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.nodeId) {
         const page = state.pages[a.pageId];
         if (!page.nodes[a.nodeId]) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}" on this page.`);
-        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId), ...insideLock(state, page, a.nodeId) } };
+        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId, 0, { kind: 'page', id: page.id }), ...insideLock(state, page, a.nodeId) } };
       }
       return { ok: true, content: { revision: host.revision(), ...detail } };
     }
@@ -2643,6 +2647,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           // Props shown from the component's default, which follow it when it changes (instance.resetProp restores that).
           ...(n.kind === 'instance' && inheritedProps(state.components[n.definitionId], n.props).length ? { inheritsDefault: inheritedProps(state.components[n.definitionId], n.props) } : {}),
           displayName: displayName(state, n),
+          // The entrance it gets as the website shows it, and from where (its own, its design's or the site's).
+          ...entranceSummary(state, a.owner, n),
           parent: parent ? { parentId: parent.parentId, slot: parent.slot, index: parent.index, siblings: parent.list.length } : null,
           ...insideLock(state, lockableOwner(a.owner) ? tree : undefined, a.nodeId)
         };
@@ -2815,7 +2821,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // A list or loop is connected through its own tool, whose query is checked closed.
       if (ops.some((o) => o.type === 'instance.setListSource' || o.type === 'node.setRepeatSource'))
         return toolError('INVALID_ARGUMENT', 'instance.setListSource and node.setRepeatSource are not available here. Connect a list, or change a collection loop\'s entries, with connect_collection_list.');
-      if (ops.some((o) => o.type === 'token.setMotion')) return toolError('INVALID_ARGUMENT', 'token.setMotion is not available here: the site-wide entrance and speed can\'t be set yet. A section\'s own entrance is node.setContent with field "appear".');
+      if (ops.some((o) => o.type === 'token.setMotion')) return toolError('INVALID_ARGUMENT', 'token.setMotion is not available here. Set the site\'s motion style with update_site_brand motionEntrance and motionSpeed. A section\'s own entrance is node.setContent with field "appear".');
       // A theme update is one component the request needs, through its own tool: never every outdated one at once.
       if (ops.some((o) => o.type === 'theme.refresh'))
         return toolError('INVALID_ARGUMENT', 'theme.refresh is not available here. Update one installed theme component the request needs with update_theme_component, then make the change.');
