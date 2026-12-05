@@ -96,7 +96,7 @@ beforeAll(async () => {
 
 describe('a settling Gallery, prerendered', () => {
   it('frames each chosen picture with the preset and its place in its own Gallery’s list', () => {
-    const frames = settled.body.match(/<picture class="so-img so-img-frame gallery__image[^"]*"[^>]*>\s*<img [^>]*>/g) ?? [];
+    const frames = settled.body.match(/<span class="so-img so-img-frame gallery__image[^"]*"[^>]*>\s*<picture class="so-img-mask[^"]*"[^>]*>\s*<img [^>]*>/g) ?? [];
     expect(frames).toHaveLength(TOP.length + BELOW.length);
     const keys = frames.map((f) => /data-appear-stagger="([^"]+)"/.exec(f)?.[1] ?? '');
     for (const f of frames) expect(f).toMatch(/<img [^>]*data-appear="settle"/);
@@ -123,7 +123,7 @@ if (!ENGINES.length) describe.skip('a settling Gallery in a browser (needs Chrom
 type Read = { state: string | null; step: string | null; opacity: string; frameOpacity: string; delay: string; animation: string; frame: number[]; image: number[]; radius: string; overflow: string; fit: string };
 const img = (asset: string) => `document.querySelector('img[alt="${asset} photo"]')`;
 const READ = (asset: string) =>
-  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); const outer = el.parentElement.matches('.so-img-frame') ? el.parentElement : el; return { state: el.getAttribute('data-appear-state'), step: el.getAttribute('data-appear-step'), opacity: cs.opacity, frameOpacity: getComputedStyle(outer).opacity, delay: cs.animationDelay, animation: cs.animationName, frame: box(outer.getBoundingClientRect()), image: box(el.getBoundingClientRect()), radius: getComputedStyle(outer).borderTopLeftRadius, overflow: getComputedStyle(outer).overflow, fit: cs.objectFit }; })()`;
+  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); const outer = el.closest('.so-img-frame') ?? el; return { state: el.getAttribute('data-appear-state'), step: el.getAttribute('data-appear-step'), opacity: cs.opacity, frameOpacity: getComputedStyle(outer).opacity, delay: cs.animationDelay, animation: cs.animationName, frame: box(outer.getBoundingClientRect()), image: box(el.getBoundingClientRect()), radius: getComputedStyle(outer).borderTopLeftRadius, overflow: getComputedStyle(outer).overflow, fit: cs.objectFit }; })()`;
 const stateOf = (asset: string) => `${img(asset)}.getAttribute('data-appear-state')`;
 
 describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, engine) => {
@@ -196,7 +196,7 @@ describe.each(ENGINES)('a settling Gallery in %s', { timeout: 30_000 }, (_name, 
       await page.evaluate(`for (const a of ['row1-a', 'row1-b']) document.querySelector('img[alt="' + a + ' photo"]').loading = 'eager'`);
       await page.waitForFunction(`['row1-a', 'row1-b'].every((a) => { const el = document.querySelector('img[alt="' + a + ' photo"]'); return el.complete && el.naturalWidth > 0; })`);
       // The first row's bottom at the foot of the screen, so the second row stays below it.
-      await page.evaluate(`window.scrollTo(0, ${img('row1-a')}.parentElement.getBoundingClientRect().bottom + scrollY - innerHeight + 8)`);
+      await page.evaluate(`window.scrollTo(0, ${img('row1-a')}.closest('.so-img-frame').getBoundingClientRect().bottom + scrollY - innerHeight + 8)`);
       await page.waitForFunction(`${stateOf('row1-a')} === 'running' && ${stateOf('row1-b')} === 'running'`);
       const [a, b] = [await read(page, 'row1-a'), await read(page, 'row1-b')];
       // The second of the row waits one step behind the first.
