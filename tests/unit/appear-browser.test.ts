@@ -148,8 +148,20 @@ function listsSite(): ProjectState {
 
 let body = '';
 let listsBody = '';
+let inheritedBody = '';
 let css = '';
 let listsCss = '';
+let inheritedCss = '';
+
+/**
+ * The business starter with the site's motion style only (#3497): no section or design chooses an entrance, so each
+ * of Home's sections (Foundation's code, which places the entrance its placement gives it) fades in as the site says,
+ * at its brisk speed.
+ */
+function inheritedSite(): ProjectState {
+  const s = createStarterState('business', 'Entrance Studio', false);
+  return applyOperations(s, [{ type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }]).state;
+}
 
 beforeAll(async () => {
   const s = site();
@@ -160,6 +172,10 @@ beforeAll(async () => {
   const listFiles = generateProject(lists);
   listsCss = ['tokens', 'theme', 'components', 'site'].map((n) => listFiles.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
   listsBody = await renderRoute(listFiles, pageFile(lists.pages[lists.site.homePageId]));
+  const inherited = inheritedSite();
+  const inheritedFiles = generateProject(inherited);
+  inheritedCss = ['tokens', 'theme', 'components', 'site'].map((n) => inheritedFiles.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  inheritedBody = await renderRoute(inheritedFiles, pageFile(inherited.pages[inherited.site.homePageId]));
 }, 60_000);
 
 describe('a theme section’s entrance, prerendered (#1790)', () => {
@@ -439,6 +455,32 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
       await page.evaluate(`document.activeElement.blur()`);
       await page.waitForTimeout(50);
       expect(await read(page, '#focusable')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+    } finally {
+      await close();
+    }
+  });
+
+  it('plays the site’s entrance on a section that leaves it to the site, at the site’s speed (#3497)', async () => {
+    // Every section of Home takes the site's fade, and its rules play it briskly.
+    expect(inheritedBody.match(/<section\b[^>]*data-appear="fade"/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(inheritedBody).not.toMatch(/data-appear="(?!fade")/);
+    expect(inheritedCss).toContain(':root { --so-appear-duration: 400ms; --so-appear-step: 60ms; }');
+    // The duration each entrance starts with, read as it starts, before it ends and lets go.
+    const before = `window.__durations = [];
+      document.addEventListener('animationstart', (e) => { if (e.animationName === 'so-appear-fade') window.__durations.push(getComputedStyle(e.target).animationDuration); }, true);
+      { const all = document.querySelectorAll('[data-appear]'); all[0].id = 'first'; all[all.length - 1].id = 'inherited'; }`;
+    const { page, close } = await open({ html: inheritedBody, styles: inheritedCss, before });
+    try {
+      // The first section is on screen from the start, and stays as it is; the last waits below the screen.
+      expect(await read(page, '#first')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
+      const waiting = await read(page, '#inherited');
+      expect(waiting.top).toBeGreaterThan(720);
+      expect(waiting).toMatchObject({ state: 'waiting', opacity: '0' });
+      await page.evaluate(`${q('#inherited')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForFunction(`${stateOf('#inherited')} === 'running' || window.__durations.length > 0`);
+      await page.waitForFunction(`${stateOf('#inherited')} === null`, undefined, { timeout: 5_000 });
+      expect(await page.evaluate<string[]>('window.__durations')).toContain('0.4s');
+      expect(await read(page, '#inherited')).toMatchObject({ state: null, opacity: '1', animation: 'none' });
     } finally {
       await close();
     }
