@@ -15,6 +15,8 @@
  *   https://plausible.io/docs/plausible-script describes. It follows page changes made without a reload itself.
  * - Umami: its script with the website's ID, from Umami Cloud or the author's own Umami, as
  *   https://docs.umami.is/docs/tracker-configuration describes.
+ *   Plausible and Umami also take a script and a collector address of their own (#3618), for a proxy under a path of
+ *   the site's own domain (/stats/js/script.js) or a renamed script, as their proxy guides set them up.
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
@@ -68,7 +70,10 @@ export interface Integration {
   tags(settings: Readonly<Record<string, string>>): string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
   origins: readonly string[];
-  /** Its script's and reports' addresses at the author's own address (a self-hosted one), without their queries. */
+  /**
+   * Its script's and reports' addresses at the author's own address (a self-hosted one, or a proxy), without their
+   * queries: an https address, or a path on the site's own domain (/stats/api/event).
+   */
   ownRequests?(settings: Readonly<Record<string, string>>): string[];
 }
 
@@ -118,6 +123,68 @@ function addressProblem(v: string, service: string): string | null {
   }
 }
 
+/**
+ * A path as a script or collector address keeps it: segments of unreserved characters or percent escapes, none of them
+ * empty or a dot segment (written plainly or escaped), so it needs no escaping in a tag and reads the same to every
+ * browser.
+ */
+function requestPath(path: string): boolean {
+  if (!/^(?:\/(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)+$/.test(path)) return false;
+  return path
+    .split('/')
+    .slice(1)
+    .every((segment) => !/^\.{1,2}$/.test(segment.replace(/%2e/gi, '.')) && !/%(?:2f|5c)/i.test(segment));
+}
+/**
+ * A script's or collector's address as kept (#3618): a path on the site's own domain (/stats/js/script.js, for a proxy
+ * there) as typed, or an https address with its path, its host as a browser reads it (https:// added when it was left
+ * out). Anything else is kept as typed, for its check to say why.
+ */
+function requestText(v: unknown): string {
+  const t = trimmed(v);
+  if (!t || t.startsWith('/')) return t;
+  // The path as typed, never as the URL parser would have rewritten it: its check reads what the author wrote.
+  const parts = /^(?:https:\/\/)?([^/?#\\]+)(\/[^?#]*)$/i.exec(t);
+  if (!parts) return t;
+  try {
+    const url = new URL(`https://${parts[1]}`);
+    return url.username || url.password ? t : `${url.origin}${parts[2]}`;
+  } catch {
+    return t;
+  }
+}
+/** Why a script's or collector's address cannot be used, or null when it can. */
+function requestProblem(v: string, problem: string): string | null {
+  if (v.startsWith('/')) return requestPath(v) ? null : problem;
+  const path = /^https:\/\/[^/?#\\]+(\/.*)$/.exec(v)?.[1];
+  if (!path || !requestPath(path)) return problem;
+  try {
+    const url = new URL(v);
+    return url.protocol === 'https:' && !url.username && !url.password && HOST.test(url.hostname) && `${url.origin}${path}` === v ? null : problem;
+  } catch {
+    return problem;
+  }
+}
+/** A script's or collector's address field of a service that may be self-hosted or proxied (#3618). */
+function requestField(key: 'script' | 'collector', info: string, placeholder: string, extra?: (v: string) => string | null): IntegrationField {
+  const what = key === 'script' ? 'script' : 'collector';
+  return {
+    key,
+    label: key === 'script' ? 'Script address' : 'Collector address',
+    info,
+    placeholder,
+    max: ADDRESS_MAX,
+    optional: true,
+    text: requestText,
+    problem: (v) =>
+      requestProblem(v, `Enter the ${what}’s https:// address, or its path on the site’s own domain starting with / (such as ${placeholder}), without a query, or leave it empty.`) ??
+      extra?.(v) ??
+      null
+  };
+}
+/** The address's directory: everything up to its last slash, without it. */
+const directory = (address: string): string => address.slice(0, address.lastIndexOf('/'));
+
 /** Where Fathom's script is served from. */
 export const FATHOM_SCRIPT = 'https://cdn.usefathom.com/script.js';
 /** The longest site ID kept. Fathom's are eight letters (its dashboard's "Site ID"). */
@@ -163,6 +230,33 @@ function plausibleSiteText(v: unknown): string {
   const t = trimmed(v);
   if (PLAUSIBLE_ID.test(t)) return t;
   return plausibleScript(t)?.id ?? hostText(t);
+}
+
+/** Where a script or collector of the author's own Umami reports visits: its tracker adds this to the host it is given. */
+const UMAMI_SEND = '/api/send';
+
+/**
+ * Where Plausible's script is served from and reports to (#3618): the script and collector addresses the author gave,
+ * else their own address's (`host`), else plausible.io's. A script given alone reports where Plausible's proxy guides
+ * put it beside the script: /stats/js/script.js to /stats/api/event. `own`: any of them is the author's own.
+ */
+function plausibleAddresses(s: Readonly<Record<string, string>>): { script: string; collector: string; own: boolean } {
+  const script = s.script || `${s.host || PLAUSIBLE_HOST}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`;
+  const collector = s.collector || (s.script && !s.host ? `${directory(s.script).replace(/\/js$/, '')}/api/event` : `${s.host || PLAUSIBLE_HOST}/api/event`);
+  return { script, collector, own: Boolean(s.host || s.script || s.collector) };
+}
+
+/**
+ * Where Umami's script is served from and reports to (#3618), as plausibleAddresses: a script given alone reports from
+ * its own directory, as Umami's tracker does by itself. `hostUrl`: the tracker's data-host-url, written only when a
+ * script or collector address is given, so an address alone (`host`) keeps the tag it always had.
+ */
+function umamiAddresses(s: Readonly<Record<string, string>>): { script: string; collector: string; hostUrl: string | null; own: boolean } {
+  const script = s.script || `${s.host || UMAMI_HOST}/script.js`;
+  const collector = s.collector || (s.script && !s.host ? `${directory(s.script)}${UMAMI_SEND}` : `${s.host || UMAMI_HOST}${UMAMI_SEND}`);
+  // "/" for a collector at the site's own /api/send: an empty data-host-url would be no host at all.
+  const hostUrl = s.script || s.collector ? collector.slice(0, -UMAMI_SEND.length) || '/' : null;
+  return { script, collector, hostUrl, own: Boolean(s.host || s.script || s.collector) };
 }
 
 /** The integrations Builder offers, in the order Site settings lists them. */
@@ -221,18 +315,26 @@ export const INTEGRATIONS: readonly Integration[] = [
         takesAddress: true,
         text: addressText,
         problem: (v) => addressProblem(v, 'Plausible')
-      }
+      },
+      requestField('script', 'Only for Plausible served through a proxy or under another name: the script’s full address, such as /stats/js/script.js on your own domain. Leave it empty to use the custom domain’s /js/script.js, or plausible.io’s.', '/stats/js/script.js'),
+      requestField('collector', 'Only for Plausible served through a proxy: where it sends visits, such as /stats/api/event on your own domain. Leave it empty to use the custom domain’s /api/event, or the one beside the script address.', '/stats/api/event')
     ],
-    // A domain and a script ID are letters, digits, dots and dashes, and an address an origin: none needs escaping.
+    // A domain and a script ID are letters, digits, dots and dashes, and an address an origin or a path of unreserved
+    // characters: none needs escaping.
     tags: (s) => {
-      const host = s.host || PLAUSIBLE_HOST;
-      if (!PLAUSIBLE_ID.test(s.site)) return `<script defer data-domain="${s.site}" src="${host}/js/script.js"></script>`;
+      const { script, collector, own } = plausibleAddresses(s);
+      // Where the script reports, said only when an address of its own was given: an origin alone keeps its old tag.
+      const api = s.script || s.collector ? ` data-api="${collector}"` : '';
+      if (!PLAUSIBLE_ID.test(s.site)) return `<script defer data-domain="${s.site}"${api} src="${script}"></script>`;
       // The site's own script, and the queue its snippet sets up, sending its events to the author's own address.
-      const options = s.host ? `{ endpoint: ${JSON.stringify(`${s.host}/api/event`)} }` : '';
-      return `<script async src="${host}/js/${s.site}.js"></script>\n<script>window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); };\nplausible.init = plausible.init || function (i) { plausible.o = i || {}; };\nplausible.init(${options});</script>`;
+      const options = own ? `{ endpoint: ${JSON.stringify(collector)} }` : '';
+      return `<script async src="${script}"></script>\n<script>window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); };\nplausible.init = plausible.init || function (i) { plausible.o = i || {}; };\nplausible.init(${options});</script>`;
     },
     origins: [PLAUSIBLE_HOST],
-    ownRequests: (s) => (s.host ? [`${s.host}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`, `${s.host}/api/event`] : [])
+    ownRequests: (s) => {
+      const { script, collector, own } = plausibleAddresses(s);
+      return own ? [script, collector] : [];
+    }
   },
   {
     id: 'umami',
@@ -260,11 +362,21 @@ export const INTEGRATIONS: readonly Integration[] = [
         takesAddress: true,
         text: addressText,
         problem: (v) => addressProblem(v, 'Umami')
-      }
+      },
+      requestField('script', 'Only for Umami served through a proxy or under another name: the script’s full address, such as /stats/script.js on your own domain. Leave it empty to use the custom domain’s /script.js, or Umami Cloud’s.', '/stats/script.js'),
+      requestField('collector', 'Only for Umami served through a proxy: where it sends visits, ending /api/send, such as /stats/api/send on your own domain. Leave it empty to use the custom domain’s, or the one beside the script address.', '/stats/api/send', (v) =>
+        v.endsWith(UMAMI_SEND) ? null : `Umami’s script sends visits to an address ending ${UMAMI_SEND}, such as /stats/api/send.`
+      )
     ],
-    tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}"></script>`,
+    tags: (s) => {
+      const { script, hostUrl } = umamiAddresses(s);
+      return `<script defer src="${script}" data-website-id="${s.websiteId}"${hostUrl ? ` data-host-url="${hostUrl}"` : ''}></script>`;
+    },
     origins: [UMAMI_HOST, ...UMAMI_REPORTS],
-    ownRequests: (s) => (s.host ? [`${s.host}/script.js`, `${s.host}/api/send`] : [])
+    ownRequests: (s) => {
+      const { script, collector, own } = umamiAddresses(s);
+      return own ? [script, collector] : [];
+    }
   },
   {
     id: 'cloudflare',
@@ -404,27 +516,48 @@ export const INTEGRATION_ORIGINS: readonly string[] = [...new Set([...INTEGRATIO
 
 /** The script and report addresses (origin and path) of the self-hosted integrations of the open project's builds. */
 const ownRequests = new Set<string>();
+/** Their paths on the site's own domain (a proxy there, #3618), as a build served from this computer asks for them. */
+const ownPaths = new Set<string>();
+
+/** Whether a host is this computer, where Builder serves the builds its hidden windows open. */
+const thisComputer = (hostname: string): boolean => hostname === '127.0.0.1' || hostname === '[::1]' || hostname === 'localhost' || hostname.endsWith('.localhost');
 
 /**
  * Remembers the addresses of a site's self-hosted integrations (a Plausible or Umami at the author's own address),
  * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
  * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
- * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host still loads.
+ * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host
+ * still loads. A path on the site's own domain is that path on this computer, where the build is served, and at the
+ * site's Public URL, never on another website a hidden window opens.
  */
-export function rememberOwnIntegrations(site: Pick<SiteDoc, 'integrations'>): void {
-  for (const { integration: i, settings } of usableIntegrations(site)) for (const url of i.ownRequests?.(settings) ?? []) ownRequests.add(url);
+export function rememberOwnIntegrations(site: Pick<SiteDoc, 'integrations' | 'baseUrl'>): void {
+  let published: string | null = null;
+  try {
+    published = typeof site.baseUrl === 'string' && site.baseUrl ? new URL(site.baseUrl).origin : null;
+  } catch {
+    // No Public URL to read: the paths are this computer's alone.
+  }
+  for (const { integration: i, settings } of usableIntegrations(site))
+    for (const url of i.ownRequests?.(settings) ?? []) {
+      if (!url.startsWith('/')) ownRequests.add(url);
+      else {
+        ownPaths.add(url);
+        if (published && published !== 'null') ownRequests.add(`${published}${url}`);
+      }
+    }
 }
 
 /** Forgets the remembered addresses: their project closed, and the next one's builds remember their own. */
 export function forgetOwnIntegrations(): void {
   ownRequests.clear();
+  ownPaths.clear();
 }
 
 /** Whether a request is for an integration's code, reports to one, or loads Turnstile: none goes out from Builder's own hidden windows. */
 export function integrationRequest(url: string): boolean {
   try {
     const at = new URL(url);
-    return INTEGRATION_ORIGINS.includes(at.origin) || ownRequests.has(`${at.origin}${at.pathname}`);
+    return INTEGRATION_ORIGINS.includes(at.origin) || ownRequests.has(`${at.origin}${at.pathname}`) || (thisComputer(at.hostname) && ownPaths.has(at.pathname));
   } catch {
     return false;
   }
