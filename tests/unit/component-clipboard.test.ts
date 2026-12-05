@@ -630,14 +630,36 @@ describe('copying from the Components tab (#3473)', () => {
     const sectionId = section.results![0].nodeId as string;
     const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', definitionId: deeper }] }, { label: 'Place it' });
     const version = placed.results![0].nodeId as string;
+    // Something after it in the same list, so the original has to land between them rather than at the end.
+    const after = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: sectionId, slot: 'content', primitive: 'heading', text: 'After' }] }, { label: 'Add a heading' });
+    const heading = after.results![0].nodeId as string;
     const rootsBefore = [...roots(contactId())];
     await copyComponent(gallery.id, gallery.name);
     actions.selectPage(contactId());
     setState({ selection: ref(contact(), version) });
     expect(clipboard.pasteCopy()).toBe(true);
     await vi.waitFor(() => expect(placementsOf(gallery.id, contactId())).toHaveLength(1));
-    expect(nodeOf(contactId(), sectionId).slots!.content.slice(-2)).toEqual([version, placementsOf(gallery.id, contactId())[0].id]);
+    expect(nodeOf(contactId(), sectionId).slots!.content.slice(-3)).toEqual([version, placementsOf(gallery.id, contactId())[0].id, heading]);
     expect(roots(contactId())).toEqual(rootsBefore);
+  });
+
+  it('pastes the original into a version edited everywhere when its root is selected, as Insert would', async () => {
+    const sectionDef = getTheme(session.state.site.themeId).components.find((d) => d.componentId === 'layout.section')!;
+    const made = await bridge.project.apply({ operations: [{ type: 'component.duplicate', definitionId: sectionDef.id, name: 'My section' }] }, { label: 'Duplicate' });
+    const mine = made.results![0].definitionId as string;
+    // A design of the author's whose one root is a placement of their version of Section.
+    const placed = await bridge.project.apply({ operations: [{ type: 'node.insert', owner: contact(), parentId: null, definitionId: mine }] }, { label: 'Place it' });
+    const wrapped = await bridge.project.apply({ operations: [{ type: 'component.createFromNode', owner: contact(), nodeId: placed.results![0].nodeId as string, name: 'Wrapper' }] }, { label: 'Create component' });
+    const wrapper = wrapped.results![0].definitionId as string;
+    const tree = session.state.components[wrapper].tree!;
+    expect((tree.nodes[tree.rootIds[0]] as InstanceNode).definitionId).toBe(mine);
+    const owner: OwnerRef = { kind: 'component', id: wrapper };
+    await copyComponent(sectionDef.id, sectionDef.name);
+    setState({ definitionMode: { definitionId: wrapper, returnPageId: homeId() }, selection: ref(owner, tree.rootIds[0]) });
+    const planned = clipboard.componentPastePlace(sectionDef.id).at as { owner: OwnerRef; parentId: string | null } | null;
+    // Never beside the design's one root: inside it, where Insert puts one.
+    expect(planned?.parentId).not.toBeNull();
+    expect(planned).toEqual(actions.insertPlan({ definitionId: sectionDef.id }).at);
   });
 
   it('pastes the original once the project no longer has it installed, from the theme it ships with', async () => {

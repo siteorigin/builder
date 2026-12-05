@@ -366,7 +366,9 @@ function versionBeside(state: ProjectState, owner: InsertAt['owner'], sel: Eleme
   const placed = tree && Object.hasOwn(tree.nodes, at.nodeId) ? tree.nodes[at.nodeId] : undefined;
   const def = placed?.kind === 'instance' && Object.hasOwn(state.components, placed.definitionId) ? state.components[placed.definitionId] : undefined;
   const info = def && isVersionOf(state.components, def, definitionId) ? findParent(tree!, at.nodeId) : null;
-  return info ? { owner, parentId: info.parentId, ...(info.slot !== undefined ? { slot: info.slot } : {}), index: info.index + 1 } : null;
+  // A component's design has its one root: beside the root of one edited everywhere is no place, and Insert's own goes.
+  if (!info || (owner.kind === 'component' && info.parentId === null)) return null;
+  return { owner, parentId: info.parentId, ...(info.slot !== undefined ? { slot: info.slot } : {}), index: info.index + 1 };
 }
 
 /**

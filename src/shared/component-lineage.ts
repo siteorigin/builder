@@ -17,12 +17,19 @@ export interface ComponentLineage {
   ai?: true;
 }
 
+/** The ID a definition records it was copied from, when it records one as words (a hand edit can leave anything there). */
+const forkOf = (def: ComponentDefinition): string | undefined => {
+  const from: unknown = def.provenance?.forkedFrom;
+  return typeof from === 'string' && from ? from : undefined;
+};
+
 /** Where a definition came from, read from its provenance; the original a copy was made from is looked up among `components`. */
 export function lineageOf(components: ProjectState['components'], def: ComponentDefinition): ComponentLineage {
   const p = def.provenance;
-  const from = p?.forkedFrom && Object.hasOwn(components, p.forkedFrom) ? components[p.forkedFrom] : undefined;
+  const fork = forkOf(def);
+  const from = fork && Object.hasOwn(components, fork) ? components[fork] : undefined;
   return {
-    ...(p?.forkedFrom ? { copyOf: from ? { id: from.id, name: from.name, owner: from.owner } : { id: p.forkedFrom } } : {}),
+    ...(fork ? { copyOf: from ? { id: from.id, name: from.name, owner: from.owner } : { id: fork } } : {}),
     ...(p?.importedFrom ? { importedFrom: p.importedFrom } : {}),
     ...(p?.createdBy === 'ai' ? { ai: true as const } : {})
   };
@@ -85,11 +92,6 @@ export function themeCopyRefusal(state: ProjectState, copy: ThemeCopy): string |
   return `Nothing was pasted. ${copy.label} comes with the ${copy.theme.packName} theme, which this project doesn’t use.`;
 }
 
-/** The ID a definition records it was copied from, when it records one as words (a hand edit can leave anything there). */
-const forkOf = (def: ComponentDefinition): string | undefined => {
-  const from: unknown = def.provenance?.forkedFrom;
-  return typeof from === 'string' && from ? from : undefined;
-};
 
 /**
  * Whether `def` is a version of the component `originalId` of the author's own (#3473): a copy of it, or a copy of a
