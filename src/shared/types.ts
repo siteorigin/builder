@@ -1099,8 +1099,24 @@ export interface ComponentDefinition {
    */
   generatedFrom?: string;
   dependencies?: string[];
-  /** `importedFrom`: the ID the component had in the project a component package brought it from (#2204). */
-  provenance?: { pack?: string; packVersion?: string; componentId?: string; forkedFrom?: string; importedFrom?: string; createdBy?: 'user' | 'ai' };
+  /**
+   * Where an imported component came from (#2204, #3468). `importedFrom` is the ID the component first had, in the
+   * project that made it (`importedFromProject`, absent for a theme's own component), carried on through later exports,
+   * so one component reached by two routes is still one. `importedHash` is the fingerprint of its content as the package
+   * carried it, and `landedHash` the fingerprint it had here once it landed (see contentFingerprint): a later import of
+   * the same content uses it as long as it still has that.
+   */
+  provenance?: {
+    pack?: string;
+    packVersion?: string;
+    componentId?: string;
+    forkedFrom?: string;
+    importedFrom?: string;
+    importedFromProject?: string;
+    importedHash?: string;
+    landedHash?: string;
+    createdBy?: 'user' | 'ai';
+  };
   license?: string;
   examples?: Array<{ description: string; props: Record<string, unknown> }>;
   /**

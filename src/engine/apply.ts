@@ -5785,7 +5785,8 @@ function recordCreator(before: ProjectState, draft: ProjectState, author: 'user'
 }
 
 function copiedProvenance(def: ComponentDefinition): ComponentDefinition['provenance'] {
-  const { importedFrom: _imported, ...rest } = def.provenance ?? {};
+  // A copy is a component of its own: no later import is the one it came from (#3468).
+  const { importedFrom: _imported, importedFromProject: _project, importedHash: _hash, landedHash: _landed, ...rest } = def.provenance ?? {};
   return rest;
 }
 

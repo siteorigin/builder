@@ -57,6 +57,7 @@ const { Controller } = await import('../../src/main/controller');
 const { updateSettings } = await import('../../src/main/settings');
 const store = await import('../../src/main/saved-components');
 const { describeOps } = await import('@agent/report');
+const { defFile } = await import('@generator/index');
 
 type Session = InstanceType<typeof ProjectSession>;
 const openFile = fsp.open.bind(fsp);
@@ -458,17 +459,30 @@ describe('the library through the app (#372)', () => {
 
     // A package the editor imports takes its helper files away again when it does not land, and keeps them when it does.
     const tide = join(dir, 'src', 'lib', 'tide.ts');
-    const handMade = (source: string) => {
+    const handMade = (source: string, helper = "export const tide = 'High';\n") => {
       const def = { schemaVersion: SCHEMA_VERSION, id: 'code.tide-abcde', componentId: 'project.tide', contractVersion: 1, kind: 'code', owner: 'project', name: 'Tide', description: 'A tide.', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: 'src/lib/siteorigin/custom/Tide-abcde.svelte', license: 'Project' };
       const path = join(tmp('so-lib-hand-'), 'tide.socomponent.json');
-      writeFileSync(path, JSON.stringify({ format: 'siteorigin.component', version: 1, rootId: def.id, definitions: [def], tokens: [], images: [], files: [{ path: 'src/lib/tide.ts', text: "export const tide = 'High';\n" }] }));
+      writeFileSync(path, JSON.stringify({ format: 'siteorigin.component', version: 1, projectId: 'tide-studio', rootId: def.id, definitions: [def], tokens: [], images: [], files: [{ path: 'src/lib/tide.ts', text: helper }] }));
       return path;
     };
     const broken = await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n  let x = ;\n</script>\n\n<h3>{tide}</h3>\n`));
     expect(broken).toMatchObject({ ok: false, message: expect.stringMatching(/^“Tide” was not imported: The code for "Tide" has problems/) });
     expect(existsSync(tide)).toBe(false);
-    ok(await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n</script>\n\n<h3>{tide}</h3>\n`)));
+    const good = `<script>\n  import { tide } from '#lib/tide';\n</script>\n\n<h3>{tide}</h3>\n`;
+    const tideId = ok(await a.importComponent(handMade(good))).definitionId!;
     expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
+
+    // The same package again is the Tide here (#3468), its helper checked as an import checks one: a helper gone from
+    // the project comes back, and one that says other code here is no part of what the project has.
+    const count = () => Object.keys(a.session!.state.components).length;
+    const n = count();
+    expect(await a.importComponent(handMade(good))).toMatchObject({ ok: true, reused: true, definitionId: tideId });
+    rmSync(tide);
+    expect(await a.importComponent(handMade(good))).toMatchObject({ ok: true, reused: true, definitionId: tideId });
+    expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
+    expect(await a.importComponent(handMade(good, "export const tide = 'Low';\n"))).toMatchObject({ ok: false, message: expect.stringMatching(/src\/lib\/tide\.ts is already in this project, with other code/) });
+    expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
+    expect(count()).toBe(n);
     await a.close();
   });
 
@@ -499,11 +513,20 @@ describe('the library through the app (#372)', () => {
       const n = count();
       const revision = s.revision;
 
-      // Canceled: nothing changes.
+      // The same file again: the component here is it, so nothing is asked, added or recorded (#3468).
+      const entries = s.historyInfo();
+      expect(await b.importComponent()).toMatchObject({ ok: true, reused: true, definitionId: id, name: 'Suite card' });
+      expect(env.asked).toEqual([]);
+      expect(s.revision).toBe(revision);
+      expect(s.historyInfo()).toEqual(entries);
+      // Changed here since, the author is asked. Canceled: nothing changes.
+      const describe = async (defId: string, name: string, description: string) => ok(await s.apply({ operations: [{ type: 'component.rename', definitionId: defId, name, description }] }, { label: 'Describe' }));
+      await describe(id, 'Suite card', 'Ours now.');
+      const changed = s.revision;
       env.answers = [0];
       expect(await b.importComponent()).toEqual({ ok: false });
       expect(env.asked).toEqual(['Update “Suite card”?']);
-      expect(s.revision).toBe(revision);
+      expect(s.revision).toBe(changed);
 
       // Updated: the same component, with the placement it had, and the toast says so.
       env.answers = [2];
@@ -512,19 +535,26 @@ describe('the library through the app (#372)', () => {
       expect(count()).toBe(n);
       expect((s.state.pages[home(s).id].nodes[placed] as { definitionId: string }).definitionId).toBe(id);
 
-      // A separate copy: a new component beside it.
+      // A separate copy: a new component beside it, under a name of its own.
+      await describe(id, 'Suite card', 'Ours again.');
       env.answers = [1];
       const copy = await b.importComponent();
-      expect(copy.ok).toBe(true);
+      expect(copy).toMatchObject({ ok: true, name: 'Suite card 2' });
       expect(copy.updated).toBeUndefined();
       expect(copy.definitionId).not.toBe(id);
       expect(count()).toBe(n + 1);
 
-      // A test's own path asks nothing, and updates only when told to.
+      // A test's own path asks nothing: the same file again is the copy it landed as; with that changed too, the file
+      // lands as another copy, and updates only when told to.
       env.asked = [];
-      expect((await b.importComponent(file)).updated).toBeUndefined();
+      expect(await b.importComponent(file)).toMatchObject({ ok: true, reused: true, definitionId: copy.definitionId });
+      await describe(copy.definitionId!, 'Suite card 2', 'Ours as well.');
+      const third = await b.importComponent(file);
+      expect(third).toMatchObject({ ok: true, name: 'Suite card 3' });
+      expect(third.updated).toBeUndefined();
       expect(count()).toBe(n + 2);
-      expect(await b.importComponent(file, true)).toMatchObject({ ok: true, updated: true });
+      await describe(third.definitionId!, 'Suite card 3', 'Ours, all of them.');
+      expect(await b.importComponent(file, true)).toMatchObject({ ok: true, updated: true, definitionId: id });
       expect(env.asked).toEqual([]);
     } finally {
       env.open = '';
@@ -657,14 +687,55 @@ describe('the library through the app (#372)', () => {
     expect(env.asked).toHaveLength(2);
     expect(s.state.components[code.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
 
-    // Without Developer mode, code is refused before anything is asked.
+    // The same badge again is code this project has now (#3468): placed, with nothing asked, even without Developer mode.
     await updateSettings({ developerMode: false });
+    const components = Object.keys(s.state.components).length;
+    const again = await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision);
+    expect(again).toMatchObject({ ok: true, definitionId: code.definitionId });
+    expect(again.nodeId).not.toBe(code.nodeId);
+    expect(s.state.pages[place.owner.id].nodes[again.nodeId!]).toMatchObject({ kind: 'instance', definitionId: code.definitionId });
+    expect(Object.keys(s.state.components)).toHaveLength(components);
+    expect(env.asked).toHaveLength(2);
+
+    // Without Developer mode, code it doesn't have is refused before anything is asked.
+    ok(await s.undo());
+    ok(await s.undo());
+    expect(Object.hasOwn(s.state.components, code.definitionId!)).toBe(false);
     expect(await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
     expect(env.asked).toHaveLength(2);
 
     // Gone from the library: the list is out of date.
     expect(await b.removeSavedComponent(band.id, band.digest)).toBe('removed');
     expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, gone: true });
+  });
+
+  it('asks before the code an insert lands as a copy, where it goes inside a design that code renders (#3468)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    await updateSettings({ developerMode: true });
+    const a0 = blank('Studio A');
+    const homeA = { kind: 'page' as const, id: a0.site.homePageId };
+    const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
+    const banded = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Band' }]);
+    const spec = `#lib/${defFile(banded.state.components[banded.results[0].definitionId as string]).replace(/^src\/lib\//, '')}`;
+    const made = applyOperations(banded.state, [{ type: 'component.createCode', name: 'Framed', source: `<script>\n  import Band from '${spec}';\n</script>\n\n<Band />\n` }]);
+    const a = await opened(await projectFolder(made.state));
+    expect(await a.saveComponentToLibrary(made.results[0].definitionId as string, a.openingKey!)).toMatchObject({ ok: true, name: 'Framed' });
+    await a.close();
+
+    const b = await opened(await projectFolder(blank('Studio B')));
+    const s = b.session!;
+    const framed = (await b.savedComponents(b.openingKey!)).find((c) => c.name === 'Framed')!;
+    env.asked = [];
+    env.answers = [1];
+    expect(await b.insertSavedComponent(framed.id, framed.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision)).toMatchObject({ ok: true, name: 'Framed' });
+    expect(env.asked).toEqual(['“Framed” includes code']);
+    // Inside Band's design, Framed would render itself there: a copy of its code lands, and the author is asked first.
+    const band = Object.values(s.state.components).find((d) => d.name === 'Band')!;
+    env.answers = [1];
+    const inside = await b.insertSavedComponent(framed.id, framed.digest, { owner: { kind: 'component', id: band.id }, parentId: band.tree!.rootIds[0], slot: 'content' }, b.openingKey!, s.revision);
+    expect(inside).toMatchObject({ ok: true, name: 'Framed 2' });
+    expect(env.asked).toEqual(['“Framed” includes code', '“Framed” includes code']);
+    await b.close();
   });
 
   it('saves a theme section set up as a component and inserts it in another project, all without Developer mode (#2148)', async () => {
@@ -932,16 +1003,27 @@ describe('the library through the app (#372)', () => {
     const code = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live());
     expect(code).toMatchObject({ ok: true, name: 'Badge' });
     expect(s.state.components[code.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
-    // Without Developer mode, code is refused before anything is asked.
+    // The same badge again is code the project has now (#3468): placed, with nothing asked, even without Developer mode.
     await updateSettings({ developerMode: false });
-    expect(await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    const again = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live());
+    expect(again).toMatchObject({ ok: true, definitionId: code.definitionId });
+    expect(again.nodeId).not.toBe(code.nodeId);
+    expect(s.state.pages[place.owner.id].nodes[again.nodeId!]).toMatchObject({ kind: 'instance', definitionId: code.definitionId });
     expect(env.asked).toHaveLength(3);
 
-    // The run is one History step: one Undo takes back both inserts, their components and placements.
+    // The run is one History step: one Undo takes back every insert, their components and placements.
     expect(await s.completeRun('AI: Insert from my library')).toBe(true);
     running = null;
     expect(s.historyInfo().entries.length).toBe(entries + 1);
     ok(await s.undo());
     expect(documents(s)).toEqual(before);
+
+    // Without Developer mode, code the project doesn't have is refused before anything is asked.
+    expect(await s.beginRun('run_lib_again')).toBeNull();
+    running = 'run_lib_again';
+    expect(await lib.insert('run_lib_again', badge.id, badge.digest, place, s.revision, live())).toMatchObject({ ok: false, message: expect.stringMatching(/Developer mode/) });
+    expect(env.asked).toHaveLength(3);
+    await s.abortRun();
+    running = null;
   });
 });

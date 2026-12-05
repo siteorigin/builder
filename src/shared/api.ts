@@ -1692,6 +1692,8 @@ export interface ComponentImportResult {
   notes?: string[];
   /** The package updated a component the project had, in place, rather than landing as a new one (#2204). */
   updated?: boolean;
+  /** The project already had the package's component, unchanged on either side, and nothing was added (#3468). */
+  reused?: boolean;
   message?: string;
 }
 
