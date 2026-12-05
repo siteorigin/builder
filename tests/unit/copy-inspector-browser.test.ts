@@ -41,6 +41,9 @@ const ENTRY = [
   '  if (!match) throw new Error(`No ${kind} match for ${query}`);',
   '  openContentMatch(match.field);',
   '};',
+  // The host's project changing while the guest types, as a live session sends it.
+  "window.hostChanged = (state, revision) => useStore.setState((s) => ({ snapshot: { ...s.snapshot, state, revision } }));",
+  'window.held = () => useStore.getState().heldEdits.map((h) => ({ phase: h.phase, label: h.label }));',
   // The edits the editor sends, and an answer that changes nothing.
   'window.sent = [];',
   'const bridge = window.builder;',
@@ -282,6 +285,37 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     await expect.poll(async () => (await sent()).length).toBe(2);
     expect((await sent())[1].batch.operations).toEqual([{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'setCell', rowId: 'row_sat', columnId: 'col_open', value: 'Phone or [book](https://example.com/book)' }]);
     expect((await sent())[1].opts?.label).toMatch(/Hours/);
+  });
+
+  it('holds a stale cell, edited after the host changed it, and sends one typed while the host edited another (#3458)', async () => {
+    const owner = { kind: 'page' as const, id: home };
+    const hostEdit = (s: ProjectState, value: string, rowId = 'row_mon'): ProjectState => applyOperations(s, [{ type: 'instance.editTable', owner, nodeId: table, prop: 'hours', action: 'setCell', rowId, columnId: 'col_open', value }]).state;
+    const sent = () => page.evaluate(() => (globalThis as unknown as { sent: Array<{ batch: { operations: unknown[]; expectedRevision?: number } }> }).sent);
+    const held = () => page.evaluate(() => (globalThis as unknown as { held: () => Array<{ phase: string }> }).held());
+    const changed = (s: ProjectState, revision: number) => page.evaluate(([st, r]) => (globalThis as unknown as { hostChanged: (a: unknown, b: number) => void }).hostChanged(st, r), [s, revision] as const);
+    const panel = await show(at(table));
+    const editor = panel.locator('[data-table="hours"]');
+    const cellOf = async (rowId: string) => {
+      await editor.locator(`td[data-cell="${rowId} col_open"]`).click();
+      return editor.locator(`[data-row="${rowId}"] [data-cell-field="col_open"] textarea`);
+    };
+    // The guest types in Monday's cell; the host rewords it (revision 8) before the guest leaves it: nothing is sent,
+    // and the guest's words are held beside the host's.
+    const monday = await cellOf('row_mon');
+    await monday.fill('10am');
+    const hosted = hostEdit(state, '9:30am');
+    await changed(hosted, 8);
+    await monday.blur();
+    await expect.poll(held).toEqual([expect.objectContaining({ phase: 'changed' })]);
+    expect(await sent()).toEqual([]);
+    // The guest types in Saturday's cell while the host rewords Monday's again (revision 9): sent on the host's latest
+    // revision, beside it.
+    const saturday = await cellOf('row_sat');
+    await saturday.fill('Phone or [book](https://example.com/book)');
+    await changed(hostEdit(hosted, '8am'), 9);
+    await saturday.blur();
+    await expect.poll(async () => (await sent()).length).toBe(1);
+    expect((await sent())[0].batch).toMatchObject({ expectedRevision: 9, operations: [{ action: 'setCell', rowId: 'row_sat', columnId: 'col_open', value: 'Phone or [book](https://example.com/book)' }] });
   });
 
   it('opens a granted table’s cell and column name from Find and replace (#3458)', async () => {

@@ -363,6 +363,13 @@ describe('a Copy Editor’s editor and a granted table (#3458)', () => {
     expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_mon', 'col_open', '[9am](https://example.com/hours)')])).toEqual({ operationIndex: 0, message: links });
     expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_sat', 'col_open', 'Call to [book](https://evil.example/book)')])).toEqual({ operationIndex: 0, message: links });
     expect(copyBatchProblem(state, grant, [renameColumn(owner, placed, 'col_open', '   ')])).toEqual({ operationIndex: 0, message: 'A copy editor renames a table’s columns but does not leave one without a name.' });
+    // Too long for the engine, here as at the host: never sent.
+    const long = renameColumn(owner, placed, 'col_open', 'x'.repeat(TABLE_LIMITS.label + 1));
+    expect(copyBatchProblem(state, grant, [long])).toMatchObject({ operationIndex: 0, message: expect.stringMatching(/longer than 80/) });
+    expect(() => copyEdit(state, [long])).toThrow(/longer than 80/);
+    const wordy = setCell(owner, placed, 'row_mon', 'col_open', 'x'.repeat(TABLE_LIMITS.cell + 1));
+    expect(copyBatchProblem(state, grant, [wordy])).toMatchObject({ operationIndex: 0, message: expect.stringMatching(/longer than 300/) });
+    expect(() => copyEdit(state, [wordy])).toThrow(/longer than 300/);
     expect(copyBatchProblem(state, grant, [setCell(owner, placed, 'row_mon', 'col_open', '10am'), { type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'removeRow', rowId: 'row_mon' }])).toMatchObject({ operationIndex: 1 });
     expect(copyBatchProblem(state, grant, [{ type: 'instance.setProp', owner, nodeId: placed, prop: 'rates', value: PLACED }])).toEqual({ operationIndex: 0, message: 'Only the host can change that.' });
     // A table the design does not mark is not offered, and its steps are held.
@@ -433,7 +440,7 @@ describe('a Copy Editor’s Find and replace in a granted table (#3458)', () => 
     expect(cell!.blocked).toBeUndefined();
     // Where its link goes is the host's.
     const address = ms.find((m) => m.field.nodeId === placed && m.field.source?.kind === 'tableCell' && m.kind === 'link');
-    if (address) expect(address.blocked).toBe(COPY_LINKS);
+    expect(address?.blocked).toBe(COPY_LINKS);
     // Replaced, the words change and the link stays: the editor and the host both let it through.
     const plan = planReplace(state, ms.filter((m) => !m.blocked && m.field.nodeId === placed), 'reserve');
     expect(plan.error).toBeUndefined();
@@ -443,7 +450,7 @@ describe('a Copy Editor’s Find and replace in a granted table (#3458)', () => 
     expect(problem).toBeNull();
     expect(tableOf(after, owner, placed).rows[1].cells.col_open).toEqual([{ text: 'Call to ' }, { text: 'reserve', link: BOOK }]);
 
-    // A column's name, on the placement with its own table and on the one showing its design's.
+    // A column's name, on the placement showing its design's table (the other's own table has no such column).
     const names = guestMatches(state, findContent(state, 'Fee'), 'copy-editor', grant).filter((m) => m.field.source?.kind === 'tableColumn');
     expect(names.map((m) => [m.field.nodeId, m.blocked])).toEqual([[bare, undefined]]);
     const renamed = planReplace(state, names, 'Price');

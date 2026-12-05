@@ -5,7 +5,7 @@ import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../compo
 import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore, type PostTextAt } from '../store';
 import { pageOutOfSight, selectPage } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
-import { copyEditing, copyGrant } from '../lib/copy-only';
+import { copyEditableTablesOf, copyEditing, copyGrant } from '../lib/copy-only';
 import { guestBatchProblem, guestMatches } from '../lib/find-guest';
 import { guestReaches, guestReachesOwner, remoteLeftTabs, shellRole } from '../lib/remote-session';
 import type { GuestRole } from '@shared/live/limits';
@@ -75,10 +75,11 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   const section = copyGrant(s.snapshot) ? 'copy-content' : target.section;
   const openContent = (frame: number) => (frame === 1 || frame === 12) && openSection(section);
   const { reveal, focus, table } = target;
+  // A copy editor's Inspector shows only a table the host grants it (#3458): for any other, the element is selected, and that is all.
+  const grant = copyGrant(s.snapshot);
+  if (table && grant && !copyEditableTablesOf(state, grant, target.selection).includes(table.prop)) return;
   if (table) {
     // A cell's value in the grid opens its row with the cell's field focused; a column's name is in the Columns list.
-    // A copy editor's Inspector shows a table the host grants it the same way (#3458); one it doesn't grant is not
-    // there to find, and its element is selected, and that is all.
     const at = () => {
       const editor = panel()?.querySelector(`[data-table="${CSS.escape(table.prop)}"]`);
       return table.rowId

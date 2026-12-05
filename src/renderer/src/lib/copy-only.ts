@@ -5,6 +5,7 @@ import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy
 import { isSyncedCollection } from '@shared/collections';
 import { shownOnceIn } from '@engine/slots';
 import { tableCell } from '@engine/values';
+import { TABLE_LIMITS } from '@engine/table';
 import { cellSpans } from '@shared/table-cells';
 import { sameValue } from '@shared/same';
 import type { CodeTextTarget } from './model';
@@ -157,21 +158,26 @@ export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, oper
 const cellLinks = (cell: unknown): unknown[] => cellSpans(cell).flatMap((span) => (span.link ? [span.link] : []));
 
 /**
- * Why the host would refuse this step on a granted table, as the table is now (#3458): a column left without a name, or
- * a cell whose words add, remove or change a link. The host checks again against its own project, the one that
- * decides; a cell the engine can't read is the engine's to refuse.
+ * Why the host would refuse this step on a granted table, as the table is now (#3458): a column left without a name or
+ * with too long a one, a cell the engine can't read (too long, or a link to a page that has gone), or a cell whose
+ * words add, remove or change a link. The host checks again against its own project, the one that decides.
  */
 function tableStepProblem(state: ProjectState, node: InstanceNode, op: Extract<EditOperation, { type: 'instance.editTable' }>): string | null {
-  if (op.action === 'renameColumn') return typeof op.value === 'string' && op.value.trim() ? null : 'A copy editor renames a table’s columns but does not leave one without a name.';
+  if (op.action === 'renameColumn') {
+    const name = typeof op.value === 'string' ? op.value.replace(/\s+/g, ' ').trim() : '';
+    if (!name) return 'A copy editor renames a table’s columns but does not leave one without a name.';
+    return name.length > TABLE_LIMITS.label ? `A column’s name is longer than ${TABLE_LIMITS.label} characters.` : null;
+  }
   if (op.action !== 'setCell') return null;
   const schema = own(state.components, node.definitionId)?.properties[op.prop];
   const table = (Object.hasOwn(node.props, op.prop) ? node.props[op.prop] : schema?.default) as Partial<TableValue> | undefined;
   const row = Array.isArray(table?.rows) ? table.rows.find((r) => r?.id === op.rowId) : undefined;
   let next: unknown;
   try {
-    next = tableCell(state)(op.value, op.prop);
-  } catch {
-    return null;
+    next = tableCell(state)(op.value, schema?.label ?? op.prop);
+  } catch (e) {
+    // The engine's own words, as the host would answer.
+    return e instanceof Error ? e.message : String(e);
   }
   return sameValue(cellLinks(row?.cells?.[op.columnId ?? '']), cellLinks(next)) ? null : 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
 }
