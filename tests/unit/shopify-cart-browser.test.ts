@@ -128,7 +128,7 @@ async function bundle(files: Map<string, string>): Promise<Map<string, string>> 
  * Shopify's Storefront API, in memory: one cart, lines merged by variant, totals in exact cents. Each answer comes a
  * little later, so changes would overlap if anything let them; how many were ever on their way at once is kept.
  */
-function memoryStorefront() {
+function memoryStorefront(opts: { soldOutInCanada?: string[] } = {}) {
   type Line = { id: string; merchandiseId: string; quantity: number };
   let lines: Line[] = [];
   let made = false;
@@ -171,7 +171,19 @@ function memoryStorefront() {
       else lines.push({ id: `gid://shopify/CartLine/${++ids}?cart=hl-1`, merchandiseId: l.merchandiseId, quantity: l.quantity });
     }
   };
-  const result = (field: string) => ({ data: { [field]: { cart: cart(), userErrors: [], warnings: [] } } });
+  /**
+   * The lines Canada has none of (#3556), while the cart is there: Shopify keeps each at quantity 0, and every answer to
+   * a change warns of it, in its own words.
+   */
+  const soldOut = () => {
+    const none = canada() ? lines.filter((l) => opts.soldOutInCanada?.includes(l.merchandiseId)) : [];
+    for (const l of none) l.quantity = 0;
+    return none.map((l) => ({ code: 'MERCHANDISE_OUT_OF_STOCK', message: `The product 'Candle - ${NAMES[l.merchandiseId]}' is already sold out.`, target: l.id }));
+  };
+  const result = (field: string) => {
+    const warnings = soldOut();
+    return { data: { [field]: { cart: cart(), userErrors: [], warnings } } };
+  };
 
   async function answer(route: Route) {
     const body = JSON.parse(route.request().postData() ?? '{}') as { query: string; variables: Record<string, any> };
@@ -505,6 +517,54 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await expect.poll(() => page.locator('form.so-market').getByLabel('Country or region').inputValue()).toBe('CA');
       expect(store.sent.filter((x) => x.op === 'SetCartBuyerIdentity')).toHaveLength(1);
       expect(store.sent.filter((x) => x.op === 'GetCart').at(-1)!.variables).toMatchObject({ country: 'CA', language: 'FR' });
+      expect(problems).toEqual([]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('lists the lines Shopify kept at none after a move apart, as not sold there, with Remove and no price, and drops the note with the last of them (#3556)', async () => {
+    const store = memoryStorefront({ soldOutInCanada: [SAND, ASH] });
+    const { page, problems } = await open(store);
+    try {
+      await page.click('#add-sand');
+      await page.click('#add-ash');
+      await settled(page, 3);
+      const selector = page.locator('form.so-market');
+      await expect.poll(() => selector.count()).toBe(1);
+      await selector.getByLabel('Country or region').selectOption('CA');
+      await selector.getByRole('button', { name: 'Update' }).click();
+      await expect.poll(() => store.country()).toBe('CA');
+      await settled(page, 0);
+      const drawer = page.locator('dialog.so-cart-drawer');
+      await expect.poll(() => page.locator('dialog.so-cart-drawer[open]').count()).toBe(1);
+      // Said in the site's words, once: Shopify's own sentences about the lines are not repeated.
+      await expect.poll(() => drawer.locator('.so-cart__notice').textContent()).toBe('Your cart is now priced in CAD. Candle (Sand) can’t be bought in your new country. Candle (Ash) can’t be bought in your new country.');
+      const apart = drawer.locator('.so-cart__unavailable');
+      await expect.poll(() => apart.locator('.so-cart__note').textContent()).toBe('These items can’t be bought right now.');
+      expect(await apart.locator('.so-cart__status').allTextContents()).toEqual(['Not sold in Canada', 'Not sold in Canada']);
+      // No price, no quantity to change, nothing among the lines to buy, and nothing to check out.
+      expect(await drawer.locator('.so-cart__price, .so-cart__quantity').count()).toBe(0);
+      expect(await drawer.locator('.so-cart__line:not(.so-cart__line--unavailable)').count()).toBe(0);
+      expect(await drawer.locator('.so-cart__checkout').isDisabled()).toBe(true);
+      // Taking one out leaves the other as it was.
+      await apart.getByRole('button', { name: 'Remove Candle (Sand)' }).click();
+      await expect.poll(() => apart.locator('.so-cart__line').count()).toBe(1);
+      await settled(page, 0);
+      expect(await apart.locator('.so-cart__status').allTextContents()).toEqual(['Not sold in Canada']);
+      expect(await drawer.locator('.so-cart__notice').textContent()).toBe('Removed from your cart.');
+      // A reload no longer knows the move left it unsold: it reads as sold out, still apart, with Remove.
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 0);
+      await page.locator('.so-cart-button').click();
+      await expect.poll(() => apart.locator('.so-cart__status').allTextContents()).toEqual(['Sold out']);
+      expect(await drawer.locator('.so-cart__price, .so-cart__quantity').count()).toBe(0);
+      // With the last of them gone, so is the note.
+      await apart.getByRole('button', { name: 'Remove Candle (Ash)' }).click();
+      await expect.poll(() => drawer.locator('.so-cart__empty').textContent()).toBe('Your cart is empty.');
+      expect(await drawer.locator('.so-cart__unavailable').count()).toBe(0);
+      expect(store.quantities()).toEqual({});
       expect(problems).toEqual([]);
     } finally {
       await page.context().close();

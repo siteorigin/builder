@@ -6,17 +6,17 @@
      the left, the name (with its reset when changed) and a plain-words line, the value on the right. Anything a row
      needs to say beyond that (a link, a contrast flag, details) sits below it under the name, never squeezed beside
      the value. Changed values follow the inspector's rule: the reset beside the name is the mark. */
-  /* The column's head names the panel, so this sticky row carries only the jump links: one 36px sub-row, the six links
-     spread across it. Sized to stay on one line down to the narrowest dock (290px); it wraps only when zoomed. */
-  .insp-head.ss-head { padding: 5px 10px 6px; container-type: inline-size; }
-  .ss-head .insp-jump { flex-wrap: wrap; justify-content: space-between; gap: 2px 1px; margin: 0; }
-  .ss-head .insp-jump button { position: relative; height: 24px; padding: 0 5px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  /* The column's head names the panel, so this sticky row carries only the jump links: one 36px sub-row, the seven links
+     spread across it. Sized to stay on one line down to the narrowest dock (300px); it wraps when zoomed. */
+  .insp-head.ss-head { padding: 5px 6px 6px; container-type: inline-size; }
+  .ss-head .insp-jump { flex-wrap: wrap; justify-content: space-between; gap: 2px 0; margin: 0; }
+  .ss-head .insp-jump button { position: relative; height: 24px; padding: 0 3px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
   .ss-head .insp-jump button:focus-visible { outline-offset: 1px; }
   /* The section under the header is marked by more than colour: a fill, weight and an underline in the accent, as a
      current location; the underline holds where fills are dropped (forced colours). */
   .ss-head .insp-jump button[aria-current='location'] { color: var(--accent-text); background: var(--accent-soft); font-weight: 600; }
-  .ss-head .insp-jump button[aria-current='location']::after { content: ''; position: absolute; left: 5px; right: 5px; bottom: 2px; height: 2px; border-radius: 1px; background: currentColor; }
-  @container (max-width: 276px) { .ss-head .insp-jump button { padding: 0 3px; } .ss-head .insp-jump button[aria-current='location']::after { left: 3px; right: 3px; } }
+  .ss-head .insp-jump button[aria-current='location']::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: 2px; height: 2px; border-radius: 1px; background: currentColor; }
+  @container (max-width: 300px) { .ss-head .insp-jump button { padding: 0 1px; font-size: 11px; } .ss-head .insp-jump button[aria-current='location']::after { left: 1px; right: 1px; } }
   @media (forced-colors: active) { .ss-head .insp-jump button[aria-current='location']::after { background: Highlight; } }
   /* A pointer over another link is only a quiet fill, never the accent, so one link at a time reads as the current one. */
   .ss-head .insp-jump button:not([aria-current='location']):hover { background: var(--hover); color: var(--text); }
@@ -371,6 +371,7 @@
   .ss-btn-sample-btn { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: 46px; padding: 0.7em 1.35em; border: 1px solid transparent; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ss-btn-sample-btn.secondary { border-color: color-mix(in srgb, currentColor 52%, transparent); }
   .ss-btn-note { margin: -4px 0 0; font-size: 12px; line-height: 1.4; color: var(--text-2); text-wrap: pretty; }
+  .ss-motion { gap: 10px; }
   .ss-btn-fields { display: flex; flex-direction: column; gap: 10px; }
   .ss-btn-fields .grid-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: end; }
   /* Fonts start their own part of Basics, after the brand colour and what it says. */

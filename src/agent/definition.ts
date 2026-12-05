@@ -17,6 +17,7 @@ import { selectionAbridged } from './context';
 import { checkProps, fieldError, type FieldIssue } from './macros';
 import { propsJsonSchema, writableProp, type JsonSchema } from './propschema';
 import { applySelected, nodeFields, STYLE_VALUE } from './selection';
+import { entranceFields, entranceValue } from './placement-fields';
 import type { Authority, PartAuthority } from './scope';
 import type { ToolDefinition } from './types';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -266,10 +267,17 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
   const nodes = s.nodes.filter((id) => Object.hasOwn(tree.nodes, id));
   // Content: the fields of every kind of node here, each checked against the node a call names.
   const content: Record<string, PropSchema> = {};
-  for (const id of nodes) Object.assign(content, nodeFields(tree.nodes[id]));
+  // Its entrance, lift direction and wait too, where it takes each.
+  const fieldsOf = (id: string) => ({ ...nodeFields(tree.nodes[id]), ...entranceFields(state, def, tree.nodes[id]) });
+  for (const id of nodes)
+    for (const [name, schema] of Object.entries(fieldsOf(id))) {
+      // A choice two kinds of node offer differently (a heading's entrance and a container's) offers both's options.
+      const had = content[name];
+      content[name] = had?.type === 'enum' && schema.type === 'enum' ? { ...had, options: [...had.options, ...schema.options.filter((o) => !had.options.some((h) => h.value === o.value))] } : schema;
+    }
   const partNodes = new Set(Object.values(def.parts).map((p) => p.nodeId));
   const exposable = nodes.filter((id) => rendered(tree.nodes[id]) && !partNodes.has(id));
-  const editable = nodes.filter((id) => Object.keys(nodeFields(tree.nodes[id])).length || exposable.includes(id));
+  const editable = nodes.filter((id) => Object.keys(fieldsOf(id)).length || exposable.includes(id));
   const contentSchema = propsJsonSchema({ properties: content }) as { properties: Record<string, JsonSchema> };
   // New alt text alone keeps the picture (see runDefinitionTool), so an image needs only its alt.
   if (contentSchema.properties.image) contentSchema.properties.image = { ...contentSchema.properties.image, required: ['alt'], description: 'The image: its assetId and alt text, or the alt text alone to keep the picture.' };
@@ -493,7 +501,7 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
     if (a.content === undefined && a.exposeAsPart === undefined) return fieldError([{ field: 'content', message: 'send the content to change, or exposeAsPart' }], NOTHING_APPLIED);
     const ops: EditOperation[] = [];
     if (a.content !== undefined) {
-      const fields = nodeFields(node);
+      const fields = { ...nodeFields(node), ...entranceFields(state, def, node) };
       const sent = Object.keys(a.content);
       const unknown = sent.filter((k) => !Object.hasOwn(fields, k));
       for (const k of unknown) issues.push({ field: `content.${k}`, message: Object.keys(fields).length ? `this ${node.kind} node has ${Object.keys(fields).join(', ')}` : 'this node has no content of its own' });
@@ -509,7 +517,7 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
       const { props, deferred } = checkProps({ name: 'Element', properties: fields } as ComponentDefinition, known, state, 'content', issues);
       // A design's content cannot create pages, so a link must point at one that exists.
       for (const d of deferred) issues.push({ field: `content.${d.prop}`, message: `no page uses the route ${d.route}` });
-      for (const [field, value] of Object.entries(props)) ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: field as Extract<EditOperation, { type: 'node.setContent' }>['field'], value });
+      for (const [field, value] of Object.entries(props)) ops.push({ type: 'node.setContent', owner, nodeId: node.id, field: field as Extract<EditOperation, { type: 'node.setContent' }>['field'], value: entranceValue(field, value) });
     }
     if (a.exposeAsPart) {
       const { partId, label } = a.exposeAsPart;

@@ -26,11 +26,13 @@ import { applyOperations, assetUsages } from '@engine/apply';
 import { developerModeReason } from '@engine/developer-mode';
 import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
+import { tableOccurrences } from '@generator/table-content';
 import { styleToCss, validateStyleValue } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { diagnosticKey, validateState, type Diagnostic } from '@engine/validate';
 import { isSampleFinding } from '@engine/sample-content';
 import { copyProjectSource } from '../../src/main/export';
+import { defFile, generateProject } from '@generator/index';
 import { missingPages, pageCreatesIn, savedPage, type WantedPage } from '@agent/completeness';
 import { turnState } from '@shared/turns';
 import { undoableId } from '../../src/renderer/src/lib/result';
@@ -3220,8 +3222,8 @@ describe('page scope (#513)', () => {
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
     // Under the focused tools' window (FOCUSED_WINDOW_TOKENS), with room for the theme catalogue's property signatures and the site
-    // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342), and
-    // the brand tool's site motion fields (#3499).
+    // and page settings the focused macro tools carry (#1950), request_tools' menu of what the request may ask for (#2342),
+    // the brand tool's site motion fields (#3499), and the heroes' Heading entrance in their signatures (#3503).
     ['a native model with a small window', { contextWindowTokens: 28_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
@@ -5840,6 +5842,84 @@ describe('building a new component from Create component (#172)', () => {
     expect(env.session.state.components[made.definitionId]).toBeUndefined();
     expect(env.session.state.pages[home].rootIds).not.toContain(made.placed.nodeId);
   });
+
+  // A table, asked for from Create component, at the window sizes that get the full and the focused tool (#3456).
+  /** The latest <editor_context> a request carries, as the model reads it. */
+  const editorContext = (req: CanonicalModelRequest): Record<string, any> => {
+    const text = [...req.items].reverse().map((i) => (i as { text?: unknown }).text).find((c): c is string => typeof c === 'string' && c.includes('<editor_context>'))!;
+    return JSON.parse(/<editor_context>\s*([\s\S]*?)\s*<\/editor_context>/.exec(text)![1]);
+  };
+  for (const [label, capabilities, focused] of [
+    ['a model with a large window', { contextWindowTokens: 200_000, maxOutputTokens: 4096 }, false],
+    ['a native model with a small window', { contextWindowTokens: 32_000, contextWindowKnown: true, maxOutputTokens: 4096 }, true],
+    ['a small constrained model', { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768, contextWindowKnown: true, maxOutputTokens: 4096 }, true]
+  ] as const) {
+    it(`builds a comparison table on the theme's Table block from its blueprint, installed and bound, then edits one cell by ID, for ${label} (#3456)`, async () => {
+      const TABLE = 'foundation.block.table';
+      let blueprints: Array<{ upsert_managed_component: Record<string, any> }> = [];
+      let offered = '';
+      let made: { definitionId?: string; placed?: { nodeId: string }; repairHint?: string } = {};
+      let edit: { rowId?: string; columnId?: string } = {};
+      let edited: Record<string, unknown> = {};
+      const env = await setup(
+        [
+          (req) => {
+            blueprints = editorContext(req).componentBlueprints;
+            const tool = req.tools.find((t) => t.name === 'upsert_managed_component')!;
+            offered = JSON.stringify(tool);
+            // The worked call shown first, sent as it is.
+            return [call('m1', 'upsert_managed_component', { ...blueprints[0].upsert_managed_component, placeOnPage: { pageId: '/' } })];
+          },
+          (req) => {
+            made = lastTool(req);
+            return finish('Made Comparison table and put it on the home page.');
+          },
+          (req) => {
+            expect(req.tools.map((t) => t.name)).toContain('edit_selected_table');
+            // The IDs of the cell asked for, found by the names the model was shown.
+            const shown = editorContext(req).selection.node.props.comparison as { columns: Array<{ id: string; label: string }>; rows: Array<{ id: string; cells: Record<string, Array<{ text: string }>> }> };
+            const feature = shown.columns.find((c) => c.label === 'Feature')!.id;
+            edit = { rowId: shown.rows.find((r) => r.cells[feature]?.[0]?.text === 'Storage')!.id, columnId: shown.columns.find((c) => c.label === 'Plus')!.id };
+            return [call('t1', 'edit_selected_table', { prop: 'comparison', action: 'setCell', ...edit, value: '1 TB' })];
+          },
+          (req) => {
+            edited = lastTool(req);
+            return finish('Changed the Plus storage to 1 TB.');
+          }
+        ],
+        { codeEnabled: false, capabilities }
+      );
+      expect(env.session.state.components[TABLE]).toBeUndefined();
+      const home = env.session.state.site.homePageId;
+      const { result } = await env.run('Create a comparison table like the Features section and put it on the home page.', task);
+      expect(result?.status).toBe('completed');
+      // The table blueprint is shown first, ahead of the card grid "Features" also matches.
+      expect(blueprints.map((b) => b.upsert_managed_component.name)).toEqual(['Comparison table', 'Feature cards']);
+      // The tool this window is offered takes a theme block by componentId; only the full one names its parts.
+      expect(offered).toContain('componentId');
+      expect(offered).toContain('block.table');
+      expect(offered.includes('a style row may name one of its parts')).toBe(!focused);
+      // Built as it is: the block installed with it and bound to the design's table property, with nothing to repair.
+      expect(made.repairHint).toBeUndefined();
+      const def = env.session.state.components[made.definitionId!];
+      expect(def.tree!.nodes.table).toMatchObject({ kind: 'instance', definitionId: TABLE, props: { table: { $prop: 'comparison' } } });
+      expect(env.session.state.components[TABLE]).toBeDefined();
+      const nodeId = made.placed!.nodeId;
+      const [before] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
+      expect(before.rendersAt.map((r) => [r.definitionId, r.prop])).toEqual([[TABLE, 'table']]);
+
+      // A follow-up with the placement selected changes that one cell, by the row and column IDs it was shown.
+      await env.run('Make Plus storage 1 TB', { pageId: home, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId }, selectionLabel: 'Comparison table' });
+      expect(edited).not.toHaveProperty('error');
+      const [after] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
+      const expected = structuredClone(before.value);
+      expected.rows.find((r) => r.id === edit.rowId)!.cells[edit.columnId!] = [{ text: '1 TB' }];
+      expect(after.value).toEqual(expected);
+      expect(after.value).not.toEqual(before.value);
+      expect(env.session.state.components[def.id].properties.comparison).toEqual(def.properties.comparison);
+    });
+  }
+
 });
 
 describe('values the assistant commonly gets wrong', () => {
@@ -10991,5 +11071,86 @@ describe('a copied component attached to a message (#3476)', () => {
     const ctx: ChatContext = { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
     expect((await env.orch.send('Put this under the hero', { ...ctx, copiedComponent: { definitionId: 5 } as never })).ok).toBe(false);
     expect((await env.orch.send('Put this under the hero', { ...ctx, copiedComponent: 'def_card' as never })).ok).toBe(false);
+  });
+});
+
+describe('the AI sequencing a hero’s entrances (#3509)', () => {
+  const lastResult = (req: { items: unknown[] }) => JSON.parse((req.items.at(-1) as { content: string }).content);
+  /** A hero whose heading reveals its words, then its text fades in a step later, then its button comes down from above two steps later. */
+  const HERO_ARGS = {
+    name: 'Sequenced hero',
+    description: 'A heading, a line of text and a button that come in one after another.',
+    category: 'hero',
+    properties: [
+      { type: 'string', name: 'heading', label: 'Heading', default: 'Homes built around the way you live' },
+      { type: 'string', name: 'lead', label: 'Text', default: 'A calm studio for homes and workplaces.' },
+      { type: 'string', name: 'buttonLabel', label: 'Button text', default: 'Get in touch' },
+      { type: 'link', name: 'buttonLink', label: 'Button link', default: '' }
+    ],
+    nodes: [
+      { kind: 'element', id: 'root', tag: 'section', children: ['heading', 'copy', 'actions'] },
+      { kind: 'text', id: 'heading', tag: 'h1', text: { $prop: 'heading' }, appear: 'words' },
+      { kind: 'element', id: 'copy', children: ['lead'], appear: 'fade', appearDelay: 1 },
+      { kind: 'text', id: 'lead', tag: 'p', text: { $prop: 'lead' } },
+      { kind: 'element', id: 'actions', children: ['button'], appear: 'lift', appearFrom: 'above', appearDelay: 2 },
+      { kind: 'link', id: 'button', link: { $prop: 'buttonLink' }, label: { $prop: 'buttonLabel' }, appearance: 'primary' }
+    ]
+  };
+
+  it('builds a hero whose parts come in one after another, places it, and reads the sequence back', async () => {
+    let offered = '';
+    let built: Record<string, unknown> = {};
+    let placed = '';
+    let read: Record<string, unknown> = {};
+    const env = await setup([
+      (req) => {
+        offered = JSON.stringify(req.tools.find((t) => t.name === 'upsert_managed_component')!.parameters);
+        return [call('h1', 'upsert_managed_component', { ...HERO_ARGS, placeOnPage: { pageId: env.session.state.site.homePageId } })];
+      },
+      (req) => {
+        built = lastResult(req);
+        placed = (built.placed as { nodeId?: string } | undefined)?.nodeId ?? '';
+        return [call('h2', 'read_component', { definitionId: built.definitionId, structure: true })];
+      },
+      (req) => {
+        read = lastResult(req);
+        return finish('The hero’s heading comes in first, then its text, then its button from above.');
+      }
+    ]);
+    const { result } = await env.run('Build a hero whose heading, text and button come in one after another, the button dropping in from above');
+    expect(result?.status).toBe('completed');
+    // The full model is offered both.
+    expect(offered).toContain('"appearFrom"');
+    expect(offered).toContain('"appearDelay"');
+    expect(built).toMatchObject({ ok: true });
+    const s = env.session.state;
+    const def = s.components[built.definitionId as string];
+    expect(def.tree!.nodes.heading).toMatchObject({ appear: 'words' });
+    expect(def.tree!.nodes.copy).toMatchObject({ appear: 'fade', appearDelay: 1 });
+    expect(def.tree!.nodes.actions).toMatchObject({ appear: 'lift', appearFrom: 'above', appearDelay: 2 });
+    expect(placed || Object.values(s.pages[s.site.homePageId].nodes).some((n) => n.kind === 'instance' && n.definitionId === def.id)).toBeTruthy();
+    // Read back as written.
+    expect(JSON.stringify(read)).toMatch(/"appearFrom":"above"/);
+    expect(JSON.stringify(read)).toMatch(/"appearDelay":2/);
+    // And the site brings each part in after its own wait.
+    const file = generateProject(s).get(defFile(def))!;
+    expect(file).toMatch(/data-appear="fade" data-appear-delay="1"/);
+    expect(file).toMatch(/data-appear="lift" data-appear-from="above" data-appear-delay="2"/);
+  });
+
+  it('refuses a delay out of range by its path, and applies nothing', async () => {
+    let reply: Record<string, unknown> = {};
+    const env = await setup([
+      () => [call('h1', 'upsert_managed_component', { ...HERO_ARGS, nodes: HERO_ARGS.nodes.map((n) => (n.id === 'copy' ? { ...n, appearDelay: 5 } : n)) })],
+      (req) => {
+        reply = lastResult(req);
+        return finish('That delay is too long.');
+      }
+    ]);
+    const before = Object.keys(env.session.state.components).length;
+    await env.run('Build a hero whose text waits a long time');
+    expect(reply).toMatchObject({ ok: false });
+    expect(JSON.stringify(reply)).toMatch(/nodes\[2\]\.appearDelay/);
+    expect(Object.keys(env.session.state.components)).toHaveLength(before);
   });
 });

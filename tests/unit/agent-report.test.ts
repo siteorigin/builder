@@ -335,7 +335,8 @@ describe('change descriptions', () => {
           { type: 'redirect.remove', from: '/old/' },
           { type: 'token.replace', tokenId: sky, withTokenId: 'color.accent' },
           { type: 'asset.update', assetId: 'as_office', name: 'Office' },
-          { type: 'brief.update', description: 'A firm of architects' }
+          { type: 'brief.update', description: 'A firm of architects' },
+          { type: 'token.setMotion', motion: { entrance: 'lift', speed: 'brisk' } }
         ];
       }
     ]);
@@ -347,6 +348,7 @@ describe('change descriptions', () => {
     expect(viewOf(/^Gave the site a dark palette/)).toEqual({ kind: 'siteStyles', section: 'tok-color', scheme: 'dark' });
     expect(viewOf(/^Changed the site style “Brand”$/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.brand' });
     expect(viewOf(/^Changed the dark palette's/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.background', scheme: 'dark' });
+    expect(viewOf(/^Set the site's default section entrance/)).toEqual({ kind: 'siteStyles', section: 'tok-motion' });
     // Each style at the section it is edited in: fonts in Basics, the theme's button corners in Buttons.
     const reset = changes.filter((c) => c.label.startsWith('Reset the site style')).map((c) => c.view);
     expect(reset).toEqual([

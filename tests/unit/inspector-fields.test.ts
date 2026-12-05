@@ -487,7 +487,7 @@ describe('shared field grouping', () => {
       const split = Object.values(def).find((d) => d.componentId === 'hero.split')!;
       const groups = groupFields(Object.entries(split.properties).map(([key, schema]) => ({ key, schema, data: null })));
       expect(shape(groups)).toEqual([
-        { title: 'Text', items: ['Eyebrow', 'Heading', 'Heading level', 'Supporting text'] },
+        { title: 'Text', items: ['Eyebrow', 'Heading', 'Heading level', 'Heading entrance', 'Supporting text'] },
         {
           title: 'Actions',
           items: ['Label', 'Link', 'Label', 'Link'],

@@ -5,7 +5,8 @@
 // its placement role (#661) is chosen with Undo and Redo, and Insert then puts it inside a section, where the
 // Inspector calls the placement a component. With nothing selected in the studio, its overview (#3462) lists where
 // it is used, switches the preview's variant, and goes to the placement. A design's default table is edited there
-// with the table editor (#3452): the preview shows the new cell, and Undo restores it.
+// with the table editor (#3452): the preview shows the new cell, and Undo restores it. A placed Table block's table is
+// exposed as a property of its design (#3455), edited from the placement, and taken back by Undo.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, MOD, scratch, step } from './harness.mjs';
@@ -415,6 +416,82 @@ await win.locator('.canvas').focus();
 await win.keyboard.press(`${MOD}+z`);
 await eventually(async () => assert.deepEqual(await defaultTable(), tableBefore, 'Undo restores the default table'), 15000);
 await eventually(async () => assert.deepEqual(await studioRow(0), ['Basic', '$10'], 'and the preview follows'), 30000);
+await win.locator('.mode-band-done').click();
+await band.waitFor({ state: 'detached' });
+
+step('a placed Table block’s table is exposed as a property of its design, edited from the placement, and undone (#3455)');
+// A design that places Foundation's Table block holding a table of its own.
+const [{ nodeId: blockProbe }] = await apply([{ type: 'node.insert', owner, parentId: null, componentId: 'block.table' }], 'Install the table block');
+const blockDefId = (await snapshot()).state.pages[pageId].nodes[blockProbe].definitionId;
+await apply([{ type: 'node.remove', owner, nodeId: blockProbe }], 'Remove the probe');
+const [{ definitionId: cardId }] = await apply([{ type: 'component.upsert', name: 'Rate card', properties: {},
+  nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['rates'] },
+    { kind: 'instance', id: 'rates', definitionId: blockDefId, props: { table: { columns: ['Service', 'Fee'], rows: [['Consultation', '$350'], ['Follow-up', '$120']] } } }]
+}], 'Make a rate card');
+const cardDef = () => snapshot().then((s) => s.state.components[cardId]);
+const blockNode = Object.values((await cardDef()).tree.nodes).find((n) => n.kind === 'instance' && n.definitionId === blockDefId).id;
+const placedTable = (await cardDef()).tree.nodes[blockNode].props.table;
+assert.equal(cellWordsOf(placedTable, 0, 1), '$350', 'the placement holds its own table');
+await win.locator('.canvas').focus();
+await win.keyboard.press(`${MOD}+K`);
+await win.locator('.cmdk').waitFor();
+await win.keyboard.type('Rate card studio');
+await win.locator('.cmdk [role="option"]', { hasText: 'in Component Studio' }).first().click();
+await band.filter({ hasText: 'Rate card in Component Studio' }).waitFor();
+const cardTable = frame.locator(`[data-so-ctx="preview:${cardId}|preview"] .so-table__table`).first();
+await cardTable.waitFor({ timeout: 60000 });
+const cardRow = (i) => cardTable.locator('tbody tr').nth(i).locator('th, td').allInnerTexts().then((t) => t.map((x) => x.trim()));
+assert.deepEqual(await cardRow(0), ['Consultation', '$350'], 'the preview shows the placement’s table');
+// The placed block, picked in the preview: its Content offers to expose its table. A click the canvas missed while the
+// preview settles is clicked again.
+await eventually(async () => {
+  if ((await selectedRef())?.nodeId !== blockNode) await clickInFrame(cardTable);
+  await eventually(async () => assert.equal((await selectedRef())?.nodeId, blockNode, 'the placed block is selected'), 3000);
+}, 30000);
+const expose = inspector.locator('[data-expose-table="table"]');
+await expose.getByRole('button', { name: /Expose as property/ }).click();
+assert.equal(await expose.getByLabel('Property name').inputValue(), 'Table', 'the form suggests a name');
+await expose.getByLabel('Property name').fill('Rates');
+const exposedFrom = await snapshot();
+await expose.getByRole('button', { name: 'Add property', exact: true }).click();
+await eventually(async () => {
+  const d = await cardDef();
+  assert.deepEqual(d.tree.nodes[blockNode].props.table, { $prop: 'rates' }, 'the placement is bound to the new property');
+  assert.deepEqual(d.properties.rates.default, placedTable, 'whose default is the table it held');
+  assert.equal(d.properties.rates.published, true, 'shown to visitors in full, as the block’s is');
+}, 15000);
+assert.deepEqual((await snapshot()).state.pages, exposedFrom.state.pages, 'no page changes');
+// The same selection now edits the owning property's default.
+const ratesEd = inspector.locator('[data-default-table="rates"] [data-table="rates"]');
+await ratesEd.waitFor();
+assert.equal(await inspector.locator('[data-expose-table="table"]').count(), 0, 'a bound table is not offered again');
+await eventually(async () => assert.equal(await inspector.locator('.section-head', { hasText: /^Content/ }).first().innerText().then((t) => t.includes('Same in every placement')), false, 'Content no longer says it is the same everywhere'), 15000);
+await ratesEd.getByRole('button', { name: 'Consultation · $350', exact: true }).click();
+await ratesEd.getByLabel('Fee', { exact: true }).fill('$400');
+await win.keyboard.press('Enter');
+await eventually(async () => assert.equal(cellWordsOf((await cardDef()).properties.rates.default, 0, 1), '$400', 'the edit goes to the design’s property'), 15000);
+await eventually(async () => assert.deepEqual(await cardRow(0), ['Consultation', '$400'], 'the preview shows it'), 30000);
+assert.deepEqual((await cardDef()).tree.nodes[blockNode].props.table, { $prop: 'rates' }, 'the placement stays bound');
+await win.screenshot({ path: join(SHOTS, 'component-studio-expose-table.png') });
+// Undo takes back the cell, then the exposure, in one step: the placement holds its own table again.
+await win.locator('.canvas').focus();
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => {
+  const d = await cardDef();
+  assert.deepEqual(d.properties.rates.default, placedTable, 'Undo restores the cell');
+  assert.deepEqual(d.tree.nodes[blockNode].props.table, { $prop: 'rates' }, 'and the placement stays bound');
+}, 15000);
+// The editor shows the restored cell before the next Undo, so that shortcut is never taken while the first settles.
+await ratesEd.getByRole('button', { name: 'Consultation · $350', exact: true }).waitFor();
+await win.locator('.canvas').focus();
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => {
+  const d = await cardDef();
+  assert.equal(d.properties.rates, undefined, 'one more Undo removes the property');
+  assert.deepEqual(d.tree.nodes[blockNode].props.table, placedTable, 'and the placement holds its table again');
+}, 15000);
+await eventually(async () => assert.deepEqual(await cardRow(0), ['Consultation', '$350'], 'and the preview follows'), 30000);
+await inspector.locator('[data-expose-table="table"]').getByRole('button', { name: /Expose as property/ }).waitFor();
 await win.locator('.mode-band-done').click();
 await band.waitFor({ state: 'detached' });
 

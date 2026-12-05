@@ -13,7 +13,7 @@ import { isWebMcpForm, toolOverrides } from '@shared/webmcp';
 import { takesChoiceSources } from '@shared/form-choice-sources';
 import { postsHiddenProps } from '@shared/posts-section';
 import { catalogueComponent, getTheme } from '@catalogue/index';
-import { EngineError, anchorCapable, entranceCapable, findParent } from './tree';
+import { EngineError, anchorCapable, entranceCapable, entranceModifiers, findParent } from './tree';
 import { clone } from './install';
 import { normalizeProp, normalizeScalar } from './values';
 import { slotAccepts, slotDecl, slotDeclProblem, slotFill, takesComponent } from './slots';
@@ -487,7 +487,8 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   }
   const entrance = entranceCapable(designs, target);
   plan.keepAppear = entrance;
-  if (node.appear && !entrance) restyled.push('Entrance');
+  const takes = entranceModifiers(designs, target);
+  if ((node.appear && !entrance) || (node.appearFrom && !takes.from) || (node.appearDelay !== undefined && !takes.delay)) restyled.push('Entrance');
   // A form's own tool name and description (WebMCP) go with it unless it becomes another form.
   const tool = toolOverrides(node);
   if ((tool.toolName || tool.toolDescription) && !isWebMcpForm(target)) dropped.push({ label: 'Agent tool name and description', reason: 'only a contact or signup form is a tool for AI agents' });

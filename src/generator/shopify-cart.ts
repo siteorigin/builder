@@ -95,7 +95,7 @@ export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the
 :where(.so-cart-drawer) { position: fixed; inset: 0 0 0 auto; width: min(26rem, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; margin-inline-start: auto; padding: 0; border: 0; background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); box-shadow: 0 0 2rem rgb(0 0 0 / 0.2); }
 :where(.so-cart-drawer::backdrop) { background: rgb(0 0 0 / 0.4); }
 :where(.so-cart-drawer__panel) { display: flex; flex-direction: column; min-height: 100%; }
-:where(.so-cart-drawer__head) { display: flex; align-items: center; justify-content: space-between; gap: var(--so-space-sm, 0.75rem); padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); border-block-end: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 20%, transparent)); }
+:where(.so-cart-drawer__head) { display: flex; align-items: center; justify-content: space-between; gap: var(--so-space-sm, 0.75rem); padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); border-block-end: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 20%, transparent)); }
 :where(.so-cart-drawer__title) { margin: 0; font-size: 1.25rem; }
 :where(.so-cart-drawer__close) { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; cursor: pointer; }
 :where(.so-cart-drawer__close svg) { width: 20px; height: 20px; }
@@ -112,13 +112,16 @@ export const SHOPIFY_CART_CSS = `/* The cart (runtime/${SHOPIFY_CART_FILE}): the
 :where(.so-cart__title) { font-weight: 600; }
 :where(.so-cart__variant) { font-size: 0.875rem; color: color-mix(in srgb, currentColor 75%, transparent); }
 :where(.so-cart__actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--so-space-sm, 0.75rem); }
-:where(.so-cart__quantity) { display: inline-flex; align-items: center; border: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 25%, transparent)); border-radius: var(--so-radius-md, 8px); }
+:where(.so-cart__quantity) { display: inline-flex; align-items: center; border: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 25%, transparent)); border-radius: var(--so-radius-md, 8px); }
 :where(.so-cart__quantity button, .so-cart__remove, .so-cart__code button) { min-width: 44px; min-height: 44px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+:where(.so-cart__unavailable) { display: flex; flex-direction: column; gap: var(--so-space-sm, 0.75rem); padding-block-start: var(--so-space-md, 1rem); border-block-start: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 20%, transparent)); }
+:where(.so-cart__line--unavailable .so-cart__image) { opacity: 0.55; }
+:where(.so-cart__status) { margin: 0; font-size: 0.875rem; font-weight: 600; }
 :where(.so-cart__remove) { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--so-radius-md, 8px); }
 :where(.so-cart__count) { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
 :where(.so-cart__discount) { display: flex; flex-wrap: wrap; align-items: end; gap: var(--so-space-xs, 0.5rem); }
 :where(.so-cart__discount label) { flex: 1 0 100%; font-size: 0.875rem; }
-:where(.so-cart__discount input) { flex: 1 1 10rem; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 30%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
+:where(.so-cart__discount input) { flex: 1 1 10rem; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--so-color-border, color-mix(in srgb, currentColor 30%, transparent)); border-radius: var(--so-radius-md, 8px); background: transparent; color: inherit; font: inherit; }
 :where(.so-cart__codes) { display: flex; flex-wrap: wrap; gap: var(--so-space-xs, 0.5rem); margin: 0; padding: 0; list-style: none; }
 :where(.so-cart__code) { display: inline-flex; align-items: center; gap: 0.25rem; padding-inline-start: 0.75rem; border-radius: 999px; background: color-mix(in srgb, currentColor 8%, transparent); }
 :where(.so-cart__code--refused) { text-decoration: line-through; }
@@ -169,7 +172,7 @@ export function getShopifyCart() {
 	return getContext(KEY);
 }
 
-const START = Object.freeze({ ready: false, cart: null, pending: 0, stale: false, checkingOut: false, notice: null, revision: 0 });
+const START = Object.freeze({ ready: false, cart: null, pending: 0, stale: false, checkingOut: false, notice: null, unsold: {}, revision: 0 });
 const NOT_YET = Object.freeze({ ok: false, reason: 'failed', messages: [] });
 
 /**
@@ -313,7 +316,7 @@ export function provideShopifyCart(config) {
 		get isOpen() {
 			return open;
 		},
-		/** Whether checkout can be asked for now: a whole cart with items, nothing waiting. */
+		/** Whether checkout can be asked for now: a whole cart with items to buy, nothing waiting. */
 		get canCheckout() {
 			return !!controller && controller.canCheckout(state);
 		},
@@ -579,7 +582,9 @@ export function cartDrawerSvelte(): string {
 /**
  * What the drawer and the /cart/ page show: every line (its picture, product, variant, quantity with − and +, total
  * and a Remove button), the discount codes and whether each applies, Shopify's own subtotal and total, and Checkout.
- * Checkout waits while a change does; a demo store's says it is a demo.
+ * Checkout waits while a change does; a demo store's says it is a demo. A line Shopify kept at none, since it can no
+ * longer sell it (#3556), is listed apart, after a note that lasts as long as such a line does: why it can't be bought
+ * (sold out, or not sold in the country the cart moved to), and Remove, with no price or quantity.
  */
 export function cartContentsSvelte(): string {
   return `<script>
@@ -591,7 +596,19 @@ export function cartContentsSvelte(): string {
 	const text = visitorText();
 	const view = $derived(cart.state.cart);
 	const lines = $derived(view?.lines ?? []);
+	const buying = $derived(lines.filter((line) => line.quantity > 0));
+	const unavailable = $derived(lines.filter((line) => line.quantity === 0));
 	const notice = $derived(cartNoticeText(cart.state.notice, text()));
+	/** A country's name in the page's language, or its code where the browser has none. */
+	function countryName(code) {
+		try {
+			return new Intl.DisplayNames([document.documentElement.lang || 'en'], { type: 'region' }).of(code) || code;
+		} catch {
+			return code;
+		}
+	}
+	/** Why a line at none can't be bought: not sold in the country the cart moved to, or sold out. */
+	const why = (line) => (cart.state.unsold?.[line.id] ? fill(text().cartNotSoldIn, { country: countryName(cart.state.unsold[line.id]) }) : text().cartSoldOut);
 	/** An amount in the page's language, as Shopify gives it. */
 	const money = (m) => formatMoney(m, document.documentElement.lang || undefined);
 	/** A small copy of a picture from Shopify's CDN. */
@@ -630,32 +647,60 @@ export function cartContentsSvelte(): string {
 	{:else if !lines.length}
 		<p class="so-cart__empty">{text().cartEmpty}</p>
 	{:else}
-		<ul class="so-cart__lines">
-			{#each lines as line (line.id)}
-				<li class="so-cart__line">
-					{#if line.image}
-						<img class="so-cart__image" src={thumb(line.image.url)} alt="" width="64" height="64" loading="lazy" />
-					{:else}
-						<span class="so-cart__image" aria-hidden="true"></span>
-					{/if}
-					<div class="so-cart__details">
-						<p class="so-cart__title">{line.productTitle}</p>
-						{#if line.variantTitle}
-							<p class="so-cart__variant">{line.variantTitle}</p>
+		{#if buying.length}
+			<ul class="so-cart__lines">
+				{#each buying as line (line.id)}
+					<li class="so-cart__line">
+						{#if line.image}
+							<img class="so-cart__image" src={thumb(line.image.url)} alt="" width="64" height="64" loading="lazy" />
+						{:else}
+							<span class="so-cart__image" aria-hidden="true"></span>
 						{/if}
-						<p class="so-cart__price">{money(line.total)}</p>
-						<div class="so-cart__actions">
-							<div class="so-cart__quantity" role="group" aria-label={fill(text().cartQuantity, { item: named(line) })}>
-								<button type="button" aria-label={fill(text().cartDecrease, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.changeQuantity(line.id, -1)}>−</button>
-								<span class="so-cart__count">{line.quantity}</span>
-								<button type="button" aria-label={fill(text().cartIncrease, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.changeQuantity(line.id, 1)}>+</button>
+						<div class="so-cart__details">
+							<p class="so-cart__title">{line.productTitle}</p>
+							{#if line.variantTitle}
+								<p class="so-cart__variant">{line.variantTitle}</p>
+							{/if}
+							<p class="so-cart__price">{money(line.total)}</p>
+							<div class="so-cart__actions">
+								<div class="so-cart__quantity" role="group" aria-label={fill(text().cartQuantity, { item: named(line) })}>
+									<button type="button" aria-label={fill(text().cartDecrease, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.changeQuantity(line.id, -1)}>−</button>
+									<span class="so-cart__count">{line.quantity}</span>
+									<button type="button" aria-label={fill(text().cartIncrease, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.changeQuantity(line.id, 1)}>+</button>
+								</div>
+								<button type="button" class="so-cart__remove" aria-label={fill(text().cartRemove, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.remove(line.id)}>${REMOVE_ICON}</button>
 							</div>
-							<button type="button" class="so-cart__remove" aria-label={fill(text().cartRemove, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.remove(line.id)}>${REMOVE_ICON}</button>
 						</div>
-					</div>
-				</li>
-			{/each}
-		</ul>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+		{#if unavailable.length}
+			<div class="so-cart__unavailable">
+				<p id="so-cart-unavailable{page ? '-page' : ''}" class="so-cart__note">{text().cartUnavailableNote}</p>
+				<ul class="so-cart__lines" role="list" aria-labelledby="so-cart-unavailable{page ? '-page' : ''}">
+					{#each unavailable as line (line.id)}
+						<li class="so-cart__line so-cart__line--unavailable">
+							{#if line.image}
+								<img class="so-cart__image" src={thumb(line.image.url)} alt="" width="64" height="64" loading="lazy" />
+							{:else}
+								<span class="so-cart__image" aria-hidden="true"></span>
+							{/if}
+							<div class="so-cart__details">
+								<p class="so-cart__title">{line.productTitle}</p>
+								{#if line.variantTitle}
+									<p class="so-cart__variant">{line.variantTitle}</p>
+								{/if}
+								<p class="so-cart__status">{why(line)}</p>
+								<div class="so-cart__actions">
+									<button type="button" class="so-cart__remove" aria-label={fill(text().cartRemove, { item: named(line) })} disabled={cart.state.checkingOut} onclick={() => cart.remove(line.id)}>${REMOVE_ICON}</button>
+								</div>
+							</div>
+						</li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
 		<form class="so-cart__discount" onsubmit={apply}>
 			<label for="so-cart-code{page ? '-page' : ''}">{text().cartDiscountLabel}</label>
 			<input id="so-cart-code{page ? '-page' : ''}" bind:value={code} autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="255" />

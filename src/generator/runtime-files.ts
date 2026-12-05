@@ -96,12 +96,12 @@ export function imageSvelte(settle = false): string {
    }
 	 */
 	import { asset } from '$app/paths';
-	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${settle ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, " : ''}...rest } = $props();${
+	let { image = null, class: className = '', eager = false, sizes = '100vw', fallbackAlt = '', ${settle ? "'data-appear': appear = undefined, 'data-appear-stagger': stagger = undefined, 'data-appear-delay': delay = undefined, " : ''}...rest } = $props();${
      settle
        ? `
 	const framed = $derived(appear === 'settle' && !!image?.src);
 	// The placeholder has nothing to settle: it shows at once. Any other entrance is the image's own, as ever.
-	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger });
+	const entrance = $derived(appear === 'settle' && !image?.src ? {} : { 'data-appear': appear, 'data-appear-stagger': stagger, 'data-appear-delay': delay });
 	// In a frame, what only an <img> understands (how it loads, its load and error handlers, its words) stays on it;
 	// the frame takes the rest (classes, styles, IDs, focus, roles and other handlers, which the picture's events
 	// bubble to).
@@ -574,6 +574,15 @@ export const RICHTEXT_SVELTE = `<script>
 		{/each}
 	</div>
 {/if}
+
+<style>
+	/* A wide table or a long line of code scrolls in its own box, wherever the text is, and never widens the page. */
+	:global(.so-rich__table),
+	:global(.so-rich__code) {
+		max-inline-size: 100%;
+		overflow-x: auto;
+	}
+</style>
 `;
 
 export function iconSvelte(): string {

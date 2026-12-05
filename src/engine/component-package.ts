@@ -20,6 +20,9 @@ import { linkOf, tokenVar, validateStyleValue } from '@shared/styles';
 import { darkValue, hasDarkPalette, resolvedCss } from '@shared/color-scheme';
 import { normalizeColorText } from '@shared/color-names';
 import { slugify } from '@shared/routes';
+import { CURRENT_COLLECTION, normalizeCollectionQuery } from '@shared/collection-query';
+import { codeEntryQueries, entryQuery, listsEntries } from '@shared/entry-feed';
+import { originFields, originOf } from '@shared/component-lineage';
 import { newId } from '@shared/ids';
 import { codeAxisProblems } from '@shared/variants';
 import { publishedProblem } from '@shared/table-cells';
@@ -295,6 +298,8 @@ export interface PackagePlan {
   images: AssetRecord[];
   /** What the package leaves out, for the author ("2 links to this site's pages"). */
   notes: string[];
+  /** How many links to this site's own pages, entries and documents were left out. */
+  links: number;
 }
 
 /**
@@ -420,7 +425,51 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     images: [],
     ...(fonts.length ? { fonts } : {})
   };
-  return { pkg, images: [...images.values()], notes };
+  return { pkg, images: [...images.values()], notes, links };
+}
+
+/** A collection a component's design reads its entries from (#3475), named as the project it was copied from names it. */
+export interface PackageCollection {
+  id: string;
+  name: string;
+  /** The component whose design reads it. */
+  by: string;
+}
+
+/**
+ * The collections `defs` read, each once (#3475): a collection loop's, a list connected to one, a form question whose
+ * answers are its entries, or the one an entry feed (a list of posts) is set to list, by its placement or by default
+ * (the default of `rootId`'s own, which is placed with nothing set). A
+ * design shows these wherever it is placed, so a project taking it needs a collection by that ID, which its own checks
+ * then hold the query to. Named as `state` has them.
+ */
+export function collectionsRead(state: ProjectState, defs: readonly ComponentDefinition[], rootId: string): PackageCollection[] {
+  const out = new Map<string, PackageCollection>();
+  const named = (id: string | undefined, by: string) => {
+    if (!id || id === CURRENT_COLLECTION || out.has(id)) return;
+    out.set(id, { id, name: own(state.collections, id)?.settings.name ?? id, by });
+  };
+  const add = (raw: unknown, by: string) => named(normalizeCollectionQuery(raw)?.collectionId, by);
+  // A feed with no collection of its own lists whichever the project it is in has: it needs none in particular.
+  const feed = (def: ComponentDefinition | undefined, props: Record<string, unknown>, by: string) => {
+    if (def && listsEntries(def)) named(entryQuery(def.properties, props).collection || undefined, by);
+  };
+  const byId = new Map(defs.map((d) => [d.id, d]));
+  // The pasted component is placed with nothing set, so a feed it is reads its own default; one it places reads what
+  // that placement chose, its default only where it chose nothing.
+  feed(byId.get(rootId), {}, byId.get(rootId)?.name ?? '');
+  for (const def of defs) {
+    // Code converted from a design keeps its feeds' reads in its source, each naming what its placement chose.
+    if (typeof def.source === 'string') for (const { query } of codeEntryQueries(def.source)) named(query.collection || undefined, def.name);
+    for (const n of Object.values(def.tree?.nodes ?? {})) {
+      if (n?.kind === 'repeat' && isRecord(n.list) && Object.hasOwn(n.list, '$query')) add((n.list as { $query: unknown }).$query, def.name);
+      if (n?.kind !== 'instance') continue;
+      feed(byId.get(n.definitionId), isRecord(n.props) ? n.props : {}, def.name);
+      for (const c of Object.values(n.listSources ?? {})) add(c?.query, def.name);
+      for (const c of Object.values(n.choiceSources ?? {})) add(c?.query, def.name);
+    }
+  }
+  return [...out.values()];
 }
 
 // ---------------------------------------------------------------------------
@@ -701,25 +750,6 @@ interface ThemeHere {
   style(id: string, group: TokenGroup): boolean;
   /** Whether the project uses this theme component as its theme has it. */
   component(id: string): boolean;
-}
-
-/**
- * Where a component came from, as provenance records it: the ID it first had and the project that made it, which an
- * imported one carries on through later exports, so a component reached by two routes is still one. A theme's own
- * component is the theme's in every project. Undefined for a project's own component from a package that doesn't say
- * which project (one made by hand): it shares an origin with nothing.
- */
-function originFields(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): { importedFrom: string; importedFromProject?: string } | undefined {
-  const p = def.provenance;
-  if (p?.importedFrom) return { importedFrom: p.importedFrom, ...(p.importedFromProject ? { importedFromProject: p.importedFromProject } : {}) };
-  if (def.owner !== 'project') return { importedFrom: def.id };
-  return projectId ? { importedFrom: def.id, importedFromProject: projectId } : undefined;
-}
-
-/** Where a component came from (see originFields), as one string to compare. `projectId` is the project it is in now. */
-export function originOf(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): string | undefined {
-  const o = originFields(def, projectId);
-  return o && `${o.importedFromProject ?? ''}/${o.importedFrom}`;
 }
 
 /**

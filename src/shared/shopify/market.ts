@@ -80,10 +80,12 @@ export const offersMarkets = (localization: Localization | null | undefined): bo
 export interface MarketCartChanges {
   /** The currency the cart is priced in now, when it was priced in another before; null when it is the same. */
   currency: string | null;
-  /** The lines that could be bought before and cannot be now, or that Shopify took out, by name. */
+  /** The lines that could be bought before and cannot be now, or that Shopify took out or set to none, by name. */
   unavailable: string[];
   /** The lines whose price for one item changed, in the same currency, by name. */
   repriced: string[];
+  /** The lines Shopify kept in the cart with none of them left (quantity 0, from more before), by their ID now. */
+  zeroed: string[];
 }
 
 /** A line as the buyer reads its name: its product, and its variant when it has one. */
@@ -103,6 +105,7 @@ export function marketCartChanges(before: CartView, after: CartView): MarketCart
   };
   const unavailable = new Set<string>();
   const repriced = new Set<string>();
+  const zeroed: string[] = [];
   // A variant's one line in a part of the cart may be one of several in the whole of it.
   const whole = before.complete && after.complete;
   for (const was of before.lines) {
@@ -112,8 +115,12 @@ export function marketCartChanges(before: CartView, after: CartView): MarketCart
       if (after.complete && !after.lines.some((l) => l.merchandiseId === was.merchandiseId)) unavailable.add(lineName(was));
       continue;
     }
-    if (was.availableForSale && !now.availableForSale) unavailable.add(lineName(now));
+    // Shopify keeps a line it can no longer sell any of, at quantity 0, with a warning: it is as gone as one taken out.
+    if (was.quantity > 0 && now.quantity === 0) {
+      unavailable.add(lineName(now));
+      zeroed.push(now.id);
+    } else if (was.availableForSale && !now.availableForSale) unavailable.add(lineName(now));
     else if (isMoney(was.price) && isMoney(now.price) && was.price.currencyCode === now.price.currencyCode && compareMoney(was.price, now.price) !== 0) repriced.add(lineName(now));
   }
-  return { currency, unavailable: [...unavailable], repriced: [...repriced] };
+  return { currency, unavailable: [...unavailable], repriced: [...repriced], zeroed };
 }

@@ -223,10 +223,10 @@ describe('where a component came from', () => {
 
   it('says an import, and that the AI made it, and nothing for one simply made here', () => {
     const imported = def({ importedFrom: 'c_elsewhere', createdBy: 'ai' });
-    expect(overview.componentLineage(withMine(imported), imported)).toEqual(['Imported from a component file or your personal library', 'Made with AI']);
+    expect(overview.componentLineage(withMine(imported), imported)).toEqual(['Imported from another project, a component file or your personal library', 'Made with AI']);
     // Each is said on its own.
     const userImport = def({ importedFrom: 'c_elsewhere', createdBy: 'user' });
-    expect(overview.componentLineage(withMine(userImport), userImport)).toEqual(['Imported from a component file or your personal library']);
+    expect(overview.componentLineage(withMine(userImport), userImport)).toEqual(['Imported from another project, a component file or your personal library']);
     const aiMade = def({ createdBy: 'ai' });
     expect(overview.componentLineage(withMine(aiMade), aiMade)).toEqual(['Made with AI']);
     const aiCopy = def({ forkedFrom: theme.id, importedFrom: 'ignored', createdBy: 'ai' });
