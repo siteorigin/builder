@@ -118,15 +118,15 @@ const darwin: CloudFiles = {
         const child = spawn('/bin/cat', [file], { stdio: ['ignore', 'ignore', 'pipe'] });
         let said = '';
         child.stderr?.setEncoding('utf8').on('data', (text: string) => (said = (said + text).slice(-2048)));
-        child.once('close', (code) => settle(code === 0 || GONE.test(said)));
+        child.once('close', (code) => settle(code === 0 || GONE.some((why) => said === `cat: ${file}: ${why}\n`)));
         return child;
       },
       { deadline: DOWNLOAD_LIMIT_MS, signal, stopped: false }
     )
 };
 
-/** What cat says of a file that is not there (macOS's messages are not translated). */
-const GONE = /: (No such file or directory|Not a directory)$/m;
+/** What cat says of a file that is not there, after its path, and nothing else (macOS's messages are not translated). */
+const GONE = ['No such file or directory', 'Not a directory'];
 
 const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true };
 
