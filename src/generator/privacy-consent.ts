@@ -1,5 +1,5 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { asksConsent, integrationHead } from '@shared/integrations';
+import { GOOGLE_CONSENT_DENIED, asksConsent, integrationHead } from '@shared/integrations';
 import { siteMount } from '@shared/crawler-policy';
 import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
@@ -21,7 +21,8 @@ import { CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTur
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
  * or changing one, asks again. Opened again from its button, the banner shows the choice in force and closes without
- * changing it. Withdrawing consent expires Google Analytics' cookies and reloads the page, so what loaded stops. The editor's preview has
+ * changing it. Withdrawing consent tells the Google tag every consent signal is denied, expires Google Analytics' cookies
+ * and reloads the page, so what loaded stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
 
@@ -75,9 +76,12 @@ const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g
  * (storage), and a page coming back from the back-forward cache (pageshow), which a withdrawal made meanwhile reloads.
  * What waits is added as the page would have run it: the scripts that block the page in their order, then the deferred
  * ones and modules in theirs, with async ones left to run when they arrive. A withdrawal the browser will not store is
- * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer.
+ * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer. On a site with
+ * the Google tag (`google`, see usesGoogleTag), a page whose trackers run tells Google every consent signal is denied
+ * before a withdrawal, or a choice cleared elsewhere, reloads it: straight onto Google's queue, whatever the page's
+ * other code made of its gtag().
  */
-export function consentScript(key: string, policy: string): string {
+export function consentScript(key: string, policy: string, google = false): string {
   return `<script>(() => {
 	const d = document, root = d.documentElement, KEY = ${scriptString(key)}, POLICY = ${scriptString(policy)}, DAYS = ${CONSENT_DAYS};
 	const mark = Symbol.for('so-consent');
@@ -134,6 +138,11 @@ export function consentScript(key: string, policy: string): string {
 		for (let i = 0; i < parts.length - 1; i++) domains.push('; domain=' + parts.slice(i).join('.'));
 		for (const name of names) for (const path of paths) for (const domain of domains) cookie(name + '=; path=' + path + domain + '; max-age=0');
 	};
+	// What the Google tag hears when the visitor's yes no longer holds, before the page reloads: a command on its queue
+	// is a call's arguments, as gtag() pushes them.
+	const deny = ${google ? `() => {
+		(window.dataLayer = window.dataLayer || []).push((function () { return arguments; })('consent', 'update', ${GOOGLE_CONSENT_DENIED}));
+	}` : '() => {}'};
 	let choice = read(), started = false, reopened = false, opener = null;
 	// What a form's Turnstile check goes by: the choice, on <html>, and word of each change to it.
 	const tell = () => {
@@ -274,6 +283,7 @@ export function consentScript(key: string, policy: string): string {
 		if (value !== 'accept' && value !== 'reject') return;
 		// Only a yes taken back clears cookies: a first no leaves alone what another app on this host set.
 		const withdrawn = value === 'reject' && (choice === 'accept' || started);
+		if (value === 'reject' && started) deny();
 		choice = value;
 		tell();
 		save(value);
@@ -312,7 +322,7 @@ export function consentScript(key: string, policy: string): string {
 		if (memory && now !== 'reject') return;
 		// Held back at once: nothing still queued is added while the page reloads. A no from another tab takes the yes back
 		// here too; a choice cleared or run out only asks again.
-		if (started && now !== 'accept') return (choice = now), tell(), now === 'reject' && forget(), location.reload();
+		if (started && now !== 'accept') return deny(), (choice = now), tell(), now === 'reject' && forget(), location.reload();
 		if (now === choice) return;
 		choice = now;
 		memory = false;

@@ -17,8 +17,10 @@
  *   https://docs.umami.is/docs/tracker-configuration describes.
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
- * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
- *   describes. It sets cookies, so it is the one that waits for the visitor's consent while the site asks for it.
+ * - Google Analytics: the Google tag (gtag.js) with the measurement ID, as
+ *   https://developers.google.com/tag-platform/gtagjs/install describes. It sets cookies, so it is the one that waits
+ *   for the visitor's consent while the site asks for it, and then tells Google the visitor's choice in Consent Mode v2
+ *   (googleTag). Every Google service on the page shares the one Google tag.
  */
 import type { SiteDoc, SiteIntegrations } from './types';
 
@@ -48,7 +50,7 @@ export interface IntegrationField {
   problem(v: string): string | null;
 }
 
-export interface Integration {
+interface IntegrationBase {
   id: IntegrationId;
   name: string;
   /** What it does, as the list says before it is added. */
@@ -58,13 +60,29 @@ export interface Integration {
   fields: readonly IntegrationField[];
   /** It sets cookies: while the site asks visitors for consent, it waits for theirs. */
   cookies?: true;
-  /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
-  tags(settings: Readonly<Record<string, string>>): string;
   /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
   origins: readonly string[];
   /** Its script's and reports' addresses at the author's own address (a self-hosted one), without their queries. */
   ownRequests?(settings: Readonly<Record<string, string>>): string[];
 }
+
+/**
+ * An integration's code for the website's <head>: its own tags, or, for a Google service, its tag ID on the Google tag
+ * the page's Google services share (googleTag).
+ */
+export type Integration = IntegrationBase &
+  (
+    | {
+        /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
+        tags(settings: Readonly<Record<string, string>>): string;
+        googleTagId?: never;
+      }
+    | {
+        /** Its ID on the shared Google tag (a measurement ID), from settings `integrationSettings` found usable. */
+        googleTagId(settings: Readonly<Record<string, string>>): string;
+        tags?: never;
+      }
+  );
 
 /** Text typed for a setting, without the space around it. */
 const trimmed = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -126,6 +144,10 @@ export const CLOUDFLARE_BEACON = 'https://static.cloudflareinsights.com/beacon.m
 const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
+/** Google's Consent Mode v2 signals: what a visitor's choice says about Google's storage and its use for advertising. */
+export const GOOGLE_CONSENT_SIGNALS = ['ad_storage', 'ad_user_data', 'ad_personalization', 'analytics_storage'] as const;
+/** Every signal denied, as a script's object literal: the Google tag's default, and what a withdrawal tells it. */
+export const GOOGLE_CONSENT_DENIED = `{ ${GOOGLE_CONSENT_SIGNALS.map((s) => `${s}: 'denied'`).join(', ')} }`;
 const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://region1.google-analytics.com', 'https://analytics.google.com', 'https://region1.analytics.google.com', 'https://stats.g.doubleclick.net'];
 
 /** A Plausible script ID: its site's own script is …/js/pa-<id>.js. Opaque, so its case is kept. */
@@ -280,9 +302,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         problem: (v) => (/^G-[A-Z0-9]{4,22}$/.test(v) ? null : 'A Google Analytics measurement ID starts G-, such as G-XXXXXXXXXX.')
       }
     ],
-    // The ID is G- and letters and digits alone, so it needs no escaping, in the address or the script.
-    tags: (s) =>
-      `<script async src="${GTAG_SCRIPT}?id=${s.measurementId}"></script>\n<script>window.dataLayer = window.dataLayer || [];\nfunction gtag() { dataLayer.push(arguments); }\ngtag('js', new Date());\ngtag('config', '${s.measurementId}');</script>`,
+    googleTagId: (s) => s.measurementId,
     origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
   }
 ];
@@ -419,12 +439,52 @@ export const quietRequest = (url: string, resourceType: string): boolean => reso
 export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
   return usableIntegrations(site)
     .filter(({ integration: i, settings }) => (i.ownRequests?.(settings) ?? []).length > 0)
-    .map(({ integration: i, settings }) => i.tags(settings));
+    .map(({ integration: i, settings }) => i.tags?.(settings) ?? '');
 }
 
-/** What the integrations add to the published website's <head>, one tag per line. */
-export function integrationHead(site: Pick<SiteDoc, 'integrations'>): string {
-  return usableIntegrations(site)
-    .map(({ integration: i, settings }) => i.tags(settings))
+/**
+ * The Google tag (gtag.js) for the page's Google services, by their tag IDs (each a letter, a dash, and letters and
+ * digits, so none needs escaping in the address or the script): gtag.js loaded once, from the first ID, and each
+ * configured in turn, as https://developers.google.com/tag-platform/gtagjs/install describes.
+ *
+ * On a site that asks visitors for consent the tag runs only once the visitor has agreed (basic Consent Mode: nothing
+ * reaches Google before), and tells Google so in Consent Mode v2, in the order
+ * https://developers.google.com/tag-platform/security/guides/consent describes: every signal denied by default, then
+ * the visitor's choice (analytics storage alone: nothing on the site asks for advertising consent), before the IDs are
+ * configured and gtag.js loads. A withdrawal denies them all again before the page reloads (privacy-consent.ts).
+ * Without consent asked, it is Google's own snippet.
+ */
+export function googleTag(ids: readonly string[], consent: boolean): string {
+  const loader = `<script async src="${GTAG_SCRIPT}?id=${ids[0]}"></script>`;
+  const commands = [
+    'window.dataLayer = window.dataLayer || [];',
+    'function gtag() { dataLayer.push(arguments); }',
+    ...(consent ? [`gtag('consent', 'default', ${GOOGLE_CONSENT_DENIED});`, "gtag('consent', 'update', { analytics_storage: 'granted' });"] : []),
+    "gtag('js', new Date());",
+    ...ids.map((id) => `gtag('config', '${id}');`)
+  ];
+  const bootstrap = `<script>${commands.join('\n')}</script>`;
+  // Asked for consent, the queue is ready before gtag.js reads it.
+  return consent ? `${bootstrap}\n${loader}` : `${loader}\n${bootstrap}`;
+}
+
+/** Whether the website has the Google tag (googleTag): one of its integrations is a Google service. */
+export const usesGoogleTag = (site: Pick<SiteDoc, 'integrations'>): boolean => usableIntegrations(site).some(({ integration: i }) => i.googleTagId);
+
+/**
+ * What the integrations add to the published website's <head>, one tag per line: the Google services together, as one
+ * Google tag where the first of them stands.
+ */
+export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
+  const usable = usableIntegrations(site);
+  const google = [...new Set(usable.flatMap(({ integration: i, settings }) => (i.googleTagId ? [i.googleTagId(settings)] : [])))];
+  let googled = false;
+  return usable
+    .flatMap(({ integration: i, settings }) => {
+      if (!i.googleTagId) return [i.tags(settings)];
+      if (googled) return [];
+      googled = true;
+      return [googleTag(google, asksConsent(site))];
+    })
     .join('\n');
 }
