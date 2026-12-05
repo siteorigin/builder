@@ -227,17 +227,27 @@ describe('the table content projection', () => {
     def(s, 'c_table', 'code', { table: table(true) });
     def(s, 'c_plain', 'code', { table: table(false) });
     def(s, 'm_inner', 'managed', { prices: table(false, 'Prices') }, [{ id: 'i_root', kind: 'element', tag: 'div', children: ['i_table'] }, inst('i_table', 'c_table', { table: { $prop: 'prices' } })]);
+    def(s, 'm_mid', 'managed', { rows: table(false, 'Rows') }, [{ id: 'm_root', kind: 'element', tag: 'div', children: ['m_inner'] }, inst('m_inner', 'm_inner', { prices: { $prop: 'rows' } })]);
+    // A table the design fixes with a link to one of the site's pages, which the copy keeps as a property of its own.
+    const linked: TableValue = { columns: [{ id: 'col_a', label: 'Day' }], rows: [{ id: 'row_1', cells: { col_a: [{ text: 'Book', link: { type: 'page', target: s.site.homePageId } }] } }] };
     def(s, 'm_sched', 'managed', { schedule: table(false, 'Schedule'), deep: table(false, 'Deep'), notes: table(false, 'Notes') }, [
-      { id: 's_root', kind: 'element', tag: 'div', children: ['s_table', 's_inner', 's_plain'] },
+      { id: 's_root', kind: 'element', tag: 'div', children: ['s_table', 's_inner', 's_plain', 's_linked'] },
       inst('s_table', 'c_table', { table: { $prop: 'schedule' } }),
-      inst('s_inner', 'm_inner', { prices: { $prop: 'deep' } }),
-      inst('s_plain', 'c_plain', { table: { $prop: 'notes' } })
+      inst('s_inner', 'm_mid', { rows: { $prop: 'deep' } }),
+      inst('s_plain', 'c_plain', { table: { $prop: 'notes' } }),
+      inst('s_linked', 'm_inner', { prices: linked })
     ]);
     const converted = applyOperations(s, [{ type: 'component.convertToCode', owner, nodeId: 'n_s' }]);
     const code = converted.state.components[converted.results[0].definitionId as string];
-    expect([code.kind, code.properties.schedule, code.properties.deep, code.properties.notes]).toMatchObject(['code', { published: true }, { published: true }, {}]);
+    const promoted = Object.keys(code.properties).find((k) => JSON.stringify(code.properties[k].default) === JSON.stringify(linked))!;
+    expect(promoted).toBeDefined();
+    expect([code.kind, code.properties.schedule, code.properties.deep, code.properties.notes, code.properties[promoted]]).toMatchObject(['code', { published: true }, { published: true }, {}, { type: 'table', published: true }]);
     expect(code.properties.notes).not.toHaveProperty('published');
-    expect(addresses(on(converted.state, owner))).toEqual([['page', owner.id, 'n_s', 'schedule'], ['page', owner.id, 'n_s', 'deep']]);
+    expect(addresses(on(converted.state, owner))).toEqual([
+      ['page', owner.id, 'n_s', 'schedule'],
+      ['page', owner.id, 'n_s', 'deep'],
+      ['page', owner.id, 'n_s', promoted]
+    ]);
     // So does the code a design's file becomes when it is edited outside the app.
     const edited = convertEditedDesign(s, 'm_sched', '<div></div>');
     expect(s.components[edited.definitionId].properties).toMatchObject({ schedule: { published: true }, deep: { published: true } });
@@ -288,17 +298,20 @@ describe('the tables the published website shows', () => {
     expect(addresses(mine(tableOccurrences(live)))).toEqual([['page', page.id, 'n_u', 'table']]);
   });
 
-  it('reads each row of a list in a code component’s slot on its own, through a design’s slot in the row', () => {
+  for (const wrapper of ['code', 'managed'] as const)
+  it(`reads each row of a list in a ${wrapper === 'code' ? 'code component’s' : 'design’s'} slot on its own, through a design’s slot in the row`, () => {
     const s = services([undefined, 'Booked weekly']);
     const page = Object.values(s.pages).find((p) => p.route === '/about/')!;
     const owner: OwnerRef = { kind: 'page', id: page.id };
     const loop = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'repeat', query: { collectionId: 'services' } } as EditOperation]);
     const repeat = loop.results[0].nodeId as string;
     const live = loop.state;
+    const slotted = (id: string): GraphNode[] => [{ id: `${id}_root`, kind: 'element', tag: 'div', children: [`${id}_slot`] }, { id: `${id}_slot`, kind: 'slot', slot: 'body', children: [] }];
     def(live, 'c_wrap', 'code', {}, [], { slots: { body: { label: 'Body' } } });
-    def(live, 'm_frame', 'managed', {}, [{ id: 'fr_root', kind: 'element', tag: 'div', children: ['fr_slot'] }, { id: 'fr_slot', kind: 'slot', slot: 'body', children: [] }], { slots: { body: { label: 'Body' } } });
+    def(live, 'm_wrap', 'managed', {}, slotted('wr'), { slots: { body: { label: 'Body' } } });
+    def(live, 'm_frame', 'managed', {}, slotted('fr'), { slots: { body: { label: 'Body' } } });
     const tree = live.pages[page.id];
-    tree.nodes.n_wrap = inst('n_wrap', 'c_wrap', {}, { slots: { body: [repeat] } });
+    tree.nodes.n_wrap = inst('n_wrap', wrapper === 'code' ? 'c_wrap' : 'm_wrap', {}, { slots: { body: [repeat] } });
     tree.rootIds = [...tree.rootIds.filter((id) => id !== repeat), 'n_wrap'];
     tree.nodes.n_frame = inst('n_frame', 'm_frame', {}, { slots: { body: ['n_t'] } });
     tree.nodes.n_t = inst('n_t', 'c_table', {}, { when: { $item: 'field.note' } });

@@ -8,8 +8,8 @@
  * the component that draws it ({ "$prop": … }, as deep as the designs go) or a slot shows it inside another design;
  * a table a design fixes (its own node's value, or one its node takes from the drawing component's default) is
  * edited on that design's node. One table shown in several places is one occurrence with several render sites, each
- * an element: a layout's table is one site for every entry or archive page it shows on. Whatever works page by page
- * (the Markdown export) reads that page's own tree with tableOccurrencesIn.
+ * an element: a layout's table is one site for every entry or archive page it shows on. A caller working page by page
+ * reads that page's own tree with tableOccurrencesIn.
  *
  * Read from the website as it is published (publishedState), as the generator writes it: its pages, the versions of
  * the shared header and footer it shows, each published entry's page and each archive page (their collection's
@@ -72,13 +72,15 @@ export const publishesTable = (def: ComponentDefinition, prop: string): boolean 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * Whether a managed design shows its own table property `prop` in full: it hands the whole table ({ "$prop": prop })
- * to a component that publishes it, directly or through another design. A code copy of the design (Convert to code)
- * draws the same table, so its property is marked as the design's placements had it shown.
+ * Whether a design's tree shows its own table property `prop` in full: it hands the whole table ({ "$prop": prop }) to
+ * a component that publishes it, directly or through another design. A code copy of the design (Convert to code) draws
+ * the same table, so its property is marked as the design's placements had it shown: read from the copy's own tree,
+ * which holds the properties the conversion adds. Static, like any code component's mark: a branch the design never
+ * shows still marks the table it would show.
  */
 export function designPublishesTable(state: ProjectState, def: ComponentDefinition, prop: string, seen = new Set<string>()): boolean {
   const key = JSON.stringify([def.id, prop]);
-  if (def.kind !== 'managed' || !def.tree || seen.has(key)) return false;
+  if (!def.tree || seen.has(key)) return false;
   seen.add(key);
   for (const n of Object.values(def.tree.nodes)) {
     const placed = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
