@@ -42,7 +42,7 @@ const { decodeComponentPackage } = await import('@shared/component-package');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
-const { contentFingerprint, missingPackageFonts, reusedComponent, reusedDefinitions, updatableComponent } = await import('@engine/component-package');
+const { contentFingerprint, importedCode, missingPackageFonts, reusedComponent, reusedDefinitions, updatableComponent } = await import('@engine/component-package');
 
 type Session = InstanceType<typeof ProjectSession>;
 
@@ -1695,6 +1695,15 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     expect(landed(ok(await insertInto(src.s, (await exportTo(src.s, src.rootId)).path)))).toBe(src.rootId);
     expect(counts(src.s)).toEqual(before);
     expect(placedOf(src.s, src.rootId)).toBe(2);
+    // A link to one of its own pages, which the package leaves out, is still the component it came from: never offered
+    // to be updated to the package without it.
+    const about = ok(await src.s.apply({ operations: [{ type: 'page.create', title: 'About' }] }, { label: 'Page' })).results![0].pageId as string;
+    const owner = { kind: 'component' as const, id: src.rootId };
+    const button = ok(await src.s.apply({ operations: [{ type: 'node.insert', owner, parentId: src.s.state.components[src.rootId].tree!.rootIds[0], slot: 'content', primitive: 'button', text: 'About us' }] }, { label: 'Button' })).results![0].nodeId as string;
+    ok(await src.s.apply({ operations: [{ type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'page', target: about } }] }, { label: 'Link' }));
+    const linked = await exportTo(src.s, src.rootId);
+    expect(updatableComponent(src.s.state, await readComponentPackage(linked.path))).toBeUndefined();
+    expect(landed(ok(await insertInto(src.s, linked.path)))).toBe(src.rootId);
     await src.s.close();
   });
 
@@ -1789,7 +1798,15 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     expect(copy).not.toBe(rootId);
     expect(dest.state.components[rootId].tree!.nodes.n_inside).toMatchObject({ kind: 'instance', definitionId: copy });
     // What the copy places is still the project's own Plan title, which never renders the card.
-    expect(placedIn(dest, copy, 'Plan title').id).toBe(placedIn(dest, rootId, 'Plan title').id);
+    const title = placedIn(dest, rootId, 'Plan title').id;
+    expect(placedIn(dest, copy, 'Plan title').id).toBe(title);
+    // Inside Plan title's design, the card that renders it would render itself there, however deep: neither is used.
+    const pkg = await readComponentPackage(path);
+    const titleId = pkg.definitions.find((d) => d.name === 'Plan title')!.id;
+    expect(reusedDefinitions(dest.state, pkg).fromProject.get(titleId)).toBe(title);
+    const deeper = reusedDefinitions(dest.state, pkg, undefined, title).fromProject;
+    expect(deeper.has(pkg.rootId)).toBe(false);
+    expect(deeper.has(titleId)).toBe(false);
     expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
     await Promise.all([src.s.close(), dest.close()]);
   });
@@ -1810,7 +1827,7 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
       edit(p.definitions.find((d) => d.id === p.rootId) as unknown as Record<string, unknown>);
       return p;
     };
-    const axis = (label: string, options: string[]) => ({ label, default: options[0], options: Object.fromEntries(options.map((o) => [o, { label: o }])) });
+    const axis = (label: string, options: string[]) => ({ label, default: [...options].sort()[0], options: Object.fromEntries(options.map((o) => [o, { label: o }])) });
     const tone = axis('Tone', ['light', 'dark']);
     const size = axis('Size', ['small', 'large']);
     const axes = fp(withRoot((d) => (d.variantAxes = { tone, size })));
@@ -1824,6 +1841,28 @@ describe('reusing a matching component on import, or keeping both (#3468)', () =
     // A field set to undefined in memory is one the saved document doesn't have.
     expect(fp(withRoot((d) => (d.generatedFrom = undefined)))).toBe(fp(pkg));
     await Promise.all([src.s.close(), dest.close()]);
+  });
+
+  it('counts the code an insert brings for where it goes: inside a design the code renders, a copy lands', async () => {
+    const src = await blank('Code');
+    const owner = home(src);
+    const section = ok(await src.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    const band = ok(await src.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Band' }] }, { label: 'Create' })).results![0].definitionId as string;
+    const spec = `#lib/${defFile(src.state.components[band]).replace(/^src\/lib\//, '')}`;
+    const made = ok(await src.apply({ operations: [{ type: 'component.createCode', name: 'Framed', source: `<script>\n  import Band from '${spec}';\n</script>\n\n<Band />\n` }] }, { label: 'Create', codeAllowed: true })).results![0];
+    const { path } = await exportTo(src, made.definitionId as string);
+    const pkg = await readComponentPackage(path);
+    expect(pkg.definitions.filter((d) => d.owner === 'project').map((d) => d.name).sort()).toEqual(['Band', 'Framed']);
+    const dest = await blank('Destination');
+    ok(await importInto(dest, path));
+    const bandHere = named(dest, 'Band')[0].id;
+    const input = { id: '', pkg, images: {} };
+    // Anywhere else, the code here is used as it is: nothing to ask about.
+    expect(importedCode(dest.state, input)).toEqual([]);
+    // Inside Band's design, the code that renders Band would render itself there, so a copy of it lands: code to ask about.
+    const place = { owner: { kind: 'component' as const, id: bandHere }, parentId: dest.state.components[bandHere].tree!.rootIds[0], role: 'element' as const, nodeId: 'n_in' };
+    expect(importedCode(dest.state, { ...input, place }).map((d) => d.name)).toEqual(['Framed']);
+    await Promise.all([src.close(), dest.close()]);
   });
 
   it('never takes a component from a package that doesn’t say which project made it for one here', async () => {

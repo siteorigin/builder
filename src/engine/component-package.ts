@@ -300,10 +300,10 @@ export interface PackagePlan {
 /**
  * Plan the package for one project component: its definitions as they are now, the site styles they use and the
  * library images they show. Fails, saying why, when the component can't travel. The caller reads the images' bytes
- * into `pkg.images`. `asHere` plans it as the project has it, for its fingerprint (#3468): its links to this site's
- * pages stay, and code naming a library file by its address is no refusal, so what the project has decides alone.
+ * into `pkg.images`. `fingerprint` plans it for its fingerprint only (#3468): code naming a library file by its address
+ * is no refusal, so what the library holds never decides it, and with `keepLinks` its links to this site's pages stay.
  */
-export function planComponentPackage(state: ProjectState, rootId: string, app?: string, asHere = false): PackagePlan {
+export function planComponentPackage(state: ProjectState, rootId: string, app?: string, fingerprint?: { keepLinks: boolean }): PackagePlan {
   const root = own(state.components, rootId) ?? fail('That component is no longer in this project.');
   if (root.owner !== 'project') fail(`${quoted(root.name)} comes with the theme. Export your own components, or a copy of this one.`);
   const defs = packageClosure(state, rootId).map(clone);
@@ -324,14 +324,14 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file].flatMap((f) => (typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []))
   );
   for (const def of defs) {
-    const hit = !asHere && def.kind === 'code' && files.find((f) => def.source?.includes(f.url));
+    const hit = !fingerprint && def.kind === 'code' && files.find((f) => def.source?.includes(f.url));
     if (hit) fail(`The code of ${quoted(def.name)} shows ${quoted(hit.name)} from this site's library by its address, which a package can't carry. Give the component an image property for it instead.`);
   }
   const notes: string[] = [];
   // A required link left with nowhere to go would make a package that no site can take; a problem the definitions
   // already had is not the package's.
   const had = new Set(definitionRequiredProblems(state, defs).map((p) => p.key));
-  const links = asHere ? 0 : defs.reduce((n, d) => n + siteLinks(d, true), 0);
+  const links = fingerprint?.keepLinks ? 0 : defs.reduce((n, d) => n + siteLinks(d, true), 0);
   const emptied = links ? definitionRequiredProblems(state, defs).find((p) => !had.has(p.key)) : undefined;
   if (emptied) fail(`${emptied.message} It goes to this site's own page or document, which a package can't carry. Give it a web address first, or make it optional.`);
   if (links) notes.push(`${links === 1 ? 'A link' : `${links} links`} to this site's pages or documents ${links === 1 ? 'was' : 'were'} left out, as another site doesn't have them.`);
@@ -838,12 +838,13 @@ const THEME_HERE: ThemeHere = { style: () => true, component: () => true };
 
 /**
  * The fingerprint a component of the project's own has now (see contentFingerprint), taken from the package exporting
- * it would make, with what only this project has kept (its links to its own pages, say), so a change to that here
- * counts. Undefined for one no package could carry (one showing an image no longer in the library, say).
+ * it would make: with what only this project has (its links to its own pages, say) kept, so a change to that here
+ * counts, unless `portable`, as its package carries it. Undefined for one no package could carry (one showing an image
+ * no longer in the library, say).
  */
-function fingerprintHere(state: ProjectState, defId: string): string | undefined {
+function fingerprintHere(state: ProjectState, defId: string, portable = false): string | undefined {
   try {
-    const { pkg, images } = planComponentPackage(state, defId, undefined, true);
+    const { pkg, images } = planComponentPackage(state, defId, undefined, { keepLinks: !portable });
     return contentFingerprint({ definitions: pkg.definitions, tokens: pkg.tokens, images: images.map((a) => ({ id: a.id, hash: a.hash })) }, defId, THEME_HERE);
   } catch {
     return undefined;
@@ -890,6 +891,19 @@ function namedHere(state: ProjectState): (id: string) => ReadonlySet<string> {
   };
 }
 
+/**
+ * Whether component `defId` renders `targetId`, however deep, as the engine's insertion check reads it (dependsOn in
+ * apply): what its design places and what its code imports. What a slot only allows is not rendered.
+ */
+function renders(state: ProjectState, defId: string, targetId: string, seen = new Set<string>()): boolean {
+  if (seen.has(defId)) return false;
+  seen.add(defId);
+  const def = own(state.components, defId);
+  if (def?.kind === 'code') for (const other of Object.values(state.components)) if (codeImports(state, def, other.id) && (other.id === targetId || renders(state, other.id, targetId, seen))) return true;
+  const tree = def?.tree ?? (def?.provenance?.forkedFrom ? own(state.components, def.provenance.forkedFrom)?.tree : undefined);
+  return Object.values(tree?.nodes ?? {}).some((n) => n.kind === 'instance' && (n.definitionId === targetId || renders(state, n.definitionId, targetId, seen)));
+}
+
 /** What an import of a package leaves to what the project has already (see reusedDefinitions). */
 export interface PackageReuse {
   /** Packaged theme components the project's theme has exactly as packaged, installed here or to install. */
@@ -921,29 +935,25 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
   const mine = Object.values(state.components).filter((d) => d.owner === 'project' && d.category !== 'shell' && d.id !== replacing);
   if (!mine.length) return { fromTheme, fromProject, fingerprint };
   const now = new Map<string, string | undefined>();
-  const fingerprintNow = (id: string) => {
-    if (!now.has(id)) now.set(id, fingerprintHere(state, id));
-    return now.get(id);
+  const fingerprintNow = (id: string, portable: boolean) => {
+    const key = `${portable ? 'p' : 'h'}${id}`;
+    if (!now.has(key)) now.set(key, fingerprintHere(state, id, portable));
+    return now.get(key);
   };
   const same = (d: ComponentDefinition, incoming: string) => {
-    const at = fingerprintNow(d.id);
-    return at !== undefined && (at === incoming || (d.provenance?.importedHash === incoming && d.provenance.landedHash === at));
+    const p = d.provenance;
+    // One imported here: changed on neither side since it landed, or the same as the package now, a link only this
+    // project has counting as a change.
+    if (p?.importedHash) {
+      const at = fingerprintNow(d.id, false);
+      return at !== undefined && (at === incoming || (p.importedHash === incoming && p.landedHash === at));
+    }
+    // One this project made, which the package came from: the same as its package would carry it now.
+    return fingerprintNow(d.id, true) === incoming;
   };
   const named = namedHere(state);
   /** Whether a component here is `inside`, or renders it however deep. */
-  const rendersInside = (id: string): boolean => {
-    if (inside === undefined) return false;
-    const seen = new Set<string>();
-    const queue = [id];
-    while (queue.length) {
-      const at = queue.shift()!;
-      if (at === inside) return true;
-      if (seen.has(at)) continue;
-      seen.add(at);
-      queue.push(...named(at));
-    }
-    return false;
-  };
+  const rendersInside = (id: string): boolean => inside !== undefined && (id === inside || renders(state, id, inside));
   const uses = new Map<string, number>();
   const used = (id: string) => (uses.has(id) ? uses.get(id)! : uses.set(id, instancesOf(state, id).length).get(id)!);
   // Designs before what they place, so each component can prefer the one a design reused with it places here.

@@ -5767,7 +5767,8 @@ export class Controller {
       if (reusable()?.id !== same.id) return stale;
       return { ok: true, definitionId: same.id, name: s.state.components[same.id].name, reused: true, ...(fonts ? { notes: [fonts] } : {}) };
     }
-    const code = importedCode(s.state, { id: '', pkg, images: {} });
+    // Worked out for where it goes, as it lands: a component placed inside one it renders lands as a copy (#3468).
+    const code = importedCode(s.state, { id: '', pkg, images: {}, ...(opts.place ? { place: { ...opts.place, nodeId: '' } } : {}) });
     // A component of the project's own it matches (#2204) may be updated in place, keeping its placements, rather than
     // joined by a copy of the same name: only the editor's own import of a file asks, before anything is written.
     let replace: { id: string; name: string; revision: number } | undefined;

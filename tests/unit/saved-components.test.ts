@@ -57,6 +57,7 @@ const { Controller } = await import('../../src/main/controller');
 const { updateSettings } = await import('../../src/main/settings');
 const store = await import('../../src/main/saved-components');
 const { describeOps } = await import('@agent/report');
+const { defFile } = await import('@generator/index');
 
 type Session = InstanceType<typeof ProjectSession>;
 const openFile = fsp.open.bind(fsp);
@@ -706,6 +707,35 @@ describe('the library through the app (#372)', () => {
     // Gone from the library: the list is out of date.
     expect(await b.removeSavedComponent(band.id, band.digest)).toBe('removed');
     expect(await b.insertSavedComponent(band.id, band.digest, place, b.openingKey!, s.revision)).toMatchObject({ ok: false, gone: true });
+  });
+
+  it('asks before the code an insert lands as a copy, where it goes inside a design that code renders (#3468)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    await updateSettings({ developerMode: true });
+    const a0 = blank('Studio A');
+    const homeA = { kind: 'page' as const, id: a0.site.homePageId };
+    const sec = applyOperations(a0, [{ type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }]);
+    const banded = applyOperations(sec.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sec.results[0].nodeId as string, name: 'Band' }]);
+    const spec = `#lib/${defFile(banded.state.components[banded.results[0].definitionId as string]).replace(/^src\/lib\//, '')}`;
+    const made = applyOperations(banded.state, [{ type: 'component.createCode', name: 'Framed', source: `<script>\n  import Band from '${spec}';\n</script>\n\n<Band />\n` }]);
+    const a = await opened(await projectFolder(made.state));
+    expect(await a.saveComponentToLibrary(made.results[0].definitionId as string, a.openingKey!)).toMatchObject({ ok: true, name: 'Framed' });
+    await a.close();
+
+    const b = await opened(await projectFolder(blank('Studio B')));
+    const s = b.session!;
+    const framed = (await b.savedComponents(b.openingKey!)).find((c) => c.name === 'Framed')!;
+    env.asked = [];
+    env.answers = [1];
+    expect(await b.insertSavedComponent(framed.id, framed.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision)).toMatchObject({ ok: true, name: 'Framed' });
+    expect(env.asked).toEqual(['“Framed” includes code']);
+    // Inside Band's design, Framed would render itself there: a copy of its code lands, and the author is asked first.
+    const band = Object.values(s.state.components).find((d) => d.name === 'Band')!;
+    env.answers = [1];
+    const inside = await b.insertSavedComponent(framed.id, framed.digest, { owner: { kind: 'component', id: band.id }, parentId: band.tree!.rootIds[0], slot: 'content' }, b.openingKey!, s.revision);
+    expect(inside).toMatchObject({ ok: true, name: 'Framed 2' });
+    expect(env.asked).toEqual(['“Framed” includes code', '“Framed” includes code']);
+    await b.close();
   });
 
   it('saves a theme section set up as a component and inserts it in another project, all without Developer mode (#2148)', async () => {
