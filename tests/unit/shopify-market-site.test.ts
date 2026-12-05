@@ -384,6 +384,9 @@ describe('a static website', () => {
     expect(kept.still()).toBe(false);
     choose('CA-EN');
     expect(kept.still()).toBe(false);
+    // Or the choice is gone, and the page is the site's own market's again.
+    (globalThis as unknown as { document: { cookie: string } }).document.cookie = '';
+    expect(kept.still()).toBe(false);
     // Or while it was on its way.
     choose('CA-FR');
     storefront({ meanwhile: () => choose('GB-EN') });
