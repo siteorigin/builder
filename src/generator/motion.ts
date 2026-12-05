@@ -128,16 +128,26 @@ function watch(change) {
 	if (typeof matchMedia !== 'function') return () => {};
 	const media = matchMedia(MOTION);
 	let on = false;
+	// A page being printed is laid out as written, whenever the browser tells the media query.
+	let printing = false;
 	const update = () => {
-		const want = ${allowed};
+		const want = !printing && ${allowed};
 		if (want === on) return;
 		on = want;
 		change(on);
 	};
-	media.addEventListener('change', update);${watchMode}
+	const print = (e) => {
+		printing = e.type === 'beforeprint';
+		update();
+	};
+	media.addEventListener('change', update);
+	addEventListener('beforeprint', print);
+	addEventListener('afterprint', print);${watchMode}
 	update();
 	return () => {
-		media.removeEventListener('change', update);${instrument ? '\n\t\tmode.disconnect();' : ''}
+		media.removeEventListener('change', update);
+		removeEventListener('beforeprint', print);
+		removeEventListener('afterprint', print);${instrument ? '\n\t\tmode.disconnect();' : ''}
 		if (on) change((on = false));
 	};
 }
@@ -442,12 +452,15 @@ export function marquee(node, options) {
 	const styled = new Map();
 	const set = (el, prop, value) => {
 		let had = styled.get(el);
-		if (!had) styled.set(el, (had = new Map()));
+		if (!had) styled.set(el, (had = new Map([['', el.hasAttribute('style')]])));
 		if (!had.has(prop)) had.set(prop, [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]);
 		el.style.setProperty(prop, value);
 	};
 	const unstyle = () => {
-		for (const [el, had] of styled) for (const [prop, [value, priority]] of had) value ? el.style.setProperty(prop, value, priority) : el.style.removeProperty(prop);
+		for (const [el, had] of styled) {
+			for (const [prop, was] of had) if (prop) was[0] ? el.style.setProperty(prop, was[0], was[1]) : el.style.removeProperty(prop);
+			if (!had.get('') && !el.style.length) el.removeAttribute('style');
+		}
 		styled.clear();
 	};
 	const flags = () => {
@@ -474,15 +487,18 @@ export function marquee(node, options) {
 		}
 		// The row laid out on one line, as it moves, to see whether it is wider than the element.
 		set(node, 'display', 'flex');
+		set(node, 'flex-direction', 'row');
 		set(node, 'flex-wrap', 'nowrap');
 		set(node, 'overflow', 'hidden');
 		set(row, 'flex', 'none');
 		set(row, 'width', 'max-content');
-		// Layout sizes, which a scaled element leaves as they are.
+		// Layout sizes, which a scaled element leaves as they are (and the row's own motion never changes).
 		const scale = node.offsetWidth ? node.getBoundingClientRect().width / node.offsetWidth || 1 : 1;
-		if (row.getBoundingClientRect().width / scale <= node.clientWidth + 0.5) return still();
+		const width = row.getBoundingClientRect().width / scale;
+		if (width <= node.clientWidth + 0.5) return still();
 		// The row's own gap between its items closes the loop too, so the join never shows.
-		set(node, 'column-gap', (parseFloat(getComputedStyle(row).columnGap) || 0) + 'px');
+		const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+		set(node, 'column-gap', gap + 'px');
 		if (!copy || !fresh) {
 			copy?.remove();
 			copy = row.cloneNode(true);
@@ -493,8 +509,8 @@ export function marquee(node, options) {
 			node.append(copy);
 			fresh = true;
 		}
-		// The distance from the row's start to its copy's, whichever way the row runs.
-		const distance = (copy.getBoundingClientRect().left - row.getBoundingClientRect().left) / scale;
+		// The distance from the row's start to its copy's: one row and its gap, towards the end of a line as it runs.
+		const distance = (width + gap) * (getComputedStyle(node).direction === 'rtl' ? -1 : 1);
 		const pace = ${MARQUEE_PACE} * ${APPEAR_TIMING.standard.duration} / duration();
 		set(node, '--so-marquee-shift', -distance + 'px');
 		set(node, '--so-marquee-duration', (Math.abs(distance) / pace).toFixed(2) + 's');
