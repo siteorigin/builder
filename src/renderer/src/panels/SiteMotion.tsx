@@ -49,7 +49,11 @@ function choose(change: Partial<SiteMotion> | null, label: string): Promise<bool
   return queue.then(() => done);
 }
 
-const describe = (m: SiteMotion) => (m.entrance === 'none' ? `no entrance, ${SPEED_LABELS[m.speed]} speed` : `${APPEAR_LABELS[m.entrance]}, ${SPEED_LABELS[m.speed]} speed`);
+/** Remove the site's own motion style, so it follows its theme's again: queued behind any choice still saving. */
+export const resetSiteMotion = () => choose(null, 'Use the theme’s motion');
+
+/** A motion style as Site styles words it ("Lift, Standard speed"). */
+export const describe = (m: SiteMotion) => (m.entrance === 'none' ? `no entrance, ${SPEED_LABELS[m.speed]} speed` : `${APPEAR_LABELS[m.entrance]}, ${SPEED_LABELS[m.speed]} speed`);
 
 /** The reset mark Site styles puts on a changed value, as it draws it there. */
 export type MotionReset = (props: { label: string; theme: string; onReset: () => Promise<boolean> }) => ReactNode;
@@ -80,7 +84,7 @@ export function SiteMotionControls({ state, reset }: { state: ProjectState; rese
                   theme switched to later would otherwise find masked. */}
               <span>{theme ? `Changed from ${themeName}’s default` : `Set for this site; ${themeName} has no motion of its own`}</span>
               {theme && ` (${describe(theme)})`}.
-              {reset({ label: 'Motion', theme: theme ? `motion, ${describe(theme)}` : 'motion, none', onReset: () => choose(null, 'Use the theme’s motion') })}
+              {reset({ label: 'Motion', theme: theme ? `motion, ${describe(theme)}` : 'motion, none', onReset: resetSiteMotion })}
             </>
           )}
         </p>

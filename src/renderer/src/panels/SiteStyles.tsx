@@ -31,7 +31,9 @@ import { useDeviceDark } from '../lib/appearance';
 import { usePanelHidden, useShownValue } from '../lib/hideable';
 import { CustomTokens } from './CustomTokens';
 import { FontSelect, familyName } from './FontSelect';
-import { SiteMotionControls } from './SiteMotion';
+import { SiteMotionControls, describe as describeMotion, resetSiteMotion } from './SiteMotion';
+import { siteMotion } from '@shared/motion';
+import { themeMotion } from '@catalogue/motion';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, shadeFor, useContrastStatus } from './ContrastNotes';
 import { evaluatePairs, type ContrastPair, type ForegroundSuggestion } from '@shared/contrast';
@@ -969,6 +971,10 @@ export function SiteStyles() {
     openSection('tok-layout', { focus: `${at} :is(input, select, button:not(.reset-dot))` });
   };
   const changedIds = tokens.map((t) => t.id).filter(changed);
+  // The site's own motion style, which Review lists beside them and Reset all removes (token.resetAll, #3510).
+  const ownMotion = siteMotion(st.tokens);
+  const changesCount = changedIds.length + (ownMotion ? 1 : 0);
+  const themeMotionWords = ((m) => (m ? describeMotion(m) : 'none'))(themeMotion(st.site.themeId));
   // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
   // only brought by imported components, for a palette never turned on, are not one.
   const remakesDark = !!st.tokens.darkOverrides && !st.tokens.darkPending;
@@ -976,7 +982,7 @@ export function SiteStyles() {
     const panel = e.currentTarget.closest('.ss');
     const trigger = e.currentTarget;
     // The site's own motion style goes back to the theme's too (token.resetAll).
-    const n = changedIds.length + (st.tokens.motion !== undefined ? 1 : 0);
+    const n = changesCount;
     // It resets whatever the project holds, so it is refused if that moved on from what Review listed.
     void applyOps([{ type: 'token.resetAll' }], 'Use theme defaults', undefined, snap.revision).then((ok) => ok && say(`${plural(n, 'change', 'changes')} put back to ${theme.name}.${remakesDark ? ' Dark colors remade from the light ones.' : ''} You can undo this.`));
     // The changes bar goes with the reset: focus moves to the theme, the next thing down, not back to the top.
@@ -1794,11 +1800,11 @@ export function SiteStyles() {
           changedCount={changedIds.length}
           say={say}
           changes={
-        changedIds.length > 0 && (
+        changesCount > 0 && (
           <div className="ss-changes">
             <div className="ss-changes-row">
               <span>
-                <strong>{changedIds.length} changed</strong>
+                <strong>{changesCount} changed</strong>
                 <span className="sr-only"> from {theme.name}</span>
               </span>
               <button className="btn btn-sm" aria-expanded={reviewing} aria-controls={reviewId} onClick={() => setReviewing(!reviewing)}>
@@ -1832,6 +1838,19 @@ export function SiteStyles() {
                     </li>
                   );
                 })}
+              {reviewing && ownMotion && (
+                <li key="motion">
+                  <button type="button" className="link-btn ss-review-name" onClick={() => openSection('tok-motion', { focus: '.ss-motion select' })}>
+                    Motion
+                    <span className="sr-only">, go to it</span>
+                  </button>
+                  <span className="ss-review-vals">
+                    {describeMotion(ownMotion)}
+                    <span className="ss-review-was">{` · theme ${themeMotionWords}`}</span>
+                  </span>
+                  <ResetDot label="Motion" theme={`motion, ${themeMotionWords}`} onReset={resetSiteMotion} />
+                </li>
+              )}
               {reviewing && (
                 <li className="ss-review-all">
                   {/* The bulk reset lives with the list it acts on, and names the values it goes back to. */}
