@@ -32,7 +32,10 @@ const MAX_PHOTO_BYTES = 64 * MB;
 const MAX_FILE_BYTES = 25 * MB;
 
 const NOT_A_PICTURE = 'This is not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image.';
-const LOCAL = 'This address leads to this computer or the local network, which images are never imported from.';
+const LOCAL = 'Images can’t be imported from this computer or the local network. Add the file with Add images, or use a public web address.';
+/** A page where a picture was expected: the commonest mistake, pasting the address of the page an image is on. */
+const A_PAGE = 'This address is a web page, not a JPEG, PNG, WebP, GIF, AVIF, SVG or HEIC image. Copy the address of the image itself.';
+const PAGE_START = /^\uFEFF?\s*<(?:!doctype\s+html|html)[\s>]/i;
 /**
  * How long an SVG may take to check. One made to be slow to read would hold the whole app, here and again when the
  * importer reads it, so it is stopped (the limit reaches into a regular expression still running) and refused.
@@ -83,7 +86,8 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
   const type = photoType(bytes);
   if (!type) {
     const named = mime !== 'text/html' && /\.svg$/i.test(new URL(url).pathname);
-    if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(bytes.toString('utf8', 0, 4096))) return { problem: NOT_A_PICTURE };
+    const head = bytes.toString('utf8', 0, 4096);
+    if (mime !== 'image/svg+xml' && !named && !SVG_ROOT.test(head)) return { problem: mime === 'text/html' || PAGE_START.test(head) ? A_PAGE : NOT_A_PICTURE };
     if (bytes.length > MAX_FILE_BYTES) return { problem: tooLarge(MAX_FILE_BYTES) };
     try {
       runInNewContext('check()', { check: () => void sanitizeSvg(bytes) }, { timeout: SVG_CHECK_MS });
@@ -102,20 +106,23 @@ function pictureIn(bytes: Buffer, mime: string, url: string): { ext: string } | 
   return { ext };
 }
 
-const tooLarge = (max: number) => `This image is larger than ${max / MB} MB.`;
+const tooLarge = (max: number) => `This image is larger than ${max / MB} MB. Use a smaller copy.`;
 
 /** Why a picture could not be fetched, from what the fetcher said. */
 function failure(url: string, e: unknown): string {
   const { host } = new URL(url);
-  if (!(e instanceof AdapterError)) return `${host} could not be reached.`;
+  if (!(e instanceof AdapterError)) return `${host} could not be reached. Check your connection and try again.`;
   const detail = e.detail ?? '';
   if (e.code === 'too-large') return tooLarge(MAX_PHOTO_BYTES);
   const status = /\((\d{3})\)/.exec(detail)?.[1];
-  if (status) return status === '404' || status === '410' ? `There is no image at this address (${host} answered ${status}).` : `${host} did not send the image (it answered ${status}).`;
+  if (status === '404' || status === '410') return `There is no image at this address (${host} answered ${status}). Check it was copied whole.`;
+  // Refused: the site keeps its pictures from other apps, though a browser on it may still save one.
+  if (status === '401' || status === '403') return `${host} did not send the image (it answered ${status}). Save it from your browser, then add the file.`;
+  if (status) return `${host} did not send the image (it answered ${status}).`;
   if (/could not be found/.test(detail)) return `${host} could not be found. Check the address.`;
   if (/local network/.test(detail)) return LOCAL;
   if (/redirects too often/.test(detail)) return `${host} redirects too many times.`;
-  if (e.code === 'network') return `${host} could not be reached.`;
+  if (e.code === 'network') return `${host} could not be reached. Check your connection and try again.`;
   // The address check's own words, for a hop a redirect led to.
   return detail || `${host} did not send the image.`;
 }
@@ -161,7 +168,7 @@ async function one(url: string, dir: string, signal: AbortSignal, opts: UrlImage
     return { url, path };
   } catch (e) {
     if (signal.aborted) return { url, problem: 'Canceled.' };
-    if (timer.aborted) return { url, problem: `${new URL(hop).host} took too long to send the image.` };
+    if (timer.aborted) return { url, problem: `${new URL(hop).host} took too long to send the image. Try again.` };
     if ((e as NodeJS.ErrnoException).syscall) return { url, problem: 'The image could not be saved on this computer.' };
     return { url, problem: failure(hop, e) };
   } finally {

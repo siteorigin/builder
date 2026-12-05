@@ -102,7 +102,7 @@ describe('the addresses an image may be imported from', () => {
     try {
       // The fetcher's own look at the name found a public address; the connection finds this computer.
       const rebound = createFetchImage(async () => [{ address: '93.184.216.34' }], createGuardedFetch(here));
-      expect(await get([`http://example.com:${port}/logo`], rebound)).toEqual([{ url: `http://example.com:${port}/logo`, problem: `example.com:${port} could not be reached.` }]);
+      expect(await get([`http://example.com:${port}/logo`], rebound)).toEqual([{ url: `http://example.com:${port}/logo`, problem: `example.com:${port} could not be reached. Check your connection and try again.` }]);
       expect(reached).toBe(0);
       // A translator of this network's own makes a public-looking IPv6 address lead to a private IPv4 one.
       const nat64 = throughTranslator(async (host) => [{ address: host === 'ipv4only.arpa' ? '2a00:1:2:3:4:5:c000:aa' : '2a00:1:2:3:4:5:c0a8:101' }]);
@@ -183,11 +183,11 @@ describe('the images downloaded', () => {
     expect(await problemOf(url, { [url]: { type: 'image/png', body: png.subarray(0, 40) } })).toMatch(/incomplete/);
     expect(await problemOf(url, { [url]: { type: 'image/png' } })).toMatch(/empty/);
     expect(await problemOf(url, { [url]: { type: 'image/svg+xml', body: text(SVG.slice(0, -6)) } })).toMatch(/SVG can’t be imported: it is incomplete/);
-    expect(await problemOf(url, { [url]: { type: 'image/png', body: png, length: 65 * 1024 * 1024 } })).toBe('This image is larger than 64 MB.');
-    expect(await problemOf(url, { [url]: { status: 404 } })).toBe('There is no image at this address (example.com answered 404).');
+    expect(await problemOf(url, { [url]: { type: 'image/png', body: png, length: 65 * 1024 * 1024 } })).toBe('This image is larger than 64 MB. Use a smaller copy.');
+    expect(await problemOf(url, { [url]: { status: 404 } })).toBe('There is no image at this address (example.com answered 404). Check it was copied whole.');
     expect(await problemOf(url, { [url]: { status: 403 } })).toMatch(/answered 403/);
     expect(await problemOf(url, { [url]: { to: url } })).toMatch(/redirects too many times/);
-    expect(await problemOf(url, {})).toBe('example.com could not be reached.');
+    expect(await problemOf(url, {})).toBe('example.com could not be reached. Check your connection and try again.');
     expect(await problemOf(url, {}, { 'example.com': null })).toMatch(/could not be found/);
   });
 
@@ -196,7 +196,7 @@ describe('the images downloaded', () => {
     const big = new Uint8Array(25 * 1024 * 1024 + 1);
     big.set(webp);
     const url = 'https://example.com/a.webp';
-    expect(await problemOf(url, { [url]: { type: 'image/webp', body: big } })).toBe('This image is larger than 25 MB.');
+    expect(await problemOf(url, { [url]: { type: 'image/webp', body: big } })).toBe('This image is larger than 25 MB. Use a smaller copy.');
   });
 
   it('fetches four at a time, and begins none after a release', async () => {
@@ -213,7 +213,7 @@ describe('the images downloaded', () => {
 
   it('gives up on a server that stalls, and takes no more than its limit at once', async () => {
     const stalled: ImageFetcher = () => new Promise(() => undefined);
-    expect(await get(['https://example.com/a.png'], stalled, temp(), undefined, 20)).toEqual([{ url: 'https://example.com/a.png', problem: 'example.com took too long to send the image.' }]);
+    expect(await get(['https://example.com/a.png'], stalled, temp(), undefined, 20)).toEqual([{ url: 'https://example.com/a.png', problem: 'example.com took too long to send the image. Try again.' }]);
     const { fetchImage } = web({});
     expect(await get(Array.from({ length: MAX_URL_IMAGES + 5 }, (_, i) => `https://example.com/${i}.png`), fetchImage)).toHaveLength(MAX_URL_IMAGES);
     expect(await get('https://example.com/a.png', fetchImage)).toEqual([]);

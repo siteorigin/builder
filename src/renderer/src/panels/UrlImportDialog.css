@@ -1,9 +1,41 @@
 @layer components {
   /* ---------- Import from URL (Assets, #3283) ----------
-   * One address a line, each whole on its line (the field scrolls sideways). Why each failed sits under the field: its
-   * address, where there is more than one, over the reason. */
-  .url-import-text { min-height: 104px; resize: vertical; font-size: 13px; }
-  .url-import-problems { display: flex; flex-direction: column; gap: 6px; }
-  .url-import-problems p { margin: 0; }
-  .url-import-problems b { display: block; font-weight: 500; color: var(--text-2); overflow-wrap: anywhere; }
+   * One address a line, each whole on its line (the field scrolls sideways). Under the field, the error counts what
+   * failed, and a list says which: a row for each, in the field's order, its alert glyph, its line, the address and the
+   * reason under it. A row puts the cursor on its line. Rows are rows, not cards: no edge, a --hover fill. */
+  /* It grows with its lines (the textarea's field-sizing) to its 260px cap, so it needs no grip: a grip beside the sideways
+   * scrollbar sits on a square of the platform's white, in dark too. */
+  .url-import-text { min-height: 104px; resize: none; font-size: 13px; scrollbar-color: var(--border-control) transparent; }
+  /* With problems listed under it, the field stays short enough that the rows are in view beside it. */
+  .url-import-text[aria-invalid='true'] { max-height: 156px; }
+  /* The note under the field holds two lines whatever it says, so the dialog keeps its height as a download starts. */
+  .url-import .field > .field-hint { min-height: 2lh; }
+
+  .url-import-count { font-size: 12px; font-weight: 400; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .url-import-count.over { color: var(--text-2); }
+
+  .url-import-problems { display: flex; flex-direction: column; gap: 1px; margin: 4px -8px 0; padding: 0; list-style: none; }
+  .url-import-problem {
+    display: grid; grid-template-columns: 13px auto minmax(0, 1fr); column-gap: 8px; row-gap: 1px; align-items: baseline;
+    width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-sm); background: none; text-align: left;
+    font: inherit; font-size: 12px; line-height: 1.4; color: var(--text); cursor: pointer;
+  }
+  .url-import-problem:hover { background: var(--hover); }
+  .url-import-problem:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .url-import-problem > svg { align-self: start; width: 13px; height: 13px; margin-top: 2px; color: var(--red); }
+  .url-import-line { color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .url-import-address { font-weight: 500; overflow-wrap: anywhere; }
+  .url-import-reason { grid-column: 3; color: var(--red); }
+
+  /* What the last import added, coming back with what it did not: neutral ink, a check and words. */
+  .url-import-added { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--panel-2); font-size: 12px; color: var(--text-2); }
+  .url-import-added svg { flex: none; width: 14px; height: 14px; }
+
+  /* A download that could not start: about the whole list, not any address, so it is not the field's error. */
+  .url-import-failed { margin: 8px 0 0; }
+
+  /* The footer's left: the key that imports, quiet; while downloading, what is happening, in ink that reads (the
+   * button beside it is drawn unavailable, in --disabled-ink). */
+  .url-import-foot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .url-import-foot.url-import-busy { color: var(--text-2); }
 }

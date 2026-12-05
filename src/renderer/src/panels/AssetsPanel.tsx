@@ -789,9 +789,12 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [fontLibrary, setFontLibrary] = useState(false);
   // Import from URL, with the addresses it opens on (#3283).
   const [urlImport, setUrlImport] = useState<{ opening: string; draft: UrlImportDraft } | null>(null);
+  // The addresses in it when it was last closed, for this project: it opens on them again, so closing loses nothing.
+  const urlKept = useRef<{ opening: string; text: string } | null>(null);
   const openUrlImport = () => {
     const opening = getState().snapshot?.workspaceKey;
-    if (opening) setUrlImport({ opening, draft: { text: '', problems: [] } });
+    const text = urlKept.current?.opening === opening ? urlKept.current.text : '';
+    if (opening) setUrlImport({ opening, draft: { text, problems: [] } });
   };
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
   const [adding, setAdding] = useState(false);
@@ -1181,23 +1184,37 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const here = () => getState().snapshot?.workspaceKey === opening;
     setUrlImport(null);
     let went = false;
+    // What the import added, by the records new since, as its own notice counts them: a picture already in the library,
+    // or one left out in the review, is not.
+    const before = new Set(Object.keys(getState().snapshot?.state.assets.assets ?? {}));
     try {
       if (here()) went = await addImages(paths);
     } finally {
       release();
     }
+    // Added up over the goes this dialog has made.
+    const added = (draft.added ?? 0) + Object.keys(getState().snapshot?.state.assets.assets ?? {}).filter((id) => !before.has(id)).length;
     const failed = draft.problems;
-    if (went && !failed.length) return;
+    // Past the limit, the addresses not sent wait in the dialog for the next go.
+    const waiting = draft.waiting ?? [];
+    if (went && !failed.length && !waiting.length) {
+      urlKept.current = null;
+      return;
+    }
     // After the import has placed the focus (a frame later), so it stays in the dialog.
     requestAnimationFrame(() => {
       if (!here()) return;
       // Another dialog opened meanwhile keeps its place: what failed is said instead.
-      if (!document.querySelector('[role="dialog"]')) setUrlImport({ opening, draft: went ? { text: failed.map((p) => p.url).join('\n'), problems: failed } : draft });
+      if (!document.querySelector('[role="dialog"]')) setUrlImport({ opening, draft: went ? { text: [...failed.map((p) => p.url), ...waiting].join('\n'), problems: failed, added, waiting } : { ...draft, waiting: [] } });
       else {
+        // The dialog can't come back now: what is left is kept for the next time it opens.
+        const left = went ? [...failed.map((p) => p.url), ...waiting].join('\n') : draft.text;
+        urlKept.current = left.trim() ? { opening, text: left } : null;
         // Without what may be private in an address (a sign-in, a query): the notice stays until it is dismissed.
         const plain = (url: string) => (URL.canParse(url) ? new URL(url).host + new URL(url).pathname : 'an address');
         const why = failed.length ? `Not imported: ${failed.map((p) => `${plain(p.url)} (${p.problem.replace(/\.$/, '')})`).join(', ')}.` : '';
-        toast([went ? '' : 'The images were not imported because another dialog is open. Import them again once it is closed.', why].filter(Boolean).join(' '), 'error');
+        const later = went && waiting.length ? `${plural(waiting.length, 'more address was', 'more addresses were')} not imported: import them from URL again.` : '';
+        toast([went ? '' : 'The images were not imported because another dialog is open. Import them again once it is closed.', why, later].filter(Boolean).join(' '), 'error');
       }
     });
   };
@@ -2343,7 +2360,14 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     <>
       {/* Outside what takes dropped files: one dropped on the dialog is not for the panel. */}
       {urlImport && urlImport.opening === snap.workspaceKey && (
-        <UrlImportDialog draft={urlImport.draft} onClose={() => setUrlImport(null)} onDownloaded={(...got) => void importDownloaded(urlImport.opening, ...got)} />
+        <UrlImportDialog
+          draft={urlImport.draft}
+          onClose={(text) => {
+            urlKept.current = text.trim() ? { opening: urlImport.opening, text } : null;
+            setUrlImport(null);
+          }}
+          onDownloaded={(...got) => void importDownloaded(urlImport.opening, ...got)}
+        />
       )}
       {/* Files can be dropped on the head too: it is part of the panel the drop overlay covers. */}
       <div className="panel-head asset-head" {...dropProps}>

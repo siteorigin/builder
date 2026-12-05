@@ -245,15 +245,24 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       // One that fails alone stays, with why, and imports nothing.
       await field.fill('https://example.com/bad.png');
       await dialog.getByRole('button', { name: 'Import image' }).click();
-      await dialog.getByRole('alert').getByText('There is no image at this address.').waitFor();
+      await dialog.locator('.field-error').getByText('There is no image at this address.').waitFor();
       expect(await field.getAttribute('aria-invalid')).toBe('true');
       expect(await calls('project.importAssets')).toEqual([]);
       // Edited, it is no longer the address that failed; one still there keeps its reason.
       await field.fill('https://example.com/bad.png\nhttps://example.com/bad2.png');
       await dialog.getByRole('button', { name: 'Import 2 images' }).click();
-      await dialog.locator('.url-import-problems p').nth(1).waitFor();
+      await dialog.locator('.url-import-problem').nth(1).waitFor();
+      // Every address failed: the button retries them.
+      expect(await dialog.getByRole('button', { name: 'Try again' }).isEnabled()).toBe(true);
       await field.fill('https://example.com/better.png\nhttps://example.com/bad2.png');
-      expect(await dialog.locator('.url-import-problems p').allTextContents()).toEqual(['https://example.com/bad2.pngThere is no image at this address.']);
+      // Each problem is a row naming its line, which it selects in the field.
+      expect(await dialog.locator('.url-import-problem').allTextContents()).toEqual(['Line 2, https://example.com/bad2.png: There is no image at this address.']);
+      await dialog.locator('.url-import-problem').click();
+      const selected = await field.evaluate((e) => {
+        const t = e as unknown as { value: string; selectionStart: number; selectionEnd: number };
+        return t.value.slice(t.selectionStart, t.selectionEnd);
+      });
+      expect(selected).toBe('https://example.com/bad2.png');
       // A file dropped on the dialog is not for the panel behind it.
       await field.evaluate((e) => {
         const w = globalThis as unknown as { DataTransfer: new () => { items: { add(f: unknown): void } }; File: new (b: string[], n: string) => unknown; DragEvent: new (t: string, o: unknown) => unknown };
@@ -272,20 +281,29 @@ describe.skipIf(!browserInstalled)('the five asset kind tabs fit the sidebar (#2
       await dialog.getByText('There is no image at this address.').waitFor();
       expect(await field.inputValue()).toBe('https://example.com/bad.png');
       expect(await field.evaluate((e) => e === (e as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
-      // Closed while a download is under way, it is called off and nothing is imported.
+      // Stopped while a download is under way, it is called off, and the address stays with its reason to edit.
       await page.evaluate(`window.answers['project.downloadImages'] = (batch, urls) => new Promise((done) => (window.finish = () => done(urls.map((url) => ({ url, path: '/tmp/d/late.png' })))))`);
-      await dialog.getByRole('button', { name: 'Import image' }).click();
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.getByRole('button', { name: 'Try again' }).click();
+      await dialog.getByRole('button', { name: 'Stop' }).click();
+      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 4');
+      expect(await field.inputValue()).toBe('https://example.com/bad.png');
+      expect(await field.getAttribute('readonly')).toBe(null);
+      await dialog.getByText('There is no image at this address.').waitFor();
+      // Closed while one is under way, it is called off and nothing is imported.
+      await dialog.getByRole('button', { name: 'Try again' }).click();
+      await dialog.locator('.modal-head').getByRole('button', { name: 'Close' }).click();
       await dialog.waitFor({ state: 'detached' });
       await page.evaluate('window.finish()');
-      expect(await calls<unknown[]>('project.releasePastedImages')).toHaveLength(4);
+      expect(await calls<unknown[]>('project.releasePastedImages')).toHaveLength(5);
       expect(await calls<unknown[]>('project.importAssets')).toHaveLength(1);
       // The ordinary import's review closed: nothing is added, and the addresses are all back.
       await page.evaluate(`Object.assign(window.answers, { 'project.downloadImages': (batch, urls) => urls.map((url) => ({ url, path: '/tmp/d/big.png' })), 'project.reviewImport': () => null })`);
       await page.getByRole('button', { name: 'Import from URL' }).click();
+      // It opens on the addresses it was closed with.
+      expect(await field.inputValue()).toBe('https://example.com/bad.png');
       await field.fill('https://example.com/big.png');
       await dialog.getByRole('button', { name: 'Import image' }).click();
-      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 5');
+      await page.waitForFunction('window.calls["project.releasePastedImages"].length === 6');
       await field.waitFor();
       expect(await field.inputValue()).toBe('https://example.com/big.png');
       expect(await calls<unknown[]>('project.importAssets')).toHaveLength(1);
