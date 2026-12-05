@@ -4,7 +4,7 @@
  * Covers a development build (no shipped tools) and a packaged one (a cache shipped with the app).
  */
 import { createRequire } from 'node:module';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, promises as fsp, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -160,11 +160,16 @@ beforeEach(() => {
   for (const f of ['package.json', 'package-lock.json']) copyFileSync(join(starter, f), join(project, f));
   npm.install = installer(needed);
 });
-/** npm installing `packages` into a folder, as far as setup can tell. */
-const installer = (packages: typeof needed) => (dir: string) => {
+/**
+ * npm installing `packages` into a folder, as far as setup can tell. Done (`whole`), it writes its record of what it
+ * installed last, from the folder's lock, as npm does (`node_modules/.package-lock.json`).
+ */
+const installer = (packages: typeof needed, whole = true) => (dir: string) => {
+  const installed: string[] = [];
   for (const p of packages) if (!npm.skip.includes(p.location)) {
     mkdirSync(join(dir, p.location), { recursive: true });
     writeFileSync(join(dir, p.location, 'package.json'), '{}');
+    installed.push(p.location);
     if (p.native) writeFileSync(join(dir, p.location, 'binding.node'), 'native code');
     if (p.location === 'node_modules/svelte') {
       // A native module in a package npm does not count as a native tool (as fsevents, made only for macOS, is not).
@@ -172,6 +177,11 @@ const installer = (packages: typeof needed) => (dir: string) => {
       writeFileSync(join(dir, p.location, 'build', 'Release', 'watcher.node'), 'native code');
     }
   }
+  if (!whole || !existsSync(join(dir, 'package-lock.json'))) return;
+  const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
+  const record = { name: lock.name, version: lock.version, lockfileVersion: 3, requires: true, packages: Object.fromEntries(installed.map((l) => [l, lock.packages[l]])) };
+  mkdirSync(join(dir, 'node_modules'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules', '.package-lock.json'), JSON.stringify(record, null, 2));
 };
 afterEach(() => {
   vi.restoreAllMocks();
@@ -372,6 +382,91 @@ describe('a development build, with no tools shipped', () => {
     abort.abort();
     await expect(done).rejects.toThrow('Canceled');
     expect(npm.runs).toEqual([]);
+  });
+});
+
+describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
+  const cache = () => join(project, '.siteorigin', 'cache');
+  const lockFile = () => join(project, 'package-lock.json');
+  const editLock = (edit: (lock: { packages: Record<string, Record<string, unknown>> }) => void) => {
+    const lock = JSON.parse(readFileSync(lockFile(), 'utf8'));
+    edit(lock);
+    writeFileSync(lockFile(), JSON.stringify(lock, null, 2));
+  };
+
+  for (const [what, lose] of [
+    ['missing', () => rmSync(cache(), { recursive: true, force: true })],
+    ['renamed by iCloud', () => renameSync(cache(), `${cache()} 2`)],
+    ['emptied', () => rmSync(marker())],
+    ['recreated', () => (rmSync(cache(), { recursive: true, force: true }), mkdirSync(cache(), { recursive: true }), writeFileSync(join(cache(), 'routes.json'), '{}'))]
+  ] as const) {
+    it(`finds tools installed for the current lock set up, with nothing installed, when the cache is ${what}`, async () => {
+      await install();
+      const runs = npm.runs.length;
+      lose();
+      expect(existsSync(marker())).toBe(false);
+      expect(await dependenciesReady(project)).toBe(true);
+      expect(npm.runs).toHaveLength(runs);
+    });
+  }
+
+  it('sets up again tools installed for a lock that has changed since', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      const svelte = lock.packages['node_modules/svelte'];
+      lock.packages['node_modules/svelte'] = { ...svelte, version: '5.59.2', resolved: String(svelte.resolved).replace('5.59.1', '5.59.2'), integrity: 'sha512-changed' };
+    });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools whose lock gained a package they lack', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      lock.packages['node_modules/zod'] = { version: '4.1.0', resolved: 'https://registry.npmjs.org/zod/-/zod-4.1.0.tgz', integrity: 'sha512-zod', dev: true, license: 'MIT' };
+    });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools whose package.json names packages the lock does not', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    writeFileSync(join(project, 'package.json'), readFileSync(join(project, 'package.json'), 'utf8').replace('"private": true', '"private": true, "dependencies": { "zod": "4.1.0" }'));
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools with a package missing', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    rmSync(join(project, 'node_modules', 'svelte'), { recursive: true, force: true });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools missing the native build tool this computer needs', async () => {
+    expect(needed.map((p) => p.location)).toContain(binding);
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    rmSync(join(project, binding), { recursive: true, force: true });
+    // Gone from npm's record too, as when npm could not fetch it and skipped it.
+    const record = join(project, 'node_modules', '.package-lock.json');
+    const hidden = JSON.parse(readFileSync(record, 'utf8'));
+    delete hidden.packages[binding];
+    writeFileSync(record, JSON.stringify(hidden));
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('never finds an install stopped part way set up, whatever happened to the cache (#1395)', async () => {
+    await install();
+    // npm ci empties node_modules first, then installs some of the packages before it fails.
+    npm.atSpawn = () => {
+      for (const entry of readdirSync(join(project, 'node_modules'))) rmSync(join(project, 'node_modules', entry), { recursive: true, force: true });
+      installer(needed.slice(0, 5), false)(project);
+    };
+    npm.results.push({ code: 1, stderr: 'npm error code ENOSPC\nnpm error nospc no space left on device\n' });
+    await expect(install()).rejects.toThrow(/ENOSPC/);
+    rmSync(cache(), { recursive: true, force: true });
+    expect(await dependenciesReady(project)).toBe(false);
   });
 });
 
