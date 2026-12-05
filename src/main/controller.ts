@@ -17,7 +17,7 @@ import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { WebServerHostReport } from '@shared/web-server-app';
-import type { AppSettings, ComponentCopy, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
+import type { AppSettings, ComponentCopy, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -29,7 +29,7 @@ import { isExternalRedirect } from '@shared/redirects';
 import { applyOperations, sourceHash } from '@engine/apply';
 import { formNameNotes, searchSocketNote, websiteForm, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { formPrint, formTestPages, hostFormNotes, websiteForms, withHostFormNotes } from '@engine/website-forms';
-import { exportedCounts } from '../renderer/src/lib/export-summary';
+import { builtStore, exportedCounts, siteOwnRoutes } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
 import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
 import { holdingState, HOLDING_PAGE_CLASS, isHoldingWebsite } from '@generator/holding';
@@ -277,7 +277,7 @@ import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, endpointDigests, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
 import { envValueWarning } from './project/env-value-warning';
 import { changeEndpointVariable, LocalEnvReferenceError, localEnvOverride, publicEnvAlias, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, readLocalEnvValues, readPublicEnvValues, type EnvChange } from './project/endpoint-env';
-import { listShopifyCatalogue } from './shopify-catalogue';
+import { CATALOGUE_COUNT_MS, countShopifyCatalogue, listShopifyCatalogue } from './shopify-catalogue';
 import { sameValue } from '@shared/same';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, endpointProbe, newEndpointParams, type EndpointFile } from '@shared/endpoints';
@@ -7267,6 +7267,36 @@ export class Controller {
     }
   }
 
+  /**
+   * How many of the open project's store's products and collections a static website's build would make pages of, for
+   * the Export dialog's summary (#3605), counted with the connection the project holds. Its answer is given only while
+   * the project, and its connection, are still the ones it was asked of; a store that takes longer than
+   * CATALOGUE_COUNT_MS leaves the summary uncounted. `id` names it to stop with stopShopifyCatalogue.
+   */
+  async shopifyCatalogueCount(opening: unknown, id?: unknown): Promise<ShopifyCatalogueCount> {
+    const at = this.shopifySession(opening);
+    if ('message' in at) return { ok: false, message: at.message };
+    const s = at.s;
+    const connection = s.state.site.shopify;
+    if (!isShopifyConnection(connection)) return { ok: false, message: 'The site is not connected to a Shopify store.' };
+    const job = new AbortController();
+    const named = typeof id === 'string' && id ? id : newId('shopify');
+    this.shopifyListings.get(named)?.abort();
+    this.shopifyListings.set(named, job);
+    this.shopifyRuns.add(job);
+    const timer = setTimeout(() => job.abort(), CATALOGUE_COUNT_MS);
+    try {
+      const answer = await countShopifyCatalogue(connection, { signal: job.signal });
+      if (!this.stillOpen(s, opening)) return { ok: false, message: 'The project was closed before the store answered.', stopped: true };
+      if (!sameValue(s.state.site.shopify, connection)) return { ok: false, message: 'The site’s store connection changed before the store answered.' };
+      return answer;
+    } finally {
+      clearTimeout(timer);
+      this.shopifyRuns.delete(job);
+      if (this.shopifyListings.get(named) === job) this.shopifyListings.delete(named);
+    }
+  }
+
   /** Call off the store's listing asked for with `id`. */
   stopShopifyCatalogue(id: unknown) {
     if (typeof id === 'string') this.shopifyListings.get(id)?.abort();
@@ -13752,8 +13782,16 @@ export class Controller {
     const relative = notFoundAddressWarning(notFound);
     if (relative) notes.push({ message: relative, destination: { kind: 'site', field: 'notFound' } });
     const pages = live.site.pageOrder.length;
-    // In the Export dialog's words: "3 pages and 3 entries from Posts".
-    const exported = exportedCounts(pages, siteEntries(live));
+    // The store's pages the build made (#3605), by their files under the folder the pages are in: a static website's
+    // product and collection pages, none of a Node.js server's, which makes them as visitors open them. A file of the
+    // site's own in static/, copied in beside them, is none of them.
+    // Pages outside the folder the build was read in are none of its.
+    const homeFile = builtRel(join(pagesRoot, 'index.html'));
+    const pagesPrefix = homeFile.slice(0, -'index.html'.length);
+    const madePages = homeFile ? [...builtPages.keys()].flatMap((rel) => (rel.startsWith(pagesPrefix) && !isPlainFile(join(project, 'static', ...rel.slice(pagesPrefix.length).split('/'))) ? [rel.slice(pagesPrefix.length)] : [])) : [];
+    const store = builtStore(live.site, siteOwnRoutes(live), madePages);
+    // In the Export dialog's words: "3 pages and 3 entries from Posts", "3 pages and the shop, with pages for 48 products".
+    const exported = exportedCounts(pages, siteEntries(live), store);
     // A page can fail only in a browser (a code component's $effect that writes what it reads never runs while the site
     // is built), when SvelteKit puts the site's error page in place of all of it: each page is opened as a visitor's
     // browser opens it, before anything is delivered (#1534). A review build is pictured, and shows it there.

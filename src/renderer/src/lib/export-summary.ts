@@ -1,10 +1,15 @@
-import { hasArchivePages, isDraftEntry, type SiteEntry } from '@shared/collections';
+import { hasArchivePages, isDraftEntry, routeOwners, type SiteEntry } from '@shared/collections';
+import { resolveRedirects } from '@shared/redirects';
 import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { sampleEntries } from './template-view';
 import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding } from '@engine/sample-content';
+import { hasStorefront } from '@engine/storefront-templates';
+import { runsOnNode } from '@shared/deploy-target';
+import { STOREFRONT_PAGES } from '@shared/storefront/routes';
+import type { SiteDoc } from '@shared/types';
 
 /** More pages than this are counted, with the full lists one click away, so they never push the export choices out of view. */
 const LONG_PAGE_LIST = 6;
@@ -55,6 +60,76 @@ export function draftEntriesSentence(entries: SiteEntry[], also: boolean): strin
   return entries.length ? `${entryCounts(entries, 'draft entry')} ${entries.length === 1 ? 'is' : 'are'} ${also ? 'also ' : ''}left out.` : '';
 }
 
+/** How many of a kind of the store's pages a static website's build makes, and whether the store has more than it makes. */
+export interface CatalogueCount {
+  count: number;
+  more: boolean;
+}
+
+/**
+ * How the website makes a connected Shopify store's pages (#3605): a static website's build makes a page for each
+ * product and collection (`counts`, while the store has been counted), or leaves them to load in visitors' browsers
+ * when its build option is off; a Node.js server makes each from the store as visitors open it. `shop` is whether the
+ * storefront makes the shop's own page, which a page of the author's at its address takes the place of.
+ */
+export type StorePages = { shop: boolean } & ({ by: 'server' } | { by: 'browser' } | { by: 'build'; counts: { products: CatalogueCount; collections: CatalogueCount } | null });
+
+/**
+ * The addresses the website `live` (the published site) holds with content of its own, where the store makes no page:
+ * its pages, entries and collection archives, and the old addresses it keeps working. An old address that leads
+ * nowhere is never written, and holds none.
+ */
+export function siteOwnRoutes(live: ProjectState): string[] {
+  return [...routeOwners(live).flatMap((o) => (o.kind === 'redirect' ? [] : [o.route])), ...resolveRedirects(live, 'website').live.map((r) => r.from)];
+}
+
+/** The addresses the website's own content holds (siteOwnRoutes), to compare as the build does. */
+const ownRoutes = (routes: readonly string[]) => new Set(routes.map((r) => r.toLowerCase()));
+
+/**
+ * How the website makes the store's pages, or null for a website without a store. `routes` are the addresses its own
+ * content holds (routeOwners of the published site): one at /shop/ takes the place of the shop's own page.
+ */
+export function storePagesOf(site: SiteDoc, routes: readonly string[], counts: { products: CatalogueCount; collections: CatalogueCount } | null): StorePages | null {
+  if (!hasStorefront(site)) return null;
+  const shop = !ownRoutes(routes).has(STOREFRONT_PAGES.shop);
+  if (runsOnNode(site)) return { shop, by: 'server' };
+  if (site.storefront?.prerender === false) return { shop, by: 'browser' };
+  return { shop, by: 'build', counts };
+}
+
+/** "48 products and 7 collections", "the first 500 products", leaving out a kind the store has none of. */
+function catalogueCounts(counts: { products: CatalogueCount; collections: CatalogueCount }): string {
+  const kind = ({ count, more }: CatalogueCount, one: string, many: string) => (more ? [`the first ${count} ${many}`] : count ? [`${count} ${count === 1 ? one : many}`] : []);
+  return joinAnd([...kind(counts.products, 'product', 'products'), ...kind(counts.collections, 'collection', 'collections')]);
+}
+
+/** What the website publishes of the store, after its pages and entries ("the shop, with pages for 48 products"), and what it says of the rest. */
+function storeParts(store: StorePages): { published: string; after: string } {
+  const pagesFor = (what: string) => (store.shop ? `the shop, with pages for ${what}` : `pages for ${what} from the store`);
+  if (store.by === 'server') return { published: store.shop ? 'the shop' : '', after: 'The Node.js server makes the store’s product and collection pages as visitors open them.' };
+  if (store.by === 'browser') return { published: store.shop ? 'the shop' : '', after: 'The store’s product and collection pages load in visitors’ browsers.' };
+  // Not counted yet, or the store didn't answer: the build makes what it finds.
+  if (!store.counts) return { published: `${store.shop ? 'the shop, with ' : ''}pages for the store’s products and collections, up to 500 of each`, after: '' };
+  const { products, collections } = store.counts;
+  const listed = catalogueCounts(store.counts);
+  const rest = joinAnd([...(products.more ? ['products'] : []), ...(collections.more ? ['collections'] : [])]);
+  return { published: listed ? pagesFor(listed) : store.shop ? 'the shop' : '', after: rest ? `The store’s other ${rest} load in visitors’ browsers.` : '' };
+}
+
+/** "A and B", or "A, and B" when A already has an "and" in it (a collection's name may). */
+const andAfter = (a: string, b: string) => (a && b ? `${a}${/ and /i.test(a) ? ',' : ''} and ${b}` : a || b);
+
+/**
+ * What the website publishes besides pages, in the sentences that follow the pages': its entries and the store's pages
+ * (#3605), and how the store's other pages are made. Empty when there are neither.
+ */
+export function alsoPublishedText(entries: SiteEntry[], store: StorePages | null): string {
+  const parts = store ? storeParts(store) : { published: '', after: '' };
+  const also = andAfter(entries.length ? entryCounts(entries, 'entry') : '', parts.published);
+  return [also ? `It also publishes ${also}.` : '', parts.after].filter(Boolean).join(' ');
+}
+
 /** "Home", "Home and About", "Home, About and Contact". Pages that share a title are told apart by their address. */
 function listTitles(pages: PageDoc[], all: PageDoc[]): string {
   const key = (p: PageDoc) => p.title.trim().toLowerCase();
@@ -81,13 +156,13 @@ export interface PagesSummaryText {
  * (blog posts, say) counted by their collection after them, so a published post is seen to go out and a draft post to
  * stay behind. A site without entries reads as its pages alone.
  */
-export function pagesSummaryText(plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] }): PagesSummaryText {
+export function pagesSummaryText(plan: { published: PageDoc[]; drafts: PageDoc[]; publishedEntries: SiteEntry[]; draftEntries: SiteEntry[] }, store: StorePages | null = null): PagesSummaryText {
   const { published, drafts, publishedEntries, draftEntries } = plan;
   const all = [...published, ...drafts];
   // Counted, not named, when there are many pages or their names, as the summary would write them, would run long: the
   // website card it is written on stays in view in the dialog's footer.
   const long = all.length > LONG_PAGE_LIST || listTitles(published, all).length + listTitles(drafts, all).length > LONG_TITLES;
-  const alsoPublished = publishedEntriesSentence(publishedEntries);
+  const alsoPublished = alsoPublishedText(publishedEntries, store);
   const line: SummaryLine = {
     lead: `The website publishes ${published.length === 1 ? '1 page' : `${published.length} pages`}${long ? '.' : ':'}`,
     rest: `${long ? '' : ` ${listTitles(published, all)}.`}${alsoPublished && ` ${alsoPublished}`}`
@@ -206,9 +281,42 @@ export function dialogFixLines({ samples, seo, other = 0, content = 0 }: { sampl
   ];
 }
 
-/** What a website export says it published: "3 pages", "3 pages and 3 entries from Posts", as the dialog counts them. */
-export function exportedCounts(pages: number, entries: SiteEntry[]): string {
-  return `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`;
+/**
+ * The store's pages a website export delivered (#3605): whether it has the storefront's shop page, and how many
+ * product and collection pages its build made (none for a Node.js server, which makes them as visitors open them).
+ */
+export interface BuiltStore {
+  shop: boolean;
+  products: number;
+  collections: number;
+}
+
+/**
+ * The store's pages a website build made (#3605), read from its built pages, each by its file under the folder its
+ * pages are in ("products/linen-throw/index.html"): the product and collection pages, apart from any address the site's
+ * own content holds (`routes`: its pages, entries, archives and old addresses), and the shop's own page unless the site
+ * has its own there. Null for a website without a store.
+ */
+export function builtStore(site: SiteDoc, routes: readonly string[], built: Iterable<string>): BuiltStore | null {
+  if (!hasStorefront(site)) return null;
+  const own = ownRoutes(routes);
+  const made = { products: 0, collections: 0 };
+  for (const file of built) {
+    const found = /^(products|collections)\/([^/]+)\/index\.html$/.exec(file);
+    if (found && !own.has(`/${found[1]}/${found[2]}/`.toLowerCase())) made[found[1] as keyof typeof made]++;
+  }
+  return { shop: !own.has(STOREFRONT_PAGES.shop), ...made };
+}
+
+/**
+ * What a website export says it published: "3 pages", "3 pages and 3 entries from Posts", as the dialog counts them,
+ * and the store's pages the build made: "3 pages and the shop, with pages for 48 products and 7 collections".
+ */
+export function exportedCounts(pages: number, entries: SiteEntry[], store: BuiltStore | null = null): string {
+  const counted = `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`;
+  if (!store) return counted;
+  const made = catalogueCounts({ products: { count: store.products, more: false }, collections: { count: store.collections, more: false } });
+  return andAfter(counted, store.shop ? `the shop${made ? `, with pages for ${made}` : ''}` : made ? `pages for ${made} from the store` : '');
 }
 
 /**

@@ -12,11 +12,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ShopifyConnection } from '@shared/shopify/connection';
-import { json, shopifyFetch } from './shopify-fake';
+import { hang, json, shopifyFetch } from './shopify-fake';
 import productsPage1 from './fixtures/shopify/list-products.page-1.json';
 import listCollections from './fixtures/shopify/list-collections.json';
 
-const env = vi.hoisted(() => ({ userData: '', pick: null as null | (() => Promise<string>) }));
+const env = vi.hoisted(() => ({ userData: '', pick: null as null | (() => Promise<string>), catalogue: [] as string[] }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -40,10 +40,16 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     const files = existsSync(routes) ? list(routes, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(routes, join(e.parentPath, e.name)).split('\\').join('/')) : [];
     const out = join(dir, 'build');
     if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), out, { recursive: true });
-    for (const f of files.filter((f) => f.endsWith('+page.svelte'))) {
+    // A route with a parameter makes the pages its entries name, as SvelteKit prerenders them: the store's product and
+    // collection pages, from `env.catalogue` (#3605).
+    for (const f of files.filter((f) => f.endsWith('+page.svelte') && !f.includes('['))) {
       const html = dirname(f).endsWith('.html') ? join(out, dirname(f)) : join(out, dirname(f), 'index.html');
       mkdirSync(dirname(html), { recursive: true });
       write(html, read(join(routes, f), 'utf8'));
+    }
+    for (const at of env.catalogue) {
+      mkdirSync(join(out, at), { recursive: true });
+      write(join(out, at, 'index.html'), `<!doctype html><title>${at}</title>`);
     }
     return { ok: true, logs: [], exited: false };
   }
@@ -82,6 +88,7 @@ const temp = (name: string) => {
 beforeEach(() => {
   env.userData = temp('userdata');
   env.pick = null;
+  env.catalogue = [];
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -251,5 +258,53 @@ describe('delivering a demo store’s website', () => {
     // Allowed for that connection alone: another demo store asks again.
     await connect(c, { ...DEMO, connectionId: 'shop-demo2', shopDomain: 'coffee.mock.shop' });
     expect(await c.exportStatic('folder')).toMatchObject({ ok: false, message: expect.stringContaining('Allow publishing a demo website') });
+  });
+});
+
+describe('a store’s pages in what the website export says it published (#3605)', () => {
+  it('counts the product and collection pages the build made, apart from the site’s own pages', async () => {
+    const { c, dir } = await openProject();
+    await connect(c, LIVE);
+    const out = temp('out');
+    env.pick = async () => out;
+    env.catalogue = ['products/linen-throw', 'products/oak-board', 'collections/summer', 'products/care-guide'];
+    // A page of the site's own at a product's address is one of its pages.
+    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_care01', title: 'Care guide', route: '/products/care-guide/' }] })).ok).toBe(true);
+    // A file of the site's own at a product's address, copied into the build from static/, is not one of them.
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(dir, 'static/products/spare'), { recursive: true });
+    writeFileSync(join(dir, 'static/products/spare/index.html'), '<!doctype html><title>Spare</title>');
+    const r = await c.exportStatic('folder');
+    expect(r).toMatchObject({ ok: true, message: 'Exported 4 pages and the shop, with pages for 2 products and 1 collection.' });
+    // A build that made none of them, as when its store didn't answer or the option to build them is off.
+    env.catalogue = [];
+    expect(await c.exportStatic('folder')).toMatchObject({ ok: true, message: expect.stringMatching(/ 4 pages and the shop\.$/) });
+  });
+
+  it('counts the store for the Export dialog with the project’s own connection, and only while it is the same', async () => {
+    const { c, key } = await openProject();
+    expect(await c.shopifyCatalogueCount(key, 'count')).toEqual({ ok: false, message: 'The site is not connected to a Shopify store.' });
+    await connect(c, LIVE);
+    const f = store();
+    const handles = (nodes: Array<{ handle: string }>) => new Set(nodes.map((n) => n.handle)).size;
+    expect(await c.shopifyCatalogueCount(key, 'count')).toEqual({ ok: true, connectionId: LIVE.connectionId, products: { count: handles(productsPage1.data.products.nodes), more: false }, collections: { count: handles(listCollections.data.collections.nodes), more: false } });
+    expect(f.sent.length).toBeGreaterThan(0);
+    expect(f.sent.every((call) => call.url.startsWith('https://harbour-lane.myshopify.com/'))).toBe(true);
+    expect(f.problems).toEqual([]);
+    expect(await c.shopifyCatalogueCount('another-opening', 'count')).toMatchObject({ ok: false });
+    // Stopped when the dialog closes, and outlived by a change of store.
+    store({ ListProducts: hang });
+    const stopped = c.shopifyCatalogueCount(key, 'closing');
+    await vi.waitFor(() => expect((c as unknown as { shopifyListings: Map<string, unknown> }).shopifyListings.has('closing')).toBe(true));
+    c.stopShopifyCatalogue('closing');
+    expect(await stopped).toMatchObject({ ok: false, stopped: true });
+    // A count the store answers only once the site is connected to another store is that store's no longer.
+    let release = () => undefined as void;
+    const held = new Promise<void>((done) => (release = done));
+    store({ ListProducts: async () => (await held, json(productsPage1)) });
+    const changing = c.shopifyCatalogueCount(key, 'changing');
+    await connect(c, { ...LIVE, connectionId: 'shop-live2', shopDomain: 'other-lane.myshopify.com' });
+    release();
+    expect(await changing).toEqual({ ok: false, message: 'The site’s store connection changed before the store answered.' });
   });
 });
