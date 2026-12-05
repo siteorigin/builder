@@ -238,7 +238,8 @@ describe('where a component is used, for a live session’s guest in the Compone
     const fr = structuredClone(c.s);
     fr.pages[c.about.id].language = 'fr';
     fr.site.shell.footer.nodes[c.inFooter].language = 'fr';
-    expect(overview.overviewPlaces(fr, { id: c.id }, true)[0]).toMatchObject({ owner: FOOTER, unavailable: undefined });
+    const shown = overview.overviewPlaces(fr, { id: c.id }, true)[0];
+    expect([shown.owner, shown.unavailable]).toEqual([FOOTER, undefined]);
     // About's footer turned off: Home still shows the footer, but not the French one.
     const off = structuredClone(fr);
     off.pages[c.about.id].showFooter = false;
