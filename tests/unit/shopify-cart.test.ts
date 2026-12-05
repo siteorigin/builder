@@ -625,7 +625,7 @@ describe('the buyer’s market (#3223)', () => {
     // Shopify's warning that it doesn't sell B in Canada: B reads as not sold there, Shopify's words said for the add.
     markets.CA.soldOut = [B];
     markets.CA.soldOutCode = 'PRODUCT_UNAVAILABLE_IN_BUYER_LOCATION';
-    expect((await cart.add(B)).warnings).toEqual(["The product 'Candle - Variant 1002' is already sold out."]);
+    expect(await cart.add(B)).toEqual({ ok: true, warnings: ["The product 'Candle - Variant 1002' is already sold out."] });
     const b = cart.state.cart!.lines.find((l) => l.merchandiseId === B)!.id;
     expect(cart.state.unsold).toEqual({ [b]: 'CA' });
   });
