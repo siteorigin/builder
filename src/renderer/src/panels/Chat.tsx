@@ -48,6 +48,7 @@ import { perfCount, perfOn, perfWork } from '../lib/perf';
 import { externalLink, PROVIDER_BILLING_URLS } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { DisclosureMark, openMenus, Spinner, useMenu, type MenuItem } from '../components/ui';
+import { TurnPictures } from '../components/TurnPictures';
 import { Tooltip } from '../components/Tooltip';
 import { ImageChips, ImageChoices, MissingImageChoices, TextFileChips } from '../components/ChatImages';
 import { QuestionChoice } from '../components/QuestionChoice';
@@ -3824,8 +3825,11 @@ function ResultCard({
   children?: ReactNode;
 }) {
   const history = useStore((s) => s.snapshot?.history);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   // The turn as it was said, and where its change stands now: History's to say, however it was undone or redone.
   const turn = turnState(m, history)!;
+  /** The turn's History step, when it changed components in place: they are pictured before and after it (#3477). */
+  const pictured = m.runId ? history?.entries.find((e) => e.source === 'ai' && e.runId === m.runId && !!e.components)?.id : undefined;
   const r = turn.result;
   const devMode = useStore((s) => !!s.settings?.developerMode);
   const [open, setOpen] = useState(false);
@@ -4013,6 +4017,8 @@ function ResultCard({
             {r.status === 'conflicted' && !reviewEntry && r.changes.some(canOpen) && <p className="result-hint">Open a change to check it on the page.</p>}
             </div>
           ))}
+        {/* The components the turn changed, as they looked before it and after it (#3477). */}
+        {pictured && workspaceKey && <TurnPictures entryId={pictured} workspaceKey={workspaceKey} load={api.project.aiTurnCaptures} />}
         </>
         )}
         {files.length > 0 && <GeneratedFiles files={files} />}
