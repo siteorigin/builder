@@ -43,7 +43,7 @@ import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, as
 import { CONFIRMED_GROUPS, GROUP_IMPLIES, GROUP_TOOLS, offeredGroups, requestToolsTool, TOOL_GROUPS, type ToolGroup } from './tool-groups';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost } from './tools';
+import { attachedComponentTool, importImageTool, libraryAttachment, libraryTools, tasksReadTool, wireOrder, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForShopify, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksAboutStopping, asksToOpenPage, asksToShowPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RemoteImageRequest, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { checksReached, inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -55,6 +55,7 @@ import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
+import { attachedComponentNow, COPIED_COMPONENT_GUIDANCE, readCopiedComponent } from './copied-component';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
 import { assetUseLoss, type AssetRemovalChoice } from './asset-removal';
 import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, pageLabel, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, singlePageChoice, widenChoices, type Authority } from './scope';
@@ -1345,7 +1346,7 @@ function systemPrompt(state: ProjectState, run: RunTools, destination: string, c
  * collection the run adds leaves it cached.
  */
 function systemSplit(state: ProjectState, run: RunTools, destination: string, constrained = false, brief = true, mentioned = false): { text: string; stable: number } {
-  const stable = instructions(state, run, constrained, destination) + editorGuidance(run) + (run.tools.some((t) => t.name === 'inspect_website') ? WEBSITE_GUIDANCE : '') + (mentioned ? MENTION_GUIDANCE : '');
+  const stable = instructions(state, run, constrained, destination) + editorGuidance(run) + (run.tools.some((t) => t.name === 'inspect_website') ? WEBSITE_GUIDANCE : '') + (mentioned ? MENTION_GUIDANCE : '') + (run.tools.some((t) => t.name === 'place_attached_component') ? COPIED_COMPONENT_GUIDANCE : '');
   const text = stable + projectNow(state, run) + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
   return { text: brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text, stable: stable.length };
 }
@@ -2206,7 +2207,7 @@ export class Orchestrator {
     // page or selection, which has no scope, and goes to whichever model the host's Settings choose: it names no model,
     // component, post, layout or images of its own.
     const delegatedShape = context?.mode === 'ask' ? context.scope === undefined : context?.mode === 'edit' && CHAT_EDIT_SCOPES.includes(context.scope as never);
-    if (delegation && (!delegatedShape || recipient !== undefined || context.component || context.post || context.template || context.task || context.assetIds?.length || context.mentions !== undefined))
+    if (delegation && (!delegatedShape || recipient !== undefined || context.component || context.post || context.template || context.task || context.assetIds?.length || context.mentions !== undefined || context.copiedComponent !== undefined))
       return { ok: false, message: 'That request could not be read.' };
     // The message comes from the renderer: one that cannot be read never joins the conversation (nor starts a run that
     // could not name what it may change).
@@ -2308,6 +2309,10 @@ export class Orchestrator {
     // runs. One that is gone by then is said to be removed, never refused: the words still say what the author meant.
     const mentions = readMentions(context.mentions);
     if (mentions === null) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    // The copied component the author attached (#3476): read as its ID alone, and told to the AI as the project has it
+    // when it runs (one deleted by then is said to be removed). Only ever what the author attached, never the clipboard.
+    const copiedComponent = readCopiedComponent(context.copiedComponent);
+    if (copiedComponent === null) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
     // The model the message was written for, as the composer named it; one that cannot be read is not guessed at.
     const intended = recipient === undefined ? null : readRecipient(recipient);
     if (recipient !== undefined && !intended) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
@@ -2327,6 +2332,8 @@ export class Orchestrator {
     else delete stored.textFiles;
     if (mentions?.length) stored.mentions = mentions;
     else delete stored.mentions;
+    if (copiedComponent) stored.copiedComponent = copiedComponent;
+    else delete stored.copiedComponent;
     const userMsg: ChatMessage = { id: newId('m'), role: 'user', text: text.trim(), time: new Date().toISOString(), context: stored, ...(attached.images.length ? { images: attached.images } : {}) };
     const assistant: ChatMessage = { id: newId('m'), role: 'assistant', text: '', time: new Date().toISOString(), runId, activities: [] };
     // A collaborator's turn says whose it is, in the host's conversation and on the guest's (#769).
@@ -2499,6 +2506,8 @@ export class Orchestrator {
    * window; the rest are replayed in full unless the model's window needs more of them summarised.
    */
   private async execute(runId: string, userMsg: ChatMessage, msg: ChatMessage, earlier: ChatMessage[], summary: EarlierSummary | null, request?: string, requestTask?: 'component') {
+    /** The copied component the author attached to the request (#3476), if any: the only one a run ever hears of. */
+    const attachedCopy = readCopiedComponent(userMsg.context?.copiedComponent) ?? null;
     const run = this.run!;
     const signal = run.abort.signal;
     const session = this.deps.session()!;
@@ -3054,6 +3063,9 @@ export class Orchestrator {
       const wanted = { save: open('save_to_library'), use: open('use_library') };
       // An image can be wanted in anything a request changes (#3272): a page, a post, a layout or a component.
       if (open('import_images') && t.mode !== 'ask') t = { ...t, tools: [...t.tools, importImageTool()] };
+      // The copied component the author attached (#3476) is placed on a page by its own tool, in a run that may change a
+      // page: never a question's, a post's, a layout's or a component design's.
+      if (attachedCopy && (t.mode === 'selection' || t.mode === 'page' || t.mode === 'site' || t.mode === 'general') && (authority.kind === 'site' || authority.kind === 'page' || (authority.kind === 'selection' && authority.owner.kind === 'page'))) t = { ...t, tools: [...t.tools, attachedComponentTool()] };
       return (wanted.save || wanted.use) && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(wanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t;
     };
     // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
@@ -3320,6 +3332,8 @@ export class Orchestrator {
           // never the files (#679, #1924); search_assets reads what the library says about them.
           // The items the message names with `@` (#1999), by their IDs, as the site has them now.
           ...(ctx?.mentions?.length ? { mentioned: mentionedNow(readState(), ctx.mentions) } : {}),
+          // The copied component the author attached (#3476), by its ID, as the site has it now.
+          ...(attachedCopy ? { attachedComponent: attachedComponentNow(readState(), attachedCopy) } : {}),
           ...(userMsg.images?.length ? { attachedImages: userMsg.images.map((i) => { const live = libraryAttachment(session.state, i.assetId); return live ? imageRef(live) : { ...i, removed: true }; }) } : {}),
           // The text files the user attached as source copy (#1925): each whole, or its start, within the window's room.
           ...(requestFiles.length ? { attachedFiles: attachedFilesContext(requestFiles, fileChars) } : {}),
@@ -3827,6 +3841,7 @@ export class Orchestrator {
       },
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
       onlyShownPage: () => asksForThisPage(userMsg.text),
+      attachedComponent: () => attachedCopy,
       shownPageId: () => (typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId) ? ctx.shownPageId : (ctx?.pageId ?? readState().site.homePageId)),
       // The code workspace and a code component open only with Developer mode on, never for a collaborator (#1937).
       developerMode: () => codeEnabled,

@@ -1,4 +1,5 @@
 import './Conversations.css';
+import { withAttachedCopy } from '../lib/chatCopiedComponent';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { CircleAlert, MessagesSquare, Pencil, Search, SearchX, Trash2 } from 'lucide-react';
 import type { Conversation, ConversationSummary } from '@shared/api';
@@ -263,6 +264,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
       chatDrafts: withDraft(now.chatDrafts, c.id, ''),
       chatImages: withImages(now.chatImages, c.id, []),
       chatTextFiles: withTextFiles(now.chatTextFiles, c.id, []),
+      chatCopiedComponent: withAttachedCopy(now.chatCopiedComponent, c.id, null),
       chatQueue: withQueued(now.chatQueue, c.id, null),
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
     });
