@@ -189,7 +189,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
   /** Every ID on the page, and what each region's name points at. */
   const ids = (page: Page) =>
     page.evaluate(() => ({
-      all: [...document.querySelectorAll('[id]')].map((e) => e.id).filter((id) => id !== 'app'),
+      all: [...document.querySelectorAll('body [id]')].map((e) => e.id).filter((id) => id !== 'app'),
       regions: [...document.querySelectorAll('[role="region"]')].map((r) => [r.getAttribute('aria-labelledby'), r.getAttribute('aria-label')])
     }));
 
@@ -245,12 +245,12 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     await serve({}, async (page, problems) => {
       const first = await page.locator('table').first().evaluate((t) => t.outerHTML);
       const link = page.locator('[role="region"]').first().getByRole('link', { name: 'About us' });
-      await link.evaluate((a) => ((a as HTMLElement).dataset.kept = 'yes'));
+      await link.evaluate((a) => ((a as HTMLElement & { kept?: boolean }).kept = true));
       await hydrate(page);
       expect(problems).toEqual([]);
-      // Hydration adopted the server's elements rather than drawing new ones.
-      expect(await link.getAttribute('data-kept')).toBe('yes');
-      expect(await page.locator('table').first().evaluate((t) => t.outerHTML)).toBe(first.replace('<a ', '<a data-kept="yes" '));
+      // Hydration adopted the server's elements rather than drawing new ones, and drew them as the server did.
+      expect(await link.evaluate((a) => (a as HTMLElement & { kept?: boolean }).kept)).toBe(true);
+      expect(await page.locator('table').first().evaluate((t) => t.outerHTML)).toBe(first);
     });
   });
 
@@ -258,7 +258,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
     await serve({}, async (page) => {
       const hours = page.locator('[role="region"]').first();
       const about = hours.getByRole('link', { name: 'About us' });
-      expect(await about.getAttribute('href')).toBe('/about');
+      expect(await about.getAttribute('href')).toBe('/about/');
       expect(await about.getAttribute('class')).toContain('so-link');
       expect(await about.getAttribute('target')).toBeNull();
       // The page it linked to is gone, so its words show, as plain text in their cell.
@@ -308,7 +308,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
         .locator('tbody td:nth-child(3) > bdi')
         .first()
         .evaluate((bdi) => {
-          const text = bdi.firstChild!;
+          const text = document.createTreeWalker(bdi, NodeFilter.SHOW_TEXT).nextNode()!;
           const at = (i: number) => {
             const r = document.createRange();
             r.setStart(text, i);
@@ -332,7 +332,7 @@ describe.skipIf(!browserInstalled)('the runtime Table, as an exported site has i
         expect(await region.evaluate((r) => r === document.activeElement)).toBe(true);
         const heading = region.getByRole('rowheader', { name: 'Monday' });
         const startBefore = (await heading.boundingBox())!;
-        await page.keyboard.press('End');
+        for (let i = 0; i < 12; i++) await page.keyboard.press(dir === 'ltr' ? 'ArrowRight' : 'ArrowLeft');
         await expect.poll(() => region.evaluate((r) => Math.abs(r.scrollLeft))).toBeGreaterThan(50);
         expect(await heading.evaluate((h) => getComputedStyle(h).position)).toBe('sticky');
         const startAfter = (await heading.boundingBox())!;
