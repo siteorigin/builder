@@ -13,6 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
+import { formEventsScript } from '@generator/form-events';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
 import { addedIntegrations, forgetOwnIntegrations, googleTag, integration, integrationCookies, INTEGRATIONS, integrationHead, integrationProblem, integrationSettings, integrationStatus, PAGE_CHANGE_EVENT, quietRequest, rememberOwnIntegrations, tellsPageChanges } from '@shared/integrations';
 import { PAGE_CHANGES_JS } from '@generator/runtime-files';
@@ -651,7 +652,7 @@ describe('asking visitors for consent', () => {
     );
     expect(publishedHeadParts(s.site)).toEqual({
       now: '',
-      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>`
+      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>\n${formEventsScript(s.site)}`
     });
   });
 
