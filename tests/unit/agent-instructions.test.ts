@@ -187,6 +187,45 @@ describe('agent instructions match the tool definitions (#815)', () => {
       expect(req.system.split('Svelte 5 runes mode').length - 1, `${i} said once`).toBe(offered[i] ? 1 : 0);
     });
   });
+
+  it('gives every run offered component.createCode the table contract and what data-so-text is for (#3453)', async () => {
+    const runs = await Promise.all([
+      firstRequest('Write a code component that shows our workshop timetable'),
+      firstRequest('Write a code component that shows our workshop timetable', () => ({ task: 'component' })),
+      // A small model reads no schema descriptions: only the instructions say it.
+      firstRequest('Write a code component that shows our workshop timetable', () => ({ task: 'component' }), true, 'constrained-json'),
+      firstRequest('Write a code component that shows our workshop timetable', () => ({}), false)
+    ]);
+    const offered = runs.map((req) => JSON.stringify(req.tools).includes('"component.createCode"'));
+    expect(offered).toEqual([true, true, true, false]);
+    const contract = [
+      // The runtime Table, its import and its props.
+      '<Table table={schedule} />',
+      'imported from "../runtime/Table.svelte"',
+      'caption, shown above it',
+      'rowHeaders, so the first column names each row',
+      // The stored shape, with its links as stored, and the shape the component receives.
+      '{ "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: spans } }] }',
+      'holding links as { type, target }',
+      'each link resolved to { href, newTab?, rel?, download? }',
+      'never the default',
+      // The published mark, set unless the component shows only part of the table.
+      'Set published: true on every table property by default',
+      // Edits by ID.
+      'by row and column ID (instance.editTable)'
+    ];
+    runs.forEach((req, i) => {
+      for (const words of contract) expect(req.system.includes(words), `${i} ${words}`).toBe(offered[i]);
+      // data-so-text is for typing on the canvas, and promises nothing more.
+      expect(req.system.includes("data-so-text={so_text?.('heading')}"), `${i} data-so-text`).toBe(offered[i]);
+      expect(req.system.includes('only lets an author type over that text on the canvas'), `${i} canvas only`).toBe(offered[i]);
+      expect(req.system.includes('makes nothing searchable'), `${i} not searchable`).toBe(offered[i]);
+    });
+    // A native model reads the same contract in createCode's own schema.
+    const apply = runs[0].tools.find((t) => t.name === 'apply_operations')!;
+    const described = JSON.stringify(apply.parameters);
+    for (const words of contract) expect(described.includes(JSON.stringify(words).slice(1, -1)), words).toBe(true);
+  });
 });
 
 describe('a new component asked for in page scope (#1143)', () => {

@@ -6,7 +6,7 @@ import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, replayedChoices, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type RestoreVersionResult, type TokenUsage, type VersionReview, type VersionsInfo } from '@shared/api';
-import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
+import { CODE_TEXT_NOTE, TABLE_CODE_CONTRACT, type EditOperation, type ToolError, type ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
@@ -1142,7 +1142,7 @@ const componentBuildGuidance = (inspect: boolean): string => `Making a new reusa
  * What new source must be to compile (the checks compile in runes mode), said before the first draft so it is not
  * learned from a refused one (#1113). In the instructions, since a grammar-constrained model reads no schema descriptions.
  */
-const CODE_SOURCE_GUIDANCE = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click. Draw a table property with <Table table={...} /> from "../runtime/Table.svelte".`;
+const CODE_SOURCE_GUIDANCE = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click. ${TABLE_CODE_CONTRACT} ${CODE_TEXT_NOTE}`;
 
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every

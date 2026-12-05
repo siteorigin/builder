@@ -47,6 +47,16 @@ function integrationOp(id: IntegrationId, describe: Record<string, string>) {
 const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive, /rss.xml for the site\'s RSS feed) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
 const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
+/**
+ * How a code component takes a table property (#3453), for models writing its source: the site runtime's Table, the
+ * stored and the resolved value, the published mark (TableProp.published) and edits by ID. Said in the instructions as
+ * well as the createCode schema, since the runtime's source is not one read_source can read.
+ */
+export const TABLE_CODE_CONTRACT =
+  'A table property: draw it with <Table table={schedule} /> imported from "../runtime/Table.svelte" (optional props: caption, shown above it; label, naming it when there is no caption; rowHeaders, so the first column names each row; class, on its scrolling region). Its default is stored as { "columns": [{ "id", "label", "align"?: "center" | "end" }], "rows": [{ "id", "cells": { columnId: spans } }] } (or the short form { "columns": ["Day"], "rows": [["Monday"]] }), a cell\'s spans { text, strong?, em?, link? } holding links as { type, target }. The component receives the same shape with each link resolved to { href, newTab?, rel?, download? }, or dropped leaving its words: pass the prop to Table, never the default. Set published: true on every table property by default, so its column names and cells count as the page\'s content; leave it out only when the component shows visitors part of the table or none of it. A placed table is changed by row and column ID (instance.editTable), so key any loop over its rows or columns by id.';
+/** What `data-so-text` is for, so a model never relies on it for anything else (#3453). */
+export const CODE_TEXT_NOTE =
+  "data-so-text={so_text?.('heading')} on the element showing a text property (so_text taken from $props()) only lets an author type over that text on the canvas: the published site carries none, and it makes nothing searchable or count as content.";
 
 export const OPS_VERSION = 1;
 
@@ -1363,7 +1373,7 @@ export const OPERATION_SCHEMAS = {
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included). A table property arrives with its links resolved: draw it with <Table table={...} caption="..." /> from "../runtime/Table.svelte".'
+        'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included). ' + TABLE_CODE_CONTRACT
       )
   }),
   'component.updateSource': z.object({
