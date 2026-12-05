@@ -2085,7 +2085,11 @@ export function InsertPanel() {
         </h4>
         {components > 0 && (
           <Tooltip side="right" label="New component" state="Create one, write one in code, or import one">
-            <button className="btn btn-sm btn-ghost insert-lib-new" {...menu.triggerProps('library-new')} aria-label="New component" onClick={(e) => menu.openAt(e.currentTarget, libraryActions, 'New component')}>
+            <button className="btn btn-sm btn-ghost insert-lib-new" {...menu.triggerProps('library-new')} aria-label="New component" onClick={(e) => {
+              // Not a theme section's menu: a theme change leaves it open.
+              menuTheme.current = null;
+              menu.openAt(e.currentTarget, libraryActions, 'New component');
+            }}>
               <Plus aria-hidden="true" />
               <span className="lbl">New</span>
             </button>
