@@ -132,7 +132,10 @@ describe('the Components tab’s search and filters', () => {
     expect(rowsOf(unused, 'theme').some((r) => r.entry.source === 'catalog')).toBe(true);
     const ai = componentsView(lib, s, Q({ filter: 'ai' }));
     expect(ai.flatMap((g) => g.rows.map((r) => r.entry.name))).toEqual(['Hero band']);
-    expect(componentsView(lib, s, Q({ filter: 'code', developerMode: true })).flatMap((g) => g.rows.map((r) => r.entry.name))).toEqual(['Badge']);
+    // Code is every code component, the theme's among them.
+    const code = componentsView(lib, s, Q({ filter: 'code', developerMode: true }));
+    expect(namesOf(code, 'own')).toEqual(['Badge']);
+    expect(code.flatMap((g) => g.rows).every((r) => r.entry.kind === 'code')).toBe(true);
     // Outside Developer mode, Code is not offered and narrows nothing.
     expect(componentsView(lib, s, Q({ filter: 'code' }))).toEqual(componentsView(lib, s, Q()));
   });
@@ -150,8 +153,9 @@ describe('a Components card', () => {
     expect(badge('Promo')).toBeNull();
     // A copy of the project's own component has no badge of its own for it: it sits under its original.
     expect(badge('Promo copy')).toBe('Unused');
-    // The theme's catalogue and the personal library aren't called unused: they aren't the site's yet.
-    expect(lib.filter((e) => e.source === 'catalog' || e.source === 'saved').every((e) => badgeOf(e) === null)).toBe(true);
+    // The theme's components say nothing but an update, and the personal library isn't called unused: it isn't the site's yet.
+    expect(lib.filter((e) => e.source === 'theme' || e.source === 'catalog' || e.source === 'saved').every((e) => badgeOf(e) === null)).toBe(true);
+    expect(lib.some((e) => (e.source === 'theme' || e.source === 'catalog') && e.kind === 'code')).toBe(true);
     // Made with AI comes before Code.
     const both = structuredClone(s);
     both.components.pc_ai = { ...both.components.pc_ai, kind: 'code', source: '<div />\n', tree: undefined };

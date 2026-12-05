@@ -40,7 +40,7 @@ const BRIDGE = `
   const answer = (path) => (path === 'project.savedComponents' ? window.__saved : null);
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: () => { const r = () => undefined; r.then = (ok, no) => Promise.resolve(answer(path)).then(ok, no); return r; }
+    apply: () => { const p = Promise.resolve(answer(path)); const r = () => undefined; r.then = p.then.bind(p); r.catch = p.catch.bind(p); r.finally = p.finally.bind(p); return r; }
   });
   window.builder = any('');
 `;
@@ -109,7 +109,13 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
       });
     });
     await page.goto(`${SITE}/`);
-    await page.getByRole('heading', { name: 'Components', exact: true }).waitFor();
+    // A page that never draws the panel says why.
+    await page
+      .getByRole('heading', { name: 'Components', exact: true })
+      .waitFor({ timeout: 15_000 })
+      .catch((e: Error) => {
+        throw new Error(`${e.message}\n${errors.join('\n')}`);
+      });
   };
 
   const groupNames = () => page.locator('.cmp-group h4').allTextContents();
@@ -166,8 +172,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
 
     await load(withComponents(), { dev: true });
     await filter('Code').click();
-    await expect.poll(groupNames).toEqual(['Your components']);
-    expect(await cards('Your components')).toEqual(['Badge']);
+    // Every code component, the theme's among them; nothing saved here is code.
+    await expect.poll(() => cards('Your components')).toEqual(['Badge']);
+    expect(await groupNames()).not.toContain('Saved across projects');
   });
 
   it('narrows the theme’s components to those in use with the group’s own toggle', async () => {

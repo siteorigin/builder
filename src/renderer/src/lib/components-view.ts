@@ -70,16 +70,17 @@ export interface ComponentBadge {
 }
 
 /**
- * The one badge a card shows, the first that holds: the theme has an update for it, the AI made it, it is code, it is
- * a copy of one of the theme's designs, or (one the project has) it is placed nowhere. Most cards have none.
+ * The one badge a card shows, the first that holds. A theme component says only that the theme has an update for it.
+ * One of the author's own (or saved from another project) says that the AI made it, that it is code, that it is a
+ * copy of one of the theme's designs, or (the author's own) that it is placed nowhere. Most cards have none.
  */
 export function badgeOf(e: LibraryEntry): ComponentBadge | null {
-  if ('update' in e && e.update?.status === 'available') return { kind: 'update', label: 'Update available', tone: 'accent' };
+  if (e.source === 'theme' || e.source === 'catalog') return 'update' in e && e.update?.status === 'available' ? { kind: 'update', label: 'Update available', tone: 'accent' } : null;
   if (e.lineage.ai) return { kind: 'ai', label: 'Made with AI', tone: 'plum' };
-  if (e.kind === 'code') return { kind: 'code', label: 'Code', tone: 'neutral' };
+  if (e.kind === 'code' && e.source !== 'shell') return { kind: 'code', label: 'Code', tone: 'neutral' };
   const from = e.lineage.copyOf;
   if (from?.owner === 'theme' && from.name) return { kind: 'theme-copy', label: `Copy of the theme’s ${from.name}`, tone: 'neutral' };
-  if ((e.source === 'own' || e.source === 'theme') && !inUse(e)) return { kind: 'unused', label: 'Unused', tone: 'amber' };
+  if (e.source === 'own' && !inUse(e)) return { kind: 'unused', label: 'Unused', tone: 'amber' };
   return null;
 }
 

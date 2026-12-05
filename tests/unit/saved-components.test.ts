@@ -173,6 +173,27 @@ describe('the personal library on disk', () => {
     await s.close();
   });
 
+  it('keeps a component’s category and tags on its card, for the Components tab’s search (#3469)', async () => {
+    const root = join(tmp('so-lib-'), 'saved-components');
+    const { s, rootId } = await pricingCard();
+    const { card } = await store.saveToLibrary(root, { ...(await saveInput(s, rootId)), category: 'commerce', tags: ['pricing', 'plans'] });
+    expect(card).toMatchObject({ category: 'commerce', tags: ['pricing', 'plans'] });
+    expect((await store.listSaved(root)).map((c) => [c.category, c.tags])).toEqual([['commerce', ['pricing', 'plans']]]);
+    // Saved without them, the card has neither.
+    const plain = (await store.saveToLibrary(join(tmp('so-lib-'), 'saved-components'), await saveInput(s, rootId))).card;
+    expect('category' in plain || 'tags' in plain).toBe(false);
+    // A hand-edited card with a category this app doesn't have, or tags that aren't words, is left out.
+    const path = join(root, `${card.id}.card.json`);
+    const text = readFileSync(path, 'utf8');
+    for (const bad of [{ category: 'nonsense' }, { tags: [1, 2] }, { tags: 'pricing' }]) {
+      writeFileSync(path, JSON.stringify({ ...JSON.parse(text), ...bad }));
+      expect(await store.listSaved(root)).toEqual([]);
+    }
+    writeFileSync(path, text);
+    expect((await store.listSaved(root)).length).toBe(1);
+    await s.close();
+  });
+
   it('keeps the saved copy whole when a save stops part way, or is refused', async () => {
     const root = join(tmp('so-lib-'), 'saved-components');
     const { s, rootId } = await pricingCard();
