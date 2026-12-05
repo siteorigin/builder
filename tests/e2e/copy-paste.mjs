@@ -278,6 +278,60 @@ await win.keyboard.press('Delete');
 assert.deepEqual(await win.evaluate(() => window.keysTaken), [false], 'the tile’s claim ended with the panel hidden');
 assert.equal(await present(button), button.length);
 
+step('Copy component in Insert’s Manage menu, then ⌘V on another page, adds a placement of the same design (#3467)');
+const definitionCount = () => win.evaluate(async () => Object.keys((await window.builder.project.snapshot()).state.components).length);
+/** The definitions of the placements of the component called `name` on the page called `title`. */
+const placementsOf = (title, name) =>
+  win.evaluate(
+    async ([t, n]) => {
+      const s = await window.builder.project.snapshot();
+      const p = Object.values(s.state.pages).find((x) => x.title === t);
+      return Object.values(p.nodes).filter((x) => x.kind === 'instance' && s.state.components[x.definitionId]?.name === n).map((x) => x.definitionId);
+    },
+    [title, name]
+  );
+const definitionsBefore = await definitionCount();
+const [servicesId] = await placementsOf('Home', 'Services grid');
+assert.ok(servicesId, 'Home has the Services grid');
+assert.deepEqual(await placementsOf('Contact', 'Services grid'), [], 'Contact starts without one');
+await panel.locator('.insert-tile', { hasText: 'Services grid' }).first().click({ button: 'right' });
+await win.locator('[role="menu"]').waitFor();
+await win.locator('[role="menu"]').getByRole('menuitem', { name: /^Copy component/ }).click();
+await win.locator('.toast', { hasText: 'Copied Services grid' }).waitFor();
+await win.locator('.rail [aria-label="Pages"]').click();
+await pageRow('Contact').click();
+await win.locator('.rail [aria-label="Layers"]').click();
+await row((await sectionsOn('Contact'))[0]).click({ button: 'right' });
+await win.locator('[role="menu"]').waitFor();
+assert.notEqual(await item('Paste Services grid').getAttribute('aria-disabled'), 'true', 'the Layers menu says what Paste adds');
+await closeMenu();
+await win.keyboard.press(`${MOD}+v`);
+await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Services grid'), [servicesId], '⌘V adds one placement of the same definition'));
+assert.equal(await definitionCount(), definitionsBefore, 'and no new definition');
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Services grid'), [], 'one Undo takes it back'));
+
+step('Copy component in the Inspector pastes a theme component as the installed original, from the Layers menu');
+await win.locator('.rail [aria-label="Pages"]').click();
+await pageRow('Home').click();
+await win.locator('.rail [aria-label="Layers"]').click();
+await row('Gallery').click();
+const [galleryId] = await placementsOf('Home', 'Gallery');
+const inspectorComponent = win.locator('.section-head', { hasText: 'Component' });
+if ((await inspectorComponent.getAttribute('aria-expanded')) === 'false') await inspectorComponent.click();
+await win.getByRole('button', { name: 'Copy component' }).click();
+await win.locator('.toast', { hasText: 'Copied Gallery' }).last().waitFor();
+await win.locator('.rail [aria-label="Pages"]').click();
+await pageRow('Contact').click();
+await win.locator('.rail [aria-label="Layers"]').click();
+await row((await sectionsOn('Contact'))[0]).click({ button: 'right' });
+await win.locator('[role="menu"]').waitFor();
+await item('Paste Gallery').click();
+await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Gallery'), [galleryId], 'the theme’s installed Gallery is placed'));
+assert.equal(await definitionCount(), definitionsBefore, 'and no new definition');
+await win.keyboard.press(`${MOD}+z`);
+await eventually(async () => assert.deepEqual(await placementsOf('Contact', 'Gallery'), []));
+
 assert.deepEqual(errors, [], 'no uncaught errors in the editor');
 await app.close();
 cleanup();
