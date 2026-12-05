@@ -211,19 +211,23 @@ describe('the stylesheet', () => {
     expect(wholeCss).toMatch(/\.so-n-n_band \{[^}]*\n\t--so-px-image: none;\n\t--so-px-scrim: none;/);
   });
 
-  it('positions a moving box set to Normal only where its picture moves, with its offsets idle, so the layer stays inside it', () => {
+  it('positions a moving box set to Normal only where its picture moves, so the layer stays inside it, and leaves its offsets to a later size', () => {
     let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
     s = style(s, 'n_band', 'parallax', 'subtle');
     s = style(s, 'n_band', 'position', 'static');
-    s = style(s, 'n_band', 'inset', '24px');
+    s = style(s, 'n_band', 'inset', '0');
+    s = style(s, 'n_band', 'position', 'sticky', 'desktop');
     const css = generateSiteCss(s);
     // Normal, as the author set it, in print, for reduced motion and in an older browser.
     expect(css).toMatch(/\.so-n-n_band \{[^}]*\n\tposition: static;/);
     // Positioned where the picture moves, right after the rule that sets Normal, so it wins there and nowhere else.
-    const moving = whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n\tz-index: auto;\n}`);
-    expect(moving).toBe(`@supports (animation-timeline: view()) {\n\t@media screen and (prefers-reduced-motion: no-preference) {\n\t\t${band} {\n\t\t\tposition: relative;\n\t\t\tinset: auto;\n\t\t\tz-index: auto;\n\t\t}\n\t}\n}`);
+    const moving = whereMoving(`${band} {\n\tposition: relative;\n}`);
+    expect(moving).toBe(`@supports (animation-timeline: view()) {\n\t@media screen and (prefers-reduced-motion: no-preference) {\n\t\t${band} {\n\t\t\tposition: relative;\n\t\t}\n\t}\n}`);
     expect(css).toContain(moving);
     expect(css.indexOf(moving)).toBeGreaterThan(css.search(/\.so-n-n_band \{[^}]*position: static;/));
+    // The base offset still reaches the desktop's Sticky: nothing where the picture moves takes it away.
+    expect(css).not.toMatch(/inset: auto|z-index: auto/);
+    expect(css).toMatch(/@media \(min-width: 1024px\) \{\n(?:\t[^\n]*\n)*?\t\.so-n-n_band \{\n\t\tposition: sticky;\n\t\}/);
     // A box without parallax keeps Normal everywhere.
     expect(generateSiteCss(style(studio(), 'n_box', 'position', 'static'))).not.toContain('inset: auto');
   });

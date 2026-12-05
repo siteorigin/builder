@@ -1190,10 +1190,10 @@ function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[
 
 /**
  * A box set to Normal position that carries a moving picture is positioned only where the picture moves, so its layer
- * stays inside it there, and offsets and a stacking order set for another position stay as idle as Normal leaves them.
- * Anywhere else (print, reduced motion, an older browser) it is Normal, as the author set it.
+ * stays inside it there. Its offsets and layer are left alone: they are what a later size's Sticky or Absolute, or a
+ * flex or grid parent, uses. Anywhere else (print, reduced motion, an older browser) it is Normal, as the author set it.
  */
-const MOVING_NORMAL = ['position: relative', 'inset: auto', 'z-index: auto'];
+const MOVING_NORMAL = ['position: relative'];
 const movesNormal = (frame: ParallaxFrame | undefined, decls: string[]) => frame === 'box' && decls.includes('position: static');
 
 /** Each declaration once, at its last place in the rule: for the generated declarations the builder writes itself. */
