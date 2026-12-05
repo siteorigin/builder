@@ -109,7 +109,7 @@ describe.each(ENGINES)('sequenced entrances in %s', { timeout: 20_000 }, (name, 
       expect(actions.delay).toMatch(/^0\.18s(, 0\.18s)?$/);
       // Waiting out its delay, the buttons sit unseen above where they land: they come down.
       expect(parseFloat(actions.opacity)).toBeLessThan(0.1);
-      expect(new DOMMatrix(actions.transform).m42).toBeLessThan(-10);
+      expect(Number(/^matrix\(([^)]+)\)$/.exec(actions.transform)![1].split(',')[5])).toBeLessThan(-10);
       // Past both delays, both are still on their way in, none cut short.
       await page.waitForTimeout(400);
       const later = await Promise.all([COPY, ACTIONS].map((sel) => read(page, sel)));

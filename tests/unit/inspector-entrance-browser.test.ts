@@ -195,4 +195,46 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
       }
     }
   });
+
+  it('offers a lift’s direction and any entrance’s delay under Advanced options, each one edit (#3509)', async () => {
+    const pick = (label: 'Direction' | 'Delay') => page.getByTestId('entrance-options').getByRole('combobox', { name: label, exact: true });
+    const sent = async (label: 'Direction' | 'Delay', choice: string) => {
+      await page.evaluate('window.calls.length = 0');
+      await pick(label).selectOption(choice);
+      await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+      return page.evaluate<string>('JSON.stringify(window.calls[0][0])');
+    };
+    /** Opens the fold if it is closed, as clicking its summary does. */
+    const unfold = async () => {
+      const fold = page.getByTestId('entrance-options');
+      if (!(await fold.evaluate((el) => (el as unknown as { open: boolean }).open))) await fold.locator('summary').click();
+    };
+    const options = (label: 'Direction' | 'Delay') => pick(label).evaluate((el) => Array.from((el as unknown as { options: ArrayLike<{ textContent: string }> }).options, (o) => o.textContent));
+    // No entrance: nothing to change.
+    await show(s, box);
+    expect(await page.getByTestId('entrance-options').count()).toBe(0);
+    // A fade waits, but has no direction.
+    await show(choose(s, box, 'fade'), box);
+    await unfold();
+    expect(await pick('Direction').count()).toBe(0);
+    expect(await options('Delay')).toEqual(['No delay', '1 step', '2 steps', '3 steps']);
+    expect(await sent('Delay', '2')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearDelay', value: 2 }]));
+    // A lift chooses its direction too; a container starts from below.
+    await show(choose(s, box, 'lift'), box);
+    await unfold();
+    expect(await options('Direction')).toEqual(['From below', 'From above']);
+    expect(await sent('Direction', 'above')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: box, field: 'appearFrom', value: 'above' }]));
+    // A placement follows its design's choices until it makes its own, below and none included.
+    const designed = apply(lift, { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], field: 'appearFrom', value: 'above' }, { type: 'node.setContent', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], field: 'appearDelay', value: 1 });
+    await show(designed, hero);
+    await unfold();
+    expect(await options('Direction')).toEqual(['Follow (From above)', 'From below', 'From above']);
+    expect(await options('Delay')).toEqual(['Follow (1 step)', 'No delay', '1 step', '2 steps', '3 steps']);
+    expect(await page.getByTestId('entrance-options').locator('summary').innerText()).toMatch(/From above · waits 1 step/);
+    expect(await sent('Direction', 'below')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearFrom', value: 'below' }]));
+    expect(await sent('Delay', '0')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: 0 }]));
+    await show(apply(designed, { type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: 3 }), hero);
+    await unfold();
+    expect(await sent('Delay', '')).toBe(JSON.stringify([{ type: 'node.setContent', owner, nodeId: hero, field: 'appearDelay', value: null }]));
+  });
 });

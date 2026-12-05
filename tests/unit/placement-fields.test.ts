@@ -282,8 +282,10 @@ describe('anchors, entrances and form tools in upsert_page_with_sections (#2052)
     for (const focused of [false, true]) {
       const schema = upsertToolSchema(s, undefined, focused) as { properties: Record<string, unknown> & { placements: { items: { properties: Record<string, { enum?: string[] }>; required: string[]; additionalProperties: boolean } }; sections: { items: { oneOf: Array<{ properties: Record<string, unknown> }> } } } };
       const item = schema.properties.placements.items;
-      expect(Object.keys(item.properties)).toEqual(['index', 'anchor', 'appear', 'webmcpToolName', 'webmcpToolDescription']);
+      expect(Object.keys(item.properties)).toEqual(['index', 'anchor', 'appear', 'appearFrom', 'appearDelay', 'webmcpToolName', 'webmcpToolDescription']);
       expect(item.properties.appear.enum).toEqual(['', 'fade', 'lift', 'scale-subtle', 'none']);
+      expect(item.properties.appearFrom.enum).toEqual(['', 'below', 'above']);
+      expect(item.properties.appearDelay.enum).toEqual(['', '0', '1', '2', '3']);
       expect(item.required).toEqual(['index']);
       expect(item.additionalProperties).toBe(false);
       for (const branch of schema.properties.sections.items.oneOf) expect(Object.keys(branch.properties)).not.toContain('placement');

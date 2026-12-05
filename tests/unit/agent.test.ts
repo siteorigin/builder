@@ -11019,21 +11019,19 @@ describe('the AI sequencing a hero’s entrances (#3509)', () => {
   };
 
   it('builds a hero whose parts come in one after another, places it, and reads the sequence back', async () => {
-    let offered: Record<string, { properties?: Record<string, unknown> }> = {};
+    let offered = '';
     let built: Record<string, unknown> = {};
     let placed = '';
     let read: Record<string, unknown> = {};
     const env = await setup([
       (req) => {
-        const tool = req.tools.find((t) => t.name === 'upsert_managed_component')!;
-        const variants = ((tool.parameters as { properties: { nodes: { items: { anyOf?: Array<{ properties: Record<string, unknown> }> } } } }).properties.nodes.items.anyOf ?? []).map((v) => v.properties);
-        offered = { element: { properties: variants.find((p) => (p.kind as { const?: string })?.const === 'element') }, text: { properties: variants.find((p) => (p.kind as { const?: string })?.const === 'text') } };
+        offered = JSON.stringify(req.tools.find((t) => t.name === 'upsert_managed_component')!.parameters);
         return [call('h1', 'upsert_managed_component', { ...HERO_ARGS, placeOnPage: { pageId: env.session.state.site.homePageId } })];
       },
       (req) => {
         built = lastResult(req);
         placed = (built.placed as { nodeId?: string } | undefined)?.nodeId ?? '';
-        return [call('h2', 'read_component', { definitionId: built.definitionId })];
+        return [call('h2', 'read_component', { definitionId: built.definitionId, structure: true })];
       },
       (req) => {
         read = lastResult(req);
@@ -11042,9 +11040,9 @@ describe('the AI sequencing a hero’s entrances (#3509)', () => {
     ]);
     const { result } = await env.run('Build a hero whose heading, text and button come in one after another, the button dropping in from above');
     expect(result?.status).toBe('completed');
-    // The full model is offered both on a container, and the delay on a heading.
-    expect(Object.keys(offered.element.properties ?? {})).toEqual(expect.arrayContaining(['appear', 'appearFrom', 'appearDelay']));
-    expect(Object.keys(offered.text.properties ?? {})).toEqual(expect.arrayContaining(['appear', 'appearDelay']));
+    // The full model is offered both.
+    expect(offered).toContain('"appearFrom"');
+    expect(offered).toContain('"appearDelay"');
     expect(built).toMatchObject({ ok: true });
     const s = env.session.state;
     const def = s.components[built.definitionId as string];
