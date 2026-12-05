@@ -793,7 +793,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const urlKept = useRef<{ opening: string; text: string } | null>(null);
   const openUrlImport = () => {
     const opening = getState().snapshot?.workspaceKey;
-    const text = urlKept.current?.opening === opening ? urlKept.current.text : '';
+    const kept = urlKept.current;
+    const text = kept && kept.opening === opening ? kept.text : '';
     if (opening) setUrlImport({ opening, draft: { text, problems: [] } });
   };
   // Files are being written: only once the author has confirmed what comes in, never while they review it.
