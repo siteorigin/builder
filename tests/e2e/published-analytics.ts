@@ -79,15 +79,21 @@ const SOURCES = {
 } as const;
 type Source = keyof typeof SOURCES;
 
+/**
+ * The services this walk covers: the first five. Simple Analytics, Pirsch, Rybbit, Microsoft Clarity and PostHog are
+ * not walked yet; each needs its real script served here, a reader for its reports and the answers its script waits for.
+ */
+type CoveredId = Extract<IntegrationId, 'fathom' | 'plausible' | 'umami' | 'cloudflare' | 'googleAnalytics'>;
+
 /** Each service's settings on the site. */
-const SETTINGS: Record<IntegrationId, Record<string, string>> = {
+const SETTINGS: Record<CoveredId, Record<string, string>> = {
   fathom: { siteId: 'RIVERSDE' },
   plausible: { site: 'riverside.test' },
   umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' },
   cloudflare: { token: '0123456789abcdef0123456789abcdef' },
   googleAnalytics: { measurementId: GA_ID }
 };
-const SERVICES = Object.keys(SETTINGS) as IntegrationId[];
+const SERVICES = Object.keys(SETTINGS) as CoveredId[];
 
 function step(what: string): void {
   console.log(`analytics: ${what}`);
@@ -132,7 +138,7 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** The site with one service added, asking visitors for consent or not. */
-function site(service: IntegrationId, consent: boolean): ProjectState {
+function site(service: CoveredId, consent: boolean): ProjectState {
   const s0 = createStarterState('business', 'Riverside Studio', false);
   const contact = s0.site.pageOrder[2];
   const ops: EditOperation[] = [
@@ -253,7 +259,7 @@ interface Service {
   quiet: number;
 }
 
-const SERVICE: Record<IntegrationId, Service> = {
+const SERVICE: Record<CoveredId, Service> = {
   fathom: {
     hosts: ['cdn.usefathom.com'],
     script: SOURCES.fathom,
@@ -348,7 +354,7 @@ const SERVICE: Record<IntegrationId, Service> = {
 };
 
 /** The site each service's reports should name: the setting it was given. */
-const SITE_ID: Record<IntegrationId, string> = { fathom: SETTINGS.fathom.siteId, plausible: SETTINGS.plausible.site, umami: SETTINGS.umami.websiteId, cloudflare: SETTINGS.cloudflare.token, googleAnalytics: GA_ID };
+const SITE_ID: Record<CoveredId, string> = { fathom: SETTINGS.fathom.siteId, plausible: SETTINGS.plausible.site, umami: SETTINGS.umami.websiteId, cloudflare: SETTINGS.cloudflare.token, googleAnalytics: GA_ID };
 
 /** What a service records as a tab goes through a walk: every page it counts, in order. */
 interface Ledger {
@@ -361,7 +367,7 @@ interface Ledger {
 }
 
 /** A fresh tab on the built site `root`, with `service`'s script answered with `scripts[source]`. */
-async function openSite(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>, source: Source = SERVICE[service].source): Promise<{ context: BrowserContext; tab: Page; ledger: Ledger; errors: string[] }> {
+async function openSite(browser: Browser, root: string, service: CoveredId, scripts: Record<Source, Buffer>, source: Source = SERVICE[service].source): Promise<{ context: BrowserContext; tab: Page; ledger: Ledger; errors: string[] }> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   context.setDefaultTimeout(15_000);
   // Plausible counts nothing in a browser driven by automation (navigator.webdriver) unless the page says so.
@@ -490,7 +496,7 @@ async function follow(tab: Page, route: Route): Promise<Shown> {
 }
 
 /** The pageviews `service` should record for what the tab showed. Cloudflare's beacon keeps no query. */
-function expected(service: IntegrationId, steps: readonly Shown[]): Pageview[] {
+function expected(service: CoveredId, steps: readonly Shown[]): Pageview[] {
   const own = SERVICE[service];
   return steps
     .filter((s) => s.kind === 'page' || (s.kind === 'query' && own.query) || (s.kind === 'replace' && own.replaces) || (s.kind === 'anchor' && own.anchors))
@@ -499,7 +505,7 @@ function expected(service: IntegrationId, steps: readonly Shown[]): Pageview[] {
 
 /** A walk through the site in one tab: what the tab has shown, step by step, and what the service has counted. */
 interface Walk {
-  service: IntegrationId;
+  service: CoveredId;
   name: string;
   tab: Page;
   ledger: Ledger;
@@ -507,7 +513,7 @@ interface Walk {
   steps: Shown[];
 }
 
-function walking(site: Awaited<ReturnType<typeof openSite>>, service: IntegrationId, name: string): Walk {
+function walking(site: Awaited<ReturnType<typeof openSite>>, service: CoveredId, name: string): Walk {
   return { service, name, tab: site.tab, ledger: site.ledger, errors: site.errors, steps: [] };
 }
 
@@ -545,7 +551,7 @@ async function finish(walk: Walk): Promise<void> {
  * link to About with a query, the skip link and Back from it, and Contact, a page served as plain HTML, which a tab the
  * router runs in shows itself. All in one document: a marker on the window stays.
  */
-async function routerWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
+async function routerWalk(browser: Browser, root: string, service: CoveredId, scripts: Record<Source, Buffer>): Promise<void> {
   const site = await openSite(browser, root, service, scripts);
   const { context, tab, ledger } = site;
   const walk = walking(site, service, 'pages shown by the router');
@@ -594,7 +600,7 @@ async function routerWalk(browser: Browser, root: string, service: IntegrationId
  * Contact, served as plain HTML (`csr = false`), opened first: no SvelteKit runs on it. Its header link to About loads
  * About as a new document.
  */
-async function plainWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
+async function plainWalk(browser: Browser, root: string, service: CoveredId, scripts: Record<Source, Buffer>): Promise<void> {
   const site = await openSite(browser, root, service, scripts);
   const { context, tab, ledger } = site;
   const walk = walking(site, service, 'a page served as plain HTML');
@@ -617,7 +623,7 @@ async function plainWalk(browser: Browser, root: string, service: IntegrationId,
  * visitor accepts on About, which is counted then; Home after it is counted as usual, and so is Home opened again with
  * the choice remembered.
  */
-async function consentWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
+async function consentWalk(browser: Browser, root: string, service: CoveredId, scripts: Record<Source, Buffer>): Promise<void> {
   const site = await openSite(browser, root, service, scripts);
   const { context, tab, ledger } = site;
   const walk = walking(site, service, 'asking for consent');
@@ -643,7 +649,7 @@ async function consentWalk(browser: Browser, root: string, service: IntegrationI
 }
 
 /** Contact, served as plain HTML, opened first on the site asking for consent: counted once the visitor accepts. */
-async function plainConsentWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
+async function plainConsentWalk(browser: Browser, root: string, service: CoveredId, scripts: Record<Source, Buffer>): Promise<void> {
   const plain = await openSite(browser, root, service, scripts);
   const contact = walking(plain, service, 'asking for consent on a page served as plain HTML');
   plain.ledger.closed = true;
