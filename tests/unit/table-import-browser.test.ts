@@ -110,7 +110,9 @@ describe.skipIf(!browserInstalled)('importing and duplicating table rows in a br
     await dialog.getByTestId('table-import-text').fill('Dish\tPrice\nPie\t£7\n*Cake*\t£3');
     // A first row naming the columns is taken as the header.
     expect(await dialog.getByTestId('table-import-headers').isChecked()).toBe(true);
-    expect(await dialog.locator('tbody tr').allInnerTexts()).toEqual(['Pie\t£7', '*Cake*\t£3']);
+    // Read cell by cell: each cell's text sits in a clamped block, so a row's innerText breaks lines around it.
+    const previewed = await dialog.locator('tbody tr').evaluateAll((rows) => rows.map((row) => [...(row as HTMLTableRowElement).cells].map((cell) => cell.innerText)));
+    expect(previewed).toEqual([['Pie', '£7'], ['*Cake*', '£3']]);
     await shot(page, 'dialog');
     expect(await steps(page)).toEqual([]);
     await dialog.getByRole('button', { name: 'Import 2 rows' }).click();
