@@ -1103,8 +1103,8 @@ export const OPERATION_SCHEMAS = {
     integrations: z
       .object({
         fathom: integrationOp('fathom', { siteId: 'Fathom site ID, e.g. "ABCDEFGH".' }).describe('Fathom Analytics (no cookies).'),
-        plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.' }).describe('Plausible Analytics (no cookies).'),
-        umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.' }).describe('Umami (no cookies).'),
+        plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.', script: 'Its script\'s full address for a proxy or renamed script: https://… or a path on the site\'s own domain ("/stats/js/script.js"); "" for the host\'s /js/script.js.', collector: 'Where it sends visits, for a proxy: https://… or a site path ("/stats/api/event"); "" for the host\'s /api/event, or beside the script.' }).describe('Plausible Analytics (no cookies).'),
+        umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.', script: 'Its script\'s full address for a proxy or renamed script: https://… or a site path ("/stats/script.js"); "" for the host\'s /script.js.', collector: 'Where it sends visits, ending /api/send: https://… or a site path ("/stats/api/send"); "" for the host\'s, or beside the script.' }).describe('Umami (no cookies).'),
         cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
         googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).')
       })
