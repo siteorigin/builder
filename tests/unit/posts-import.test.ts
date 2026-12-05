@@ -3659,6 +3659,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       ]);
       expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([['Away', upload('away.jpg')]]);
       expect(postImportPreview('r', plan).pictures).toBe(2);
+      expect(postImportPreview('r', plan).posts.map((p) => p.pictures)).toEqual([1, 1, 0, 1]);
       expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     });
 
@@ -3678,6 +3679,10 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(skipped.plan.media).toEqual([]);
       const updated = commit(first.after, structuredClone(changed), 'update');
       expect(named(updated.after, entry(updated.after).seo!.socialImage)).toBe(updated.plan.posts[0].socialImage);
+
+      // One the library refuses has no asset ID, and the post keeps its own.
+      const refused = planOperations(updated.plan, new Map(), []).find((op) => op.type === 'entry.update')!;
+      expect('socialImage' in refused).toBe(false);
 
       const lost = commit(first.after, await exported(first.after, 'gone.jpg', []), 'update');
       expect(entry(lost.after).seo!.socialImage).toBe(original);
@@ -3701,6 +3706,12 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       const { plan } = commit(s, source);
       expect(plan.posts[1].socialImage).toBeDefined();
       expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([['Same', upload('lost.jpg')]]);
+
+      // A post already here that can't be read this time is left as it is, so its picture is neither wanted nor missed.
+      const readable = commit(s, await read(withUploads(wxr([post(3, 'Later', '<p>C.</p>')]), []), s)).after;
+      const broken = post(3, 'Later', '') + meta('panels_data', 'a:1:{s:7:"widgets";') + meta('_yoast_wpseo_opengraph-image', upload('gone.jpg'));
+      const again = planPostImport(readable, await read(withUploads(wxr([broken]), []), readable), '2026-11-24');
+      expect([again.posts[0].existing?.unread, again.posts[0].socialImage, again.missing]).toEqual([true, undefined, []]);
     });
 
     it('brings the pages’ pictures however the posts already here go', async () => {

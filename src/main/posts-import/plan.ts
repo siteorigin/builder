@@ -2163,7 +2163,7 @@ function pagePictures(pages: PlannedPage[]): string[] {
 
 /**
  * The picture post or page `p` is shared with on social media (#2230): the first it names that was found in the chosen
- * folder. One wanted before it that was not found is named, in `missing` too, once however else the item shows it.
+ * folder. One wanted before it that was not found is named, in `missing` too unless the same row is there already.
  */
 function sharingPicture(p: SourcePost | SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], notes: string[]): string | undefined {
   const wanted = p.socialImages ?? [];
@@ -2173,7 +2173,8 @@ function sharingPicture(p: SourcePost | SourcePage, media: Map<string, SourceMed
   const m = media.get(first);
   const ref = m?.ref ?? first;
   const problem = m?.problem ?? 'it was not found';
-  if (!missing.some((x) => x.key === p.key && x.ref === ref)) missing.push({ post: p.title, key: p.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
+  // A row that offers something else (a widget's offers no download, a long address is cut) is not this one.
+  if (!missing.some((x) => x.key === p.key && x.ref === ref && x.download === m?.download && x.downloadFailed === m?.downloadFailed)) missing.push({ post: p.title, key: p.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
   const named = (r: string) => (r.length > 80 ? `${r.slice(0, 80)}…` : r);
   notes.push(found ? `Its sharing picture (${named(ref)}) was left out: ${problem}. It is shared with ${named(media.get(found)!.ref)} instead.` : `Its sharing picture (${named(ref)}) was left out: ${problem}.`);
   return found;
