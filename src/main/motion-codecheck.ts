@@ -101,8 +101,11 @@ const marks = (selector: string): string[] => [...selector.matchAll(/\.(-?[_a-zA
 const NOT = /:not\([^)]*\)/g;
 /** The element a selector styles, without what it must not be or its states: `.card` of `.list > .card:not(.in)`. */
 const subject = (selector: string) => (selector.replace(NOT, '').split(/[\s>+~]+/).filter(Boolean).at(-1) ?? '').replace(/::?[\w-]+(?:\([^)]*\))?/g, '');
-/** Declarations that stop motion: an animation or transition turned off or cut short, a transform undone. */
-const stops = (d: { property: string }) => /^(?:animation|transition)(?:-name|-duration|-property|-play-state)?$/.test(d.property) || ['transform', 'translate', 'rotate', 'scale'].includes(d.property);
+/** Declarations that stop an animation (turned off, cut short or paused), or a transition (off, or nothing left to move). */
+const STOPS_ANIMATION = /^animation(?:-name|-duration|-play-state)?$/;
+const STOPS_TRANSITION = /^(?:transition(?:-property|-duration)?|transform|translate|rotate|scale)$/;
+/** A value that stops it: none, paused, or no time at all (0s, 0.01ms). */
+const STOP_VALUE = /\b(?:none|paused)\b|(?:^|[\s,])0*\.?0+\d*m?s\b|^0$/;
 const LATE = ['onMount', '$effect', '$effect.pre', 'IntersectionObserver', 'requestAnimationFrame', 'setTimeout'];
 const calleeName = (callee: Node) => nameOf(callee) ?? (callee.type === 'MemberExpression' ? `${nameOf(callee.object)}.${nameOf(callee.property)}` : '');
 
@@ -120,8 +123,10 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
 
   // A reduced-motion path in the script: svelte/motion's prefersReducedMotion read, or a reduced-motion media query asked.
   let scriptGuard = false;
-  // The markup switches on prefersReducedMotion (a class, a style, a block): its stylesheet's motion can follow it.
+  // The markup switches a class, a style or a block on prefersReducedMotion (or a variable made from it): its
+  // stylesheet's motion can follow it.
   let markupGuard = false;
+  const reducedVars = new Set<string>();
   // Functions a mount, an effect or an observer is handed by name: `onMount(show)`.
   const lateNames = new Set<string>();
   for (const s of scripts)
@@ -144,7 +149,20 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
       return LATE.includes(calleeName(call.callee as Node));
     });
   const readsReduced = (n: Node, ancestors: Node[]) => n.type === 'Identifier' && motionImports.get(String(n.name)) === 'prefersReducedMotion' && ancestors.at(-1)?.type !== 'ImportSpecifier';
-  walk(ast.fragment, (n, ancestors) => void (readsReduced(n, ancestors) && (scriptGuard = markupGuard = true)));
+  for (const s of scripts)
+    walk(s, (n, ancestors) => {
+      if (!readsReduced(n, ancestors)) return;
+      const made = ancestors.findLast((a) => a.type === 'VariableDeclarator');
+      if (made && nameOf(made.id)) reducedVars.add(nameOf(made.id)!);
+    });
+  /** Whether a read in the markup decides a class, a style or a block. */
+  const switches = (n: Node, ancestors: Node[]) =>
+    ancestors.some((a, i) => a.type === 'ClassDirective' || a.type === 'StyleDirective' || (a.type === 'Attribute' && ['class', 'style'].includes(String(a.name))) || ((a.type === 'IfBlock' || a.type === 'KeyBlock') && (ancestors[i + 1] ?? n) === (a.test ?? a.expression)));
+  walk(ast.fragment, (n, ancestors) => {
+    const read = readsReduced(n, ancestors) || (n.type === 'Identifier' && reducedVars.has(String(n.name)));
+    if (read) scriptGuard = true;
+    if ((read && switches(n, ancestors)) || (n.type === 'ClassDirective' && n.expression === null && reducedVars.has(String(n.name)))) markupGuard = true;
+  });
   for (const s of scripts)
     walk(s, (n, ancestors) => {
       if (readsReduced(n, ancestors)) scriptGuard = true;
@@ -198,10 +216,13 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
 
   // The stylesheet's motion, and its reduced-motion paths.
   const rules = cssRules(ast.css as Node | null, source);
-  // A rule for reduced motion stops what it names (or everything, with `*`); one that only recolours it stops nothing.
-  const reduceRules = rules.filter((r) => r.media.some((m) => REDUCE.test(m)) && r.declarations.some(stops));
-  const covered = (r: CssRule) =>
-    r.media.some((m) => onlyNoPreference(m) || REDUCE.test(m)) || reduceRules.some((g) => g.selectors.some((s) => s.includes('*') || r.selectors.includes(s)));
+  // A rule for reduced motion stops the kind of motion it names (or everything, with `*`); one that only recolours it,
+  // or undoes a transform an animation does not use, stops nothing. Motion declared for reduced motion has no path.
+  const reduceRules = rules.filter((r) => r.media.some((m) => REDUCE.test(m)));
+  const covered = (r: CssRule, property: string) => {
+    const stop = /^animation/.test(property) ? STOPS_ANIMATION : STOPS_TRANSITION;
+    return r.media.some(onlyNoPreference) || reduceRules.some((g) => g !== r && g.declarations.some((d) => stop.test(d.property) && STOP_VALUE.test(d.value)) && g.selectors.some((s) => s.includes('*') || r.selectors.includes(s)));
+  };
   // `transition: all` moves something only where a rule moves it.
   const moved = rules.some((r) => r.declarations.some((d) => ['transform', 'translate', 'rotate', 'scale'].includes(d.property)));
   const transitions = (v: string) => MOVES.test(v) || (moved && /\ball\b/.test(v));
@@ -211,7 +232,7 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
       .map((d) => ({ rule: r, decl: d }))
   );
   // The script's own guard covers the script's motion; the stylesheet's needs its own, or markup that follows the guard.
-  const unguardedCss = markupGuard ? undefined : cssMotion.find((m) => !covered(m.rule));
+  const unguardedCss = markupGuard ? undefined : cssMotion.find((m) => !covered(m.rule, m.decl.property));
   const unguardedScript = scriptGuard ? undefined : [...directives, ...scriptMotion].sort((a, b) => (a.start ?? 0) - (b.start ?? 0))[0];
   const first = [unguardedScript?.start, unguardedCss?.decl.start].filter((s): s is number => typeof s === 'number').sort((a, b) => a - b)[0];
   if (unguardedScript || unguardedCss) out.push({ code: 'MOTION_UNGUARDED', message: UNGUARDED_MESSAGE, start: first });

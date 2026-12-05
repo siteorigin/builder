@@ -79,16 +79,17 @@ const PROBE = `async (targets, reduce, protocol) => {
   const roots = marked.filter((el) => !marked.some((o) => o !== el && o.contains(el)));
   if (!roots.length) return { found: false, reduced: took };
   if (roots.some((r) => r.querySelector('[data-so-render-error]'))) return { found: true, failed: true, reduced: took };
-  /** Where a placement is on the page: its wrapper is laid out nowhere (display: contents), so its content's boxes. */
+  /** Where a placement is on the page: its wrapper is laid out nowhere (display: contents), so its content's boxes, text's too. */
   const extent = (root) => {
     let top = Infinity;
     let bottom = -Infinity;
-    for (const el of [root, ...root.querySelectorAll('*')])
-      for (const r of el.getClientRects())
-        if (r.width || r.height) {
-          top = Math.min(top, r.top + scrollY);
-          bottom = Math.max(bottom, r.bottom + scrollY);
-        }
+    const range = document.createRange();
+    range.selectNodeContents(root);
+    for (const r of range.getClientRects())
+      if (r.width || r.height) {
+        top = Math.min(top, r.top + scrollY);
+        bottom = Math.max(bottom, r.bottom + scrollY);
+      }
     return top === Infinity ? null : { top, bottom };
   };
   /**
@@ -96,7 +97,8 @@ const PROBE = `async (targets, reduce, protocol) => {
    * \`ms\` pass: whether it settled.
    */
   const settle = async (ms) => {
-    const mine = (a) => !!a.effect && !!a.effect.target && roots.some((r) => r.contains(a.effect.target));
+    // Inside a placement, or around one (a design fading in the code placed in it).
+    const mine = (a) => !!a.effect && !!a.effect.target && roots.some((r) => r.contains(a.effect.target) || a.effect.target.contains(r));
     for (const end = performance.now() + ms; performance.now() < end; ) {
       const busy = document.getAnimations().some((a) => a.playState === 'running' && mine(a) && a.effect.getComputedTiming().endTime !== Infinity);
       if (!busy) return true;
@@ -124,13 +126,19 @@ const PROBE = `async (targets, reduce, protocol) => {
   } else await wait(300);
   if (!(await settle(3000))) return { found: true, unsettled: true, reduced: took };
   await frame();
-  /** Whether a box, in the screen's coordinates, is cut away by an ancestor that clips what overflows it. */
+  /** Whether a box, in the screen's coordinates, is cut away by the ancestors that clip what overflows them, axis by axis. */
   const clipped = (el, box) => {
+    let { left, right, top, bottom } = box;
     for (let a = el; a && a.nodeType === 1; a = a.parentElement) {
       const cs = getComputedStyle(a);
-      if (cs.display === 'contents' || !/hidden|clip/.test(cs.overflowX + ' ' + cs.overflowY)) continue;
+      if (cs.display === 'contents') continue;
+      const x = /hidden|clip/.test(cs.overflowX);
+      const y = /hidden|clip/.test(cs.overflowY);
+      if (!x && !y) continue;
       const b = a.getBoundingClientRect();
-      if (Math.min(box.right, b.right) - Math.max(box.left, b.left) <= 0 || Math.min(box.bottom, b.bottom) - Math.max(box.top, b.top) <= 0) return true;
+      if (x) (left = Math.max(left, b.left)), (right = Math.min(right, b.right));
+      if (y) (top = Math.max(top, b.top)), (bottom = Math.min(bottom, b.bottom));
+      if (right - left <= 0 || bottom - top <= 0) return true;
     }
     return false;
   };
@@ -238,11 +246,16 @@ export function compareMotion(moving: MotionItem[], reduced: MotionItem[]): Moti
   const inMoving = new Map(moving.map((i) => [i.key, i]));
   const inReduced = new Map(reduced.map((i) => [i.key, i]));
   if (!judged.length && !reduced.length) return { status: 'unchecked', why: 'The component showed no text or pictures to look at.' };
+  if (moving.length && !judged.length) return { status: 'unchecked', why: 'The check did not reach its content with motion allowed.' };
   const showsMoving = judged.some((i) => i.shown);
   const showsReduced = reduced.some((i) => i.shown);
-  // Text one pass shows that the other never renders is hidden there too; a picture may have another standing in.
-  const hiddenMoving = [...judged.filter((i) => !i.shown && (!showsMoving || inReduced.get(i.key)?.shown)), ...reduced.filter((i) => i.shown && !i.picture && !inMoving.has(i.key))];
-  const hiddenReduced = [...reduced.filter((i) => !i.shown && (!showsReduced || inMoving.get(i.key)?.shown)), ...judged.filter((i) => i.shown && !i.picture && !inReduced.has(i.key))];
+  // What one pass shows that the other never renders is hidden there too; a picture only one pass draws is not when the
+  // other draws one of its own in its place (a still one for reduced motion).
+  const onlyIn = (a: MotionItem[], other: Map<string, MotionItem>) => a.filter((i) => i.shown && !other.has(i.key));
+  const standsIn = (a: MotionItem[], b: MotionItem[]) => onlyIn(a, new Map(b.map((i) => [i.key, i]))).some((i) => i.picture);
+  const missing = (a: MotionItem[], other: Map<string, MotionItem>, swapped: boolean) => onlyIn(a, other).filter((i) => !(i.picture && swapped));
+  const hiddenMoving = [...judged.filter((i) => !i.shown && (!showsMoving || inReduced.get(i.key)?.shown)), ...missing(reduced, inMoving, standsIn(moving, reduced))];
+  const hiddenReduced = [...reduced.filter((i) => !i.shown && (!showsReduced || inMoving.get(i.key)?.shown)), ...missing(judged, inReduced, standsIn(reduced, moving))];
   if (hiddenMoving.length || hiddenReduced.length) return { status: 'hidden', moving: named(hiddenMoving), reduced: named(hiddenReduced) };
   return { status: 'shown', count: Math.max(judged.filter((i) => i.shown).length, reduced.filter((i) => i.shown).length) };
 }

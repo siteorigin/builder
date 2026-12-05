@@ -77,6 +77,14 @@ beforeAll(async () => {
   put('clipped/index.html', page('Loose words<div class="fold"><p>Folded away</p></div>', { css: '.fold{height:0;overflow:hidden}@media (prefers-reduced-motion: reduce){.fold{height:auto}}' }));
   // A working reveal further down than the check scrolls: never reached, so never judged.
   put('far/index.html', page('<h1>Top</h1><div style="height:9000px"></div><div class="card"><p>Far down</p></div>', OBSERVED));
+  // Only text written straight into the placement.
+  put('loose/index.html', page('Loose words'));
+  // A picture taken away for reduced motion, with nothing in its place.
+  put('dropped/index.html', page(`<p>The harbour at dawn</p><img class="shot" src="${GIF_A}" alt="The harbour" width="40" height="40">`, { css: '@media (prefers-reduced-motion: reduce){.shot{display:none}}' }));
+  // Text below a box that clips only sideways: it shows.
+  put('sideways/index.html', page('<div style="height:20px;overflow-x:clip;overflow-y:visible"><div style="height:200px"></div><p>Below the box</p></div>'));
+  // Its only content further down than the check scrolls.
+  put('beyond/index.html', page('<div style="height:9000px"></div><p class="card">Far down</p>', OBSERVED));
   // A still picture in place of the moving one for reduced motion: the same picture.
   put('still/index.html', page(`<picture><source media="(prefers-reduced-motion: reduce)" srcset="${GIF_B}"><img src="${GIF_A}" alt="The harbour" width="40" height="40"></picture>`));
   // A picture shown only while its row is pointed at: hidden with and without motion, by design.
@@ -137,10 +145,17 @@ describe.skipIf(!browserInstalled)('the motion check in a headless browser (#351
 
   it('reads text written straight into the placement, and counts what is cut away as hidden', async () => {
     expect(await check('/clipped/')).toEqual({ status: 'hidden', moving: ['“Folded away”'], reduced: [] });
+    expect(await check('/loose/')).toEqual({ status: 'shown', count: 1 });
+    expect(await check('/sideways/')).toEqual({ status: 'shown', count: 1 });
+  });
+
+  it('finds a picture taken away for reduced motion with nothing in its place', async () => {
+    expect(await check('/dropped/')).toEqual({ status: 'hidden', moving: [], reduced: ['the picture “The harbour”'] });
   });
 
   it('leaves alone what the scroll never reached, and a still picture standing in for a moving one', async () => {
     expect(await check('/far/')).toEqual({ status: 'shown', count: 2 });
+    expect(await check('/beyond/')).toEqual({ status: 'unchecked', why: 'The check did not reach its content with motion allowed.' });
     expect(await check('/still/')).toEqual({ status: 'shown', count: 1 });
   });
 
@@ -159,6 +174,8 @@ describe('what the two loads of the page found (#3512)', () => {
     // A picture one load draws in place of another's is not missing.
     const picture = (key: string): MotionItem => ({ ...item(key, true), picture: true });
     expect(compareMotion([item('a', true), picture('moving')], [item('a', true), picture('still')])).toEqual({ status: 'shown', count: 2 });
+    // One with nothing in its place is missing.
+    expect(compareMotion([item('a', true), picture('moving')], [item('a', true)])).toEqual({ status: 'hidden', moving: [], reduced: ['“moving”'] });
   });
 
   it('counts content hidden in both as hidden by design, unless nothing shows at all', () => {

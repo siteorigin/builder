@@ -46,24 +46,28 @@ export function changedMotionCode(ops: readonly EditOperation[], results: readon
  * first, then the site's order. Null when no page shows it (on none yet, or only in a collection's layout).
  */
 export function motionPlacement(state: ProjectState, definitionId: string, prefer: readonly string[] = []): { pageId: string; targets: MotionTarget[] } | null {
-  // Code that imports it, however deep, draws it inside its own markup: its placement is where to look.
-  const drawn = new Set([definitionId]);
+  type Nodes = Record<string, { kind: string; definitionId?: string }>;
+  // The components that show it, however deep: designs that place one (each placement marked inside them) and code that
+  // imports one (drawing it inside its own markup, where its own placement is where to look).
+  const holds = new Set([definitionId]);
   for (let grew = true; grew; ) {
     grew = false;
-    for (const d of Object.values(state.components))
-      if (!drawn.has(d.id) && d.kind === 'code' && [...drawn].some((id) => codeImports(state, d, id))) {
-        drawn.add(d.id);
+    for (const d of Object.values(state.components)) {
+      if (holds.has(d.id)) continue;
+      const places = d.kind === 'managed' && !!d.tree && Object.values(d.tree.nodes as Nodes).some((n) => n.kind === 'instance' && !!n.definitionId && holds.has(n.definitionId));
+      if (places || [...holds].some((id) => codeImports(state, d, id))) {
+        holds.add(d.id);
         grew = true;
       }
+    }
   }
-  type Nodes = Record<string, { kind: string; definitionId?: string }>;
-  /** Its placements in a tree marked `ctx`, and inside each design placed there, each design read once per path. */
+  /** Its placements in a tree marked `ctx`, and inside each design placed there that shows it, each read once per path. */
   const find = (nodes: Nodes, ctx: string, path: ReadonlySet<string>): MotionTarget[] =>
     Object.entries(nodes).flatMap(([node, n]) => {
-      if (n.kind !== 'instance' || !n.definitionId) return [];
-      if (drawn.has(n.definitionId)) return [{ ctx, node }];
+      if (n.kind !== 'instance' || !n.definitionId || !holds.has(n.definitionId)) return [];
       const d = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-      if (d?.kind !== 'managed' || !d.tree || path.has(d.id)) return [];
+      if (n.definitionId === definitionId || d?.kind !== 'managed') return [{ ctx, node }];
+      if (!d.tree || path.has(d.id)) return [];
       return find(d.tree.nodes as Nodes, `${ctx}|${node}`, new Set([...path, d.id]));
     });
   /** The shell's own node a nested target sits under: `shell:header|<node>|…`. */
@@ -99,5 +103,5 @@ export function motionFindings(name: string, pageTitle: string | null, result: M
     ...(result.moving.length ? [`${At}, “${name}” still hides ${listed(result.moving)} once its motion has settled.`] : []),
     ...(result.reduced.length ? [`${At}, “${name}” hides ${listed(result.reduced)} from a visitor who asks for reduced motion.`] : [])
   ];
-  return { row: { status: 'issue', text: problems.join(' ') }, problems };
+  return { row: { status: 'issue', text: `${problems.join(' ')} ${TIMING_NOT_CHECKED}` }, problems };
 }

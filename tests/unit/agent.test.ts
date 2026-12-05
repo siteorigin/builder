@@ -11015,7 +11015,7 @@ describe('bespoke motion written in code components (#3512)', () => {
     expect(system).toMatch(/when you write motion, say that its timing was not checked/);
     // A first screen comes in on load with CSS the helpers leave alone, at the epic's ease.
     expect(system).toMatch(/leave what is on screen when the page loads as it is/);
-    expect(system).toContain('@media (prefers-reduced-motion: no-preference)');
+    expect(system).toContain('@media screen and (prefers-reduced-motion: no-preference)');
     expect(system).toContain('cubic-bezier(0.22, 1, 0.36, 1)');
     // Written with the helpers: saved with nothing to warn of, and the site's runtime takes the module.
     expect(made).toMatchObject({ ok: true });
@@ -11092,7 +11092,7 @@ describe('bespoke motion written in code components (#3512)', () => {
     let system = '';
     let ops = '';
     let applied: Record<string, unknown> = {};
-    const checked: string[] = [];
+    const checked: MotionAt[] = [];
     const homeOf = (s: ProjectState) => s.pages[s.site.homePageId];
     const gallery = (s: ProjectState) => homeOf(s).rootIds.find((n) => s.components[(homeOf(s).nodes[n] as InstanceNode).definitionId]?.componentId === 'media.gallery')!;
     const env = await setup(
@@ -11108,7 +11108,7 @@ describe('bespoke motion written in code components (#3512)', () => {
           return finish('Writing that reveal as code needs Developer mode, which is off, so the gallery now lifts in as it scrolls into view instead.');
         }
       ],
-      { codeEnabled: false, checkMotion: async (pageId) => (checked.push(pageId), { status: 'shown', count: 1 }) }
+      { codeEnabled: false, checkMotion: async (at) => (checked.push(at), { status: 'shown', count: 1 }) }
     );
     const { result } = await env.run('Reveal the gallery images in a custom sequence as they scroll in');
     // Code is not offered, and the run is told what to say and what to use instead.
@@ -11148,7 +11148,7 @@ describe('bespoke motion written in code components (#3512)', () => {
     expect(checked).toEqual([{ definitionId: def.id }]);
     expect(nudge).toContain('In its preview, “Welcome” still hides “Welcome” once its motion has settled.');
     // Sent back once; what is left is listed, and the component kept.
-    expect(result?.checks).toContainEqual({ status: 'issue', text: 'In its preview, “Welcome” still hides “Welcome” once its motion has settled.' });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: 'In its preview, “Welcome” still hides “Welcome” once its motion has settled. The timing of its motion was not checked.' });
     expect(result?.canUndo).toBe(true);
     expect(def.kind).toBe('code');
   });

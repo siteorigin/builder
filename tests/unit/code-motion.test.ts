@@ -62,8 +62,10 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
   it('warns about a tween or a spring from svelte/motion that nothing stops', async () => {
     const source = `<script>\n\timport { Tween } from 'svelte/motion';\n\tconst size = new Tween(0, { duration: 400 });\n</script>\n<p style:scale={size.current}>Hi</p>\n`;
     expect(await codes(source)).toEqual(['MOTION_UNGUARDED']);
-    for (const [name, made] of [['Spring', 'new Spring(0)'], ['spring', 'spring(0)'], ['tweened', 'tweened(0)']])
+    for (const [name, made] of [['Spring', 'new Spring(0)'], ['spring', 'spring(0)'], ['tweened', 'tweened(0)'], ['Tween as Eased', 'new Eased(0)']])
       expect(await codes(`<script>\n\timport { ${name} } from 'svelte/motion';\n\tconst size = ${made};\n</script>\n<p>Hi</p>\n`), name).toEqual(['MOTION_UNGUARDED']);
+    // So does a list's own animation as its items move.
+    expect(await codes(`<script>\n\timport { flip } from 'svelte/animate';\n\tlet { items = [] } = $props();\n</script>\n<ul>{#each items as item (item)}<li animate:flip>{item}</li>{/each}</ul>\n`)).toEqual(['MOTION_UNGUARDED']);
   });
 
   it('warns about a CSS animation or a moving transition outside a reduced-motion query, and not inside one', async () => {
@@ -76,14 +78,22 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     expect(await codes(rule('.card { transition: transform 0.3s; }\n.card:hover { transform: scale(1.02); }\n@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }'))).toEqual([]);
     // A stop for some other element covers nothing here.
     expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .other { animation: none; } }'))).toEqual(['MOTION_UNGUARDED']);
+    // Stopped by its own longhand too.
+    expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .card { animation-name: none; } }'))).toEqual([]);
+    // Undoing a transform stops no animation, and an animation written for reduced motion is no path at all.
+    expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .card { transform: none; } }'))).toEqual(['MOTION_UNGUARDED']);
+    expect(await codes(rule('@media (prefers-reduced-motion: reduce) { .card { animation: rise 0.6s ease both; } }'))).toEqual(['MOTION_UNGUARDED']);
     // A reduced-motion rule that only recolours it stops nothing, nor does a query any wide screen also meets.
     expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .card { color: gray; } }'))).toEqual(['MOTION_UNGUARDED']);
     expect(await codes(rule('@media (prefers-reduced-motion: no-preference), (min-width: 600px) { .card { animation: rise 0.6s ease both; } }'))).toEqual(['MOTION_UNGUARDED']);
     // The script's guard is not the stylesheet's: prefersReducedMotion read for a label leaves the animation running.
     const guarded = (markup: string) => `<script>\n\timport { prefersReducedMotion } from 'svelte/motion';\n\tconst still = $derived(prefersReducedMotion.current);\n</script>\n${markup}\n<style>\n.card { animation: rise 0.6s ease both; }\n.still { animation: none; }\n@keyframes rise { from { transform: translateY(12px); } }\n</style>\n`;
     expect(await codes(guarded('<p class="card">{still ? "Still" : "Moving"}</p>'))).toEqual(['MOTION_UNGUARDED']);
-    // Markup that switches on it is the stylesheet's path.
+    expect(await codes(guarded('<p class="card">{prefersReducedMotion.current ? "Still" : "Moving"}</p>'))).toEqual(['MOTION_UNGUARDED']);
+    // Markup that switches a class or a block on it, or on a value made from it, is the stylesheet's path.
     expect(await codes(guarded('<p class="card" class:still={prefersReducedMotion.current}>Hi</p>'))).toEqual([]);
+    expect(await codes(guarded('<p class="card" class:still>Hi</p>'))).toEqual([]);
+    expect(await codes(guarded('{#if !still}<p class="card">Hi</p>{:else}<p>Hi</p>{/if}'))).toEqual([]);
     // A fade of colour or opacity on hover moves nothing; nor does `all` where nothing moves.
     expect(await codes(rule('.card { transition: opacity 0.2s, color 0.2s; }\n.card:hover { opacity: 0.8; }'))).toEqual([]);
     expect(await codes(`<p class="card">Hi</p>\n<style>\n.card { transition: all 0.2s; }\n.card:hover { color: red; }\n</style>\n`)).toEqual([]);
@@ -96,6 +106,7 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     expect(await motion(mounted, false)).toEqual([]);
     // A mount handed its function by name, or an observer's answer, gates it all the same.
     expect(await codes(mounted.replace('onMount(() => {\n\t\tshown = true;\n\t});', 'function show() {\n\t\tshown = true;\n\t}\n\tonMount(show);'))).toContain('MOTION_HIDDEN');
+    expect(await codes(mounted.replace('onMount(() => {\n\t\tshown = true;\n\t});', 'const show = () => {\n\t\tshown = true;\n\t};\n\tonMount(show);'))).toContain('MOTION_HIDDEN');
     const seen = `<script>\n\timport { fade } from 'svelte/transition';\n\tlet seen = $state(false);\n\tlet box = $state();\n\t$effect(() => {\n\t\tconst io = new IntersectionObserver(([e]) => {\n\t\t\tif (e.isIntersecting) seen = true;\n\t\t});\n\t\tio.observe(box);\n\t});\n</script>\n<div bind:this={box}>\n\t{#if seen}<h2 in:fade>Our work</h2>{/if}\n</div>\n`;
     expect(await codes(seen)).toContain('MOTION_HIDDEN');
     expect(found.find((p) => p.code === 'MOTION_HIDDEN')).toMatchObject({ line: 10 });
@@ -117,6 +128,7 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     // A bare state class an observer adds shows whatever it lands on.
     const bare = `<script>\n\tlet box = $state();\n\t$effect(() => {\n\t\tconst io = new IntersectionObserver(([e]) => e.target.classList.add('visible'));\n\t\tio.observe(box);\n\t});\n</script>\n<div class="reveal" bind:this={box}>Hello</div>\n<style>\n.reveal { opacity: 0; }\n.visible { opacity: 1; }\n</style>\n`;
     expect(await codes(bare)).toEqual(['MOTION_HIDDEN']);
+    expect(await codes(bare.replace("classList.add('visible')", "classList.toggle('visible', e.isIntersecting)"))).toEqual(['MOTION_HIDDEN']);
   });
 
   it('warns about a hand-rolled observer that reveals what the stylesheet hides, but not a hover preview', async () => {
