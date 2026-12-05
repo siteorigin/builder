@@ -134,7 +134,6 @@ function useComponentThumb(definitionId: string, active: boolean, variants?: Rec
       clearTimeout(timer);
     };
     // `variants` is named by `selection`, which `id` carries.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, ready, opening, revision, definitionId, id]);
   return { url: picture?.url ?? null, failed: broken };
 }
