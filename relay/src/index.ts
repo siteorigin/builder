@@ -8,6 +8,7 @@ import { hasSigningKey, relayOrigin, type Env } from './config';
 import { escapeHtml } from '../../src/shared/status-page';
 import { INTERNAL_HEADERS, isRefusal, readBoundedText, roomRequest, textResponse } from './http';
 import { framedRefusalPage, refusalPage, varyByNegotiation, wantsFramedPage, wantsPage, type RefusalKind } from './pages';
+import { homePageHtml } from './home';
 
 export { SessionRoom } from './session-room';
 
@@ -21,6 +22,7 @@ export { SessionRoom } from './session-room';
  *
  * Two kinds of host, and each serves only its own routes (src/shared/live/relay-url.ts names them):
  * - The relay's own host, where the viewer lives:
+ *   - `GET /`: the home page (home.ts), which says what the relay is to anyone who lands on it.
  *   - `GET /ws/host` (WebSocket): open a new room; the host's first frame is room:create.
  *   - `GET /s/:roomId/ws` (WebSocket): a host reconnecting, or a guest joining.
  *   - `GET /s/:roomId`: the invite link: the guest's viewer, a waiting room and then the live preview.
@@ -55,6 +57,7 @@ async function route(request: Request, env: Env, url: URL, origin: string | null
   if (origin === false) return textResponse(503, 'This relay’s RELAY_ORIGIN is not an origin.');
   if (preview) return previewRoute(request, env, url, preview);
   if (origin && url.origin !== origin) return textResponse(404, 'Not found.');
+  if (url.pathname === '/') return homePage(request, origin ?? url.origin);
   if (url.pathname === HOST_SOCKET_PATH) return openRoom(request, env);
   if (Object.hasOwn(VIEWER_FILES, url.pathname)) return viewerFile(request, env, VIEWER_FILES[url.pathname]);
   const match = /^\/s\/([^/]+)(\/.*)?$/.exec(url.pathname);
@@ -305,6 +308,21 @@ function withReloadBridge(request: Request, url: URL, response: Response): Respo
       }
     })
     .transform(new Response(response.body, { status: response.status, headers }));
+}
+
+/** The relay's home page, for a browser opening its bare address. Indexable, so a search for the address finds it. */
+function homePage(request: Request, relay: string): Response {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return textResponse(405, 'Not allowed.', { allow: 'GET, HEAD' });
+  if (request.headers.get('upgrade')) return textResponse(404, 'Not found.');
+  return new Response(request.method === 'HEAD' ? null : homePageHtml(relay, `${relay}${VIEWER_MARK_PATH}`), {
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'public, max-age=300',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff'
+    }
+  });
 }
 
 /** The app's mark, which the relay's own pages show beside its name (VIEWER_FILES). */

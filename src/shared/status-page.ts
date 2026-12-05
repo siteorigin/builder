@@ -98,10 +98,18 @@ ${page.head ?? ''}<style>${STYLE}</style>
 `;
 }
 
-/** The viewer's status screen, cut down to what these pages draw. */
-const STYLE = `
+/**
+ * The viewer's colour, type and shape tokens, light and dark, for any page the relay draws itself: these status pages
+ * and the relay's home page (relay/src/home.ts).
+ */
+export const STATUS_TOKENS = `
 :root{color-scheme:light dark;--font:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI Variable','Segoe UI',system-ui,sans-serif;--mono:'SF Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;--bg:#f2f4f7;--canvas:#e4e8ed;--panel-2:#eff2f6;--raised:#ffffff;--active:rgb(28 39 66 / 0.08);--border:rgb(28 39 66 / 0.1);--border-control:#7a859a;--text:#1c2742;--text-2:#4a5670;--focus:#1766c0;--amber:#925600;--amber-soft:rgb(196 122 12 / 0.12);--green:#0b6b45;--green-soft:rgb(11 107 69 / 0.1);--red-soft:rgb(194 53 46 / 0.09);--red-ink:#b02e28;--shadow-sm:0 1px 2px rgb(28 39 66 / 0.07);--shadow-md:0 8px 24px -8px rgb(28 39 66 / 0.18),0 2px 6px rgb(28 39 66 / 0.06);--card-ring:0 0 0 1px var(--border),0 1px 2px rgb(28 39 66 / 0.06);--r-sm:6px;--r-md:10px;--control-h:30px}
 @media (prefers-color-scheme:dark){:root{--bg:#11151c;--canvas:#0e1217;--panel-2:#1d232e;--raised:#242b37;--active:rgb(231 236 244 / 0.1);--border:rgb(231 236 244 / 0.09);--border-strong:rgb(231 236 244 / 0.16);--border-control:#717d96;--text:#e7ecf4;--text-2:#a8b2c3;--focus:#7cbeff;--amber:#f0b45e;--amber-soft:rgb(240 180 94 / 0.13);--green:#5ccf9c;--green-soft:rgb(92 207 156 / 0.13);--red-soft:rgb(255 138 130 / 0.13);--red-ink:#ff8a82;--shadow-sm:0 1px 2px rgb(0 0 0 / 0.3);--shadow-md:0 10px 30px -8px rgb(0 0 0 / 0.6),0 2px 6px rgb(0 0 0 / 0.3);--card-ring:0 0 0 1px var(--border-strong)}}
+`.trim();
+
+/** The viewer's status screen, cut down to what these pages draw. */
+const STYLE = `
+${STATUS_TOKENS}
 *,*::before,*::after{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:13px/1.45 var(--font);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
