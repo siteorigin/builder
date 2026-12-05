@@ -42,11 +42,12 @@ import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
 import { boundaryOf, codeTextTarget, computedAt, createComponentTarget, definitionPick, descOf, designCtx, inDefinition, itemStep, needsStudio, placementsOn, refExists, refLabel, resolveRef, selectionFromChain, stepItem, studioDescOf, studioDesignCtx, studioPick, throughPlacement, toDefinitionRef, withoutSlot, type BridgeDesc, type CodeTextTarget } from '../lib/model';
-import { NEW_STUDIO, StudioLoads, studioSpec, swapHold } from '../lib/studio';
+import { NEW_STUDIO, StudioLoads, studioBoard, studioSpec, swapHold } from '../lib/studio';
+import { StudioBoard } from './StudioBoard';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
 import { partDeletable } from '../lib/part-delete';
-import { askAiAbout, deletePart, setShownPageReturn, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
+import { askAiAbout, deletePart, setShownPageReturn, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, heldByLock, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, setStudioView, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
 import { lockCommand, selectionLock, structuralLockWhy } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
@@ -561,6 +562,16 @@ export function Canvas() {
     () => (studioView?.studio && studioDef ? JSON.stringify(studioSpec(studioDef, studioView.studio, variantStyle, studioPlacementState ?? undefined)) : null),
     [studioView, studioDef, variantStyle, studioPlacementState]
   );
+  // Component Studio's board (#3465): every option of one axis side by side, over the canvas, while editing with the
+  // canvas in view. The canvas's own frame stays loaded under it, out of reach.
+  const covered = useStore((s) => canvasCovered(activeWorkspace(s)));
+  const boardAxis = studioView?.studio?.board;
+  const boardGone = !!boardAxis && !!studioDef && !studioBoard(studioDef, studioView!.studio!);
+  // An axis removed since (an edit, an Undo) closes its board, so a later Redo does not open it again unasked.
+  useEffect(() => {
+    if (boardGone) setStudioView({ board: undefined });
+  }, [boardGone]);
+  const boardShown = !!boardAxis && !boardGone && !!studioDef && mode === 'edit' && !covered;
   /** The prepared preview waiting to replace the frame (if one is) goes in now. */
   const swapStudio = () => {
     const swap = studioSwap.current;
@@ -1171,6 +1182,9 @@ export function Canvas() {
       // once the page catches up, resolved against the project as it is then; a double-click or menu is dropped, and so
       // is any pick the canvas would not take anyway (one from a page that is leaving).
       const gated = gatedPick(m.type, s.mode);
+      // Component Studio's board covers the frame: a pick it sends meanwhile (one made just before the board opened)
+      // is dropped, never acted on out of sight.
+      if (gated && s.definitionMode?.studio?.board) return;
       if (gated && pageBehind()) {
         if (gated === 'hold' && st && s.frameReady && !leavingForPage() && !canvasCovered(activeWorkspace(s))) {
           // When the click was made is kept through every wait, for the Inspector focus it may set aside (#1476).
@@ -4183,8 +4197,11 @@ export function Canvas() {
       {layoutBand && state && templateMode && (
         <TemplateStrip state={state} mode={templateMode} width={Math.max(0, Math.min(Math.max(frameW, TEMPLATE_BAND_MIN), size.w - 56))} left={size.w / 2} opening={opening} />
       )}
+      {/* Above the canvas's foot, whose notices (the AI at work, a page problem) stay in view and in reach. */}
+      {boardShown && <StudioBoard def={studioDef!} url={url} viewport={viewport} scheme={frameScheme} bottom={foot.top} />}
       <div
         className="canvas-scroll"
+        inert={boardShown || undefined}
         style={layoutBand || footRoom ? { top: layoutBand ? TEMPLATE_BAND_ROOM : undefined, bottom: footRoom || undefined, paddingBottom: footRoom ? 0 : undefined } : undefined}
         ref={scrollRef}
         onScroll={measureScrollView}
@@ -4672,7 +4689,7 @@ function kindIcon(state: ProjectState, ref: ElementRef, tag?: string) {
 /** A click held for the page to catch up, with what the editor showed when it was made (`right`: lib/right-rail rightSideKey). */
 type HeldPick = { session: string; scene: string; selection: string | null; right: string; madeAt: number };
 const selectionKey = (s: ReturnType<typeof getState>): string | null => (s.selection ? refKey(s.selection) : null);
-const sceneKey = (s: ReturnType<typeof getState>): string => JSON.stringify([viewKey(s), s.mode, s.definitionMode?.definitionId ?? null, !!s.definitionMode?.studio]);
+const sceneKey = (s: ReturnType<typeof getState>): string => JSON.stringify([viewKey(s), s.mode, s.definitionMode?.definitionId ?? null, !!s.definitionMode?.studio, s.definitionMode?.studio?.board ?? null]);
 
 function stepKey(s: ReturnType<typeof getState>): string {
   return JSON.stringify([s.selection ? refKey(s.selection) : null, s.snapshot?.revision ?? null, s.pageId, s.templateMode ?? null, s.definitionMode?.definitionId ?? null, s.viewport]);

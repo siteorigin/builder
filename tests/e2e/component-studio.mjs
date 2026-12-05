@@ -49,7 +49,8 @@ const [{ definitionId: defId }] = await apply([{ type: 'component.upsert', name:
   properties: { heading: { type: 'string', label: 'Heading', default: 'Featured work' } },
   parts: { heading: { nodeId: 'heading', label: 'Heading', styleControls: ['textAlign'] } },
   variantAxes: { layout: { label: 'Layout', default: 'standard', options: {
-    standard: { label: 'Standard' }, spacious: { label: 'Spacious', styles: { root: { base: { gap: '32px' } } } }
+    standard: { label: 'Standard' }, spacious: { label: 'Spacious', styles: { root: { base: { gap: '32px' } } } },
+    compact: { label: 'Compact', styles: { root: { base: { gap: '4px' } } } }
   } } },
   nodes: [{ kind: 'element', id: 'root', tag: 'section', children: ['heading'] },
     { kind: 'text', id: 'heading', tag: 'h2', text: { $prop: 'heading' } }]
@@ -107,6 +108,45 @@ await win.locator('.toolbar').getByRole('radio', { name: 'Desktop', exact: true 
 await eventually(async () => assert.equal(await innerWidth(), 1280, 'desktop width'));
 assert.equal(await framePath(), shownAt, 'a width is not a new preview');
 
+step('the board shows every Layout option side by side, and choosing one edits it (#3465)');
+const board = win.getByTestId('studio-board');
+const cards = board.locator('[data-studio-board-option]');
+const boardFrame = (o) => win.frameLocator(`[data-testid="studio-board"] [data-studio-board-option="${o}"] iframe`);
+const options = Object.keys((await snapshot()).state.components[defId].variantAxes[axis].options);
+assert.deepEqual(options, ['standard', 'spacious', 'compact'], 'the component has three Layout options');
+const beforeBoard = await snapshot();
+await band.locator('[data-studio-board-open]').click();
+await board.waitFor();
+assert.equal(await cards.count(), 3, 'a frame for each option');
+assert.deepEqual(await cards.evaluateAll((els) => els.map((el) => el.getAttribute('data-studio-board-option'))), options, 'in the axis’s order');
+assert.equal(await board.getByTestId('studio-board-hidden').count(), 0, 'every option is shown');
+assert.equal(await cards.filter({ has: win.locator('.studio-board-badge') }).getAttribute('data-studio-board-option'), option, 'the option the canvas shows is marked');
+for (const o of options) {
+  const f = boardFrame(o);
+  await f.locator(`[data-so-ctx="preview:${defId}|preview"][data-so-node="${root}"]`).first().waitFor({ timeout: 60000 });
+  if (o !== axisDef.default) await f.locator(`.so-${defKey(defId)}--${axis}-${o}`).first().waitFor({ timeout: 30000 });
+  await f.locator('html[data-so-bridge="preview"]').waitFor({ state: 'attached', timeout: 30000 });
+  // The same width and the same sample content in every frame.
+  assert.equal(await f.locator('html').evaluate((el) => el.ownerDocument.defaultView.innerWidth), 1280, `${o} is drawn at the editor’s width`);
+  assert.match(await f.locator('body').innerText(), new RegExp(def.properties.heading.default), `${o} shows the starting content`);
+}
+const widths = await cards.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
+assert.equal(new Set(widths).size, 1, `the frames share one width (${widths.join(', ')})`);
+await win.screenshot({ path: join(SHOTS, 'component-studio-board.png') });
+await board.getByRole('button', { name: /^Edit Compact/ }).click();
+await board.waitFor({ state: 'detached' });
+assert.equal(await band.locator(`[data-studio-axis="${axis}"]`).inputValue(), 'compact', 'the canvas edits the option chosen');
+await frame.locator(`.so-${defKey(defId)}--${axis}-compact`).first().waitFor({ timeout: 30000 });
+// Escape closes the board again, back to the option shown; the board's frames go with it, and nothing was saved.
+await band.locator('[data-studio-board-open]').click();
+await board.waitFor();
+await win.keyboard.press('Escape');
+await board.waitFor({ state: 'detached' });
+assert.equal(await band.count(), 1, 'Escape closes the board, not the studio');
+assert.equal(await win.locator('[data-studio-board-option] iframe').count(), 0, 'no frame of the board is left');
+assert.equal((await snapshot()).revision, beforeBoard.revision, 'the board saves nothing');
+await band.locator(`[data-studio-axis="${axis}"]`).selectOption(option);
+
 await win.screenshot({ path: join(SHOTS, 'component-studio-desktop.png') });
 
 step('a click picks the design’s own part, and its style is edited there');
@@ -144,6 +184,17 @@ await win.locator('.canvas').focus();
 await win.keyboard.press(`${MOD}+Shift+z`);
 await eventually(async () => assert.match(await headingStyles(), /"textAlign":"center"/, 'Redo brings it back'), 15000);
 await eventually(async () => assert.equal(await alignOf(), 'center', 'and the preview follows'), 30000);
+// With the heading selected, the board covers it: Delete from the board removes nothing out of sight (#3465).
+const designBeforeBoard = JSON.stringify((await snapshot()).state.components[defId]);
+await band.locator('[data-studio-board-open]').click();
+await board.waitFor();
+await win.keyboard.press('Delete');
+await win.keyboard.press('Backspace');
+await win.waitForTimeout(500);
+assert.equal(JSON.stringify((await snapshot()).state.components[defId]), designBeforeBoard, 'Delete on the board leaves the design as it is');
+await win.keyboard.press('Escape');
+await board.waitFor({ state: 'detached' });
+assert.equal(await selectedHeading.count(), 1, 'the heading is still selected');
 
 step('Preview tries the component on its own, and Edit comes back to it (#2206)');
 const mode = (name) => win.locator('.toolbar').getByRole('radio', { name, exact: true });

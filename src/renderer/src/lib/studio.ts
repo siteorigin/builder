@@ -37,6 +37,11 @@ export interface StudioView {
    * its property, shows the sample's value.
    */
   props?: Record<string, StudioPropValue>;
+  /**
+   * The variant axis shown on the board (#3465), by ID: every option of it side by side, each in a frame of its own,
+   * in place of the one preview. Closed while unset, or once the axis is gone.
+   */
+  board?: string;
 }
 
 /** A value Component Studio previews a property at. */
@@ -266,6 +271,53 @@ export function studioSpec(def: ComponentDefinition, view: StudioView, styled?: 
   const placed = view.placement && chosenContent(state, def, view) ? { placement: { owner: { kind: view.placement.owner.kind, id: view.placement.owner.id }, nodeId: view.placement.nodeId } } : null;
   const props = placed || view.placement ? undefined : withTried(studioSampleProps(def, view.sample), studioProps(def, view));
   return { definitionId: def.id, ...(Object.keys(variants).length ? { variants } : {}), ...(props ? { props } : {}), ...(placed ?? {}), ...(Object.keys(states).length ? { states } : {}) };
+}
+
+/** The most frames the board shows at once; the options past it are counted, not shown. */
+export const STUDIO_BOARD_MAX = 6;
+
+/** One frame of the board: an option of its axis, and the preview request for the component shown at it. */
+export interface StudioBoardFrame {
+  option: string;
+  label: string;
+  /** Whether this is the option the studio shows on the axis, which choosing another frame would leave. */
+  current: boolean;
+  spec: ComponentPreviewSpec;
+}
+
+/** The board as it shows: its axis, a frame for each of its first options, and how many options it leaves out. */
+export interface StudioBoard {
+  axis: string;
+  label: string;
+  frames: StudioBoardFrame[];
+  hidden: number;
+}
+
+/**
+ * The board for the axis the view names (null while none, or once that axis is gone): each option of the axis in the
+ * axis's own order, up to STUDIO_BOARD_MAX, each with everything else the studio shows (the other axes, the sample or
+ * placement content, the property values tried, the UI states), so the frames differ in that option alone.
+ */
+export function studioBoard(def: ComponentDefinition, view: StudioView, styled?: Styled, state?: ProjectState): StudioBoard | null {
+  if (!view.board) return null;
+  const found = axesOf(def).find(([axis]) => axis === view.board);
+  if (!found) return null;
+  const [axis, a] = found;
+  const shown = studioVariants(def, view, styled)[axis];
+  const options = Object.keys(a.options);
+  // Each frame is the studio's own request at that option: the look styled on this axis gives way to the frame's option.
+  const frames = options.slice(0, STUDIO_BOARD_MAX).map((option): StudioBoardFrame => ({
+    option,
+    label: a.options[option]?.label || option,
+    current: option === shown,
+    spec: studioSpec(def, { ...view, variants: { ...view.variants, [axis]: option } }, styled && styled.axis === axis ? null : styled, state)
+  }));
+  return { axis, label: a.label || axis, frames, hidden: options.length - frames.length };
+}
+
+/** The view change choosing a board's frame makes: the studio shows that option on the board's axis, and the board closes. */
+export function studioBoardChoice(view: StudioView, axis: string, option: string): Pick<StudioView, 'variants' | 'board'> {
+  return { variants: { ...view.variants, [axis]: option }, board: undefined };
 }
 
 /** How long a quick run of changes in Component Studio must pause before its preview is prepared (ms). */
