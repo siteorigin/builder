@@ -276,7 +276,7 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     await editor.locator('td[data-cell="row_sat col_open"]').click();
     const row = editor.locator('[data-row="row_sat"]');
     const cell = row.locator('[data-cell-field="col_open"] textarea');
-    await expect.poll(() => cell.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus"))).toBe(true);
     expect(await cell.inputValue()).toBe('Call to [book](https://example.com/book)');
     expect(await row.innerText()).toContain('A link keeps where it goes');
     expect(await row.getByRole('button').count()).toBe(0);
@@ -323,12 +323,12 @@ describe.skipIf(!browserInstalled)('a copy editor’s Inspector (#1318)', { time
     // A cell: the placement is selected, the cell's row opens, and its field takes focus.
     await page.evaluate(() => (globalThis as unknown as { reveal: (q: string, k: string) => void }).reveal('book', 'tableCell'));
     const cell = panel.locator('[data-table="hours"] [data-row="row_sat"] [data-cell-field="col_open"] textarea');
-    await expect.poll(() => cell.evaluate((el) => el === document.activeElement).catch(() => false)).toBe(true);
+    await expect.poll(() => cell.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus")).catch(() => false)).toBe(true);
     expect(await cell.inputValue()).toContain('book');
     // A column's name: its field in Columns takes focus.
     await page.evaluate(() => (globalThis as unknown as { reveal: (q: string, k: string) => void }).reveal('Opens', 'tableColumn'));
     const name = panel.locator('[data-table="hours"] [data-column="col_open"] textarea');
-    await expect.poll(() => name.evaluate((el) => el === document.activeElement).catch(() => false)).toBe(true);
+    await expect.poll(() => name.evaluate((el) => (el as unknown as { matches: (s: string) => boolean }).matches(":focus")).catch(() => false)).toBe(true);
   });
 
   it('locks its fields while editing is paused, saying why', async () => {
