@@ -5486,8 +5486,8 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   const consent = !opts.instrument && showsConsent(state);
   // An integration that counts only the first page a visitor opens hears of each page after it (shared/integrations.ts,
   // Integration.pageChanges), on the published website alone, like its tags.
-  const pageChanges = !!published && tellsPageChanges(state.site);
-  const publishedImport = published ? `\n\timport { dev } from '$app/env';${pageChanges ? `\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/${PAGE_CHANGES_FILE}';` : ''}` : '';
+  const pageChanges = !opts.instrument && tellsPageChanges(state.site);
+  const publishedImport = published || pageChanges ? `\n\timport { dev } from '$app/env';${pageChanges ? `\n\timport { tellPageChanges } from '../lib/siteorigin/runtime/${PAGE_CHANGES_FILE}';` : ''}` : '';
   const pageChangesStart = pageChanges ? `\n\t// The analytics services that count only the first page hear of each page after it.\n\tif (!dev) tellPageChanges();` : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
   const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';

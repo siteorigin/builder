@@ -443,17 +443,32 @@ export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
  */
 export const PAGE_CHANGE_EVENT = 'siteorigin:pageview';
 
+/**
+ * The attribute on <html> that says what a visitor of a site that asks for consent chose ("accept" or "reject"; none
+ * while they have not), as the consent script sets it (generator/privacy-consent.ts).
+ */
+export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
+
+/** What each usable integration that asks to hear of page changes is handed them with (Integration.pageChanges). */
+function pageChangeCode(site: Pick<SiteDoc, 'integrations'>): Array<{ id: IntegrationId; code: string }> {
+  return usableIntegrations(site).flatMap(({ integration: i, settings }) => {
+    const code = i.pageChanges?.(settings);
+    return code ? [{ id: i.id, code }] : [];
+  });
+}
+
 /** Whether one of the integrations the website runs asks to hear of each page change (Integration.pageChanges). */
-export const tellsPageChanges = (site: Pick<SiteDoc, 'integrations'>): boolean => usableIntegrations(site).some(({ integration: i }) => !!i.pageChanges);
+export const tellsPageChanges = (site: Pick<SiteDoc, 'integrations'>): boolean => pageChangeCode(site).length > 0;
 
 /**
  * The classic script that hands an integration each page change, once per document however often it runs: each gets
- * its own copy of the event's detail, so one cannot change what the next hears.
+ * its own copy of the event's detail, so one cannot change what the next hears. On a site that asks for consent it
+ * hands on nothing while the visitor's choice is anything but yes: it exists only once they accept, and a yes taken
+ * back reloads the page, but a reload the page's own code holds up leaves it in place.
  */
-function pageChangeListener(i: Integration, settings: Readonly<Record<string, string>>): string {
-  const code = i.pageChanges?.(settings);
-  if (!code) return '';
-  return `<script>(() => {\n\tconst mark = Symbol.for(${JSON.stringify(`so-page-changes:${i.id}`)});\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${code};\n\taddEventListener(${JSON.stringify(PAGE_CHANGE_EVENT)}, (e) => tell({ url: e.detail.url, title: e.detail.title }));\n})();</script>`;
+function pageChangeListener(id: IntegrationId, code: string, consent: boolean): string {
+  const held = consent ? `\n\t\tif (document.documentElement.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept') return;` : '';
+  return `<script>(() => {\n\tconst mark = Symbol.for(${JSON.stringify(`so-page-changes:${id}`)});\n\tif (window[mark]) return;\n\twindow[mark] = true;\n\tconst tell = ${code};\n\taddEventListener(${JSON.stringify(PAGE_CHANGE_EVENT)}, (e) => {${held}\n\t\ttell({ url: e.detail.url, title: e.detail.title });\n\t});\n})();</script>`;
 }
 
 /**
@@ -461,7 +476,8 @@ function pageChangeListener(i: Integration, settings: Readonly<Record<string, st
  * changes to the integrations that ask for them, so that on a site that asks for consent they are there as soon as
  * the visitor accepts, before any service's own code has loaded; then every integration's own tags.
  */
-export function integrationHead(site: Pick<SiteDoc, 'integrations'>): string {
-  const usable = usableIntegrations(site);
-  return [...usable.map(({ integration: i, settings }) => pageChangeListener(i, settings)), ...usable.map(({ integration: i, settings }) => i.tags(settings))].filter(Boolean).join('\n');
+export function integrationHead(site: Pick<SiteDoc, 'integrations' | 'privacyConsent'>): string {
+  const consent = asksConsent(site);
+  const listeners = pageChangeCode(site).map(({ id, code }) => pageChangeListener(id, code, consent));
+  return [...listeners, ...usableIntegrations(site).map(({ integration: i, settings }) => i.tags(settings))].join('\n');
 }

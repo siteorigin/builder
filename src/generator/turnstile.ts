@@ -1,6 +1,6 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { TURNSTILE_PROP, asksTurnstile, isFormDefinition, turnstileOn } from '@shared/form-contract';
-import { TURNSTILE_ORIGIN, asksConsent } from '@shared/integrations';
+import { CONSENT_CHOICE_ATTR, TURNSTILE_ORIGIN, asksConsent } from '@shared/integrations';
 import { siteShowsCode, type CodeTest } from './checks';
 import { defFile } from './index';
 import { derived } from './cache';
@@ -16,8 +16,7 @@ import { derived } from './cache';
 export const TURNSTILE_HELPER_FILE = 'turnstile.js';
 export const TURNSTILE_WIDGET_FILE = 'Turnstile.svelte';
 
-/** The attribute on <html> that says what the visitor chose ("accept" or "reject"; none while they have not), and the event that says it changed. */
-export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
+/** The event that says the visitor's choice changed, as the attribute on <html> holds it (CONSENT_CHOICE_ATTR, shared/integrations.ts). */
 export const CONSENT_CHOICE_EVENT = 'so-consent-choice';
 /** The attribute on the helper's box: a form that holds one needs the check, which the editor never loads (bridge.client.js). */
 export const TURNSTILE_BOX_ATTR = 'data-so-check';
