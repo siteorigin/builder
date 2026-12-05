@@ -153,7 +153,7 @@ describe('the stylesheet', () => {
     const outside = PARALLAX_CSS.replace(gated, '');
     for (const decl of ['animation:', 'animation-timeline:', 'view-timeline:', '--so-px-hide: none', 'position: relative', 'display: block;\n\t\t\tposition: absolute'])
       expect(motion, decl).toContain(decl);
-    for (const decl of ['animation', 'view-timeline', '--so-px-hide: none', 'position:']) expect(outside, decl).not.toContain(decl);
+    for (const decl of ['animation:', 'animation-timeline', 'animation-range', 'view-timeline', '--so-px-hide: none', '\tposition:']) expect(outside, decl).not.toContain(decl);
     // Outside the gates the layer is not drawn, and an image's frame clips a still picture at its own size.
     expect(outside).toContain('.so-px-layer {\n\tdisplay: none;\n}');
     expect(outside).toContain(':where(.so-img-frame) {\n\tdisplay: block;\n\tmax-width: 100%;\n\toverflow: clip;\n\tobject-fit: cover;\n}');
@@ -164,9 +164,9 @@ describe('the stylesheet', () => {
   it('keeps an image’s Auto width its picture’s own on its frame', () => {
     let s = style(studio(), 'n_pic', 'parallax', 'subtle');
     s = style(s, 'n_pic', 'width', 'auto');
-    expect(generateSiteCss(s)).toContain(`${pic} {\n\twidth: fit-content;`);
+    expect(generateSiteCss(s)).toMatch(/\.so-n-n_pic \{[^}]*\n\twidth: fit-content;\n\}/);
     // Without parallax the image is no frame, and Auto is the browser's own.
-    expect(generateSiteCss(style(studio(), 'n_pic', 'width', 'auto'))).toContain(`${pic} {\n\twidth: auto;`);
+    expect(generateSiteCss(style(studio(), 'n_pic', 'width', 'auto'))).toMatch(/\.so-n-n_pic \{[^}]*\n\twidth: auto;\n\}/);
   });
 
   it('moves a filling background in a layer of its own under a still scrim, and has the box paint it only where the layer is not drawn', () => {
@@ -177,8 +177,8 @@ describe('the stylesheet', () => {
       `${band} {\n\t--so-bg-scrim: linear-gradient(rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.55));\n\t--so-bg-image: var(--so-px-hide, var(--so-bg-scrim), url("/assets/harbour-1a2b3c4d.jpg"));\n\t--so-px-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-px-position: 50% 30%;\n\t--so-px-scrim: var(--so-bg-scrim);\n\t--so-bg-size: 100% 100%, cover;`
     );
     // A phone's copy of the picture reaches the layer too.
-    expect(block(css, '@media (max-width: 767.98px)')).toContain(`--so-px-image: url("/assets/harbour-1a2b3c4d-960w.jpg");`);
-    expect(css).toContain(`${band} {\n\t--so-px-shift: 3%;`);
+    expect(block(css, '@media (max-width: 767.98px)')).toContain(`\t\t--so-px-image: image-set(url("/assets/harbour-1a2b3c4d-960w.jpg") 1.25x, url("/assets/harbour-1a2b3c4d.jpg") 3.125x);\n\t\t--so-px-position: 50% 30%;`);
+    expect(css).toMatch(/\.so-n-n_band \{[^}]*\n\t--so-px-shift: 3%;\n\t--so-px-scale: 1\.08;/);
     // The layer paints the picture alone and the scrim over it, each only from what a filling picture gives it.
     const motion = block(PARALLAX_CSS, '@supports (animation-timeline: view())');
     expect(motion).toContain('background: var(--so-px-image, none) var(--so-px-position, 50% 50%) / cover no-repeat;');
@@ -214,7 +214,7 @@ describe('the markup', () => {
     const s = style(studio(), 'n_pic', 'parallax', 'subtle');
     const files = generateProject(s);
     const own = files.get(pageFile(home(s)))!;
-    expect(own).toMatch(/<SoImage image=\{[^}]+\} frame class=\{\["so-n-n_pic"\]\}/);
+    expect(own).toMatch(/<SoImage image=\{\{.*\}\} frame class=\{\["so-n-n_pic"\]\} \/>/);
     const runtime = [...files].find(([k]) => k.endsWith('/runtime/Image.svelte'))![1];
     expect(runtime).toContain(`<span class={['so-img-frame', className]} {...rest}>{@render sourced()}</span>`);
     expect(runtime).toContain(`class={frame ? 'so-img' : ['so-img', className]}`);
@@ -246,7 +246,7 @@ describe('the markup', () => {
     const inst = Object.values(home(s).nodes).find((n): n is InstanceNode => n.kind === 'instance' && n.definitionId === def.id)!;
     s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: inst.id, partId: 'photo', scope: 'desktop', property: 'parallax', value: 'standard' }]);
     const files = generateProject(s);
-    expect(files.get(defFile(def))).toMatch(/<SoImage image=\{[^}]+\}[^>]* frame class=/);
+    expect(files.get(defFile(def))).toMatch(/<SoImage image=\{[^\n]*\} frame class=/);
     expect(generateSiteCss(s)).toContain(PARALLAX_CSS);
     // The design's own rules write the frame's Auto width as its picture's.
     s.components[def.id].tree!.nodes.photo.styles = { base: { width: 'auto' } };
@@ -256,10 +256,24 @@ describe('the markup', () => {
 
 describe('a page served as plain HTML', () => {
   it('stays plain with a moving picture, which needs no script', () => {
-    let s = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
-    s = style(s, 'n_band', 'parallax', 'subtle');
-    s = style(s, 'n_pic', 'parallax', 'standard');
-    s = apply(s, [{ type: 'page.update', pageId: s.site.homePageId, preferStaticHtml: true }]);
-    expect(staticPageIds(s)).toContain(s.site.homePageId);
+    // A page of its own without the header, as a landing page is, holding the band and the picture.
+    let s = studio();
+    s = apply(s, [{ type: 'page.create', pageId: 'pg_harbour', title: 'Harbour', route: '/harbour/' }]);
+    for (const id of ['n_title', 'n_band', 'n_pic']) {
+      s.pages.pg_harbour.nodes[id] = structuredClone(home(s).nodes[id]);
+      delete home(s).nodes[id];
+    }
+    home(s).rootIds = home(s).rootIds.filter((id) => id !== 'n_band' && id !== 'n_pic');
+    s.pages.pg_harbour.rootIds.push('n_band', 'n_pic');
+    s = apply(s, [{ type: 'page.update', pageId: 'pg_harbour', showHeader: false, preferStaticHtml: true }]);
+    const on = (s: ProjectState, nodeId: string, property: string, value: unknown) => apply(s, [{ type: 'node.setStyle', owner: { kind: 'page', id: 'pg_harbour' }, nodeId, scope: 'base', property, value }]);
+    expect(staticPageIds(s)).toEqual(['pg_harbour']);
+    s = on(s, 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    s = on(s, 'n_band', 'parallax', 'subtle');
+    s = on(s, 'n_pic', 'parallax', 'standard');
+    expect(staticPageIds(s)).toEqual(['pg_harbour']);
+    const own = generateProject(s).get(pageFile(s.pages.pg_harbour))!;
+    expect(own).toContain('so-px-layer');
+    expect(own).toMatch(/ frame class=/);
   });
 });
