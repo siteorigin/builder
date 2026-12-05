@@ -8,8 +8,9 @@
  * component's parts its design or placement hides); and the panels a component keeps in the page while its state hides
  * them (a tab not chosen yet) kept, since the page ships their words. Code components are read only where the site
  * knows what they show: Foundation's sections, exactly as the app ships them, through the designs that stand for their
- * markup (shipped-outlines.ts), and its table, plan comparison, forms and video here. Any other code's output is
- * unknown, so nothing of it is written.
+ * markup (shipped-outlines.ts), and its table, plan comparison, forms and video here; and every table a component
+ * shows in full (#3443, TableProp.published), read like the rest of the page. Any other code's output is unknown, so
+ * nothing else of it is written.
  *
  * Nothing about a document agents are not told of reaches the Markdown of another: the rows of news and post lists
  * and the cards of page lists that lead to one are left out where the list is filled, before any design hands them
@@ -23,7 +24,7 @@ import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
 import { isMenuSection, menuSection } from './menu-section';
-import { hiddenLayers } from './search';
+import { hiddenLayers, shippedCodeHidden } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
 import { cardKey, isCardLink } from './card-links';
 import { derived } from './cache';
@@ -31,6 +32,7 @@ import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { itemHeadingTag, shippedOutline } from './shipped-outlines';
+import { publishesTable } from './table-content';
 import { mapDirectionsUrl, readMap } from '@shared/map';
 import { visitorTextFor } from '@shared/visitor-text';
 import { pageLanguage } from '@shared/languages';
@@ -347,7 +349,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   };
 
   /** What is hidden at every size: the page's own layers, and a component's parts its design, options or placement hide. */
-  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope));
+  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || shippedCodeHidden(state, n);
 
   let broken: Set<string> | undefined;
   /** Whether the website renders an element as a card: one with a destination, and nothing interactive inside it. */
@@ -511,9 +513,14 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
     // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
     if (codePartsHidden(def, n, ['root'])) return;
+    const which = shippedCode(state, def);
+    // Every table a component shows in full (#3443), whatever draws it, where the page shows it: the theme's Data
+    // table is written below, with its heading and caption.
+    if (which !== 'data.table') {
+      for (const key of Object.keys(def.properties)) if (publishesTable(def, key)) add(tableMarkdown(ctx, props[key]));
+    }
     if (def.componentId === 'pricing.compare' && rendersAsShipped(def)) return compare(def, props, n, scope);
     if (isMenuSection(def)) return menu(def, props, n);
-    const which = shippedCode(state, def);
     // The compact video's only words are its caption.
     if (which === 'block.video') return void addPlain(props.caption);
     // A map's place: its address and a link to directions, which work without the map. An embed's content is

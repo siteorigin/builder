@@ -2319,8 +2319,9 @@ describe('selection tools', () => {
     expect(text).not.toContain('Navigation');
     // Room is made for request_clarification's described choices (#2537): 63 tokens measured on this run; for
     // request_tools' menu (#2342), named alone on a small model's set: 93; and for the drawn underline among the
-    // style properties (#3492): 2; and for the selected hero's Heading entrance (#3503): 27.
-    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5 + 30);
+    // style properties (#3492): 2; for the site's motion style that the entrance field's "none" also turns off (#3499): 2;
+    // and for the selected hero's Heading entrance (#3503): 27.
+    expect(estimateRequestTokens(adapter.requests[0].system, adapter.requests[0].tools, adapter.requests[0].items)).toBeLessThan(3000 + 70 + 100 + 5 + 2 + 30);
   });
 });
 
