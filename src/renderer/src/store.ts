@@ -391,6 +391,8 @@ export interface State {
    * pressed there, and what leaving Component Studio entered from it gives focus back to (#3470).
    */
   componentsPicked: { opening: string; key: string } | null;
+  /** The Components tab's card Component Studio was entered from (#3470): what leaving that studio gives focus back to. */
+  componentsStudio: { opening: string; definitionId: string; key: string } | null;
   /**
    * A theme component opened from the Components tab (#3470), shown on its own over the canvas, read-only: by its
    * definition ID (the same before and after the project installs it), in the opening it was opened in, with the
@@ -765,6 +767,7 @@ const live = create<State>((set) => ({
   pagePlaces: {},
   previewReturn: null,
   componentsPicked: null,
+  componentsStudio: null,
   componentPreview: null,
   viewport: 1280,
   previewScheme: 'system',

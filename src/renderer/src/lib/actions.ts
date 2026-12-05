@@ -765,11 +765,14 @@ export function insertPlan(spec: InsertSpec, snapshot: ProjectSnapshot | null = 
 /**
  * Insert `spec` where its tile says (see insertPlan), as one change, and select it. Resolves to the history entry the
  * change made, for an Undo beside it, once it has landed. `tile`: the Insert tile it was added from, which then takes
- * Delete and Copy for it (see claimForInsert).
+ * Delete and Copy for it (see claimForInsert). `checked`: refused if the project has moved on since the place was
+ * worked out (a place said beside the button, as the Components tab's preview says it, #3470). It is selected only
+ * while the author is still on the page, layout or component it went into.
  */
-export async function insert(spec: InsertSpec, label: string, tile?: unknown): Promise<string | undefined> {
-  const { role, at } = insertPlan(spec);
-  const st = getState().snapshot?.state;
+export async function insert(spec: InsertSpec, label: string, tile?: unknown, checked = false): Promise<string | undefined> {
+  const planned = getState().snapshot;
+  const { role, at } = insertPlan(spec, planned);
+  const st = planned?.state;
   // A slot's placeholder has a place only in some of the design: said, rather than nothing happening.
   if (!at && st && spec.primitive === 'slot') toast(SLOT_NO_PLACE, 'info');
   if (!at || !st) return;
@@ -778,16 +781,19 @@ export async function insert(spec: InsertSpec, label: string, tile?: unknown): P
   const id = newId('n');
   const ops = insertOps(at, spec, role, id);
   const from = getState();
-  const done = await commitOps(ops, `Insert ${label} ${placeWords(st, at.owner)}`);
+  const done = await commitOps(ops, `Insert ${label} ${placeWords(st, at.owner)}`, undefined, checked ? planned?.revision : undefined);
   const r = done?.ok ? (done.results ?? []) : null;
   if (!r?.some((x) => x?.nodeId === id)) return;
   // Selected, and outlined with the arrival cue once the page shows it (scrolled to as it mounts). Inserted while
-  // previewing (the command menu), it is just selected: Edit shows it as the author left it.
+  // previewing (the command menu), it is just selected: Edit shows it as the author left it. Not once the author has
+  // gone to another project or view while it landed (opened a component in Component Studio, say): what it made is
+  // out of sight there, and what they chose there stays chosen.
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, id) };
-  if (getState().mode === 'edit') markArrival(ref);
-  setState({ selection: ref, rightTab: 'inspect' });
-  // Not once the author has gone to another view while it landed: what it made may be out of sight there.
   const now = getState();
+  const view = (v: typeof now) => [v.snapshot?.workspaceKey, v.pageId, v.templateMode?.collectionId, v.templateMode?.entryId, v.definitionMode?.definitionId].join('\u0000');
+  if (view(now) !== view(from)) return done?.entryId;
+  if (now.mode === 'edit') markArrival(ref);
+  setState({ selection: ref, rightTab: 'inspect' });
   if (now.pageId === from.pageId && now.templateMode === from.templateMode && now.definitionMode === from.definitionMode) claimForInsert(tile, ref);
   return done?.entryId;
 }
@@ -1776,6 +1782,10 @@ export function openComponentStudio(definitionId: string, opts: { keepList?: boo
   const studio: StudioView = (same && now.definitionMode?.studio) || NEW_STUDIO;
   setState({
     modal: null,
+    // A theme component shown from the Components tab would cover the studio (#3470), and the card a studio was
+    // entered from is that studio's alone: the tab records it again when it is the way in.
+    componentPreview: null,
+    componentsStudio: null,
     pageId: returnPageId,
     definitionMode: { definitionId, returnPageId, studio },
     selection: kept ?? (root ? { owner: { kind: 'component', id: definitionId }, instancePath: [], nodeId: root } : null),

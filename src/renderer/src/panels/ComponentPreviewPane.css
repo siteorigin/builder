@@ -12,7 +12,8 @@
   .cmp-preview-actions { margin-left: auto; display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
   .cmp-preview-actions .btn svg { width: 14px; height: 14px; }
   .cmp-preview-landing, .cmp-preview-needs { min-width: 0; overflow-wrap: anywhere; }
-  .cmp-preview-body { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
+  /* Scrolls only when the frame's least height is more than the room there is (a short window, a wrapped bar). */
+  .cmp-preview-body { flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
   .cmp-preview-sheet { flex: none; }
   .cmp-preview-frame { position: relative; overflow: hidden; border-radius: 6px; background: white; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06), var(--shadow-md); }
   :where(:root[data-appearance='dark']) { .cmp-preview-frame { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), var(--shadow-md); } }

@@ -230,6 +230,23 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     expect(await page.evaluate('window.store.getState().componentPreview')).toBeNull();
   });
 
+  it('lets the last component’s preview go as soon as another card opens, before the new one arrives', async () => {
+    await load();
+    await card(`def:${installed.id}`).click();
+    await expect.poll(() => pane().locator('iframe').getAttribute('src')).toBe(`${SITE}/isolated/k1/`);
+    await page.evaluate('window.__hold = true');
+    await card(`theme:${catalogue.id}`).click();
+    await expect.poll(() => pane().getByRole('heading', { level: 2 }).textContent()).toBe(catalogue.name);
+    // The first one is gone at once: nothing of it stays under the new one's name while that is prepared.
+    await expect.poll(released).toEqual(['k1']);
+    expect(await pane().locator('iframe').count()).toBe(0);
+    await page.evaluate('window.__finish()');
+    await expect.poll(() => pane().locator('iframe').getAttribute('src')).toBe(`${SITE}/isolated/k2/`);
+    // The live frame is the author's to try: named, and reachable from the keyboard.
+    expect(await pane().locator('iframe').getAttribute('aria-hidden')).toBeNull();
+    expect(await pane().locator('iframe').getAttribute('title')).toBe(`${catalogue.name}, live preview`);
+  });
+
   it('lets go of a preview prepared after its project has gone, without showing it', async () => {
     await load();
     await page.evaluate('window.__hold = true');

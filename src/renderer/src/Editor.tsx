@@ -123,14 +123,17 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   if (s.leaving) return true;
   // What is selected on the page under the post writer or the SEO view is out of sight: no key changes it, copies it or
   // asks the AI about it until that page shows again (#578, #700).
-  // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach the same way.
+  const hidden = canvasCovered(activeWorkspace(s));
+  // A theme component shown over the canvas from the Components tab (#3470) puts the page out of reach of every key
+  // that changes or copies it, as Component Studio's board does. What is selected there still shows in the Inspector,
+  // so Edit with AI is still about it.
   const previewing = componentPreviewShown(s);
-  const covered = canvasCovered(activeWorkspace(s)) || previewing;
+  const covered = hidden || previewing;
   if (askAi) {
     // It shows and hides the AI column (#2895): from inside the column it hides it, from anywhere else it brings the
     // column forward about what is selected, as Edit with AI always has.
     if (s.aiOpen && document.activeElement?.closest('#editor-ai, .seam.ai')) setState({ aiOpen: false });
-    else askAiAbout(covered ? null : s.selection, true);
+    else askAiAbout(hidden ? null : s.selection, true);
     return true;
   }
   // F6 and Shift+F6 move focus between the editor's panes (lib/pane-cycle), from a field or the page too. Never from
@@ -767,8 +770,9 @@ export function Editor() {
         return;
       }
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      // Nor in the closed axis picker of Component Studio's board, which it closes.
-      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"]'));
+      // Nor in the closed axis picker of Component Studio's board, which it closes, or the variant pickers of a theme
+      // component shown from the Components tab (#3470), which it closes too.
+      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"], [data-testid="component-preview"]'));
       // On Component Studio's board, the selection under it is out of sight: nothing but Escape, Undo and Redo and the
       // editor-wide shortcuts acts from there (no Delete, move or paste on a layer it covers).
       if ((e.target as Element | null)?.closest?.('[data-testid="studio-board"]') && e.key !== 'Escape' && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase()))) return;

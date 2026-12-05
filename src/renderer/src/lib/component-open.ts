@@ -89,18 +89,22 @@ export function subjectSpec(subject: { def: ComponentDefinition; installed: bool
 }
 
 /**
- * The entry a card chosen under `key` is listed as now: the same key, or for one of the theme's catalogue the project
- * has installed since (Insert here installs it), its installed definition's.
+ * The key a theme component is listed under once the project has installed it, or before (`def:` and `theme:` name the
+ * same definition ID): Insert here installs one, and undoing that takes it back to the catalogue.
  */
+const otherKey = (key: string): string | null => (key.startsWith('theme:') ? `def:${key.slice('theme:'.length)}` : key.startsWith('def:') ? `theme:${key.slice('def:'.length)}` : null);
+
+/** The entry a card chosen under `key` is listed as now: the same key, or the same theme component installed or taken back since. */
 export function pickedEntry<E extends { key: string }>(library: readonly E[], key: string): E | undefined {
-  const installed = key.startsWith('theme:') ? `def:${key.slice('theme:'.length)}` : null;
-  return library.find((e) => e.key === key) ?? (installed ? library.find((e) => e.key === installed) : undefined);
+  const other = otherKey(key);
+  return library.find((e) => e.key === key) ?? (other ? library.find((e) => e.key === other) : undefined);
 }
 
 /** The card a key chose, as the tab draws it now (see pickedEntry). */
 const cardFor = (key: string): HTMLElement | null => {
   const shown = (k: string) => document.querySelector<HTMLElement>(`.side-panel-view:not([hidden]) .components-panel .cmp-card[data-key="${CSS.escape(k)}"]`);
-  return shown(key) ?? (key.startsWith('theme:') ? shown(`def:${key.slice('theme:'.length)}`) : null);
+  const other = otherKey(key);
+  return shown(key) ?? (other ? shown(other) : null);
 };
 
 /** Focus the card chosen in the Components tab, while it is listed in the project open (a theme component's preview closing). */
@@ -110,12 +114,18 @@ export function focusPickedCard(): void {
   if (picked && picked.opening === s.snapshot?.workspaceKey) cardFor(picked.key)?.focus();
 }
 
-/** Where focus goes back to as Component Studio, entered from a card, is left: that card, while it is still listed in the same project. */
+/**
+ * Where focus goes back to as Component Studio, entered from a card of the Components tab, is left (Done editing in the
+ * band or the Inspector, or Escape): that card, chosen again, while the tab still lists it in the same project. Null
+ * for a studio entered any other way. Call it before leaving.
+ */
 export function cardToReturnTo(definitionId: string): HTMLElement | null {
   const s = getState();
-  const picked = s.componentsPicked;
-  if (!picked || picked.opening !== s.snapshot?.workspaceKey || picked.key !== `def:${definitionId}` || s.leftTab !== 'components') return null;
-  return cardFor(picked.key);
+  const from = s.componentsStudio;
+  if (!from || from.opening !== s.snapshot?.workspaceKey || from.definitionId !== definitionId || s.leftTab !== 'components') return null;
+  const card = cardFor(from.key);
+  if (card) setState({ componentsPicked: { opening: from.opening, key: from.key } });
+  return card;
 }
 
 /**
@@ -135,7 +145,8 @@ export function openComponentEntry(entry: LibraryEntry): void {
   }
   setState({ componentsPicked: picked, componentPreview: null });
   if (target.kind === 'studio') {
-    if (!openComponentStudio(target.definitionId, { keepList: true })) toast(`${entry.name} can’t be opened in Component Studio now.`, 'info');
+    if (!openComponentStudio(target.definitionId, { keepList: true })) return void toast(`${entry.name} can’t be opened in Component Studio now.`, 'info');
+    setState({ componentsStudio: { opening: snap.workspaceKey, definitionId: target.definitionId, key: entry.key } });
     return;
   }
   if (target.kind === 'unshown') return void toast(`No page shows ${entry.name}. Turn the header or footer on in a page’s settings to see it.`, 'info');
@@ -162,7 +173,8 @@ export async function insertPreviewed(): Promise<boolean> {
   if (!shown || !snap || shown.opening !== snap.workspaceKey) return false;
   const subject = previewSubject(snap.state, shown.id);
   if (!subject) return false;
-  const entry = await insert(subjectSpec(subject, shown.variants), subject.def.name);
+  // Checked against the project the place beside the button was worked out on: refused if it has moved on since.
+  const entry = await insert(subjectSpec(subject, shown.variants), subject.def.name, undefined, true);
   if (!entry) return false;
   // Still the same preview, in the same project: it goes, so the canvas under it shows what landed.
   if (getState().componentPreview === shown) setState({ componentPreview: null });

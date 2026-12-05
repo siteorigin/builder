@@ -21,7 +21,7 @@ import { Spinner } from './ui';
 /** How long a frame's preview gets to be prepared before it says it could not be. */
 const PREPARE_MS = 15_000;
 
-export function IsolatedFrame({ spec, title, what, url, revision, viewport, scale, height, scheme, prefix, onClick, forms = false }: {
+export function IsolatedFrame({ spec, title, what, url, revision, viewport, scale, height, scheme, prefix, onClick, forms = false, interactive = false }: {
   spec: ComponentPreviewSpec;
   /** The frame's title, for what it shows. */
   title: string;
@@ -38,6 +38,8 @@ export function IsolatedFrame({ spec, title, what, url, revision, viewport, scal
   onClick?: () => void;
   /** Whether the preview may submit its forms. */
   forms?: boolean;
+  /** Whether the author scrolls and tries the frame itself (a theme component's preview), rather than choosing it whole (the board's). */
+  interactive?: boolean;
 }) {
   const loads = useMemo(() => new StudioLoads((key) => void api.project.releaseComponentPreview(key).catch(() => undefined)), []);
   useEffect(() => () => loads.end(), [loads]);
@@ -136,13 +138,13 @@ export function IsolatedFrame({ spec, title, what, url, revision, viewport, scal
     <div className={`${prefix}-frame`} style={{ height: height * scale }} onClick={onClick}>
       {shown && (
         <iframe
-          aria-hidden="true"
+          aria-hidden={interactive ? undefined : 'true'}
           key={shown.session}
           ref={el}
           name={shown.session}
           title={title}
           src={shown.src}
-          tabIndex={-1}
+          tabIndex={interactive ? undefined : -1}
           sandbox={forms ? 'allow-scripts allow-same-origin allow-forms' : 'allow-scripts allow-same-origin'}
           style={{ width: viewport, height, transform: `scale(${scale})`, colorScheme: scheme }}
         />

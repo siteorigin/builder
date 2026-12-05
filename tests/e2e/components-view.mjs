@@ -100,10 +100,28 @@ await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
 await preview.waitFor();
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await preview.count(), 0, 'Escape closes it'));
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-key') ?? null), `def:${catalogueId}`, 'focus is back on its card'));
+// From inside the live frame too: the key is forwarded by the main process.
+await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
+await preview.waitFor();
+await eventually(async () => assert.equal(await preview.locator('.cmp-preview-state').count(), 0, 'its live preview shows'), 30000);
+await preview.locator('iframe').click({ position: { x: 20, y: 20 } });
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'focus is in the live frame'));
+// Pressed at the main process, as a real key press reaches the forwarder (injected page input never does), in the
+// editor's own window (a thumbnail being photographed has a window of its own).
+await app.evaluate(({ BrowserWindow }, url) => {
+  const wc = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === url).webContents;
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+}, win.url());
+await eventually(async () => assert.equal(await preview.count(), 0, 'Escape from inside the frame closes it'));
 await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
 await preview.waitFor();
 await rail('Layers').click();
 await eventually(async () => assert.equal(await preview.count(), 0, 'closing the tab lets it go'));
+await rail('Components').click();
+await panel.waitFor();
+assert.equal(await preview.count(), 0, 'and opening the tab again does not bring it back');
 
 step('Edit with AI on the card opens the component in Component Studio, the composer focused and its reach on the chip');
 await rail('Components').click();

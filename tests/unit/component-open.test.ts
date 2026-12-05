@@ -23,6 +23,7 @@ vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
 type Store = { getState: () => Record<string, any>; setState: (p: Record<string, unknown>) => void };
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as Store;
+const actions = (await load('../../src/renderer/src/lib/actions')) as { openComponentStudio: (id: string) => boolean };
 type Subject = { def: ComponentDefinition; installed: boolean };
 const open = (await load('../../src/renderer/src/lib/component-open')) as {
   openTarget: (st: ProjectState, entry: LibraryEntry, pageId?: string | null) => unknown;
@@ -103,6 +104,11 @@ describe('the theme component shown', () => {
     expect(open.previewSubject(s.state, catalogue.id)?.installed).toBe(false);
     expect(open.subjectSpec(open.previewSubject(s.state, catalogue.id)!)).toEqual({ componentId: catalogue.componentId });
     expect(open.subjectSpec(open.previewSubject(s.state, installed.id)!)).toEqual({ definitionId: installed.id });
+    // With the options chosen that it still offers.
+    const [axis, a] = Object.entries(catalogue.variantAxes ?? {}).find(([, x]) => Object.keys(x.options).length > 1) ?? [];
+    expect(axis, 'the theme has a component with variants').toBeTruthy();
+    const other = Object.keys(a!.options).find((o) => o !== a!.default)!;
+    expect(open.subjectSpec(open.previewSubject(s.state, catalogue.id)!, { [axis!]: other, gone: 'x' })).toEqual({ componentId: catalogue.componentId, variants: { [axis!]: other } });
     expect(open.previewSubject(s.state, s.promo)).toBeNull();
     expect(open.previewSubject(s.state, 'nope')).toBeNull();
   });
@@ -112,14 +118,17 @@ describe('the theme component shown', () => {
     expect(open.previewVariants(def, { tone: 'dark' })).toEqual({ tone: 'dark' });
     expect(open.previewVariants(def, { tone: 'light' })).toBeUndefined();
     expect(open.previewVariants(def, { tone: 'gone', size: 'big' })).toBeUndefined();
+    expect(open.previewVariants(def, { tone: 'dark', size: 'big' })).toEqual({ tone: 'dark' });
     expect(open.previewVariants(def, undefined)).toBeUndefined();
   });
 
-  it('finds a catalogue card’s entry under its installed key once the project has it', () => {
-    const list = [{ key: 'def:a' }, { key: 'theme:b' }];
+  it('finds a catalogue card’s entry under its installed key once the project has it, and back once that is undone', () => {
+    const list = [{ key: 'saved:x' }, { key: 'def:a' }, { key: 'theme:b' }];
     expect(open.pickedEntry(list, 'theme:a')).toEqual({ key: 'def:a' });
     expect(open.pickedEntry(list, 'theme:b')).toEqual({ key: 'theme:b' });
+    expect(open.pickedEntry(list, 'def:b')).toEqual({ key: 'theme:b' });
     expect(open.pickedEntry(list, 'def:c')).toBeUndefined();
+    expect(open.pickedEntry(list, 'saved:y')).toBeUndefined();
   });
 });
 
@@ -134,7 +143,19 @@ describe('opening and letting go', () => {
     expect(store.getState().componentPreview).toBeNull();
     expect(store.getState().definitionMode?.definitionId).toBe(s.promo);
     expect(store.getState().componentsPicked).toEqual({ opening: 'w1', key: `def:${s.promo}` });
+    expect(store.getState().componentsStudio).toEqual({ opening: 'w1', definitionId: s.promo, key: `def:${s.promo}` });
     expect(store.getState().leftTab).toBe('components');
+  });
+
+  it('lets the preview go, and forgets the card, when Component Studio opens another way (the command menu)', () => {
+    const { installed } = themeParts(s.state);
+    open.openComponentEntry(entry(s.state, `def:${s.promo}`));
+    expect(store.getState().componentsStudio?.definitionId).toBe(s.promo);
+    open.openComponentEntry(entry(s.state, `def:${installed.id}`));
+    expect(store.getState().componentPreview?.id).toBe(installed.id);
+    expect(actions.openComponentStudio(s.promo)).toBe(true);
+    expect(store.getState().componentPreview).toBeNull();
+    expect(store.getState().componentsStudio).toBeNull();
   });
 
   it('keeps the options chosen when the same card opens again, and replaces them for another', () => {
@@ -160,6 +181,15 @@ describe('opening and letting go', () => {
     open.openComponentEntry(entry(s.state, `def:${installed.id}`));
     store.setState({ leftTab: null });
     expect(store.getState().componentPreview).toBeNull();
+    // And closing the project.
+    const snap = store.getState().snapshot;
+    store.setState({ leftTab: 'components' });
+    open.openComponentEntry(entry(s.state, `def:${installed.id}`));
+    store.setState({ snapshot: null });
+    expect(store.getState().componentPreview).toBeNull();
+    store.setState({ snapshot: snap });
+    // Reopening the tab does not bring a preview let go of back.
+    expect(open.componentPreviewShown(store.getState())).toBe(false);
   });
 
   it('is not shown in a project other than the one it was opened in, even before the store lets it go', () => {
@@ -169,11 +199,14 @@ describe('opening and letting go', () => {
 
   it('a saved card is only chosen, and lets a preview go', () => {
     const { installed } = themeParts(s.state);
+    const sel = { owner: page(s.home), instancePath: [], nodeId: s.state.pages[s.home].rootIds[0] };
+    store.setState({ selection: sel });
     open.openComponentEntry(entry(s.state, `def:${installed.id}`));
     const saved = componentLibrary(s.state, { saved: [{ id: 'sc_1', digest: 'a'.repeat(24), name: 'Zebra', role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z' }] }).find((e) => e.source === 'saved')!;
     open.openComponentEntry(saved);
     expect(store.getState().componentPreview).toBeNull();
     expect(store.getState().componentsPicked).toEqual({ opening: 'w1', key: 'saved:sc_1' });
     expect(store.getState().definitionMode).toBeNull();
+    expect(store.getState().selection).toEqual(sel);
   });
 });

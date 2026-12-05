@@ -12,10 +12,10 @@ export type HistoryOwner = 'project' | 'text' | 'none';
 
 /**
  * What has focus in the editor window. `text`: a control in the editor document that takes typing.
- * `canvas`: the site preview frame. `frame`: any other frame. `other`: anything else (a Layers row, a button,
- * the page itself).
+ * `canvas`: the site preview frame. `component`: a theme component shown from the Components tab (#3470). `frame`:
+ * any other frame. `other`: anything else (a Layers row, a button, the page itself).
  */
-export type FocusedSurface = 'text' | 'canvas' | 'frame' | 'other';
+export type FocusedSurface = 'text' | 'canvas' | 'frame' | 'component' | 'other';
 
 export interface HistoryContext {
   /** A project is open in the editor (not the Welcome screen). */
@@ -45,13 +45,14 @@ export function focusedSurface(el: { tagName: string; type?: string; value?: str
   if (!el) return 'other';
   if ((el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && el.dataset?.emptyHistory === 'project' && el.value === '') return 'other';
   if (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && TEXT_INPUT_TYPES.has(el.type ?? 'text'))) return 'text';
-  if (el.tagName === 'IFRAME') return el.closest?.('.frame-box') ? 'canvas' : 'frame';
+  // A theme component shown from the Components tab (#3470) in a frame of its own: the author's to scroll and try.
+  if (el.tagName === 'IFRAME') return el.closest?.('.frame-box') ? 'canvas' : el.closest?.('.cmp-preview-frame') ? 'component' : 'frame';
   return 'other';
 }
 
 export function historyOwner(c: HistoryContext): HistoryOwner {
   if (c.focus === 'text') return 'text';
-  if (!c.editor || c.overlay || c.focus === 'frame') return 'none';
+  if (!c.editor || c.overlay || c.focus === 'frame' || c.focus === 'component') return 'none';
   // The preview frame is the visitor's in Preview, the edit's while site copy is being edited, and a field's
   // while one on the page has focus.
   if (c.focus === 'canvas') return c.mode === 'preview' || c.inlineEdit || c.frameText ? 'text' : 'project';
@@ -97,6 +98,9 @@ export function forwardedVisitorStep(c: HistoryContext, k: KeyChord, mac: boolea
  * (see Canvas's `select`).
  */
 export function forwardedKeyRuns(c: HistoryContext, key: string, mod: boolean, askAi = false): boolean {
+  // From a theme component shown on its own (#3470), only the keys that leave it: Escape closes it, F6 moves to the next
+  // pane. Not under an editor menu or dialog, which keeps the keyboard.
+  if (c.editor && c.focus === 'component') return !mod && (key === 'Escape' || key === 'F6') && !c.overlay;
   if (!c.editor || c.focus !== 'canvas') return false;
   // F6 moves out of the page to the next pane, in Preview and from text being edited on the page as well: it types
   // nothing. Not under an editor menu or dialog, which keeps the keyboard.

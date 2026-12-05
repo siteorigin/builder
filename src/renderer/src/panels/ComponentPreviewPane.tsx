@@ -54,9 +54,14 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
     if (!id) return;
     ref.current?.focus({ preventScroll: true });
   }, [id]);
+  // The pane as last drawn: kept after it unmounts, to tell whether focus was in it.
+  const drawn = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const el = ref.current;
+    if (ref.current) drawn.current = ref.current;
+  });
+  useEffect(() => {
     return () => {
+      const el = drawn.current;
       const at = document.activeElement;
       if (!el || !(at === document.body || at === null || el.contains(at))) return;
       requestAnimationFrame(() => {
@@ -153,7 +158,9 @@ export function ComponentPreviewPane({ url, viewport, scheme, bottom = 0 }: { ur
       <div className="cmp-preview-body" ref={body} style={{ padding: PAD }}>
         {size.w > 0 && (
           <div className="cmp-preview-sheet" style={{ width: Math.round(viewport * scale) }}>
-            <IsolatedFrame spec={spec} title={def.name} what="This component" url={url} revision={revision} viewport={viewport} scale={scale} height={height} scheme={scheme} prefix="cmp-preview" />
+            {/* A frame of its own for each component: one opened in its place lets the last one go at once, rather
+                once its own preview arrives. A variant chosen refreshes it. */}
+            <IsolatedFrame key={`${shown.opening}:${shown.id}`} spec={spec} title={`${def.name}, live preview`} what="This component" url={url} revision={revision} viewport={viewport} scale={scale} height={height} scheme={scheme} prefix="cmp-preview" interactive />
           </div>
         )}
       </div>
