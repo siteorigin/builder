@@ -150,8 +150,14 @@ export async function unmarkTools(dir: string): Promise<void> {
   await fs.rm(join(dir, '.siteorigin', 'cache', 'deps.json'), { force: true });
   const modules = join(dir, 'node_modules');
   // Through a link it would be another folder's: tools behind one are never found set up by that record.
-  if (!(await fs.lstat(modules).then((s) => s.isDirectory(), () => false))) return;
-  await fs.rm(join(modules, '.package-lock.json'), { force: true });
+  const folder = await fs.lstat(modules).then(
+    (s) => s.isDirectory(),
+    (e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+      throw e;
+    }
+  );
+  if (folder) await fs.rm(join(modules, '.package-lock.json'), { recursive: true, force: true });
 }
 
 /**
@@ -315,6 +321,8 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
   const left = () => (tools ? nativeNotInstalled(dir, tools.packages) : []);
   const download = async () => {
     try {
+      // npm's record of an earlier run that left a native tool out goes first, as before every run (unmarkTools).
+      await unmarkTools(dir);
       await runNpm([...base, '--prefer-offline'], dir, onLine, signal);
     } catch (e) {
       const code = (e as NpmError).code;

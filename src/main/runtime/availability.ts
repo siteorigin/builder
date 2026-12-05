@@ -82,6 +82,8 @@ export async function lockedPackages(npmDir: string, dir: string, platform: Plat
 interface LockEntry {
   version?: unknown;
   integrity?: unknown;
+  resolved?: unknown;
+  patched?: unknown;
   link?: unknown;
   optional?: unknown;
   devOptional?: unknown;
@@ -90,7 +92,7 @@ interface LockEntry {
   libc?: unknown;
 }
 
-const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
+const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta'] as const;
 
 const readJson = async (path: string): Promise<Record<string, unknown> | null> => {
   try {
@@ -111,12 +113,22 @@ const sameDependencies = (a: unknown, b: unknown): boolean => {
 };
 
 /**
+ * The same package as the lock's: its version, digest and patches, and where it came from when both say (npm may
+ * leave a registry address out of its record).
+ */
+const samePackage = (installed: LockEntry, locked: LockEntry): boolean =>
+  installed.version === locked.version &&
+  (installed.integrity ?? null) === (locked.integrity ?? null) &&
+  JSON.stringify(installed.patched ?? null) === JSON.stringify(locked.patched ?? null) &&
+  (installed.resolved === undefined || locked.resolved === undefined || installed.resolved === locked.resolved);
+
+/**
  * Whether the website tools in `dir` are a whole install of its lock as it is now, told from npm's own record of what
  * it installed there (`node_modules/.package-lock.json`), with no record of the app's (#3434). npm writes that record
  * last, once every package is in place, and `npm ci` removes it before it removes anything else, so tools an install
  * left part done have none (setup removes it too before it runs npm). The tools pass only when:
  * - the lock is what package.json asks for (the packages it names, as the lock's own root lists them);
- * - every package npm installed is the lock's own, at its version and digest, and still in place at that version;
+ * - every package npm installed is the lock's own (samePackage), and still in place at that version;
  * - every package of the lock npm did not install is optional, and no native tool this computer needs (`native`).
  * A lock with linked packages (workspaces, `file:` folders) is never told this way, nor a node_modules that is a link:
  * those are set up again, as without the record. `npmDir` is the npm that installs the tools.
@@ -137,8 +149,7 @@ export async function installedForLock(npmDir: string, dir: string): Promise<boo
   }
   for (const [location, entry] of Object.entries(installed)) {
     const want = locked[location];
-    if (!want || !entry || typeof entry !== 'object' || entry.link) return false;
-    if (entry.version !== want.version || (entry.integrity ?? null) !== (want.integrity ?? null)) return false;
+    if (!want || !entry || typeof entry !== 'object' || entry.link || !samePackage(entry, want)) return false;
   }
   const { checkPlatform } = createRequire(join(npmDir, 'package.json'))('npm-install-checks') as { checkPlatform: (target: object, force: boolean, environment: object) => void };
   const libc = npmLibc(npmDir);
@@ -152,11 +163,13 @@ export async function installedForLock(npmDir: string, dir: string): Promise<boo
   };
   for (const [location, entry] of Object.entries(locked)) {
     if (location === '' || location in installed) continue;
-    if (entry.optional !== true && entry.devOptional !== true) return false;
+    // Only a package optional on every path to it: one also needed by a dev tool (`devOptional`) is installed with them.
+    if (entry.optional !== true) return false;
     if (entry.cpu && here(entry)) return false;
   }
-  const versions = await Promise.all(Object.keys(installed).map(async (location) => (await readJson(join(dir, location, 'package.json')))?.version));
-  return Object.values(installed).every((entry, i) => entry.version === undefined || versions[i] === entry.version);
+  // Every package npm installed still in place, at its version.
+  const manifests = await Promise.all(Object.keys(installed).map((location) => readJson(join(dir, location, 'package.json'))));
+  return Object.values(installed).every((entry, i) => manifests[i] !== null && (entry.version === undefined || manifests[i]!.version === entry.version));
 }
 
 // The digest npm reads a package from is the strongest one its integrity lists that this Node can compute (ssri's

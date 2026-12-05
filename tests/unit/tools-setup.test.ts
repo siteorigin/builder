@@ -422,7 +422,23 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
     expect(await dependenciesReady(project)).toBe(false);
   });
 
-  it('sets up again tools whose lock gained a package they lack', async () => {
+  it('sets up again tools whose package the lock now names by another digest at the same version', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    editLock((lock) => {
+      lock.packages['node_modules/svelte'] = { ...lock.packages['node_modules/svelte'], integrity: 'sha512-changed' };
+    });
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools with a package in place at another version than npm installed', async () => {
+    await install();
+    rmSync(cache(), { recursive: true, force: true });
+    writeFileSync(join(project, 'node_modules', 'svelte', 'package.json'), JSON.stringify({ version: '5.0.0' }));
+    expect(await dependenciesReady(project)).toBe(false);
+  });
+
+  it('sets up again tools whose lock requires a package they lack', async () => {
     await install();
     rmSync(cache(), { recursive: true, force: true });
     editLock((lock) => {
@@ -472,13 +488,18 @@ describe('tools whose record in .siteorigin/cache was lost (#3434)', () => {
 
   it('never finds an install stopped part way set up, whatever happened to the cache (#1395)', async () => {
     await install();
-    // npm ci empties node_modules first, then installs some of the packages before it fails.
+    // Neither record is left by the time npm runs, which empties node_modules first, then installs some of the packages
+    // (SvelteKit among them) before it fails.
+    const atSpawn: Array<{ marker: boolean; record: boolean }> = [];
     npm.atSpawn = () => {
+      atSpawn.push({ marker: existsSync(marker()), record: existsSync(join(project, 'node_modules', '.package-lock.json')) });
       for (const entry of readdirSync(join(project, 'node_modules'))) rmSync(join(project, 'node_modules', entry), { recursive: true, force: true });
-      installer(needed.slice(0, 5), false)(project);
+      installer([...needed.slice(0, 5), needed.find((p) => p.location === 'node_modules/@sveltejs/kit')!], false)(project);
     };
     npm.results.push({ code: 1, stderr: 'npm error code ENOSPC\nnpm error nospc no space left on device\n' });
     await expect(install()).rejects.toThrow(/ENOSPC/);
+    expect(atSpawn).toEqual([{ marker: false, record: false }]);
+    expect(existsSync(join(project, 'node_modules', '@sveltejs', 'kit', 'package.json'))).toBe(true);
     rmSync(cache(), { recursive: true, force: true });
     expect(await dependenciesReady(project)).toBe(false);
   });
@@ -529,10 +550,13 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     drive.looks = 0;
     expect(await dependenciesReady(project)).toBe(true);
     expect(drive.looks).toBe(1);
-    // Left in the cloud only since (the mark that kept them local lost with them, say): set up again.
+    // Left in the cloud only since (the mark that kept them local lost with them, say): set up again, without reading
+    // npm's record, which would download it.
     drive.kept.clear();
     drive.evicted.add(modules());
+    const reads = vi.spyOn(fsp, 'readFile');
     expect(await dependenciesReady(project)).toBe(false);
+    expect(reads.mock.calls.map(([path]) => String(path)).filter((path) => path.startsWith(modules()))).toEqual([]);
   });
 
   it('marks tools found set up and whole local once, and looks no more after', async () => {
@@ -826,7 +850,7 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       await vi.waitFor(() => expect(npm.runs).toHaveLength(1));
       // npm part way through when the app stopped: nothing was moved in, and its folder is one the next creation clears
       // once this app is gone (below).
-      installer(needed.slice(0, 3))(npm.cwds[0]);
+      installer(needed.slice(0, 3), false)(npm.cwds[0]);
       expect(existsSync(join(project, 'node_modules'))).toBe(false);
       expect(await dependenciesReady(project)).toBe(false);
       expect(left()).toEqual([expect.stringMatching(new RegExp(`^tools-${process.pid}-[0-9a-f]{12}$`))]);
