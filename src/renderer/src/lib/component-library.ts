@@ -9,8 +9,11 @@ import type { SavedComponent } from '@shared/api';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import { placesOf } from '@engine/tree';
 import { dependentsOf } from '@engine/definitions';
-import { getTheme } from '@catalogue/index';
+import { findTheme } from '@catalogue/index';
+import { lineageOf, type ComponentLineage } from '@shared/component-lineage';
 import { reachOf } from './component-reach';
+
+export type { ComponentLineage };
 
 /**
  * Where a component comes from: the author's own (`own`, the assistant's included), the shared header and footer
@@ -50,27 +53,6 @@ export function usageOf(st: ProjectState, definitionId: string, places = placesO
   return { count, short: 'Not used', where: '', status: 'unused', places: [] };
 }
 
-/** Where a component came from, as far as the project knows. More than one can hold: an imported copy the assistant made. */
-export interface ComponentLineage {
-  /** The component it is a separate copy of (Make unique, Duplicate, a theme design edited everywhere), while the project still has it. */
-  copyOf?: { id: string; name: string; owner: ComponentDefinition['owner'] };
-  /** Brought in from a component package (or the personal library): the ID it had in the project it came from. */
-  importedFrom?: string;
-  /** Made by the assistant. */
-  ai?: true;
-}
-
-/** Where a definition came from, read from its provenance. */
-export function lineageOf(st: ProjectState, def: ComponentDefinition): ComponentLineage {
-  const p = def.provenance;
-  const from = p?.forkedFrom && Object.hasOwn(st.components, p.forkedFrom) ? st.components[p.forkedFrom] : undefined;
-  return {
-    ...(from ? { copyOf: { id: from.id, name: from.name, owner: from.owner } } : {}),
-    ...(p?.importedFrom ? { importedFrom: p.importedFrom } : {}),
-    ...(p?.createdBy === 'ai' ? { ai: true as const } : {})
-  };
-}
-
 /**
  * Whether the theme has a newer version of an installed theme component: one it can take (`available`), one held back
  * and why (`kept`, see themeUpdates), or none (`current`).
@@ -105,7 +87,7 @@ export interface CatalogueEntry extends EntryBase {
   def: ComponentDefinition;
 }
 
-/** A component in the personal library, as listed for this project. Its kind is its own (the one it was saved as). */
+/** A component in the personal library, as listed for this project. Its kind and lineage are its own, as it was saved. */
 export interface SavedEntry extends EntryBase {
   source: 'saved';
   saved: SavedComponent;
@@ -155,7 +137,7 @@ function installed(st: ProjectState, def: ComponentDefinition, updates: ThemeUpd
     description: def.description ?? '',
     kind: def.kind,
     def,
-    lineage: lineageOf(st, def),
+    lineage: lineageOf(st.components, def),
     get usage() {
       const p = placementsOf(st, def.id);
       return (p.usage ??= usageOf(st, def.id, p.places));
@@ -180,13 +162,12 @@ export function componentLibrary(st: ProjectState, input: LibraryInput = {}): Li
     .filter((d) => want.has(sourceOf(d)))
     .sort(byName);
   const out: LibraryEntry[] = (['own', 'shell', 'theme'] as const).flatMap((source) => defs.filter((d) => sourceOf(d) === source).map((d) => installed(st, d, input.updates)));
+  // The site's own theme only: one that isn't installed here (the project opens read-only) has no catalogue to offer.
   if (want.has('catalogue'))
-    for (const def of getTheme(st.site.themeId)
-      .components.filter((c) => c.category !== 'shell' && !Object.hasOwn(st.components, c.id))
-      .sort(byName))
+    for (const def of (findTheme(st.site.themeId)?.components ?? []).filter((c) => c.category !== 'shell' && !Object.hasOwn(st.components, c.id)).sort(byName))
       out.push({ key: `theme:${def.id}`, source: 'catalogue', name: def.name, description: def.description ?? '', kind: def.kind, def, lineage: {} });
   if (want.has('saved'))
-    for (const saved of input.saved ?? []) out.push({ key: `saved:${saved.id}`, source: 'saved', name: saved.name, description: saved.description ?? '', kind: saved.kind, saved, lineage: {} });
+    for (const saved of input.saved ?? []) out.push({ key: `saved:${saved.id}`, source: 'saved', name: saved.name, description: saved.description ?? '', kind: saved.kind, saved, lineage: saved.lineage ?? {} });
   return out;
 }
 
@@ -242,11 +223,14 @@ export function forkFamilies<E extends LibraryEntry>(entries: readonly E[], st: 
     const own = e.source === 'catalogue' || e.source === 'saved' ? [] : (copies.get((e as InstalledEntry).def.id) ?? []);
     for (const c of [...own].sort(byName)) visit(c, 1);
   };
-  const group = (e: E) => LIBRARY_SOURCES.indexOf(e.source);
-  // Roots by group, then by name, except the personal library, which keeps the order it was listed in.
-  for (const e of roots.map((e, i) => ({ e, i })).sort((a, b) => group(a.e) - group(b.e) || (a.e.source === 'saved' ? a.i - b.i : byName(a.e, b.e)))) visit(e.e, 0);
-  // Copies of each other (a hand edit) have no listed original: each starts a family of its own rather than vanish.
-  for (const e of [...entries].sort((a, b) => group(a) - group(b) || byName(a, b))) visit(e, 0);
+  for (const source of LIBRARY_SOURCES) {
+    // Roots by name, except the personal library's, which keep the order it was listed in.
+    const here = roots.filter((e) => e.source === source);
+    for (const e of source === 'saved' ? here : here.sort(byName)) visit(e, 0);
+    // Copies of each other (a hand edit) have no listed original: each starts a family of its own, in its own group,
+    // rather than vanish.
+    for (const e of entries.filter((e) => e.source === source && !shown.has(e)).sort(byName)) visit(e, 0);
+  }
   return out;
 }
 

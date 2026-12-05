@@ -24,6 +24,7 @@ import type { SavedInsertPlace } from '@shared/api';
 import { validateOperation } from '@shared/ops';
 import { packagedDefinitions, type PackagedDefinition } from '@engine/component-package';
 import { COMPONENT_PACKAGE_SUFFIX, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEFINITIONS, decodeComponentPackage } from '@shared/component-package';
+import { readLineage, type ComponentLineage } from '@shared/component-lineage';
 import { readRegularFile } from './packs/files';
 import { atomicWrite, removeDurable, sha } from './project/fsutil';
 
@@ -60,6 +61,8 @@ export interface SavedCard {
   from?: string;
   /** The project and component it was saved from: saving the same one again replaces it rather than adding another. */
   origin: { projectId: string; definitionId: string };
+  /** Where the component came from, as the project it was saved from knew it (#3460). Absent: nothing known. */
+  lineage?: ComponentLineage;
   /** The token of its picture (see thumbPath), new with each save; the picture is there once it has been photographed. */
   thumb?: string;
   /** Renamed in the library: saving it again from its project keeps this name rather than the project's. */
@@ -107,6 +110,10 @@ function readCard(raw: string, id: string): Card | null {
   if (definitions.some((d) => !d)) return null;
   const origin = c.origin;
   if (!isRecord(origin) || !text(origin.projectId, 200) || !text(origin.definitionId, 200)) return null;
+  // The component saved is its package's root, which the package always holds: its kind is the saved component's.
+  if (!(definitions as PackagedDefinition[]).some((d) => d.id === origin.definitionId)) return null;
+  const lineage = c.lineage === undefined ? undefined : readLineage(c.lineage);
+  if (lineage === null) return null;
   if (c.description !== undefined && !text(c.description, 1000)) return null;
   if (c.from !== undefined && !text(c.from, 200)) return null;
   if (c.thumb !== undefined && !isThumbToken(c.thumb)) return null;
@@ -121,6 +128,7 @@ function readCard(raw: string, id: string): Card | null {
     savedAt: c.savedAt as string,
     ...(c.from ? { from: c.from as string } : {}),
     origin: { projectId: origin.projectId as string, definitionId: origin.definitionId as string },
+    ...(lineage && Object.keys(lineage).length ? { lineage } : {}),
     ...(c.thumb ? { thumb: c.thumb } : {}),
     ...(c.renamed ? { renamed: true as const } : {})
   };
@@ -182,6 +190,8 @@ export interface SaveInput {
   /** The project's name, for the row's line. */
   from?: string;
   origin: { projectId: string; definitionId: string };
+  /** Where the component came from in its project (lineageOf). */
+  lineage?: ComponentLineage;
   /**
    * Update in library (#2205): the generation the panel listed, which this save replaces. Refused (SaveStale) when the
    * component was removed or saved again since, so a stale menu never brings back a removed one or replaces a newer one.
@@ -272,6 +282,7 @@ export function saveToLibrary(root: string, input: SaveInput, stillWanted?: () =
       savedAt: new Date().toISOString(),
       ...(input.from ? { from: input.from.slice(0, 200) } : {}),
       origin: input.origin,
+      ...(input.lineage && Object.keys(input.lineage).length ? { lineage: input.lineage } : {}),
       thumb: randomBytes(8).toString('hex'),
       ...(before?.renamed ? { renamed: true as const } : {})
     };

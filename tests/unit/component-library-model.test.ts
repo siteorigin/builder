@@ -71,7 +71,8 @@ describe('componentLibrary groups (#3460)', () => {
     // The rest of the active theme: everything it ships that is not installed, its header and footer aside.
     const rest = getTheme(s.site.themeId).components.filter((c) => c.category !== 'shell' && !Object.hasOwn(s.components, c.id));
     expect(rest.length).toBeGreaterThan(0);
-    expect(of('catalogue').map((e) => e.key).sort()).toEqual(rest.map((c) => `theme:${c.id}`).sort());
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+    expect(of('catalogue').map((e) => e.key)).toEqual(rest.sort(byName).map((c) => `theme:${c.id}`));
     // The personal library keeps the order it was listed in, each with its own kind.
     expect(of('saved').map((e) => [e.name, e.kind])).toEqual([
       ['Zebra band', 'managed'],
@@ -90,6 +91,13 @@ describe('componentLibrary groups (#3460)', () => {
     const lib = componentLibrary(s);
     expect(installedIn(lib, 'header_copy').source).toBe('shell');
     expect(forkFamilies(filterLibrary(lib, { sources: ['shell'] }), s).find((r) => r.entry.name === 'My header')?.depth).toBe(1);
+  });
+
+  it('offers nothing of a theme the project names but this app doesn’t have', () => {
+    const { s } = site();
+    const elsewhere = structuredClone(s);
+    elsewhere.site.themeId = 'not-installed-here';
+    expect(componentLibrary(elsewhere).filter((e) => e.source === 'catalogue')).toEqual([]);
   });
 
   it('works out only the groups asked for', () => {
@@ -111,9 +119,12 @@ describe('lineage (#3460)', () => {
     expect(installedIn(lib, fork).lineage).toEqual({ copyOf: { id: sectionDef.id, name: sectionDef.name, owner: 'theme' } });
     expect(installedIn(lib, 'promo_copy').lineage).toEqual({ copyOf: { id: promo, name: 'Promo', owner: 'project' } });
     expect(installedIn(lib, promo).lineage).toEqual({ importedFrom: 'cPromoElsewhere', ai: true });
-    // A copy whose original has gone is a copy of nothing the project has.
+    // A copy whose original has gone is still a copy, of a component the project no longer has.
     delete st.components[promo];
-    expect(installedIn(componentLibrary(st), 'promo_copy').lineage).toEqual({});
+    expect(installedIn(componentLibrary(st), 'promo_copy').lineage).toEqual({ copyOf: { id: promo } });
+    // A saved component's is as it was in the project it was saved from.
+    const kept = { copyOf: { id: 'cHero', name: 'Hero', owner: 'theme' as const }, ai: true as const };
+    expect(componentLibrary(st, { sources: ['saved'], saved: [saved({ id: 'sc_kept00001', name: 'Kept', lineage: kept })] })[0].lineage).toEqual(kept);
   });
 });
 
@@ -163,6 +174,9 @@ describe('forkFamilies (#3460)', () => {
       ['Loop B', 1]
     ]);
     expect(listed).toHaveLength(insertableOwn(s, true).length);
+    // In the whole library they stay among the author’s own, ahead of the groups after it.
+    const all = forkFamilies(componentLibrary(s, { saved: SAVED }), s).map((r) => r.entry.source);
+    expect(all).toEqual([...all].sort((a, b) => LIBRARY_SOURCES.indexOf(a) - LIBRARY_SOURCES.indexOf(b)));
   });
 
   it('keeps families within a group, and the personal library in its own order', () => {
@@ -211,23 +225,28 @@ describe('usage and reach (#3460)', () => {
 
 describe('theme updates (#3460)', () => {
   it('says which installed theme components can take the theme’s newer version, which are held back and why, and which are current', () => {
-    const { s } = site();
-    const theme = Object.values(s.components).filter((d) => d.owner === 'theme');
-    const [older, edited] = theme.filter((d) => d.componentId === 'block.callout' || d.category === 'shell');
-    expect(older && edited).toBeTruthy();
-    const st = structuredClone(s);
-    // An older version the lock records: the theme's current one can replace it.
-    st.components[older.id] = { ...st.components[older.id], description: 'An older version.' };
-    st.themeLock.components[older.id] = { ...st.themeLock.components[older.id], hash: definitionHash(st.components[older.id]) };
-    // One changed outside the theme: its lock no longer matches, so it is kept.
-    st.components[edited.id] = { ...st.components[edited.id], description: 'Edited by hand.' };
+    const { s, about } = site();
+    const placed = run(s, { type: 'node.insert', owner: about, parentId: null, componentId: 'hero.centered' }).state;
+    const theme = Object.values(placed.components).filter((d) => d.owner === 'theme');
+    const hero = theme.find((d) => d.componentId === 'hero.centered')!;
+    const header = theme.find((d) => d.category === 'shell')!;
+    const callout = theme.find((d) => d.componentId === 'block.callout')!;
+    const st = structuredClone(placed);
+    // Older versions the lock records: the theme's current one can replace the hero, but Promo is built on the callout.
+    for (const d of [hero, callout]) {
+      st.components[d.id] = { ...st.components[d.id], description: 'An older version.' };
+      st.themeLock.components[d.id] = { ...st.themeLock.components[d.id], hash: definitionHash(st.components[d.id]) };
+    }
+    // The header changed outside the theme: its lock no longer matches, so it is kept as it is.
+    st.components[header.id] = { ...st.components[header.id], description: 'Edited by hand.' };
     const updates = themeUpdates(st);
-    expect(updates.available.map((u) => u.id)).toEqual([older.id]);
-    expect(updates.kept.map((k) => k.id)).toEqual([edited.id]);
+    expect(updates.available.map((u) => u.id)).toEqual([hero.id]);
+    expect(updates.kept.map((k) => k.id).sort()).toEqual([header.id, callout.id].sort());
     const lib = componentLibrary(st, { updates });
-    expect(installedIn(lib, older.id).update).toEqual({ status: 'available' });
-    expect(installedIn(lib, edited.id).update).toEqual({ status: 'kept', reason: updates.kept[0].reason });
-    for (const d of theme.filter((d) => d.id !== older.id && d.id !== edited.id)) expect(installedIn(lib, d.id).update).toEqual({ status: 'current' });
+    expect(installedIn(lib, hero.id).update).toEqual({ status: 'available' });
+    for (const d of [header, callout]) expect(installedIn(lib, d.id).update).toEqual({ status: 'kept', reason: updates.kept.find((k) => k.id === d.id)!.reason });
+    expect(installedIn(lib, callout.id).update).toMatchObject({ reason: expect.stringContaining('Promo') });
+    for (const d of theme.filter((d) => ![hero.id, header.id, callout.id].includes(d.id))) expect(installedIn(lib, d.id).update).toEqual({ status: 'current' });
     // The project's own components have no theme update, and none is said without the project's updates (read-only).
     for (const e of lib.filter((e) => e.source === 'own')) expect(e).not.toHaveProperty('update');
     for (const e of componentLibrary(st)) expect(e).not.toHaveProperty('update');
@@ -243,6 +262,8 @@ describe('filterLibrary (#3460)', () => {
     expect(filterLibrary(lib, { sources: ['own'], usage: ['used'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([promo]);
     expect(filterLibrary(lib, { usage: ['needed'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([spare]);
     expect(filterLibrary(lib, { sources: ['own'], usage: ['unused'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([badge]);
+    expect(filterLibrary(lib, { sources: ['own'], kinds: ['managed'], usage: ['unused', 'needed'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([spare]);
+    expect(filterLibrary(lib, { sources: ['own'], kinds: ['code'], usage: ['used', 'unused'] }).map((e) => (e as InstalledEntry).def.id)).toEqual([badge]);
     // Nothing of the theme's catalogue or the personal library is placed here.
     expect(filterLibrary(lib, { sources: ['catalogue', 'saved'], usage: ['unused'] })).toHaveLength(lib.filter((e) => e.source === 'catalogue' || e.source === 'saved').length);
     expect(filterLibrary(lib, { sources: ['catalogue', 'saved'], usage: ['used', 'needed'] })).toEqual([]);
@@ -258,6 +279,10 @@ describe('Insert’s projections (#3460)', () => {
   it('lists the same own components as Insert, the + on the canvas and the command menu, in the same order', () => {
     const { s } = site();
     copyOf(s, Object.values(s.components).find((d) => d.category === 'shell')!.id, 'header_copy', 'My header', { category: 'shell' });
+    const promo = Object.values(s.components).find((d) => d.name === 'Promo')!.id;
+    copyOf(s, promo, 'card_10', 'Card 10', { provenance: { createdBy: 'user' } });
+    copyOf(s, promo, 'card_2', 'card 2', { provenance: { createdBy: 'user' } });
+    expect(names(insertableOwn(s, false))).toEqual(['card 2', 'Card 10', 'Promo', 'Spare']);
     for (const dev of [false, true]) expect(insertableOwn(s, dev).map((e) => e.def)).toEqual(projectInsertDefinitions(s, dev));
   });
 

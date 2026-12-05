@@ -701,6 +701,47 @@ describe('the library through the app (#372)', () => {
     expect(Object.values(s.state.components).filter((d) => d.owner === 'project' && d.kind === 'code')).toEqual([]);
   });
 
+  it('lists each saved component with its own kind, and where it came from as the project it was saved from knew it (#3460)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    await updateSettings({ developerMode: true });
+    const a0 = blank('Studio A');
+    const homeA = { kind: 'page' as const, id: a0.site.homePageId };
+    // A code badge, and a band holding it: a design of the project's own that brings code with it.
+    let r = applyOperations(a0, [
+      { type: 'component.createCode', name: 'Badge', source: '<span class="badge">New</span>\n' },
+      { type: 'node.insert', owner: homeA, parentId: null, componentId: 'layout.section' }
+    ]);
+    const badgeId = r.results[0].definitionId as string;
+    const sectionId = r.results[1].nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner: homeA, parentId: sectionId, slot: 'content', definitionId: badgeId }]);
+    r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: homeA, nodeId: sectionId, name: 'Badge band' }]);
+    const bandId = r.results[0].definitionId as string;
+    // The assistant made it, as its own copy of the theme's Section.
+    const state = structuredClone(r.state);
+    const section = Object.values(state.components).find((d) => d.owner === 'theme' && d.componentId === 'layout.section')!;
+    state.components[bandId].provenance = { ...state.components[bandId].provenance, forkedFrom: section.id, createdBy: 'ai' };
+    const a = await opened(await projectFolder(state));
+    expect(await a.saveComponentToLibrary(bandId, a.openingKey!)).toMatchObject({ ok: true, name: 'Badge band' });
+    expect(await a.saveComponentToLibrary(badgeId, a.openingKey!)).toMatchObject({ ok: true, name: 'Badge' });
+    await a.close();
+
+    const b = await opened(await projectFolder(blank('Studio B')));
+    const list = await b.savedComponents(b.openingKey!);
+    expect(list.map((c) => [c.name, c.kind, c.code])).toEqual([
+      ['Badge', 'code', true],
+      ['Badge band', 'managed', true]
+    ]);
+    expect(list.find((c) => c.name === 'Badge band')!.lineage).toEqual({ copyOf: { id: section.id, name: section.name, owner: 'theme' }, ai: true });
+    expect(list.find((c) => c.name === 'Badge')!).not.toHaveProperty('lineage');
+
+    // A card that no longer names the component it was saved from among its package's is left out, never guessed at.
+    const root = join(env.userData, 'saved-components');
+    const cardFile = join(root, `${list.find((c) => c.name === 'Badge')!.id}.card.json`);
+    const card = JSON.parse(readFileSync(cardFile, 'utf8'));
+    writeFileSync(cardFile, JSON.stringify({ ...card, origin: { ...card.origin, definitionId: 'cSomethingElse' } }));
+    expect((await b.savedComponents(b.openingKey!)).map((c) => c.name)).toEqual(['Badge band']);
+  });
+
   it('pictures, renames, updates and exports a saved component from the library (#2205)', async () => {
     env.userData = tmp('so-lib-userdata-');
     const a0 = blank('Studio A');
