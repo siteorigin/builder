@@ -258,6 +258,17 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await patches()).toHaveLength(4);
   });
 
+  it('takes a proxied Plausible’s script and collector address, each saved alone, and says what a bad one needs (#3618)', async () => {
+    await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example' } } }));
+    await page.getByRole('textbox', { name: 'Script address (optional)' }).fill(' /stats/js/script.js ');
+    await page.locator('#elsewhere').click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { script: '/stats/js/script.js' } } });
+    await page.getByRole('textbox', { name: 'Collector address (optional)' }).fill('/stats/api/event?x=1');
+    await page.locator('#elsewhere').click();
+    expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the collector’s https:\/\/ address, or its path on the site’s own domain/);
+    expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { script: '/stats/js/script.js' } } });
+  });
+
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
