@@ -1721,6 +1721,8 @@ export function setMode(mode: 'edit' | 'preview') {
   const s = getState();
   const editing = s.definitionMode?.definitionId ?? null;
   if (mode === 'preview') {
+    // Component Studio's board is an editing view: Preview tries the one option the canvas shows.
+    if (s.definitionMode?.studio?.board) setStudioView({ board: undefined });
     // What is selected is what Edit returns to: also one made while previewing (in Layers, a change shown from the
     // chat), which choosing Preview again lets go of on the page, as entering it does.
     const back = s.selection && s.pageId && s.snapshot ? { pageId: s.pageId, ref: s.selection, revision: s.snapshot.revision, definitionId: editing, ...(s.layerSet ? { layers: s.layerSet } : {}) } : s.mode === 'preview' ? s.previewReturn : null;

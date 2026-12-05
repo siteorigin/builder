@@ -61,7 +61,7 @@ import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { REDESIGN_EVENT } from './lib/redesign';
-import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
+import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copySelection, pasteCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
@@ -217,6 +217,8 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
     // Site settings is left the same way, back to where it was opened from (#2894).
     else if (s.workspace === 'site' && !openMenus.count && !openDialogs.length) leaveSiteSettings();
     else if (covered) return true;
+    // Component Studio's board closes first, back to the one option it was opened over; what is selected stays.
+    else if (s.definitionMode?.studio?.board) setStudioView({ board: undefined });
     // Several layers selected together: the first Escape keeps only the one everything follows.
     else if (planLayers(s)?.several) setState({ layerSet: null });
     // A slot picked for Insert is let go first, as a selection would be; editing a component everywhere stays.
@@ -733,7 +735,8 @@ export function Editor() {
         return;
       }
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
-      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
+      // Nor in the closed axis picker of Component Studio's board, which it closes.
+      const typing = isTyping(e) && !(e.key === 'Escape' && (getState().workspace === 'seo' || getState().workspace === 'site') && ((e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) || (getState().workspace === 'site' && e.target instanceof HTMLSelectElement))) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"], [data-testid="studio-board"]'));
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.

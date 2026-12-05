@@ -11,7 +11,7 @@
  * The preview's width is the editor's own (Desktop, Tablet and Phone in the toolbar).
  */
 import { useEffect, useId, useMemo, useRef, useState, type ReactElement } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Columns3, RotateCcw } from 'lucide-react';
 import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { getState, setState, useStore } from '../store';
@@ -21,12 +21,14 @@ import { itemStatePositions } from '../lib/ui-state';
 import { declaredState } from '@engine/schema';
 import { STUDIO_SAMPLES, sampleChanges } from '../lib/studio-samples';
 import { Tooltip } from '../components/Tooltip';
+import { boardAxes, openStudioBoard } from './StudioBoard';
 
 export function StudioControls({ def }: { def: ComponentDefinition }) {
   const uid = useId();
   const view = useStore((s) => (s.definitionMode?.definitionId === def.id ? s.definitionMode.studio : undefined));
   const styled = useStore((s) => s.variantStyle);
   const project = useStore((s) => s.snapshot?.state);
+  const editMode = useStore((s) => s.mode);
   // Every placement of the component, whose own content can be shown in place of a sample.
   const placements = useMemo(() => (project ? studioPlacements(project, def) : []), [project, def]);
   const chosen = view?.placement ? placements.find((p) => p.owner.kind === view.placement!.owner.kind && p.owner.id === view.placement!.owner.id && p.nodeId === view.placement!.nodeId) : undefined;
@@ -51,6 +53,9 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
     if (patch) setStudioView(patch);
   };
   const axes = axesOf(def);
+  // The board compares the options of one axis (the first with several to start with); Preview tries one at a time.
+  const compare = boardAxes(def)[0];
+  const compareName = compare ? compare[1].label || compare[0] : '';
   const stateRows = Object.entries(states).map(([name, value]) => {
     const declared = declaredState(def, name)!;
     const options =
@@ -174,6 +179,14 @@ export function StudioControls({ def }: { def: ComponentDefinition }) {
               )
             );
           })}
+          {compare && (
+            <Tooltip state={view.board ? 'The board is open on the canvas' : `See every ${compareName} option side by side, at this width and with this content`}>
+              <button type="button" className="btn btn-sm studio-board-open" data-studio-board-open aria-pressed={!!view.board} disabled={editMode !== 'edit'} onClick={() => openStudioBoard(view.board ?? compare[0])}>
+                <Columns3 aria-hidden="true" />
+                Compare
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
       {propRows.length > 0 && (
