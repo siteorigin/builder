@@ -24,8 +24,20 @@ interface EditorState {
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 const store = (await load('../../src/renderer/src/store')) as { getState: () => EditorState; setState: (p: Partial<EditorState> & Record<string, unknown>) => void };
-const overview = (await load('../../src/renderer/src/lib/component-overview')) as typeof import('../../src/renderer/src/lib/component-overview');
-const actions = (await load('../../src/renderer/src/lib/actions')) as typeof import('../../src/renderer/src/lib/actions');
+interface Place {
+  owner: OwnerRef;
+  nodeId: string;
+  label: string;
+  count: number;
+  unavailable?: string;
+}
+const overview = (await load('../../src/renderer/src/lib/component-overview')) as {
+  overviewPlaces: (state: ProjectState, def: { id: string }) => Place[];
+  codeParents: (state: ProjectState, def: { id: string }) => ComponentDefinition[];
+  componentLineage: (state: ProjectState, def: ComponentDefinition) => string[];
+  showOverviewPlace: (definitionId: string, place: { owner: OwnerRef; nodeId: string }) => boolean;
+};
+const actions = (await load('../../src/renderer/src/lib/actions')) as { showStudioVariant: (definitionId: string, axis: string, option: string) => void };
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const FOOTER: OwnerRef = { kind: 'shell', id: 'footer' };

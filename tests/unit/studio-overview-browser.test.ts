@@ -162,7 +162,7 @@ describe.skipIf(!browserInstalled)('Component Studio’s overview of a component
   it('lists each place the component is used, with nothing inside it selected', async () => {
     await studio();
     await expect.poll(places).toEqual(['Shared footer', 'Home', 'About']);
-    expect(await overview().locator('[data-studio-overview-places] button').evaluateAll((bs) => bs.map((b) => b.getAttribute('data-place')))).toEqual([`shell:footer:${inFooter}`, `page:${home.id}:${onHome}`, `page:${about.id}:${onAbout}`]);
+    expect(await overview().locator('[data-studio-overview-places] button').evaluateAll((bs) => bs.map((b) => (b as unknown as { dataset: Record<string, string | undefined> }).dataset.place))).toEqual([`shell:footer:${inFooter}`, `page:${home.id}:${onHome}`, `page:${about.id}:${onAbout}`]);
   });
 
   it('shows nothing of it while something is selected, even outside the component', async () => {
