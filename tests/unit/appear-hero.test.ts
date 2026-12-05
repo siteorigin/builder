@@ -48,12 +48,11 @@ describe.each(HEROES)("Foundation's %s heading entrance", (componentId) => {
     const { def } = withHero(componentId);
     expect(def.properties.headingEntrance).toMatchObject({ type: 'enum', default: 'none', group: 'Text', options: [{ value: 'none', label: 'None' }, { value: 'words', label: 'Words' }] });
     expect(def.properties.headingEntrance.description).toMatch(/one after another/);
-    const detail = componentDetail(def) as { description?: string; properties: Record<string, unknown> };
+    const detail = componentDetail(def) as { properties: Record<string, unknown> };
     expect(detail.properties.headingEntrance).toMatchObject({ type: 'enum', label: 'Heading entrance', options: ['none', 'words'] });
-    expect(detail.description).toMatch(/Heading entrance can bring the heading's words in one after another/);
     // The gate the Builder reads per placement, on the heading itself, and nothing that shows an entrance always.
     expect(def.source).toContain(GATE);
-    expect(codeEntrances(def)).toEqual({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }] });
+    expect(codeEntrances(def)).toMatchObject({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }] });
   });
 
   it('leaves a site whose hero keeps it off without entrances, served as plain HTML', () => {
@@ -83,14 +82,14 @@ describe.each(HEROES)("Foundation's %s heading entrance", (componentId) => {
 
   it('refuses a value that is not one of its options', () => {
     const { s, hero } = withHero(componentId);
-    expect(() => reveal(s, hero.id, 'letters')).toThrow();
+    expect(() => reveal(s, hero.id, 'letters')).toThrow(/must be one of none, words/);
   });
 
   it('marks only the heading, its text as written, while a placement chooses Words', async () => {
     const { s, hero } = withHero(componentId);
     const route = (state: ProjectState) => renderRoute(generateProject(state), pageFile(state.pages[state.site.homePageId]));
     const off = await route(s);
-    expect(off).not.toMatch(/data-appear="words"/);
+    expect(off).not.toMatch(/data-appear=/);
     const on = await route(reveal(s, hero.id));
     const marked = [...on.matchAll(/<(h[1-6])\b[^>]*data-appear="words"[^>]*>([^<]*)<\/\1>/g)];
     expect(marked).toHaveLength(1);
@@ -161,15 +160,43 @@ describe('gated entrances read per placement', () => {
     home.rootIds.push('n_outer');
     expect(usesAppear(s)).toBe(true);
     // Not recorded, but handing Words on.
-    for (const pass of ['<H headingEntrance="words" />', "<H headingEntrance={'words'} />", '<H headingEntrance={`words`} />']) {
+    for (const pass of ['<H headingEntrance="words" />', "<H headingEntrance={'words'} />", '<H headingEntrance={`words`} />', "<H {...{ headingEntrance: 'words' }} />", "<svelte:component this={H} headingEntrance=\"words\" />"]) {
       s.components[outer.id] = { ...outer, source: `<script>import H from "./h.svelte";</script>\n${pass}`, dependencies: undefined };
       expect(usesAppear(s), pass).toBe(true);
     }
     // Comparing with it, or saying the word in text, passes nothing.
-    for (const quiet of ["<p>{look === 'words' ? 'yes' : 'no'}</p>", "<p>{look == 'words' ? 'yes' : 'no'}</p>", "<p>{look !== 'words' ? 'yes' : 'no'}</p>", '<p>A few words</p>']) {
+    for (const quiet of ["<p>{look === 'words' ? 'yes' : 'no'}</p>", "<p>{look == 'words' ? 'yes' : 'no'}</p>", "<p>{look !== 'words' ? 'yes' : 'no'}</p>", '<p>A few words</p>', '<p class="words">Copy</p>', "<input value={'words'} />", "<p>{look <= 'words'}</p>", "<script>const kind = 'words';</script>"]) {
       s.components[outer.id] = { ...outer, source: `<script>let { look = 'none' } = $props();</script>\n${quiet}`, dependencies: undefined };
       expect(usesAppear(s), quiet).toBe(false);
     }
+  });
+
+  it('reads every gate a component declares, once each, for words and settle alike', () => {
+    const { def } = withHero('hero.centered');
+    const gates = [
+      "data-appear={headingEntrance === 'words' ? 'words' : undefined}",
+      'data-appear={headingEntrance === "words" ? "words" : undefined}',
+      "data-appear={pictureEntrance === 'settle' ? 'settle' : undefined}"
+    ];
+    const multi: ComponentDefinition = {
+      ...def,
+      properties: { ...def.properties, pictureEntrance: { type: 'enum', label: 'Picture entrance', default: 'none', options: [{ value: 'none', label: 'None' }, { value: 'settle', label: 'Settle in' }] } as never },
+      source: `${def.source}\n<p ${gates[1]}>a</p><img ${gates[2]} alt="" />`
+    };
+    expect(multi.source).toContain(gates[0]);
+    expect(codeEntrances(multi)).toMatchObject({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }, { prop: 'pictureEntrance', preset: 'settle' }] });
+    expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'none' })).toBe(false);
+    expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'settle' })).toBe(true);
+    expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'words' })).toBe(false);
+    expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: { $entry: 'field.entrance' } })).toBe(true);
+  });
+
+  it('reads a definition changed in place again', () => {
+    const { s, def } = withHero('hero.split');
+    expect(usesAppear(s)).toBe(false);
+    def.source = def.source!.replace(GATE, 'data-appear="words"');
+    expect(codeEntrances(def).always).toBe(true);
+    expect(usesAppear(s)).toBe(true);
   });
 
   it('turns the entrances on and off again across cached runs as the placement’s choice changes', () => {

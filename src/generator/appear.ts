@@ -97,16 +97,17 @@ const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000
 /**
  * The heading's text, when it is one run of text (or one inside a <time> it holds alone): a heading holding anything
  * else (a link, emphasis) comes in whole. So does text the page shows only while something holds (Svelte marks such a
- * block with comments around it), which the page may take away and replace while the words come in. The one empty
- * comment Svelte closes an element's content with when code chooses the element's tag (<svelte:element>, as a theme's
- * heading does) marks no block: it stays where it is, after the words.
+ * block with comments around it), which the page may take away and replace while the words come in. A heading the
+ * page was served with (\`served\`) may end in the one empty comment the server writes after an element's content when
+ * code chooses the element's tag (<svelte:element>, as a theme's heading does): it marks no block, and stays where it
+ * is, after the words. Anywhere else an empty comment anchors a block Svelte built in the browser, so it counts.
  */
-function headingText(el) {
+function headingText(el, served) {
 	let host = el;
 	for (let depth = 0; depth < 2; depth++) {
 		const children = [...host.childNodes];
 		const last = children[children.length - 1];
-		if (children.length > 1 && last.nodeType === Node.COMMENT_NODE && last.nodeValue === '') children.pop();
+		if (served && depth === 0 && children.length > 1 && last.nodeType === Node.COMMENT_NODE && last.nodeValue === '') children.pop();
 		if (children.some((n) => n.nodeType === Node.COMMENT_NODE)) return null;
 		const parts = children.filter((n) => n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && n.nodeValue.trim()));
 		if (parts.length !== 1) return null;
@@ -123,6 +124,8 @@ export function observeAppear() {
 	if (typeof IntersectionObserver !== 'function' || typeof MutationObserver !== 'function' || typeof matchMedia !== 'function') return () => {};
 	// The stylesheet keeps printouts whole on its own, so only the visitor's wish for less motion stops this.
 	const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+	// The headings the page was served with, as the server wrote them, before anything was built in the browser.
+	const served = new WeakSet(document.querySelectorAll('[data-appear="words"]'));
 	// Every element this script has marked, waiting or coming in, so it can always let go of it, attached or not.
 	const marked = new Set();
 	let checked = new WeakSet();
@@ -159,7 +162,7 @@ export function observeAppear() {
 	 * assistive technology is the same.
 	 */
 	const split = (el, start) => {
-		const text = headingText(el);
+		const text = headingText(el, served.has(el));
 		if (!text) return false;
 		const value = text.nodeValue;
 		const words = [...value.matchAll(WORD)].map((m) => [m.index, m.index + m[0].length]);
@@ -420,23 +423,25 @@ const CODE_ENTRANCE = /\bdata-appear\s*=(?!\s*\{\s*so_appear\s*\})|\bso_appear\s
 const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'])(words|settle)\2\s*\?\s*(["'])\3\4\s*:\s*undefined\s*\}/g;
 
 /**
- * A gated preset written as a value handed on rather than compared with (`headingEntrance="words"`, or
- * `{"words"}`): code that passes it to a component it places, which no placement here records.
+ * A gated preset handed to a component the code places, in that component's tag (`<Hero headingEntrance="words" />`,
+ * `={'words'}`, or a spread `{...{ headingEntrance: 'words' }}`), which no placement here records. Compared with
+ * (`=== 'words'`), or set on an element (`<p class="words">`), it passes nothing.
  */
-const PASSES_GATED = /(?<![=!<>])=(?!=)\s*\{?\s*(["'`])(?:words|settle)\1/;
+const PASSES_GATED = /<(?:[A-Z][\w$.]*|svelte:component)\b[^>]*?(?:(?<![=!<>])=(?!=)\s*\{?\s*|:\s*)(["'`])(?:words|settle)\1/;
 
 /** A code component's entrance its placements choose: the property, and the preset it shows when set to it. */
 export type CodeGate = { prop: string; preset: string };
 
-const gatesRead = new WeakMap<ComponentDefinition, { always: boolean; gates: CodeGate[] }>();
+const gatesRead = new WeakMap<ComponentDefinition, { source: unknown; properties: unknown; always: boolean; gates: CodeGate[] }>();
 
 /**
  * A code component's entrances: whether its markup shows one whoever places it (`always`), and the properties whose
  * value shows one on a placement (`gates`). Read once for each definition.
  */
 export function codeEntrances(def: ComponentDefinition): { always: boolean; gates: CodeGate[] } {
-  let found = gatesRead.get(def);
-  if (found) return found;
+  const known = gatesRead.get(def);
+  // Read again if the definition was changed in place.
+  if (known && known.source === def.source && known.properties === def.properties) return known;
   const source = typeof def.source === 'string' ? def.source : '';
   const gates: CodeGate[] = [];
   const rest = source.replace(GATED_ENTRANCE, (gate, prop: string, _q: string, preset: string) => {
@@ -445,7 +450,7 @@ export function codeEntrances(def: ComponentDefinition): { always: boolean; gate
     return '';
   });
   // What is left still shows an entrance through its markup, or passes a gated preset to a component it places.
-  found = { always: CODE_ENTRANCE.test(rest) || PASSES_GATED.test(rest), gates };
+  const found = { source: def.source, properties: def.properties, always: CODE_ENTRANCE.test(rest) || PASSES_GATED.test(rest), gates };
   gatesRead.set(def, found);
   return found;
 }

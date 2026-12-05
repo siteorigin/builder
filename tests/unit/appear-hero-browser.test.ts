@@ -127,10 +127,30 @@ describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, e
       for (const [i, text] of headings.entries()) {
         await page.evaluate(`window.__text = ${nth(i)}.firstChild`);
         await enter(page, i);
+        // Split, one word after another, then whole again.
+        const split = await read(page, i);
+        expect(split.split, HEROES[i]).toBe(true);
+        const delays = await page.evaluate<number[]>(`[...${nth(i)}.querySelectorAll('[data-so-word]')].map((s) => parseFloat(getComputedStyle(s).animationDelay))`);
+        expect(delays.every((d, k) => !k || d > delays[k - 1])).toBe(true);
         await page.waitForFunction(`${nth(i)}.getAttribute('data-appear-state') === null`, undefined, { timeout: 3_000 });
         expect(await read(page, i), HEROES[i]).toMatchObject({ words: [], split: false, text, opacity: '1', animation: 'none', nodes: ['#text', '#comment:'] });
         expect(await page.evaluate<boolean>(`${nth(i)}.firstChild === window.__text`)).toBe(true);
       }
+    } finally {
+      await close();
+    }
+  });
+
+  it('brings in whole a heading built in the browser that ends in an empty comment, which anchors a block there', async () => {
+    const { page, close } = await open({ extraCss: SLOW });
+    try {
+      // As Svelte builds an {#if} in the browser (a page reached by navigation): the branch's text, then its anchor.
+      await page.evaluate(`(() => { const h = document.createElement('h2'); h.id = 'built'; h.setAttribute('data-appear', 'words'); h.append('Built in the browser here', document.createComment('')); const box = document.createElement('div'); box.style.marginTop = '1400px'; box.append(h); document.querySelector('main').append(box); })()`);
+      await page.waitForFunction(`document.querySelector('#built').getAttribute('data-appear-state') === 'waiting'`);
+      await page.evaluate(`document.querySelector('#built').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await page.waitForFunction(`document.querySelector('#built').getAttribute('data-appear-state') === 'running'`);
+      expect(await page.evaluate<boolean>(`document.querySelector('#built').hasAttribute('data-appear-words')`)).toBe(false);
+      expect(await page.evaluate<number>(`document.querySelectorAll('#built [data-so-word]').length`)).toBe(0);
     } finally {
       await close();
     }
@@ -150,11 +170,12 @@ describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, e
     const { page, close } = await open({ extraCss: SLOW });
     try {
       await enter(page, 0);
+      expect((await read(page, 0)).split).toBe(true);
       await page.emulateMedia({ media: 'print' });
+      // Printed at once: every word that is still split shows, or the heading is already whole again.
       const printed = await page.evaluate<Array<{ opacity: string; animation: string }>>(`[...${nth(0)}.querySelectorAll('[data-so-word]')].map((s) => { const cs = getComputedStyle(s); return { opacity: cs.opacity, animation: cs.animationName }; })`);
-      expect(printed.length).toBeGreaterThan(1);
       expect(printed.every((w) => w.opacity === '1' && w.animation === 'none')).toBe(true);
-      expect((await read(page, 0)).opacity).toBe('1');
+      expect(await read(page, 0)).toMatchObject({ text: headings[0], opacity: '1' });
     } finally {
       await close();
     }

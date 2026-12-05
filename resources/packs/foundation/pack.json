@@ -6837,7 +6837,7 @@
 			"componentId": "hero.centered",
 			"contractVersion": 1,
 			"name": "Centered hero",
-			"description": "A type-only introduction: a large heading, supporting copy, up to two actions and an optional note under them. Centred, or aligned to the start edge. Its Heading entrance can bring the heading's words in one after another as it first scrolls into view.",
+			"description": "A type-only introduction: a large heading, supporting copy, up to two actions and an optional note under them. Centred, or aligned to the start edge.",
 			"category": "hero",
 			"tags": [
 				"hero",
@@ -7133,7 +7133,7 @@
 			"componentId": "hero.split",
 			"contractVersion": 1,
 			"name": "Split hero",
-			"description": "Heading, supporting copy and actions beside a large image. The image side can be swapped. Its Heading entrance can bring the heading's words in one after another as it first scrolls into view.",
+			"description": "Heading, supporting copy and actions beside a large image. The image side can be swapped.",
 			"category": "hero",
 			"tags": [
 				"hero",
@@ -7408,7 +7408,7 @@
 			"componentId": "hero.screenshot",
 			"contractVersion": 1,
 			"name": "Screenshot hero",
-			"description": "Heading, supporting copy and actions above a large framed picture of the product: a screenshot, a sample page or a photograph of the work, in a window frame or a plain one. Its Heading entrance can bring the heading's words in one after another as it first scrolls into view.",
+			"description": "Heading, supporting copy and actions above a large framed picture of the product: a screenshot, a sample page or a photograph of the work, in a window frame or a plain one.",
 			"category": "hero",
 			"tags": [
 				"hero",
