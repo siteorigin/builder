@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AssetRecord, ComponentDefinition, ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { CHOICE_DESCRIPTION_MAX, CHOICE_LABEL_MAX, EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
@@ -21,6 +21,7 @@ import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { isLanguageCode } from '@shared/languages';
 import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
+import { hasDesignReference, placementChoices, themeDesignReference } from './theme-design-reference';
 import { agentProps, inheritedProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, redirectsRead, selectionAbridged, tokensSummary, visitorTextRead } from './context';
 import { collectionIndexAt, publishedEntryAt } from '@shared/inspect-target';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
@@ -192,8 +193,10 @@ export const TOOL_ARGS = {
   read_component: z.object({
     componentId: z.string().optional(),
     definitionId: z.string().optional(),
-    structure: z.boolean().optional().describe('Its design too.'),
-    offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.')
+    structure: z.boolean().optional().describe("Its design too: a managed design's nodes, or a theme code section's markup, CSS and the token values it uses."),
+    section: z.enum(['markup', 'css']).optional().describe("With structure, for a theme code section: read on in its markup or CSS from offset."),
+    offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.'),
+    placement: z.object({ owner, nodeId: z.string() }).optional().describe("With structure: a placement of it, whose variants and style overrides come with the design.")
   }),
   search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional(), unusedOnly: z.boolean().optional() }),
   import_remote_image: z.object({
@@ -423,7 +426,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
   search_components:
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
-  read_component: `${CONTRACT_READ} structure adds how its design is built.`,
+  read_component: `${CONTRACT_READ} structure adds how its design is built: a managed design's nodes, or a theme code section's markup and CSS (read-only, a page at a time) with the site token values they use; placement adds one placement's variants and style overrides.`,
   search_assets: 'List images, documents to download, recordings and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   import_remote_image:
     "Bring a JPEG, PNG, WebP, GIF, AVIF or SVG image from the public web (25 MB at most) into the library, by its address, one per call. Returns its assetId, file, mime, width and height (null for an SVG that gives none), to place like any library image. One the library already has comes back as it is (existing: true). Use only addresses the author gave or a page they asked you to work from shows, exactly as written: never one you made up or added anything to. The app asks the author about each address they did not write in this conversation.",
@@ -528,7 +531,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
-  read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
+  read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component. structure: how its design is built (a theme code section's markup and CSS, read-only, a page at a time); placement: one placement's variants and style overrides.",
   import_remote_image: 'Bring an image from the web into the library by its exact address, as the author or their page gives it; returns its assetId.',
   search_assets: 'Images, documents (link one as document:<assetId>), videos and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   search_site_content: SEARCH_CONTENT_BRIEF,
@@ -1000,12 +1003,12 @@ function askTools(state: ProjectState, codeEnabled: boolean, _entry?: { collecti
     // A small native model reads the description rather than the brief: it says the same.
     return { name, ...describe(name), ...(brief ? { brief } : {}), ...(name === 'inspect_layout' && focused ? { description: ASK_FOCUSED_INSPECT_BRIEF } : {}), parameters: schema };
   });
-  // A question reads component contracts alone: a design is read to build a component, which a question never does.
+  // A question may read how a design is built too (#3447): "how is the Features section made?" is a question.
   // A question changes nothing, so it may list and read every post, the open one included (#2789).
   const posts = entryReads(state);
   // A question asked with a collection's layout open reads that layout as it is. One about the site may read what an
   // external source the author connected has, and change nothing.
-  return [...tools.map(contractRead), ...posts, ...(layout ? [pinnedReadLayout()] : []), ...(sources && hasSources(state) ? [plainTool('inspect_source_sample')] : [])];
+  return [...tools, ...posts, ...(layout ? [pinnedReadLayout()] : []), ...(sources && hasSources(state) ? [plainTool('inspect_source_sample')] : [])];
 }
 
 /** The reads of a collection's entries, while the project has a collection to read, or `open` (#1952): in a run offered
@@ -1615,13 +1618,11 @@ function runTools(opts: {
   // A small model widened from a selection keeps its style tool for the selected element, which nothing else it has can
   // do (styling every card of a selected one, say).
   const kept = focused && opts.widened ? (selectionTools(state, opts.widened, { widened: true }) ?? []).filter((t) => t.name === 'style_selected_element') : [];
-  // A small run asked for a component reads a design whole, which a rebuild has to describe again in full.
-  const reads = (t: ToolDefinition) => (opts.componentRequest && t.name === 'read_component' ? t : contractRead(t));
   // A small model's page tool changes top-level sections alone: it may update only what it can then change.
   // A page run asks to widen before it makes a component, so once allowed a small model asked for one can also write it
   // in code: that one operation, and the page tool places what it made.
   const code = focused && codeEnabled && opts.widenedFromPage && (opts.componentRequest || opts.svelteRequest) ? toolDefinitions({ codeEnabled, definitionOps: false, operations: new Set<OperationType>(['component.createCode']) }).filter((t) => t.name === 'apply_operations') : [];
-  return { tools: [...macros, ...content, ...kept, ...code, ...update(focused ? { kind: 'sections' } : { kind: 'site' }), ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK).map(reads) : general)], mode: 'site', focused };
+  return { tools: [...macros, ...content, ...kept, ...code, ...update(focused ? { kind: 'sections' } : { kind: 'site' }), ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK) : general)], mode: 'site', focused };
 }
 
 /**
@@ -1821,18 +1822,6 @@ export function searchSavedComponents(saved: SavedComponent[], query: string, li
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
-}
-
-/**
- * read_component with the contract alone, for a question and for a small model building pages. A design is read to
- * build a component, which neither does (a small model builds one only when asked to, with task "component"), so
- * their windows keep the room.
- */
-function contractRead(t: ToolDefinition): ToolDefinition {
-  if (t.name !== 'read_component') return t;
-  const schema = z.toJSONSchema(TOOL_ARGS.read_component.omit({ structure: true, offset: true }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
-  delete schema.$schema;
-  return { ...t, description: CONTRACT_READ, parameters: schema };
 }
 
 /** A tool as its arguments describe it, for a small set that offers it unchanged. */
@@ -2692,17 +2681,54 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // An own key only: "constructor" is no component either.
       const def = a.definitionId ? (Object.hasOwn(state.components, a.definitionId) ? state.components[a.definitionId] : undefined) : (installed ?? themed);
       if (!def) return toolError('INVALID_ARGUMENT', 'Component not found. Use search_components.');
+      if ((a.section !== undefined || a.placement !== undefined) && !a.structure) return toolError('INVALID_ARGUMENT', 'section and placement go with structure: true.');
+      // A placement named with the design: one of this component, wherever the run may read.
+      let placed: InstanceNode | undefined;
+      if (a.placement) {
+        const layout = host.layoutLimit?.() ?? null;
+        if (layout && (a.placement.owner.kind !== layout.owner.kind || a.placement.owner.id !== layout.owner.id)) return toolError('SCOPE_MISMATCH', `This request is about ${layout.label}: name a placement with owner { "kind": "${layout.owner.kind}", "id": "${layout.owner.id}" }.`);
+        let n: GraphNode | undefined;
+        try {
+          const tree = getTree(state, a.placement.owner);
+          n = Object.hasOwn(tree.nodes, a.placement.nodeId) ? tree.nodes[a.placement.nodeId] : undefined;
+        } catch (e) {
+          return toolError('INVALID_ARGUMENT', (e as Error).message);
+        }
+        if (n?.kind !== 'instance') return toolError('INVALID_ARGUMENT', `No placement "${a.placement.nodeId}" there: name a placed component's node ID and its owner.`);
+        if (n.definitionId !== def.id) return toolError('INVALID_ARGUMENT', `"${a.placement.nodeId}" places ${state.components[n.definitionId]?.name ?? n.definitionId}, not ${def.name}.`);
+        placed = n;
+      }
+      // A theme's code section is read as a design reference (#3447): its markup and CSS, each a page at a time, without
+      // Developer mode. A project's own code is not: its source is read_source's, in Developer mode alone.
+      const reference = a.structure && hasDesignReference(def);
+      if (a.section !== undefined && !reference) return toolError('INVALID_ARGUMENT', 'section reads a theme code section\'s markup or CSS: this component has none.');
+      if (reference && a.offset && !a.section) return toolError('INVALID_ARGUMENT', 'offset goes with section: "markup" or "css", whichever you read on in.');
+      if (reference && a.section) return { ok: true, content: { definitionId: def.id, structure: themeDesignReference(state, def, { section: a.section, offset: a.offset }) } };
       // A design read part by part: the contract came with the first part.
       if (a.structure && a.offset) return { ok: true, content: { definitionId: def.id, structure: componentStructure(state, def, a.offset) } };
       const update = themeUpdateNote(state, Object.hasOwn(state.components, def.id) && state.components[def.id] === def ? def : undefined);
       const updateNote = update ? { themeUpdate: update } : {};
+      if (reference) {
+        const contract = { ...componentDetail(def), ...updateNote };
+        const structure = themeDesignReference(state, def, { placement: placed });
+        const both = { ...contract, structure };
+        if (JSON.stringify(both).length <= MAX_RESULT_CHARS - 1000) return { ok: true, content: both };
+        return { ok: true, content: { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure } };
+      }
+      if (a.structure && def.kind === 'code') {
+        const own = { definitionId: def.id, kind: 'code', note: "This component is the project's own code: its source is read with read_source, in Developer mode alone. Its contract above is what placements use." };
+        return { ok: true, content: { ...componentDetail(def), ...updateNote, structure: { ...own, ...(placed ? { placement: placementChoices(state, def, placed) } : {}) } } };
+      }
       if (a.structure) {
         // The first part shares one result with the contract. When the two would not fit one result whole (and so
         // lose the next part's offset), the design is read alone and the contract is left to a read without structure.
+        // A named placement's choices come with the first part, in room of their own.
+        const placement = placed ? { placement: placementChoices(state, def, placed) } : {};
         const contract = { ...componentDetail(def), ...updateNote };
-        const both = { ...contract, structure: componentStructure(state, def, 0, MAX_RESULT_CHARS - 1000 - JSON.stringify(contract).length) };
+        const room = MAX_RESULT_CHARS - 1000 - JSON.stringify(placement).length;
+        const both = { ...contract, structure: { ...componentStructure(state, def, 0, room - JSON.stringify(contract).length), ...placement } };
         if (JSON.stringify(both).length <= MAX_RESULT_CHARS - 200) return { ok: true, content: both };
-        return { ok: true, content: { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure: componentStructure(state, def, 0, MAX_RESULT_CHARS - 1000) } };
+        return { ok: true, content: { definitionId: def.id, note: 'Its contract is long: read_component without structure shows it.', structure: { ...componentStructure(state, def, 0, room), ...placement } } };
       }
       const examples = examplesFor(state, def.componentId).map(exampleSection);
       return { ok: true, content: { ...componentDetail(def), ...updateNote, ...(examples.length ? { workedExamples: examples } : {}) } };
