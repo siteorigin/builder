@@ -118,8 +118,9 @@ async function capturesFolder(root: string): Promise<string | null> {
 }
 
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-const PNG_BASE64 = 'iVBORw0KGgo';
-const isPngBase64 = (v: unknown): v is string => typeof v === 'string' && v.startsWith(PNG_BASE64) && BASE64.test(v);
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** A picture as a pair's file keeps it: a PNG's bytes in base64 (its first 12 characters are its first 9 bytes). */
+const isPngBase64 = (v: unknown): v is string => typeof v === 'string' && v.length > 12 && BASE64.test(v) && Buffer.from(v.slice(0, 12), 'base64').subarray(0, 8).equals(PNG_SIGNATURE);
 
 /** A pair's file as read, kept only when it is one the editor wrote of exactly this pair. */
 function parseRecord(v: unknown, id: TurnCaptureId): TurnCaptureRecord | null {
@@ -199,7 +200,8 @@ export class TurnCaptures {
   private queue: TurnJob[] = [];
   /** The pairs still to take or being taken, by opening and pair. */
   private waiting = new Set<string>();
-  private running = false;
+  /** The queue being worked through, while it is. */
+  private pumping: Promise<void> | null = null;
   /** Counted up when the project closes: a pair being taken for an earlier count is let go. */
   private epoch = 0;
   /** How many pictures were taken, for tests. */
@@ -225,7 +227,7 @@ export class TurnCaptures {
       const dropped = this.queue.shift()!;
       this.waiting.delete(jobKey(dropped.opening, dropped));
     }
-    void this.pump();
+    this.pump();
   }
 
   /** Let go of every pair still to take (the project closed): one being taken is kept only if it is still its opening's. */
@@ -256,10 +258,14 @@ export class TurnCaptures {
     );
   }
 
-  private async pump(): Promise<void> {
-    if (this.running) return;
-    this.running = true;
-    try {
+  /** Resolves once every pair asked for so far is taken, or let go. */
+  async settled(): Promise<void> {
+    while (this.pumping) await this.pumping;
+  }
+
+  private pump(): void {
+    if (this.pumping || !this.queue.length) return;
+    const run = (async () => {
       for (let job = this.queue.shift(); job; job = this.queue.shift()) {
         try {
           await this.take(job, this.epoch);
@@ -269,9 +275,13 @@ export class TurnCaptures {
           this.waiting.delete(jobKey(job.opening, job));
         }
       }
-    } finally {
-      this.running = false;
-    }
+    })();
+    this.pumping = run;
+    void run.finally(() => {
+      if (this.pumping === run) this.pumping = null;
+      // A pair asked for as the last one finished, before the queue was let go of, is taken now.
+      this.pump();
+    });
   }
 
   /** Whether `job` is still wanted: its opening is the project's, and the project did not close since it began. */
