@@ -1599,8 +1599,14 @@ export interface SiteIntegrations {
    * serves it from the author's own address.
    */
   plausible?: { site: string; host?: string };
+  /** Simple Analytics, counting each visit under its own hostname, or under `hostname` when the author gives one. */
+  simpleAnalytics?: { hostname?: string };
+  /** Pirsch, by the identification code from its dashboard. */
+  pirsch?: { code: string };
   /** Umami, by the website ID from Umami's own settings; `host` is the author's own Umami, else Umami Cloud. */
   umami?: { websiteId: string; host?: string };
+  /** Rybbit, by the site ID from Rybbit's own settings; `host` is the author's own Rybbit, else Rybbit Cloud. */
+  rybbit?: { siteId: string; host?: string };
   /** Cloudflare Web Analytics, by the token in its JS snippet. */
   cloudflare?: { token: string };
   /** Google Analytics 4, by the measurement ID of the site's web data stream. */

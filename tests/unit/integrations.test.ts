@@ -14,7 +14,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
 import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
-import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
+import { addedIntegrations, forgetOwnIntegrations, integration, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
@@ -38,6 +38,8 @@ const refusal = (s: ProjectState, op: EditOperation) => {
 
 const UUID = '94db1cb1-74f4-4a40-ad6c-962362670409';
 const TOKEN = '0123456789abcdef0123456789abcdef';
+const PIRSCH = 'zddEQ4e6QGDno9GCe6dofGgWARPEyJWt';
+const RYBBIT = 'a1b2c3d4e5f6';
 
 describe('the analytics services', () => {
   it('keeps each one’s settings in the form its service uses, from what an author pastes', () => {
@@ -215,6 +217,90 @@ describe('the analytics services', () => {
   });
 });
 
+describe('Simple Analytics, Pirsch and Rybbit (#3609)', () => {
+  it('adds each from what an author pastes, keeping it in the form its service uses', () => {
+    const s = run(fresh(), integrations({ simpleAnalytics: { hostname: ' https://Staging.Example.com/ ' }, pirsch: { code: ` ${PIRSCH} ` }, rybbit: { siteId: RYBBIT.toUpperCase(), host: 'Rybbit.Example.com/' } }));
+    expect(s.site.integrations).toEqual({ simpleAnalytics: { hostname: 'staging.example.com' }, pirsch: { code: PIRSCH }, rybbit: { siteId: RYBBIT, host: 'https://rybbit.example.com' } });
+    // Simple Analytics needs nothing: it counts each visit under the hostname it is made on.
+    const plain = run(fresh(), integrations({ simpleAnalytics: {} }));
+    expect(plain.site.integrations).toEqual({ simpleAnalytics: {} });
+    expect(addedIntegrations(plain.site)).toEqual(['simpleAnalytics']);
+    expect(integrationSettings(plain.site, 'simpleAnalytics')).toEqual({});
+    // Its hostname given empty goes, and it stays added.
+    expect(run(s, integrations({ simpleAnalytics: { hostname: '' } })).site.integrations?.simpleAnalytics).toEqual({});
+    // An older Rybbit site's number is its ID too.
+    expect(run(fresh(), integrations({ rybbit: { siteId: '42' } })).site.integrations?.rybbit).toEqual({ siteId: '42' });
+    // Listed where Site settings lists them, beside the other cookieless services.
+    expect(addedIntegrations(run(s, integrations({ fathom: { siteId: 'ABCDEFGH' }, umami: { websiteId: UUID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } })).site)).toEqual([
+      'fathom',
+      'simpleAnalytics',
+      'pirsch',
+      'umami',
+      'rybbit',
+      'googleAnalytics'
+    ]);
+    for (const id of ['simpleAnalytics', 'pirsch', 'rybbit'] as const) expect(integration(id).cookies, id).toBeUndefined();
+  });
+
+  it('writes each one’s tag into the published head', () => {
+    const s = run(fresh(), integrations({ rybbit: { siteId: RYBBIT }, pirsch: { code: PIRSCH }, simpleAnalytics: {} }));
+    expect(integrationHead(s.site).split('\n')).toEqual([
+      '<script async src="https://scripts.simpleanalyticscdn.com/latest.js"></script>',
+      `<script defer src="https://api.pirsch.io/pa.js" id="pianjs" data-code="${PIRSCH}"></script>`,
+      `<script defer src="https://app.rybbit.io/api/script.js" data-site-id="${RYBBIT}"></script>`
+    ]);
+    const head = (patch: Record<string, unknown>) => integrationHead(run(fresh(), integrations(patch)).site);
+    expect(head({ simpleAnalytics: { hostname: 'example.com' } })).toBe('<script async src="https://scripts.simpleanalyticscdn.com/latest.js" data-hostname="example.com"></script>');
+    expect(head({ rybbit: { siteId: '42', host: 'https://rybbit.example.com:8443' } })).toBe('<script defer src="https://rybbit.example.com:8443/api/script.js" data-site-id="42"></script>');
+    // The published website carries them; the editor's preview never does.
+    const built = run(fresh(), integrations({ simpleAnalytics: {}, pirsch: { code: PIRSCH }, rybbit: { siteId: RYBBIT } }));
+    const published = generateProject(built).get(LAYOUT)!;
+    const preview = generateProject(built, { instrument: true }).get(LAYOUT)!;
+    for (const src of ['scripts.simpleanalyticscdn.com/latest.js', 'api.pirsch.io/pa.js', 'app.rybbit.io/api/script.js']) {
+      expect(published, src).toContain(src);
+      expect(preview, src).not.toContain(src);
+    }
+  });
+
+  it('refuses a value its service cannot use, saying which and why', () => {
+    const s = fresh();
+    for (const [patch, message] of [
+      [{ simpleAnalytics: { hostname: 'not a domain' } }, /^Simple Analytics: Enter the domain of the website in Simple Analytics/],
+      [{ simpleAnalytics: { hostname: 'localhost' } }, /^Simple Analytics: Enter the domain/],
+      [{ pirsch: { code: 'abc' } }, /^Pirsch: A Pirsch identification code is 32 letters and digits/],
+      [{ pirsch: { code: `${PIRSCH.slice(1)}-` } }, /^Pirsch: A Pirsch identification code/],
+      [{ pirsch: {} }, /^Pirsch: Enter the identification code/],
+      [{ rybbit: { siteId: 'a1b2c3' } }, /^Rybbit: A Rybbit site ID is 12 letters and digits/],
+      [{ rybbit: { siteId: '0' } }, /^Rybbit: A Rybbit site ID/],
+      [{ rybbit: { siteId: 'g1b2c3d4e5f6' } }, /^Rybbit: A Rybbit site ID/],
+      [{ rybbit: { host: 'https://rybbit.example.com' } }, /^Rybbit: Enter the site ID/],
+      [{ rybbit: { siteId: RYBBIT, host: 'http://rybbit.example.com' } }, /^Rybbit: Enter the https:\/\/ address your own Rybbit is served from/],
+      [{ rybbit: { siteId: RYBBIT, host: 'https://rybbit.example.com/api' } }, /without a path/]
+    ] as const)
+      expect(refusal(s, integrations(patch)), JSON.stringify(patch)).toMatch(message);
+    expect(validateOperation({ type: 'site.update', integrations: { simpleAnalytics: {}, pirsch: { code: PIRSCH }, rybbit: { siteId: RYBBIT, host: '' } } }).ok).toBe(true);
+    for (const bad of [{ simpleAnalytics: { domain: 'example.com' } }, { pirsch: { code: 'A'.repeat(33) } }, { rybbit: { websiteId: RYBBIT } }])
+      expect(validateOperation({ type: 'site.update', integrations: bad }).ok, JSON.stringify(bad)).toBe(false);
+  });
+
+  it('reports one a hand edit left unusable, and builds the website without it', () => {
+    const s = fresh();
+    s.site.integrations = { simpleAnalytics: { hostname: 'bad host' }, pirsch: { code: PIRSCH }, rybbit: { siteId: RYBBIT, hots: 'https://rybbit.example.com' } } as never;
+    const found = validateState(s).filter((d) => d.code === 'INTEGRATION_INVALID');
+    expect(found.map((d) => [d.site, d.message])).toEqual([
+      ['integrations.simpleAnalytics', expect.stringMatching(/^Simple Analytics has settings it cannot use, so the website is built without it\. Hostname: /)],
+      ['integrations.rybbit', expect.stringMatching(/“hots” is not one of its settings \(siteId, host\)/)]
+    ]);
+    expect(integrationHead(s.site)).toBe(`<script defer src="https://api.pirsch.io/pa.js" id="pianjs" data-code="${PIRSCH}"></script>`);
+  });
+
+  it('asks the author before the AI points Rybbit at an address of its own choosing', () => {
+    const s = run(fresh(), integrations({ rybbit: { siteId: RYBBIT } }));
+    expect(headCodeChange(s, run(s, integrations({ rybbit: { host: 'https://rybbit.example.net' } })))?.after).toContain('src="https://rybbit.example.net/api/script.js"');
+    expect(headCodeChange(s, run(s, integrations({ pirsch: { code: PIRSCH }, simpleAnalytics: { hostname: 'example.com' } })))).toBeNull();
+  });
+});
+
 describe('Builder’s hidden windows', () => {
   it('send nothing to any service’s own servers', () => {
     for (const url of [
@@ -225,7 +311,14 @@ describe('Builder’s hidden windows', () => {
       'https://static.cloudflareinsights.com/beacon.min.js',
       'https://cloudflareinsights.com/cdn-cgi/rum',
       'https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF',
-      'https://region1.google-analytics.com/g/collect?v=2'
+      'https://region1.google-analytics.com/g/collect?v=2',
+      'https://scripts.simpleanalyticscdn.com/latest.js',
+      'https://queue.simpleanalyticscdn.com/events',
+      'https://api.pirsch.io/pa.js',
+      'https://api.pirsch.io/hit?code=x',
+      `https://app.rybbit.io/api/script.js`,
+      `https://app.rybbit.io/api/site/tracking-config/${RYBBIT}`,
+      'https://app.rybbit.io/api/track'
     ])
       expect(quietRequest(url, 'xhr'), url).toBe(true);
     expect(quietRequest('https://www.google.com/maps/embed', 'subFrame')).toBe(false);
@@ -240,6 +333,14 @@ describe('Builder’s hidden windows', () => {
     expect(quietRequest('https://umami.quiet-test.example/script.js', 'script')).toBe(true);
     expect(quietRequest('https://umami.quiet-test.example/api/send', 'fetch')).toBe(true);
     expect(quietRequest('https://stats.quiet-test.example/logo.png', 'image')).toBe(false);
+    // A self-hosted Rybbit's script, the tracking settings it fetches as it loads, and its reports.
+    const rybbit = run(fresh(), integrations({ rybbit: { siteId: RYBBIT, host: 'https://rybbit.quiet-test.example' } }));
+    const at = (path: string) => `https://rybbit.quiet-test.example${path}`;
+    expect(quietRequest(at(`/api/site/tracking-config/${RYBBIT}`), 'fetch')).toBe(false);
+    rememberOwnIntegrations(rybbit.site);
+    for (const path of ['/api/script.js', `/api/site/tracking-config/${RYBBIT}`, '/api/track', '/api/identify', '/api/replay.js', `/api/session-replay/record/${RYBBIT}`, `/api/site/${RYBBIT}/feature-flags/evaluate`])
+      expect(quietRequest(at(path), 'fetch'), path).toBe(true);
+    expect(quietRequest(at('/'), 'mainFrame')).toBe(false);
     // A script ID's own script, and none of it once the project closes.
     rememberOwnIntegrations(run(fresh(), integrations({ plausible: { site: 'pa-AbC123xyz', host: 'https://stats.quiet-test.example' } })).site);
     expect(quietRequest('https://stats.quiet-test.example/js/pa-AbC123xyz.js', 'script')).toBe(true);

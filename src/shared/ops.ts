@@ -1104,7 +1104,10 @@ export const OPERATION_SCHEMAS = {
       .object({
         fathom: integrationOp('fathom', { siteId: 'Fathom site ID, e.g. "ABCDEFGH".' }).describe('Fathom Analytics (no cookies).'),
         plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.' }).describe('Plausible Analytics (no cookies).'),
+        simpleAnalytics: integrationOp('simpleAnalytics', { hostname: 'Domain to count visits under in Simple Analytics, e.g. a staging copy as "example.com"; "" counts each visit under its own hostname.' }).describe('Simple Analytics (no cookies). {} adds it with no settings.'),
+        pirsch: integrationOp('pirsch', { code: 'Pirsch identification code (32 letters and digits).' }).describe('Pirsch (no cookies).'),
         umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.' }).describe('Umami (no cookies).'),
+        rybbit: integrationOp('rybbit', { siteId: 'Rybbit site ID (12 hex digits, or an older site\'s number).', host: 'https:// origin of a self-hosted Rybbit; "" for Rybbit Cloud.' }).describe('Rybbit (no cookies).'),
         cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
         googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).')
       })

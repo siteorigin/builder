@@ -13,8 +13,15 @@
  * - Plausible Analytics: its script with the site's domain as Plausible knows it (`data-domain`), from plausible.io,
  *   or from the author's own address (a self-hosted Community Edition, or a proxy on their own domain), as
  *   https://plausible.io/docs/plausible-script describes. It follows page changes made without a reload itself.
+ * - Simple Analytics: its script, which counts each visit under the hostname it is made on, or under the hostname the
+ *   author gives instead (`data-hostname`, such as a staging copy counted as the live site), as
+ *   https://docs.simpleanalytics.com/script describes. It follows page changes made without a reload itself.
+ * - Pirsch: its script with the site's identification code (`data-code`), as
+ *   https://docs.pirsch.io/get-started/frontend-integration describes. It follows page changes itself.
  * - Umami: its script with the website's ID, from Umami Cloud or the author's own Umami, as
  *   https://docs.umami.is/docs/tracker-configuration describes.
+ * - Rybbit: its script with the site's ID, from Rybbit Cloud or the author's own Rybbit, as
+ *   https://rybbit.com/docs/script describes. It fetches the site's tracking settings as it loads, then reports there.
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Google Analytics: gtag.js with the measurement ID, as https://developers.google.com/tag-platform/gtagjs/install
@@ -23,7 +30,7 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'umami', 'cloudflare', 'googleAnalytics'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'googleAnalytics'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -118,6 +125,15 @@ export const FATHOM_SCRIPT = 'https://cdn.usefathom.com/script.js';
 export const FATHOM_ID_MAX = 16;
 /** Plausible's own service. */
 export const PLAUSIBLE_HOST = 'https://plausible.io';
+/** Simple Analytics' script, and where it reports visits. */
+export const SIMPLE_ANALYTICS_SCRIPT = 'https://scripts.simpleanalyticscdn.com/latest.js';
+const SIMPLE_ANALYTICS_REPORTS = 'https://queue.simpleanalyticscdn.com';
+/** Pirsch's script, served from where it reports visits. */
+export const PIRSCH_SCRIPT = 'https://api.pirsch.io/pa.js';
+/** Rybbit Cloud, which serves its script and takes its reports under /api. */
+export const RYBBIT_HOST = 'https://app.rybbit.io';
+/** A Rybbit site ID: twelve hex digits, or the number an older site has. */
+const RYBBIT_SITE_ID = /^(?:[0-9a-f]{12}|[1-9][0-9]{0,9})$/;
 /** Umami Cloud's script, and where it reports visits. */
 export const UMAMI_HOST = 'https://cloud.umami.is';
 const UMAMI_REPORTS = ['https://gateway.umami.is', 'https://api-gateway.umami.dev'];
@@ -211,6 +227,48 @@ export const INTEGRATIONS: readonly Integration[] = [
     ownRequests: (s) => (s.host ? [`${s.host}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`, `${s.host}/api/event`] : [])
   },
   {
+    id: 'simpleAnalytics',
+    name: 'Simple Analytics',
+    summary: 'Privacy-first visit counts, without cookies. Add the website in Simple Analytics first.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'hostname',
+        label: 'Hostname',
+        info: 'Only to count visits under another website in Simple Analytics, such as a staging copy counted as the live site: that website’s domain (example.com). Leave it empty to count each visit under the domain it is made on.',
+        placeholder: 'example.com',
+        max: 253,
+        optional: true,
+        text: hostText,
+        problem: (v) => (HOST.test(v) && v.includes('.') ? null : 'Enter the domain of the website in Simple Analytics to count visits under (example.com), or leave it empty.')
+      }
+    ],
+    // A domain is letters, digits, dots and dashes: it needs no escaping.
+    tags: (s) => `<script async src="${SIMPLE_ANALYTICS_SCRIPT}"${s.hostname ? ` data-hostname="${s.hostname}"` : ''}></script>`,
+    origins: [new URL(SIMPLE_ANALYTICS_SCRIPT).origin, SIMPLE_ANALYTICS_REPORTS]
+  },
+  {
+    id: 'pirsch',
+    name: 'Pirsch',
+    summary: 'Privacy-friendly visit counts, without cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'code',
+        label: 'Identification code',
+        info: 'The code in your Pirsch dashboard’s Integration settings, also in its snippet as data-code.',
+        placeholder: 'zddEQ4e6QGDno9GCe6dofGgWARPEyJWt',
+        max: 32,
+        missing: 'Enter the identification code from your Pirsch dashboard’s Integration settings.',
+        text: trimmed,
+        problem: (v) => (/^[A-Za-z0-9]{32}$/.test(v) ? null : 'A Pirsch identification code is 32 letters and digits, from its snippet’s data-code.')
+      }
+    ],
+    // The code is letters and digits alone, so it needs no escaping. The script finds its settings by its ID.
+    tags: (s) => `<script defer src="${PIRSCH_SCRIPT}" id="pianjs" data-code="${s.code}"></script>`,
+    origins: [new URL(PIRSCH_SCRIPT).origin]
+  },
+  {
     id: 'umami',
     name: 'Umami',
     summary: 'Open-source visit counts and events, without cookies.',
@@ -240,6 +298,42 @@ export const INTEGRATIONS: readonly Integration[] = [
     tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}"></script>`,
     origins: [UMAMI_HOST, ...UMAMI_REPORTS],
     ownRequests: (s) => (s.host ? [`${s.host}/script.js`, `${s.host}/api/send`] : [])
+  },
+  {
+    id: 'rybbit',
+    name: 'Rybbit',
+    summary: 'Open-source visit counts and events, without cookies.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview.',
+    fields: [
+      {
+        key: 'siteId',
+        label: 'Site ID',
+        info: 'The ID in your Rybbit site’s settings, also in its tracking script as data-site-id.',
+        placeholder: 'a1b2c3d4e5f6',
+        max: 12,
+        missing: 'Enter the site ID from your Rybbit site’s settings.',
+        text: (v) => trimmed(v).toLowerCase(),
+        problem: (v) => (RYBBIT_SITE_ID.test(v) ? null : 'A Rybbit site ID is 12 letters and digits, such as a1b2c3d4e5f6, or an older site’s number.')
+      },
+      {
+        key: 'host',
+        label: 'Custom domain',
+        info: 'Only for Rybbit you host yourself: the address it is served from, such as https://rybbit.example.com. Leave it empty for Rybbit Cloud.',
+        placeholder: RYBBIT_HOST,
+        max: ADDRESS_MAX,
+        optional: true,
+        text: addressText,
+        problem: (v) => addressProblem(v, 'Rybbit')
+      }
+    ],
+    // The ID is hex or digits alone, and the address an origin: neither needs escaping.
+    tags: (s) => `<script defer src="${s.host || RYBBIT_HOST}/api/script.js" data-site-id="${s.siteId}"></script>`,
+    origins: [RYBBIT_HOST],
+    // The script, the site's tracking settings it fetches first, and everywhere it reports.
+    ownRequests: (s) =>
+      s.host
+        ? ['/api/script.js', `/api/site/tracking-config/${s.siteId}`, '/api/track', '/api/identify', '/api/replay.js', `/api/session-replay/record/${s.siteId}`, `/api/site/${s.siteId}/feature-flags/evaluate`].map((path) => `${s.host}${path}`)
+        : []
   },
   {
     id: 'cloudflare',
@@ -381,7 +475,7 @@ export const INTEGRATION_ORIGINS: readonly string[] = [...new Set([...INTEGRATIO
 const ownRequests = new Set<string>();
 
 /**
- * Remembers the addresses of a site's self-hosted integrations (a Plausible or Umami at the author's own address),
+ * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami or Rybbit at the author's own address),
  * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
  * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
  * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host still loads.
@@ -412,7 +506,7 @@ export function integrationRequest(url: string): boolean {
 export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url);
 
 /**
- * The tags of the integrations served from the author's own address (a self-hosted Plausible or Umami): code from an
+ * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami or Rybbit): code from an
  * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
  * (engine/head-code-review.ts).
  */
