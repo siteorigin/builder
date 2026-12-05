@@ -996,14 +996,14 @@ export const OPERATION_SCHEMAS = {
         .object({
           entrance: z
             .enum(['none', ...APPEAR_PRESETS] as ['none', ...AppearPreset[]])
-            .describe('The entrance the top-level sections of every page take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'),
+            .describe('The entrance the top-level sections of every page and collection layout take when neither the section nor its design chooses one. "none": no entrance. The shared header and footer, and anything nested, never take it.'),
           speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]).describe('How quickly entrances play: "brisk", "standard" (the presets\' own timing) or "leisurely".')
         })
         .strict()
         .nullable()
         .describe('The site\'s motion style, or null to remove it, so each section shows only the entrance it or its design chooses.')
     })
-    .describe('Set or remove the site\'s motion style: one entrance for the top-level sections of its pages, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'),
+    .describe('Set or remove the site\'s motion style: one entrance for the top-level sections of its pages and collection layouts, and one speed for every entrance. A section\'s own entrance (node.setContent field "appear", "none" included) and its design\'s come first.'),
   'token.resetAll': z
     .object({ type: z.literal('token.resetAll') })
     .describe('Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values.'),

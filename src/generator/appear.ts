@@ -19,8 +19,9 @@ import { resolveEntrance } from '@engine/entrance';
  * page without JavaScript (or before it runs), a printout, a visitor who asks for reduced motion and the editor's
  * Edit mode all show everything as designed. A site without entrances gets none of it.
  *
- * The preset is the one engine/entrance.ts resolves: a node's own, its design's, or for a page's own top-level
- * section or a collection layout's, the site's motion style (see siteEntrances), whose speed sets how quickly every entrance plays.
+ * The preset is the one engine/entrance.ts resolves: a node's own, its design's, or for a top-level section of a page
+ * or collection layout, the site's motion style (see siteEntrances), whose speed sets how quickly every entrance
+ * plays.
  */
 
 export const APPEAR_FILE = 'appear.js';
@@ -587,9 +588,8 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
  * layout while an archive page shows it, or the shared header or footer while any of those pages shows it, holds a
  * section, container or image with a preset, or places a component whose design does, at any depth; or a top-level
  * section of a page not served as plain HTML, or of such a layout, takes one from the site's motion style
- * (siteEntrances). A component nothing places, a
- * design's root entrance its only placement turns off (`none`), and a preset on a placement that cannot take one (a
- * code component's) never turn the observer on.
+ * (siteEntrances). A component nothing places, a design's root entrance its only placement turns off (`none`), and a
+ * preset on a placement that cannot take one (a code component's) never turn the observer on.
  */
 export function usesAppear(state: ProjectState): boolean {
   // What the site's structure shows, read without any placement's props; then only the gated placements' own choice,
