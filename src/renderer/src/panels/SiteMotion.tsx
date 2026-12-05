@@ -64,7 +64,7 @@ export function SiteMotionControls({ state }: { state: ProjectState }) {
           ))}
         </select>
       </Field>
-      <Field label="Page transition" hint="How one page gives way to the next as a visitor follows a link. Back and Forward always change at once.">
+      <Field label="Page transition" hint="How one page gives way to the next as a visitor follows a link, on the published site. Back and Forward, and the editor’s preview, change at once.">
         <select className="select sm" value={motion.pageTransition ?? 'none'} onChange={(e) => choose({ pageTransition: e.target.value as PageTransition }, 'Change page transition')}>
           {PAGE_TRANSITIONS.map((t) => (
             <option key={t} value={t}>

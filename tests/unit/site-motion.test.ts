@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ComponentDefinition, ElementNode, InstanceNode, OwnerRef, ProjectState, SiteMotion } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { siteMotion } from '@shared/motion';
+import { siteMotion, sitePageTransition } from '@shared/motion';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { inheritedEntrance, resolveEntrance } from '@engine/entrance';
@@ -35,6 +35,8 @@ const motion = (value: SiteMotion | null): EditOperation => ({ type: 'token.setM
 const appear = (owner: OwnerRef, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner, nodeId, field: 'appear', value });
 const lift = (s: ProjectState) => apply(s, motion({ entrance: 'lift', speed: 'standard' }));
 const NOTHING = { preset: undefined, source: undefined };
+/** The top-level sections of Home that take their entrance from the site's style. */
+const fromSiteMotion = (s: ProjectState) => home(s).rootIds.filter((id) => resolveEntrance(s, page(s), id).source === 'site');
 
 /** A placement of `def` added to the top level of `owner`, at the end; returns it. */
 function place(s: ProjectState, owner: OwnerRef, def: { id: string }): { s: ProjectState; id: string } {
@@ -62,14 +64,17 @@ describe('the site’s motion style', () => {
     expect(validateOperation({ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'brisk' } }).ok).toBe(true);
     expect(validateOperation({ type: 'token.setMotion', motion: { entrance: 'none', speed: 'leisurely' } }).ok).toBe(true);
     expect(validateOperation({ type: 'token.setMotion', motion: null }).ok).toBe(true);
-    for (const bad of [{}, { motion: 'lift' }, { motion: { entrance: 'zoom', speed: 'standard' } }, { motion: { entrance: 'fade', speed: 'slow' } }, { motion: { entrance: 'fade' } }, { motion: { entrance: 'fade', speed: 'brisk', delay: 2 } }])
+    expect(validateOperation({ type: 'token.setMotion', motion: { entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' } }).ok).toBe(true);
+    expect(validateOperation({ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'standard', pageTransition: 'none' } }).ok).toBe(true);
+    for (const bad of [{}, { motion: 'lift' }, { motion: { entrance: 'zoom', speed: 'standard' } }, { motion: { entrance: 'fade', speed: 'slow' } }, { motion: { entrance: 'fade' } }, { motion: { entrance: 'fade', speed: 'brisk', delay: 2 } }, { motion: { entrance: 'fade', speed: 'brisk', pageTransition: 'slide' } }])
       expect(validateOperation({ type: 'token.setMotion', ...bad }).ok, JSON.stringify(bad)).toBe(false);
     // The engine checks for itself what reaches it without the session's validation.
     const s = createStarterState('business', 'Motion Studio', false);
     const raw = (m: unknown) => () => applyOperations(s, [{ type: 'token.setMotion', motion: m } as EditOperation]);
     expect(raw({ entrance: 'zoom', speed: 'standard' })).toThrow(/entrance is none, fade, lift, scale-subtle/);
     expect(raw({ entrance: 'fade', speed: 'slow' })).toThrow(/motion speed is brisk, standard, leisurely/);
-    expect(raw({ entrance: 'fade', speed: 'brisk', delay: 2 })).toThrow(/an entrance and a speed only, not delay/);
+    expect(raw({ entrance: 'fade', speed: 'brisk', delay: 2 })).toThrow(/an entrance, a speed and a page transition only, not delay/);
+    expect(raw({ entrance: 'fade', speed: 'brisk', pageTransition: 'slide' })).toThrow(/page transition is none, cross-fade/);
     expect(raw(undefined)).toThrow(/an entrance and a speed, or null to remove it/);
     expect(raw('lift')).toThrow(/an entrance and a speed, or null to remove it/);
     expect(raw(['lift', 'brisk'])).toThrow(/an entrance and a speed, or null to remove it/);
@@ -88,6 +93,25 @@ describe('the site’s motion style', () => {
     expect(s.tokens).toEqual(rest);
     // Removing one the site doesn't have is no change.
     expect(apply(s, motion(null)).tokens).toEqual(s.tokens);
+  });
+
+  it('keeps a cross-fade between pages in the style, and None as no page transition at all (#3511)', () => {
+    let s = createStarterState('business', 'Motion Studio', false);
+    expect(sitePageTransition(s.tokens)).toBe('none');
+    s = apply(s, motion({ entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' }));
+    expect(s.tokens.motion).toEqual({ entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' });
+    expect(siteMotion(s.tokens)).toEqual({ entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' });
+    expect(sitePageTransition(s.tokens)).toBe('cross-fade');
+    // A cross-fade alone gives no section an entrance.
+    expect(fromSiteMotion(s)).toEqual([]);
+    // The same style again is no change; None is stored as no page transition.
+    expect(applyOperations(s, [motion({ entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' })]).state.tokens).toEqual(s.tokens);
+    s = apply(s, motion({ entrance: 'lift', speed: 'standard', pageTransition: 'none' }));
+    expect(s.tokens.motion).toEqual({ entrance: 'lift', speed: 'standard' });
+    expect(sitePageTransition(s.tokens)).toBe('none');
+    // A style without one changes pages at once, as does a hand-edited value the editor doesn't know.
+    expect(sitePageTransition({ motion: { entrance: 'lift', speed: 'standard', pageTransition: 'slide' } as unknown as SiteMotion })).toBe('none');
+    expect(siteMotion({ motion: { entrance: 'lift', speed: 'standard', pageTransition: 'none' } })).toEqual({ entrance: 'lift', speed: 'standard' });
   });
 
   it('reads a hand-edited style only when the editor knows it, as no style otherwise', () => {

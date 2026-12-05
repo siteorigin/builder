@@ -1,6 +1,6 @@
 /**
- * Site styles > Motion (#3507): the site's entrance style and speed, each choice one edit and one undo step, keeping the
- * other. The real panel and store run in a real browser; what the panel sends is applied by a real project session.
+ * Site styles > Motion (#3507): the site's entrance style, speed and page transition (#3511), each choice one edit and
+ * one undo step, keeping the others. The real panel and store run in a real browser; what the panel sends is applied by a real project session.
  */
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -115,6 +115,7 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
   };
   const entrance = () => page.getByRole('combobox', { name: 'Entrance style', exact: true });
   const speed = () => page.getByRole('combobox', { name: 'Speed', exact: true });
+  const transition = () => page.getByRole('combobox', { name: 'Page transition', exact: true });
   /** Choose, and take the one edit the panel sent for it. */
   const choose = async (select: ReturnType<typeof entrance>, value: string): Promise<Call> => {
     await page.evaluate('window.calls.length = 0');
@@ -129,6 +130,8 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     expect(await speed().inputValue()).toBe('standard');
     expect(await entrance().locator('option').allTextContents()).toEqual(['None', 'Fade', 'Lift', 'Subtle scale']);
     expect(await speed().locator('option').allTextContents()).toEqual(['Brisk', 'Standard', 'Leisurely']);
+    expect(await transition().inputValue()).toBe('none');
+    expect(await transition().locator('option').allTextContents()).toEqual(['None', 'Cross-fade']);
     const section = page.locator('[data-section="tok-motion"]');
     expect(await section.innerText()).toContain('reduced motion');
     expect(await section.innerText()).toContain('header, footer or navigation');
@@ -164,6 +167,34 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
       expect(await speed().inputValue()).toBe(s);
     }
     expect(session.state.tokens.motion).toBeUndefined();
+  });
+
+  it('sets the page transition as one undoable edit, kept by the entrance and speed, and None takes it out (#3511)', async () => {
+    const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
+    const start = session.historyInfo().entries.length;
+    await show(session.state);
+    const steps = [
+      [transition, 'cross-fade', { entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' }, 'Change page transition', { entrance: 'none', speed: 'standard', pageTransition: 'cross-fade' }],
+      [entrance, 'fade', { entrance: 'fade', speed: 'standard', pageTransition: 'cross-fade' }, 'Change entrance style', { entrance: 'fade', speed: 'standard', pageTransition: 'cross-fade' }],
+      [speed, 'brisk', { entrance: 'fade', speed: 'brisk', pageTransition: 'cross-fade' }, 'Change motion speed', { entrance: 'fade', speed: 'brisk', pageTransition: 'cross-fade' }],
+      // None is no transition at all: the style keeps only its entrance and speed.
+      [transition, 'none', { entrance: 'fade', speed: 'brisk', pageTransition: 'none' }, 'Change page transition', { entrance: 'fade', speed: 'brisk' }]
+    ] as const;
+    for (const [select, value, motion, label, stored] of steps) {
+      const [batch, opts] = await choose(select(), value);
+      expect(batch.operations).toEqual([{ type: 'token.setMotion', motion }]);
+      expect(batch.expectedRevision).toBe(session.revision);
+      expect(opts.label).toBe(label);
+      expect((await session.apply(batch, opts)).ok).toBe(true);
+      expect(session.state.tokens.motion).toEqual(stored);
+      await answer(session.state, session.revision);
+      await expect.poll(() => select().inputValue()).toBe(value);
+    }
+    expect(session.historyInfo().entries.length).toBe(start + 4);
+    expect((await session.undo()).ok).toBe(true);
+    await show(session.state, session.revision);
+    await expect.poll(() => transition().inputValue()).toBe('cross-fade');
+    expect(session.state.tokens.motion).toEqual({ entrance: 'fade', speed: 'brisk', pageTransition: 'cross-fade' });
   });
 
   it('keeps a choice made before the one before it is saved', async () => {
