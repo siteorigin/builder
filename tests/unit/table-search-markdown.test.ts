@@ -138,6 +138,23 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
     expect(markdown(s, '/')).toContain(TABLE_MD);
   });
 
+  it('leaves out a table in the slot of Foundation’s Section that a design hides whole', () => {
+    const base = site();
+    const placed = applyOperations(base, [{ type: 'node.insert', owner: { kind: 'page', id: base.site.homePageId }, componentId: 'layout.section' } as EditOperation]);
+    const s = placed.state;
+    const section = s.components[(s.pages[s.site.homePageId].nodes[placed.results[0].nodeId as string] as InstanceNode).definitionId];
+    expect(section.componentId).toBe('layout.section');
+    def(s, 'm_outer', 'managed', {}, [{ id: 'o_root', kind: 'element', tag: 'div', children: ['o_section'] }, inst('o_section', section.id, {}, { overrides: { root: { base: { hidden: true } } }, slots: { content: ['o_table'] } }), inst('o_table', 'c_marked', { table: OTHER })]);
+    fill(s, s.site.homePageId, [inst('n_outer', 'm_outer'), inst('n_visible', 'c_marked', { table: THIRD })]);
+    expect(searchText(s, '/')).toContain('Porcelain white');
+    expect(markdown(s, '/')).toContain('| Porcelain white |');
+    expect(searchText(s, '/')).not.toContain('Celadon green');
+    expect(markdown(s, '/')).not.toContain('Celadon green');
+    (s.components.m_outer.tree!.nodes.o_section as InstanceNode).overrides = {};
+    expect(searchText(s, '/')).toContain('Celadon green');
+    expect(markdown(s, '/')).toContain('| Celadon green |');
+  });
+
   it('leaves out a draft page’s table', () => {
     let s = site();
     fill(s, s.site.homePageId, [inst('n_home', 'c_marked', { table: THIRD })]);
@@ -221,6 +238,7 @@ describe('tables shown in full in search and the Markdown copies (#3450)', () =>
     const md = markdown(s, '/')!;
     expect(md).toContain(`### Kiln rates\n\nBook a shelf ahead.\n\n**Per firing**\n\n${TABLE_MD}`);
     expect(count(md, '| Kiln day |')).toBe(1);
-    expect(searchText(s, '/')).toContain('Stoneware Tuesday');
+    const text = searchText(s, '/')!;
+    for (const words of ['Kiln rates', 'Per firing', 'Stoneware Tuesday', 'R120 | per shelf']) expect(text).toContain(words);
   });
 });

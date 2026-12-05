@@ -14,7 +14,7 @@
  * or hidden, by its own settings. Old addresses kept for renamed pages and posts
  * only send visitors on, so they are never results; a page found always links to where it is now.
  */
-import type { Collection, ComponentDefinition, EntryDoc, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
+import type { Collection, ComponentDefinition, EntryDoc, GraphNode, InstanceNode, LinkValue, NodeTree, PageDoc, ProjectState, ResponsiveStyles, TableValue } from '@shared/types';
 import { isBinding, isEntryBinding, slotChildren } from '@shared/types';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { cellWords } from '@shared/table-cells';
@@ -79,6 +79,15 @@ export function hiddenEverywhere(styles: ResponsiveStyles | undefined): boolean 
   if (SIZES.every((size) => styles[size]?.hidden === true)) return true;
   const baseCss = styles.base?.customCss;
   return styles.base?.hidden === true && !(typeof baseCss === 'string' && /display/i.test(baseCss)) && SIZES.every((size) => !touchesDisplay(styles[size]));
+}
+
+/**
+ * A placement of the theme's own code, as it ships, hidden whole at every size by its placement: its markup has one
+ * root with its slots inside, so what its slots show hides with it. Other code may render a slot outside its root.
+ */
+export function shippedCodeHidden(state: ProjectState, n: GraphNode): boolean {
+  const def = n.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+  return n.kind === 'instance' && def?.kind === 'code' && def.owner === 'theme' && rendersAsShipped(def) && codePartsHidden(def, n, ['root']);
 }
 
 /**
@@ -206,7 +215,7 @@ function shownWords(state: ProjectState, tree: NodeTree, hidden: Set<string>, le
       if (o) outlines.add(o);
       return o;
     },
-    prune: (n, scope, reportId, def) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)),
+    prune: (n, scope, reportId, def) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || shippedCodeHidden(state, n),
     text: (n, scope, reportId, _inDef, def) => {
       if (def && outlines.has(def) && !left(n.text, scope, reportId, placementField(n.text, scope)?.prop)) add(outlined, reportId, [textOf(evaluate(n.text, scope), n.rich)]);
     },

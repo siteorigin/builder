@@ -24,7 +24,7 @@ import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
 import { isMenuSection, menuSection } from './menu-section';
-import { hiddenLayers } from './search';
+import { hiddenLayers, shippedCodeHidden } from './search';
 import { resolveLink, sortedBrokenCards } from './index';
 import { cardKey, isCardLink } from './card-links';
 import { derived } from './cache';
@@ -349,7 +349,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: NodeTree & Partial<Pick
   };
 
   /** What is hidden at every size: the page's own layers, and a component's parts its design, options or placement hide. */
-  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope));
+  const pruned = (n: GraphNode, scope: Scope, reportId: string, def: ComponentDefinition | undefined) => hidden.has(reportId) || (!!def?.tree && def.tree.nodes[n.id] === n && hiddenInDesignEverywhere(def, n.id, scope)) || shippedCodeHidden(state, n);
 
   let broken: Set<string> | undefined;
   /** Whether the website renders an element as a card: one with a destination, and nothing interactive inside it. */
