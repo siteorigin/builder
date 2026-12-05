@@ -1054,9 +1054,9 @@ describe('what a copy editor’s editor offers (#1318)', () => {
 });
 
 describe('marking a property for the copy editor', () => {
-  it('keeps the mark on a component’s own text, rich text and image properties, and refuses it anywhere else', () => {
+  it('keeps the mark on a component’s own text, rich text, image and table properties, and refuses it anywhere else', () => {
     const state = createStarterState('blank', 'Marks', false);
-    for (const type of ['string', 'richtext', 'image']) expect(normalizePropSchema({ type, label: 'X', copyEditable: true }, state, 'x')).toMatchObject({ copyEditable: true });
+    for (const type of ['string', 'richtext', 'image', 'table']) expect(normalizePropSchema({ type, label: 'X', copyEditable: true }, state, 'x')).toMatchObject({ copyEditable: true });
     expect(normalizePropSchema({ type: 'string', label: 'X', copyEditable: false }, state, 'x')).not.toHaveProperty('copyEditable');
     expect(() => normalizePropSchema({ type: 'enum', label: 'X', options: ['a'], copyEditable: true }, state, 'x')).toThrow(/only a component.s own text/);
     expect(() => normalizePropSchema({ type: 'string', label: 'X', copyEditable: 'yes' }, state, 'x')).toThrow(/true or false/);

@@ -10,11 +10,12 @@
  * operations were allowed to change, each still a value of the kind allowed. One refusal refuses the whole batch.
  */
 import type { EditOperation } from '@shared/ops';
-import type { Collection, ComponentDefinition, EntryDoc, GraphNode, ListItem, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { Collection, ComponentDefinition, EntryDoc, GraphNode, ListItem, NodeTree, OwnerRef, ProjectState, PropSchema, TableColumn, TableRow } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { isImageBlock, isRichBlock, spanRuns, toRichText, type RichBlock } from '@shared/richtext';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
 import { sameValue } from '@shared/same';
+import { cellSpans } from '@shared/table-cells';
 import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { formDestinationProps } from './form-destinations';
 import { guestDestinationChange } from './guest-edits';
@@ -40,6 +41,9 @@ const kindOf = (schema: PropSchema | undefined): Kind | null => (!isCopySchema(s
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);
 
+/** Foundation's Table block (#3451): a managed design's table passed whole to its `table` can be granted (#3457). */
+const TABLE_BLOCK = 'block.table';
+
 /** Whether a property of a design, or with `field` that field of the items of a list property, is one a Copy Editor may change, for one state of the project. */
 export type CopyEditableLookup = (definitionId: string, prop: string, field?: string) => boolean;
 
@@ -55,6 +59,11 @@ export type CopyEditableLookup = (definitionId: string, prop: string, field?: st
  * but for the copy of a section Foundation ships, exactly as the app ships it (shipped-copy.ts). Nor does a property
  * a design's list filled from a collection reads by its name to choose the entries it shows (ENTRY_QUERY_PROPS),
  * whatever else the design does with it.
+ *
+ * A table property qualifies on the same terms but one (#3457): every use of it passes the whole table to the table
+ * of Foundation's own Table block, exactly as the app ships it, shown once. Its cell text and column names are then a
+ * Copy Editor's; its rows, columns, alignment and links stay the host's (copyEditorBatchProblem). No other use counts,
+ * and neither does a table of a code component, the Table block's own included, whatever its code shows.
  */
 export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
   const known = new Map<string, boolean>();
@@ -71,6 +80,11 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
     if (visiting.has(key)) return false;
     const def = own(state.components, definitionId);
     const schema = def ? own(def.properties, prop) : undefined;
+    if (schema?.type === 'table') {
+      const ok = def?.kind === 'managed' && !!def.tree && schema.copyEditable === true && tableShown(def, prop);
+      known.set(key, ok);
+      return ok;
+    }
     const kind = kindOf(schema);
     let ok = false;
     const choosesEntries = () => (ENTRY_QUERY_PROPS as readonly string[]).includes(prop) && Object.values(def!.properties).some((p) => p.type === 'list' && p.feed === 'entries');
@@ -100,6 +114,21 @@ export function copyEditableLookup(state: ProjectState): CopyEditableLookup {
     if (!kindOf(fieldSchema) || (fieldSchema!.type === 'richtext' && fieldSchema!.codeForm !== 'blocks')) return false;
     if ((destinations ??= formDestinationProps(state)).get(definitionId)?.has(prop)) return false;
     return shippedCopyListed(def, prop, field) && asShipped(def);
+  };
+  /**
+   * Whether a managed design passes its table, at every use, whole to Foundation's Table block (TABLE_BLOCK) as the app
+   * ships it, shown once: the block shows every cell and column name as words and links, and nothing else of them.
+   */
+  const tableShown = (def: ComponentDefinition, prop: string): boolean => {
+    const uses = bindingSites(def).filter((s) => isBinding(s.binding) && '$prop' in s.binding && s.binding.$prop === prop);
+    return (
+      uses.length > 0 &&
+      uses.every((site) => {
+        if (site.field !== 'prop' || site.prop !== 'table' || (site.binding as { field?: unknown }).field !== undefined || site.node.kind !== 'instance') return false;
+        const block = own(state.components, site.node.definitionId);
+        return block?.componentId === TABLE_BLOCK && asShipped(block) && shownOnceIn(state, def.tree!, site.node.id);
+      })
+    );
   };
   const shows = (def: ComponentDefinition, site: BindingSite, kind: Kind): boolean => {
     if ((site.binding as { field?: unknown }).field !== undefined) return false;
@@ -200,7 +229,9 @@ function valueProblem(kind: Kind, was: unknown, now: unknown, before: ProjectSta
 type Leaf =
   | { kind: 'text'; rich: boolean }
   | { kind: 'prop'; prop: string; type: Kind; schema: PropSchema }
-  | { kind: 'item'; prop: string; itemId: string; field: string; type: Kind; list: Extract<PropSchema, { type: 'list' }>; /** The item fields whose words show where a link field goes. */ links: readonly { text: string; link: string }[] };
+  | { kind: 'item'; prop: string; itemId: string; field: string; type: Kind; list: Extract<PropSchema, { type: 'list' }>; /** The item fields whose words show where a link field goes. */ links: readonly { text: string; link: string }[] }
+  /** One cell's words (setCell, with its row) or one column's name (renameColumn) of a granted table (#3457). */
+  | { kind: 'table'; prop: string; schema: Extract<PropSchema, { type: 'table' }>; columnId: string; rowId?: string };
 
 const sameExcept = (a: object, b: object, ...skip: string[]): boolean => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
@@ -250,6 +281,61 @@ function listProblem(list: Extract<PropSchema, { type: 'list' }>, was: unknown, 
   return null;
 }
 
+const isEntry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isColumn = (v: unknown): v is TableColumn => isEntry(v) && typeof v.id === 'string';
+const isTableRow = (v: unknown): v is TableRow => isEntry(v) && typeof v.id === 'string' && isEntry(v.cells);
+
+/** A cell's links in order, as the site shows them (each linked span a link of its own). */
+const cellLinks = (cell: unknown): unknown[] => cellSpans(cell).flatMap((span) => (span.link ? [span.link] : []));
+
+/** Every link a cell stores, shown or not (one on a span of only spaces shows nothing, but the host's checks count it). */
+const storedLinks = (cell: unknown): unknown[] => (Array.isArray(cell) ? cell.flatMap((span) => (isEntry(span) && span.link !== undefined ? [span.link] : [])) : []);
+
+const TABLE_LINKS = 'A copy editor rewords a table’s cells but does not add, remove or change its links.';
+
+/**
+ * Why a table, changed at the cells and column names it was allowed (`leaves`, all of one property, #3457), changed
+ * anywhere else or to a value it may not hold: the same columns and rows, by ID and in order, each the same but for an
+ * allowed column's name (never none) or an allowed cell's words and emphasis. An allowed cell keeps its links, in
+ * order and each exactly as it was, so a reworded cell cannot add, remove or retarget one. Read as stored, never
+ * leniently, so a row or column a reader would drop still counts; a cell is compared as the site shows it.
+ */
+function tableProblem(was: unknown, now: unknown, leaves: readonly Extract<Leaf, { kind: 'table' }>[]): string | null {
+  if (!isEntry(was) || !isEntry(now) || !sameExcept(was, now, 'columns', 'rows')) return COPY_ONLY;
+  const [colsA, colsB, rowsA, rowsB] = [was.columns, now.columns, was.rows, now.rows];
+  if (!Array.isArray(colsA) || !Array.isArray(colsB) || !colsA.every(isColumn) || !colsB.every(isColumn)) return COPY_ONLY;
+  if (!Array.isArray(rowsA) || !Array.isArray(rowsB) || !rowsA.every(isTableRow) || !rowsB.every(isTableRow)) return COPY_ONLY;
+  const structure = 'Only the host can change a table’s rows, columns, alignment or imports.';
+  if (colsA.length !== colsB.length || colsA.some((c, i) => c.id !== colsB[i].id)) return structure;
+  if (rowsA.length !== rowsB.length || rowsA.some((r, i) => r.id !== rowsB[i].id)) return structure;
+  for (const [i, a] of colsA.entries()) {
+    const b = colsB[i];
+    if (!sameExcept(a, b, 'label')) return structure;
+    if (sameValue(a.label, b.label)) continue;
+    const renamed = leaves.some((l) => l.rowId === undefined && l.columnId === a.id);
+    if (!renamed) return COPY_ONLY;
+    if (typeof b.label !== 'string' || !b.label.trim()) return 'A copy editor renames a table’s columns but does not leave one without a name.';
+  }
+  for (const [i, a] of rowsA.entries()) {
+    const b = rowsB[i];
+    if (!sameExcept(a, b, 'cells')) return structure;
+    for (const k of new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])) {
+      const [x, y] = [own(a.cells, k), own(b.cells, k)];
+      if (sameValue(x, y)) continue;
+      const allowed = leaves.some((l) => l.rowId === a.id && l.columnId === k);
+      if (!allowed) {
+        // Written again as the engine stores it, a cell nobody named still shows exactly what it showed, and keeps
+        // every link it stored.
+        if (sameValue(cellSpans(x), cellSpans(y)) && sameValue(storedLinks(x), storedLinks(y))) continue;
+        return !sameValue(storedLinks(x), storedLinks(y)) || !sameValue(cellLinks(x), cellLinks(y)) ? TABLE_LINKS : COPY_ONLY;
+      }
+      if (y !== undefined && !Array.isArray(y)) return COPY_ONLY;
+      if (!sameValue(cellLinks(x), cellLinks(y))) return TABLE_LINKS;
+    }
+  }
+  return null;
+}
+
 /** Why one element of a page, changed at the leaves it was allowed, changed anywhere else or to a value it may not hold. */
 function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], before: ProjectState): string | null {
   if (was.kind !== now.kind) return COPY_ONLY;
@@ -272,6 +358,12 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
   for (const prop of props) {
     const leaf = leaves.find((l): l is Extract<Leaf, { kind: 'prop' }> => l.kind === 'prop' && l.prop === prop);
     const items = leaves.filter((l): l is Extract<Leaf, { kind: 'item' }> => l.kind === 'item' && l.prop === prop);
+    const cells = leaves.filter((l): l is Extract<Leaf, { kind: 'table' }> => l.kind === 'table' && l.prop === prop);
+    if (!leaf && cells.length) {
+      const problem = tableProblem(effective(was, prop, cells[0].schema), effective(now, prop, cells[0].schema), cells);
+      if (problem) return problem;
+      continue;
+    }
     if (!leaf && items.length) {
       const problem = listProblem(items[0].list, effective(was, prop, items[0].list), effective(now, prop, items[0].list), items, before);
       if (problem) return problem;
@@ -334,7 +426,7 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
       entryFields.set(key, fields);
       continue;
     }
-    if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return refuse(COPY_ONLY);
+    if (op.type !== 'node.setContent' && op.type !== 'instance.setProp' && op.type !== 'instance.editTable') return refuse(COPY_ONLY);
     const page = treeOf(before, op.owner);
     const node = page ? own(page.nodes, op.nodeId) : undefined;
     if (!page || !node) return refuse('A copy editor changes only what is already on the site’s pages, header and footer.');
@@ -345,7 +437,7 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
     if (op.type === 'node.setContent') {
       if (node.kind !== 'text' || isBinding(node.text)) return refuse('A copy editor changes only the written words of a text element.');
       leaf = { kind: 'text', rich: !!node.rich };
-    } else if (op.itemId !== undefined && op.field !== undefined) {
+    } else if (op.type === 'instance.setProp' && op.itemId !== undefined && op.field !== undefined) {
       // One field of one item of a list the placement holds itself (#2191).
       const def = node.kind === 'instance' ? own(before.components, node.definitionId) : undefined;
       const list = def ? own(def.properties, op.prop) : undefined;
@@ -358,6 +450,14 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
       const at = placedItemIndex(rows as ListItem[], op.owner, node.id, op.itemId);
       if (at < 0 || !isRow(rows[at])) return refuse('A copy editor changes only what is already on the site’s pages, header and footer.');
       leaf = { kind: 'item', prop: op.prop, itemId: (rows[at] as ListItem).id, field: op.field, type, list, links: itemLinkPairs(def!, op.prop) };
+    } else if (op.type === 'instance.editTable') {
+      // One cell's words or one column's name of a table the host grants (#3457); copyEditorOperationProblem has
+      // already held the step to those two and the IDs that name them.
+      const def = node.kind === 'instance' ? own(before.components, node.definitionId) : undefined;
+      const schema = def ? own(def.properties, op.prop) : undefined;
+      if (node.kind !== 'instance' || schema?.type !== 'table' || !editable(node.definitionId, op.prop)) return refuse(`Only the host can change “${(schema?.label ?? op.prop).slice(0, 60)}”.`);
+      if (isBinding(own(node.props, op.prop))) return refuse('A copy editor cannot change content that comes from elsewhere.');
+      leaf = { kind: 'table', prop: op.prop, schema, columnId: op.columnId!, ...(op.action === 'setCell' ? { rowId: op.rowId! } : {}) };
     } else {
       const def = node.kind === 'instance' ? own(before.components, node.definitionId) : undefined;
       const schema = def ? own(def.properties, op.prop) : undefined;

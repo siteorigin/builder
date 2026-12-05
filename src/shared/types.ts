@@ -599,6 +599,13 @@ export interface TableProp extends PropBase {
    * the whole table when marked.
    */
   published?: true;
+  /**
+   * The design offers this table's cell text and column names to a live session's Copy Editor on the site's pages
+   * (#3457); its rows, columns, alignment and links stay the host's. It is an offer the host's check still holds to
+   * (engine/copy-editor.ts copyEditableLookup): only a top-level table of a managed design that passes it whole to
+   * Foundation's own Table block, exactly as the app ships it, counts. A mark anywhere else grants nothing.
+   */
+  copyEditable?: true;
 }
 /**
  * Related values kept together as one property (a button's label and link), each a named single value. A managed

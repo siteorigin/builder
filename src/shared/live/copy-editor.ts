@@ -4,9 +4,10 @@ import type { CollectionFieldSchema } from '../types';
 /**
  * A live session's Copy Editor: a client who changes the words and pictures on the site's pages and nothing else. It
  * edits the text of a page's own text elements, and the properties a design marks `copyEditable` (its copy, its
- * pictures) on the components placed on a page and the copy of the items of their lists (#2191), a page's search
- * title and description, and the words of a collection's entries (#2187): their prose and search text, in entries it
- * writes as drafts too. It never changes what is on a page or how it is arranged, which items a list has, the
+ * pictures) on the components placed on a page and the copy of the items of their lists (#2191), the cell text and
+ * column names of a table a design marks (#3457), a page's search title and description, and the words of a
+ * collection's entries (#2187): their prose and search text, in entries it writes as drafts too. It never changes what
+ * is on a page or how it is arranged, which items a list has, a table's rows, columns, alignment or links, the
  * structure of the shared header and footer, a design, the site's styles or settings, a collection's settings or which
  * entries are published, the asset library, or where a contact form sends its messages.
  *
@@ -14,7 +15,23 @@ import type { CollectionFieldSchema } from '../types';
  * host's check against the project (engine/copy-editor.ts) holds every operation, and the project the batch would
  * leave, to the rest.
  */
-export const COPY_EDITOR_OPERATIONS = ['node.setContent', 'instance.setProp', 'page.update', 'entry.create', 'entry.update'] as const satisfies readonly OperationType[];
+export const COPY_EDITOR_OPERATIONS = ['node.setContent', 'instance.setProp', 'instance.editTable', 'page.update', 'entry.create', 'entry.update'] as const satisfies readonly OperationType[];
+
+/** The table steps a copy editor may take (#3457): one cell's words, and one column's name. */
+export const COPY_EDITOR_TABLE_ACTIONS = ['setCell', 'renameColumn'] as const;
+
+/** What a step of each kind names beyond the table it changes: setCell a cell and its words, renameColumn a column and its name. */
+const TABLE_STEP_FIELDS: Record<(typeof COPY_EDITOR_TABLE_ACTIONS)[number], readonly string[]> = { setCell: ['rowId', 'columnId', 'value'], renameColumn: ['columnId', 'value'] };
+
+const TABLE_HOST = 'Only the host can change a table’s rows, columns, alignment or imports.';
+
+/**
+ * The longest cell a copy editor sends, as its text form (engine/table.ts TABLE_LIMITS.cellSource, which refuses any
+ * longer), or as spans written out, with room for each span's marks and link. Held here, before the engine reads it,
+ * so a step the host never granted costs it no more than one cell's reading.
+ */
+export const COPY_EDITOR_CELL_SOURCE = 2000;
+const COPY_EDITOR_CELL_SPANS = COPY_EDITOR_CELL_SOURCE * 4;
 
 /** The page settings a copy editor may change: what search results and link previews show of it (#2187). */
 export const COPY_EDITOR_PAGE_FIELDS = ['seoTitle', 'description'] as const;
@@ -70,12 +87,30 @@ export function copyEditorOperationProblem(op: EditOperation): string | null {
     if (carriesBinding(op.body) || carriesBinding(op.values)) return 'A copy editor writes text and pictures, never a connection to other content.';
     return null;
   }
-  if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return 'A copy editor changes only text and pictures.';
+  if (op.type !== 'node.setContent' && op.type !== 'instance.setProp' && op.type !== 'instance.editTable') return 'A copy editor changes only text and pictures.';
   if (op.owner.kind !== 'page' && !(op.owner.kind === 'shell' && (op.owner.id === 'header' || op.owner.id === 'footer'))) return 'A copy editor changes only what is on the site’s pages, its header and its footer.';
+  if (op.type === 'instance.editTable') return tableStepProblem(op);
   if (op.type === 'node.setContent' && op.field !== 'text') return 'A copy editor changes only the words of a text element.';
   // One field of one item of a list (#2191), named by both; never a whole item, or one field of an object.
   if (op.type === 'instance.setProp' && (op.itemId !== undefined || op.field !== undefined) && !(typeof op.itemId === 'string' && op.itemId && typeof op.field === 'string' && op.field))
     return 'A copy editor changes a component’s own text and pictures, or one field of a list’s item, never a group’s whole.';
+  if (carriesBinding(op.value)) return 'A copy editor writes text and pictures, never a connection to other content.';
+  return null;
+}
+
+/**
+ * Why a Copy Editor may not take this step on a table, from the step alone (#3457): only one cell's words, named by its
+ * row and column, or one column's name, named by its ID, with nothing else a step can carry (a position, new rows, an
+ * import's mode). Whether the words keep the cell's links is the host's to check against the table (engine/copy-editor.ts).
+ */
+function tableStepProblem(op: Extract<EditOperation, { type: 'instance.editTable' }>): string | null {
+  if (!(COPY_EDITOR_TABLE_ACTIONS as readonly string[]).includes(op.action)) return TABLE_HOST;
+  const action = op.action as (typeof COPY_EDITOR_TABLE_ACTIONS)[number];
+  if (fieldsOf(op, 'owner', 'nodeId', 'prop', 'action').some((k) => !TABLE_STEP_FIELDS[action].includes(k))) return TABLE_HOST;
+  const named = (id: unknown) => typeof id === 'string' && id.length > 0;
+  if (action === 'setCell' && (!named(op.rowId) || !named(op.columnId) || (typeof op.value !== 'string' && !Array.isArray(op.value)))) return 'A copy editor rewords one cell of a table, named by its row and column.';
+  if (action === 'renameColumn' && (!named(op.columnId) || typeof op.value !== 'string')) return 'A copy editor renames one column of a table, named by its ID.';
+  if (typeof op.value === 'string' ? op.value.length > COPY_EDITOR_CELL_SOURCE : JSON.stringify(op.value).length > COPY_EDITOR_CELL_SPANS) return 'A copy editor’s cell or column name is too long.';
   if (carriesBinding(op.value)) return 'A copy editor writes text and pictures, never a connection to other content.';
   return null;
 }
