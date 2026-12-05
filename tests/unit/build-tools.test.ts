@@ -6,7 +6,8 @@ import { chmodSync, existsSync, promises as fsp, linkSync, lstatSync, mkdirSync,
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { copyProjectTools, KeptTools } from '../../src/main/runtime/stage';
+import { copyProjectTools, KeptTools, removePreviewStage } from '../../src/main/runtime/stage';
+import { shareNatives } from '../../src/main/runtime/native-store';
 
 const dirs: string[] = [];
 const temp = (name: string) => {
@@ -325,5 +326,61 @@ describe('the build’s copy of the website tools', () => {
     const bare = temp('bare');
     await expect(take(bare, staging())).rejects.toThrow(/ENOENT/);
     expect(existsSync(join(slot, 'node_modules/vite/package.json'))).toBe(true);
+  });
+});
+
+describe('a read-only preview’s copy of the website tools (#3436)', () => {
+  const NATIVE = 'node_modules/@rolldown/binding/rolldown.node';
+  /** A project whose native module names its package, as npm installs it. */
+  const named = () => {
+    const p = project();
+    write(join(p, 'node_modules/@rolldown/binding/package.json'), '{"name":"@rolldown/binding","version":"1.2.19"}');
+    return p;
+  };
+  const store = () => join(temp('userData'), 'native-binaries');
+
+  it('links the copy’s native modules to the stored ones the project’s own tools link to', async () => {
+    const p = named();
+    const natives = store();
+    await shareNatives(p, natives);
+    const shared = ino(join(p, NATIVE));
+    const fresh = staging();
+    await copyProjectTools(p, fresh, natives);
+    expect(ino(join(fresh, NATIVE))).toBe(shared);
+    expect(readFileSync(join(fresh, NATIVE), 'utf8')).toBe('native module bytes');
+    // Everything else is the copy's own, as it was.
+    expect(ino(join(fresh, 'node_modules/vite/dist/node/index.js'))).not.toBe(ino(join(p, 'node_modules/vite/dist/node/index.js')));
+    // Removing the copy takes its link only: the project's binary is as it was.
+    await removePreviewStage(fresh);
+    expect(ino(join(p, NATIVE))).toBe(shared);
+    expect(readFileSync(join(p, NATIVE), 'utf8')).toBe('native module bytes');
+    // The build's own copy is still a file of its own.
+    const { take } = oneApp();
+    await settled();
+    const build = staging();
+    await take(p, build);
+    expect(ino(join(build, NATIVE))).not.toBe(shared);
+    expect(lstatSync(join(build, NATIVE)).nlink).toBe(1);
+  });
+
+  it('stores the copy’s native modules for a project whose own were never shared, and leaves the project’s alone', async () => {
+    const p = named();
+    const natives = store();
+    const before = lstatSync(join(p, NATIVE));
+    const fresh = staging();
+    await copyProjectTools(p, fresh, natives);
+    const after = lstatSync(join(p, NATIVE));
+    expect([after.ino, after.mode, after.nlink, after.mtimeMs]).toEqual([before.ino, before.mode, before.nlink, before.mtimeMs]);
+    expect(lstatSync(join(fresh, NATIVE)).nlink).toBe(2);
+    expect(readdirSync(natives)).toHaveLength(1);
+    expect(ino(join(natives, readdirSync(natives)[0]))).toBe(ino(join(fresh, NATIVE)));
+  });
+
+  it('copies them as before without a store (other systems)', async () => {
+    const p = named();
+    const fresh = staging();
+    await copyProjectTools(p, fresh, null);
+    expect(lstatSync(join(fresh, NATIVE)).nlink).toBe(1);
+    expect(ino(join(fresh, NATIVE))).not.toBe(ino(join(p, NATIVE)));
   });
 });

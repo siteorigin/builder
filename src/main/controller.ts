@@ -246,6 +246,7 @@ import type { CompiledBatch } from './compile-client';
 import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type CodeFileList, type CodeFileRefusal, type CodeFileRead, type CodeFileSave, type EditorOpenResult, type EditorTarget, type PreviewLogLine, type ProjectCheckProblem, type ProjectCheckRun } from '@shared/code-workspace';
 import { NETWORK_CODES, ToolsDownloadError } from './runtime/availability';
 import { type BuildTools, createPreviewStage, KeptTools, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
+import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from './runtime/warm-preview';
 import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureResult } from './runtime/component-thumbs';
@@ -3530,7 +3531,7 @@ export class Controller {
     let stage: string;
     try {
       await sweepPreviewStages(root);
-      stage = await createPreviewStage(session.dir, root);
+      stage = await createPreviewStage(session.dir, root, nativeStore(app.getPath('userData')));
     } catch (e) {
       return fail('The read-only preview could not be prepared.', (e as Error).message);
     }
