@@ -120,6 +120,10 @@ describe('a link’s count as an edit sends it', () => {
     expect(() => set('redirect', { type: 'url', target: SHOP, count: {} })).toThrow(/cannot be counted yet/);
     state = set('privacyNotice', `Read [our policy](${SHOP} "count=Policy").`).state;
     expect(JSON.stringify((state.pages[owner.id].nodes[nodeId] as unknown as { props: { privacyNotice: unknown } }).props.privacyNotice)).toContain('"count":{"event":"Policy"}');
+    // A field of words beside a link field is no rich text: the link is still the component's own to draw.
+    (state.components['foundation.contact.form'].properties as Record<string, unknown>).cta = { type: 'object', label: 'Call to action', fields: { text: { type: 'string', label: 'Words', default: '' }, link: { type: 'link', label: 'Link', default: { type: 'none', target: '' } } }, default: { text: '', link: { type: 'none', target: '' } } };
+    expect(() => set('cta', { text: 'Book', link: { type: 'url', target: SHOP, count: {} } })).toThrow(/cannot be counted yet/);
+    expect(set('cta', { text: 'Book', link: { type: 'url', target: SHOP } }).state.pages[owner.id].nodes[nodeId]).toMatchObject({ props: { cta: { text: 'Book', link: { type: 'url', target: SHOP } } } });
   });
 
   it('reads a count sent back as it was while the rest of its link changes, and checks one that changes', () => {
@@ -136,6 +140,12 @@ describe('a link’s count as an edit sends it', () => {
     // As the link field sends it, its name's spacing made tidy.
     expect(linked({ type: 'url', target: 'https://other.example/', count: { event: 'x'.repeat(LINK_EVENT_MAX + 1) } })).toEqual({ type: 'url', target: 'https://other.example/', count: {} });
     expect(() => set({ type: 'url', target: SHOP, count: { event: 'y'.repeat(LINK_EVENT_MAX + 1) } })).toThrow(/at most 50 characters/);
+    // Only a name's spacing is forgiven: a count of another shape is checked, whatever it says.
+    (state.pages[owner.id].nodes[nodeId] as { link?: LinkValue }).link = { type: 'url', target: SHOP, count: { event: 'Book' } };
+    for (const count of [[], { event: 'Book', extra: true }, { event: 'Book', name: 'Book' }]) expect(() => set({ type: 'url', target: SHOP, count }), JSON.stringify(count)).toThrow(/count is \{ event\?/);
+    expect(linked({ type: 'url', target: SHOP, count: { event: ' Book ' } })).toEqual({ type: 'url', target: SHOP, count: { event: 'Book' } });
+    (state.pages[owner.id].nodes[nodeId] as { link?: LinkValue }).link = { type: 'url', target: SHOP, count: {} };
+    expect(() => set({ type: 'url', target: SHOP, count: [] })).toThrow(/count is \{ event\?/);
   });
 
   it('survives an operation’s own validation, which keeps only the fields it declares, and is checked there', () => {
