@@ -2009,6 +2009,14 @@ function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unkn
       return (Array.isArray(v) ? v : []).flatMap((it) => (it && typeof it === 'object' ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (it as Record<string, unknown>)[f])) : []));
     case 'object':
       return Array.isArray(v) ? [] : Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => linksOf(fs, (v as Record<string, unknown>)[f]));
+    case 'table': {
+      // Each row's cells, spans keyed by column: shown in full or not, a cell's link is moved and counted like any other.
+      const rows = (v as { rows?: unknown }).rows;
+      return (Array.isArray(rows) ? rows : []).flatMap((r) => {
+        const cells = r && typeof r === 'object' ? (r as { cells?: unknown }).cells : undefined;
+        return cells && typeof cells === 'object' ? Object.values(cells).flatMap((c) => (Array.isArray(c) ? c : []).flatMap((sp) => link((sp as { link?: unknown } | null)?.link))) : [];
+      });
+    }
     default:
       return [];
   }

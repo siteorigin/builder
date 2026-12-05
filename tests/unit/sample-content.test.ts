@@ -222,9 +222,13 @@ describe('a placed component’s sample defaults', () => {
     // Made unique, the Table keeps its code, and its sample rows are still named.
     const unique = run(s, { type: 'component.makeUnique', owner: home(s), nodeId: table.id, name: 'Our table' });
     expect(samples(unique, 'SAMPLE_DEFAULT').map((d) => (placeOf(d) as { prop: string }).prop)).toContain('table');
-    // A project's own code given a table may show it or not: its markup decides, and it is not named.
+    // A project's own code is named by its table's mark, never by its name (#3449): marked, it shows the table in full;
+    // unmarked, its markup decides what it shows, and it is not named.
     const own = structuredClone(s);
     own.components[def.id] = { ...own.components[def.id], owner: 'project', componentId: 'project.hours', provenance: { createdBy: 'user' } };
+    expect(samples(own, 'SAMPLE_DEFAULT').some((d) => (placeOf(d) as { prop: string }).prop === 'table')).toBe(true);
+    const { published: _published, ...unmarked } = own.components[def.id].properties.table as TableProp;
+    own.components[def.id].properties.table = unmarked;
     expect(samples(own, 'SAMPLE_DEFAULT').some((d) => (placeOf(d) as { prop: string }).prop === 'table')).toBe(false);
   });
 });

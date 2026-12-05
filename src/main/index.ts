@@ -197,8 +197,8 @@ async function reloadPacks(): Promise<void> {
 }
 /** Photographs component previews for Insert's thumbnails, in a hidden window of its own, while the editor is open. */
 const thumbCapturer = createThumbCapturer();
-controller.thumbCapture = (server, path) =>
-  win && !win.isDestroyed() ? thumbCapturer.capture(server, path) : Promise.resolve({ ok: false as const, message: 'The editor is closed.', transient: true });
+controller.thumbCapture = (server, path, frame) =>
+  win && !win.isDestroyed() ? thumbCapturer.capture(server, path, frame) : Promise.resolve({ ok: false as const, message: 'The editor is closed.', transient: true });
 /** Photographs the pages of a review edition (#1133), each in a hidden window of its own, while the editor is open. */
 const reviewShooter = createReviewShooter();
 controller.reviewShoot = (url, width, signal) =>
@@ -862,7 +862,9 @@ function traceWindow(self: BrowserWindow) {
 
 function registerIpc() {
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, dev: !app.isPackaged }), { anytime: true });
-  handle('app:heldCopy', () => appClipboard.get(), { anytime: true });
+  // Waits for the packs like the Copy requests that fill it: nothing is held before they are verified, and a copied
+  // component names its theme's pack.
+  handle('app:heldCopy', () => appClipboard.get());
   // The canvas as a visitor who asks for reduced motion sees it (#3491): this window's own view, never the project's.
   handle('preview:setReducedMotion', (on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('Reduced motion is on or off');
@@ -1161,6 +1163,9 @@ function registerIpc() {
   );
   handle('project:reviewAiTurn', (entryId: unknown, key: unknown) =>
     typeof entryId === 'string' && typeof key === 'string' ? controller.reviewAiTurn(entryId, key) : { ok: false, message: 'Nothing to review.' }
+  );
+  handle('project:aiTurnCaptures', (entryId: unknown, key: unknown) =>
+    typeof entryId === 'string' && typeof key === 'string' ? controller.aiTurnCaptures(entryId, key) : { state: 'unavailable', message: 'Nothing to show.' }
   );
   handle('project:revertAiTurn', (entryId: unknown, expected: unknown, key: unknown) => {
     const { revision, history } = (expected ?? {}) as { revision?: unknown; history?: unknown };
