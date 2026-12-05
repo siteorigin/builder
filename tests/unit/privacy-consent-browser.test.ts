@@ -4,7 +4,7 @@
  * its trackers answered locally. Nothing reaches a tracker before the visitor accepts; Accept loads what waits in
  * order (each blocking script, then the deferred ones) and is remembered; Reject loads nothing; withdrawing, in this
  * tab or another, reloads the page without them, even where the browser will not store the withdrawal; a choice made
- * for other services, or storage the browser refuses, asks again.
+ * for other services, or storage the browser refuses, asks again. Google's tag hears each choice in Consent Mode v2.
  */
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -37,6 +37,22 @@ function site(): ProjectState {
 /** The layout's Svelte markup as a page in English shows it. */
 const words = builtInVisitorText('en') as Record<string, string>;
 const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+
+/**
+ * gtag.js as it reads Google's queue: every command already there, then that it has loaded, then each command pushed,
+ * kept in the tab's session so a command pushed just before the page reloads is still there after it. A command is a
+ * call's arguments, as gtag() pushes them.
+ */
+const GTAG = `(() => {
+  const plain = (a) => (Object.prototype.toString.call(a) === '[object Arguments]' ? Array.from(a, (v) => (v instanceof Date ? 'date' : v)) : ['not a command', a]);
+  const log = () => JSON.parse(sessionStorage.getItem('gtag') || '[]');
+  const record = (a) => sessionStorage.setItem('gtag', JSON.stringify([...log(), a]));
+  const queue = (window.dataLayer = window.dataLayer || []);
+  queue.forEach((a) => record(plain(a)));
+  record(['gtag.js loaded']);
+  const push = queue.push;
+  queue.push = function (...a) { a.forEach((c) => record(plain(c))); return push.apply(this, a); };
+})();`;
 
 const page = (head: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.order = [];</script>\n${head}</head><body><a class="so-skip-link" href="#main">Skip</a>\n${plain(CONSENT_BANNER)}\n<header><a href="/">Home</a></header><main id="main"><h1>Riverside</h1><p>Content</p></main><footer>Footer</footer>\n${plain(CONSENT_SETTINGS)}</body></html>`;
@@ -76,6 +92,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       await new Promise((done) => setTimeout(done, 300));
       await route.fulfill({ contentType: 'text/javascript', body: url.endsWith('/lib.js') ? `window.lib = true; window.order.push('lib');` : `window.slow = () => {}; window.order.push('slow');` });
     });
+    await context.route('https://www.googletagmanager.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: GTAG })));
     await context.route('https://cdn.usefathom.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })));
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
@@ -300,6 +317,52 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await tab.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(order).toEqual(['ready']);
     await expect.poll(() => tab.evaluate<string>(`getComputedStyle(document.querySelector('footer')).color`)).toBe('rgb(0, 128, 0)');
+  });
+
+  it('tells Google the consent state: all denied by default, analytics alone granted once accepted, and denied again before a withdrawal reloads', async () => {
+    // The page's own code may take gtag() over: the withdrawal reaches Google's queue all the same.
+    const google = applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }, headCode: `<script>window.gtag = () => {};</script>` }]).state;
+    await open({ head: publishedHead(google) });
+    const commands = (on: Page) => on.evaluate<unknown[][]>(`JSON.parse(sessionStorage.getItem('gtag') || '[]')`);
+    await settle();
+    expect([requests, await commands(tab)]).toEqual([[], []]);
+    const denied = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' };
+    // All of it queued before gtag.js reads the queue.
+    const accepted = [['consent', 'default', denied], ['consent', 'update', { analytics_storage: 'granted' }], ['js', 'date'], ['config', 'G-AB12CD34EF'], ['gtag.js loaded']];
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(() => commands(tab)).toEqual(accepted);
+    expect(requests).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF']);
+    // Another tab of the site loads it as the choice holds, and hears of the withdrawal before it reloads too.
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/`, { waitUntil: 'load' });
+    await expect.poll(() => commands(other)).toEqual(accepted);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), other.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    for (const on of [tab, other]) expect(await commands(on)).toEqual([...accepted, ['consent', 'update', denied]]);
+    expect(requests).toEqual([]);
+    // A yes cleared in another tab no longer holds either: Google hears so before the page reloads to ask again.
+    await other.close();
+    await tab.evaluate(`sessionStorage.clear()`);
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(() => commands(tab)).toEqual(accepted);
+    const clearing = await context.newPage();
+    clearing.on('pageerror', (e) => errors.push(e.message));
+    await clearing.goto(`${SITE}/`, { waitUntil: 'load' });
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), clearing.evaluate('localStorage.clear()')]);
+    await settle();
+    expect([await ui(), await commands(tab), requests]).toEqual(['choose', [...accepted, ['consent', 'update', denied]], []]);
+  });
+
+  it('gives Google nothing on a first no, not even a queue', async () => {
+    await open({ head: publishedHead(applyOperations(state, [{ type: 'site.update', integrations: { fathom: null, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }]).state) });
+    await tab.getByRole('button', { name: 'Reject' }).click();
+    await settle();
+    expect([await ui(), await tab.evaluate<string>('typeof window.dataLayer'), requests]).toEqual(['saved', 'undefined', []]);
   });
 
   it('follows a choice made in another tab, and asks again when it is cleared there', async () => {
