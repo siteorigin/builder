@@ -168,11 +168,15 @@ function placeholderFor(field: IntegrationField, site: SiteDoc): string {
 /** The other settings a value pasted into one names, where they differ from what `current` gives for them. */
 const filledBy = (field: IntegrationField, value: string, current: (key: string) => string): Array<[string, string]> => Object.entries(field.fills?.(value) ?? {}).filter(([key, v]) => current(key) !== v);
 
-/** Why what is typed for a setting cannot be used: its own problem, or that of another setting it names. */
+/**
+ * Why what is typed for a setting cannot be used: its own problem, or that of a setting it names. One that names its
+ * own setting too (a Google Ads send_to, split into the ID and the label) is checked as what it is split into.
+ */
 function typedProblem({ fields }: Integration, field: IntegrationField, value: string): string | null {
-  const own = integrationFieldProblem(field, value);
+  const filled = field.fills?.(value) ?? {};
+  const own = Object.hasOwn(filled, field.key) ? null : integrationFieldProblem(field, value);
   if (own) return own;
-  for (const [key, v] of Object.entries(field.fills?.(value) ?? {})) {
+  for (const [key, v] of Object.entries(filled)) {
     const problem = integrationFieldProblem(fields.find((f) => f.key === key)!, v);
     if (problem) return problem;
   }

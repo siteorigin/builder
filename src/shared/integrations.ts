@@ -356,14 +356,23 @@ export const GOOGLE_CONSENT_DENIED = `{ ${GOOGLE_CONSENT_SIGNALS.map((s) => `${s
 /** Where the Google Ads tag reports conversions and visits from ads (beside www.google.com, which gtag.js reaches only once loaded). */
 const GOOGLE_ADS_REPORTS = ['https://googleads.g.doubleclick.net', 'https://www.googleadservices.com'];
 /** A Google Ads conversion ID: the account's Google tag ID, AW- and its digits. */
-const GOOGLE_ADS_ID = /^AW-[0-9]{6,15}$/;
+const GOOGLE_ADS_ID = /^AW-[0-9]{1,20}$/;
 /** A conversion action's label, after the slash in its event snippet's send_to: letters, digits, dashes and underscores. */
-const GOOGLE_ADS_LABEL = /^[A-Za-z0-9_-]{4,64}$/;
-/** A whole send_to value pasted for the conversion ID (AW-123456789/AbC-D_efG): the ID, and the label after its slash. */
+const GOOGLE_ADS_LABEL = /^[A-Za-z0-9_-]{1,64}$/;
+/** A whole send_to value pasted for the conversion ID (AW-123456789/AbC-D_efG, quoted or not): the ID, and the label after its slash. */
 function googleAdsSendTo(v: unknown): { id: string; label: string } | null {
-  const parts = /^(AW-[0-9]+)\/([A-Za-z0-9_-]+)$/i.exec(trimmed(v).replace(/^['"]|['"]$/g, ''));
+  const parts = /^(AW-[0-9]+)\/([A-Za-z0-9_-]+)$/i.exec(trimmed(v).replace(/^(['"])(.*)\1$/, '$2'));
   return parts ? { id: parts[1].toUpperCase(), label: parts[2] } : null;
 }
+/**
+ * What is typed for the conversion ID, as kept: upper case. A whole send_to is kept as typed (its label's case is its
+ * own), so only Site settings, which splits a pasted one into both settings (`fills`), takes it, and an edit that sends
+ * one alone is refused rather than losing its label.
+ */
+const googleAdsIdText = (v: unknown): string => {
+  const t = trimmed(v);
+  return googleAdsSendTo(t) ? t : t.toUpperCase();
+};
 const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://region1.google-analytics.com', 'https://analytics.google.com', 'https://region1.analytics.google.com', 'https://stats.g.doubleclick.net'];
 
 /** A Plausible script ID: its site's own script is …/js/pa-<id>.js. Opaque, so its case is kept. */
@@ -877,16 +886,22 @@ export const INTEGRATIONS: readonly Integration[] = [
         label: 'Conversion ID',
         info: 'Your Google Ads account’s Google tag ID, starting AW-: in a conversion action’s event snippet it is the part of send_to before the slash.',
         placeholder: 'AW-123456789',
-        // Room for a whole send_to pasted for it, which is kept as the ID alone; the ID itself is at most 18.
+        // Room for a whole send_to typed for it, so its check says to split it rather than that it is too long.
         max: 100,
         missing: 'Enter the conversion ID from Google Ads, starting AW-.',
+        // A whole send_to pasted for it (from a conversion action's event snippet) is split into the ID and its label.
         takesAddress: true,
         fills: (v) => {
           const sendTo = googleAdsSendTo(v);
-          return sendTo ? { label: sendTo.label } : null;
+          return sendTo ? { conversionId: sendTo.id, label: sendTo.label } : null;
         },
-        text: (v) => googleAdsSendTo(v)?.id ?? trimmed(v).toUpperCase(),
-        problem: (v) => (GOOGLE_ADS_ID.test(v) ? null : 'A Google Ads conversion ID starts AW- and has digits after it, such as AW-123456789.')
+        text: googleAdsIdText,
+        problem: (v) =>
+          googleAdsSendTo(v)
+            ? 'Enter the conversion ID alone (the part of send_to before the slash), and the label after the slash as the conversion label.'
+            : GOOGLE_ADS_ID.test(v)
+              ? null
+              : 'A Google Ads conversion ID starts AW- and has digits after it, such as AW-123456789.'
       },
       {
         key: 'label',

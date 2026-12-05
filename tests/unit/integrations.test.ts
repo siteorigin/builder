@@ -616,21 +616,21 @@ describe('Google Ads (#3623)', () => {
   const GA = 'G-AB12CD34EF';
   const ads = (settings: Record<string, string> = { conversionId: AW, label: LABEL }) => integrations({ googleAds: settings });
 
-  it('keeps the conversion ID and label, from a send_to pasted for the ID too, and refuses anything else', () => {
+  it('keeps the conversion ID and label, splits a send_to pasted for the ID in Site settings, and refuses anything else', () => {
     expect(run(fresh(), ads({ conversionId: ' aw-123456789 ', label: ` ${LABEL} ` })).site.integrations).toEqual({ googleAds: { conversionId: AW, label: LABEL } });
     // The label is optional: the tag alone records no conversion of its own.
     expect(run(fresh(), ads({ conversionId: AW })).site.integrations).toEqual({ googleAds: { conversionId: AW } });
-    // A whole send_to pasted for the ID (quotes and all, from the event snippet) keeps the ID there, and names the label
-    // for Site settings to fill in; the label's case is its own.
+    // A whole send_to pasted for the ID (quoted or not, from the event snippet) names both settings for Site settings
+    // to fill in, the label in its own case.
     const id = integration('googleAds').fields.find((f) => f.key === 'conversionId')!;
-    for (const pasted of [`${AW}/${LABEL}`, `'${AW}/${LABEL}'`, ` "aw-123456789/${LABEL}" `]) {
-      expect(id.text(pasted), pasted).toBe(AW);
-      expect(id.fills!(pasted), pasted).toEqual({ label: LABEL });
-    }
-    expect(id.fills!(AW)).toBeNull();
-    for (const bad of ['G-AB12CD34EF', 'AW-', 'AW-12345', 'AW-ABC123456', '123456789', `${AW}x`, '<script>'])
-      expect(refusal(fresh(), ads({ conversionId: bad })), bad).toMatch(/^Google Ads: A Google Ads conversion ID starts AW-/);
-    for (const bad of ['abc', 'Ab C123', 'AbC/D123', '<script>', 'a'.repeat(65)]) expect(refusal(fresh(), ads({ conversionId: AW, label: bad })), bad).toMatch(/^Google Ads: (?:A conversion label|Conversion label is at most)/);
+    for (const pasted of [`${AW}/${LABEL}`, `'${AW}/${LABEL}'`, ` "aw-123456789/${LABEL}" `]) expect(id.fills!(pasted), pasted).toEqual({ conversionId: AW, label: LABEL });
+    for (const not of [AW, `'${AW}/${LABEL}"`, `${AW}/`, `${AW}/a b`]) expect(id.fills!(not), not).toBeNull();
+    // Sent alone, as an edit does, it is refused rather than kept without its label, the label given or not.
+    for (const settings of [{ conversionId: `${AW}/${LABEL}` }, { conversionId: `${AW}/${LABEL}`, label: LABEL }])
+      expect(refusal(fresh(), ads(settings))).toMatch(/^Google Ads: Enter the conversion ID alone \(the part of send_to before the slash\)/);
+    for (const bad of ['G-AB12CD34EF', 'AW-', 'AW-ABC123456', '123456789', `${AW}x`, 'AW-1'.padEnd(25, '0'), '<script>'])
+      expect(refusal(fresh(), ads({ conversionId: bad })), bad).toMatch(/^Google Ads: (?:A Google Ads conversion ID starts AW-|Conversion ID is at most)/);
+    for (const bad of ['Ab C123', 'AbC/D123', '<script>', 'a'.repeat(65)]) expect(refusal(fresh(), ads({ conversionId: AW, label: bad })), bad).toMatch(/^Google Ads: (?:A conversion label|Conversion label is at most)/);
     expect(refusal(fresh(), ads({ label: LABEL }))).toMatch(/^Google Ads: Enter the conversion ID/);
     expect(validateOperation({ type: 'site.update', integrations: { googleAds: { conversionId: AW, extra: '1' } } }).ok).toBe(false);
     // Edited, and removed, like any other.
