@@ -234,7 +234,7 @@ describe('who has Site settings', () => {
 
   it('stays open when Content mode is turned on, with only the Project group (#2897)', () => {
     setState({ leftTab: 'site' });
-    expect(siteSettingsGroups()).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'commerce', 'text']);
+    expect(siteSettingsGroups()).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
     setState({ snapshot: project('content') });
     expect(siteSettingsGroups()).toEqual(['project']);
     expect(getState()).toMatchObject({ leftTab: 'site', workspace: 'site' });
@@ -244,7 +244,7 @@ describe('who has Site settings', () => {
     for (const role of ['viewer', 'collaborator', 'copy-editor'] as const) {
       const snapshot = { ...project(), workspaceKey: 'remote:j1' };
       setState({ snapshot, remote: { phase: 'admitted', joinId: 'j1', role }, leftTab: 'pages', toasts: [] });
-      expect(siteSettingsGroups(), role).toEqual(role === 'copy-editor' ? [] : ['details', 'visibility', 'search', 'redirects', 'code', 'text']);
+      expect(siteSettingsGroups(), role).toEqual(role === 'copy-editor' ? [] : ['details', 'visibility', 'search', 'redirects', 'text', 'code']);
       // The site's Shopify store is tested, and its tokens kept, on the host's computer (#3218).
       expect(siteSectionShown('site-shopify'), role).toBe(false);
       expect(openProjectSettings('notes'), role).toBe(false);
@@ -255,7 +255,7 @@ describe('who has Site settings', () => {
     }
     // A project of this computer's has both.
     setState({ snapshot: project(), remote: { phase: 'idle', ended: null } });
-    expect(siteSettingsGroups()).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'commerce', 'text']);
+    expect(siteSettingsGroups()).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
   });
 });
 

@@ -7,7 +7,7 @@
 import type { EditorDestination, ProjectSettingsField, SiteDetailsField, SiteSettingsGroup, SiteSettingsSection } from '@shared/api';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { choosesDeployTarget, runsOnNode } from '@shared/deploy-target';
-import { SITE_SETTINGS_GROUP_LIST, SITE_SETTINGS_SECTION_NAMES, siteSettingsGroupOf } from '@shared/site-settings';
+import { SITE_DEPLOYMENT_ALONE, SITE_SETTINGS_GROUP_LIST, SITE_SETTINGS_SECTION_NAMES, siteSettingsGroupOf } from '@shared/site-settings';
 import { getState, setState, toast, useStore, type State } from '../store';
 import { openSection } from './open-section';
 import { canSetContentMode, contentMode } from './content-mode';
@@ -99,6 +99,14 @@ export function siteSectionShown(section: SiteSettingsSection, s: Pick<State, 'r
   if (s.remote.phase === 'admitted') return false;
   if (s.settings?.developerMode) return true;
   return section === 'site-deployment' && !!s.snapshot && (runsOnNode(s.snapshot.state.site) || choosesDeployTarget(s.snapshot.state.site, false));
+}
+
+/**
+ * A group as the editor names it now: Deployment alone while its API endpoints wait for Developer mode, so its row and
+ * heading never promise a section that is not there.
+ */
+export function namedSiteSettingsGroup<G extends { id: SiteSettingsGroup; label: string; description: string }>(g: G, endpoints: boolean): G {
+  return g.id === 'deployment' && !endpoints ? { ...g, ...SITE_DEPLOYMENT_ALONE } : g;
 }
 
 /**

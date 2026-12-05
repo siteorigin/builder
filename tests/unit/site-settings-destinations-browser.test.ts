@@ -230,7 +230,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await page.evaluate(`window.project(${JSON.stringify(field)})`);
       await landed(focused);
       expect(await now()).toMatchObject({ group: 'project' });
-      expect(await page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'commerce', 'text']);
+      expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
     });
   }
 
@@ -301,7 +301,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       ['w1', false]
     ]);
     await page.evaluate('window.content(false)');
-    await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'project', 'visibility', 'search', 'redirects', 'code', 'commerce', 'text']);
+    await expect.poll(() => page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'project', 'code', 'commerce']);
   });
 
   for (const role of ['viewer', 'collaborator']) {
@@ -309,7 +309,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
       await page.evaluate(`window.guest(${JSON.stringify(role)})`);
       await page.evaluate("window.open('name')");
       await landed('site-name');
-      expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'code', 'text']);
+      expect(await page.evaluate('window.offered()')).toEqual(['details', 'visibility', 'search', 'redirects', 'text', 'code']);
       expect(await page.locator('#project-summary, #project-notes, #project-handover, #project-content-mode, #project-publish-posts-live').count()).toBe(0);
       expect(await page.evaluate("window.project('notes')")).toBe(false);
       expect(await page.evaluate("window.project('publishPostsLive')")).toBe(false);
@@ -401,9 +401,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
 
   it('lists only the groups with something to show: Deployment and API endpoints come with Developer mode', async () => {
     const listed = () => page.evaluate('window.groups()');
-    expect(await listed()).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Shopify store', 'Visitor text and not-found page']);
+    expect(await listed()).toEqual(['Site details', 'Visibility', 'Site search', 'Redirects', 'Visitor text and not-found page', 'Project', 'Integrations and code', 'Shopify store']);
     await page.evaluate('window.dev(true)');
-    await expect.poll(listed).toEqual(['Site details', 'Project', 'Search visibility', 'Site search', 'Redirects', 'Integrations and code', 'Shopify store', 'Deployment and API endpoints', 'Visitor text and not-found page']);
+    await expect.poll(listed).toEqual(['Site details', 'Visibility', 'Site search', 'Redirects', 'Visitor text and not-found page', 'Project', 'Integrations and code', 'Shopify store', 'Deployment and API endpoints']);
     // A group chosen from the list shows at its heading; Developer mode turned off while it shows puts Site details back.
     await page.getByRole('button', { name: /^Deployment and API endpoints/ }).click();
     await landed('site-settings-deployment');
@@ -415,7 +415,9 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     const state = blank();
     state.site.deployTarget = 'node';
     await page.evaluate(`window.mount(${JSON.stringify(state)})`);
-    await expect.poll(() => page.evaluate('window.groups()')).toContain('Deployment and API endpoints');
+    // Named for the one section it shows, so it never promises the API endpoints Developer mode adds.
+    await expect.poll(() => page.evaluate('window.groups()')).toContain('Deployment');
+    expect(await page.evaluate('window.groups()')).not.toContain('Deployment and API endpoints');
     await page.evaluate(`window.go(${JSON.stringify({ kind: 'siteSection', section: 'site-deployment' })})`);
     await expect.poll(now).toMatchObject({ workspace: 'site', group: 'deployment', section: 'site-deployment', focused: 'site-deployment-type' });
     expect(await page.locator('.site-settings-view [data-section="site-endpoints"]').count()).toBe(0);
@@ -435,7 +437,7 @@ describe.skipIf(!browserInstalled)('Site settings’ destinations (#2894)', { ti
     await page.evaluate(`window.view(${JSON.stringify({ kind: 'siteSettings', group: 'redirects', section: 'site-redirects' })})`);
     await expect.poll(now).toMatchObject({ group: 'redirects' });
     expect(await page.locator('.ssv-group[data-ssv-group="visibility"]').getAttribute('hidden')).not.toBeNull();
-    await page.getByRole('button', { name: /^Search visibility/ }).click();
+    await page.getByRole('button', { name: /^Visibility/ }).click();
     await expect.poll(now).toMatchObject({ group: 'visibility' });
     expect(await page.locator('#site-verification-google').inputValue()).toContain('<not a code>');
   });
