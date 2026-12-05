@@ -124,8 +124,9 @@ export function observeAppear() {
 	if (typeof IntersectionObserver !== 'function' || typeof MutationObserver !== 'function' || typeof matchMedia !== 'function') return () => {};
 	// The stylesheet keeps printouts whole on its own, so only the visitor's wish for less motion stops this.
 	const motion = matchMedia('(prefers-reduced-motion: no-preference)');
-	// The headings the page was served with, as the server wrote them, before anything was built in the browser.
-	const served = new WeakSet(document.querySelectorAll('[data-appear="words"]'));
+	// The headings the page was served with, as the server wrote them, before anything was built in the browser (one
+	// may take its word reveal later, from the page's own script).
+	const served = new WeakSet(document.querySelectorAll('h1, h2, h3, h4, h5, h6, [data-appear]'));
 	// Every element this script has marked, waiting or coming in, so it can always let go of it, attached or not.
 	const marked = new Set();
 	let checked = new WeakSet();
@@ -424,10 +425,11 @@ const GATED_ENTRANCE = /\bdata-appear\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*===\s*(["'
 
 /**
  * A gated preset handed to a component the code places, in that component's tag (`<Hero headingEntrance="words" />`,
+ * `<heroes.Centered …>`,
  * `={'words'}`, or a spread `{...{ headingEntrance: 'words' }}`), which no placement here records. Compared with
  * (`=== 'words'`), or set on an element (`<p class="words">`), it passes nothing.
  */
-const PASSES_GATED = /<(?:[A-Z][\w$.]*|svelte:component)\b[^>]*?(?:(?<![=!<>])=(?!=)\s*\{?\s*|:\s*)(["'`])(?:words|settle)\1/;
+const PASSES_GATED = /<(?:[A-Z][\w$]*|[A-Za-z_$][\w$]*(?:\.[\w$]+)+|svelte:component)\b(?:\{[^{}]*\}|[^>])*?(?:(?<![=!<>])=(?!=)\s*\{?\s*|:\s*)(["'`])(?:words|settle)\1/;
 
 /** A code component's entrance its placements choose: the property, and the preset it shows when set to it. */
 export type CodeGate = { prop: string; preset: string };

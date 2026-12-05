@@ -83,6 +83,7 @@ describe.each(HEROES)("Foundation's %s heading entrance", (componentId) => {
   it('refuses a value that is not one of its options', () => {
     const { s, hero } = withHero(componentId);
     expect(() => reveal(s, hero.id, 'letters')).toThrow(/must be one of none, words/);
+    expect(() => reveal(s, hero.id, 'settle')).toThrow(/must be one of none, words/);
   });
 
   it('marks only the heading, its text as written, while a placement chooses Words', async () => {
@@ -160,7 +161,7 @@ describe('gated entrances read per placement', () => {
     home.rootIds.push('n_outer');
     expect(usesAppear(s)).toBe(true);
     // Not recorded, but handing Words on.
-    for (const pass of ['<H headingEntrance="words" />', "<H headingEntrance={'words'} />", '<H headingEntrance={`words`} />', "<H {...{ headingEntrance: 'words' }} />", "<svelte:component this={H} headingEntrance=\"words\" />"]) {
+    for (const pass of ['<H headingEntrance="words" />', "<H headingEntrance={'words'} />", '<H headingEntrance={`words`} />', "<H {...{ headingEntrance: 'words' }} />", "<svelte:component this={H} headingEntrance=\"words\" />", '<heroes.Centered headingEntrance="words" />', "<H heading={count > 1 ? 'Our homes' : 'Our home'} headingEntrance=\"words\" />"]) {
       s.components[outer.id] = { ...outer, source: `<script>import H from "./h.svelte";</script>\n${pass}`, dependencies: undefined };
       expect(usesAppear(s), pass).toBe(true);
     }
@@ -186,6 +187,7 @@ describe('gated entrances read per placement', () => {
     expect(multi.source).toContain(gates[0]);
     expect(codeEntrances(multi)).toMatchObject({ always: false, gates: [{ prop: 'headingEntrance', preset: 'words' }, { prop: 'pictureEntrance', preset: 'settle' }] });
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'none' })).toBe(false);
+    expect(gateOpen(multi, { headingEntrance: 'words', pictureEntrance: 'none' })).toBe(true);
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'settle' })).toBe(true);
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: 'words' })).toBe(false);
     expect(gateOpen(multi, { headingEntrance: 'none', pictureEntrance: { $entry: 'field.entrance' } })).toBe(true);

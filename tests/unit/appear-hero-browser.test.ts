@@ -67,12 +67,12 @@ describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, e
     await browser?.close();
   });
 
-  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
-    const { extraCss = '', script: run = true, ...contextOptions } = options;
+  async function open(options: BrowserContextOptions & { extraCss?: string; script?: boolean; body?: string } = {}): Promise<{ page: Page; close: () => Promise<void> }> {
+    const { extraCss = '', script: run = true, body = html, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, ...contextOptions });
     const page = await context.newPage();
     const script = run ? `<script type="module">${appearJs()}\nwindow.__stop = observeAppear();\nwindow.__ready = true;</script>` : '';
-    await page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}\n${extraCss}</style></head><body><main>${html}${SPACER}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
+    await page.setContent(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}\n${extraCss}</style></head><body><main>${body}${SPACER}</main>${script}</body></html>`, { waitUntil: 'domcontentloaded' });
     if (run) await page.waitForFunction('window.__ready === true');
     return { page, close: () => context.close() };
   }
@@ -151,6 +151,25 @@ describe.each(ENGINES)('hero word reveals in %s', { timeout: 30_000 }, (_name, e
       await page.waitForFunction(`document.querySelector('#built').getAttribute('data-appear-state') === 'running'`);
       expect(await page.evaluate<boolean>(`document.querySelector('#built').hasAttribute('data-appear-words')`)).toBe(false);
       expect(await page.evaluate<number>(`document.querySelectorAll('#built [data-so-word]').length`)).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('splits a served heading that takes its word reveal only after the page has started', async () => {
+    // The last hero served with its Heading entrance off: its heading has no mark, only Svelte's closing comment.
+    const at = html.lastIndexOf(' data-appear="words"');
+    const { page, close } = await open({ extraCss: SLOW, body: html.slice(0, at) + html.slice(at + ' data-appear="words"'.length) });
+    try {
+      // As a placement's script turns Words on.
+      await page.evaluate(`window.__late = document.querySelectorAll('.hero__heading')[2]`);
+      expect(await page.evaluate<boolean>('window.__late.hasAttribute("data-appear")')).toBe(false);
+      await page.evaluate(`window.__late.setAttribute('data-appear', 'words')`);
+      await page.waitForFunction('window.__late.getAttribute("data-appear-state") === "waiting"');
+      await page.evaluate(`window.__late.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await page.waitForFunction('window.__late.getAttribute("data-appear-state") === "running"');
+      expect(await page.evaluate<boolean>('window.__late.hasAttribute("data-appear-words")')).toBe(true);
+      expect(await page.evaluate<string>('window.__late.textContent')).toBe(headings[2]);
     } finally {
       await close();
     }
