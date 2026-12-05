@@ -31,10 +31,11 @@ export interface PreviewStartMark {
 }
 
 /**
- * How long a start may stay on one step before it is taken as stuck. Only a step ending counts as progress: what the
- * server prints does not, so a start that keeps printing but gets nowhere still ends, and one that moves on is never
- * given up on for its total time. A cold first launch can spend most of a minute loading Vite alone, printing nothing
- * (its native modules are scanned as they load). With one limit per step, a start ends within that many limits.
+ * How long a start may stay on one step before it is taken as stuck. Only a step ending counts as progress (and, on
+ * macOS, each native binary loaded): what the server prints does not, so a start that keeps printing but gets nowhere
+ * still ends, and one that moves on is never given up on for its total time. A cold first launch can spend most of a
+ * minute loading Vite alone, printing nothing (its native modules are scanned as they load). With one limit per step,
+ * a start ends within that many limits.
  */
 export const PREVIEW_STEP_LIMIT_MS = 120_000;
 

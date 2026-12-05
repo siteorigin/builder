@@ -48,20 +48,15 @@ const TOOLS = {
 describe('the native binaries a preview start loads first (#3439)', () => {
   it('finds the ones importing Vite loads, for this machine, in the order Vite loads them', () => {
     const dir = project(TOOLS);
-    const libc = vi.fn(() => 'glibc');
     // Rolldown's binding, then the watcher's: what importing Vite loads, and nothing it only loads later (lightningcss).
-    expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'arm64', libc })).toEqual([
+    expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'arm64' })).toEqual([
       join(dir, 'node_modules/@rolldown/binding-darwin-arm64/rolldown-binding.darwin-arm64.node'),
       join(dir, 'node_modules/fsevents/fsevents.node')
     ]);
-    // The C library is a Linux question.
-    expect(libc).not.toHaveBeenCalled();
-    expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'x64', libc })).toEqual([join(dir, 'node_modules/fsevents/fsevents.node')]);
-    expect(viteNativeBinaries(dir, { platform: 'linux', arch: 'x64', libc })).toEqual([join(dir, 'node_modules/@rolldown/binding-linux-x64-gnu/rolldown-binding.linux-x64-gnu.node')]);
-    expect(viteNativeBinaries(dir, { platform: 'linux', arch: 'x64', libc: () => 'musl' })).toEqual([join(dir, 'node_modules/@rolldown/binding-linux-x64-musl/rolldown-binding.linux-x64-musl.node')]);
-    // A C library that cannot be told: no binding built for one is taken for this machine's.
-    expect(viteNativeBinaries(dir, { platform: 'linux', arch: 'x64', libc: () => undefined })).toEqual([]);
+    expect(viteNativeBinaries(dir, { platform: 'darwin', arch: 'x64' })).toEqual([join(dir, 'node_modules/fsevents/fsevents.node')]);
     expect(viteNativeBinaries(dir, { platform: 'win32', arch: 'x64' })).toEqual([join(dir, 'node_modules/@rolldown/binding-win32-x64-msvc/rolldown-binding.win32-x64-msvc.node')]);
+    // Which C library a binding built for one needs is a Linux question, never asked: none is taken for this machine's.
+    expect(viteNativeBinaries(dir, { platform: 'linux', arch: 'x64' })).toEqual([]);
   });
 
   it('finds Rolldown as Vite resolves it, from Vite’s own folder, by the real path Node keeps a loaded module under', () => {
@@ -101,36 +96,41 @@ describe('the native binaries a preview start loads first (#3439)', () => {
 });
 
 describe('the preview worker’s start (#3439)', () => {
-  it('loads the native binaries as their own step, naming each, before it loads Vite', async () => {
+  it('loads the native binaries as their own step on macOS, naming each, before it loads Vite, and leaves them to Vite elsewhere', async () => {
     const dir = project({
       ...TOOLS,
       'siteorigin/site.json': { homePageId: 'home' },
       'siteorigin/pages/home.json': { route: '/' },
       // A binary for this machine, whatever it is: not one that loads, so Vite's own load is what fails.
-      'node_modules/@rolldown/binding-here/package.json': { os: [process.platform], cpu: [process.arch] },
+      'node_modules/@rolldown/binding-here/package.json': { os: ['darwin'], cpu: [process.arch] },
       'node_modules/@rolldown/binding-here/binding.node': 'not a binary',
       'node_modules/rolldown/package.json': { name: 'rolldown', optionalDependencies: { '@rolldown/binding-here': '1' } }
     });
     const posted: Array<{ type: string; step?: string; file?: string; message?: string }> = [];
     let deliver: (ev: { data: unknown }) => void = () => undefined;
     const cwd = process.cwd();
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
     Object.defineProperty(process, 'parentPort', {
       configurable: true,
       value: { on: (_e: string, cb: typeof deliver) => (deliver = cb), postMessage: (m: (typeof posted)[number]) => posted.push(m) }
     });
-    try {
-      await import('../../src/runtime/worker');
+    /** What one start says of its steps and native loads, on `os`, up to its failure (no Vite to load here). */
+    const startOn = async (os: string) => {
+      Object.defineProperty(process, 'platform', { ...platform, value: os });
+      posted.splice(0);
       deliver({ data: { type: 'start', dir } });
       await vi.waitFor(() => expect(posted.some((m) => m.type === 'start-failed')).toBe(true), { timeout: 10_000 });
-      const said = posted.filter((m) => m.type === 'step' || m.type === 'native' || m.type === 'start-failed').map((m) => (m.type === 'step' ? m.step : m.type === 'native' ? m.file : m.type));
-      expect(said).toEqual([
-        'natives',
-        'node_modules/@rolldown/binding-here/binding.node',
-        ...(process.platform === 'darwin' ? ['node_modules/fsevents/fsevents.node'] : []),
-        'loading',
-        'start-failed'
-      ]);
+      Object.defineProperty(process, 'platform', platform);
+      return posted.filter((m) => m.type === 'step' || m.type === 'native' || m.type === 'start-failed').map((m) => (m.type === 'step' ? m.step : m.type === 'native' ? m.file : m.type));
+    };
+    try {
+      await import('../../src/runtime/worker');
+      // Each named as its load begins, Rolldown's binding first, as importing Vite loads them.
+      expect(await startOn('darwin')).toEqual(['natives', 'node_modules/@rolldown/binding-here/binding.node', 'node_modules/fsevents/fsevents.node', 'loading', 'start-failed']);
+      expect(await startOn('linux')).toEqual(['loading', 'start-failed']);
+      expect(await startOn('win32')).toEqual(['loading', 'start-failed']);
     } finally {
+      Object.defineProperty(process, 'platform', platform);
       process.chdir(cwd);
       delete (process as { parentPort?: unknown }).parentPort;
     }

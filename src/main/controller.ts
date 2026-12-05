@@ -236,7 +236,7 @@ import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
 import { cloudFiles, downloadCloudOnly, removeConflictCopies } from './runtime/cloud-files';
-import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, previewOutputReady, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, unmarkTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { DevServer, buildProject, dependenciesReady, nativeCheckStuck, npmCliPath, prepareDependencies, previewOutputReady, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, unmarkTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
@@ -3061,6 +3061,8 @@ export class Controller {
     early.started = (async () => {
       // No preview can run from this folder (#1366): the start says why, with no server forked.
       if (unservableProject(dir)) return void trace('preview', 'early start skipped: the folder cannot be served');
+      // macOS's security check was stuck on one of its native binaries (#3439): the start the open makes tries it, once.
+      if (nativeCheckStuck(dir)) return void trace('preview', 'early start skipped: macOS’s check of its native binaries was stuck');
       if (!(await isTrusted(dir, await configHash(dir)))) return void trace('preview', 'early start skipped: not trusted');
       if (this.early !== early) return;
       if (!(await dependenciesReady(dir))) return void trace('preview', 'early start skipped: the website tools need setting up');
@@ -3178,6 +3180,8 @@ export class Controller {
     warm.dir = dir;
     if (!existsSync(join(dir, MANIFEST_FILE))) return skip('its folder is not there');
     if (unservableProject(dir)) return skip('the folder cannot be served');
+    // macOS's security check was stuck on one of its native binaries (#3439): an open tries it, not a card pointed at.
+    if (nativeCheckStuck(dir)) return skip('macOS’s check of its native binaries was stuck');
     // Files a cloud drive left in the cloud only are downloaded by the open, many at once and with the author told
     // (#3413): never by reading them here, one after another, for a card only pointed at.
     const offloaded = await cloudFiles().cloudOnlyFiles(dir, { first: true });

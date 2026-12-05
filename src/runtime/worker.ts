@@ -214,8 +214,12 @@ async function start(dir: string, wantedPort = 0, packaged = true) {
   guardProjectFolder(dir);
   const site = JSON.parse(await readFile(join(dir, 'siteorigin/site.json'), 'utf8')) as { homePageId: string };
   const home = JSON.parse(await readFile(join(dir, 'siteorigin/pages', `${site.homePageId}.json`), 'utf8')) as { route: string };
-  step('natives');
-  loadNativeBinaries(dir);
+  // macOS checks a native binary the first time anything loads it (syspolicyd), which stuck never ends: loaded as a step
+  // of their own there, a start held up by that check says so (#3439). Elsewhere they load with Vite, as they always have.
+  if (process.platform === 'darwin') {
+    step('natives');
+    loadNativeBinaries(dir);
+  }
   step('loading');
   post({ type: 'trace', message: `loading Vite for ${dir}` });
   const vite = await loadVite(dir);

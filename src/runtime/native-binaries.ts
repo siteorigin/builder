@@ -10,12 +10,10 @@ import { dirname, join } from 'node:path';
 /** What the binaries are looked for in: these packages' optional dependencies, each found from the one before. */
 const OWNERS = ['vite', 'rolldown'] as const;
 
-/** A machine, as npm judges a package's `os`, `cpu` and `libc` against it. */
+/** A machine, as npm judges a package's `os` and `cpu` against it. */
 export interface Machine {
   platform: string;
   arch: string;
-  /** Linux only: the C library, `glibc` or `musl`, asked only when a package names one. */
-  libc?: () => string | undefined;
 }
 
 /** `name`'s folder as Node resolves a package from `from`: the nearest node_modules above holding it, or null. */
@@ -29,7 +27,7 @@ function packageDir(name: string, from: string): string | null {
   }
 }
 
-type Manifest = { optionalDependencies?: Record<string, string>; os?: string[]; cpu?: string[]; libc?: string[] };
+type Manifest = { optionalDependencies?: Record<string, string>; os?: unknown; cpu?: unknown; libc?: unknown };
 
 function manifest(dir: string): Manifest | null {
   try {
@@ -40,28 +38,17 @@ function manifest(dir: string): Manifest | null {
   }
 }
 
-/** Whether a list npm reads (`os`, `cpu`, `libc`) lets `value` in: none, a match, or no `!value` among negations only. */
-function allows(list: unknown, value: string | undefined): boolean {
+/** Whether a list npm reads (`os`, `cpu`) lets `value` in: none, a match, or negations only that do not name it. */
+function allows(list: unknown, value: string): boolean {
   if (!Array.isArray(list) || !list.length) return true;
-  if (value === undefined) return false;
   const names = list.filter((n): n is string => typeof n === 'string');
   if (names.includes(`!${value}`)) return false;
   return names.includes(value) || names.every((n) => n.startsWith('!'));
 }
 
+/** Built for `machine`. One built for a C library is not taken: which one is a Linux question, and the start asks only on macOS. */
 function fits(m: Manifest, machine: Machine): boolean {
-  if (!allows(m.os, machine.platform) || !allows(m.cpu, machine.arch)) return false;
-  return !Array.isArray(m.libc) || !m.libc.length || machine.platform !== 'linux' || allows(m.libc, machine.libc?.());
-}
-
-/** The C library Node runs on here (Linux): glibc when the report names its version, otherwise musl. */
-function libc(): string | undefined {
-  try {
-    const header = (process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined)?.header;
-    return header?.glibcVersionRuntime ? 'glibc' : 'musl';
-  } catch {
-    return undefined;
-  }
+  return allows(m.os, machine.platform) && allows(m.cpu, machine.arch) && !(Array.isArray(m.libc) && m.libc.length);
 }
 
 /**
@@ -69,7 +56,7 @@ function libc(): string | undefined {
  * the `.node` files of Vite's and then Rolldown's installed optional dependencies built for this machine (fsevents, and
  * Rolldown's binding). Nothing that cannot be read: what is missing is Vite's own load to report.
  */
-export function viteNativeBinaries(dir: string, machine: Machine = { platform: process.platform, arch: process.arch, libc }): string[] {
+export function viteNativeBinaries(dir: string, machine: Machine = { platform: process.platform, arch: process.arch }): string[] {
   const files: string[] = [];
   let from = dir;
   const owners: Array<{ name: string; dir: string }> = [];
