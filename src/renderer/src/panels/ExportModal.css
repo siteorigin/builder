@@ -573,6 +573,11 @@
   .host-step-body > .host-plan-link { min-height: 0; font-size: 12.5px; }
   .host-step-body > .host-step-go { gap: 5px; }
   .host-step-body > .host-step-go > svg { width: 12px; height: 12px; }
+  /* The step's button stays a button, filled while it is what to do next and plain once a token is pasted, so the step
+     keeps its size; its note and the permissions fold read under it, a little apart. */
+  .host-step-body > .host-step-go ~ :is(.host-step-note, .disclosure) { flex-basis: 100%; }
+  .host-step-body > .host-step-go + .host-step-note { margin-top: 4px; }
+  .host-steps > li:has(> .host-step-body > .host-step-go) > .host-step-n { margin-top: 6px; }
   .host-step-note { color: var(--text-2); text-wrap: pretty; }
   /* Your own domain, folded on the target (#2866): one row naming each domain and where it is, open only while a domain
      needs the author. */
@@ -610,6 +615,11 @@
   /* A link on its own line (where a sign-out's access is ended, #3396) is only as wide as its words. */
   .host-panel > .host-plan-link { align-self: flex-start; }
   .host-panel-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+  /* Disconnect's words sit on the right edge the fields below end at, as the sites list's Check again does. */
+  .host-panel-head > .btn-ghost { margin-right: -6px; color: var(--text-2); font-weight: 500; }
+  .host-panel-head > .btn-ghost:is(:hover, :focus-visible) { color: var(--text); }
+  /* A step's button and Test and connect keep one weight, filled or plain, so handing the accent on moves nothing. */
+  .host-step-body > .host-step-go, .host-panel-test { font-weight: 600; }
   .host-panel-mark { flex: none; width: 20px; height: 20px; color: var(--text); }
   .host-panel-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
   .host-panel-title > .host-panel-state { align-self: center; color: var(--text); font-weight: 500; }
@@ -627,16 +637,22 @@
   .host-panel-row { display: flex; align-items: center; gap: 8px; }
   .host-panel-row > .input, .host-panel-row > .select, .host-panel-row > .host-panel-affix { flex: 1; min-width: 0; }
   .host-panel-row > .btn { flex: none; }
+  .host-panel-test { display: inline-grid; }
+  .host-panel-test > span { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .host-panel-test > .is-hidden { visibility: hidden; }
+  /* Testing: the step's action keeps the accent (held, a little quieter) rather than reading as switched off. */
+  .host-panel-test.btn-primary[aria-busy='true'] { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); }
+  .host-panel-test.btn-primary[aria-busy='true'] .spinner { border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
   .host-panel-affix { position: relative; display: flex; align-items: center; }
   .host-panel-affix > .input { flex: 1; min-width: 0; padding-right: 92px; }
   .host-panel-suffix { position: absolute; right: 10px; font-size: 12.5px; color: var(--text-2); pointer-events: none; }
   .host-panel-more { font-size: 12.5px; color: var(--text-2); }
   .host-panel-more > :not(summary) { margin-top: 6px; padding-left: 18px; }
   .host-panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .host-panel-account { max-width: 320px; }
+  .host-panel-account { margin: 0; }
   /* The accounts connected to a host (#2653): which one its controls list sites for, and Connect another account. */
   .host-accounts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-  .host-accounts-field { margin: 0; width: 100%; max-width: 320px; }
+  .host-accounts-field { margin: 0; width: 100%; }
   .host-accounts-add { min-height: 24px; }
   /* On Export files, the publish's notes and checks follow the export's own choices, set apart from them. The address
      the publish set is the Publish tab's to confirm. */
@@ -648,11 +664,16 @@
   .host-accounts-heading { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text); }
   .host-accounts-signin { display: flex; align-items: flex-start; gap: 6px; margin: 0; text-wrap: pretty; }
   .host-accounts-signin > svg { flex: none; margin-top: 2px; }
-  .host-panel-list { display: flex; flex-direction: column; gap: 6px; }
+  .host-accounts-signin > span { min-width: 0; }
+  /* A fold: its gap doesn't reach inside a details element, so what is in it is spaced by margins, as the domains fold is. */
+  .host-panel-list > summary + *, .host-panel-list > :not(summary) + * { margin-top: 8px; }
+  .host-panel .field-hint { text-wrap: pretty; }
+  /* Account setup, at the foot, set apart from choosing the site above it by a hairline. */
+  .host-panel > .host-accounts:has(> .host-accounts-add) { padding-top: 10px; border-top: 1px solid var(--border); }
   .host-panel-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
   .host-panel-list-head h4 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
   .host-panel-list-head .btn-ghost { margin-right: -6px; }
-  .host-panel-sites { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border-strong); max-height: 200px; overflow-y: auto; }
+  .host-panel-sites { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-sm); border: 1px solid var(--border-strong); max-height: 200px; overflow-y: auto; }
   .host-panel-sites > li { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; }
   .host-panel-sites > li + li { border-top: 1px solid var(--border); }
   .host-panel-sites > li.is-bound { background: var(--accent-soft); }
@@ -666,16 +687,26 @@
   .host-panel-chosen > svg { width: 14px; height: 14px; flex: none; }
   .host-panel-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; color: var(--red-ink, var(--red)); overflow-wrap: anywhere; }
   .host-panel-problem > svg { width: 13px; height: 13px; flex: none; margin-top: 2px; }
-  .host-panel-verified { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--green-soft); font-size: 12.5px; color: var(--text); }
-  .host-panel-verified > svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--green); }
+  /* Connected, but held: a permission the token lacks (amber), or a saved token the host refuses (red). The cause with its
+     mark, then the fix, flat in the card under the head it qualifies. */
+  .host-panel-blocked { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+  .host-panel-blocked-text { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text); text-wrap: pretty; overflow-wrap: anywhere; }
+  .host-panel-blocked-text > svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
+  .host-panel-blocked.is-warning .host-panel-blocked-text > svg { color: var(--amber); }
+  .host-panel-blocked.is-refused .host-panel-blocked-text > svg { color: var(--red-ink, var(--red)); }
+  .host-panel-blocked-text strong { font-weight: 600; }
+  .host-panel-blocked.is-warning > .host-panel-actions { padding-inline-start: 20px; }
   .host-panel-failure { display: flex; flex-direction: column; gap: 8px; }
   .host-panel-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); }
-  .host-panel-status:empty { display: none; }
+  /* Empty, it stays in the accessibility tree (so what it says next is announced) and out of the layout. */
+  .host-panel-status:empty, .host-panel-status:has(> .sr-only:only-child) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* Signing in through the browser (#2636): the card's first way to connect, then waiting for the browser with Cancel. */
   .host-sign-in { display: flex; flex-direction: column; gap: 6px; }
   .host-sign-in-hint { font-size: 12px; color: var(--text-2); }
   p.host-sign-in-hint { margin: 0; }
   .host-sign-in-waiting { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12.5px; color: var(--text-2); }
+  .host-sign-in-waiting-actions { display: flex; flex-basis: 100%; align-items: center; gap: 10px; padding-inline-start: 22px; }
+  .host-sign-in > .host-panel-actions { column-gap: 10px; }
   .publish-netlify-missing { margin: 0; }
   /* A Git repository as a destination (#2289): the connection named, or its form to connect. */
   .git-publish-body { display: flex; flex-direction: column; gap: 12px; font-size: 12.5px; }

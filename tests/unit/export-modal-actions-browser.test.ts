@@ -706,8 +706,8 @@ const addAccountSteps = async (card: Locator, host: string, field: string, make:
   expect(await steps.nth(1).getByLabel(field, { exact: true }).count()).toBe(1);
   expect(await card.locator('.host-panel-row > button').allInnerTexts()).toEqual(['Test and connect', 'Cancel']);
   expect(await card.innerText()).not.toMatch(/the other account|stays connected/i);
-  // Focus is in the field it opened for.
-  await expect.poll(() => card.page().evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+  // Focus is on the step to take first: making the token.
+  await expect.poll(() => card.page().evaluate(`document.activeElement?.classList.contains('host-step-go') && document.activeElement.textContent.trim()`)).toBe(make);
 };
 
 /** Cancel beside Test and connect closes the steps, with nothing typed kept, and focus goes back to what opened them. */
@@ -726,7 +726,8 @@ const cancelAddAccount = async (card: Locator, field: string) => {
   expect(await card.getByRole('alert').count()).toBe(0);
 };
 
-const SITE_ACTION = /^(Use this site|Replace this site…)$/;
+// A row's button is named with its site (its action, then the site's name), so each is told apart.
+const SITE_ACTION = /^(Use this site|Replace this site…) \S/;
 const siteButton = (list: Locator, name: string) => list.locator('li', { has: list.page().locator('strong', { hasText: new RegExp(`^${name}$`) }) }).getByRole('button', { name: SITE_ACTION, includeHidden: true });
 /** Opens a host card's fold of the sites already on the host (Use a site already on …), if it is there and closed. */
 const openSites = async (card: Locator) => {
@@ -5060,7 +5061,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await host().getByText('Which permissions it needs').click();
       expect(await host().innerText()).toContain('Account › Cloudflare Pages › Edit');
       // And the ones custom domains on Cloudflare's DNS need (#2646).
-      expect(await host().innerText()).toMatch(/Zone › Zone › Read and Zone › DNS › Edit for their zones/);
+      expect(await host().innerText()).toMatch(/To use your own domain with its DNS on Cloudflare, it also needs Zone › Zone › Read and Zone › DNS › Edit\. Otherwise leave these out\./);
       // The token page with every permission publishing needs filled in (#2632).
       await host().getByRole('button', { name: 'Create an API token' }).click();
       await expect.poll(calls).toContainEqual(['open', CLOUDFLARE_TOKEN_TEMPLATE_URL]);
@@ -5080,7 +5081,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await released('connect');
       expect(await field.inputValue()).toBe('');
       await page.evaluate('window.__cf.release.connect()');
-      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
       expect((await calls()).filter((c) => c[0] === 'connect')).toEqual([
         ['connect', 'cloudflare', 'cf-token-0123456789abcdef'],
         ['connect', 'cloudflare', 'cf-token-fedcba9876543210']
@@ -5141,7 +5142,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(tokenUsed).toContain('Uses the token for Studio, which this website publishes with.');
         expect(await tokenUsed()).toContain('Use the token for Agency instead');
         // The head counts Cloudflare's accounts, not the tokens.
-        expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+        expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
         expect(await page.evaluate('window.__cf.listedWith')).toEqual(expect.arrayContaining([A, B]));
         await expect.poll(() => row('studio-site-b.pages.dev').textContent()).toContain('Publishing here');
         // Chosen again after another account, Agency is still used with the website's token, not the newest.
@@ -5215,7 +5216,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(() => page.evaluate('window.__cf.disconnected')).toEqual([B]);
         await expect.poll(options).toEqual(['Studio', 'Agency']);
         expect(await host().getByTestId('cloudflare-token-used').count()).toBe(0);
-        expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+        expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
       });
     });
 
@@ -5269,8 +5270,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__cfAnother = { id: 'hc_0c0123456789abcdef012345', name: 'Client Co', method: 'token' };" });
       await showCloudflare();
       await addAccountSteps(host(), 'Cloudflare', 'API token', 'Create an API token in Cloudflare');
-      // The token's permissions are read under the field, once it is the step at hand.
-      expect(await host().locator('.host-steps > li').nth(1).getByText('Which permissions it needs').count()).toBe(1);
+      // The token's permissions are read beside making it, where they are chosen.
+      expect(await host().locator('.host-steps > li').nth(0).getByText('Which permissions it needs').count()).toBe(1);
       await host().getByRole('button', { name: /Create an API token in Cloudflare/ }).click();
       expect((await calls()).filter((c) => c[0] === 'open').at(-1)).toEqual(['open', CLOUDFLARE_TOKEN_TEMPLATE_URL]);
       await cancelAddAccount(host(), 'API token');
@@ -5287,13 +5288,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('says a refused token once, in the account row, and replaces it for the same account (#3073)', async () => {
       await open({ setup: CF_BOUND });
       await cfStopped(CF_REFUSED);
-      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token for Studio');
       expect(await host().locator('.host-panel-state.is-connected').count()).toBe(0);
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       expect(await page.getByTestId('publish-outcome').count()).toBe(0);
       expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
       expect(await host().innerText()).not.toContain('rolled');
-      expect(await host().getByRole('button', { name: 'Try again' }).count()).toBe(1);
+      expect(await host().getByRole('button', { name: 'Check again', exact: true }).count()).toBe(1);
       await host().getByRole('button', { name: 'Replace token' }).click();
       await host().getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await host().getByRole('button', { name: 'Test and connect' }).click();
@@ -5306,13 +5307,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('leaves no word of a refused token once Try again finds it works again (#3073)', async () => {
       await open({ setup: CF_BOUND });
       await cfStopped(CF_REFUSED);
-      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token for Studio');
       await page.evaluate(`window.__cf.listAnswer = ${JSON.stringify({ ok: false, ...CF_REFUSED })}`);
-      await host().getByRole('button', { name: 'Try again' }).click();
-      await expect.poll(() => host().getByTestId('cloudflare-problem').innerText()).toContain('rolled');
+      await host().getByRole('button', { name: 'Check again', exact: true }).click();
+      // Still refused: said once, through the status line, with the refusal and its fix left as they were.
+      await expect.poll(() => host().locator('.host-panel-status').innerText()).toBe('Checked again: Cloudflare still refuses the saved token.');
+      expect(await host().getByTestId('cloudflare-refused').innerText()).toContain('The token may have been deleted or have expired at Cloudflare. Replace it to keep publishing.');
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       await page.evaluate('window.__cf.listAnswer = undefined');
-      await host().getByRole('button', { name: 'Try again' }).click();
+      await host().getByRole('button', { name: 'Check again', exact: true }).click();
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
       expect(await page.getByTestId('publish-outcome').count()).toBe(0);
       expect(await page.locator('.publish-panel').innerText()).not.toMatch(/refused|rolled/);
@@ -5324,15 +5327,17 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => page.evaluate('(window.__cf.held.list ?? []).length')).toBe(1);
       await page.evaluate('window.__cf.hold.list = false');
       await cfStopped(CF_REFUSED);
+      // Its accounts not read yet, so none is named.
       await expect.poll(() => host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
       await page.evaluate('window.__cf.release.list()');
       await expect.poll(() => page.evaluate('window.__cf.held.list.length')).toBe(1);
       // Read before Cloudflare refused it, the list says nothing of the token now.
       await new Promise((r) => setTimeout(r, 200));
-      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token');
+      // Its accounts read now, the one refused is named; the refusal is still held.
+      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Cloudflare refused the saved token for Studio');
       expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
       // Try again, asked since: it works again.
-      await host().getByRole('button', { name: 'Try again' }).click();
+      await host().getByRole('button', { name: 'Check again', exact: true }).click();
       await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     });
 
@@ -5426,7 +5431,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await host().getByRole('button', { name: 'Test and connect' }).click();
       await released('list');
       expect(await host().getByLabel('API token', { exact: true }).count()).toBe(0);
-      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
+      expect(await host().getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
       await page.evaluate('window.__cf.release.list()');
       await expect.poll(() => host().getByTestId('cloudflare-projects').textContent()).toContain('studio-site.pages.dev');
     });
@@ -5609,9 +5614,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await open({ state: full(), setup: `${WORKERS} window.__binding = null; window.__cf.accounts = [{ id: 'acc-a', name: 'Studio', denied: ['worker'] }];` });
         await showCloudflare();
         const note = host().getByTestId('cloudflare-permission');
-        await expect.poll(() => note.innerText()).toContain('This API token can’t publish Workers in Studio. Edit the token in Cloudflare to add the Account › Workers Scripts › Edit permission');
+        await expect.poll(() => note.innerText()).toContain('This API token can’t publish Workers in Studio. In Cloudflare, edit it to add the Account › Workers Scripts › Edit permission for this account, then select Check again.');
         expect(await host().getByLabel('Your website’s address').count()).toBe(0);
-        await note.getByRole('button', { name: 'Open API tokens in Cloudflare' }).click();
+        await note.getByRole('button', { name: 'Open API Tokens in Cloudflare' }).click();
         await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
         // Its Pages projects are still there for the static site.
         expect(await page.getByTestId('publish-mode').getByRole('radio', { name: 'Static site' }).isDisabled()).toBe(false);
@@ -5625,7 +5630,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
         await expect.poll(() => host().getByRole('alert').innerText()).toContain('Account › Workers Scripts › Edit');
         // Refused: nothing is chosen.
         expect((await calls()).filter((c) => c[0] === 'bind')).toEqual([]);
-        await host().getByRole('button', { name: 'Open API tokens in Cloudflare' }).click();
+        await host().getByRole('button', { name: 'Open API Tokens in Cloudflare' }).click();
         await expect.poll(calls).toContainEqual(['open', 'https://dash.cloudflare.com/profile/api-tokens']);
       });
     });
@@ -5750,7 +5755,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await ask.getAttribute('role')).toBe('alert');
     // Asked once, above the hosts: the host's own controls do not say it again as a problem.
     expect(await netlify().innerText()).not.toContain('already has a live site');
-    expect(await netlify().innerText()).not.toContain('will replace');
+    // Only the sites fold's standing note says what choosing a site replaces.
+    expect((await netlify().innerText()).match(/will replace/g)).toEqual(['will replace']);
+    expect(await netlify().innerText()).toContain('When you publish, this website will replace the site you choose.');
     expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
     // Kept as it is: nothing more is asked.
     await ask.getByRole('button', { name: 'Keep current site' }).click();
@@ -5796,16 +5803,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => destinationSelect(page).evaluate((el) => el === (el as unknown as { ownerDocument: { activeElement: unknown } }).ownerDocument.activeElement)).toBe(true);
     // Filled from the website's name, made an address.
     await expect.poll(() => newSite().inputValue()).toBe('cafe-harbour');
-    expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('cafe-harbour.netlify.app');
+    // The address is what the field shows with .netlify.app beside it, so the hint does not say it again.
+    const hint = () => netlify().locator('.host-panel-create .field-hint').innerText();
+    expect(await netlify().getByTestId('netlify-new-address').count()).toBe(0);
+    expect(await hint()).toBe('Free address from Netlify. Leave it empty and Netlify chooses one. You can add your own domain after publishing.');
     await newSite().fill('');
     expect(await netlify().getByTestId('netlify-new-address').count()).toBe(0);
     // Typed letter by letter: a space or a sign is a hyphen as it is typed, so the next word can follow it.
     await newSite().pressSequentially('M&M Villas');
     expect(await newSite().inputValue()).toBe('m-m-villas');
-    expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('m-m-villas.netlify.app');
+    expect(await netlify().getByTestId('netlify-new-address').count()).toBe(0);
     await newSite().pressSequentially(' ');
     expect(await newSite().inputValue()).toBe('m-m-villas-');
+    // Netlify will drop the hyphen it ends in: the address it makes is said, as it differs from what was typed.
     expect(await netlify().getByTestId('netlify-new-address').innerText()).toBe('m-m-villas.netlify.app');
+    expect(await hint()).toBe('Free address from Netlify: m-m-villas.netlify.app. You can add your own domain after publishing.');
     // A long name pasted is made an address before it is cut to the 63 characters an address's label may have.
     await newSite().fill(`${' '.repeat(62)}M&M Villas`);
     expect(await newSite().inputValue()).toBe('m-m-villas');
@@ -5942,7 +5954,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     const picker = netlify().getByLabel('Connected account');
     await expect.poll(() => picker.inputValue()).toBe('hc_0123456789abcdef01234567');
     await picker.selectOption('hc_0b0123456789abcdef012345');
-    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
+    await expect.poll(() => netlify().getByRole('alert').innerText()).toBe('The token may have been deleted or have expired at Netlify. Replace it to keep publishing.');
     // The project's site publishes with Studio's token, which nothing refused.
     expect(await page.getByTestId('publish-target').innerText()).not.toContain('refused');
     expect(await page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify (Studio)');
@@ -5965,7 +5977,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('could not be reached');
     // Client Co's token was never refused, so it offers no Replace token, and trying it again clears nothing of Studio's.
     expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(0);
-    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await netlify().getByRole('button', { name: 'Check again', exact: true }).click();
     await page.waitForTimeout(200);
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
     expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Netlify accepts the account again.');
@@ -5987,7 +5999,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   it('holds Publish once Netlify refuses the saved token, on whichever host is shown, until it is replaced', async () => {
     await open({ setup: "window.__listAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the token: it may have been revoked.' };" });
-    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('it may have been revoked');
+    await expect.poll(() => netlify().getByRole('alert').innerText()).toBe('The token may have been deleted or have expired at Netlify. Replace it to keep publishing.');
     await chooseDestination(page, 'Vercel');
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
     expect(await page.getByTestId('publish-target').innerText()).toContain('Publishing waits until Netlify accepts the account again.');
@@ -6068,9 +6080,12 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     // Netlify listing its sites again says nothing of a deploy it refused.
     await chooseDestination(page, 'Vercel');
     await chooseDestination(page, 'Netlify');
-    await expect.poll(() => netlifySites().count()).toBe(1);
+    // Read again: still refused, with the fix in place of the sites.
+    await expect.poll(() => netlify().getByTestId('netlify-refused').count()).toBe(1);
+    await expect.poll(() => netlify().locator('.host-panel-status').innerText()).toBe('');
+    expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
-    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await netlify().getByRole('button', { name: 'Check again', exact: true }).click();
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
   });
 
@@ -6086,10 +6101,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
   it('says a refused token once, in the account row, never as connected (#3073)', async () => {
     await open();
     await publishStopped(REVOKED);
-    await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token');
+    await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token for Studio');
     expect(await netlify().locator('.host-panel-state.is-connected').count()).toBe(0);
     expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
-    expect(await netlify().getByRole('button', { name: 'Try again' }).count()).toBe(1);
+    expect(await netlify().getByRole('button', { name: 'Check again', exact: true }).count()).toBe(1);
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
     // Not again in a banner above it, nor on the target card: the account row is where it is fixed.
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
@@ -6105,12 +6120,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
     // Still refused when tried again: nothing changes.
     await page.evaluate(`window.__listAnswer = ${JSON.stringify({ ok: false, ...REVOKED })}`);
-    await netlify().getByRole('button', { name: 'Try again' }).click();
-    await expect.poll(() => netlify().getByRole('alert').innerText()).toContain('revoked');
+    await netlify().getByRole('button', { name: 'Check again', exact: true }).click();
+    await expect.poll(() => netlify().locator('.host-panel-status').innerText()).toBe('Checked again: Netlify still refuses the saved token.');
+    expect(await netlify().getByRole('alert').innerText()).toBe('The token may have been deleted or have expired at Netlify. Replace it to keep publishing.');
     expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
-    expect(await netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token');
+    expect(await netlify().getByTestId('netlify-account').innerText()).toBe('Netlify refused the saved token for Studio');
     await page.evaluate('window.__listAnswer = undefined');
-    await netlify().getByRole('button', { name: 'Try again' }).click();
+    await netlify().getByRole('button', { name: 'Check again', exact: true }).click();
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
     expect(await page.getByTestId('publish-outcome').count()).toBe(0);
     expect(await page.getByTestId('publish-alert').innerText()).toBe('');
@@ -6206,7 +6222,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await tokenLeads('publish-netlify', 'Personal access token', 'Create a token in Netlify')).toBe(true);
       expect(await page.evaluate(`window.builder.project.hostingStatus().then((r) => r.connections.find((c) => c.provider === 'vercel').browserSignIn)`)).toBe(true);
       await showHost('Vercel');
-      await card('vercel-host').getByLabel('Access token').waitFor();
+      await card('vercel-host').getByLabel('Access token', { exact: true }).waitFor();
       expect(await signInButton('vercel-host').count()).toBe(0);
     });
 
@@ -6219,7 +6235,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await notice.innerText()).toBe('Reaches your whole account.');
       const noticeId = await notice.getAttribute('id');
       expect(noticeId).toBeTruthy();
-      expect(await signInButton('publish-netlify').getAttribute('aria-describedby')).toBe(noticeId);
+      // Described by where it opens, then what it reaches.
+    expect(await signInButton('publish-netlify').getAttribute('aria-describedby')).toBe(`${noticeId}-hint ${noticeId}`);
       // Cloudflare's sign-in asks only for what publishing needs, so its card says no such thing.
       await showHost('Cloudflare');
       await signInButton('host-panel-cloudflare').waitFor();
@@ -6236,7 +6253,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await cf.getByLabel('API token', { exact: true }).count()).toBe(0);
       await cf.getByRole('button', { name: 'Paste a token instead' }).click();
       await cf.getByLabel('API token', { exact: true }).waitFor();
-      await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+      // Focus goes to the step to take first: making the token.
+      await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('host-step-go') && document.activeElement.textContent.trim()`)).toBe('Create an API token in Cloudflare');
       // Asked for, the token leads and the sign-in is kept beside it.
       expect(await isPrimary(button)).toBe(false);
       expect(await tokenLeads('host-panel-cloudflare', 'API token', 'Create an API token in Cloudflare')).toBe(true);
@@ -6245,8 +6263,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await button.click();
       await expect.poll(() => cf.getByTestId('cloudflare-sign-in').innerText()).toContain('Waiting for you to sign in to Cloudflare in your browser');
       await expect.poll(hostsPinned).toBe(true);
-      // The token waits too: the sign-in is called off first, so the two never race to be kept.
-      expect(await tokenHeld('host-panel-cloudflare')).toBe(true);
+      // The token steps fold away meanwhile (Paste a token instead calls the sign-in off first), so the two never race.
+      expect(await cf.locator('.host-panel-form').count()).toBe(0);
+      expect(await cf.getByRole('button', { name: 'Paste a token instead' }).count()).toBe(1);
       await cf.getByRole('button', { name: 'Cancel' }).click();
       // Called off: nothing is said of it, and the card offers to sign in again.
       await button.waitFor();
@@ -6263,8 +6282,8 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Connected to Studio');
       await expect.poll(() => page.evaluate('typeof window.__cf.release.list')).toBe('function');
       await page.evaluate('window.__cf.hold.list = false; window.__cf.held.list.forEach((r) => r())');
-      await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Connected · 2 accounts');
-      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
+      await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Connected to 2 accounts');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('signed in through your browser');
       await expect.poll(() => cf.getByTestId('cloudflare-projects').textContent()).toContain('studio-site.pages.dev');
       expect(await cf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
       expect(await calls('signIn')).toEqual([['signIn', 'cloudflare', { features: ['pages'] }], ['signIn', 'cloudflare', { features: ['pages'] }]]);
@@ -6289,7 +6308,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await page.evaluate(signedIn('cloudflare', [{ id: 'acc-a', name: 'Studio', denied: ['pages', 'worker'] }]));
       expect(await page.evaluate<string>('window.__hostAccounts.cloudflare[0].id')).toBe(id);
       const note = cf.getByTestId('cloudflare-permission');
-      await expect.poll(() => note.innerText()).toContain('This sign-in doesn’t allow publishing sites. Allow Pages Write to publish them in Studio.');
+      await expect.poll(() => note.innerText()).toContain('This sign-in can’t publish sites in Studio yet. Allow Pages Write to publish them.');
       // Never the token's advice: a sign-in has no token to edit.
       expect(await note.innerText()).not.toMatch(/token/i);
       const allow = note.getByRole('button', { name: 'Allow Pages Write' });
@@ -6327,7 +6346,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await cf.getByLabel('Your website’s address').fill('shop');
       await cf.getByRole('button', { name: 'Create site' }).click();
       await expect.poll(() => cf.getByTestId('cloudflare-problem').innerText()).toContain('Sign in again and allow Pages Write.');
-      expect(await cf.getByRole('link', { name: 'Open API tokens in Cloudflare' }).count()).toBe(0);
+      expect(await cf.getByRole('link', { name: 'Open API Tokens in Cloudflare' }).count()).toBe(0);
       await cf.getByRole('button', { name: 'Allow Pages Write' }).click();
       await waitingForBrowser();
       expect((await calls('signIn')).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages'], connectionId: id }]);
@@ -6347,15 +6366,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: `window.__binding = null; window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__signOutWarning = ${JSON.stringify(warning)};` });
       await showHost('Cloudflare');
       const cf = card('host-panel-cloudflare');
-      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Signed in through your browser');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('signed in through your browser');
       await cf.getByRole('button', { name: 'Sign out' }).click();
       await answerDisconnect(page, 'Sign out');
       await expect.poll(() => cf.getByTestId('cloudflare-connection').innerText()).toBe('Not connected');
-      // Named with the account signed out of: another may be shown next.
-      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
+      // Named with every account the sign-in reached: another may be shown next.
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio and Agency: ${warning}`);
       // Said once the dialog has read the connection again, too.
       await settled();
-      expect(await cf.getByRole('alert').innerText()).toBe(`Studio: ${warning}`);
+      expect(await cf.getByRole('alert').innerText()).toBe(`Studio and Agency: ${warning}`);
       expect((await calls('disconnect')).at(-1)).toEqual(['disconnect', 'cloudflare']);
       expect(await cf.getByTestId('cloudflare-method').count()).toBe(0);
       await signInButton('host-panel-cloudflare').waitFor();
@@ -6363,15 +6382,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await showHost('Netlify');
       await card('publish-netlify').waitFor();
       await showHost('Cloudflare');
-      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio and Agency: ${warning}`);
       await page.evaluate('window.__reopen()');
       await showHost('Cloudflare');
-      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio: ${warning}`);
+      await expect.poll(() => cf.getByTestId('cloudflare-sign-out-warning').innerText()).toBe(`Studio and Agency: ${warning}`);
       // The sign-in leads (#2866): the token is a step away.
       await cf.getByRole('button', { name: 'Paste a token instead' }).click();
       await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await cf.getByRole('button', { name: 'Connect' }).click();
-      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Connected with an API token');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('using a token');
       expect(await cf.getByTestId('cloudflare-sign-out-warning').count()).toBe(0);
     });
 
@@ -6379,7 +6398,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: "window.__binding = null; window.__connected = ['cloudflare']; window.__signIn = ['cloudflare'];" });
       await showHost('Cloudflare');
       const cf = card('host-panel-cloudflare');
-      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Connected with an API token');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('using a token');
       expect(await cf.getByRole('button', { name: 'Disconnect' }).count()).toBe(1);
       expect(await signInButton('host-panel-cloudflare').count()).toBe(0);
       await cf.getByRole('button', { name: 'Disconnect' }).click();
@@ -6407,15 +6426,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const busy = 'Other programs are using every port the Cloudflare sign-in can come back to. Connect with an API token instead.';
       await page.evaluate(`window.__settleSignIn({ ok: false, code: 'unavailable', message: ${JSON.stringify(busy)}, fallbackUrl: ${JSON.stringify(CLOUDFLARE_TOKEN_TEMPLATE_URL)} })`);
       await expect.poll(() => cf.getByTestId('cloudflare-sign-in-problem').innerText()).toBe(busy);
-      // The token is the way in now: its steps are the main action, and the focus waits in its field.
-      await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+      // The token is the way in now: its steps are the main action, and the focus waits on the first to take.
+      await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('host-step-go') && document.activeElement.textContent.trim()`)).toBe('Create an API token in Cloudflare');
       expect(await isPrimary(cf.getByRole('button', { name: 'Sign in with Cloudflare' }))).toBe(false);
       expect(await tokenLeads('host-panel-cloudflare', 'API token', 'Create an API token in Cloudflare')).toBe(true);
       await cf.getByRole('button', { name: 'Create an API token' }).click();
       await expect.poll(() => calls('open')).toEqual([['open', CLOUDFLARE_TOKEN_TEMPLATE_URL]]);
       await cf.getByLabel('API token', { exact: true }).fill('cf-token-0123456789abcdef');
       await cf.getByRole('button', { name: 'Connect' }).click();
-      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('Connected with an API token');
+      await expect.poll(() => cf.getByTestId('cloudflare-method').innerText()).toBe('using a token');
     });
 
     it('says any other failure with the token offered, and offers to call off another sign-in holding the browser', async () => {
@@ -6449,7 +6468,9 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await button.click();
       await waitingForBrowser();
       await page.evaluate("window.__settleSignIn('reject')");
-      await expect.poll(problem).toBe('The sign-in to Cloudflare could not be started. Connect with an API token instead.');
+      await expect.poll(problem).toBe('The sign-in to Cloudflare could not be started. Paste a token instead.');
+      // Nothing waits now: the token, folded away for the wait, is the way in again and free to use.
+      await cf.getByLabel('API token', { exact: true }).waitFor();
       expect(await tokenHeld('host-panel-cloudflare')).toBe(false);
       await expect.poll(hostsPinned).toBe(false);
     });
@@ -6470,17 +6491,15 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await signInCancel().count()).toBe(0);
       expect(await nf.getByRole('button', { name: 'Cancel', exact: true }).count()).toBe(1);
       await nf.getByLabel('Personal access token', { exact: true }).waitFor();
-      await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+      await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('host-step-go') && document.activeElement.textContent.trim()`)).toBe('Create a token in Netlify');
       await nf.getByRole('button', { name: 'Sign in with Netlify' }).click();
       await waitingForBrowser();
       await expect.poll(hostsPinned).toBe(true);
-      expect(await nf.getByLabel('Personal access token', { exact: true }).getAttribute('readonly')).not.toBeNull();
-      // The add form's own Cancel, beside Test and connect, waits too: the sign-in is called off with its Cancel, whose
-      // answer the card still takes.
-      const addCancel = () => nf.locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true });
-      expect(await addCancel().getAttribute('aria-disabled')).toBe('true');
-      await addCancel().click({ force: true });
-      expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(1);
+      // While the browser is awaited the token steps, and their Cancel, fold away, so nothing pasted races the sign-in:
+      // the wait has its own Cancel and Paste a token instead, and the account is still the one being added.
+      expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
+      expect(await nf.locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true }).count()).toBe(0);
+      expect(await nf.getByTestId('netlify-sign-in').getByRole('button', { name: 'Paste a token instead' }).count()).toBe(1);
       expect(await nf.locator('.host-accounts-heading').innerText()).toBe('Add another Netlify account');
       expect(await nf.innerText()).not.toMatch(/the other account|stays connected/i);
       expect(await nf.getByTestId('host-account-signin').count()).toBe(1);
@@ -6490,10 +6509,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await nf.getByTestId('netlify-sign-in').getByRole('button', { name: 'Cancel' }).click();
       await expect.poll(() => calls('signInCancel')).toEqual([['signInCancel']]);
       await expect.poll(hostsPinned).toBe(false);
-      // The add form's own Cancel works again once the browser is no longer awaited.
-      await addCancel().click();
-      await expect.poll(() => nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
-      expect(await nf.locator('.host-accounts-heading').count()).toBe(0);
+      // The add form's own Cancel, beside the sign-in, works again once the browser is no longer awaited.
+      await nf.getByTestId('netlify-sign-in').getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect.poll(() => nf.locator('.host-accounts-heading').count()).toBe(0);
+      expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
       // Opened again, the sign-in leads, with Cancel beside it until the token is asked for (#3082).
       await nf.getByTestId('host-account-add').click();
       const signInRow = nf.getByTestId('netlify-sign-in');
@@ -6513,11 +6532,14 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await nf.getByRole('button', { name: 'Replace token' }).click();
       await nf.getByLabel('Personal access token', { exact: true }).waitFor();
       expect(await signInButton('publish-netlify').count()).toBe(0);
-      // Two steps (#3082): making the token leads until one is pasted, then Test and connect does; no Cancel, as nothing is added.
+      // Two steps (#3082): making the token leads until one is pasted, then Test and connect does.
       expect(await nf.getByRole('button', { name: /Create a token in Netlify/ }).getAttribute('class')).toContain('btn-primary');
       await nf.getByLabel('Personal access token', { exact: true }).fill('nfp_replacing_token_1234');
       expect(await nf.getByRole('button', { name: 'Test and connect', exact: true }).getAttribute('class')).toContain('btn-primary');
-      expect(await nf.locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true }).count()).toBe(0);
+      // Its Cancel calls the replacement off, with nothing typed kept, back to the refusal and Replace token.
+      await nf.locator('.host-panel-row').getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect.poll(() => nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
+      expect(await nf.getByRole('button', { name: 'Replace token' }).count()).toBe(1);
     });
 
     it('calls off a sign-in still waiting when the dialog closes', async () => {
@@ -6544,20 +6566,21 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       const nf = card('publish-netlify');
       const button = nf.getByRole('button', { name: 'Sign in with Netlify' });
       expect(await isPrimary(button)).toBe(true);
-      // The token is a step away (#2866); asked for, it is held while the browser is awaited.
+      // The token is a step away (#2866); asked for, it folds away again while the browser is awaited.
       expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
       await nf.getByRole('button', { name: 'Paste a token instead' }).click();
       await nf.getByLabel('Personal access token', { exact: true }).waitFor();
-      await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+      await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('host-step-go') && document.activeElement.textContent.trim()`)).toBe('Create a token in Netlify');
       // The sign-in service out of reach: said, and the token is offered instead.
       await button.click();
       await expect.poll(() => nf.getByTestId('netlify-sign-in').innerText()).toContain('Waiting for you to sign in to Netlify in your browser');
-      expect(await nf.getByLabel('Personal access token', { exact: true }).getAttribute('readonly')).not.toBeNull();
+      expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
       await expect.poll(hostsPinned).toBe(true);
       const unreachable = 'Netlify’s sign-in could not be reached. Connect with a personal access token instead.';
       await page.evaluate(`window.__settleSignIn({ ok: false, code: 'unavailable', message: ${JSON.stringify(unreachable)} })`);
       await expect.poll(() => nf.getByTestId('netlify-sign-in-problem').innerText()).toBe(unreachable);
-      await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
+      await nf.getByLabel('Personal access token', { exact: true }).waitFor();
+      await expect.poll(() => page.evaluate(`document.activeElement?.classList.contains('host-step-go') && document.activeElement.textContent.trim()`)).toBe('Create a token in Netlify');
       expect(await isPrimary(button)).toBe(false);
       expect(await tokenLeads('publish-netlify', 'Personal access token', 'Create a token in Netlify')).toBe(true);
 
@@ -6567,7 +6590,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await nf.getByTestId('netlify-sign-in-problem').count()).toBe(0);
       await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));
       await expect.poll(() => nf.getByTestId('netlify-account').innerText()).toBe('Connected as Sam Example');
-      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('signed in through your browser');
       expect(await nf.getByLabel('Personal access token', { exact: true }).count()).toBe(0);
 
       // Signed out, with no warning to say: nothing claims Netlify revoked it (#3396).
@@ -6583,7 +6606,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await button.click();
       await waitingForBrowser();
       await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));
-      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('signed in through your browser');
       await settled();
       expect(await nf.locator('.host-panel-status').innerText()).not.toContain('Signed out');
       // Cloudflare's sign-in is switched off on its own: its card offers the token alone.
@@ -6627,7 +6650,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await nf.getByRole('button', { name: 'Sign in with Netlify' }).click();
       await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
       await page.evaluate(signedIn('netlify', [{ id: 'acc-1', name: 'Test team' }], 'Sam Example'));
-      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Signed in through your browser');
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('signed in through your browser');
       expect(await link.count()).toBe(0);
       expect(await nf.getByRole('alert').count()).toBe(0);
     });
@@ -6635,10 +6658,10 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     it('offers no Replace token for a sign-in Netlify refused', async () => {
       await open({ setup: "window.__signIn = ['netlify']; window.__methods = { netlify: 'oauth' }; window.__listAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the sign-in: it may have been revoked.' };" });
       const nf = card('publish-netlify');
-      await expect.poll(() => nf.getByRole('alert').innerText()).toContain('it may have been revoked');
+      await expect.poll(() => nf.getByRole('alert').innerText()).toBe('Netlify no longer accepts this sign-in. Sign in again to keep publishing.');
       expect(await nf.getByRole('button', { name: 'Replace token' }).count()).toBe(0);
       expect(await nf.getByRole('button', { name: 'Sign out' }).count()).toBe(1);
-      expect(await nf.getByRole('button', { name: 'Try again' }).count()).toBe(1);
+      expect(await nf.getByRole('button', { name: 'Check again', exact: true }).count()).toBe(1);
       // Signed in again from here, with what the sign-in gives away said first.
       expect(await nf.getByTestId('netlify-sign-in-notice').innerText()).toBe('Reaches your whole account.');
       await nf.getByRole('button', { name: 'Sign in again' }).click();
@@ -6649,7 +6672,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       await open({ setup: "window.__binding = null; window.__connected = ['netlify']; window.__signIn = ['netlify'];" });
       await showHost('Netlify');
       const nf = card('publish-netlify');
-      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('Connected with an API token');
+      await expect.poll(() => nf.getByTestId('netlify-method').innerText()).toBe('using a token');
       await nf.getByRole('button', { name: 'Disconnect' }).click();
       await answerDisconnect(page, 'Disconnect');
       await expect.poll(() => nf.locator('.host-panel-status').innerText()).toBe('Disconnected Studio. The token saved on this computer was forgotten; nothing at Netlify was changed.');
@@ -8061,7 +8084,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await boxHeight(page.getByRole('button', { name: 'Create site' }))).toBe(await boxHeight(page.getByRole('textbox', { name: 'Your website’s address' })));
       await chooseDestination(page, 'Vercel');
       const vercelPanel = page.locator('.publish-host:not([hidden])');
-      expect(await boxHeight(vercelPanel.getByRole('button', { name: 'Test and connect' }))).toBe(await boxHeight(vercelPanel.getByLabel('Access token')));
+      expect(await boxHeight(vercelPanel.getByRole('button', { name: 'Test and connect' }))).toBe(await boxHeight(vercelPanel.getByLabel('Access token', { exact: true })));
       expect(await uneven(page)).toEqual([]);
 
       // Static Web server card Folder input and Browse… button match heights too.

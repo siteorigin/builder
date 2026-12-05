@@ -12,10 +12,10 @@ import { api, useStore } from '../store';
 import { goneFromList } from '../lib/hosting-run';
 import { HostSignUp } from '../components/HostPlan';
 import { cancelAdding, confirmDisconnect, connectedAs, HostAccounts, useHostAccount } from '../components/HostAccounts';
-import { connectionMethodText, disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
-import { Spinner } from '../components/ui';
+import { RefreshCw } from 'lucide-react';
+import { disconnectLabel, HostSignIn, useSignOutWarning } from '../components/HostSignIn';
 import type { HostPanelProps } from './PublishPanel';
-import { HeadMark, HostHead, HostLink, HostProblem, HostSiteList, HostTokenForm, HostVerified, leadsWithHandedOver } from './HostPanelParts';
+import { connectedHow, HeadMark, HostBlocked, HostHead, HostLink, HostProblem, HostSiteList, HostStatus, HostTokenForm, leadsWithHandedOver, refusedCause, refusedStatus, replaceIntro } from './HostPanelParts';
 
 interface Problem {
   code: HostingErrorCode;
@@ -156,6 +156,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     from.current = document.activeElement;
     setWorking(what);
     setNote('');
+    setRechecked('');
     if (what !== 'connect') setVerified('');
     // A sign-out's warning, with its link, stays through choosing or making a site with another account, and through a
     // token Netlify refuses: only a connection made (`accept`) or another disconnect says something newer.
@@ -223,7 +224,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       setListProblem(null);
       return;
     }
-    const problem = r ? { code: r.code, message: r.message } : unexpected('Netlify’s sites could not be read. Try again.');
+    const problem = r ? { code: r.code, message: r.message } : unexpected('Netlify’s sites could not be read. Check again.');
     if (problem.code === 'auth-rejected' && connectionId) refuseFor(connectionId, true);
     if (problem.code === 'auth-rejected' || problem.code === 'not-connected') {
       setUser('');
@@ -269,15 +270,16 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   // Where the focus goes once the control that had it is gone, if the author has not moved it elsewhere.
   const root = useRef<HTMLDivElement>(null);
   const tokenField = useRef<HTMLInputElement>(null);
-  const wantFocus = useRef<'token' | 'site' | null>(null);
+  const wantFocus = useRef<'token' | 'steps' | 'site' | null>(null);
   useEffect(() => {
-    // The website's address, which leads (#2866); a site already there is in the fold below it.
-    const site = () => root.current?.querySelector<HTMLInputElement>('.host-panel-create input') ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"])') ?? null;
+    // The website's address, which leads (#2866), unless the site the handover names does; a site already there is in
+    // the fold below it.
+    const site = () => root.current?.querySelector<HTMLElement>('.host-panel-sites button.btn-primary:not([aria-disabled="true"])') ?? root.current?.querySelector<HTMLInputElement>('.host-panel-create input') ?? root.current?.querySelector<HTMLElement>('.host-panel-sites button:not([aria-disabled="true"])') ?? null;
     // Not before the sites are read: the first of them is where to go, not the new site's name.
     if (wantFocus.current === 'site' && sites === null) return;
     // Where the browser sign-in leads, the token's field is folded away: the sign-in's button stands in for it.
     const connectAt = () => tokenField.current ?? root.current?.querySelector<HTMLElement>('[data-testid="netlify-sign-in"] button') ?? null;
-    const el = wantFocus.current === 'token' ? connectAt() : wantFocus.current === 'site' ? site() : null;
+    const el = wantFocus.current === 'token' ? connectAt() : wantFocus.current === 'steps' ? (root.current?.querySelector<HTMLElement>('.host-panel-form .host-step-go.btn-primary') ?? connectAt()) : wantFocus.current === 'site' ? site() : null;
     if (!el || (el as HTMLInputElement).disabled) return;
     wantFocus.current = null;
     const at = document.activeElement;
@@ -333,6 +335,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     setTokenFirst(false);
     setWarning(null);
     setNote('');
+    setRechecked('');
     setSaid(true);
     setMethodSaid(r.connection.accounts.find((a) => a.id === r.connectionId)?.method ?? null);
     wantFocus.current = 'site';
@@ -346,6 +349,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
     if (!mounted.current) return;
     from.current = document.activeElement;
     accept(r);
+    setVerified('Signed in.');
   };
 
   // What Disconnect's answer is checked against: the question may be open while a publish starts or another account is shown.
@@ -412,6 +416,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       if (!mounted.current) return;
       if (!r.ok) {
         setCreateProblem(r.message);
+        nameField.current?.focus();
         // Netlify may have made it without its answer arriving: listed again, it can be chosen rather than made twice.
         if (r.code !== 'invalid') void loadRef.current();
         return;
@@ -426,7 +431,7 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       // Made to publish to: chosen at once.
       const chosen = await setTarget({ provider: 'netlify', accountId: r.site.accountId, kind: 'site', siteId: r.site.id, siteName: r.site.name, mode, ...(teams.find((t) => t.id === r.site.accountId)?.name ? { accountName: teams.find((t) => t.id === r.site.accountId)!.name } : {}), ...withConnection(r.connectionId) });
       if (!mounted.current) return;
-      if (!chosen.ok && chosen.code !== 'live-elsewhere') setCreateProblem(`Netlify made ${r.site.name}, but it could not be chosen. Select Use beside it to try again.`);
+      if (!chosen.ok && chosen.code !== 'live-elsewhere') setCreateProblem(`Netlify made ${r.site.name}, but it could not be chosen. Choose it under Use a site already on Netlify to try again.`);
       else if (chosen.ok) setNote(`Netlify made ${r.site.name}, and this website now publishes to it.`);
       wantFocus.current = 'site';
     } catch {
@@ -472,6 +477,35 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
   const address = netlifySiteName(typed);
   // Another account no longer added (#3082): its form closes, with nothing typed kept, and focus goes back to what opened it.
   const stopAdding = () => (setToken(''), setTokenProblem(''), setTokenFirst(false), cancelAdding(who, root.current));
+  /** Replacing a refused token called off: its form closes, with nothing typed kept, and focus goes back to Replace token. */
+  const stopReplacing = () => {
+    setReplacing(false);
+    setToken('');
+    setTokenProblem('');
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('.host-panel-refused .btn-primary')?.focus());
+  };
+  // Refused, whether a publish or a read of the sites found it: said in the head with what fixes it, the same either way.
+  const refusedShown = refused || (connected && !who.adding && listProblem?.code === 'auth-rejected');
+  // What a list read said, when it isn't that refusal, which the head and its cause already say.
+  const sayList = listProblem && listProblem.code !== 'auth-rejected' ? listProblem : null;
+  // Check again, and what it found when it found nothing changed: said, so a check that changed nothing is not silent.
+  const [rechecked, setRechecked] = useState('');
+  const checking = useRef(false);
+  const checkAgain = () => {
+    if (off || loading) return;
+    setRechecked('');
+    checking.current = true;
+    wantFocus.current = 'site';
+    void load(true);
+  };
+  useEffect(() => {
+    if (!checking.current || loading) return;
+    checking.current = false;
+    // Said only from what this check found: a check that failed for another reason says its own problem instead.
+    if (refusedShown && listProblem?.code === 'auth-rejected') setRechecked(`Checked again: Netlify still refuses the saved ${method === 'oauth' ? 'sign-in' : 'token'}.`);
+  });
+  useEffect(() => setRechecked(''), [connectionId]);
+  const accountName = who.account ? (accountLabels(who.accounts).get(who.account.id) ?? who.account.name) : undefined;
 
   return (
     <div className="host-panel" ref={root} data-testid="publish-netlify">
@@ -479,14 +513,16 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
         mark={<HeadMark provider="netlify" />}
         title="Netlify"
         statusTestId="netlify-account"
-        connected={connected && !replacing}
-        refused={refused}
-        status={!connected ? 'Not connected' : refused ? `Netlify refused the saved ${method === 'oauth' ? 'sign-in' : 'token'}` : who.accounts.length > 1 ? connectedAs(who) : user || teamNames ? `Connected as ${user || teamNames}` : 'Connected'}
+        connected={connected}
+        refused={refusedShown}
+        status={!connected ? 'Not connected' : refusedShown ? refusedStatus('Netlify', method, accountName) : who.accounts.length > 1 ? connectedAs(who) : user || teamNames ? `Connected as ${user || teamNames}` : who.account ? connectedAs(who) : 'Connected'}
         detail={
-          // How it was connected, only where the host offers two ways to (#2866).
-          method && signIn && (
+          // How it was connected, only where the host offers two ways to (#2866); not once it is refused.
+          method &&
+          signIn &&
+          !refusedShown && (
             <span className="faint" data-testid="netlify-method">
-              {connectionMethodText(method)}
+              {connectedHow(method)}
             </span>
           )
         }
@@ -502,35 +538,84 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
       {warning?.revokeUrl && <HostLink url={warning.revokeUrl}>Open authorized applications in Netlify</HostLink>}
 
       {/* One account: adding another is setup that waits until after the site (#2866), at the foot. */}
-      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} />}
+      {connected && (who.accounts.length > 1 || who.adding) && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} headingId={`${ids}-connect`} replacing={replacing} add={false} />}
       {/* A refused token is replaced by another token for that account; a sign-in is always another connection. */}
-      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" notice={connection.browserSignInNotice} disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={setSigningIn} onUseToken={() => (setTokenFirst(true), requestAnimationFrame(() => tokenField.current?.focus()))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
+      {(!connected || (who.adding && !replacing)) && signIn && <HostSignIn provider="netlify" notice={connection.browserSignInNotice} disabled={off} secondary={tokenFirst} onSignedIn={signedIn} onWaiting={(w) => (setSigningIn(w), w && setTokenFirst(false))} onUseToken={() => (setTokenFirst(true), (wantFocus.current = 'steps'))} onCancel={who.adding && !replacing ? stopAdding : undefined} />}
       {(!connected || replacing || who.adding) && (!signIn || tokenFirst || replacing) && (
         <HostTokenForm
           inputId={`${ids}-token`}
           hintId={`${ids}-token-hint`}
           labelledBy={`${ids}-connect`}
           label="Personal access token"
-          intro={replacing ? 'Paste a new personal access token from Netlify to test it and use it in place of the saved one.' : who.adding ? undefined : signIn ? 'Or connect with a personal access token instead, in three steps.' : 'Connect your Netlify account in three steps. A token lets SiteOrigin Builder publish there for you.'}
-          input={<input ref={tokenField} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={off || signingIn} value={token} aria-invalid={!!tokenProblem || undefined} aria-describedby={[...(tokenProblem ? [`${ids}-token-problem`] : []), `${ids}-token-hint`].join(' ')} onChange={(e) => setToken(e.target.value)} />}
+          intro={replacing ? replaceIntro('Netlify', 'personal access token', accountName) : who.adding ? undefined : signIn ? 'Or connect with a personal access token instead, in three steps.' : 'Connect your Netlify account in three steps. A token lets SiteOrigin Builder publish there for you.'}
+          input={<input ref={tokenField} id={`${ids}-token`} className="input" type="password" autoComplete="off" spellCheck={false} placeholder="Paste the token here" readOnly={off || signingIn} value={token} aria-invalid={!!tokenProblem || undefined} aria-describedby={[...(tokenProblem ? [`${ids}-token-problem`] : []), `${ids}-token-hint`].join(' ')} onChange={(e) => (setToken(e.target.value), tokenProblem && e.target.value.trim() && setTokenProblem(''))} />}
           testing={working === 'connect'}
           submitDisabled={off || signingIn}
           secondary={signIn && !tokenFirst && !replacing}
           problem={tokenProblem ? <HostProblem id={`${ids}-token-problem`}>{tokenProblem}</HostProblem> : null}
           token={<HostLink url={NETLIFY_TOKEN_URL}>Create a token in Netlify</HostLink>}
-          tokenNote="Choose New access token, then copy the token Netlify shows."
+          tokenNote="Choose New access token, give it a description and an expiration, then Generate token and copy it."
           // Another account added, or a refused token replaced: two steps, as there is an account already (#3082).
           account={replacing || who.adding ? undefined : <HostSignUp provider="netlify" />}
-          onCancel={who.adding && !replacing ? stopAdding : undefined}
+          onCancel={replacing ? stopReplacing : who.adding ? stopAdding : undefined}
           cancelDisabled={off || signingIn}
           onSubmit={(e) => void connect(e)}
         />
       )}
 
-      {connected && !who.adding && (
+      {connected && !who.adding && !replacing && (
         <>
-          {verified && !listProblem && !replacing && sites && <HostVerified>{verified} {rows.length ? 'Name your website’s address below, or use a site already on Netlify.' : 'Name your website’s address below to create its site.'}</HostVerified>}
-          {teams.length > 1 && (
+          {/* A refusal is said in the head (#3073), its cause once under it, with what fixes it first. */}
+          {refusedShown && (
+            <HostBlocked
+              tone="refused"
+              testId="netlify-refused"
+              actions={
+                // A refused sign-in is signed in again: the same Netlify user keeps this connection (#2633). A browser
+                // sign-in is never replaced by a token.
+                method === 'oauth' && signIn ? (
+                  <HostSignIn
+                    provider="netlify"
+                    label="Sign in again"
+                    notice={connection.browserSignInNotice}
+                    disabled={off}
+                    onSignedIn={signedIn}
+                    onWaiting={setSigningIn}
+                    beside={
+                      <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={checkAgain}>
+                        <RefreshCw size={13} aria-hidden /> Check again
+                      </button>
+                    }
+                  />
+                ) : (
+                  <span className="host-panel-actions host-panel-refused">
+                    {method !== 'oauth' && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        aria-disabled={off || undefined}
+                        onClick={() => {
+                          if (off) return;
+                          setNote('');
+                          setRechecked('');
+                          setReplacing(true);
+                          wantFocus.current = 'steps';
+                        }}
+                      >
+                        Replace token
+                      </button>
+                    )}
+                    <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={checkAgain}>
+                      <RefreshCw size={13} aria-hidden /> Check again
+                    </button>
+                  </span>
+                )
+              }
+            >
+              {refusedCause('Netlify', method, signIn)}
+            </HostBlocked>
+          )}
+          {teams.length > 1 && !refusedShown && (
             <div className="field host-panel-account">
               <label htmlFor={`${ids}-team`}>Team</label>
               <select id={`${ids}-team`} className="select" disabled={off} value={teamId} onChange={(e) => setTeam(e.target.value)}>
@@ -542,35 +627,18 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
               </select>
             </div>
           )}
-          {(listProblem || refused) && (
-            // A refusal is said once, in the account row above (#3073): only what a list read said is said again here.
-            <div className={`host-panel-failure${refused ? ' host-panel-refused' : ''}`}>
-              {listProblem && <HostProblem>{listProblem.message}</HostProblem>}
-              {/* A refused sign-in is signed in again: the same Netlify user keeps this connection (#2633). */}
-              {(refused || listProblem?.code === 'auth-rejected') && method === 'oauth' && signIn && <HostSignIn provider="netlify" label="Sign in again" notice={connection.browserSignInNotice} disabled={off} onSignedIn={signedIn} onWaiting={setSigningIn} />}
+          {/* What a list read said, when it isn't the refusal said above. */}
+          {sayList && (
+            <div className="host-panel-failure">
+              <HostProblem>{sayList.message}</HostProblem>
               <div className="host-panel-actions">
-                {/* A browser sign-in is never replaced by a token. */}
-                {(refused || listProblem?.code === 'auth-rejected') && !replacing && method !== 'oauth' && (
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-disabled={off || undefined}
-                    onClick={() => {
-                      if (off) return;
-                      setReplacing(true);
-                      wantFocus.current = 'token';
-                    }}
-                  >
-                    Replace token
-                  </button>
-                )}
-                <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={() => !off && !loading && void load(true)}>
-                  Try again
+                <button type="button" className="btn" aria-disabled={off || loading || undefined} onClick={checkAgain}>
+                  <RefreshCw size={13} aria-hidden /> Check again
                 </button>
               </div>
             </div>
           )}
-          {teams.length > 0 && (
+          {teams.length > 0 && !refusedShown && (
             <form className="host-panel-create" aria-labelledby={`${ids}-new`} onSubmit={(e) => void create(e)} noValidate>
               <div className="field">
                 <label htmlFor={`${ids}-name`} id={`${ids}-new`}>
@@ -584,7 +652,6 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                       className="input"
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder="Optional name"
                       readOnly={off || readOnly}
                       value={typed}
                       aria-invalid={!!createProblem || undefined}
@@ -604,33 +671,39 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
                     {working === 'create' ? 'Creating…' : 'Create site'}
                   </button>
                 </div>
+                {createProblem && <HostProblem id={`${ids}-create-problem`}>{createProblem}</HostProblem>}
                 <span className="field-hint" id={`${ids}-name-hint`}>
                   {readOnly ? (
                     'This website is open read-only, so no site can be chosen for it.'
-                  ) : address ? (
+                  ) : address && address !== typed.trim() ? (
+                    // Said only where Netlify will make it differ from what was typed.
                     <>
-                      Its address will be <strong data-testid="netlify-new-address">{address}.netlify.app</strong>, free from Netlify. Leave the name empty for Netlify to choose one. You can add your own domain after publishing.
+                      Free address from Netlify:{' '}
+                      <bdi dir="ltr" data-testid="netlify-new-address">
+                        {address}.netlify.app
+                      </bdi>
+                      . You can add your own domain after publishing.
                     </>
                   ) : (
-                    'Free address from Netlify: leave the name empty for Netlify to choose one. You can add your own domain after publishing.'
+                    'Free address from Netlify. Leave it empty and Netlify chooses one. You can add your own domain after publishing.'
                   )}
                 </span>
               </div>
-              {createProblem && <HostProblem id={`${ids}-create-problem`}>{createProblem}</HostProblem>}
             </form>
           )}
-          {sites && (
+          {sites && !refusedShown && (
             <>
               <HostSiteList
                 headId={`${ids}-sites`}
                 host={teams.length > 1 ? `Netlify in ${teams.find((t) => t.id === teamId)?.name ?? 'this team'}` : 'Netlify'}
+                hostName="Netlify"
                 rows={rows}
                 boundId={bound}
                 open={!!gone?.deleted}
                 onUse={(id) => void choose(id)}
                 disabled={off || readOnly || !!asking}
-                empty={!teams.length ? 'This token reaches no Netlify team. Connect one from an account that belongs to a team.' : verified ? '' : teams.length > 1 ? 'This team has no sites yet. Create one above.' : 'This account has no sites yet. Create one above.'}
-                onRefresh={() => void load()}
+                empty={!teams.length ? 'This token reaches no Netlify team. Connect one from an account that belongs to a team.' : teams.length > 1 ? 'This team has no sites yet.' : 'This account has no sites yet.'}
+                onRefresh={checkAgain}
                 refreshDisabled={off || loading}
                 testId="netlify-sites"
               />
@@ -649,20 +722,10 @@ export function NetlifyPanel({ connection, binding, bindings, mode, disabled, re
           )}
         </>
       )}
-      {connected && !replacing && !asking && who.accounts.length <= 1 && !who.adding && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} />}
-      <span className="host-panel-status" role="status">
-        {loading ? (
-          <>
-            <Spinner decorative /> Reading your Netlify sites…
-          </>
-        ) : working === 'connect' ? (
-          <>
-            <Spinner decorative /> Testing the token with Netlify…
-          </>
-        ) : (
-          note
-        )}
-      </span>
+      {/* Testing a token is shown on its button: only announced here. That it worked is shown by the head. Above the
+          foot, with what it is about. */}
+      <HostStatus busy={loading ? 'Reading your Netlify sites…' : undefined} said={(refusedShown && !replacing ? rechecked : '') || (!refusedShown && !replacing ? note : undefined)} quiet={working === 'connect' ? 'Testing the token with Netlify…' : working === 'create' ? 'Creating the site…' : verified && connected && !refusedShown && !listProblem ? `${verified} Connected${user ? ` as ${user}` : ''}.` : undefined} />
+      {connected && !replacing && !refusedShown && !asking && !who.adding && <HostAccounts provider="netlify" host={who} boundId={binding?.connectionId} disabled={off} signIn={signIn} picker={false} />}
     </div>
   );
 }
