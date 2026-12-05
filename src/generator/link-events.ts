@@ -36,7 +36,7 @@ const HELPERS: Readonly<Record<string, string>> = {
 };
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */
-const scriptString = (s: string) => JSON.stringify(s).replace(/[<  ]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** Each added service's call that records an event, in the order Site settings lists them. */
 export function eventCalls(site: Pick<SiteDoc, 'integrations'>): string[] {
