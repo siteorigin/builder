@@ -70,6 +70,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { sha } = await import('../../src/main/project/fsutil');
 const { earlyTakeable, warmForOpen } = await import('../../src/main/runtime/warm-preview');
 const { removeRecent } = await import('../../src/main/settings');
+const { setCloudFiles } = await import('../../src/main/runtime/cloud-files');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
@@ -550,6 +551,34 @@ describe('a project whose open would not start its preview without asking', () =
       expect(running()).toHaveLength(0);
       if (before) expect(files(dir)).toEqual(before);
     });
+
+  // #3413: its files are downloaded by the open, many at once, never read one after another for a card pointed at.
+  it('is never warmed when a cloud drive left some of its files in the cloud only, and reads none of them', async () => {
+    const c = controller();
+    const dir = await recentProject(c, 'offloaded');
+    const looked: string[] = [];
+    const downloaded: string[] = [];
+    setCloudFiles({
+      cloudOnly: async () => false,
+      keepLocal: async () => true,
+      cloudOnlyFiles: async (at, opts) => (looked.push(`${at}${opts?.first ? ' first' : ''}`), [join(at, 'vite.config.js')]),
+      download: async (file) => (downloaded.push(file), true)
+    });
+    const read = vi.spyOn(fsp, 'readFile');
+    try {
+      c.warm(dir);
+      await until(() => !c.isWarm, 'the warm start to give up');
+      expect(looked).toEqual([`${dir} first`]);
+      expect(downloaded).toEqual([]);
+      expect(forkedIn(dir)).toHaveLength(1);
+      expect(existsSync(lockPath(dir))).toBe(false);
+      // Its configuration (trust) was never read.
+      expect(read.mock.calls.filter(([p]) => typeof p === 'string' && p.startsWith(dir))).toEqual([]);
+    } finally {
+      read.mockRestore();
+      setCloudFiles(null);
+    }
+  });
 
   it('is never warmed when it is not in Recent projects', async () => {
     const c = controller();

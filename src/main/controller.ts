@@ -17,7 +17,7 @@ import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { WebServerHostReport } from '@shared/web-server-app';
-import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -234,6 +234,7 @@ import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFo
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
+import { cloudFiles, downloadCloudOnly } from './runtime/cloud-files';
 import { DevServer, buildProject, dependenciesReady, keepToolsLocal, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
@@ -1231,6 +1232,8 @@ export class Controller {
   private openAborts = new Set<AbortController>();
   /** The open whose ZIP file is being unpacked now: the one the unpacking dialog's Cancel means. */
   private unpacking: AbortController | null = null;
+  /** The open whose project's files are being downloaded from a cloud drive now (#3413): the one the downloading dialog's Cancel means. */
+  private downloading: AbortController | null = null;
   /** Project ZIP files are opened one at a time, each after the last has finished or cleaned up. */
   private zipOpens: Promise<unknown> = Promise.resolve();
   /** Previews of the open project's exported websites, one per export. */
@@ -2296,6 +2299,9 @@ export class Controller {
     // carried over from the linked name: that link could since have been pointed at a different folder.
     dir = canonicalDir(dir);
     trace('open', `asked to open ${dir}`);
+    // Before anything of the project is read: its configuration is, next.
+    const offloaded = await this.downloadOffloaded(dir, abort);
+    if (offloaded) return offloaded;
     if (!(await isTrusted(dir, await configHash(dir)))) {
       // The trust prompt names the project, so a manifest that cannot be read (a truncated copy, say) stops here.
       const manifest = await readManifestSummary(dir);
@@ -2387,9 +2393,55 @@ export class Controller {
     return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
   }
 
-  /** The unpacking dialog's Cancel: call off the ZIP file being unpacked (any other open waiting goes on). */
+  /**
+   * The unpacking or downloading dialog's Cancel: call off the ZIP file being unpacked, or the open whose project's
+   * files are being downloaded (any other open waiting goes on).
+   */
   cancelUnpacking() {
     this.unpacking?.abort();
+    this.downloading?.abort();
+  }
+
+  /**
+   * Download the files of the project in `dir` a cloud drive left in the cloud only (#3413), before anything of it is
+   * read: many at once, in seconds, where the open's reads would download them one after another, for minutes. The
+   * dialog counts them (`projects:downloading`), and its Cancel calls the open off. Null when the open goes on, with
+   * nothing to download or all of it down; otherwise what the open answers.
+   */
+  private async downloadOffloaded(dir: string, abort: AbortController): Promise<OpenResult | null> {
+    const began = Date.now();
+    // Sent a few times a second at most, as unpacking is; only this open's own dialog is ever taken away by it.
+    let sent = 0;
+    const progress = (done: number, total: number) => {
+      if (done === 0) {
+        trace('open', `${total} ${total === 1 ? 'file is' : 'files are'} in the cloud only: downloading them first`);
+        this.downloading = abort;
+      }
+      const now = Date.now();
+      if (this.downloading !== abort || (done !== 0 && done !== total && now - sent < 150)) return;
+      sent = now;
+      this.send('projects:downloading', { name: basename(dir), dir, done, total } satisfies Downloading);
+    };
+    let r: Awaited<ReturnType<typeof downloadCloudOnly>>;
+    try {
+      r = await downloadCloudOnly(dir, { signal: abort.signal, onProgress: progress });
+    } finally {
+      if (this.downloading === abort) {
+        this.downloading = null;
+        this.send('projects:downloading', null);
+      }
+    }
+    if (r.state === 'none') return null;
+    if (r.state === 'cancelled') {
+      trace('open', `downloading called off after ${Date.now() - began}ms`);
+      return { ok: false };
+    }
+    if (r.state === 'failed') {
+      trace('open', `downloading failed after ${Date.now() - began}ms, ${r.done} of ${r.total} down: ${relative(dir, r.file)} could not be downloaded`);
+      return { ok: false, message: inFolder('Some of this project’s files are stored only in the cloud, and they could not be downloaded. Check that this Mac is connected to the internet, then open the project again', dir) };
+    }
+    trace('open', `downloaded ${r.total} ${r.total === 1 ? 'file' : 'files'} in ${Date.now() - began}ms`);
+    return null;
   }
 
   /** Its window went: call off every project ZIP file being opened. Before a copy is in place, what it wrote is removed. */
@@ -2415,13 +2467,21 @@ export class Controller {
   }
 
   async trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
+    // Its window going calls off a download of the project's files, as for any open.
+    const abort = new AbortController();
+    this.openAborts.add(abort);
     try {
       const dir = canonicalDir(opened);
       trace('open', `trusted and opening ${dir}`);
+      // Again: a cloud drive may have left files in the cloud only while the trust prompt was up (or it was never asked).
+      const offloaded = await this.downloadOffloaded(dir, abort);
+      if (offloaded) return offloaded;
       await trust(dir, await configHash(dir));
       return await this.openTrusted(dir, { replaces: opts.replaces });
     } catch (e) {
       return { ok: false, message: openFailure(e, opened) ?? `Could not open the project: ${(e as Error).message}` };
+    } finally {
+      this.openAborts.delete(abort);
     }
   }
 
@@ -3091,6 +3151,11 @@ export class Controller {
     warm.dir = dir;
     if (!existsSync(join(dir, MANIFEST_FILE))) return skip('its folder is not there');
     if (unservableProject(dir)) return skip('the folder cannot be served');
+    // Files a cloud drive left in the cloud only are downloaded by the open, many at once and with the author told
+    // (#3413): never by reading them here, one after another, for a card only pointed at.
+    const offloaded = await cloudFiles().cloudOnlyFiles(dir, { first: true });
+    if (offloaded?.length !== 0) return skip(offloaded ? 'files are in the cloud only' : 'its files could not be looked at');
+    if (!live()) return;
     if (!(await isTrusted(dir, await configHash(dir)))) return skip('not trusted');
     if (!live()) return;
     if (!(await dependenciesReady(dir))) return skip('the website tools need setting up');

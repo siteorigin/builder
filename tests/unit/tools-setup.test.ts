@@ -385,7 +385,9 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     drive.refuses = false;
     setCloudFiles({
       cloudOnly: async (dir) => (drive.looks++, drive.evicted.has(dir) && !drive.kept.has(dir)),
-      keepLocal: async (...dirs) => (drive.refuses ? false : (dirs.forEach((d) => drive.kept.add(d)), true))
+      keepLocal: async (...dirs) => (drive.refuses ? false : (dirs.forEach((d) => drive.kept.add(d)), true)),
+      cloudOnlyFiles: async () => [],
+      download: async () => true
     });
   });
   afterEach(() => setCloudFiles(null));
@@ -465,6 +467,23 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
     expect(await darwinCloudFiles.keepLocal(dir, other)).toBe(true);
     const { execFileSync } = await import('node:child_process');
     for (const d of [dir, other]) expect(execFileSync('/usr/bin/xattr', ['-p', SYNC_IGNORE_ATTRIBUTE, d], { encoding: 'utf8' }).trim()).toBe('1');
+  });
+
+  // #3413: the rest of a project, looked at for files in the cloud only and downloaded by reading them through.
+  it.runIf(process.platform === 'darwin')('finds no file in the cloud only in a local project, and reads a file through to download it', async () => {
+    const dir = join(root, 'site');
+    mkdirSync(join(dir, 'src', 'routes'), { recursive: true });
+    writeFileSync(join(dir, 'src', 'routes', '+page.svelte'), '<h1>Hi</h1>');
+    mkdirSync(join(dir, 'node_modules', 'vite'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules', 'vite', 'package.json'), '{}');
+    expect(await darwinCloudFiles.cloudOnlyFiles(dir)).toEqual([]);
+    expect(await darwinCloudFiles.cloudOnlyFiles(dir, { first: true })).toEqual([]);
+    const file = join(dir, 'src', 'routes', '+page.svelte');
+    expect(await darwinCloudFiles.download(file, new AbortController().signal)).toBe(true);
+    expect(await darwinCloudFiles.download(join(dir, 'missing.svelte'), new AbortController().signal)).toBe(false);
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await darwinCloudFiles.download(file, stopped.signal)).toBe(false);
   });
 });
 

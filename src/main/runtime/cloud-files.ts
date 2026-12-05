@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 
@@ -11,12 +11,23 @@ import { join } from 'node:path';
  * own, and its start stalls at "creating the server" with nothing said. So the tools are checked for files left in
  * the cloud only (set up again when they have any), and marked never to be synced, which keeps them on this Mac. So is
  * every other folder the app generates (keepGeneratedLocal): the project's own sources are what a drive is there for.
+ *
+ * The rest of a project is the author's own and stays synced. Left in the cloud only, its files are downloaded before
+ * the project opens, many at a time (downloadCloudOnly, #3413): read by the open, one after another, they took minutes.
  */
 export interface CloudFiles {
   /** Whether any file under `dir` is in the cloud only (`SF_DATALESS`): reading it would download it first. */
   cloudOnly(dir: string): Promise<boolean>;
   /** Mark each of `dirs` never to be synced, and so never left in the cloud only: whether they all are now. */
   keepLocal(...dirs: string[]): Promise<boolean>;
+  /**
+   * The files under `dir` in the cloud only, by path, never through a link, and none of its website tools
+   * (`node_modules`, looked at and set up again on their own: dependenciesReady). With `first`, at most the first one
+   * found. Null when nothing could be looked at.
+   */
+  cloudOnlyFiles(dir: string, opts?: { first?: boolean }): Promise<string[] | null>;
+  /** Download `file`, in the cloud only, by reading it through: whether it was read. Ending `signal` stops it. */
+  download(file: string, signal: AbortSignal): Promise<boolean>;
 }
 
 /** The extended attribute macOS's file provider (iCloud Drive and the drives built on it) leaves unsynced. */
@@ -25,19 +36,50 @@ export const SYNC_IGNORE_ATTRIBUTE = 'com.apple.fileprovider.ignore#P';
 /** Long enough for find to walk a large `node_modules` (about 70ms for 14,000 files); a stalled one says nothing. */
 const LIMIT_MS = 5000;
 
+/** Long enough for find to walk a project's own files and its Git history, which take well under a second. */
+const LIST_LIMIT_MS = 15_000;
+/** A file the drive has not sent in this long is taken as not coming (offline, or refused). */
+const DOWNLOAD_LIMIT_MS = 60_000;
+
 const run = (cmd: string, args: string[]) =>
   new Promise<{ ok: boolean; out: string }>((resolve) => {
     execFile(cmd, args, { timeout: LIMIT_MS, encoding: 'utf8' }, (error, stdout) => resolve({ ok: !error, out: String(stdout ?? '') }));
+  });
+
+/** find's look for files in the cloud only under `dir`, as cloudOnlyFiles describes it. */
+const listCloudOnly = (dir: string, first: boolean) =>
+  new Promise<string[] | null>((resolve) => {
+    const args = ['-P', dir, '-mindepth', '1', '(', '-type', 'd', '-name', 'node_modules', '-prune', ')', '-o', '(', '-type', 'f', '-flags', '+dataless', '-print0', ...(first ? ['-quit'] : []), ')'];
+    execFile('/usr/bin/find', args, { timeout: first ? LIMIT_MS : LIST_LIMIT_MS, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' }, (error, stdout) => {
+      // Each path ends in a NUL: whatever follows the last one is a path cut off by a stop, or nothing.
+      const found = String(stdout ?? '').split('\0');
+      found.pop();
+      // A folder it may not enter is passed over, and the rest still looked at (find exits 1 then); a look that was
+      // stopped (too long, too much) found what it found by then, and nothing found means nothing is known.
+      const finished = !error || (typeof error.code === 'number' && !error.killed);
+      resolve(finished || found.length > 0 ? found : null);
+    });
   });
 
 const darwin: CloudFiles = {
   // find reads each file's flags without opening it, so it downloads nothing; it stops at the first one found.
   cloudOnly: async (dir) => (await run('/usr/bin/find', [dir, '-flags', '+dataless', '-print', '-quit'])).out.trim() !== '',
   // -s: a link is marked itself, never what it points at.
-  keepLocal: async (...dirs) => (await run('/usr/bin/xattr', ['-w', '-s', SYNC_IGNORE_ATTRIBUTE, '1', ...dirs])).ok
+  keepLocal: async (...dirs) => (await run('/usr/bin/xattr', ['-w', '-s', SYNC_IGNORE_ATTRIBUTE, '1', ...dirs])).ok,
+  cloudOnlyFiles: (dir, opts = {}) => listCloudOnly(dir, opts.first === true),
+  // Read to its end by a process of its own: a read waits for the whole file to come down, and one in this process
+  // would hold a thread every file read here shares (libuv's few) for that long, with no way to call it off.
+  download: (file, signal) =>
+    new Promise<boolean>((resolve) => {
+      if (signal.aborted) return resolve(false);
+      const child = spawn('/bin/cat', [file], { stdio: 'ignore', timeout: DOWNLOAD_LIMIT_MS, killSignal: 'SIGKILL', signal });
+      // Stopped (the signal, or too long): an error, or an exit with no code.
+      child.once('error', () => resolve(false));
+      child.once('exit', (code) => resolve(code === 0 && !signal.aborted));
+    })
 };
 
-const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false };
+const elsewhere: CloudFiles = { cloudOnly: async () => false, keepLocal: async () => false, cloudOnlyFiles: async () => [], download: async () => true };
 
 let current: CloudFiles = process.platform === 'darwin' ? darwin : elsewhere;
 
@@ -77,3 +119,56 @@ export function setCloudFiles(files: CloudFiles | null): void {
 
 /** The macOS checks themselves, whatever the platform the tests run on stands in with. */
 export const darwinCloudFiles = darwin;
+
+/** How many files are downloaded at once: about a fifth of a second each, where one at a time takes two seconds each. */
+export const DOWNLOADS_AT_ONCE = 16;
+
+/**
+ * What downloadCloudOnly did: `none` when nothing under the folder is in the cloud only (or nothing could be looked
+ * at), `done` once all `total` files it found have been downloaded, `failed` at the first one that could not be (with
+ * `done` downloaded by then), and `cancelled` when its signal ended while it was downloading.
+ */
+export type CloudDownload = { state: 'none' } | { state: 'done'; total: number } | { state: 'failed'; total: number; done: number; file: string } | { state: 'cancelled' };
+
+/**
+ * Download every file under `dir` a cloud drive left in the cloud only (CloudFiles.cloudOnlyFiles), DOWNLOADS_AT_ONCE
+ * at a time, telling `onProgress` how many of how many are down: first with none, then after each one. At the first
+ * that cannot be downloaded the rest are stopped, as they are when `signal` ends. A file gone since it was found
+ * needs nothing.
+ */
+export async function downloadCloudOnly(dir: string, opts: { signal: AbortSignal; onProgress?: (done: number, total: number) => void }): Promise<CloudDownload> {
+  // The checks this download began with, whatever a test stands in with meanwhile.
+  const drive = current;
+  const files = await drive.cloudOnlyFiles(dir);
+  if (!files?.length) return { state: 'none' };
+  if (opts.signal.aborted) return { state: 'cancelled' };
+  const stop = new AbortController();
+  const off = () => stop.abort();
+  opts.signal.addEventListener('abort', off, { once: true });
+  let next = 0;
+  let done = 0;
+  let failed: string | null = null;
+  const gone = (file: string) => fs.lstat(file).then(() => false, () => true);
+  const lane = async () => {
+    while (!stop.signal.aborted && next < files.length) {
+      const file = files[next++];
+      const ok = (await drive.download(file, stop.signal)) || (!stop.signal.aborted && (await gone(file)));
+      if (stop.signal.aborted) return;
+      if (!ok) {
+        failed = file;
+        stop.abort();
+        return;
+      }
+      opts.onProgress?.(++done, files.length);
+    }
+  };
+  opts.onProgress?.(0, files.length);
+  try {
+    await Promise.all(Array.from({ length: Math.min(DOWNLOADS_AT_ONCE, files.length) }, lane));
+  } finally {
+    opts.signal.removeEventListener('abort', off);
+  }
+  if (failed !== null) return { state: 'failed', total: files.length, done, file: failed };
+  if (opts.signal.aborted) return { state: 'cancelled' };
+  return { state: 'done', total: files.length };
+}

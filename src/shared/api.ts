@@ -723,6 +723,12 @@ export type DamagedProject = { dir: string; reason: string; reveal: string; rece
 export type Unpacking = { name: string; dir: string; folder: string; done: number; total: number };
 
 /**
+ * The files of the project in `dir` (its folder named `name`) that a cloud drive left in the cloud only, being
+ * downloaded before it opens (#3413): `done` of `total` so far.
+ */
+export type Downloading = { name: string; dir: string; done: number; total: number };
+
+/**
  * What creating a project does about its website tools: install them from copies already on this computer, download
  * some of them, or (without a lock to check) possibly download some.
  */
@@ -2371,7 +2377,10 @@ export interface BuilderApi {
      * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.
      */
     keptPicture(dir: string): Promise<{ token: string; type: string; bytes: Uint8Array } | null>;
-    /** Call off a project ZIP file being unpacked: the open then answers { ok: false } and nothing is left behind. */
+    /**
+     * Call off a project ZIP file being unpacked, or the open whose project's files are being downloaded from a cloud
+     * drive: the open then answers { ok: false } and nothing is left behind.
+     */
     cancelOpen(): Promise<void>;
     /**
      * The recent project whose card the pointer or keyboard focus has come to rest on, or null once none is (#1767): its
@@ -3125,6 +3134,8 @@ export interface BuilderApi {
   on(channel: 'hosting:progress', cb: (p: HostingProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
+  /** A project's files in the cloud only are being downloaded before it opens, sent as it starts and as they come (null: done, failed or called off). */
+  on(channel: 'projects:downloading', cb: (d: Downloading | null) => void): () => void;
   /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */
   on(channel: 'projects:opening', cb: (dir: string) => void): () => void;
   on(channel: 'runtime:status', cb: (s: RuntimeState) => void): () => void;
