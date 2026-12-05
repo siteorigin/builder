@@ -42,6 +42,21 @@ base classes (`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-
 A token outside the core is read with a fallback (`var(--so-x, <fallback>)`), so a component placed in another
 theme's site still draws.
 
+Every generated site carries the runtime helpers beside its components, in `src/lib/siteorigin/runtime/`, as
+ordinary site source (`libraryFiles` in `src/generator/index.ts`): `Link.svelte`, `Image.svelte`, `RichText.svelte`,
+`Icon.svelte`, `Table.svelte` and the rest. A component imports them as `../runtime/Table.svelte`.
+
+`Table.svelte` draws a `table` property: `<Table table={timetable} caption="Weekly workshops" rowHeaders />`. It
+gives column and row headers their scopes, scrolls a wide table inside a keyboard-reachable region named by its
+`caption`, else its `label` (the section's heading, say), else the visitor text `tableRegion`, pins the row headings
+(`rowHeaders`, in a table of more than one column) while the rest scrolls, aligns columns to their logical side, keeps figures in their own order on a right-to-left
+page, draws links through `Link.svelte` and lays the table out for print. It takes the table as the component
+receives it, `ResolvedTableValue` in `src/shared/types.ts`: each cell's links resolved to
+`{ href, newTab?, rel?, download? }`, and a link whose target is gone dropped, leaving its words. The stored value,
+`TableValue` (a property's `default` in `pack.json`), holds links as `{ type, target }`, which the table shows as plain
+words: pass what the component's props give it, never the default from its manifest. `class` goes on the region, and
+`--so-table-pin-fill` and `--so-table-pin-text` colour the pinned headings on a section of another tone.
+
 ## Installed and sold themes
 
 - A `.sopack` is a ZIP of one release folder. Settings → Themes installs it (`src/main/packs/install-file.ts`): it is

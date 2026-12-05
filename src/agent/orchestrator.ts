@@ -1142,7 +1142,7 @@ const componentBuildGuidance = (inspect: boolean): string => `Making a new reusa
  * What new source must be to compile (the checks compile in runes mode), said before the first draft so it is not
  * learned from a refused one (#1113). In the instructions, since a grammar-constrained model reads no schema descriptions.
  */
-const CODE_SOURCE_GUIDANCE = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click.`;
+const CODE_SOURCE_GUIDANCE = `Writing a code component's source (component.createCode): it compiles in Svelte 5 runes mode. Take props with let { title = 'Hello' } = $props(); export let, $$props, $$restProps and $: statements are rejected. Keep state that changes in $state(), computed values in $derived() and side effects in $effect(). Handle events with attributes such as onclick={...}, not on:click. Draw a table property with <Table table={...} /> from "../runtime/Table.svelte".`;
 
 /**
  * A code component open in Component Studio (#1410): its source and properties are the whole design, changed for every

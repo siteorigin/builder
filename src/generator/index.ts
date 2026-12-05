@@ -29,6 +29,8 @@ import type {
   PropSchema,
   RepeatNode,
   RepeatSource,
+  ResolvedLink,
+  ResolvedTableValue,
   ListConnection,
   ResponsiveScope,
   StyleProps,
@@ -126,6 +128,7 @@ import { archiveNoindex, archivePages, collectionIndexRoutes, hasArchiveLayout, 
 import { actionWraps, brokenCardKeys, cardKey, isCardLink, isCarouselTrack } from './card-links';
 import { booleanStateGuard, declaredState, overlayProblem, repeatFilterProblem, stateActionProblem } from '@engine/schema';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from './carousel';
+import { TABLE_FILE, TABLE_SVELTE } from './table';
 import { showsPart, type ShellPart } from '@shared/page-shell';
 import { SEARCH_HELPER_FILE, SEARCH_INDEX_FILE, SEARCH_JS, generateSearchIndex, hiddenEverywhere, searchJs, usesSiteSearch } from './search';
 import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, archiveLoopIds, browseIndexFile, browseJs, browsingCollections, generateBrowseIndex, listingBrowse, usesBrowse, type BrowseControls } from './collection-browse';
@@ -394,7 +397,7 @@ function termArchiveRoutesOf(state: ProjectState): Record<string, string> {
  * and `rel` (the whole attribute, security tokens first) only when the author declared a relationship, so a link
  * without one is the object it always was and each component adds `noopener noreferrer` for a new tab itself.
  */
-export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveContext): { href: string; newTab?: boolean; rel?: string; download?: string } | null {
+export function resolveLink(link: LinkValue | null | undefined, ctx: ResolveContext): ResolvedLink | null {
   // A destination that is not text (a hand edit, a theme pack's layout) goes nowhere rather than failing the build.
   if (!link || link.type === 'none' || !link.target || typeof link.target !== 'string') return null;
   let href = '';
@@ -608,7 +611,7 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
  * cells by column ID, as spans whose links are their current destinations (`{ href, newTab?, rel?, download? }`). A
  * link that goes nowhere now (a page made a draft, say) leaves its words. A damaged saved value shows what it can.
  */
-export function resolveTable(value: unknown, ctx: ResolveContext) {
+export function resolveTable(value: unknown, ctx: ResolveContext): ResolvedTableValue {
   const t = value && typeof value === 'object' && !Array.isArray(value) ? (value as { columns?: unknown; rows?: unknown }) : {};
   const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
   // A column at the start says nothing: a table without links reaches code as it is stored.
@@ -619,7 +622,7 @@ export function resolveTable(value: unknown, ctx: ResolveContext) {
     return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
   });
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => ({
-    id: r.id,
+    id: typeof r.id === 'string' ? r.id : '',
     cells: Object.fromEntries(
       columns.map((c) => [
         c.id,
@@ -7265,6 +7268,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/carousel.js`, () => CAROUSEL_JS);
   put(`${RUNTIME_DIR}/${TODAY_FILE}`, () => TODAY_JS);
   put(`${RUNTIME_DIR}/RichText.svelte`, () => RICHTEXT_SVELTE);
+  put(`${RUNTIME_DIR}/${TABLE_FILE}`, () => TABLE_SVELTE);
   if (showsForeignShell(state)) put(`${RUNTIME_DIR}/${SHELL_LANGUAGE_FILE}`, () => SHELL_LANGUAGE_SVELTE);
   put(`${RUNTIME_DIR}/Icon.svelte`, () => iconSvelte());
   put(`${RUNTIME_DIR}/icons.js`, () => file('icons.js', iconsJs));

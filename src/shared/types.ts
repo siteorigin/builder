@@ -502,9 +502,28 @@ export interface TableRow {
   /** One cell per column, keyed by column ID: its words as spans, as one paragraph of rich text holds them (`[]` when empty). */
   cells: Record<string, RichSpan[]>;
 }
+/** A table as it is stored in a document. A component receives it resolved (`ResolvedTableValue`). */
 export interface TableValue {
   columns: TableColumn[];
   rows: TableRow[];
+}
+/** A link as a component receives it: where it goes now, never the stored `{ type, target }` (resolveLink). */
+export interface ResolvedLink {
+  href: string;
+  newTab?: boolean;
+  rel?: string;
+  download?: string;
+}
+/** A cell's span as a component receives it: its link resolved, or dropped (the words kept) when it goes nowhere now. */
+export type ResolvedTableSpan = Omit<RichSpan, 'link'> & { link?: ResolvedLink };
+/**
+ * A table as a component receives it, and as the site runtime's Table.svelte takes it (resolveTable): every column
+ * (`align` only when not at the start), and every row's cells by column ID with their links resolved. The stored
+ * `TableValue` keeps links as `{ type, target }`, which the runtime's Link cannot follow: pass this, never that.
+ */
+export interface ResolvedTableValue {
+  columns: Array<{ id: string; label: string; align?: TableAlign }>;
+  rows: Array<{ id: string; cells: Record<string, ResolvedTableSpan[]> }>;
 }
 export interface TableProp extends PropBase {
   type: 'table';
