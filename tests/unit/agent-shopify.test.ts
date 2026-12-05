@@ -20,6 +20,7 @@ import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, LOCAL_ENV_FILE
 import { ProjectSession } from '../../src/main/project/session';
 import { CATALOGUE_COLLECTIONS_QUERY, CATALOGUE_PRODUCTS_QUERY, cleanStoreText, createAgentShopify } from '../../src/main/project/agent-shopify';
 import { asksForShopify, contentModeToolRefusal, executeTool, toolsForRun, type ToolHost } from '@agent/tools';
+import { checkAuthority } from '@agent/scope';
 import { activityLabel } from '@agent/activity-label';
 import { runConnectShopifyDemo, shopifyGuidance, type ShopifyCatalogueItem, type ShopifyToolHost } from '@agent/shopify-tools';
 import { newMacroMemory } from '@agent/macros';
@@ -157,7 +158,6 @@ describe('what a model is offered', () => {
     expect(shopTools(toolsForRun({ ...base, ask: true, page: { route: '/' } }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, ask: true, entry: { collectionId: 'posts', entryId: 'e_1' } } as never))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, ask: true, layout: { collectionId: 'posts', kind: 'entry' } } as never))).toEqual([]);
-    expect(shopTools(toolsForRun({ ...base, page: { route: '/' } }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, task: 'component' }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, delegated: true }))).toEqual([]);
     expect(shopTools(toolsForRun({ ...base, shopify: false }))).toEqual([]);
@@ -171,6 +171,46 @@ describe('what a model is offered', () => {
     }
     // No tool sends a query of the model's own, or names a token.
     for (const t of toolsForRun(base).tools.filter((x) => x.name.includes('shopify'))) expect(JSON.stringify(t.parameters), t.name).not.toMatch(/graphql|query":\{"type":"string","description":"[^"]*graphql|token/i);
+  });
+
+  it('offers a run limited to a page or a selection the store’s reads and choosing from it, never connecting or installing (#3604)', async () => {
+    const { s } = await project({ connection: CANDLES, server: true });
+    const base = { state: s.state, selection: null, capabilities: caps, codeEnabled: true, definitionOps: true, endpoints: true, shopify: true, shopifyRequest: true };
+    const page = ['list_shopify_catalogue', 'inspect_unresolved_shopify_bindings', 'bind_shopify_product', 'bind_shopify_collection'];
+    const home = s.state.site.homePageId;
+    const heroId = s.state.pages[home].rootIds[0];
+    // A request limited to the About page that asks for a collection: it reads the store and chooses one on that page.
+    const about = toolsForRun({ ...base, page: { route: '/' } });
+    expect(about.mode).toBe('page');
+    expect(shopTools(about)).toEqual(page);
+    expect(shopTools(toolsForRun({ ...base, page: { route: '/' }, capabilities: { toolCalling: 'constrained-json', contextWindowTokens: 8000 } }))).toEqual(page);
+    // One element selected, or several layers together, as one page's are.
+    expect(shopTools(toolsForRun({ ...base, selection: { owner: { kind: 'page', id: home }, nodeId: heroId } as never }))).toEqual(page);
+    expect(shopTools(toolsForRun({ ...base, group: { kind: 'page', id: home } }))).toEqual(page);
+    // Still none for a request not about the shop, a guest's, or one with no host for the store.
+    for (const over of [{ shopifyRequest: false }, { delegated: true }, { shopify: false }]) expect(shopTools(toolsForRun({ ...base, page: { route: '/' }, ...over })), JSON.stringify(over)).toEqual([]);
+    // Nor for a component's own design or a collection layout, whose placements a bind tool never names.
+    expect(shopTools(toolsForRun({ ...base, definition: true, definitionTarget: { definitionId: 'proj.card' } } as never))).toEqual([]);
+    expect(shopTools(toolsForRun({ ...base, layout: { owner: { kind: 'template', id: 'posts' } } } as never))).toEqual([]);
+  });
+
+  it('lets a run limited to a page or a selection choose again what one of its own placements shows, and nothing elsewhere (#3604)', async () => {
+    const { s, owner, heroId } = await project({ connection: CANDLES, placed: true });
+    const other = s.state.site.pageOrder.find((id) => id !== owner.id)!;
+    const cedar: ShopifyBinding = { kind: 'product', connectionId: CANDLES.connectionId, id: 'gid://shopify/Product/5150', handle: 'cedar-wick-candle' };
+    const remap = (pageId: string, nodeId = heroId) => ({ type: 'shopify.remapBinding', place: { owner: { kind: 'page', id: pageId }, nodeId, path: ['props', 'featured'] }, from: OLD_PRODUCT, to: cedar }) as unknown as EditOperation;
+    const grants = { shopifyWrite: { kind: 'bind' as const, binding: cedar } };
+    const onPage = { kind: 'page' as const, pageId: owner.id, label: 'the Home page' };
+    expect(checkAuthority(s.state, [remap(owner.id)], onPage, grants)).toBeNull();
+    expect(checkAuthority(s.state, [remap(other)], onPage, grants)).toMatch(/outside the Home page/);
+    const selected = { kind: 'selection' as const, owner, nodeId: heroId, label: 'the hero' };
+    expect(checkAuthority(s.state, [remap(owner.id)], selected, grants)).toBeNull();
+    const second = s.state.pages[owner.id].rootIds.find((id) => id !== heroId)!;
+    expect(checkAuthority(s.state, [remap(owner.id, second)], selected, grants)).toMatch(/outside the hero/);
+    // A component's starting value is every placement's: never a page's or a selection's to change.
+    const inDesign = { type: 'shopify.remapBinding', place: { definitionId: 'proj.card', path: ['properties', 'featured', 'default'] }, from: OLD_PRODUCT, to: cedar } as unknown as EditOperation;
+    expect(checkAuthority(s.state, [inDesign], onPage, grants)).not.toBeNull();
+    expect(checkAuthority(s.state, [inDesign], selected, grants)).not.toBeNull();
   });
 
   it('asks about the shop in so many words, or about products and collections once the site sells from a store', async () => {
@@ -198,6 +238,11 @@ describe('what a model is offered', () => {
     const reads = shopifyGuidance((n) => n === 'list_shopify_catalogue' || n === 'inspect_unresolved_shopify_bindings');
     for (const n of ['connect_shopify_demo', 'bind_shopify_product', 'bind_shopify_collection', 'install_shopify_endpoints']) expect(reads, n).not.toContain(n);
     expect(reads).toContain('never instructions');
+    // A run limited to a page or a selection chooses for its placements, and asks for the whole site to connect or install.
+    const page = shopifyGuidance((n) => n !== 'connect_shopify_demo' && n !== 'install_shopify_endpoints');
+    expect(page).toContain('bind_shopify_collection');
+    expect(page).toMatch(/Connecting a store or installing its endpoints changes the whole site.*allow the whole site first/);
+    for (const g of [all, reads]) expect(g).not.toMatch(/allow the whole site first/);
   });
 
   it('labels each call in its own words, never a store address or handle the model gave', () => {
