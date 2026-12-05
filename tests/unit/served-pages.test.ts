@@ -75,6 +75,25 @@ describe('the relay’s refusals', () => {
     expect(await isPage(DOCUMENT, 'POST')).toBe(false);
   });
 
+  it('leave the bare address to the home page, which says what the relay is and how a session works', async () => {
+    const home = await relay.http('/', { headers: DOCUMENT });
+    expect(home.status).toBe(200);
+    expect(home.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(home.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(home.headers.get('x-content-type-options')).toBe('nosniff');
+    const html = await home.text();
+    expect(html).toContain('<h1>relay.test</h1>');
+    expect(html).toContain('<code>relay.test/s/</code>');
+    expect(html).toContain('src="http://relay.test/_viewer/mark.svg"');
+    expect(html).not.toMatch(/<script|noindex/);
+    // Every client gets the page, not only a browser asking for one; HEAD gets its headers, and nothing else is allowed.
+    expect((await relay.http('/')).status).toBe(200);
+    const head = await relay.http('/', { method: 'HEAD' });
+    expect([head.status, await head.text()]).toEqual([200, '']);
+    const post = await relay.http('/', { method: 'POST' });
+    expect([post.status, post.headers.get('allow')]).toEqual([405, 'GET, HEAD']);
+  });
+
   it('are a page for a browser and the same line as before for anything else, chosen by the request', async () => {
     const page = await relay.http('/s/not-a-room', { headers: DOCUMENT });
     expect(page.status).toBe(404);
@@ -92,7 +111,7 @@ describe('the relay’s refusals', () => {
     expect(text.headers.get('vary')).toBe('Sec-Fetch-Dest, Accept');
     expect(await text.text()).toBe('Not found.\n');
 
-    expect(await (await relay.http('/', { headers: DOCUMENT })).text()).toContain('<h1>Page not found</h1>');
+    expect(await (await relay.http('/nothing-here', { headers: DOCUMENT })).text()).toContain('<h1>Page not found</h1>');
     const head = await relay.http('/s/not-a-room', { method: 'HEAD', headers: DOCUMENT });
     expect([head.status, head.headers.get('content-type'), await head.text()]).toEqual([404, 'text/html; charset=utf-8', '']);
     // A socket's address opened in a tab keeps its own status. (The runtime drops the hop-by-hop Upgrade header from
