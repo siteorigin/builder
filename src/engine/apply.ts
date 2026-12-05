@@ -4046,10 +4046,12 @@ function madeDarkPalette(state: ProjectState) {
  * Every theme style back to its theme value, with a dark palette made from the light one (shown or kept while the site
  * has one palette) made again from the restored colours; colours only staged for a first one stay staged. It is one
  * step because no order of single changes is safe: a light reset can loop through the old dark palette's links, and a
- * palette made before the resets has the old colours. Only the end state is checked.
+ * palette made before the resets has the old colours. Only the end state is checked. The site's own motion style goes
+ * too, so it shows its theme's again (catalogue/motion.ts).
  */
 function tokenResetAll(state: ProjectState): OpResult {
   for (const t of getTheme(state.site.themeId).tokens) delete state.tokens.overrides[t.id];
+  delete state.tokens.motion;
   if (state.tokens.darkOverrides && !state.tokens.darkPending) state.tokens.darkOverrides = madeDarkPalette(state);
   assertNoTokenCycles(state);
   return {};

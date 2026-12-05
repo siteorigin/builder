@@ -3,18 +3,18 @@
  * generator, Site styles, the Inspector and the AI all read.
  *
  * An explicit choice on the node or placement comes first, `none` included. Then the design's own choice for its root
- * (a placement's), `none` included. Then the site's motion style (TokensDoc `motion`, shared/motion.ts), which reaches
+ * (a placement's), `none` included. Then the site's motion style (its own, else its theme's default: catalogue/motion.ts), which reaches
  * only the top-level sections of a page or of a collection's entry or archive layout (#3506): never the shared header
  * or footer, a design's nodes, or anything nested (cards, list items, a section's containers).
  */
 import type { AppearPreset, ComponentDefinition, ElementNode, EntranceEffect, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { isAppearPreset } from '@shared/types';
-import { siteMotion } from '@shared/motion';
+import { effectiveMotion } from '@catalogue/motion';
 import { EngineError, designEntrance, entranceCapable, getTree } from './tree';
 
 /**
  * Where an entrance comes from: chosen on the node or placement (`node`), turned off there (`off`), the design's
- * choice for its root (`design`), or the site's motion style (`site`).
+ * choice for its root (`design`), or the site's motion style (`site`), whether the site's own or its theme's default.
  */
 export type EntranceSource = 'node' | 'off' | 'design' | 'site';
 
@@ -105,7 +105,7 @@ function entranceNode(state: ProjectState, owner: OwnerRef, nodeId: string): Fou
 function inherited(state: ProjectState, owner: OwnerRef, { tree, node, def }: Found): EntranceResolution {
   const design = node.kind === 'instance' ? designEntrance(state, def) : undefined;
   if (design) return design === 'none' ? { preset: undefined, source: 'design' } : { preset: design, source: 'design' };
-  const motion = siteMotion(state.tokens);
+  const motion = effectiveMotion(state);
   if (!motion || !takesSiteMotion(state, owner, tree, node)) return NOTHING;
   return motion.entrance === 'none' ? { preset: undefined, source: 'site' } : { preset: motion.entrance, source: 'site' };
 }

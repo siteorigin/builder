@@ -20,6 +20,10 @@ import { APPEAR_FILE, appearCss } from '@generator/appear';
 import { MOTION_FILE, importsMotion, motionCss, motionJs, usesMotion } from '@generator/motion';
 import { generateComponentPreview } from '@generator/preview';
 import { checkSvelteSource } from '../../src/main/codecheck';
+import { withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const MOTION = `${RUNTIME_DIR}/${MOTION_FILE}`;
 const SITE_CSS = `${STYLES_DIR}/site.css`;

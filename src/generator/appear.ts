@@ -1,7 +1,7 @@
 import type { AppearPreset, ComponentDefinition, MotionSpeed, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { APPEAR_PRESETS, IMAGE_APPEAR_PRESETS, REVEAL_EDGES, TEXT_APPEAR_PRESETS, isAppearPreset, isImageAppearPreset, revealPreset, type RevealEdge } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
-import { siteMotion } from '@shared/motion';
+import { effectiveMotion } from '@catalogue/motion';
 import { hasArchivePages, hasDetailPages, siteEntries } from '@shared/collections';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { derived, isTracked } from './cache';
@@ -156,9 +156,9 @@ export function appearTimingCss(speed: MotionSpeed = 'standard'): string {
   return `:root { --so-appear-duration: ${duration}ms; --so-appear-step: ${step}ms; }`;
 }
 
-/** The site's speed (standard while it has no motion style). */
+/** The site's speed, its own or its theme's (standard while it has neither). */
 export function siteMotionSpeed(state: ProjectState): MotionSpeed {
-  return once(state, 'appearSpeed', (s) => siteMotion(s.tokens)?.speed ?? 'standard');
+  return once(state, 'appearSpeed', (s) => effectiveMotion(s)?.speed ?? 'standard');
 }
 
 /** The entrance rules at the site's speed. */
@@ -188,7 +188,7 @@ export function siteEntrances(state: ProjectState, owner: OwnerRef): Readonly<Re
 }
 
 function ownerSiteEntrances(state: ProjectState, owner: OwnerRef): Record<string, AppearPreset> {
-  const motion = siteMotion(state.tokens);
+  const motion = effectiveMotion(state);
   if (!motion || motion.entrance === 'none') return {};
   const tree = siteMotionTree(state, owner);
   if (!tree) return {};

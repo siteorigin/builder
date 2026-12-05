@@ -1,6 +1,6 @@
 /**
  * Site styles > Motion (#3507): the site's entrance style and speed, each choice one edit and one undo step, keeping the
- * other. The real panel and store run in a real browser; what the panel sends is applied by a real project session.
+ * other, and the theme's default motion (#3510) shown as the theme's until the site has its own. The real panel and store run in a real browser; what the panel sends is applied by a real project session.
  */
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -77,7 +77,15 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
   let page: Page;
   let errors: string[];
   let dir: string;
-  const packs = JSON.stringify(listThemes()).replace(/</g, '\\u003c');
+  // Beside them, Foundation under another ID without a default motion style (#3510): what a theme without one shows.
+  const foundation = listThemes().find((t) => t.id === 'foundation')!;
+  // and one designed to fade in slowly.
+  const packs = JSON.stringify([...listThemes(), { ...foundation, id: 'still', name: 'Still', defaults: {} }, { ...foundation, id: 'calm', name: 'Calm', defaults: { motion: { entrance: 'fade', speed: 'leisurely' } } }]).replace(/</g, '\\u003c');
+  const onTheme = (themeId: string, motion?: ProjectState['tokens']['motion']): ProjectState => {
+    const s = createStarterState('business', 'Test Studio', false);
+    return { ...s, site: { ...s.site, themeId }, tokens: { ...s.tokens, ...(motion ? { motion } : {}) } };
+  };
+  const stillSite = () => onTheme('still');
 
   beforeAll(async () => {
     [built, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -123,10 +131,24 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     return page.evaluate<Call>('window.calls[0]');
   };
 
-  it('offers each entrance and speed, showing none at standard speed on a site with no motion style', async () => {
+  const source = () => page.locator('.ss-motion-source');
+  const reset = () => page.getByRole('button', { name: "Set Motion back to the theme's motion, Lift, Standard speed" });
+
+  it('shows the theme’s default motion on a site without a style of its own, named as the theme’s (#3510)', async () => {
     await show(createStarterState('business', 'Test Studio', false));
+    await expect.poll(() => entrance().inputValue()).toBe('lift');
+    expect(await speed().inputValue()).toBe('standard');
+    expect(await source().getAttribute('data-motion-source')).toBe('theme');
+    expect(await source().innerText()).toMatch(/^Foundation’s default motion\. Change it here, or choose None to turn it off\.$/);
+    expect(await reset().count()).toBe(0);
+  });
+
+  it('offers each entrance and speed, showing none at standard speed on a site whose theme has no motion style', async () => {
+    await show(stillSite());
     await expect.poll(() => entrance().inputValue()).toBe('none');
     expect(await speed().inputValue()).toBe('standard');
+    // Nothing to name or go back to.
+    expect(await source().count()).toBe(0);
     expect(await entrance().locator('option').allTextContents()).toEqual(['None', 'Fade', 'Lift', 'Subtle scale']);
     expect(await speed().locator('option').allTextContents()).toEqual(['Brisk', 'Standard', 'Leisurely']);
     const section = page.locator('[data-section="tok-motion"]');
@@ -138,11 +160,12 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
     const start = session.historyInfo().entries.length;
     await show(session.state);
+    // From the theme's Lift at the standard speed: a speed alone keeps its entrance, and None turns it off.
     const steps = [
-      [entrance, 'lift', { entrance: 'lift', speed: 'standard' }, 'Change entrance style'],
       [speed, 'brisk', { entrance: 'lift', speed: 'brisk' }, 'Change motion speed'],
       [entrance, 'none', { entrance: 'none', speed: 'brisk' }, 'Change entrance style'],
-      [speed, 'leisurely', { entrance: 'none', speed: 'leisurely' }, 'Change motion speed']
+      [speed, 'leisurely', { entrance: 'none', speed: 'leisurely' }, 'Change motion speed'],
+      [entrance, 'fade', { entrance: 'fade', speed: 'leisurely' }, 'Change entrance style']
     ] as const;
     for (const [select, value, motion, label] of steps) {
       const [batch, opts] = await choose(select(), value);
@@ -157,19 +180,80 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
       await expect.poll(() => select().inputValue()).toBe(value);
     }
     expect(session.historyInfo().entries.length).toBe(start + 4);
-    for (const [e, s] of [['none', 'brisk'], ['lift', 'brisk'], ['lift', 'standard'], ['none', 'standard']]) {
+    for (const [e, s] of [['none', 'leisurely'], ['none', 'brisk'], ['lift', 'brisk'], ['lift', 'standard']]) {
       expect((await session.undo()).ok).toBe(true);
       await show(session.state, session.revision);
       await expect.poll(() => entrance().inputValue()).toBe(e);
       expect(await speed().inputValue()).toBe(s);
     }
     expect(session.state.tokens.motion).toBeUndefined();
+    expect(await source().getAttribute('data-motion-source')).toBe('theme');
+  });
+
+  it('puts the theme’s motion back once the site has its own, in one undoable edit (#3510)', async () => {
+    const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
+    await show(session.state);
+    const [off, offOpts] = await choose(entrance(), 'none');
+    expect((await session.apply(off, offOpts)).ok).toBe(true);
+    await answer(session.state, session.revision);
+    await expect.poll(() => source().getAttribute('data-motion-source')).toBe('site');
+    expect(await source().innerText()).toContain('Changed from Foundation’s default (Lift, Standard speed).');
+    await page.evaluate('window.calls.length = 0');
+    await reset().click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    const [batch, opts] = await page.evaluate<Call>('window.calls[0]');
+    expect(batch.operations).toEqual([{ type: 'token.setMotion', motion: null }]);
+    expect(batch.expectedRevision).toBe(session.revision);
+    expect(opts.label).toBe('Use the theme’s motion');
+    const history = session.historyInfo().entries.length;
+    expect((await session.apply(batch, opts)).ok).toBe(true);
+    expect(session.state.tokens.motion).toBeUndefined();
+    expect(session.historyInfo().entries.length).toBe(history + 1);
+    await answer(session.state, session.revision);
+    await expect.poll(() => entrance().inputValue()).toBe('lift');
+    expect(await source().getAttribute('data-motion-source')).toBe('theme');
+    expect(await reset().count()).toBe(0);
+  });
+
+  it('keeps the theme’s own speed when only the entrance changes, and the theme’s entrance when only the speed does (#3510)', async () => {
+    await show(onTheme('calm'));
+    await expect.poll(() => entrance().inputValue()).toBe('fade');
+    expect(await speed().inputValue()).toBe('leisurely');
+    expect(await source().innerText()).toContain('Calm’s default motion.');
+    expect((await choose(entrance(), 'lift'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'leisurely' } }]);
+    // Answered without the edit landing (refused elsewhere), so the next choice starts from the theme's again.
+    await answer(onTheme('calm'), 1);
+    expect((await choose(speed(), 'brisk'))[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }]);
+  });
+
+  it('offers to remove a style of the site’s own on a theme that declares none (#3510)', async () => {
+    await show(onTheme('still', { entrance: 'fade', speed: 'brisk' }));
+    await expect.poll(() => entrance().inputValue()).toBe('fade');
+    expect(await source().getAttribute('data-motion-source')).toBe('site');
+    expect(await source().innerText()).toContain('Set for this site; Still has no motion of its own.');
+    await page.evaluate('window.calls.length = 0');
+    await page.getByRole('button', { name: "Set Motion back to the theme's motion, none" }).click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    expect((await page.evaluate<Call>('window.calls[0]'))[0].operations).toEqual([{ type: 'token.setMotion', motion: null }]);
+  });
+
+  it('lists the site’s own motion in Review, beside the styles Reset all puts back (#3510)', async () => {
+    await show(onTheme('foundation', { entrance: 'none', speed: 'brisk' }));
+    const changes = page.locator('.ss-changes');
+    await expect.poll(() => changes.locator('strong').innerText()).toBe('1 changed');
+    await changes.getByRole('button', { name: 'Review' }).click();
+    const row = page.locator('.ss-review li', { hasText: 'Motion' });
+    expect(await row.innerText()).toContain('None, Brisk speed · theme Lift, Standard speed');
+    await page.evaluate('window.calls.length = 0');
+    await page.getByRole('button', { name: 'Reset all to Foundation' }).click();
+    await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
+    expect((await page.evaluate<Call>('window.calls[0]'))[0].operations).toEqual([{ type: 'token.resetAll' }]);
   });
 
   it('keeps a choice made before the one before it is saved', async () => {
     const session = await ProjectSession.create(dir, createStarterState('business', 'Test Studio', false));
     await show(session.state);
-    await entrance().selectOption('lift');
+    await entrance().selectOption('fade');
     await speed().selectOption('brisk');
     const sent = (i: number) => page.evaluate<Call>(`window.calls[${i}]`);
     await expect.poll(() => page.evaluate('window.calls.length')).toBe(1);
@@ -178,9 +262,9 @@ describe.skipIf(!browserInstalled)('Site styles’ Motion (#3507)', { timeout: 6
     await answer(session.state, session.revision);
     await expect.poll(() => page.evaluate('window.calls.length')).toBe(2);
     const second = await sent(1);
-    expect(second[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'lift', speed: 'brisk' } }]);
+    expect(second[0].operations).toEqual([{ type: 'token.setMotion', motion: { entrance: 'fade', speed: 'brisk' } }]);
     expect((await session.apply(second[0], second[1])).ok).toBe(true);
     expect((await session.undo()).ok).toBe(true);
-    expect(session.state.tokens.motion).toEqual({ entrance: 'lift', speed: 'standard' });
+    expect(session.state.tokens.motion).toEqual({ entrance: 'fade', speed: 'standard' });
   });
 });

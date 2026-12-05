@@ -8,8 +8,8 @@ import { validateRoute } from '@shared/routes';
 import { promises as fs, type Stats } from 'node:fs';
 import { join, relative, sep, isAbsolute } from 'node:path';
 import { z } from 'zod';
-import type { ComponentDefinition, GraphNode, ProjectState } from '@shared/types';
-import { COMPONENT_CATEGORIES, LIST_FEEDS, SCHEMA_VERSION, SLOT_PRIMITIVES, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
+import type { AppearPreset, ComponentDefinition, GraphNode, MotionSpeed, ProjectState } from '@shared/types';
+import { APPEAR_PRESETS, COMPONENT_CATEGORIES, LIST_FEEDS, MOTION_SPEEDS, SCHEMA_VERSION, SLOT_PRIMITIVES, conditionRef, isBinding, isStateRef, slotChildren } from '@shared/types';
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_MANIFEST, PACK_VERSION_RE, type PackManifest, type ThemePack } from '@catalogue/pack';
 import { PACK_SIGNATURE, checkPackSignature } from './signing';
@@ -213,7 +213,13 @@ const manifestSchema = z.strictObject({
   styleVariations: z.array(styleVariation).max(60).optional(),
   collectionLayouts: z.array(collectionLayout).max(200).optional(),
   media: z.array(media).max(1000).optional(),
-  defaults: z.strictObject({ siteKit: CONTENT_ID.optional(), entryLayout: CONTENT_ID.optional() }).optional(),
+  defaults: z
+    .strictObject({
+      siteKit: CONTENT_ID.optional(),
+      entryLayout: CONTENT_ID.optional(),
+      motion: z.strictObject({ entrance: z.enum(['none', ...APPEAR_PRESETS] as ['none', ...AppearPreset[]]), speed: z.enum(MOTION_SPEEDS as [MotionSpeed, ...MotionSpeed[]]) }).optional()
+    })
+    .optional(),
   switchFamily: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).optional(),
   previews: z.record(ID, previews).optional(),
   files: z.record(file, z.strictObject({ size: z.number().int().nonnegative(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }))

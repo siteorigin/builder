@@ -23,7 +23,10 @@ import { staticHtmlVerdict } from '@generator/static-pages';
 import { placementFields } from '@agent/placement-fields';
 import { nodeFields } from '@agent/selection';
 import { managedComponentSchema } from '@agent/managed-component';
-import { projectDesign } from './fixtures/packs';
+import { projectDesign, withoutThemeMotion } from './fixtures/packs';
+
+// What these tests check stands apart from the motion style Foundation gives a site without its own (#3510).
+withoutThemeMotion();
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 const owner = (s: ProjectState): OwnerRef => ({ kind: 'page', id: s.site.homePageId });
