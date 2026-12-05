@@ -300,9 +300,10 @@ export interface PackagePlan {
 /**
  * Plan the package for one project component: its definitions as they are now, the site styles they use and the
  * library images they show. Fails, saying why, when the component can't travel. The caller reads the images' bytes
- * into `pkg.images`.
+ * into `pkg.images`. `asHere` plans it as the project has it, for its fingerprint (#3468): its links to this site's
+ * pages stay, and code naming a library file by its address is no refusal, so what the project has decides alone.
  */
-export function planComponentPackage(state: ProjectState, rootId: string, app?: string): PackagePlan {
+export function planComponentPackage(state: ProjectState, rootId: string, app?: string, asHere = false): PackagePlan {
   const root = own(state.components, rootId) ?? fail('That component is no longer in this project.');
   if (root.owner !== 'project') fail(`${quoted(root.name)} comes with the theme. Export your own components, or a copy of this one.`);
   const defs = packageClosure(state, rootId).map(clone);
@@ -323,14 +324,14 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file].flatMap((f) => (typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []))
   );
   for (const def of defs) {
-    const hit = def.kind === 'code' && files.find((f) => def.source?.includes(f.url));
+    const hit = !asHere && def.kind === 'code' && files.find((f) => def.source?.includes(f.url));
     if (hit) fail(`The code of ${quoted(def.name)} shows ${quoted(hit.name)} from this site's library by its address, which a package can't carry. Give the component an image property for it instead.`);
   }
   const notes: string[] = [];
   // A required link left with nowhere to go would make a package that no site can take; a problem the definitions
   // already had is not the package's.
   const had = new Set(definitionRequiredProblems(state, defs).map((p) => p.key));
-  const links = defs.reduce((n, d) => n + siteLinks(d, true), 0);
+  const links = asHere ? 0 : defs.reduce((n, d) => n + siteLinks(d, true), 0);
   const emptied = links ? definitionRequiredProblems(state, defs).find((p) => !had.has(p.key)) : undefined;
   if (emptied) fail(`${emptied.message} It goes to this site's own page or document, which a package can't carry. Give it a web address first, or make it optional.`);
   if (links) notes.push(`${links === 1 ? 'A link' : `${links} links`} to this site's pages or documents ${links === 1 ? 'was' : 'were'} left out, as another site doesn't have them.`);
@@ -520,11 +521,15 @@ function relinkSource(source: string, fromFile: string, toFile: string, moved: R
   return out;
 }
 
-/** JSON text with keys in order, so two values that hold the same are told apart from two that don't. */
+/**
+ * JSON text with keys in order, so two values that hold the same are told apart from two that don't. A field left
+ * undefined is one the saved document doesn't have, so it is left out as JSON leaves it.
+ */
 function canonical(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
   if (isRecord(v))
     return `{${Object.keys(v)
+      .filter((k) => v[k] !== undefined)
       .sort()
       .map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`)
       .join(',')}}`;
@@ -669,13 +674,16 @@ export function codeBrought(state: ProjectState, defs: readonly PackagedDefiniti
  * theme or from an earlier import of the same code (#3468).
  */
 export function importedCode(state: ProjectState, input: ComponentImport): ComponentDefinition[] {
-  const { fromTheme, fromProject } = reusedDefinitions(state, input.pkg, input.replace);
+  const { fromTheme, fromProject } = reusedDefinitions(state, input.pkg, input.replace, placedInside(input));
   return input.pkg.definitions.filter((d) => d.kind === 'code' && !fromTheme.has(d.id) && !fromProject.has(d.id));
 }
 
 // ---------------------------------------------------------------------------
 // Identity across projects (#3468)
 // ---------------------------------------------------------------------------
+
+/** The component whose design an import places what it lands in, if any (see reusedDefinitions). */
+const placedInside = (input: Pick<ComponentImport, 'place'>): string | undefined => (input.place?.owner.kind === 'component' ? input.place.owner.id : undefined);
 
 /** What deciding which of a package's components a project already has reads of the package. */
 export type PackageView = Pick<ComponentPackage, 'rootId' | 'definitions' | 'tokens' | 'images' | 'projectId'>;
@@ -698,18 +706,20 @@ interface ThemeHere {
 /**
  * Where a component came from, as provenance records it: the ID it first had and the project that made it, which an
  * imported one carries on through later exports, so a component reached by two routes is still one. A theme's own
- * component is the theme's in every project.
+ * component is the theme's in every project. Undefined for a project's own component from a package that doesn't say
+ * which project (one made by hand): it shares an origin with nothing.
  */
-function originFields(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): { importedFrom: string; importedFromProject?: string } {
+function originFields(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): { importedFrom: string; importedFromProject?: string } | undefined {
   const p = def.provenance;
   if (p?.importedFrom) return { importedFrom: p.importedFrom, ...(p.importedFromProject ? { importedFromProject: p.importedFromProject } : {}) };
-  return { importedFrom: def.id, ...(def.owner === 'project' && projectId ? { importedFromProject: projectId } : {}) };
+  if (def.owner !== 'project') return { importedFrom: def.id };
+  return projectId ? { importedFrom: def.id, importedFromProject: projectId } : undefined;
 }
 
 /** Where a component came from (see originFields), as one string to compare. `projectId` is the project it is in now. */
-export function originOf(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): string {
+export function originOf(def: Pick<ComponentDefinition, 'id' | 'owner' | 'provenance'>, projectId: string | undefined): string | undefined {
   const o = originFields(def, projectId);
-  return `${o.importedFromProject ?? ''}/${o.importedFrom}`;
+  return o && `${o.importedFromProject ?? ''}/${o.importedFrom}`;
 }
 
 /**
@@ -807,7 +817,16 @@ export function contentFingerprint(pkg: FingerprintSource, rootId: string, theme
     if (typeof d.generatedFrom === 'string') d.generatedFrom = reach(d.generatedFrom);
     mapAssetRefs(d, (asset) => `sha256-${images.get(asset) ?? asset}`);
     const { id: _id, name: _name, provenance: _provenance, sourcePath: _path, owner: _owner, ...content } = d;
-    const shape = JSON.parse(canonical({ ...content, propertyOrder: Object.keys(def.properties ?? {}) })) as ComponentDefinition;
+    // The order of what is kept by name counts where it shows: the properties and their fields in the Inspector, the
+    // slot a placement fills first, and which variant axis wins when two style the same thing.
+    const namesIn = (v: unknown) => (isRecord(v) ? Object.keys(v) : []);
+    const order = {
+      properties: namesIn(def.properties),
+      fields: Object.entries(def.properties ?? {}).map(([k, p]) => [k, namesIn(isRecord(p) ? p.fields : undefined)]),
+      slots: namesIn(def.slots),
+      axes: Object.entries(def.variantAxes ?? {}).map(([k, a]) => [k, namesIn(isRecord(a) ? a.options : undefined)])
+    };
+    const shape = JSON.parse(canonical({ ...content, order })) as ComponentDefinition;
     mapTokenRefs(shape, byVar, style);
     return shape;
   });
@@ -819,11 +838,12 @@ const THEME_HERE: ThemeHere = { style: () => true, component: () => true };
 
 /**
  * The fingerprint a component of the project's own has now (see contentFingerprint), taken from the package exporting
- * it would make. Undefined for one no package could carry (one showing an image no longer in the library, say).
+ * it would make, with what only this project has kept (its links to its own pages, say), so a change to that here
+ * counts. Undefined for one no package could carry (one showing an image no longer in the library, say).
  */
 function fingerprintHere(state: ProjectState, defId: string): string | undefined {
   try {
-    const { pkg, images } = planComponentPackage(state, defId);
+    const { pkg, images } = planComponentPackage(state, defId, undefined, true);
     return contentFingerprint({ definitions: pkg.definitions, tokens: pkg.tokens, images: images.map((a) => ({ id: a.id, hash: a.hash })) }, defId, THEME_HERE);
   } catch {
     return undefined;
@@ -887,9 +907,11 @@ export interface PackageReuse {
  * with, and the package's is the one it was imported with) or the same as the package's now. Among several, one a
  * design reused with it places, then the one placed most often. One stays reused only while everything it needs is
  * reused too, as the very component it names here, so nothing reused places a component landing new or another than
- * the one reused for it. `replacing`, the component an update replaces, is never reused, nor is the package's own.
+ * the one reused for it. Two packaged components are never one here. `replacing`, the component an update replaces, is
+ * never reused, nor is the package's own. `inside` is the component whose design the import places it in, which
+ * nothing reused may be or render: the placement would render itself.
  */
-export function reusedDefinitions(state: ProjectState, pkg: PackageView, replacing?: string): PackageReuse {
+export function reusedDefinitions(state: ProjectState, pkg: PackageView, replacing?: string, inside?: string): PackageReuse {
   const packaged = packagedDefinitions(pkg.definitions);
   const needs = new Map(packaged.map((d) => [d.id, d.needs]));
   const fromTheme = reusedFromTheme(state, packaged);
@@ -908,6 +930,20 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
     return at !== undefined && (at === incoming || (d.provenance?.importedHash === incoming && d.provenance.landedHash === at));
   };
   const named = namedHere(state);
+  /** Whether a component here is `inside`, or renders it however deep. */
+  const rendersInside = (id: string): boolean => {
+    if (inside === undefined) return false;
+    const seen = new Set<string>();
+    const queue = [id];
+    while (queue.length) {
+      const at = queue.shift()!;
+      if (at === inside) return true;
+      if (seen.has(at)) continue;
+      seen.add(at);
+      queue.push(...named(at));
+    }
+    return false;
+  };
   const uses = new Map<string, number>();
   const used = (id: string) => (uses.has(id) ? uses.get(id)! : uses.set(id, instancesOf(state, id).length).get(id)!);
   // Designs before what they place, so each component can prefer the one a design reused with it places here.
@@ -925,9 +961,10 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
     const def = defs.get(id)!;
     if (fromTheme.has(id) || (replacing !== undefined && id === pkg.rootId)) continue;
     const origin = originOf(def, pkg.projectId);
-    const candidates = mine.filter((d) => d.kind === def.kind && originOf(d, here) === origin);
+    const taken = new Set(fromProject.values());
+    const candidates = origin === undefined ? [] : mine.filter((d) => d.kind === def.kind && !taken.has(d.id) && originOf(d, here) === origin);
     const incoming = candidates.length ? fingerprint(id) : undefined;
-    const matches = incoming === undefined ? [] : candidates.filter((d) => same(d, incoming));
+    const matches = incoming === undefined ? [] : candidates.filter((d) => same(d, incoming) && !rendersInside(d.id));
     if (!matches.length) continue;
     const placed = new Set(packaged.filter((p) => p.needs.includes(id) && fromProject.has(p.id)).flatMap((p) => [...named(fromProject.get(p.id)!)]));
     const rank = (d: ComponentDefinition) => (placed.has(d.id) ? 1 : 0);
@@ -947,10 +984,15 @@ export function reusedDefinitions(state: ProjectState, pkg: PackageView, replaci
   return { fromTheme, fromProject, fingerprint };
 }
 
-/** The component of the project's own an import of `pkg` would use as it is, adding nothing (#3468). */
+/**
+ * The component of the project's own an import of `pkg` would use as it is, adding nothing (#3468): every component
+ * the package carries is one the project has already, so nothing would land or be installed.
+ */
 export function reusedComponent(state: ProjectState, pkg: PackageView): ComponentDefinition | undefined {
-  const id = reusedDefinitions(state, pkg).fromProject.get(pkg.rootId);
-  return id === undefined ? undefined : own(state.components, id);
+  const { fromTheme, fromProject } = reusedDefinitions(state, pkg);
+  const id = fromProject.get(pkg.rootId);
+  if (id === undefined || !pkg.definitions.every((d) => fromProject.has(d.id) || (fromTheme.has(d.id) && Object.hasOwn(state.components, d.id)))) return undefined;
+  return own(state.components, id);
 }
 
 /** A package style's value and stand-in in the form its kind takes: text for most kinds, metrics for a text style. */
@@ -1034,6 +1076,7 @@ export function updatableComponent(state: ProjectState, pkg: PackageView): Compo
   if (!root || root.kind !== 'managed' || root.owner !== 'project') return undefined;
   if (reusedDefinitions(state, pkg).fromProject.has(pkg.rootId)) return undefined;
   const origin = originOf(root, pkg.projectId);
+  if (origin === undefined) return undefined;
   const same = Object.values(state.components).filter((d) => d.owner === 'project' && d.kind === 'managed' && !!d.tree && d.category !== 'shell' && originOf(d, state.manifest.projectId) === origin);
   const eligible = same.filter((d) => !updateTouchesForm(state, d, pkg));
   if (!eligible.length) return undefined;
@@ -1059,7 +1102,7 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   const inPackage = new Set(defs.map((d) => d.id));
   for (const def of defs) checkShape(def, inPackage);
   // Identities: what the project has already is used as it is; every other one is a new component.
-  const { fromTheme, fromProject, fingerprint } = reusedDefinitions(state, pkg, input.replace);
+  const { fromTheme, fromProject, fingerprint } = reusedDefinitions(state, pkg, input.replace, placedInside(input));
   const target = input.replace === undefined ? undefined : own(state.components, input.replace);
   if (input.replace !== undefined) {
     if (input.place) fail('A component package placed as it is imported never updates a component in place.');
@@ -1334,7 +1377,7 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       ...(target && id === target.id ? (target.provenance?.createdBy ? { createdBy: target.provenance.createdBy } : {}) : { createdBy: prov.createdBy === 'ai' ? 'ai' : 'user' }),
       // Where it first came from, so importing a newer version can update it (#2204) and the same one again is it
       // (#3468), with its content as packaged. The component an update replaces keeps where it came from.
-      ...(target && id === target.id ? originFields(target, state.manifest.projectId) : originFields(def, pkg.projectId)),
+      ...(target && id === target.id ? originFields(target, state.manifest.projectId) : originFields(def, pkg.projectId)) ?? {},
       ...(packaged ? { importedHash: packaged } : {})
     };
     def.id = id;
@@ -1393,7 +1436,7 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     }
   }
   const updated = target ? landed.find((d) => d.id === target.id) : undefined;
-  if (target && updated) keepSlotChoices(state, target, updated, ids, new Map(pkg.definitions.map((d) => [d.id, originOf(d, pkg.projectId)])));
+  if (target && updated) keepSlotChoices(state, target, updated, ids, new Map(pkg.definitions.flatMap((d) => { const o = originOf(d, pkg.projectId); return o === undefined ? [] : [[d.id, o] as const]; })));
   for (const def of installs) {
     const installed = installComponent(state, def.componentId);
     if (installed !== def.id) fail(`${quoted(def.name)} could not be installed from the theme.`);

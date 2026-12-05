@@ -1478,7 +1478,10 @@ export function InsertPanel() {
       // Landed: the selection moved to a node of this project that exists now and did not before the insert.
       const landed = !!(after && after !== before && s.snapshot && s.snapshot.workspaceKey === project && treeFor(s.snapshot.state, after.owner)?.nodes[after.nodeId] && !(prior && treeFor(prior.state, after.owner)?.nodes[after.nodeId]));
       if (!landed || !after) return;
-      setAdded((a) => ({ key: it.key, kind: it.kind, name, where: to, n: (a?.n ?? 0) + 1, selection: after, entryId }));
+      // A saved one lands under a name of its own beside another of the same name (#3468): it is said as it is called here.
+      const placed = it.saved ? treeFor(s.snapshot!.state, after.owner)?.nodes[after.nodeId] : undefined;
+      const landedName = placed?.kind === 'instance' && Object.hasOwn(s.snapshot!.state.components, placed.definitionId) ? s.snapshot!.state.components[placed.definitionId].name : name;
+      setAdded((a) => ({ key: it.key, kind: it.kind, name: landedName, where: to, n: (a?.n ?? 0) + 1, selection: after, entryId }));
       if (stripRef.current?.matches(':hover')) setHoldPointer(true);
     } finally {
       adding.current = false;

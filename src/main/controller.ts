@@ -5755,12 +5755,17 @@ export class Controller {
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     // A file of a component this project has already, the same on either side (#3468), adds nothing: the one here is it,
-    // and nothing is asked or written. Inserting one places it, in the change that lands it.
-    const same = opts.place || run ? undefined : reusedComponent(s.state, pkg);
+    // and nothing is asked or written. Inserting one places it, in the change that lands it. Helper files it carries
+    // are checked against the project's own as an import checks them, which writes one that has gone.
+    const reusable = () => (opts.place || run || pkg.files?.length || held() ? undefined : reusedComponent(s.state, pkg));
+    const same = reusable();
     if (same) {
       if (!current()) return closed;
       const fonts = await this.packageFontNote(s, pkg, same.name);
-      return { ok: true, definitionId: same.id, name: same.name, reused: true, ...(fonts ? { notes: [fonts] } : {}) };
+      if (!current()) return closed;
+      // Changed while the fonts were looked up: what was found may be another now.
+      if (reusable()?.id !== same.id) return stale;
+      return { ok: true, definitionId: same.id, name: s.state.components[same.id].name, reused: true, ...(fonts ? { notes: [fonts] } : {}) };
     }
     const code = importedCode(s.state, { id: '', pkg, images: {} });
     // A component of the project's own it matches (#2204) may be updated in place, keeping its placements, rather than

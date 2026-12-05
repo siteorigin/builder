@@ -458,17 +458,30 @@ describe('the library through the app (#372)', () => {
 
     // A package the editor imports takes its helper files away again when it does not land, and keeps them when it does.
     const tide = join(dir, 'src', 'lib', 'tide.ts');
-    const handMade = (source: string) => {
+    const handMade = (source: string, helper = "export const tide = 'High';\n") => {
       const def = { schemaVersion: SCHEMA_VERSION, id: 'code.tide-abcde', componentId: 'project.tide', contractVersion: 1, kind: 'code', owner: 'project', name: 'Tide', description: 'A tide.', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: 'src/lib/siteorigin/custom/Tide-abcde.svelte', license: 'Project' };
       const path = join(tmp('so-lib-hand-'), 'tide.socomponent.json');
-      writeFileSync(path, JSON.stringify({ format: 'siteorigin.component', version: 1, rootId: def.id, definitions: [def], tokens: [], images: [], files: [{ path: 'src/lib/tide.ts', text: "export const tide = 'High';\n" }] }));
+      writeFileSync(path, JSON.stringify({ format: 'siteorigin.component', version: 1, projectId: 'tide-studio', rootId: def.id, definitions: [def], tokens: [], images: [], files: [{ path: 'src/lib/tide.ts', text: helper }] }));
       return path;
     };
     const broken = await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n  let x = ;\n</script>\n\n<h3>{tide}</h3>\n`));
     expect(broken).toMatchObject({ ok: false, message: expect.stringMatching(/^“Tide” was not imported: The code for "Tide" has problems/) });
     expect(existsSync(tide)).toBe(false);
-    ok(await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n</script>\n\n<h3>{tide}</h3>\n`)));
+    const good = `<script>\n  import { tide } from '#lib/tide';\n</script>\n\n<h3>{tide}</h3>\n`;
+    const tideId = ok(await a.importComponent(handMade(good))).definitionId!;
     expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
+
+    // The same package again is the Tide here (#3468), its helper checked as an import checks one: a helper gone from
+    // the project comes back, and one that says other code here is no part of what the project has.
+    const count = () => Object.keys(a.session!.state.components).length;
+    const n = count();
+    expect(await a.importComponent(handMade(good))).toMatchObject({ ok: true, reused: true, definitionId: tideId });
+    rmSync(tide);
+    expect(await a.importComponent(handMade(good))).toMatchObject({ ok: true, reused: true, definitionId: tideId });
+    expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
+    expect(await a.importComponent(handMade(good, "export const tide = 'Low';\n"))).toMatchObject({ ok: false, message: expect.stringMatching(/src\/lib\/tide\.ts is already in this project, with other code/) });
+    expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
+    expect(count()).toBe(n);
     await a.close();
   });
 
@@ -678,6 +691,8 @@ describe('the library through the app (#372)', () => {
     const components = Object.keys(s.state.components).length;
     const again = await b.insertSavedComponent(badge.id, badge.digest, place, b.openingKey!, s.revision);
     expect(again).toMatchObject({ ok: true, definitionId: code.definitionId });
+    expect(again.nodeId).not.toBe(code.nodeId);
+    expect(s.state.pages[place.owner.id].nodes[again.nodeId!]).toMatchObject({ kind: 'instance', definitionId: code.definitionId });
     expect(Object.keys(s.state.components)).toHaveLength(components);
     expect(env.asked).toHaveLength(2);
 
@@ -962,6 +977,8 @@ describe('the library through the app (#372)', () => {
     await updateSettings({ developerMode: false });
     const again = await lib.insert('run_lib', badge.id, badge.digest, place, s.revision, live());
     expect(again).toMatchObject({ ok: true, definitionId: code.definitionId });
+    expect(again.nodeId).not.toBe(code.nodeId);
+    expect(s.state.pages[place.owner.id].nodes[again.nodeId!]).toMatchObject({ kind: 'instance', definitionId: code.definitionId });
     expect(env.asked).toHaveLength(3);
 
     // The run is one History step: one Undo takes back every insert, their components and placements.
