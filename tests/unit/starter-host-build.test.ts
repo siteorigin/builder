@@ -957,7 +957,10 @@ process.stdout.write('\\n' + JSON.stringify(out), () => process.exit(0));
       await page.waitForURL(`**${PRODUCT}`);
       await kept();
       expect(await page.evaluate('window.stayed')).toBe(true);
-      expect(heard.slice(0, 2)).toEqual(['GetProduct GB', `file ${PRODUCT}built.json`]);
+      // The store, asked (and asked again, as the client does) in the buyer's market, then the file.
+      const read = heard.indexOf(`file ${PRODUCT}built.json`);
+      expect(read, heard.join(', ')).toBeGreaterThan(0);
+      expect(new Set(heard.slice(0, read))).toEqual(new Set(['GetProduct GB']));
       // A buyer in another market is never shown the build's prices: the product's title stays above the note.
       await market('US-EN');
       await page.goto(`https://harbour.example${PRODUCT}`);
