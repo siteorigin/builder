@@ -131,6 +131,8 @@ export function observeAppear() {
 	let on = false;
 	// Headings whose words are coming in, each with the page's own text it took out and what stands in for it.
 	const runs = new Map();
+	// When each entrance coming in starts to show (after its place in a list), so words inside one wait for it.
+	const starts = new WeakMap();
 	// The page's own text goes back where it was (unless the page has replaced what stood there), so the heading is as
 	// it was written, and the page's updates to that text (a list item changed) show in it again.
 	const unsplit = (el) => {
@@ -251,12 +253,18 @@ export function observeAppear() {
 				step = Math.min(items.indexOf(item), ${MAX_STEP});
 			}
 			if (step) el.setAttribute('data-appear-step', String(step));
-			// A heading's words start with its place in a list, or with the place of the item it is in (which starts
-			// first, being earlier in the page); one left whole fades in as other entrances do.
+			// A heading's words start with its place in a list, and never before every entrance around it has started
+			// to show (an item further down a list waits out its delay, unseen); one left whole fades in as other
+			// entrances do.
+			const now = performance.now();
 			if (el.getAttribute('data-appear') === 'words') {
-				const item = el.parentElement && el.parentElement.closest('[data-appear-state="running"][data-appear-step]');
-				split(el, Math.max(step, item ? Number(item.getAttribute('data-appear-step')) : 0) * ${STEP_MS});
+				let wait = step * ${STEP_MS};
+				for (let up = el.parentElement && el.parentElement.closest('[data-appear-state="running"]'); up; up = up.parentElement && up.parentElement.closest('[data-appear-state="running"]')) {
+					if (starts.has(up)) wait = Math.max(wait, starts.get(up) - now);
+				}
+				split(el, Math.round(wait));
 			}
+			starts.set(el, now + step * ${STEP_MS});
 			el.setAttribute('data-appear-state', 'running');
 		}
 	});

@@ -30,7 +30,9 @@ const BODY = [
   '<div id="pair"><h3 data-appear="words" data-appear-stagger="a">One two</h3><h3 data-appear="words" data-appear-stagger="b">Three four</h3></div>',
   // Text the page shows only while something holds, as Svelte renders a block: marked with comments around it.
   '<h2 id="block" data-appear="words"><!--[-1-->Shown while it holds<!--]--></h2>',
-  '<div id="cards"><div data-appear="lift" data-appear-stagger="c1">First card</div><div data-appear="lift" data-appear-stagger="c2"><h3 id="carded" data-appear="words">Card heading here</h3></div></div>'
+  '<div id="cards"><div data-appear="lift" data-appear-stagger="c1">First card</div><div data-appear="lift" data-appear-stagger="c2"><h3 id="carded" data-appear="words">Card heading here</h3></div></div>',
+  // A tall card whose heading, at its foot, comes into view only after the card has started showing.
+  '<div id="tall"><div data-appear="lift" data-appear-stagger="t1">Short card</div><div id="tall-card" data-appear="lift" data-appear-stagger="t2"><div style="height: 1000px"></div><h3 id="footed" data-appear="words">Late heading here</h3></div></div>'
 ]
   .map((h) => SPACER + h)
   .join('\n');
@@ -199,7 +201,27 @@ describe.each(ENGINES)('word reveals in %s', { timeout: 20_000 }, (name, engine)
       await page.waitForFunction(`${stateOf('#carded')} === 'running'`);
       const carded = await read(page, '#carded');
       expect(carded.split).toBe(true);
-      expect(carded.delays.map(ms)).toEqual([90, 160, 230]);
+      // Its card, second in the list, starts 90ms in; the words follow from there.
+      const delays = carded.delays.map(ms);
+      expect(delays[0]).toBeGreaterThanOrEqual(80);
+      expect(delays[0]).toBeLessThanOrEqual(90);
+      expect(delays.map((d) => d - delays[0])).toEqual([0, 70, 140]);
+    } finally {
+      await close();
+    }
+  });
+
+  it('starts a heading’s words at once when the item it is in is already showing', async () => {
+    const { page, close } = await open({ extraCss: SLOW });
+    try {
+      await page.evaluate(`${q('#tall')}.scrollIntoView({ block: 'start' })`);
+      await page.waitForFunction(`${stateOf('#tall-card')} === 'running'`);
+      expect(await page.evaluate<string | null>(stateOf('#footed'))).toBe('waiting');
+      await page.waitForTimeout(200);
+      await enter(page, '#footed');
+      const footed = await read(page, '#footed');
+      expect(footed.split).toBe(true);
+      expect(footed.delays.map(ms)).toEqual([0, 70, 140]);
     } finally {
       await close();
     }
