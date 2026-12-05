@@ -97,7 +97,6 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     });
     await context.route('https://www.googletagmanager.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: GTAG })));
     await context.route('https://cdn.usefathom.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })));
-    await context.route('https://www.googletagmanager.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: '' })));
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
   // expect.poll calls with arguments of its own: these read the tab given, or the first.
