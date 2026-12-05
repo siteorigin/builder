@@ -263,11 +263,15 @@ describe('delivering a demo store’s website', () => {
 
 describe('a store’s pages in what the website export says it published (#3605)', () => {
   it('counts the product and collection pages the build made, apart from the site’s own pages', async () => {
-    const { c } = await openProject();
+    const { c, dir } = await openProject();
     await connect(c, LIVE);
     const out = temp('out');
     env.pick = async () => out;
     env.catalogue = ['products/linen-throw', 'products/oak-board', 'collections/summer'];
+    // A file of the site's own at a product's address, copied into the build from static/, is not one of them.
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(dir, 'static/products/spare'), { recursive: true });
+    writeFileSync(join(dir, 'static/products/spare/index.html'), '<!doctype html><title>Spare</title>');
     const r = await c.exportStatic('folder');
     expect(r).toMatchObject({ ok: true, message: 'Exported 3 pages and the shop, with pages for 2 products and 1 collection.' });
     // A build that made none of them, as when its store didn't answer or the option to build them is off.

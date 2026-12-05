@@ -13783,9 +13783,11 @@ export class Controller {
     if (relative) notes.push({ message: relative, destination: { kind: 'site', field: 'notFound' } });
     const pages = live.site.pageOrder.length;
     // The store's pages the build made (#3605), by their files under the folder the pages are in: a static website's
-    // product and collection pages, none of a Node.js server's, which makes them as visitors open them.
+    // product and collection pages, none of a Node.js server's, which makes them as visitors open them. A file of the
+    // site's own in static/, copied in beside them, is none of them.
     const pagesPrefix = builtRel(join(pagesRoot, 'index.html')).slice(0, -'index.html'.length);
-    const store = builtStore(live.site, live.site.pageOrder.map((id) => live.pages[id].route), [...builtPages.keys()].flatMap((rel) => (rel.startsWith(pagesPrefix) ? [rel.slice(pagesPrefix.length)] : [])));
+    const madePages = [...builtPages.keys()].flatMap((rel) => (rel.startsWith(pagesPrefix) && !isPlainFile(join(project, 'static', ...rel.slice(pagesPrefix.length).split('/'))) ? [rel.slice(pagesPrefix.length)] : []));
+    const store = builtStore(live.site, live.site.pageOrder.map((id) => live.pages[id].route), madePages);
     // In the Export dialog's words: "3 pages and 3 entries from Posts", "3 pages and the shop, with pages for 48 products".
     const exported = exportedCounts(pages, siteEntries(live), store);
     // A page can fail only in a browser (a code component's $effect that writes what it reads never runs while the site
