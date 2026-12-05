@@ -90,7 +90,7 @@ import { templateKindOf } from '@engine/storefront-templates';
 import { stateActionRuns, wordsCapable } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
 import { previewedState, studioChoices, studioVariants } from '../lib/studio';
-import { codeParents, componentLineage, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
+import { codeParents, componentLineage, importedNote, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
 import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
@@ -1520,6 +1520,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // The component itself, for a Paste to add another placement of it (#3467). Not the shared header or footer, which
   // no page places, nor for a live session's guest.
   const copyable = def.category !== 'shell' && !guest;
+  // Brought in from another site (#3475): said in the Component section, which then shows even with nothing to offer.
+  const imported = importedNote(def);
   // Whether the Component section has anything to offer beyond its name and use count.
   const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
@@ -2007,8 +2009,13 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
         </Section>
       )}
       {/* Only when there is something to do with the component; what it is, on demand beside the section's name. */}
-      {componentActions && (
+      {(componentActions || imported) && (
       <Section title="Component" id="component" defaultOpen={false} level={LEVEL} scope={shell ? undefined : `Used ${uses === 1 ? 'once' : `${uses} times`}`} actions={def.description ? <InfoTip label={def.name}>{def.description}</InfoTip> : undefined}>
+        {imported && (
+          <p className="insp-note muted" data-component-imported>
+            {imported}
+          </p>
+        )}
         <div className="action-grid">
           {def.kind === 'managed' && (
             <button className="btn btn-sm" onClick={editEverywhere}>
