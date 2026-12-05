@@ -2474,43 +2474,89 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await card.innerText()).toMatch(new RegExp(`Your site’s published pages and entries as an editable project, [^.]+\\. ${line.replace(/\./g, '\\.')} Drafts, unused library files and the originals of cropped images are left out\\.`));
   });
 
+  /** Where the Publish dialog's parts are, its height, its hold, and the empty body under what it holds (#3430). */
+  const geometry = () =>
+    page.evaluate<{ top: number; height: number; title: number; tabs: number; close: number; slack: number; held: string }>(`(() => {
+      const modal = document.querySelector('.modal');
+      const body = modal.querySelector('.modal-body');
+      const box = modal.getBoundingClientRect();
+      return {
+        top: box.top,
+        height: box.height,
+        title: modal.querySelector('.modal-head h2').getBoundingClientRect().top,
+        tabs: modal.querySelector('[role="tablist"]').getBoundingClientRect().top,
+        close: modal.querySelector('.modal-foot > button').getBoundingClientRect().top,
+        slack: body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom) - modal.querySelector('.export-dialog').getBoundingClientRect().bottom,
+        held: modal.style.getPropertyValue('--dialog-held')
+      };
+    })()`);
+  /** Two frames: what a change of size makes the ResizeObserver say has been said. */
+  const frames = () => page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
+
   // A host already chosen is the shortest Publish to web gets, and Export files the tallest (#3430). An assistive
-  // technology activates a tab with a click alone, no press before it.
+  // technology activates a tab with a click alone, no press before it; the arrow keys choose one with no click at all.
   it.each([
     ['the pointer', (name: string) => tab(name).click()],
-    ['an assistive technology', (name: string) => tab(name).dispatchEvent('click')]
+    ['an assistive technology', (name: string) => tab(name).dispatchEvent('click')],
+    ['the keyboard', async () => (await page.locator('[role="tab"][aria-selected="true"]').focus(), await page.keyboard.press('ArrowRight'))]
   ])('fits the tab it opens on, keeps the title and tabs where they are, and never shrinks once a tab is chosen with %s (#3430)', async (_, choose) => {
     await open();
+    // A window with room above Publish's tallest: its top edge is where that sits centred.
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
-    const at = () =>
-      page.evaluate<{ top: number; height: number; tabs: number; close: number; slack: number }>(`(() => {
-        const body = document.querySelector('.modal-body');
-        const modal = document.querySelector('.modal').getBoundingClientRect();
-        return {
-          top: modal.top,
-          height: modal.height,
-          tabs: document.querySelector('[role="tablist"]').getBoundingClientRect().top,
-          close: document.querySelector('.modal-foot > button').getBoundingClientRect().top,
-          slack: body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom) - document.querySelector('.export-dialog').getBoundingClientRect().bottom
-        };
-      })()`);
-    const first = await at();
-    // No band of empty body under what the tab holds.
+    const first = await geometry();
+    expect(Math.abs(first.top - 80)).toBeLessThan(1);
+    // No band of empty body under what the tab holds, and nothing held before the author acts.
     expect(Math.abs(first.slack)).toBeLessThan(1);
+    expect(first.held).toBe('');
     await choose('Export files');
-    const files = await at();
+    await expect.poll(() => tab('Export files').getAttribute('aria-selected')).toBe('true');
+    const files = await geometry();
     expect(Math.abs(files.slack)).toBeLessThan(1);
     // Taller, from the same top edge: only Close moves, down.
     expect(files.height).toBeGreaterThan(first.height + 100);
-    expect([files.top, files.tabs]).toEqual([first.top, first.tabs]);
+    expect([files.top, files.title, files.tabs]).toEqual([first.top, first.title, first.tabs]);
     expect(files.close).toBeGreaterThan(first.close);
     // Held once it has been drawn at that height.
-    await expect.poll(() => page.evaluate<string>(`document.querySelector('.modal').style.getPropertyValue('--dialog-held')`)).toBe(`${files.height}px`);
+    await expect.poll(async () => Math.abs(parseFloat((await geometry()).held) - files.height)).toBeLessThan(0.5);
     // Back on the shorter tab, nothing moves: not the title, the tabs or Close.
     await choose('Publish to web');
-    const back = await at();
-    expect([back.top, back.tabs, back.height, back.close]).toEqual([files.top, files.tabs, files.height, files.close]);
+    await expect.poll(() => tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+    await frames();
+    const back = await geometry();
+    expect([back.top, back.title, back.tabs, back.height, back.close]).toEqual([files.top, files.title, files.tabs, files.height, files.close]);
     expect(back.slack).toBeGreaterThan(100);
+    // A tall stack of notices leaves less room than it holds: it fits that room, clear of them, and the height it holds
+    // comes back with Close when they go.
+    await page.evaluate(`document.documentElement.style.setProperty('--toast-band', '600px')`);
+    await frames();
+    const squeezed = await geometry();
+    expect(squeezed.top).toBe(files.top);
+    expect(squeezed.height).toBeLessThan(files.height - 100);
+    expect(squeezed.top + squeezed.height).toBeLessThanOrEqual(400);
+    await page.evaluate(`document.documentElement.style.removeProperty('--toast-band')`);
+    await frames();
+    const again = await geometry();
+    expect([again.top, again.height, again.close]).toEqual([files.top, files.height, files.close]);
+  });
+
+  // What loads as it opens (the hosts' connections being checked) settles without leaving its height behind, and keys
+  // that only move the focus hold nothing (#3430).
+  it('fits what it settles on once the hosts are read, whatever focus keys were pressed meanwhile (#3430)', async () => {
+    const held = HOSTING_BRIDGE.replace("key === 'hostingStatus' ? async () =>", "key === 'hostingStatus' ? async () => (await new Promise((r) => (window.__releaseStatus = r)), 0) ||");
+    expect(held).not.toBe(HOSTING_BRIDGE);
+    await open({ bridge: held });
+    await expect.poll(() => page.locator('.modal-body').innerText()).toContain('Checking');
+    for (const key of ['Tab', 'Shift', 'Shift+Tab', 'Meta', 'Alt', 'Control']) await page.keyboard.press(key);
+    const checking = await geometry();
+    expect(checking.held).toBe('');
+    await page.evaluate('window.__releaseStatus()');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
+    await frames();
+    const settled = await geometry();
+    expect(settled.height).toBeLessThan(checking.height);
+    expect(Math.abs(settled.slack)).toBeLessThan(1);
+    expect([settled.top, settled.title, settled.held]).toEqual([checking.top, checking.title, '']);
   });
 
   it('says how a publish goes, locks the tabs while it runs, and calls it off with Escape', async () => {
