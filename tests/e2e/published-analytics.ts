@@ -35,7 +35,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 import assert from 'node:assert/strict';
 import { chromium, type Browser, type BrowserContext, type Page, type Request } from 'playwright';
 import { loadBundledPacks } from '../../src/main/packs/installed';
@@ -50,11 +50,13 @@ import type { ProjectState } from '@shared/types';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const REFRESH = process.argv.includes('--refresh');
-// Resolved, because Vite fails to import through a symlinked project path (macOS tmpdir is one).
-const SITE = join(realpathSync(tmpdir()), 'so-published-analytics-site');
+// One site folder for each checkout, so runs from two worktrees never build over each other. Resolved, because Vite
+// fails to import through a symlinked project path (macOS tmpdir is one).
+const SITE = join(realpathSync(tmpdir()), `so-published-analytics-${createHash('sha256').update(ROOT).digest('hex').slice(0, 10)}`);
 const BUILDS = `${SITE}-builds`;
 const SCRIPTS = join(ROOT, '.tmp', 'analytics-scripts');
 const ORIGIN = 'https://riverside.test';
+const HOST = new URL(ORIGIN).hostname;
 
 /** The measurement ID the site is given. Google's tag for an ID it does not know is its plain tag: no history pages. */
 const GA_ID = 'G-RIVERSIDE1';
@@ -110,7 +112,10 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
       writeFileSync(record, JSON.stringify(kept, null, 2));
     }
     out[name] = readFileSync(file);
-    step(`${name} script from ${url}, fetched ${kept[name].fetched}, sha256 ${kept[name].sha256.slice(0, 12)}`);
+    // The copy is the one fetched: a script changed since would be tested under the record of another.
+    const sha256 = createHash('sha256').update(out[name]).digest('hex');
+    if (sha256 !== kept[name].sha256) throw new Error(`${file} is not the copy fetched from ${url} on ${kept[name].fetched}: run with --refresh to fetch it again.`);
+    step(`${name} script from ${url}, fetched ${kept[name].fetched}, sha256 ${sha256.slice(0, 12)}`);
   }
   // The stream's tag answers for the site's ID: every mention of the stream's ID becomes the site's.
   const history = out['gtag-history'].toString('utf8');
@@ -202,32 +207,35 @@ function buildSites(): Record<string, string> {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * One pageview as a service records it: the page's path and query as the service keeps them, its title if it sends
- * one, and the site it is counted for (the setting the site gave it).
+ * One pageview as a service records it: the host it names, the page's path and query as the service keeps them, its
+ * title if it sends one, and the site it is counted for (the setting the site gave it).
  */
 interface Pageview {
+  host: string;
   at: string;
   title?: string;
   id: string;
 }
 
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain', '.xml': 'application/xml', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2' };
-const pathAndQuery = (href: string) => {
+/** The host and the path and query of an address a service sends. */
+const address = (href: string): Pick<Pageview, 'host' | 'at'> => {
   const url = new URL(href);
-  return url.pathname + url.search;
+  return { host: url.hostname, at: url.pathname + url.search };
 };
 const json = (request: Request): Record<string, unknown> => JSON.parse(request.postData() ?? 'null') ?? {};
 
 /**
- * Each service: the hosts its script and reports use, whether a request is for its script, and the pageviews a report
- * carries. `source`: the script it is answered with. `query`: whether its pages tell queries apart. `replaces`: whether
+ * Each service: the hosts its script and reports use, the address the site's tag asks for its script at (a request
+ * for any other is answered as a report, so a tag naming the wrong script or ID loads nothing), and the pageviews a
+ * report carries. `source`: the script it is answered with. `query`: whether its pages tell queries apart. `replaces`: whether
  * its own script counts an address changed in place. `anchors`: whether it counts a jump to an anchor on the same page
  * (see the file's comment). `titled`: whether it sends the page's title. `quiet`: how long after its last request
  * nothing more is expected (Google's tag sends its events a few at a time, seconds apart).
  */
 interface Service {
   hosts: readonly string[];
-  script(url: URL): boolean;
+  script: string;
   pageviews(request: Request, url: URL): Pageview[];
   source: Source;
   query: boolean;
@@ -240,14 +248,15 @@ interface Service {
 const SERVICE: Record<IntegrationId, Service> = {
   fathom: {
     hosts: ['cdn.usefathom.com'],
-    script: (url) => url.pathname === '/script.js',
-    // An image's address for a pageview; a departure (dp), a goal or an event is none. Only the query keys Fathom keeps
-    // (q among them) are sent, as JSON.
+    script: SOURCES.fathom,
+    // An image's address for a pageview; a departure (dp), a goal or an event is none. The host (h) is sent with its
+    // scheme, and only the query keys Fathom keeps (q among them), as JSON.
     pageviews: (_, url) => {
       const p = url.searchParams;
       if (url.pathname !== '/' || !p.has('sid') || !p.has('p') || p.has('dp') || p.has('gcode') || p.has('name')) return [];
       const query = new URLSearchParams(JSON.parse(p.get('qs') || '{}') as Record<string, string>).toString();
-      return [{ at: p.get('p')! + (query ? `?${query}` : ''), id: p.get('sid')! }];
+      const host = URL.canParse(p.get('h') ?? '') ? new URL(p.get('h')!).hostname : String(p.get('h'));
+      return [{ host, at: p.get('p')! + (query ? `?${query}` : ''), id: p.get('sid')! }];
     },
     source: 'fathom',
     query: true,
@@ -258,11 +267,11 @@ const SERVICE: Record<IntegrationId, Service> = {
   },
   plausible: {
     hosts: [new URL(PLAUSIBLE_HOST).host],
-    script: (url) => url.pathname.startsWith('/js/'),
+    script: SOURCES.plausible,
     pageviews: (request, url) => {
       if (url.pathname !== '/api/event') return [];
       const event = json(request);
-      return event.n === 'pageview' ? [{ at: pathAndQuery(String(event.u)), id: String(event.d) }] : [];
+      return event.n === 'pageview' ? [{ ...address(String(event.u)), id: String(event.d) }] : [];
     },
     source: 'plausible',
     query: false,
@@ -273,14 +282,14 @@ const SERVICE: Record<IntegrationId, Service> = {
   },
   umami: {
     hosts: [new URL(UMAMI_HOST).host, 'gateway.umami.is', 'api-gateway.umami.dev'],
-    script: (url) => url.host === new URL(UMAMI_HOST).host && url.pathname === '/script.js',
-    // A pageview is an event without a name of its own.
+    script: SOURCES.umami,
+    // A pageview is an event without a name of its own. Its address may be a path, with the host sent beside it.
     pageviews: (request, url) => {
       if (url.pathname !== '/api/send') return [];
-      const sent = json(request) as { type?: string; payload?: { url?: string; title?: string; name?: string; website?: string } };
+      const sent = json(request) as { type?: string; payload?: { url?: string; hostname?: string; title?: string; name?: string; website?: string } };
       if (sent.type !== 'event' || !sent.payload || sent.payload.name) return [];
-      const at = new URL(String(sent.payload.url), ORIGIN);
-      return [{ at: at.pathname + at.search + at.hash, title: sent.payload.title, id: String(sent.payload.website) }];
+      const at = new URL(String(sent.payload.url), `https://${sent.payload.hostname}`);
+      return [{ host: String(sent.payload.hostname), at: at.pathname + at.search + at.hash, title: sent.payload.title, id: String(sent.payload.website) }];
     },
     source: 'umami',
     query: true,
@@ -291,12 +300,12 @@ const SERVICE: Record<IntegrationId, Service> = {
   },
   cloudflare: {
     hosts: [new URL(CLOUDFLARE_BEACON).host, 'cloudflareinsights.com'],
-    script: (url) => url.href === CLOUDFLARE_BEACON,
+    script: SOURCES.cloudflare,
     // eventType 1 is a page load (3 is its measures of the page, sent as it is left). Its location has no query.
     pageviews: (request, url) => {
       if (url.pathname !== '/cdn-cgi/rum') return [];
       const sent = json(request);
-      return sent.eventType === 1 ? [{ at: pathAndQuery(String(sent.location)), id: String(sent.siteToken) }] : [];
+      return sent.eventType === 1 ? [{ ...address(String(sent.location)), id: String(sent.siteToken) }] : [];
     },
     source: 'cloudflare',
     query: true,
@@ -307,15 +316,17 @@ const SERVICE: Record<IntegrationId, Service> = {
   },
   googleAnalytics: {
     hosts: [new URL(GTAG_SCRIPT).host, 'www.google-analytics.com', 'region1.google-analytics.com', 'analytics.google.com', 'region1.analytics.google.com', 'stats.g.doubleclick.net'],
-    script: (url) => url.pathname === '/gtag/js',
-    // One request may carry several events, a line each, each line's parameters over the address's.
+    script: SOURCES.gtag,
+    // One request may carry several events, a line each, each line's parameters over the address's. One of its ways
+    // of sending posts to the host itself, with the …/collect?… address as the body's first line.
     pageviews: (request, url) => {
-      if (!url.pathname.endsWith('/collect')) return [];
       const lines = (request.postData() ?? '').split(/\r?\n/).filter(Boolean);
+      const at = url.pathname.endsWith('/collect') ? url : lines[0]?.startsWith('/') && new URL(lines[0], url).pathname.endsWith('/collect') ? new URL(lines.shift()!, url) : null;
+      if (!at) return [];
       return (lines.length ? lines : ['']).flatMap((line) => {
-        const p = new URLSearchParams(url.search);
+        const p = new URLSearchParams(at.search);
         for (const [k, v] of new URLSearchParams(line)) p.set(k, v);
-        return p.get('en') === 'page_view' ? [{ at: pathAndQuery(p.get('dl')!), title: p.get('dt') ?? undefined, id: String(p.get('tid')) }] : [];
+        return p.get('en') === 'page_view' ? [{ ...address(p.get('dl')!), title: p.get('dt') ?? undefined, id: String(p.get('tid')) }] : [];
       });
     },
     source: 'gtag-history',
@@ -336,6 +347,8 @@ interface Ledger {
   /** Any request to the service at all: its script or a report. */
   requests: string[];
   quiet: number;
+  /** While the visitor has yet to agree: any request to the service is an error, whenever it comes. */
+  closed: boolean;
 }
 
 /** A fresh tab on the built site `root`, with `service`'s script answered with `scripts[source]`. */
@@ -344,21 +357,33 @@ async function openSite(browser: Browser, root: string, service: IntegrationId, 
   context.setDefaultTimeout(15_000);
   // Plausible counts nothing in a browser driven by automation (navigator.webdriver) unless the page says so.
   if (service === 'plausible') await context.addInitScript('window.__plausible = true;');
-  const ledger: Ledger = { pageviews: [], requests: [], quiet: SERVICE[service].quiet };
+  const ledger: Ledger = { pageviews: [], requests: [], quiet: SERVICE[service].quiet, closed: false };
   const errors: string[] = [];
   await context.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin === ORIGIN) {
-      let file = join(root, decodeURIComponent(url.pathname));
+      let path: string;
+      try {
+        path = decodeURIComponent(url.pathname);
+      } catch {
+        errors.push(`not an address: ${url.href}`);
+        return route.abort();
+      }
+      let file = join(root, path);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-      if (!file.startsWith(root) || !existsSync(file)) return route.fulfill({ status: 404, contentType: MIME['.html'], body: readFileSync(join(root, '404.html')) });
+      // Nothing the walks open is missing: a 404 is a broken page or a report sent to the site itself, never answered.
+      if (!file.startsWith(root + sep) || !existsSync(file)) {
+        errors.push(`not found: ${url.href}`);
+        return route.fulfill({ status: 404, contentType: MIME['.html'], body: readFileSync(join(root, '404.html')) });
+      }
       return route.fulfill({ contentType: MIME[extname(file)] ?? 'application/octet-stream', body: readFileSync(file) });
     }
     const own = SERVICE[service];
     if (own.hosts.includes(url.host)) {
       ledger.requests.push(url.href);
-      if (own.script(url)) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
+      if (ledger.closed) errors.push(`before the visitor agreed: ${url.href}`);
+      if (url.href === own.script) return route.fulfill({ contentType: 'text/javascript', body: scripts[source] });
       ledger.pageviews.push(...own.pageviews(request, url));
       return route.fulfill({ status: url.host.includes('umami') ? 200 : 204, contentType: 'application/json', body: url.host.includes('umami') ? '{}' : '' });
     }
@@ -376,13 +401,20 @@ async function openSite(browser: Browser, root: string, service: IntegrationId, 
  * more has come for long enough that a late one (a second count of a page) would have.
  */
 async function settled(tab: Page, ledger: Ledger, count: number): Promise<void> {
-  const end = Date.now() + 20_000;
-  while (ledger.pageviews.length < count && Date.now() < end) await tab.waitForTimeout(200);
+  await counted(tab, ledger, count);
+  // A service that never goes quiet is checked as it stands a minute on.
+  const end = Date.now() + 60_000;
   let seen = -1;
-  while (seen !== ledger.requests.length) {
+  while (seen !== ledger.requests.length && Date.now() < end) {
     seen = ledger.requests.length;
     await tab.waitForTimeout(ledger.quiet);
   }
+}
+
+/** Waits until `count` pageviews are in, or a while after. */
+async function counted(tab: Page, ledger: Ledger, count: number): Promise<void> {
+  const end = Date.now() + 20_000;
+  while (ledger.pageviews.length < count && Date.now() < end) await tab.waitForTimeout(200);
 }
 
 /**
@@ -396,6 +428,25 @@ const read = (tab: Page) => tab.waitForTimeout(1_500);
 // The walks
 // ---------------------------------------------------------------------------------------------------------------------
 
+/**
+ * The page, as the steps run inside it see it: only what they touch (this file is type-checked without the browser's
+ * types).
+ */
+interface InPage {
+  soWalk?: boolean;
+  document: {
+    title: string;
+    documentElement: { getAttribute(name: string): string | null };
+    createElement(tag: 'a'): object;
+    querySelector(selector: string): { prepend(node: object): void } | null;
+  };
+  history: { state: unknown; replaceState(state: unknown, unused: string, url: string): void };
+}
+
+/** Marks the tab's document, to tell after a step whether the same document shows the page. */
+const mark = (tab: Page) => tab.evaluate(() => ((globalThis as unknown as InPage).soWalk = true));
+const marked = (tab: Page) => tab.evaluate(() => (globalThis as unknown as InPage).soWalk === true);
+
 /** A page the tab shows after a step, and what kind of change brought it. */
 interface Shown {
   kind: 'page' | 'query' | 'replace' | 'anchor';
@@ -405,7 +456,7 @@ interface Shown {
 
 /** What the tab shows now, once SvelteKit has drawn it (its title changes last), after the visitor has read it. */
 async function shown(tab: Page, kind: Shown['kind'], title?: string): Promise<Shown> {
-  if (title) await tab.waitForFunction((t) => document.title === t, title);
+  if (title) await tab.waitForFunction((t) => (globalThis as unknown as InPage).document.title === t, title);
   const url = new URL(tab.url());
   const now: Shown = { kind, at: url.pathname + url.search, title: await tab.title() };
   await read(tab);
@@ -434,18 +485,50 @@ function expected(service: IntegrationId, steps: readonly Shown[]): Pageview[] {
   const own = SERVICE[service];
   return steps
     .filter((s) => s.kind === 'page' || (s.kind === 'query' && own.query) || (s.kind === 'replace' && own.replaces) || (s.kind === 'anchor' && own.anchors))
-    .map((s) => ({ at: service === 'cloudflare' ? new URL(s.at, ORIGIN).pathname : s.at, ...(own.titled ? { title: s.title } : {}), id: SITE_ID[service] }));
+    .map((s) => ({ host: HOST, at: service === 'cloudflare' ? new URL(s.at, ORIGIN).pathname : s.at, ...(own.titled ? { title: s.title } : {}), id: SITE_ID[service] }));
 }
 
-function check(service: IntegrationId, walk: string, ledger: Ledger, steps: readonly Shown[], errors: string[]): void {
-  assert.deepEqual(errors, [], `${service}, ${walk}: no unexpected requests or page errors`);
+/** A walk through the site in one tab: what the tab has shown, step by step, and what the service has counted. */
+interface Walk {
+  service: IntegrationId;
+  name: string;
+  tab: Page;
+  ledger: Ledger;
+  errors: string[];
+  steps: Shown[];
+}
+
+function walking(site: Awaited<ReturnType<typeof openSite>>, service: IntegrationId, name: string): Walk {
+  return { service, name, tab: site.tab, ledger: site.ledger, errors: site.errors, steps: [] };
+}
+
+/** What the service has counted so far is what the steps so far should have been counted as, no more and no fewer. */
+function compare(walk: Walk, when: string): void {
+  const { service, name } = walk;
+  assert.deepEqual(walk.errors, [], `${service}, ${name}, ${when}: no unexpected requests or page errors`);
   const { titled } = SERVICE[service];
   // One line per pageview, so a failure lists what was counted beside what should have been.
-  const line = (p: Pageview) => [p.at, ...(titled ? [p.title] : []), p.id].join(' | ');
-  const got = ledger.pageviews.map(line);
-  const want = expected(service, steps).map(line);
-  assert.deepEqual(got, want, `${service}, ${walk}: one pageview for each page, with its address${titled ? ' and title' : ''}\n  counted:  ${got.join('\n            ')}\n  expected: ${want.join('\n            ')}`);
-  step(`${service}, ${walk}: ${got.length} pageviews, as expected`);
+  const line = (p: Pageview) => [p.host + p.at, ...(titled ? [p.title] : []), p.id].join(' | ');
+  const got = walk.ledger.pageviews.map(line);
+  const want = expected(service, walk.steps).map(line);
+  assert.deepEqual(got, want, `${service}, ${name}, ${when}: one pageview for each page, with its address${titled ? ' and title' : ''}\n  counted:  ${got.join('\n            ')}\n  expected: ${want.join('\n            ')}`);
+}
+
+/**
+ * A step the tab has shown, checked before the next: the count it should add has come, and nothing else has, so a
+ * page missed and another counted twice cannot even out over the walk.
+ */
+async function see(walk: Walk, shown: Shown): Promise<void> {
+  walk.steps.push(shown);
+  await counted(walk.tab, walk.ledger, expected(walk.service, walk.steps).length);
+  compare(walk, `after ${shown.kind === 'page' ? '' : `${shown.kind} `}${shown.at}`);
+}
+
+/** The end of a walk: once the service has gone quiet, every page counted once and nothing more. */
+async function finish(walk: Walk): Promise<void> {
+  await settled(walk.tab, walk.ledger, expected(walk.service, walk.steps).length);
+  compare(walk, 'at the end');
+  step(`${walk.service}, ${walk.name}: ${walk.ledger.pageviews.length} pageviews, as expected`);
 }
 
 /**
@@ -454,44 +537,47 @@ function check(service: IntegrationId, walk: string, ledger: Ledger, steps: read
  * router runs in shows itself. All in one document: a marker on the window stays.
  */
 async function routerWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
-  const { context, tab, ledger, errors } = await openSite(browser, root, service, scripts);
-  const steps: Shown[] = [];
+  const site = await openSite(browser, root, service, scripts);
+  const { context, tab, ledger } = site;
+  const walk = walking(site, service, 'pages shown by the router');
   await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
-  steps.push(await shown(tab, 'page', TITLES['/']));
+  await see(walk, await shown(tab, 'page', TITLES['/']));
   // The first page is counted, and SvelteKit has started, before the visitor goes on.
   await settled(tab, ledger, 1);
-  await tab.evaluate(() => ((window as unknown as { soWalk: boolean }).soWalk = true));
-  steps.push(await follow(tab, '/about/'));
-  steps.push(await follow(tab, '/'));
+  await mark(tab);
+  await see(walk, await follow(tab, '/about/'));
+  await see(walk, await follow(tab, '/'));
   await tab.goBack();
-  steps.push(await shown(tab, 'page', TITLES['/about/']));
+  await see(walk, await shown(tab, 'page', TITLES['/about/']));
   await tab.goForward();
-  steps.push(await shown(tab, 'page', TITLES['/']));
-  steps.push(await follow(tab, '/about/'));
+  await see(walk, await shown(tab, 'page', TITLES['/']));
+  await see(walk, await follow(tab, '/about/'));
   // A link to the same page with a query, as a visitor clicks one in the page's content.
   await tab.evaluate(() => {
-    const link = Object.assign(document.createElement('a'), { href: '/about/?q=oak', textContent: 'Oak only' });
-    document.querySelector('main')!.prepend(link);
+    const { document } = globalThis as unknown as InPage;
+    document.querySelector('main')!.prepend(Object.assign(document.createElement('a'), { href: '/about/?q=oak', textContent: 'Oak only' }));
   });
   await tab.getByRole('link', { name: 'Oak only' }).click();
   await tab.waitForURL(`${ORIGIN}/about/?q=oak`);
-  steps.push(await shown(tab, 'query', TITLES['/about/']));
+  await see(walk, await shown(tab, 'query', TITLES['/about/']));
   // The skip link, as a keyboard user takes it: a jump to #main on the same page, then Back from it.
   await tab.locator('a.so-skip-link').focus();
   await tab.keyboard.press('Enter');
   await tab.waitForURL(`${ORIGIN}/about/?q=oak#main`);
-  steps.push(await shown(tab, 'anchor'));
+  await see(walk, await shown(tab, 'anchor'));
   await tab.goBack();
   await tab.waitForURL(`${ORIGIN}/about/?q=oak`);
-  steps.push(await shown(tab, 'anchor'));
+  await see(walk, await shown(tab, 'anchor'));
   // The address changed in place, with no new history entry, as a collection's list puts the view a visitor chose
   // there (SvelteKit's replaceState, which calls the browser's).
-  await tab.evaluate(() => history.replaceState(history.state, '', '/about/?q=walnut'));
-  steps.push(await shown(tab, 'replace', TITLES['/about/']));
-  steps.push(await follow(tab, '/contact/'));
-  assert.equal(await tab.evaluate(() => (window as unknown as { soWalk?: boolean }).soWalk), true, 'the router showed every page in one document');
-  await settled(tab, ledger, expected(service, steps).length);
-  check(service, 'pages shown by the router', ledger, steps, errors);
+  await tab.evaluate(() => {
+    const { history } = globalThis as unknown as InPage;
+    history.replaceState(history.state, '', '/about/?q=walnut');
+  });
+  await see(walk, await shown(tab, 'replace', TITLES['/about/']));
+  await see(walk, await follow(tab, '/contact/'));
+  assert.equal(await marked(tab), true, 'the router showed every page in one document');
+  await finish(walk);
   await context.close();
 }
 
@@ -500,20 +586,20 @@ async function routerWalk(browser: Browser, root: string, service: IntegrationId
  * About as a new document.
  */
 async function plainWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
-  const { context, tab, ledger, errors } = await openSite(browser, root, service, scripts);
-  const steps: Shown[] = [];
+  const site = await openSite(browser, root, service, scripts);
+  const { context, tab, ledger } = site;
+  const walk = walking(site, service, 'a page served as plain HTML');
   const modules: string[] = [];
   tab.on('request', (r) => r.url().startsWith(`${ORIGIN}/_app/`) && r.resourceType() === 'script' && modules.push(r.url()));
   await tab.goto(`${ORIGIN}/contact/`, { waitUntil: 'load' });
-  steps.push(await shown(tab, 'page', TITLES['/contact/']));
+  await see(walk, await shown(tab, 'page', TITLES['/contact/']));
   assert.deepEqual(modules, [], 'Contact runs none of SvelteKit’s scripts');
-  await tab.evaluate(() => ((window as unknown as { soWalk: boolean }).soWalk = true));
+  await mark(tab);
   await settled(tab, ledger, 1);
   await click(tab, '/about/');
-  steps.push(await shown(tab, 'page', TITLES['/about/']));
-  assert.equal(await tab.evaluate(() => (window as unknown as { soWalk?: boolean }).soWalk), undefined, 'About loaded as a new document');
-  await settled(tab, ledger, expected(service, steps).length);
-  check(service, 'a page served as plain HTML', ledger, steps, errors);
+  await see(walk, await shown(tab, 'page', TITLES['/about/']));
+  assert.equal(await marked(tab), false, 'About loaded as a new document');
+  await finish(walk);
   await context.close();
 }
 
@@ -523,45 +609,53 @@ async function plainWalk(browser: Browser, root: string, service: IntegrationId,
  * the choice remembered. Contact, served as plain HTML, waits for the visitor the same way.
  */
 async function consentWalk(browser: Browser, root: string, service: IntegrationId, scripts: Record<Source, Buffer>): Promise<void> {
-  const { context, tab, ledger, errors } = await openSite(browser, root, service, scripts);
-  const steps: Shown[] = [];
+  const site = await openSite(browser, root, service, scripts);
+  const { context, tab, ledger } = site;
+  const walk = walking(site, service, 'asking for consent');
+  ledger.closed = true;
   await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
-  await tab.waitForFunction(() => document.documentElement.getAttribute('data-so-consent-ui') === 'choose');
+  await tab.waitForFunction(() => (globalThis as unknown as InPage).document.documentElement.getAttribute('data-so-consent-ui') === 'choose');
   // SvelteKit has started before the visitor goes on.
   await read(tab);
+  await mark(tab);
   const before = await follow(tab, '/about/');
+  assert.equal(await marked(tab), true, 'the router showed About');
   assert.deepEqual(ledger.requests, [], `${service}: nothing of it loads before the visitor agrees`);
+  ledger.closed = false;
   await tab.locator('[data-so-consent="accept"]').click();
-  steps.push({ ...before });
-  await settled(tab, ledger, 1);
-  steps.push(await follow(tab, '/'));
-  await settled(tab, ledger, expected(service, steps).length);
+  await see(walk, before);
+  await see(walk, await follow(tab, '/'));
   await tab.reload({ waitUntil: 'load' });
-  steps.push(await shown(tab, 'page', TITLES['/']));
-  await settled(tab, ledger, expected(service, steps).length);
-  check(service, 'asking for consent', ledger, steps, errors);
+  await see(walk, await shown(tab, 'page', TITLES['/']));
+  await finish(walk);
   await context.close();
 
   const plain = await openSite(browser, root, service, scripts);
+  const contact = walking(plain, service, 'asking for consent on a page served as plain HTML');
+  plain.ledger.closed = true;
   await plain.tab.goto(`${ORIGIN}/contact/`, { waitUntil: 'load' });
-  const contact = await shown(plain.tab, 'page', TITLES['/contact/']);
+  const shownFirst = await shown(plain.tab, 'page', TITLES['/contact/']);
   assert.deepEqual(plain.ledger.requests, [], `${service}: nothing of it loads on a plain HTML page before the visitor agrees`);
+  plain.ledger.closed = false;
   await plain.tab.locator('[data-so-consent="accept"]').click();
-  await settled(plain.tab, plain.ledger, 1);
-  check(service, 'asking for consent on a page served as plain HTML', plain.ledger, [contact], plain.errors);
+  await see(contact, shownFirst);
+  await finish(contact);
   await plain.context.close();
 }
 
 /** Google's tag for a stream without the history setting counts the first page and none the router shows after it. */
 async function withoutHistory(browser: Browser, root: string, scripts: Record<Source, Buffer>): Promise<void> {
-  const { context, tab, ledger, errors } = await openSite(browser, root, 'googleAnalytics', scripts, 'gtag');
+  const site = await openSite(browser, root, 'googleAnalytics', scripts, 'gtag');
+  const { context, tab, ledger } = site;
+  const walk = walking(site, 'googleAnalytics', 'a stream without the history setting');
   await tab.goto(`${ORIGIN}/`, { waitUntil: 'load' });
-  const home = await shown(tab, 'page', TITLES['/']);
+  await see(walk, await shown(tab, 'page', TITLES['/']));
   await settled(tab, ledger, 1);
   await follow(tab, '/about/');
   await follow(tab, '/');
+  // Long enough for a count of either to have come.
   await settled(tab, ledger, 2);
-  check('googleAnalytics', 'a stream without the history setting', ledger, [home], errors);
+  await finish(walk);
   await context.close();
 }
 

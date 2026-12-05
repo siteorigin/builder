@@ -274,13 +274,13 @@ export const INTEGRATIONS: readonly Integration[] = [
     id: 'googleAnalytics',
     name: 'Google Analytics',
     summary: 'Visits and how they use the site, in Google Analytics 4. Sets cookies.',
-    working: 'Added. Counts visits to the published website, never the editor’s preview. To count every page of a visit, not only the first, turn on “Page changes based on browser history events” in Google Analytics: Admin > Data streams > your web stream > Enhanced measurement > Page views.',
+    working: 'Added. Counts visits to the published website, never the editor’s preview. To count every page of a visit, not only the first, turn on “Page changes based on browser history events” in Google Analytics: Admin > Data streams > your web stream > Enhanced measurement > Page views > Show advanced settings.',
     cookies: true,
     fields: [
       {
         key: 'measurementId',
         label: 'Measurement ID',
-        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-. In the stream’s Enhanced measurement, under Page views, turn on “Page changes based on browser history events”, so every page of a visit is counted, not only the first.',
+        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-. In the stream’s Enhanced measurement, under Page views > Show advanced settings, turn on “Page changes based on browser history events”, so every page of a visit is counted, not only the first.',
         placeholder: 'G-XXXXXXXXXX',
         max: 24,
         missing: 'Enter the measurement ID of your web data stream.',
