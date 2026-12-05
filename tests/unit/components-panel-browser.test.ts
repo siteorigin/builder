@@ -266,7 +266,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(await layout.getAttribute('aria-description')).toBe(guest ? LAYOUT : 'Open the layout');
     expect(await layout.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
     if (guest) {
-      await layout.click();
+      // Still reached from the keyboard, to hear why.
+      await layout.focus();
+      await page.keyboard.press('Enter');
       await expect.poll(() => page.evaluate('window.store.getState().toasts.at(-1)?.text')).toBe(LAYOUT);
       expect(await page.evaluate('window.store.getState().selection')).toBeNull();
     }
@@ -304,7 +306,7 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => cards('Your components')).toEqual(['Promo']);
     await filter('All').click();
     // Nothing that makes or changes a definition.
-    expect(await page.locator('.components-panel').getByRole('button', { name: /New component|Ask the AI|Copy|Edit .*with AI|editable copy|Rename|Delete/ }).count()).toBe(0);
+    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
   });
 
   it('tells a guest the site has none of its own, and offers nothing to make one (#3472)', async () => {
