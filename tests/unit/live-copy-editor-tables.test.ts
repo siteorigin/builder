@@ -13,6 +13,9 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { copyBatchProblem, copyEditablePropsOf, copyEditableTablesOf } from '../../src/renderer/src/lib/copy-only';
+import { checkHeld, readFields } from '../../src/renderer/src/lib/held';
+import { contentTarget, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
+import { COPY_LINKS, HOST_ONLY, guestBatchProblem, guestMatches } from '../../src/renderer/src/lib/find-guest';
 
 const BLOCK = 'foundation.block.table';
 const BOOK = { type: 'url', target: 'https://example.com/book' } as const;
@@ -34,7 +37,7 @@ const PLACED: TableValue = {
  * for Copy Editors (unless `copyEditable` is false), whole to Foundation's Table block. Placed once with a table of its
  * own (`placed`) and once with none, showing the design's (`bare`).
  */
-function rates({ copyEditable = true }: { copyEditable?: boolean } = {}) {
+function rates({ copyEditable = true, published = false }: { copyEditable?: boolean; published?: boolean } = {}) {
   let state = createStarterState('blank', 'Tables', false);
   const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
   const step = (ops: EditOperation[]) => {
@@ -45,7 +48,7 @@ function rates({ copyEditable = true }: { copyEditable?: boolean } = {}) {
   const { definitionId: design, rootNodeId } = step([{ type: 'component.create', name: 'Rates' }])[0] as { definitionId: string; rootNodeId: string };
   const comp: OwnerRef = { kind: 'component', id: design };
   const block = step([
-    { type: 'component.setPropSchema', definitionId: design, prop: 'rates', schema: { type: 'table', label: 'Rates', default: RATES, ...(copyEditable ? { copyEditable: true } : {}) } },
+    { type: 'component.setPropSchema', definitionId: design, prop: 'rates', schema: { type: 'table', label: 'Rates', default: RATES, ...(copyEditable ? { copyEditable: true } : {}), ...(published ? { published: true } : {}) } },
     { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table', props: { rowHeaders: true } }
   ])[1].nodeId as string;
   // Its heading, marked copy too: a granted property that is not a table.
@@ -370,5 +373,93 @@ describe('a Copy Editor’s editor and a granted table (#3458)', () => {
     // The role lets a copy editor send a cell step, never a structural one.
     expect(checkEditBatch('copy-editor', { operations: [setCell(owner, placed, 'row_mon', 'col_open', '10am')] }).ok).toBe(true);
     expect(checkEditBatch('copy-editor', { operations: [{ type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'removeRow', rowId: 'row_mon' }] }).ok).toBe(false);
+  });
+});
+
+describe('a Copy Editor’s cell edit beside the host’s (#3458)', () => {
+  /** A cell the guest began typing in on `base`, checked against the project as it is now, as the editor checks it before sending. */
+  const typedOn = (base: ProjectState, now: ProjectState, op: EditOperation) => {
+    const reads = readFields(base, [op]);
+    expect(reads?.every((r) => r.found)).toBe(true);
+    return checkHeld(now, [op], reads!.map((r) => (r.found ? r.value : undefined)));
+  };
+
+  it('holds a stale cell, edited after the host changed it, and never writes over the host’s change', () => {
+    const { state: base, owner, placed } = rates();
+    const mine = setCell(owner, placed, 'row_mon', 'col_open', '10am');
+    // The host rewords the same cell while the guest types: the guest's words are held beside the host's.
+    const reworded = applyOperations(base, [setCell(owner, placed, 'row_mon', 'col_open', '9:30am')]).state;
+    expect(typedOn(base, reworded, mine)).toMatchObject({ kind: 'changed' });
+    // The host links the cell's words: held too, and sent anyway it is refused here and by the host, the link kept.
+    const linked = applyOperations(base, [setCell(owner, placed, 'row_mon', 'col_open', '[9am](https://example.com/hours)')]).state;
+    expect(typedOn(base, linked, mine)).toMatchObject({ kind: 'changed' });
+    const grant = { props: copyEditableProps(linked), paused: false };
+    expect(copyBatchProblem(linked, grant, [mine])).toMatchObject({ message: expect.stringMatching(/links/) });
+    expect(copyEdit(linked, [mine]).problem).toMatchObject({ message: expect.stringMatching(/links/) });
+    // The host removes the row, or the column: the guest's cell is gone, and nothing is sent.
+    expect(typedOn(base, applyOperations(base, [{ type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'removeRow', rowId: 'row_mon' }]).state, mine)).toMatchObject({ kind: 'gone' });
+    expect(typedOn(base, applyOperations(base, [{ type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'removeColumn', columnId: 'col_open' }]).state, mine)).toMatchObject({ kind: 'gone' });
+  });
+
+  it('saves a cell typed while the host edited elsewhere in the table, keeping both edits', () => {
+    const { state: base, owner, placed } = rates();
+    const mine = setCell(owner, placed, 'row_sat', 'col_open', `Phone or [book](${BOOK.target})`);
+    // The host rewords another row, renames the guest's column and realigns it while the guest types.
+    const host = [
+      setCell(owner, placed, 'row_mon', 'col_open', '8am'),
+      renameColumn(owner, placed, 'col_open', 'Doors'),
+      { type: 'instance.editTable', owner, nodeId: placed, prop: 'rates', action: 'alignColumn', columnId: 'col_open', value: 'center' } as EditOperation
+    ];
+    const now = applyOperations(base, host).state;
+    expect(typedOn(base, now, mine)).toEqual({ kind: 'apply' });
+    const grant = { props: copyEditableProps(now), paused: false };
+    expect(copyBatchProblem(now, grant, [mine])).toBeNull();
+    const { problem, after } = copyEdit(now, [mine]);
+    expect(problem).toBeNull();
+    const table = tableOf(after, owner, placed);
+    expect(table.columns[1]).toEqual({ id: 'col_open', label: 'Doors', align: 'center' });
+    expect(table.rows[0].cells.col_open).toEqual([{ text: '8am' }]);
+    expect(table.rows[1].cells.col_open).toEqual([{ text: 'Phone or ' }, { text: 'book', link: BOOK }]);
+  });
+});
+
+describe('a Copy Editor’s Find and replace in a granted table (#3458)', () => {
+  it('finds and replaces a granted table’s cell words and column names, and holds its links and an ungranted table’s', () => {
+    const { state, owner, placed, bare } = rates({ published: true });
+    const grant = { props: copyEditableProps(state), paused: false };
+    const ms = guestMatches(state, findContent(state, 'book'), 'copy-editor', grant);
+    const cell = ms.find((m) => m.field.nodeId === placed && m.field.source?.kind === 'tableCell' && m.kind === 'text');
+    expect(cell, JSON.stringify(ms.map((m) => [m.field.source, m.kind, m.blocked]))).toBeDefined();
+    expect(cell!.blocked).toBeUndefined();
+    // Where its link goes is the host's.
+    const address = ms.find((m) => m.field.nodeId === placed && m.field.source?.kind === 'tableCell' && m.kind === 'link');
+    if (address) expect(address.blocked).toBe(COPY_LINKS);
+    // Replaced, the words change and the link stays: the editor and the host both let it through.
+    const plan = planReplace(state, ms.filter((m) => !m.blocked && m.field.nodeId === placed), 'reserve');
+    expect(plan.error).toBeUndefined();
+    expect(plan.operations).toEqual([setCell(owner, placed, 'row_sat', 'col_open', [{ text: 'Call to ' }, { text: 'reserve', link: BOOK }])]);
+    expect(guestBatchProblem(state, plan, 'copy-editor', grant)).toBeNull();
+    const { problem, after } = copyEdit(state, plan.operations);
+    expect(problem).toBeNull();
+    expect(tableOf(after, owner, placed).rows[1].cells.col_open).toEqual([{ text: 'Call to ' }, { text: 'reserve', link: BOOK }]);
+
+    // A column's name, on the placement with its own table and on the one showing its design's.
+    const names = guestMatches(state, findContent(state, 'Fee'), 'copy-editor', grant).filter((m) => m.field.source?.kind === 'tableColumn');
+    expect(names.map((m) => [m.field.nodeId, m.blocked])).toEqual([[bare, undefined]]);
+    const renamed = planReplace(state, names, 'Price');
+    expect(renamed.operations).toEqual([renameColumn(owner, bare, 'col_fee', 'Price')]);
+    expect(guestBatchProblem(state, renamed, 'copy-editor', grant)).toBeNull();
+    expect(copyEdit(state, renamed.operations).problem).toBeNull();
+
+    // Open lands on the cell in the placement's Inspector: its table, row and column.
+    expect(contentTarget(state, cell!.field, owner.id)).toMatchObject({ pageId: owner.id, selection: { owner, nodeId: placed }, table: { prop: 'rates', rowId: 'row_sat', columnId: 'col_open' } });
+    expect(contentTarget(state, names[0].field, owner.id)).toMatchObject({ selection: { owner, nodeId: bare }, table: { prop: 'rates', columnId: 'col_fee' } });
+
+    // A table the design does not offer is the host's, its words held.
+    const unmarked = rates({ copyEditable: false, published: true });
+    const none = { props: copyEditableProps(unmarked.state), paused: false };
+    const held = guestMatches(unmarked.state, findContent(unmarked.state, 'Monday'), 'copy-editor', none).filter((m) => m.field.source?.kind === 'tableCell');
+    expect(held.length).toBeGreaterThan(0);
+    for (const m of held) expect(m.blocked).toBe(HOST_ONLY);
   });
 });

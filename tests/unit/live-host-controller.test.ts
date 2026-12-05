@@ -540,6 +540,80 @@ describe('a live session hosted by the open project', () => {
     expect(shared.result.shipped).toMatchObject({ [defId]: definitionHash(catalogueComponent('foundation', 'layout.section')!) });
   });
 
+  it('lets a copy editor reword a granted table’s cells over the live protocol, beside the host’s edits, in the host’s History (#3458)', async () => {
+    const dir = await makeProject('acme');
+    const { c, sent } = controller();
+    const { guest } = await hosting(c, sent, dir, 'copy-editor');
+    const owner = { kind: 'page' as const, id: c.session!.state.site.homePageId };
+    const host = async (operations: unknown[]) => {
+      const r = await c.apply({ operations } as never, { label: 'Host edit' });
+      if (!r.ok) throw new Error(r.error?.message);
+      return r.results!;
+    };
+    // A design of the host's that passes its table, marked for Copy Editors, whole to Foundation's Table block.
+    const BOOK = { type: 'url', target: 'https://example.com/book' };
+    const { definitionId: design, rootNodeId } = (await host([{ type: 'component.create', name: 'Hours' }]))[0] as { definitionId: string; rootNodeId: string };
+    const comp = { kind: 'component', id: design };
+    const hours = {
+      columns: [{ id: 'col_day', label: 'Day' }, { id: 'col_open', label: 'Opens' }],
+      rows: [
+        { id: 'row_mon', cells: { col_day: [{ text: 'Monday' }], col_open: [{ text: '9am' }] } },
+        { id: 'row_sat', cells: { col_day: [{ text: 'Saturday' }], col_open: [{ text: 'Call to ' }, { text: 'book', link: BOOK }] } }
+      ]
+    };
+    const block = (await host([
+      { type: 'component.setPropSchema', definitionId: design, prop: 'hours', schema: { type: 'table', label: 'Hours', default: hours, copyEditable: true } },
+      { type: 'node.insert', owner: comp, parentId: rootNodeId, componentId: 'block.table' }
+    ]))[1].nodeId as string;
+    await host([{ type: 'node.setBinding', owner: comp, nodeId: block, field: 'prop', prop: 'table', binding: { $prop: 'hours' } }]);
+    const placed = (await host([{ type: 'node.insert', owner, parentId: null, definitionId: design }]))[0].nodeId as string;
+    // The guests are told the table is theirs to reword.
+    const shared = (await rpc(guest, 'project.snapshot', [])) as { ok: true; result: LiveProjectSnapshot };
+    expect(shared.result.readOnly?.copyOnly?.props[design]).toEqual(['hours']);
+    const cell = (rowId: string, columnId: string, value: unknown) => ({ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'setCell', rowId, columnId, value });
+    const table = () => (c.session!.state.pages[owner.id].nodes[placed] as { props: { hours?: typeof hours } }).props.hours ?? hours;
+    const file = join(dir, `siteorigin/pages/${owner.id}.json`);
+
+    // A cell and a column name, each its own step in the host's History, named by the guest's label and the guest.
+    let revision = c.session!.revision;
+    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_open', '10am')], expectedRevision: revision, label: 'Edit Hours' }])).toMatchObject({ ok: true, result: { revision: revision + 1 } });
+    expect(c.snapshot()!.history.entries.at(-1)).toMatchObject({ label: 'Edit Hours (Ann)', guestName: 'Ann', applied: true });
+    revision = c.session!.revision;
+    expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'renameColumn', columnId: 'col_open', value: 'Doors open' }], expectedRevision: revision, label: 'Rename column' }])).toMatchObject({ ok: true });
+    expect(c.snapshot()!.history.entries.slice(-2).map((e) => [e.label, e.guestName])).toEqual([['Edit Hours (Ann)', 'Ann'], ['Rename column (Ann)', 'Ann']]);
+    expect(table().rows[0].cells.col_open).toEqual([{ text: '10am' }]);
+    expect(table().columns[1].label).toBe('Doors open');
+    expect(readFileSync(file, 'utf8')).toContain('Doors open');
+
+    // A host edit made while the guest types: the guest's step, from before it, is refused as out of date, and changes nothing.
+    const typedAt = c.session!.revision;
+    await host([{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'setCell', rowId: 'row_sat', columnId: 'col_day', value: 'Saturdays' }]);
+    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_day', 'Mondays')], expectedRevision: typedAt }])).toMatchObject({ ok: false, error: { code: 'STALE_REVISION' } });
+    expect(table().rows[0].cells.col_day).toEqual([{ text: 'Monday' }]);
+    // Checked against the newer project (another cell changed, not this one), it lands beside the host's.
+    revision = c.session!.revision;
+    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_day', 'Mondays')], expectedRevision: revision, label: 'Edit Hours' }])).toMatchObject({ ok: true });
+    expect(table().rows.map((r) => r.cells.col_day)).toEqual([[{ text: 'Mondays' }], [{ text: 'Saturdays' }]]);
+
+    // A stale cell: the host links the words the guest was rewording. Sent as the guest typed it, without the link, it
+    // is refused whole, and the host's link stays.
+    await host([{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'setCell', rowId: 'row_mon', columnId: 'col_open', value: '[10am](https://example.com/hours)' }]);
+    const saved = readFileSync(file, 'utf8');
+    const steps = c.snapshot()!.history.entries.length;
+    revision = c.session!.revision;
+    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_mon', 'col_open', '11am')], expectedRevision: revision }])).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', message: expect.stringMatching(/links/) } });
+    // A row the host removed is gone: nothing of the guest's lands.
+    await host([{ type: 'instance.editTable', owner, nodeId: placed, prop: 'hours', action: 'removeRow', rowId: 'row_sat' }]);
+    revision = c.session!.revision;
+    expect(await rpc(guest, 'project.apply', [{ operations: [cell('row_sat', 'col_day', 'Sundays')], expectedRevision: revision }])).toMatchObject({ ok: false });
+    expect(c.session!.revision).toBe(revision);
+    expect(table().rows.map((r) => r.id)).toEqual(['row_mon']);
+    expect(table().rows[0].cells.col_open).toEqual([{ text: '10am', link: { type: 'url', target: 'https://example.com/hours' } }]);
+    expect(c.snapshot()!.history.entries.length).toBe(steps + 1);
+    expect(saved).toContain('https://example.com/hours');
+    expect(c.snapshot()!.saveFailure ?? null).toBeNull();
+  });
+
   it('holds a copy editor made a collaborator to its new grant only once its edits are a collaborator’s', async () => {
     const dir = await makeProject('acme');
     const { c, sent } = controller();
