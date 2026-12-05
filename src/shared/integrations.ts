@@ -732,7 +732,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       {
         key: 'measurementId',
         label: 'Measurement ID',
-        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-. In the stream’s Enhanced measurement, under Page views, turn on “Page changes based on browser history events”, so every page of a visit is counted, not only the first.',
+        info: 'The ID of your web data stream in Google Analytics (Admin > Data streams), starting G-.',
         placeholder: 'G-XXXXXXXXXX',
         max: 24,
         missing: 'Enter the measurement ID of your web data stream.',

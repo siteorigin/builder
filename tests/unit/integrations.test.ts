@@ -113,10 +113,12 @@ describe('the analytics services', () => {
 
   it('writes each service’s own tags into the published head, in the order Site settings lists them', () => {
     const s = run(fresh(), integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' }, cloudflare: { token: TOKEN }, umami: { websiteId: UUID }, plausible: { site: 'example.com' }, fathom: { siteId: 'ABCDEFGH' } }));
+    // Fathom counts the browser's address, not the canonical link SvelteKit has yet to change as it pushes the next
+    // page's; Umami leaves out a fragment, so a jump to an anchor is no new page (tests/e2e/published-analytics.ts).
     expect(integrationHead(s.site).split('\n')).toEqual([
-      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>',
+      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>',
       '<script defer data-domain="example.com" src="https://plausible.io/js/script.js"></script>',
-      `<script defer src="https://cloud.umami.is/script.js" data-website-id="${UUID}"></script>`,
+      `<script defer src="https://cloud.umami.is/script.js" data-website-id="${UUID}" data-exclude-hash="true"></script>`,
       `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${TOKEN}"}'></script>`,
       '<script async src="https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF"></script>',
       '<script>window.dataLayer = window.dataLayer || [];',
@@ -132,7 +134,15 @@ describe('the analytics services', () => {
     expect(own({ site: 'pa-AbC123xyz', host: 'https://stats.example.com' })).toContain('<script async src="https://stats.example.com/js/pa-AbC123xyz.js"></script>');
     expect(own({ site: 'pa-AbC123xyz', host: 'https://stats.example.com' })).toContain('plausible.init({ endpoint: "https://stats.example.com/api/event" });');
     expect(own({ site: 'example.com', host: 'https://stats.example.com' })).toBe('<script defer data-domain="example.com" src="https://stats.example.com/js/script.js"></script>');
-    expect(integrationHead(run(fresh(), integrations({ umami: { websiteId: UUID, host: 'https://umami.example.com:8443' } })).site)).toBe(`<script defer src="https://umami.example.com:8443/script.js" data-website-id="${UUID}"></script>`);
+    expect(integrationHead(run(fresh(), integrations({ umami: { websiteId: UUID, host: 'https://umami.example.com:8443' } })).site)).toBe(`<script defer src="https://umami.example.com:8443/script.js" data-website-id="${UUID}" data-exclude-hash="true"></script>`);
+  });
+
+  it('tells a Google Analytics author to keep on the history setting it needs to count the pages after the first', () => {
+    // The setting lives with Google's web stream, out of the page's reach (tests/e2e/published-analytics.ts): Site settings
+    // says it once the service is added.
+    expect(integration('googleAnalytics').setup).toContain('Page changes based on browser history events');
+    // The services that follow the pages themselves ask for nothing of the kind.
+    for (const other of INTEGRATIONS.filter((i) => i.id !== 'googleAnalytics')) expect(other.setup ?? '', other.id).not.toContain('browser history');
   });
 
   it('takes a proxied or renamed script and collector, written into the tag as each service reads them (#3618)', () => {
@@ -153,18 +163,18 @@ describe('the analytics services', () => {
     expect(pa).toContain('<script async src="/stats/js/pa-AbC123xyz.js"></script>');
     expect(pa).toContain('plausible.init({ endpoint: "/stats/api/event" });');
     // Umami's tracker adds /api/send to the host it is given.
-    expect(tag('umami', { websiteId: UUID, script: '/stats/script.js', collector: '/stats/api/send' })).toBe(`<script defer src="/stats/script.js" data-website-id="${UUID}" data-host-url="/stats"></script>`);
+    expect(tag('umami', { websiteId: UUID, script: '/stats/script.js', collector: '/stats/api/send' })).toBe(`<script defer src="/stats/script.js" data-website-id="${UUID}" data-host-url="/stats" data-exclude-hash="true"></script>`);
     expect(tag('umami', { websiteId: UUID, script: '/stats/script.js' })).toContain('data-host-url="/stats"');
     expect(tag('umami', { websiteId: UUID, script: '/u.js', collector: '/api/send' })).toContain('data-host-url="/"');
     // A collector given wins over the one beside the script, and a custom domain over the script's folder.
-    expect(tag('umami', { websiteId: UUID, script: '/assets/u.js', collector: '/reports/api/send' })).toBe(`<script defer src="/assets/u.js" data-website-id="${UUID}" data-host-url="/reports"></script>`);
-    expect(tag('umami', { websiteId: UUID, script: '/assets/u.js', host: 'https://umami.example.com' })).toBe(`<script defer src="/assets/u.js" data-website-id="${UUID}" data-host-url="https://umami.example.com"></script>`);
+    expect(tag('umami', { websiteId: UUID, script: '/assets/u.js', collector: '/reports/api/send' })).toBe(`<script defer src="/assets/u.js" data-website-id="${UUID}" data-host-url="/reports" data-exclude-hash="true"></script>`);
+    expect(tag('umami', { websiteId: UUID, script: '/assets/u.js', host: 'https://umami.example.com' })).toBe(`<script defer src="/assets/u.js" data-website-id="${UUID}" data-host-url="https://umami.example.com" data-exclude-hash="true"></script>`);
     // A percent escape is kept as typed.
     expect(tag('plausible', { site: 'example.com', script: '/stats/s%2D1.js' })).toContain('src="/stats/s%2D1.js"');
-    expect(tag('umami', { websiteId: UUID, host: 'https://umami.example.com', collector: 'https://collect.example.com/api/send' })).toBe(`<script defer src="https://umami.example.com/script.js" data-website-id="${UUID}" data-host-url="https://collect.example.com"></script>`);
+    expect(tag('umami', { websiteId: UUID, host: 'https://umami.example.com', collector: 'https://collect.example.com/api/send' })).toBe(`<script defer src="https://umami.example.com/script.js" data-website-id="${UUID}" data-host-url="https://collect.example.com" data-exclude-hash="true"></script>`);
     // An origin alone keeps the tag it always had.
     expect(tag('plausible', { site: 'example.com', host: 'https://stats.example.com' })).toBe('<script defer data-domain="example.com" src="https://stats.example.com/js/script.js"></script>');
-    expect(tag('umami', { websiteId: UUID, host: 'https://umami.example.com' })).toBe(`<script defer src="https://umami.example.com/script.js" data-website-id="${UUID}"></script>`);
+    expect(tag('umami', { websiteId: UUID, host: 'https://umami.example.com' })).toBe(`<script defer src="https://umami.example.com/script.js" data-website-id="${UUID}" data-exclude-hash="true"></script>`);
     // Refused: anything but https, a query, credentials, a dot segment (plain or escaped), another host's path, and
     // anything a tag would need escaping for; Umami's collector must end where its tracker sends.
     for (const [patch, message] of [
@@ -190,7 +200,7 @@ describe('the analytics services', () => {
     const s = run(fresh(), integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' }, fathom: { siteId: 'ABCDEFGH' } }), { type: 'site.update', privacyConsent: true });
     // Every signal denied by default, then analytics storage alone granted, before the ID is configured and gtag.js loads.
     expect(integrationHead(s.site).split('\n')).toEqual([
-      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script>',
+      '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" data-canonical="false" defer></script>',
       '<script>window.dataLayer = window.dataLayer || [];',
       'function gtag() { dataLayer.push(arguments); }',
       "gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' });",
@@ -370,7 +380,7 @@ describe('the analytics services', () => {
       after: '<script defer data-domain="example.com" data-api="/elsewhere/api/event" src="/stats/js/script.js"></script>'
     });
     expect(headCodeChange(s, run(s, integrations({ umami: { websiteId: UUID, collector: '/stats/api/send' } })))?.after).toContain('data-host-url="/stats"');
-    expect(headCodeChange(s, run(s, integrations({ umami: { websiteId: UUID, script: '/u/script.js' } })))?.after).toContain(`<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>`);
+    expect(headCodeChange(s, run(s, integrations({ umami: { websiteId: UUID, script: '/u/script.js' } })))?.after).toContain(`<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>`);
     // A collector alone, with plausible.io's script, is the author's own address too.
     const cloud = run(fresh(), integrations({ plausible: { site: 'example.com' } }));
     expect(headCodeChange(cloud, run(cloud, integrations({ plausible: { collector: '/stats/api/event' } })))?.after).toBe('<script defer data-domain="example.com" data-api="/stats/api/event" src="https://plausible.io/js/script.js"></script>');
@@ -860,7 +870,7 @@ describe('asking visitors for consent', () => {
     );
     expect(publishedHeadParts(s.site)).toEqual({
       now: '',
-      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>\n${formEventsScript(s.site)}`
+      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u" data-exclude-hash="true"></script>\n${formEventsScript(s.site)}`
     });
   });
 
