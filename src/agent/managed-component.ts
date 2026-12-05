@@ -24,6 +24,7 @@ import { sha256Hex } from '@shared/sha256';
 import { applyOperations, dependsOn } from '@engine/apply';
 import { findVariant } from '@shared/variants';
 import { catalogueComponent } from '@catalogue/index';
+import { designPublishesTable } from '@generator/table-content';
 import type { EngineError } from '@engine/tree';
 import { MAX_UI_STATES, acceptedTypes, checkPropName, declaredState, isProtoKey, normalizePropSchema, normalizeUiState, stateActionProblem, stateUsers, type BindField } from '@engine/schema';
 import { normalizeLink } from '@engine/values';
@@ -231,15 +232,16 @@ const NODE = z.discriminatedUnion('kind', [...DESIGN_NODES, INSTANCE_NODE]);
 const [ELEMENT_NODE, TEXT_NODE, IMAGE_NODE, ...OTHER_NODES] = DESIGN_NODES;
 /**
  * A focused model's nodes: a heading without its word reveal and an image without its settle entrance, and a placement
- * of a component the site has, styled as a whole. Those entrances, a theme block by componentId and its part styles
- * take room a small window does not have, so only the general tools offer them.
+ * of a component the site has or a theme block (by componentId, so a table property can be shown by the theme's Table
+ * block in a fresh project), styled as a whole. Those entrances and part styles take room a small window does not
+ * have, so only the general tools offer them.
  */
 const FOCUSED_NODE = z.discriminatedUnion('kind', [
   ELEMENT_NODE,
   TEXT_NODE.omit({ appear: true }).strict(),
   IMAGE_NODE.omit({ appear: true }).strict(),
   ...OTHER_NODES,
-  INSTANCE_NODE.omit({ componentId: true }).extend({ definitionId: PLACED_ID.describe(PLACED_HELP), styles: STYLES.describe('Styles of the placement as a whole.') }).strict()
+  INSTANCE_NODE.extend({ styles: STYLES.describe('Styles of the placement as a whole.') }).strict()
 ]);
 
 const PROP_HEAD = {
@@ -289,6 +291,7 @@ const PROPERTY = z.discriminatedUnion('type', [
     .object({
       type: z.literal('table'),
       ...PROP_HEAD,
+      sampleDefault: z.boolean().optional().describe('true when the default is placeholder rows for the author to replace.'),
       default: z
         .object({
           columns: z.array(z.string().max(TABLE_LIMITS.label)).min(1).max(TABLE_LIMITS.columns),
@@ -395,14 +398,16 @@ export function managedComponentSchema(focused = false): JsonSchema {
   return focused ? (JSON.parse(JSON.stringify(schema).replaceAll(JSON.stringify(SCOPE_HELP), JSON.stringify(FOCUSED_SCOPE_HELP))) as JsonSchema) : schema;
 }
 
+/** How a table property is shown (#3456): by the theme's Table block bound to it, never rebuilt from elements. */
+export const TABLE_BLOCK_NOTE = 'A table property is shown by the theme\'s Table block: an instance with componentId "block.table" and props [{"name": "table", "value": {"$prop": its name}}]; never build a table from divs.';
 const THEME_BLOCKS = ' A theme block goes in by componentId, installed with it; a style row may name one of its parts.';
 export const MANAGED_COMPONENT_DESCRIPTION =
-  `Create a reusable managed component, or rebuild one (definitionId), in one call: its properties (what authors fill in on each placement), its design as a flat list of nodes that name their children by ID, the parts authors can style, slots, variant options and UI state. Bind a node to a property with {"$prop": name} ({"$prop": name, "field": f} for one field of an object property); inside a repeat of a list property, bind to each item's field with {"$item": field}. Style with site tokens such as {"token": "space.lg"} and add phone/tablet/desktop rules with scope. Interactive parts work in the published site with no code: declare UI state (a choice such as "plan" with options, or a yes/no "open"), give buttons a stateAction and link "", and show content only for one value with when. Tabs: a div holding nothing but one button per option (stateAction {"op": "set", "state": "plan", "value": option}), and one div panel per option with when {"ref": {"$state": "plan"}, "eq": option}. A toggle: a button with stateAction {"op": "toggle", "state": "open"} and content with when {"$state": "open"}; add overlay "dialog" or "drawer-end" to that div to show it over the page. Steps whose button shows their own text and picture from one list: an item state {"type": "item", "name": "active", "list": "steps"}; in a repeat of steps, a button with stateAction {"op": "select", "state": "active"} and a div with when {"$state": "active"}; a second repeat of steps (the picture side) whose div also has when {"$state": "active"}. Reuse a component the site already has with an instance node: {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}; changes to that component then show wherever it is placed.${THEME_BLOCKS} A rebuild replaces the whole design and its UI state; placements keep the values the new properties still take, and an instance sent again by id and definitionId keeps the values it leaves out. placeOnPage places it on a page in the same step. If anything is invalid nothing is applied and the error names each field by its path: call again with repair: true and only the corrected nodes (by id) and properties (by name).`;
+  `Create a reusable managed component, or rebuild one (definitionId), in one call: its properties (what authors fill in on each placement), its design as a flat list of nodes that name their children by ID, the parts authors can style, slots, variant options and UI state. Bind a node to a property with {"$prop": name} ({"$prop": name, "field": f} for one field of an object property); inside a repeat of a list property, bind to each item's field with {"$item": field}. Style with site tokens such as {"token": "space.lg"} and add phone/tablet/desktop rules with scope. Interactive parts work in the published site with no code: declare UI state (a choice such as "plan" with options, or a yes/no "open"), give buttons a stateAction and link "", and show content only for one value with when. Tabs: a div holding nothing but one button per option (stateAction {"op": "set", "state": "plan", "value": option}), and one div panel per option with when {"ref": {"$state": "plan"}, "eq": option}. A toggle: a button with stateAction {"op": "toggle", "state": "open"} and content with when {"$state": "open"}; add overlay "dialog" or "drawer-end" to that div to show it over the page. Steps whose button shows their own text and picture from one list: an item state {"type": "item", "name": "active", "list": "steps"}; in a repeat of steps, a button with stateAction {"op": "select", "state": "active"} and a div with when {"$state": "active"}; a second repeat of steps (the picture side) whose div also has when {"$state": "active"}. Reuse a component the site already has with an instance node: {"kind": "instance", "id": "badge", "definitionId": its ID, "props": [{"name": "label", "value": {"$prop": "badgeText"}}]}; changes to that component then show wherever it is placed.${THEME_BLOCKS} ${TABLE_BLOCK_NOTE} A rebuild replaces the whole design and its UI state; placements keep the values the new properties still take, and an instance sent again by id and definitionId keeps the values it leaves out. placeOnPage places it on a page in the same step. If anything is invalid nothing is applied and the error names each field by its path: call again with repair: true and only the corrected nodes (by id) and properties (by name).`;
 /** A focused model's description: its placements are components the site has (FOCUSED_NODE). */
 export const MANAGED_COMPONENT_FOCUSED_DESCRIPTION = MANAGED_COMPONENT_DESCRIPTION.replace(THEME_BLOCKS, '');
 
 export const MANAGED_COMPONENT_BRIEF =
-  'A whole reusable component in one call: properties authors fill in, nodes (a flat list; children name node IDs; one root element), parts, slots, variant options and UI state; definitionId rebuilds one whole. Bind with {"$prop": name}, or {"$item": field} inside a repeat of a list. Tabs: declare an enum state; a div holding only one button per option (stateAction set to the option, link ""); one div panel per option with when {"ref":{"$state":name},"eq":option}; style the chosen tab with state "selected". A toggle: a toggle button and when {"$state":name}; overlay makes that div a dialog or drawer. Steps from one list: an item state (type "item", list); in each repeat of that list, a select button and divs with when {"$state":name}. Reuse a component the site has: {"kind":"instance","id":"badge","definitionId":id,"props":[{"name":"label","value":{"$prop":"badgeText"}}]}. Style with tokens such as {"token":"space.lg"}; scope adds phone/tablet/desktop rules. placeOnPage also places it. On an error nothing is applied: call again with repair: true and only the corrected nodes (by id) and properties (by name).';
+  'A whole reusable component in one call: properties authors fill in, nodes (a flat list; children name node IDs; one root element), parts, slots, variant options and UI state; definitionId rebuilds one whole. Bind with {"$prop": name}, or {"$item": field} inside a repeat of a list. Tabs: declare an enum state; a div holding only one button per option (stateAction set to the option, link ""); one div panel per option with when {"ref":{"$state":name},"eq":option}; style the chosen tab with state "selected". A toggle: a toggle button and when {"$state":name}; overlay makes that div a dialog or drawer. Steps from one list: an item state (type "item", list); in each repeat of that list, a select button and divs with when {"$state":name}. Reuse a component the site has: {"kind":"instance","id":"badge","definitionId":id,"props":[{"name":"label","value":{"$prop":"badgeText"}}]}. Style with tokens such as {"token":"space.lg"}; scope adds phone/tablet/desktop rules. placeOnPage also places it. On an error nothing is applied: call again with repair: true and only the corrected nodes (by id) and properties (by name). ' + TABLE_BLOCK_NOTE;
 
 // ---------------------------------------------------------------------------
 // Running the tool
@@ -600,6 +605,8 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
   const made = (res.results?.[0] ?? {}) as { definitionId?: string; rootNodeId?: string };
   const placed = place ? ((res.results?.[1] ?? {}) as { nodeId?: string }) : null;
   const definitionId = made.definitionId ?? op.definitionId ?? op.newDefinitionId;
+  const after = host.state();
+  const unshown = unshownTables(after, definitionId);
   return {
     ok: true,
     mutated: true,
@@ -611,10 +618,29 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
       definitionId,
       rootNodeId: made.rootNodeId,
       ...(placed && place ? { placed: { pageId: place.owner.id, nodeId: placed.nodeId ?? place.newNodeId } } : {}),
-      note: `Change it again with this tool and definitionId "${definitionId}", which replaces the whole design.`
+      note: `Change it again with this tool and definitionId "${definitionId}", which replaces the whole design.`,
+      ...(unshown.length ? { repairHint: tableRepairHint(unshown, !!catalogueComponent(after.site.themeId, 'block.table')) } : {})
     }
   };
 }
+
+/**
+ * The table properties of a saved design that nothing in it shows in full (#3456): kept, since an author can still fill
+ * one in, but its rows reach no visitor until the theme's Table block (or another component that publishes a table)
+ * is bound to it.
+ */
+function unshownTables(state: ProjectState, definitionId: string | undefined): string[] {
+  const def = definitionId !== undefined && Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
+  if (!def) return [];
+  return Object.entries(def.properties)
+    .filter(([name, schema]) => schema.type === 'table' && !designPublishesTable(state, def, name))
+    .map(([name]) => name);
+}
+
+const tableRepairHint = (names: string[], block: boolean) =>
+  `Nothing in the design shows the table ${names.length === 1 ? 'property' : 'properties'} ${names.map((n) => `"${n}"`).join(', ')}, so visitors see none of its rows. Rebuild with this definitionId, ${
+    block ? 'adding for each an instance node with componentId "block.table" and props [{"name": "table", "value": {"$prop": name}}]' : "binding each whole to a component of the site's that shows a table"
+  }; never build its cells from divs.`;
 
 // ---------------------------------------------------------------------------
 // Compiling the arguments to the operation
