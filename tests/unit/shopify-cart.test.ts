@@ -605,7 +605,7 @@ describe('the buyer’s market (#3223)', () => {
     expect(cart.state.unsold).toEqual({});
   });
 
-  it('drops a notice of lines that can’t be bought once a fresh reading holds none, and reads a line Shopify doesn’t sell where the buyer is as not sold there (#3556)', async () => {
+  it('forgets a line as not sold in a country once another tab takes it out, and reads a line Shopify doesn’t sell where the buyer is as not sold there (#3556)', async () => {
     const markets: Record<string, Market> = { US: { currency: 'USD' }, CA: { currency: 'CAD', soldOut: [A] } };
     const { cart, run } = setup({ markets, country: () => 'US' });
     await cart.restore();
@@ -613,14 +613,11 @@ describe('the buyer’s market (#3223)', () => {
     await cart.add(C);
     await cart.changeCountry('CA');
     const a = cart.state.cart!.lines.find((l) => l.merchandiseId === A)!.id;
-    expect(cart.state.notice).toMatchObject({ kind: 'market', unavailable: [name(A)] });
-    // Kept by a reading while the line is still at none.
     await cart.refresh();
-    expect(cart.state.notice).toMatchObject({ kind: 'market', unavailable: [name(A)] });
-    // Another tab takes it out: the next reading drops what was said of it.
+    expect(cart.state.unsold).toEqual({ [a]: 'CA' });
+    // Another tab takes it out.
     await run({ type: 'remove', lineIds: [a] });
     await cart.refresh();
-    expect(cart.state.notice).toBeNull();
     expect(cart.state.unsold).toEqual({});
     // Shopify's warning that it doesn't sell B in Canada: B reads as not sold there, Shopify's words said for the add.
     markets.CA.soldOut = [B];

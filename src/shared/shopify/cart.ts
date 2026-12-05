@@ -469,8 +469,6 @@ const shownInCart = (w: CartMessage, cart: CartView | null, adding: string[]): b
 /** The warning Shopify gives a line it doesn't sell where the buyer is: the line is not sold in the cart's country. */
 const NOT_SOLD_HERE = 'PRODUCT_UNAVAILABLE_IN_BUYER_LOCATION';
 
-/** Whether a cart holds a line that can't be bought: one Shopify kept at none, or no longer sells. */
-const holdsUnsold = (cart: CartView | null): boolean => !!cart && cart.lines.some((l) => l.quantity === 0 || !l.availableForSale);
 
 /** Whether a cart holds something to buy: a line Shopify kept at none is not one. */
 const buyable = (cart: CartView | null): boolean => !!cart && cart.lines.some((l) => l.quantity > 0);
@@ -522,16 +520,8 @@ export function cartController(opts: CartControllerOptions) {
     }
   }
 
-  /**
-   * The notice a fresh reading of `cart` keeps: the last one, unless it said the cart was not wholly read, or it told of
-   * something the cart could not sell (a warning, or lines a move left unsold) and the cart holds none such now.
-   */
-  const kept = (cart: CartView | null) => {
-    const n = state.notice;
-    if (!n || n.kind === 'incomplete') return null;
-    const unsold = n.kind === 'warning' || (n.kind === 'market' && n.unavailable.length > 0);
-    return unsold && !holdsUnsold(cart) ? null : n;
-  };
+  /** The notice a fresh reading keeps: the last one, unless it said the cart was not wholly read. */
+  const kept = () => (state.notice?.kind === 'incomplete' ? null : state.notice);
 
   /**
    * Takes in the service's answer: the cart, and that a cart which expired was replaced or forgotten. A line kept as not
@@ -554,7 +544,7 @@ export function cartController(opts: CartControllerOptions) {
   async function reread(): Promise<CartResponse | null> {
     try {
       const r = await opts.run({ type: 'read' });
-      take(r, kept(r.cart));
+      take(r, kept());
       return r;
     } catch {
       set({ stale: true });
@@ -680,8 +670,7 @@ export function cartController(opts: CartControllerOptions) {
     const reading = queue(async (): Promise<CartOutcome> => {
       if (waiting?.reading === reading) waiting = null;
       try {
-        const r = await opts.run({ type: 'read' });
-        take(r, kept(r.cart));
+        take(await opts.run({ type: 'read' }), kept());
         return { ok: true, warnings: [] };
       } catch {
         set({ ready: true, stale: true });
