@@ -16,7 +16,7 @@ import { trace } from '../trace';
 import { maskSecrets, statesFailure, type BuildErrorInfo } from '../../runtime/build-diagnostics';
 import { CREATE_PARTS, formatMs, formatParts, type CreatePartTime } from '../../runtime/create-timing';
 import { LineTail } from './line-tail';
-import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, type LockedPackage, type ToolsAvailability } from './availability';
+import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, lockedPackages, nativeNotInstalled, npmErrorCode, npmLibc, samePackage, type LockEntry, type LockedPackage, type ToolsAvailability } from './availability';
 import { perf } from '../perf';
 import { cloudFiles, keepGeneratedLocal } from './cloud-files';
 
@@ -97,14 +97,18 @@ async function lockHash(dir: string): Promise<string> {
   return sha(lock + pkg);
 }
 
+/** The marker that `dir`'s tools are set up, and for which package files (dependenciesReady). */
+const toolsMarker = (dir: string) => join(dir, '.siteorigin', 'cache', 'deps.json');
+
 /**
  * Whether `dir`'s website tools are set up for its package files as they are now. The app's marker says so at once; one
  * lost or out of date (a cloud drive renamed or emptied `.siteorigin/cache`, #3434) leaves it to npm's own record of a
- * whole install (installedForLock), so tools that are in place are never installed again for want of the marker.
+ * whole install (installedForLock), as the app noted it in node_modules, so tools that are in place are never installed
+ * again for want of the marker.
  */
 export async function dependenciesReady(dir: string): Promise<boolean> {
   if (!existsSync(join(dir, 'node_modules', '@sveltejs', 'kit', 'package.json'))) return false;
-  const marker = await fs.readFile(join(dir, '.siteorigin', 'cache', 'deps.json'), 'utf8').catch(() => null);
+  const marker = await fs.readFile(toolsMarker(dir), 'utf8').catch(() => null);
   if (marker !== null) perf.count('files.read');
   // A damaged marker says nothing about the install, as with none.
   let prepared: { lockHash?: unknown; local?: unknown } | null = null;
@@ -123,7 +127,9 @@ export async function dependenciesReady(dir: string): Promise<boolean> {
   // Looked at for the cloud first: reading a file left in the cloud only would download it.
   if (await toolsInCloud(dir)) return false;
   const looking = perf.span('tools.recordCheck');
-  const installed = await installedForLock(npmDir(), dir).catch(() => false);
+  // npm's record counts only as the app noted it once an install it ran had finished (notedRecord): npm also writes it
+  // on a run that writes only a lock, and once a repair in place ends, which the app may not have seen through.
+  const installed = (await notedRecord(dir)) !== null && (await installedForLock(npmDir(), dir).catch(() => false));
   looking({ installed });
   trace('preview', installed ? 'website tools found set up by npm\'s own record, with no marker for their package files' : 'website tools have no marker for their package files, and npm\'s record does not show them set up');
   return installed;
@@ -142,31 +148,12 @@ async function toolsInCloud(dir: string): Promise<boolean> {
 }
 
 /**
- * Both records that `dir`'s tools are set up removed, before anything changes them: the app's marker, and npm's own
- * record of a whole install (installedForLock), which `npm ci` removes itself only once the lock has been read, and
- * a run that installs without a lock may never remove (#1395, #3434).
- */
-export async function unmarkTools(dir: string): Promise<void> {
-  await fs.rm(join(dir, '.siteorigin', 'cache', 'deps.json'), { force: true });
-  const modules = join(dir, 'node_modules');
-  // Through a link it would be another folder's: tools behind one are never found set up by that record.
-  const folder = await fs.lstat(modules).then(
-    (s) => s.isDirectory(),
-    (e: NodeJS.ErrnoException) => {
-      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
-      throw e;
-    }
-  );
-  if (folder) await fs.rm(join(modules, '.package-lock.json'), { recursive: true, force: true });
-}
-
-/**
  * Tools found set up in `dir` (dependenciesReady) marked never to be synced by a cloud drive, once: those set up
  * before the mark was made, or in a folder that could not take it then. Never throws.
  */
 export async function keepToolsLocal(dir: string): Promise<void> {
   try {
-    const path = join(dir, '.siteorigin', 'cache', 'deps.json');
+    const path = toolsMarker(dir);
     const prepared = JSON.parse(await fs.readFile(path, 'utf8')) as { lockHash?: unknown; local?: unknown };
     if (prepared.local === true || typeof prepared.lockHash !== 'string') return;
     if (!(await cloudFiles().keepLocal(join(dir, 'node_modules')))) return;
@@ -253,18 +240,154 @@ const CACHE_PROBLEMS = new Set(['ENOTCACHED', 'EINTEGRITY']);
  */
 export async function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true): Promise<void> {
   const stillMine = ownership(signal, mayWrite);
-  // npm removes what is installed before it installs: tools it leaves part done (it failed, the app quit) must never
-  // pass for set up, so the marker that says they are goes first, and comes back only once they are (#1395).
-  await stillMine();
-  await unmarkTools(dir);
-  // `npm ci` never writes the package files: changed while it ran (#1480), they may not be the ones it installed, so
-  // the tools are marked set up only when they are as they were when it began (otherwise the next start sets them up
-  // again, once the changed files are trusted). Without a lock, npm writes one.
+  // npm never writes the package files here: changed while it ran (#1480), or since what is installed was compared with
+  // them, they may not be the ones it installed, so the tools are marked set up only when they are as they were before
+  // either (otherwise the next start sets them up again, once the changed files are trusted). Without a lock, npm
+  // writes one.
   const began = existsSync(join(dir, 'package-lock.json')) ? await lockHash(dir) : null;
-  await installTools(dir, onLine, signal, stillMine);
-  // npm's own record of the install goes too, so nothing says they are set up until they are installed again.
-  if (began !== null && (await lockHash(dir)) !== began) return void (await stillMine().then(() => unmarkTools(dir), () => undefined));
-  await markTools(dir, stillMine, began);
+  const keep = await keepable(dir);
+  // Tools npm leaves part done (it failed, the app quit) must never pass for set up, nor be kept by the next setup, so
+  // they are unmarked first, and marked again only once they are set up (#1395).
+  await unmarkTools(dir, stillMine);
+  await installTools(dir, onLine, signal, stillMine, keep);
+  // npm's record as the install left it, read before anything else can write it again.
+  const record = await readRecord(dir);
+  if (began !== null && (await lockHash(dir)) !== began) {
+    // npm's own record of the install goes too, so nothing says they are set up until they are installed again.
+    await unmarkTools(dir, stillMine).catch((e: Error) => {
+      if (e.message !== 'Canceled') throw e;
+    });
+    return;
+  }
+  await markTools(dir, stillMine, began, record);
+}
+
+/** npm's own record of what it installed in `dir`, which it writes only once an install has finished. */
+const npmRecord = (dir: string) => join(dir, 'node_modules', '.package-lock.json');
+
+/**
+ * The app's note of npm's record as an install the app finished left it (its hash): npm rewrites its record alone on a
+ * run that writes only a lock (`npm install --package-lock-only` in the project), so the record is trusted only while
+ * it is still the one noted (keepable).
+ */
+const recordNote = (dir: string) => join(dir, 'node_modules', '.siteorigin-tools.json');
+
+/** npm's record in `dir`, as text, or null when there is none. */
+const readRecord = (dir: string) => fs.readFile(npmRecord(dir), 'utf8').catch(() => null);
+
+/** npm's record in `dir` while it is still the one the app noted once an install it ran had finished, else null. */
+async function notedRecord(dir: string): Promise<string | null> {
+  const [record, note] = await Promise.all([readRecord(dir), fs.readFile(recordNote(dir), 'utf8').catch(() => null)]);
+  return record !== null && field(parsed(note), 'record') === sha(record) ? record : null;
+}
+
+/** The app's note of npm's `record` of an install it ran, read as the install ended: rewritten since, it never matches. */
+async function noteRecord(dir: string, record: string | null): Promise<void> {
+  if (record === null || !(await ownModules(dir))) return;
+  const note = JSON.stringify({ record: sha(record) });
+  // Noted already (tools moved in with theirs): never written again, so a stop part way through cannot spoil it.
+  if ((await fs.readFile(recordNote(dir), 'utf8').catch(() => null)) === note) return;
+  await fs.writeFile(recordNote(dir), note);
+}
+
+/** `dir`'s node_modules, there as a folder of its own (npm installs into no other). */
+const ownModules = async (dir: string) => (await fs.lstat(join(dir, 'node_modules')).catch(() => null))?.isDirectory() === true;
+
+/**
+ * Mark `dir`'s tools as not set up, before anything changes them: the marker goes (dependenciesReady), and so do npm's
+ * own record of a whole install (installedForLock), which `npm ci` removes itself only once the lock has been read, and
+ * a run that installs without a lock may never remove (#1395, #3434), and the app's note of it. Tools without both are
+ * never kept by a later setup either (keepable), so what a change stopped part way leaves is installed again from
+ * nothing: a package npm was writing when the app quit looks whole to npm's comparison. `stillMine` is asked before
+ * each removal, so a project taken over meanwhile loses nothing more.
+ */
+export async function unmarkTools(dir: string, stillMine: () => Promise<void>): Promise<void> {
+  await stillMine();
+  await fs.rm(toolsMarker(dir), { force: true });
+  // Through a link it would be another folder's: tools behind one are never found set up by npm's record, nor kept.
+  const folder = await fs.lstat(join(dir, 'node_modules')).then(
+    (st) => st.isDirectory(),
+    (e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false;
+      throw e;
+    }
+  );
+  if (!folder) return;
+  for (const path of [recordNote(dir), npmRecord(dir)]) {
+    await stillMine();
+    await fs.rm(path, { recursive: true, force: true });
+  }
+}
+
+/** The packages a lock (or npm's record of an install) names, by where each goes. */
+type LockEntries = Record<string, (LockEntry & { bin?: unknown }) | undefined>;
+
+/** `text` as JSON, or null when it is none. */
+const parsed = (text: string | null): unknown => {
+  if (text === null) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+const field = (value: unknown, key: string): unknown => (value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
+const lockEntries = (lock: unknown): LockEntries | null => {
+  const packages = field(lock, 'packages');
+  return packages && typeof packages === 'object' && !Array.isArray(packages) ? (packages as LockEntries) : null;
+};
+
+/**
+ * Whether a setup may keep the tools installed in `dir` (#3435), repairing them in place: every package installed as
+ * the lock says stays exactly as it is on disk, so macOS never checks its native binaries again, and npm changes only
+ * what differs from the lock. Tools found without the app's marker (a cloud drive renamed its folder, #3433), set up
+ * for another lock, or missing a package are kept; nothing is kept
+ * - without npm's record that an install finished there, still as the app noted it once one it ran had (every change
+ *   the app makes removes both first, unmarkTools; tools another tool set up have neither);
+ * - when a cloud drive left files of theirs in the cloud only, which npm's comparison would leave there (looked for
+ *   once both are there, and before either is read, as reading such a file waits on its download);
+ * - when that record shows a package installed at the version the lock names but not the lock's own (samePackage: other
+ *   bytes or patches, or for one with no digest another source; a local tarball packed again, another commit of a Git
+ *   dependency): npm compares what is installed with the lock by version, and would keep it;
+ * - when a package npm removes, replaces or adds has a command of the same name as one it keeps: npm would leave the
+ *   command unlinked, or refuse to link it;
+ * - when anything in node_modules, or in a scope's folder there, is a link (a scope's folder, `.bin`, a package linked
+ *   from elsewhere): npm reads what is in the folder it links to as installed, and would remove what it removes there;
+ * - in a project of workspaces, whose own node_modules `npm ci` clears too.
+ */
+async function keepable(dir: string): Promise<boolean> {
+  const modules = join(dir, 'node_modules');
+  const there = async (path: string) => (await fs.lstat(path).catch(() => null))?.isFile() === true;
+  if (!(await ownModules(dir)) || !(await there(npmRecord(dir))) || !(await there(recordNote(dir)))) return false;
+  if (await cloudFiles().cloudOnly(modules)) return false;
+  const read = (path: string) => fs.readFile(path, 'utf8').catch(() => null);
+  const [record, pkg, lock] = await Promise.all([notedRecord(dir), read(join(dir, 'package.json')), read(join(dir, 'package-lock.json'))]);
+  if (record === null || field(parsed(pkg), 'workspaces') !== undefined) return false;
+  const installed = lockEntries(parsed(record));
+  if (!installed) return false;
+  const wanted = lockEntries(parsed(lock)) ?? {};
+  const kept = new Set<string>();
+  for (const [at, want] of Object.entries(wanted)) {
+    const had = installed[at];
+    if (!want || !had || typeof want !== 'object' || typeof had !== 'object' || had.version !== want.version) continue;
+    if (!samePackage(had, want)) return false;
+    kept.add(at);
+  }
+  const commands = (entry: unknown) => {
+    const bin = field(entry, 'bin');
+    return bin && typeof bin === 'object' ? Object.keys(bin) : [];
+  };
+  // Linked by a package npm removes, replaces or adds: npm unlinks a command it removes and links again only those of
+  // the packages it installs, and refuses to link one over another package's.
+  const changing = new Set([...Object.entries(installed), ...Object.entries(wanted)].flatMap(([at, entry]) => (kept.has(at) || at === '' ? [] : commands(entry))));
+  if ([...kept].some((at) => commands(wanted[at]).some((name) => changing.has(name)))) return false;
+  const entries = await fs.readdir(modules, { withFileTypes: true }).catch(() => null);
+  if (entries === null || entries.some((e) => e.isSymbolicLink())) return false;
+  for (const scope of entries.filter((e) => e.isDirectory() && e.name.startsWith('@'))) {
+    const inside = await fs.readdir(join(modules, scope.name), { withFileTypes: true }).catch(() => null);
+    if (inside === null || inside.some((e) => e.isSymbolicLink())) return false;
+  }
+  return true;
 }
 
 /** Throws `Canceled` when `signal` has been aborted or `mayWrite` says no. */
@@ -274,9 +397,10 @@ const ownership = (signal: AbortSignal | undefined, mayWrite: () => Promise<bool
 
 /**
  * The bundled npm run as `command` with the settings every run in a project uses, whatever the author's own npm
- * settings say; options of its own go after these, and the packages it is given last (after `--`).
+ * settings say; options of its own go after these, and the packages it is given last (after `--`). `dryRun` makes it
+ * only work out and check what it would do, writing nothing.
  */
-function npmArgs(command: 'ci' | 'install' | 'uninstall', cache: string): string[] {
+function npmArgs(command: 'ci' | 'install' | 'uninstall', cache: string, dryRun = false): string[] {
   const libc = npmLibc(npmDir());
   return [
     join(npmDir(), 'bin', 'npm-cli.js'),
@@ -297,13 +421,17 @@ function npmArgs(command: 'ci' | 'install' | 'uninstall', cache: string): string
     '--include=peer',
     '--install-strategy=hoisted',
     // A run that only pretends (`dry-run` in the author's settings) would leave the tools as they were, marked set up.
-    '--dry-run=false',
+    `--dry-run=${dryRun}`,
     `--cache=${cache}`
   ];
 }
 
-/** The cache seeded, what the tools need checked and npm run in `dir`; `stillMine` is asked before each npm run. */
-async function installTools(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, stillMine: () => Promise<void>): Promise<void> {
+/**
+ * The cache seeded, what the tools need checked and npm run in `dir`; `stillMine` is asked before each npm run. With a
+ * lock, `npm ci` removes what is installed and installs it all again; with `keep` (keepable), the tools are repaired in
+ * place instead, to the same outcome, once npm's own check says `npm ci` would install this lock.
+ */
+async function installTools(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, stillMine: () => Promise<void>, keep = false): Promise<void> {
   const seeding = perf.span('tools.seedCache');
   let cache = await seedCache();
   seeding();
@@ -314,9 +442,18 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
     cache = await seedCache(true);
     tools = await checkTools(dir, [cache], signal);
   }
-  // A real install, whatever the author's own npm settings say: one that only writes the lock leaves npm's record of an
-  // install (installedForLock) with nothing installed.
-  const base = [...npmArgs(existsSync(join(dir, 'package-lock.json')) ? 'ci' : 'install', cache), '--package-lock-only=false'];
+  const locked = existsSync(join(dir, 'package-lock.json'));
+  // `npm install` from the lock, told never to save, changes only the packages that differ from it, and leaves the tools
+  // as `npm ci` would, as long as `npm ci` would install that lock at all: one out of step with package.json it refuses,
+  // where `npm install` would install what package.json asks for. So `npm ci` checks first, offline and writing nothing;
+  // anything it finds (or a check that could not finish) leaves the install to `npm ci` itself, as before.
+  const inPlace = keep && locked && (await installsLock(dir, cache, signal));
+  const base = [
+    ...(inPlace ? [...npmArgs('install', cache), '--save=false', '--package-lock=true'] : npmArgs(locked ? 'ci' : 'install', cache)),
+    // A real install, whatever the author's own npm settings say: one that only writes the lock leaves npm's record of
+    // an install (installedForLock) with nothing installed.
+    '--package-lock-only=false'
+  ];
   // npm skips an optional native tool it could not fetch without failing: the ones the check counted must be in place.
   const left = () => (tools ? nativeNotInstalled(dir, tools.packages) : []);
   const download = async () => {
@@ -346,34 +483,55 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
       onLine('A saved copy of the website tools could not be used, so it is being downloaded again…');
       // npm's record of the run that left a native tool out goes first, as before every run (unmarkTools), and the
       // project is looked at last, just before npm runs.
-      await unmarkTools(dir);
+      await unmarkTools(dir, stillMine);
       await stillMine();
       await download();
     } else onLine('Installed the website tools from this computer. Nothing was downloaded.');
   } else {
-    onLine(tools ? 'Downloading the website tools that are not included for this computer…' : 'Setting up the website tools. Some may need to be downloaded…');
+    // Repaired in place, what the cache lacks may be installed already.
+    onLine(tools && !inPlace ? 'Downloading the website tools that are not included for this computer…' : 'Setting up the website tools. Some may need to be downloaded…');
     await download();
   }
 }
 
 /**
- * The marker that `dir`'s tools are set up for its lock (dependenciesReady), written once `stillMine` agrees: for the
- * package files that hashed to `hash` when given, else for them as they are now.
+ * Whether `npm ci` would install `dir`'s lock as it is (in step with package.json): npm's own check, the one `npm ci`
+ * makes before it removes anything, run on its own, offline and writing nothing.
  */
-async function markTools(dir: string, stillMine: () => Promise<void>, hash: string | null = null): Promise<void> {
+async function installsLock(dir: string, cache: string, signal: AbortSignal | undefined): Promise<boolean> {
+  try {
+    await runNpm([...npmArgs('ci', cache, true), '--offline'], dir, () => undefined, signal);
+    return true;
+  } catch (e) {
+    if (signal?.aborted || (e as Error).message === 'Canceled') throw e;
+    return false;
+  }
+}
+
+/**
+ * The marker that `dir`'s tools are set up for its lock (dependenciesReady), written once `stillMine` agrees: for the
+ * package files that hashed to `hash` when given, else for them as they are now; with the note of npm's `record` of the
+ * install, as it was read once the install ended.
+ */
+async function markTools(dir: string, stillMine: () => Promise<void>, hash: string | null, record: string | null): Promise<void> {
   const marking = perf.span('tools.marker');
   hash ??= await lockHash(dir);
   // Cancelled or taken over as the install finished: the project may belong to someone else now.
   await stillMine();
-  await writeMarker(dir, hash);
+  await writeMarker(dir, hash, record);
   marking();
 }
 
-/** The marker, with the tools first marked never to be synced by a cloud drive (`local` when they could be). */
-async function writeMarker(dir: string, hash: string): Promise<void> {
+/**
+ * The marker, with the tools first marked never to be synced by a cloud drive (`local` when they could be), and the
+ * note of npm's `record` of the install just finished, for a later setup to trust (keepable): rewritten since it was
+ * read, it no longer matches the note.
+ */
+async function writeMarker(dir: string, hash: string, record: string | null): Promise<void> {
   const local = await cloudFiles().keepLocal(join(dir, 'node_modules'));
+  await noteRecord(dir, record);
   await fs.mkdir(join(dir, '.siteorigin', 'cache'), { recursive: true });
-  await fs.writeFile(join(dir, '.siteorigin', 'cache', 'deps.json'), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString(), ...(local ? { local } : {}) }));
+  await fs.writeFile(toolsMarker(dir), JSON.stringify({ lockHash: hash, preparedAt: new Date().toISOString(), ...(local ? { local } : {}) }));
 }
 
 /** One of the bundled npm's own modules (`npm-package-arg`), as the npm that runs the installs has it. */
@@ -499,6 +657,8 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
     warmer = startWarmer(abort.signal);
     try {
       await installTools(cwd, onLine, abort.signal, ownership(abort.signal, async () => true));
+      // Noted as the install ended, so the record moves in with the tools as one the app saw finish (#3434).
+      await noteRecord(cwd, await readRecord(cwd));
       // What there is to load is read while it is all still here; the tools move in once installed, loaded or not.
       warmer?.load(cwd, await nativeModules(cwd));
       return true;
@@ -545,7 +705,7 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
             return;
           }
           moved = true;
-          await writeMarker(dir, hash);
+          await writeMarker(dir, hash, await readRecord(dir));
           marked = true;
         });
         if (!ran || signal?.aborted) throw new Error('Canceled');
@@ -566,10 +726,10 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
         else {
           await ended();
           const stillMine = ownership(signal, () => owner.mayWrite());
-          await stillMine();
-          await unmarkTools(dir);
+          // What is where its node_modules go is set up from nothing, and never kept if stopped part way.
+          await unmarkTools(dir, stillMine);
           await installTools(dir, lines, signal, stillMine);
-          await markTools(dir, stillMine);
+          await markTools(dir, stillMine, null, await readRecord(dir));
         }
       } catch (e) {
         // A project opened without its tools (a download that failed) has nothing of this running on.
