@@ -30,13 +30,27 @@ export const TABLE_SVELTE = String.raw`<script>
 	 * (a phone number, a time, a price) keep their own reading order in a right-to-left page. Printed, every column is
 	 * on the sheet and each row stays whole.
 	 *
-	 * "class" goes on the scrolling region. The pinned headings are drawn on --so-table-pin-fill (the page's background
-	 * colour unless a component sets it, as on a section of another tone) in --so-table-pin-text.
+	 * "class" goes on the scrolling region; "tableClass", "columnHeadClass", "rowHeadClass" and "cellClass" go on the
+	 * table, each column heading, each row heading and each other cell, so a component can give its parts' classes to
+	 * them. The pinned headings are drawn on --so-table-pin-fill (the page's background colour unless a component sets
+	 * it, as on a section of another tone) in --so-table-pin-text. A cell's padding is --so-table-cell-padding-block and
+	 * --so-table-cell-padding-inline, which a component sets for a tighter or roomier table.
 	 */
 	import SoLink from './Link.svelte';
 	import { visitorText } from './visitor-text.js';
 
-	let { table = null, caption = '', label = '', rowHeaders = false, class: className = '', ...rest } = $props();
+	let {
+		table = null,
+		caption = '',
+		label = '',
+		rowHeaders = false,
+		class: className = '',
+		tableClass = '',
+		columnHeadClass = '',
+		rowHeadClass = '',
+		cellClass = '',
+		...rest
+	} = $props();
 
 	const uid = $props.id();
 	// Other attributes (an id, data-*) and attachments ({@attach}) go on the region; its role, its place in the tab order
@@ -88,12 +102,12 @@ export const TABLE_SVELTE = String.raw`<script>
 	aria-labelledby={captionText ? uid + '-caption' : undefined}
 	aria-label={regionLabel}
 >
-	<table class="so-table__table">
+	<table class={['so-table__table', tableClass]}>
 		{#if captionText}<caption class="so-table__caption" id={uid + '-caption'}>{captionText}</caption>{/if}
 		<thead>
 			<tr>
 				{#each columns as column, c (c)}
-					<th class={['so-table__cell', 'so-table__column-head', aligned(column)]} scope="col">{#if figures(text(column.label))}<bdi>{text(column.label)}</bdi>{:else}{text(column.label)}{/if}</th>
+					<th class={['so-table__cell', 'so-table__column-head', aligned(column), columnHeadClass]} scope="col">{#if figures(text(column.label))}<bdi>{text(column.label)}</bdi>{:else}{text(column.label)}{/if}</th>
 				{/each}
 			</tr>
 		</thead>
@@ -102,9 +116,9 @@ export const TABLE_SVELTE = String.raw`<script>
 				<tr>
 					{#each columns as column, i (i)}
 						{#if rowHeaders && i === 0}
-							<th class={['so-table__cell', 'so-table__row-head', aligned(column)]} scope="row">{@render content(cell(row, column))}</th>
+							<th class={['so-table__cell', 'so-table__row-head', aligned(column), rowHeadClass]} scope="row">{@render content(cell(row, column))}</th>
 						{:else}
-							<td class={['so-table__cell', aligned(column)]}>{@render content(cell(row, column))}</td>
+							<td class={['so-table__cell', aligned(column), cellClass]}>{@render content(cell(row, column))}</td>
 						{/if}
 					{/each}
 				</tr>
@@ -134,8 +148,8 @@ export const TABLE_SVELTE = String.raw`<script>
 	.so-table__cell {
 		/* Columns keep a readable width and the table scrolls, rather than wrapping each word onto its own line. */
 		min-width: 8em;
-		padding-block: 0.8em;
-		padding-inline: 1em;
+		padding-block: var(--so-table-cell-padding-block, 0.8em);
+		padding-inline: var(--so-table-cell-padding-inline, 1em);
 		border-block-end: 1px solid color-mix(in srgb, currentColor 22%, transparent);
 		text-align: start;
 		vertical-align: top;
@@ -166,7 +180,8 @@ export const TABLE_SVELTE = String.raw`<script>
 	   values scroll beneath it, on a ground of its own (never see-through), with an edge the values pass under. It
 	   takes at most two fifths of the region, a long name wrapping inside it, and every other column at most three
 	   fifths, so a value scrolled to the end is never hidden beneath the headings, on a phone or at enlarged text.
-	   The rules are screen only: printed, the table lays out as it always has. */
+	   The rules are screen only: printed, the table lays out as it always has. The region's class stays out of their
+	   weight (:where), so a cell weighs what it does unpinned and the styles a site sets on its parts still win. */
 	@media screen {
 		/* The region measures itself for the widths below, which hides the table's own width from a container that
 		   sizes to its content (a horizontal stack): it asks for each column's least width instead. */
@@ -177,22 +192,22 @@ export const TABLE_SVELTE = String.raw`<script>
 			contain-intrinsic-inline-size: calc(var(--so-table-columns, 3) * 8em);
 		}
 		/* Separate borders, so the pinned cells carry their own as they stay put. */
-		.so-table__scroll--pinned .so-table__table {
+		:where(.so-table__scroll--pinned) .so-table__table {
 			border-collapse: separate;
 			border-spacing: 0;
 		}
 		/* The padding gives way in a narrow region, and there a value longer than its column's share breaks rather than
 		   sliding under the headings. A wider region has room for any value beside them, so its words stay whole. */
-		.so-table__scroll--pinned .so-table__cell {
+		:where(.so-table__scroll--pinned) .so-table__cell {
 			min-width: min(8em, 60cqi);
-			padding-inline: min(1em, 4cqi);
+			padding-inline: min(var(--so-table-cell-padding-inline, 1em), 4cqi);
 		}
 		@container (max-width: 40em) {
-			.so-table__scroll--pinned .so-table__cell {
+			:where(.so-table__scroll--pinned) .so-table__cell {
 				overflow-wrap: anywhere;
 			}
 		}
-		.so-table__scroll--pinned .so-table__cell:where(:first-child) {
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child) {
 			position: sticky;
 			inset-inline-start: 0;
 			z-index: 1;
@@ -200,7 +215,7 @@ export const TABLE_SVELTE = String.raw`<script>
 			width: min(8em, 40cqi);
 			min-width: min(8em, 40cqi);
 			max-width: 40cqi;
-			padding-inline: 0 min(0.75em, 3cqi);
+			padding-inline: 0 min(calc(0.75 * var(--so-table-cell-padding-inline, 1em)), 3cqi);
 			overflow-wrap: anywhere;
 			border-inline-end: 1px solid color-mix(in srgb, currentColor 22%, transparent);
 			/* The fill over the page's own canvas, so a see-through colour never lets values show through. */
@@ -209,7 +224,7 @@ export const TABLE_SVELTE = String.raw`<script>
 		}
 	}
 	@media screen and (forced-colors: active) {
-		.so-table__scroll--pinned .so-table__cell:where(:first-child) {
+		:where(.so-table__scroll--pinned) .so-table__cell:where(:first-child) {
 			background: Canvas;
 			color: CanvasText;
 			border-inline-end-color: CanvasText;

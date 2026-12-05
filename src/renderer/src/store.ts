@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type { AiEvent, AppSettings, SiteSettingsGroup, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatCopiedComponent, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -21,7 +21,7 @@ import type { ChatModel } from './lib/chatModel';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, refusedDraftNote, registerUnsent, sendTyped, setDraft, trackApply, type ApplyOutcome, type UnsentText } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
-import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
+import { checkHeld, fieldKey, placeOf, publisherOnlyChange, readFields, sameValue, savedRowName, shownField, tableRowNameEdit, tableStep, typedText, whereOf } from './lib/held';
 import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
@@ -575,6 +575,8 @@ export interface State {
   chatImages: ChatImages;
   /** Text files attached to those unsent messages as source copy (#1925), kept whole (see lib/chatDrafts). */
   chatTextFiles: ChatTextFiles;
+  /** The copied component attached to each conversation's unsent message (#3476), by conversation ID. Never saved. */
+  chatCopiedComponent: Record<string, ChatCopiedComponent>;
   /** The answer being typed to the waiting question (by its run and question), so leaving the project can keep it. */
   chatAnswer: { key: string; text: string };
   /**
@@ -660,7 +662,7 @@ export interface State {
    * (`element`) pastes in the opening it was copied in (`opening`); a component (#3467) in the project it was copied in
    * (`dir` and `projectId`, as the app's clipboard names it), opened again or not.
    */
-  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; label: string; count: 1 } | null;
+  copyNote: { kind: 'element'; opening: string; label: string; count: number } | { kind: 'component'; dir: string; projectId: string; definitionId: string; label: string; count: 1 } | null;
   setState: (p: Partial<State>) => void;
 }
 
@@ -817,6 +819,7 @@ const live = create<State>((set) => ({
   chatDrafts: {},
   chatImages: {},
   chatTextFiles: {},
+  chatCopiedComponent: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
   chatQueue: {},
@@ -2259,7 +2262,7 @@ async function writeTyped(
     }
     if (r.ok) {
       const [op] = operations;
-      const text = operations.length === 1 && op.type === 'instance.editTable' && op.action === 'setCell' ? typed.text : null;
+      const text = operations.length === 1 && tableStep(op)?.action === 'setCell' ? typed.text : null;
       ownSaves.set(field, { revision: r.revision, text, control: typed.control });
       // Read again only for a save sent on `snap`'s own revision (never one of the caller's).
       lastTypedSave = expected === undefined ? { field, revision: r.revision, from: snap.state, operations } : null;

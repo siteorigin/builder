@@ -5,7 +5,7 @@
  * the page under the writer. While a collection's layout is open on the canvas: that layout, never the page behind it.
  * The chips show it and the message is sent with it, from one place.
  */
-import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMention, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
+import { CHAT_EDIT_SCOPES, type ChatContext, type ChatCopiedComponent, type ChatEditScope, type ChatMention, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
 import { entryNoun, inSentence, postEntryNoun } from '@shared/collections';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from './model';
@@ -204,8 +204,10 @@ const shown = (scope: ComposerScope, sent: string) => (scope.page && scope.page.
 
 /** The items a message names, as its context carries them: none when it names none. */
 const mentionsOf = (mentions: ChatMention[] | undefined) => (mentions?.length ? { mentions: structuredClone(mentions) } : {});
+/** The copied component the author attached (#3476), by ID: nothing of the clipboard goes unless it was attached. */
+const copiedOf = (copied: ChatCopiedComponent | null | undefined) => (copied ? { copiedComponent: { definitionId: copied.definitionId, label: copied.label } } : {});
 
-export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; mentions?: ChatMention[]; ask?: boolean; wide?: boolean }): ChatContext {
+export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; mentions?: ChatMention[]; copiedComponent?: ChatCopiedComponent | null; ask?: boolean; wide?: boolean }): ChatContext {
   const home = state.site.homePageId;
   const page = opts.enabled.page ? scope.page : null;
   // Whole site, chosen with a post, a layout or a component's design open (#1961): it still names what is open, which
@@ -232,6 +234,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
       ...mentionsOf(opts.mentions),
+      ...copiedOf(opts.copiedComponent),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   }
@@ -249,6 +252,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
       ...mentionsOf(opts.mentions),
+      ...copiedOf(opts.copiedComponent),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   const chosen = editScope(scope, opts.enabled.scope);
@@ -274,6 +278,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
     ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
     // What the message names with `@` (#1999), by ID: about, never what it may change.
     ...mentionsOf(opts.mentions),
+    ...copiedOf(opts.copiedComponent),
     ...(opts.ask ? { mode: 'ask' as const } : {})
   };
 }

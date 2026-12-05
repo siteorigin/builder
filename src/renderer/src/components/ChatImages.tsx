@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Expand, FileText, X } from 'lucide-react';
-import type { ChatImageRef, ChatTextFile } from '@shared/api';
+import { Check, Component, Expand, FileText, Plus, X } from 'lucide-react';
+import type { ChatCopiedComponent, ChatImageRef, ChatTextFile } from '@shared/api';
 import { sizeLabel, textBytes, textFileKind } from '@shared/chat-text-files';
 import type { AssetRecord } from '@shared/types';
 import { useStore } from '../store';
@@ -378,5 +378,42 @@ function ImagePreview({ img, onClose, onChoose }: { img: ChatImageRef & { label:
         <p className="image-preview-meta">{[sizeOf(live), live.description?.trim()].filter(Boolean).join(' · ') || 'No description yet.'}</p>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * The copied component attached to a message (#3476): a chip naming it, which `onRemove` takes off an unsent message.
+ * A sent message shows it without one.
+ */
+export function CopiedComponentChip({ copy, onRemove }: { copy: ChatCopiedComponent; onRemove?: () => void }) {
+  return (
+    <div className="image-chips" role="group" aria-label="Copied component in the message">
+      <span className={`image-chip document-chip copied-component-chip${onRemove ? ' removable' : ''}`} data-definition-id={copy.definitionId}>
+        <span className="image-chip-open">
+          <Component className="document-chip-icon" aria-hidden="true" />
+          <span className="image-chip-text">
+            <span className="ellipsis">{copy.label}</span>
+            <span className="image-chip-id">Copied component</span>
+          </span>
+        </span>
+        {onRemove && (
+          <Tooltip label="Remove from message">
+            <button type="button" className="image-chip-remove" aria-label={`Remove ${copy.label} from the message`} onClick={onRemove}>
+              <X />
+            </button>
+          </Tooltip>
+        )}
+      </span>
+    </div>
+  );
+}
+
+/** The offer to attach the component Copy component holds (#3476) to the message being written. */
+export function AttachCopyOffer({ label, onAttach }: { label: string; onAttach: () => void }) {
+  return (
+    <button type="button" className="btn btn-sm btn-ghost attach-copy-offer" onClick={onAttach}>
+      <Plus aria-hidden="true" />
+      <span className="ellipsis">Attach copied {label}</span>
+    </button>
   );
 }

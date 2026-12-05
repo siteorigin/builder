@@ -92,6 +92,8 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.block.callout': ['dd901bd43135de8339eb25e1c234610804f8703ac54c520e272af2ccd1ea88d1', '5c5925cd11e21b0a550fd04d9c4605296b3fe7186b08ace2cb4662c2987be413'],
   'foundation.block.download': ['99e86b32f96f3fe5ecd6683688d8d6b0f984e23369d79757dbc1f2ba611a51d8', 'bbfed1b0c739090e8321b93c70506c087aca7395de1d7f16adcb7eb5895e8e67'],
   'foundation.block.facts': ['a5ff9bbc0de154c475296110b9ef710d773e9ed58430f38779f7e38642dce3dc', '1b1eb34c8c8a9e3d678dddf375fa6b86d6284199027812747ac7e0b87d6e3857'],
+  // The runtime Table it draws scrolls and pins its row headings by CSS alone, and its region needs no script to be reached.
+  'foundation.block.table': ['4b2e42fc089871a56c39ab959e44a39a09d4141b52c427f53d33ddb2bd34ad57', '4b2e42fc089871a56c39ab959e44a39a09d4141b52c427f53d33ddb2bd34ad57'],
   // The browser's own audio player and transcript disclosure (#1945) need no script.
   'foundation.media.audio': ['866cf15259267d9b73e3988a494d7dca2f06ec23796ac2ca15f608d845d788b6', 'eae326dd1087c30e8ee8dcbbc2fdd9de9665de6588d5ccf05b9322d10eb8fcf3'],
   'foundation.block.audio': ['f1967c8e302b63feea10e6614f4ec597be1e35ed947fed6fd929a8b80f969f2d', 'd5e83bbd5d24bfc4092a842969b5252fc3e8adeddd25a287af9b278d86a61fc4'],

@@ -311,6 +311,72 @@ describe('a page that asks for plain HTML', () => {
   });
 });
 
+describe('a page that asks for plain HTML, on a site with a motion style (#3497)', () => {
+  const motion = (entrance: 'lift' | 'none'): EditOperation => ({ type: 'token.setMotion', motion: { entrance, speed: 'standard' } });
+  const appear = (pageId: string, nodeId: string, value: unknown): EditOperation => ({ type: 'node.setContent', owner: page(pageId), nodeId, field: 'appear', value });
+  const runtime = 'src/lib/siteorigin/runtime/appear.js';
+  const entrances = (files: Map<string, string>, s: ProjectState, pageId: string) => (files.get(pageFile(s.pages[pageId]))!.match(/\b(?:so_appear=\{"[^"]*"\}|data-appear="[^"]*")/g) ?? []).map((m) => m.replace(/=\{("[^"]*")\}$/, '=$1'));
+
+  it('stays plain HTML when its only motion is the site’s, its sections simply showing, while other pages play it', () => {
+    const cache = new GenerationCache();
+    const s = run(landing(), motion('lift'));
+    expect(blocked(s)).toBeNull();
+    expect(staticPageIds(s)).toEqual([LANDING]);
+    const { clean, dev } = generated(s, cache);
+    for (const files of [clean, dev]) {
+      expect(entrances(files, s, LANDING)).toEqual([]);
+      // Home, which loads its scripts, plays it on its sections.
+      expect(entrances(files, s, s.site.homePageId).length).toBeGreaterThan(0);
+      expect(entrances(files, s, s.site.homePageId).every((e) => e === 'so_appear="lift"')).toBe(true);
+      expect(files.has(runtime)).toBe(true);
+    }
+    expect(clean.get(staticPageModule(s.pages[LANDING]))).toBe(STATIC_PAGE_JS);
+    expect(dev.get(staticPageModule(s.pages[LANDING]))).toBe(HYDRATED_PAGE_JS);
+
+    // An entrance the page's section chooses still needs scripts, as before: then the site's plays on its other sections.
+    const hero = s.pages[LANDING].rootIds[0];
+    const chosen = run(s, appear(LANDING, hero, 'fade'));
+    expect(blocked(chosen)).toMatchObject({ blocker: 'appear' });
+    const withBanner = run(chosen, { type: 'node.insert', owner: page(LANDING), componentId: 'cta.banner' } as EditOperation);
+    const both = generated(withBanner, cache);
+    expect(both.clean.has(staticPageModule(withBanner.pages[LANDING]))).toBe(false);
+    for (const files of [both.clean, both.dev]) expect(entrances(files, withBanner, LANDING)).toEqual(['so_appear="fade"', 'so_appear="lift"']);
+    // Its own choice turned back off, the page is plain again and its sections show.
+    const plain = run(withBanner, appear(LANDING, hero, null));
+    expect(blocked(plain)).toBeNull();
+    const again = generated(plain, cache);
+    expect(again.clean.get(staticPageModule(plain.pages[LANDING]))).toBe(STATIC_PAGE_JS);
+    expect(entrances(again.clean, plain, LANDING)).toEqual([]);
+  });
+
+  it('ships no observer when every page the site’s style reaches is served as plain HTML', () => {
+    const cache = new GenerationCache();
+    const s0 = createStarterState('business', 'Plain Studio', false);
+    const home = s0.site.homePageId;
+    let s = run(s0, ...s0.pages[home].rootIds.map((nodeId): EditOperation => ({ type: 'node.remove', owner: page(home), nodeId })));
+    s = run(s, { type: 'node.insert', owner: page(home), componentId: 'hero.split', index: 0 } as EditOperation);
+    s = run(s, ...s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, preferStaticHtml: true })), motion('lift'));
+    expect(staticPageIds(s)).toEqual(s.site.pageOrder);
+    const { clean, dev } = generated(s, cache);
+    for (const files of [clean, dev]) {
+      expect(files.has(runtime)).toBe(false);
+      expect(files.get('src/routes/+layout.svelte')).not.toContain('observeAppear');
+      expect(files.get('src/lib/siteorigin/styles/site.css')).not.toContain('so-appear');
+      for (const id of s.site.pageOrder) expect(entrances(files, s, id)).toEqual([]);
+    }
+    // One page that loads its scripts plays the site's entrance, and brings the observer with it.
+    const about = s.site.pageOrder[1];
+    const loaded = run(s, { type: 'page.update', pageId: about, preferStaticHtml: false });
+    const after = generated(loaded, cache);
+    for (const files of [after.clean, after.dev]) {
+      expect(files.has(runtime)).toBe(true);
+      expect(files.get('src/routes/+layout.svelte')).toContain('observeAppear');
+      expect(entrances(files, loaded, about).length).toBeGreaterThan(0);
+      expect(entrances(files, loaded, home)).toEqual([]);
+    }
+  });
+});
+
 describe('what keeps a page’s scripts', () => {
   /** The landing page with one more section of the theme's. */
   const withSection = (componentId: string, props: Record<string, unknown> = {}) => run(landing(), { type: 'node.insert', owner: page(LANDING), componentId, index: 1, props } as EditOperation);
@@ -322,9 +388,9 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(withSection('site.search'))).toMatchObject({ blocker: 'search' });
     expect(blocked(withSection('media.video'))).toMatchObject({ blocker: 'video' });
     for (const id of ['tabs.showcase', 'pricing.toggle', 'content.steps-media', 'content.pages', 'media.gallery', 'media.carousel']) expect(blocked(withSection(id)), id).toMatchObject({ blocker: 'code' });
-    // With the centred hero, the footer and the seven blocks below, every checked component is listed here; the header
+    // With the centred hero, the footer and the eight blocks below, every checked component is listed here; the header
     // and the Logo strip are checked by their placement alone.
-    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length - 1 + 9);
+    expect(Object.keys(STATIC_CODE)).toHaveLength(sections.length - 1 + 10);
     expect(Object.keys(TICKER_CODE)).toEqual(['foundation.logos.strip']);
     expect(Object.keys(HEADER_CODE)).toEqual(['foundation.shell.header']);
   });
@@ -404,7 +470,7 @@ describe('what keeps a page’s scripts', () => {
   });
 
   it('passes the theme’s blocks in a layout’s slot, and finds one that needs scripts there', () => {
-    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.audio', 'block.video']) {
+    for (const block of ['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.table', 'block.audio', 'block.video']) {
       let s = landing();
       const result = applyOperations(s, [{ type: 'node.insert', owner: page(LANDING), parentId: null, componentId: 'layout.section', index: 1 } as EditOperation]);
       const section = result.results[0].nodeId as string;

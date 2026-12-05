@@ -122,6 +122,9 @@
   .contract-required > label { cursor: pointer; }
   .contract-missing { margin: 0; }
   .contract-fields > .contract-list { gap: 4px; margin: 0 0 2px 20px; }
+  /* A design's default table (DefaultTableField), with its sample switch under it. */
+  .default-table { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .default-table > .contract-required { align-self: flex-start; margin-left: 0; }
   .contract-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; font-size: 12px; }
   .contract-field-name { min-width: 0; overflow-wrap: anywhere; }
   .contract-field > .contract-missing { flex-basis: 100%; }

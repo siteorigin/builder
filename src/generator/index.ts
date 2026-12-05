@@ -155,7 +155,7 @@ import { CART_CONTENTS_FILE, CART_DRAWER_FILE, CART_ENDPOINT_FILE, CART_PAGE_FIL
 import { MARKET_ENDPOINT_FILE, MARKET_SELECTOR_FILE, SHOPIFY_MARKET_CSS, SHOPIFY_MARKET_FILE, SHOPIFY_MARKET_JS, marketConfigJs, marketEndpointJs, marketSelectorSvelte } from './shopify-market';
 import { isShopifyConnection, shopifyBindingProblem, type ShopifyBinding, type ShopifyConnection } from '@shared/shopify/connection';
 import { isVideoValue, parseVideoUrl, videoAssetPath } from '@shared/video';
-import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
+import { APPEAR_FILE, appearJs, siteAppearCss, siteEntrances, usesAppear } from './appear';
 import { PARALLAX_CSS, PARALLAX_HOST_CLASS, parallaxLayerMarkup, setsParallax, whereMoving } from './parallax';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 import { LANGUAGE_SELECTOR_CSS, LANGUAGE_SELECTOR_MARKUP, languageChoice, type LanguageChoice } from './language-selector';
@@ -2104,8 +2104,8 @@ export function generateSiteCss(state: ProjectState): string {
       }
     }
   }
-  // The entrance rules, while the site has entrances: they only ever animate what the entrance observer arms.
-  const appear = appearPlumbing(state) ? `\n${APPEAR_CSS}` : '';
+  // The entrance rules, while the site has entrances, at its speed: they only ever animate what the observer arms.
+  const appear = appearPlumbing(state) ? `\n${siteAppearCss(state)}` : '';
   // The parallax rules, while some node has parallax.
   const parallax = parallaxNodes(state).size ? `\n${PARALLAX_CSS}` : '';
   // The visitor's Light/Dark switch, while the site has one.
@@ -2181,6 +2181,11 @@ interface EmitCtx {
   parents?: Map<string, string>;
   /** The direct children of the repeat being emitted, while it staggers its items' entrances (`appearStagger`). */
   staggered?: Set<string>;
+  /**
+   * A page's own top-level sections that take their entrance from the site's motion style, with that entrance, by
+   * node ID (see siteEntrances in ./appear). Set only while a page is written.
+   */
+  siteAppear?: Readonly<Record<string, AppearPreset>>;
   /**
    * A design written as a code component of its own (generateStandaloneComponent): its root shows the entrance its one
    * placement chose (`appear`, or the design's own while that is unset), written in, since code takes none.
@@ -3089,10 +3094,15 @@ function staggerKey(ctx: EmitCtx): string {
   return `{\`${ctx.def ? '${uid}' : ''}.${repeat}${outer.map((v) => `.\${itemKey(${v}.id)}`).join('')} \${${items[items.length - 1]}.id}\`}`;
 }
 
+/** The entrance a page's own top-level section takes from the site's motion style, when that is where its entrance comes from. */
+function siteAppearOf(ctx: EmitCtx, nodeId: string): AppearPreset | undefined {
+  return ctx.siteAppear && Object.hasOwn(ctx.siteAppear, nodeId) ? ctx.siteAppear[nodeId] : undefined;
+}
+
 /**
- * The entrance as data attributes (see generator/appear.ts): the container's own preset, and, for an item of a
- * staggered list, the item it belongs to. A definition's root takes what its placement gives it first; `none` there
- * turns the design's own entrance off.
+ * The entrance as data attributes (see generator/appear.ts): the container's own preset (or, for a page's own
+ * top-level section that chooses none, the site's), and, for an item of a staggered list, the item it belongs to. A
+ * definition's root takes what its placement gives it first; `none` there turns the design's own entrance off.
  */
 function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   // A site no visitor can meet an entrance on (a design's only placement turned it off, nothing places it) shows none.
@@ -3115,7 +3125,10 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
     if (chosen) out = ` data-appear=${js(chosen)}`;
   } else if (isDefRoot(ctx, node)) {
     out = ` data-appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}} data-appear-stagger={so_stagger}`;
-  } else if (own) out = ` data-appear=${js(own)}`;
+  } else {
+    const shown = own ?? siteAppearOf(ctx, node.id);
+    if (shown) out = ` data-appear=${js(shown)}`;
+  }
   if (own && ctx.staggered?.has(node.id)) out += ` data-appear-stagger=${staggerKey(ctx)}`;
   return out;
 }
@@ -4309,7 +4322,9 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     const own = ownAppear;
     if (isDefRoot(ctx, node)) attrs.push(own ? `so_appear={so_appear ?? ${js(own)}}` : 'so_appear={so_appear}', 'so_stagger={so_stagger}');
     else {
-      if (own) attrs.push(`so_appear=${attrJs(own)}`);
+      // A page's own top-level section the design and its placement leave to the site takes the site's entrance.
+      const placed = own ?? siteAppearOf(ctx, node.id);
+      if (placed) attrs.push(`so_appear=${attrJs(placed)}`);
       if (ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
     }
   } else if (code && (ctx.standalone || appearPlumbing(ctx.state)) && entranceCapable(ctx.state, def)) {
@@ -4325,7 +4340,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       attrs.push(`so_appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}}`);
       if (staggers) attrs.push('so_stagger={so_stagger}');
     } else {
-      if (own) attrs.push(`so_appear=${attrJs(own)}`);
+      const placed = own ?? siteAppearOf(ctx, node.id);
+      if (placed) attrs.push(`so_appear=${attrJs(placed)}`);
       if (staggers && ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
     }
   }
@@ -5214,7 +5230,9 @@ function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): 
     items: [],
     rctx: { state },
     indent: 0,
-    locals: new Map()
+    locals: new Map(),
+    // The sections that come in as the site's motion style says, unless the page is served as plain HTML.
+    siteAppear: siteEntrances(state, page.id)
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, page, shellTools(state).names);
   // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).

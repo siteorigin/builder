@@ -232,6 +232,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   capture_review_edition: () => 'Queuing a client review edition',
   save_component_to_library: (a, { state }) => `Saving ${componentName(state, a.definitionId) ?? 'a component'} to your library`,
   insert_saved_component: (a, { state }) => `Inserting a saved component${pageTitle(state, a.pageId) ? ` on ${pageTitle(state, a.pageId)}` : ''}`,
+  place_attached_component: (a, { state }) => `Placing the copied component${pageTitle(state, a.pageId) ? ` on ${pageTitle(state, a.pageId)}` : ''}`,
   list_notes: () => 'Reading the pinned notes',
   pin_note: () => 'Pinning a note',
   resolve_notes: () => 'Resolving pinned notes',

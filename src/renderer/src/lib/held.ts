@@ -5,6 +5,7 @@ import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, 
 import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/types';
 import { cellSpans, cellWords } from '@shared/table-cells';
 import { tableCell } from '@engine/values';
+import type { TableEdit } from '@engine/table';
 import { keptPublishedAddresses } from '@shared/collections';
 import { groupingName } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
@@ -195,6 +196,33 @@ function keptFor(state: ProjectState, route: string): unknown {
   const kept: unknown[] = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...keptPublishedAddresses(state)];
   const holder = kept.find((r) => typeof (r as { from?: unknown })?.from === 'string' && (r as { from: string }).from.toLowerCase() === key) as { pageId?: unknown; entryId?: unknown; to?: unknown } | undefined;
   return holder?.pageId ?? (holder?.entryId !== undefined ? { entryId: holder.entryId } : holder?.to !== undefined ? { to: holder.to } : null);
+}
+
+/**
+ * One table step of the editor's as a step on a table, whichever table it is: a placement's (`instance.editTable`) or a
+ * design's default (`component.setPropDefault` with `tableEdit`). Null for any other edit.
+ */
+export function tableStep(op: EditOperation): TableEdit | null {
+  if (op.type === 'instance.editTable') return op;
+  if (op.type === 'component.setPropDefault' && op.tableEdit) return op.tableEdit;
+  return null;
+}
+
+/**
+ * A table cell's or column name's field, typed in `table` (what the editor showed): its row and column by ID, and its
+ * row's name (its first cell), so a row given other content under the same ID is not the one the author edited. Other
+ * cells may change (another held edit to the same row) without making this a different field.
+ */
+function tableCellField(shown: unknown, step: TableEdit, definitionId: string): FieldRead {
+  const table = shown as Partial<TableValue> | undefined;
+  const column = (Array.isArray(table?.columns) ? table.columns : []).find((c) => c && c.id === step.columnId);
+  if (!column) return gone('table column');
+  if (step.action === 'renameColumn') return found({ definitionId, value: column.label });
+  const row = (Array.isArray(table?.rows) ? table.rows : []).find((r) => r && r.id === step.rowId);
+  if (!row) return gone('table row');
+  const first = (Array.isArray(table?.columns) ? table.columns : []).find((c) => c && typeof c.id === 'string');
+  const name = first && first.id !== column.id ? { name: row.cells?.[first.id] ?? [], nameColumnId: first.id } : {};
+  return found({ definitionId, value: row.cells?.[column.id] ?? [], ...name });
 }
 
 /**
@@ -399,18 +427,7 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       const schema = has(has(state.components, node.definitionId)?.properties, op.prop);
       // A placement without its own table shows (and edits) the definition's.
       const own = has(node.props, op.prop);
-      const table = (own === undefined && schema?.type === 'table' ? schema.default : own) as Partial<TableValue> | undefined;
-      const column = (Array.isArray(table?.columns) ? table.columns : []).find((c) => c && c.id === op.columnId);
-      if (!column) return gone('table column');
-      if (op.action === 'renameColumn') return found({ definitionId: node.definitionId, value: column.label });
-      const row = (Array.isArray(table?.rows) ? table.rows : []).find((r) => r && r.id === op.rowId);
-      if (!row) return gone('table row');
-      // A cell is its row and column by ID, and its row is also known by its name (its first cell), so a row given
-      // other content under the same ID is not the one the author edited. Other cells may change (another held edit
-      // to the same row) without making this a different field.
-      const first = (Array.isArray(table?.columns) ? table.columns : []).find((c) => c && typeof c.id === 'string');
-      const name = first && first.id !== column.id ? { name: row.cells?.[first.id] ?? [], nameColumnId: first.id } : {};
-      return found({ definitionId: node.definitionId, value: row.cells?.[column.id] ?? [], ...name });
+      return tableCellField(own === undefined && schema?.type === 'table' ? schema.default : own, op, node.definitionId);
     }
     case 'node.setStyle': {
       // A variant rule lives on the component definition with every other rule of that option: not one field.
@@ -482,6 +499,11 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
     case 'component.setPropDefault': {
       // The schema is part of the field: it decides how the default is read.
       const schema = has(has(state.components, op.definitionId)?.properties, op.prop);
+      // One step of a default table's editor reads only the cell or column it types in, as a placement's does.
+      if (op.tableEdit) {
+        if (op.tableEdit.action !== 'setCell' && op.tableEdit.action !== 'renameColumn') return null;
+        return schema?.type === 'table' ? tableCellField(schema.default, op.tableEdit, op.definitionId) : gone('property');
+      }
       return schema ? withRoutes(state, op.value, { schema, value: schema.default }) : gone('property');
     }
   }
@@ -583,13 +605,15 @@ export function checkHeld(state: ProjectState, operations: EditOperation[], base
 /** The edit that could account for a table cell's row name changing while the cell itself stayed the same. */
 export function tableRowNameEdit(operations: EditOperation[], base: unknown[], current: unknown[]): EditOperation | null {
   const [op] = operations;
-  if (operations.length !== 1 || op.type !== 'instance.editTable' || op.action !== 'setCell') return null;
+  const step = operations.length === 1 ? tableStep(op) : null;
+  if (step?.action !== 'setCell') return null;
   const before = base[0] as { name?: unknown } | undefined;
   const after = current[0] as { name?: unknown; nameColumnId?: string } | undefined;
   // A cell is its spans; text from before cells kept their marks reads as its words.
   const name = typeof after?.name === 'string' ? after.name : Array.isArray(after?.name) ? (after.name as RichSpan[]) : null;
   if (!before || !after?.nameColumnId || name === null || !sameValue({ ...before, name }, after)) return null;
-  return { ...op, columnId: after.nameColumnId, value: name };
+  if (op.type === 'component.setPropDefault') return { ...op, tableEdit: { ...step, columnId: after.nameColumnId, value: name } };
+  return { ...op, columnId: after.nameColumnId, value: name } as EditOperation;
 }
 
 /**
@@ -615,10 +639,11 @@ export function publisherOnlyChange(state: ProjectState, operations: EditOperati
  * found there: the text read as the project reads a cell (`/about` is the page at /about/), compared as spans.
  */
 export function savedRowName(saved: string | null | undefined, rowName: EditOperation, state: ProjectState): boolean {
-  if (rowName.type !== 'instance.editTable' || typeof saved !== 'string') return false;
-  if (!Array.isArray(rowName.value)) return saved === typedText(rowName);
+  const step = tableStep(rowName);
+  if (!step || typeof saved !== 'string') return false;
+  if (!Array.isArray(step.value)) return saved === typedText(rowName);
   try {
-    return JSON.stringify(tableCell(state)(saved, '')) === JSON.stringify(cellSpans(rowName.value));
+    return JSON.stringify(tableCell(state)(saved, '')) === JSON.stringify(cellSpans(step.value));
   } catch {
     return false;
   }
@@ -672,6 +697,8 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'collection.update' && k === 'termSearch' && op.termSearch) return [k, op.termSearch.taxonomyId, op.termSearch.termId];
           // And an entry's custom fields and groupings, each its own.
           if (op.type === 'entry.update' && (k === 'values' || k === 'terms') && v && typeof v === 'object') return [k, Object.keys(v).sort()];
+          // A default table's step is its cell or column, by ID, as a placement's is.
+          if (op.type === 'component.setPropDefault' && k === 'tableEdit' && op.tableEdit) return [k, op.tableEdit.action, op.tableEdit.rowId ?? null, op.tableEdit.columnId ?? null];
           return [k];
         })
         .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
@@ -747,6 +774,7 @@ export function typedText(op: EditOperation): string | null {
   if (op.type === 'node.rename' || op.type === 'component.rename') return shownValue(op.name);
   if (op.type === 'node.setBinding') return shownValue(op.eq ?? op.ne);
   if (op.type === 'token.rename') return shownValue(op.label);
+  if (op.type === 'component.setPropDefault' && op.tableEdit) return shownValue(op.tableEdit.value);
   return shownValue(o.value);
 }
 
@@ -799,7 +827,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
   // A condition is shown whole: what it reads and how, so a rule replaced by another is never shown as nothing.
   else if (op.type === 'node.setBinding') v = conditionText(o.value);
   // A table cell is its words, as the grid shows them.
-  else if (op.type === 'instance.editTable' && op.action === 'setCell') v = cellWords(o.value);
+  else if (tableStep(op)?.action === 'setCell') v = cellWords(o.value);
   else if (op.type !== 'node.rename') v = o.value;
   return blank(v) ? '' : shownValue(v);
 }

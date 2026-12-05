@@ -1,11 +1,15 @@
-import type { ComponentDefinition, NodeTree, ProjectState } from '@shared/types';
+import type { AppearPreset, ComponentDefinition, MotionSpeed, NodeTree, ProjectState } from '@shared/types';
 import { isAppearPreset, isImageAppearPreset } from '@shared/types';
 import { showsPart } from '@shared/page-shell';
+import { siteMotion } from '@shared/motion';
 import { hasArchivePages, hasDetailPages, siteEntries } from '@shared/collections';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
-import { derived } from './cache';
+import { derived, isTracked } from './cache';
+import { perRun } from './structured-data';
+import { staticPageIds } from './static-pages';
 import { entranceCapable } from '@engine/tree';
 import { showsWords } from '@engine/schema';
+import { resolveEntrance } from '@engine/entrance';
 
 /**
  * Entrances: a section or container with an `appear` preset fades, lifts or scales in the first time it scrolls into
@@ -14,6 +18,9 @@ import { showsWords } from '@engine/schema';
  * gets a small observer, started by its layout, and the rules below in its site stylesheet. Content is never hidden until the observer arms it, so a
  * page without JavaScript (or before it runs), a printout, a visitor who asks for reduced motion and the editor's
  * Edit mode all show everything as designed. A site without entrances gets none of it.
+ *
+ * The preset is the one engine/entrance.ts resolves: a node's own, its design's, or for a page's own top-level
+ * section, the site's motion style (see siteEntrances), whose speed sets how quickly every entrance plays.
  */
 
 export const APPEAR_FILE = 'appear.js';
@@ -23,14 +30,25 @@ const IMAGE_WAIT_MS = 2500;
 
 /** The longest stagger, in steps: later items that enter together start with the last of them. */
 const MAX_STEP = 4;
-const STEP_MS = 90;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;
 
 /**
- * The rules, appended to site.css. Each one applies only to an element the observer has armed, and only on a screen
- * whose visitor has not asked for reduced motion, so in print and with reduced motion nothing here matches at all.
+ * How long an entrance plays, and how much later each step of a staggered list starts than the one before, at each
+ * of the site's speeds (in milliseconds). Standard is the presets' own timing; the others keep its proportions.
+ */
+export const APPEAR_TIMING: Readonly<Record<MotionSpeed, { duration: number; step: number }>> = {
+  brisk: { duration: 400, step: 60 },
+  standard: { duration: 600, step: 90 },
+  leisurely: { duration: 800, step: 120 }
+};
+
+/**
+ * The rules, appended to site.css, at the site's speed: its duration and stagger step are the custom properties
+ * `--so-appear-duration` and `--so-appear-step` on the root. Each rule applies only to an element the observer has
+ * armed, and only on a screen whose visitor has not asked for reduced motion, so in print and with reduced motion
+ * nothing here matches at all.
  * Waiting holds the element transparent with a paused animation of its own (an animation, so no rule of the design
  * can show it early), without moving the box the observer watches; coming in starts the entrance afresh, after its
  * stagger delay. (Delaying the waiting animation itself would send it back to before its start, which ends it.) Lift
@@ -45,7 +63,10 @@ const WORD_SPREAD_MS = 350;
  * image moves, scaling towards its size inside the frame, which clips it at its corners, so the box never moves and
  * its crop holds. An unframed image marked to settle only fades.
  */
-export const APPEAR_CSS = `/* Entrances (runtime/${APPEAR_FILE}): only what that script arms, only on screens and without reduced motion. */
+export function appearCss(speed: MotionSpeed = 'standard'): string {
+  const { duration, step } = APPEAR_TIMING[speed] ?? APPEAR_TIMING.standard;
+  return `/* Entrances (runtime/${APPEAR_FILE}): only what that script arms, only on screens and without reduced motion. */
+:root { --so-appear-duration: ${duration}ms; --so-appear-step: ${step}ms; }
 @keyframes so-appear-wait { from, to { opacity: 0; } }
 @keyframes so-appear-fade { from { opacity: 0; } }
 @keyframes so-appear-lift { from { transform: translateY(1.25rem); } }
@@ -54,16 +75,55 @@ export const APPEAR_CSS = `/* Entrances (runtime/${APPEAR_FILE}): only what that
 @keyframes so-appear-word { from { opacity: 0; transform: translateY(0.75rem); } }
 @media screen and (prefers-reduced-motion: no-preference) {
   [data-appear][data-appear-state="waiting"]:not(:focus-within) { animation: so-appear-wait 1s paused both; }
-  [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  [data-appear][data-appear-state="running"]:not(:focus-within) { animation: so-appear-fade var(--so-appear-duration) cubic-bezier(0.22, 1, 0.36, 1) backwards; }
   [data-appear="lift"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-lift; }
   [data-appear="scale-subtle"][data-appear-state="running"]:not(:focus-within) { animation-name: so-appear-fade, so-appear-scale; }
   .so-img-frame > [data-appear="settle"][data-appear-state="running"] { animation-name: so-appear-fade, so-appear-settle; }
-${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state="running"][data-appear-step="${i + 1}"] { animation-delay: ${(i + 1) * STEP_MS}ms; }`).join('\n')}
+${Array.from({ length: MAX_STEP }, (_, i) => `  [data-appear][data-appear-state="running"][data-appear-step="${i + 1}"] { animation-delay: calc(var(--so-appear-step) * ${i + 1}); }`).join('\n')}
   [data-appear-words][data-appear-state] [data-so-word] { display: inline-block; }
   [data-appear-words][data-appear-state="running"]:not(:focus-within) { animation: none; }
   [data-appear-words][data-appear-state="running"]:not(:focus-within) [data-so-word] { animation: so-appear-word 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--so-word-delay, 0ms) backwards; }
 }
 `;
+}
+
+/** The entrance rules at the site's speed (standard while it has no motion style). */
+export function siteAppearCss(state: ProjectState): string {
+  return appearCss(once(state, 'appearSpeed', (s) => siteMotion(s.tokens)?.speed ?? 'standard'));
+}
+
+/**
+ * Worked out once per state in a cached run (`derived`, which follows what it read), and once per run without a
+ * cache.
+ */
+function once<T>(state: ProjectState, name: string, compute: (state: ProjectState) => T): T {
+  return isTracked(state) ? derived(state, name, compute) : perRun(state, name, compute);
+}
+
+/**
+ * The entrance each of a page's own top-level sections takes from the site's motion style, by node ID: only those
+ * whose entrance comes from the site (engine/entrance.ts), never one a section or its design chooses, `none`
+ * included. A page served as plain HTML takes none: motion from the site's style alone never costs a page its plain
+ * HTML (static-pages.ts reads only the entrances sections and designs choose), so its sections simply show. The
+ * markup, the observer's gate (usesAppear) and the plain-HTML check all answer from this and the same resolver.
+ */
+export function siteEntrances(state: ProjectState, pageId: string): Readonly<Record<string, AppearPreset>> {
+  return once(state, `siteEntrances:${pageId}`, (s) => pageSiteEntrances(s, pageId));
+}
+
+function pageSiteEntrances(state: ProjectState, pageId: string): Record<string, AppearPreset> {
+  const motion = siteMotion(state.tokens);
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  if (!motion || motion.entrance === 'none' || !page) return {};
+  // The pages served as plain HTML are decided without asking this, so nothing here can change which they are.
+  if (once(state, 'staticPageIds', staticPageIds).includes(pageId)) return {};
+  const out: Record<string, AppearPreset> = {};
+  for (const id of page.rootIds) {
+    const resolved = resolveEntrance(state, { kind: 'page', id: pageId }, id);
+    if (resolved.source === 'site' && resolved.preset) out[id] = resolved.preset;
+  }
+  return out;
+}
 
 /**
  * The observer, as plain portable source. The editor's variant (`instrument`) also waits for Preview: in Edit it arms
@@ -91,6 +151,15 @@ export function appearJs(instrument = false): string {
  * split into words only while they come in, and only where that moves nothing (see split).
  */
 const PRESETS = ['fade', 'lift', 'scale-subtle', 'settle', 'words'];
+/**
+ * How much later each step of a staggered list starts than the one before, in ms: the site's stylesheet sets it at its
+ * speed (--so-appear-step), and a page without it takes the standard step.
+ */
+function stepMs() {
+	const raw = getComputedStyle(document.documentElement).getPropertyValue('--so-appear-step').trim();
+	const set = parseFloat(raw) * (/[^m]s$/.test(raw) ? 1000 : 1);
+	return Number.isFinite(set) && set >= 0 ? set : ${APPEAR_TIMING.standard.step};
+}
 /** Where a line may break between words: every space but those that keep words together (no-break spaces). */
 const WORD = /[^\\t\\n\\f\\r \\u1680\\u2000-\\u2006\\u2008-\\u200a\\u205f\\u3000]+/g;
 
@@ -219,6 +288,8 @@ export function observeAppear() {
 		for (const [el, seen] of now) if (loading.has(el)) seen ? inView.add(el) : inView.delete(el);
 		const entering = [...now].filter(([el, seen]) => seen && marked.has(el) && el.getAttribute('data-appear-state') === 'waiting').map(([el]) => el);
 		entering.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+		// How much later each step of a list starts, as the site's stylesheet says at its speed.
+		const unit = entering.length ? stepMs() : 0;
 		// Each list counts its own steps: a key names its list, then (after a space) its item.
 		const lists = new Map();
 		for (const el of entering) {
@@ -258,13 +329,13 @@ export function observeAppear() {
 			// entrances do.
 			const now = performance.now();
 			if (el.getAttribute('data-appear') === 'words') {
-				let wait = step * ${STEP_MS};
+				let wait = step * unit;
 				for (let up = el.parentElement && el.parentElement.closest('[data-appear-state="running"]'); up; up = up.parentElement && up.parentElement.closest('[data-appear-state="running"]')) {
 					if (starts.has(up)) wait = Math.max(wait, starts.get(up) - now);
 				}
 				split(el, Math.round(wait));
 			}
-			starts.set(el, now + step * ${STEP_MS});
+			starts.set(el, now + step * unit);
 			el.setAttribute('data-appear-state', 'running');
 		}
 	});
@@ -418,9 +489,10 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
  * Whether a visitor of the generated site can meet an entrance: one of its pages (drafts included while editing; a
  * published build is generated without them), a collection's entry layout while an entry has a page, its archive
  * layout while an archive page shows it, or the shared header or footer while any of those pages shows it, holds a
- * section, container or image with a preset, or places a component whose design does, at any depth. A component nothing
- * places, a design's root entrance its only placement turns off (`none`), and a preset on a placement that cannot take
- * one (a code component's) never turn the observer on.
+ * section, container or image with a preset, or places a component whose design does, at any depth; or a section of a
+ * page not served as plain HTML takes one from the site's motion style (siteEntrances). A component nothing places, a
+ * design's root entrance its only placement turns off (`none`), and a preset on a placement that cannot take one (a
+ * code component's) never turn the observer on.
  */
 export function usesAppear(state: ProjectState): boolean {
   // Each design once for each way it is reached: with its root's own entrance turned off by its placement, or not.
@@ -454,10 +526,12 @@ export function usesAppear(state: ProjectState): boolean {
     seen.set(key, found);
     return found;
   };
-  const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
+  const pageIds = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id));
+  const pages = pageIds.map((id) => state.pages[id]);
   const parts = ['header', 'footer'] as const;
   const onPages = parts.filter((part) => pages.some((p) => showsPart(p, part)));
   if ([...pages, ...onPages.map((part) => state.site.shell[part])].some((tree) => holds(tree))) return true;
+  if (pageIds.some((id) => Object.keys(siteEntrances(state, id)).length > 0)) return true;
   // The rest only a collection's pages can show: its entry layout while an entry has a page, its archive layout while
   // an archive page shows it, and a shared part no page shows (those pages always show both). Which pages there are is
   // read from every entry, so it is asked only for what holds an entrance.

@@ -271,6 +271,8 @@ export interface HistoryInfo {
     revertsRunId?: string;
     /** The live-session guest who made this step, by the name the host let them in under (#765). */
     guestName?: string;
+    /** On an AI run's step, how many components it changed in place: each pictured before and after it (#3477). */
+    components?: number;
   }>;
   /** AI runs whose step History has let go, and whether it was applied or undone when it went (issue 276). */
   droppedRuns?: Record<string, 'applied' | 'undone'>;
@@ -1100,6 +1102,9 @@ export const codeModeOff = (name: string): string => `The AI can change ${name}â
 export type ChatSeoView = { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
 
 /** What an `@` mention in an AI chat message names (#1999). */
+/** A copied component attached to an AI chat message (#3476): one of the project's components, by its ID. */
+export type ChatCopiedComponent = { definitionId: string; label: string };
+
 export type ChatMentionKind = 'page' | 'section' | 'component' | 'collection' | 'entry' | 'asset';
 /**
  * One item an AI chat message names with `@`, by the IDs that make it that item and the name it had when it was named.
@@ -1178,6 +1183,12 @@ export interface ChatContext {
    * name. They say what the message is about, never what it may change. Absent when it names none.
    */
   mentions?: ChatMention[];
+  /**
+   * The component on the app's clipboard (#3467), attached to the message by the author (#3476): the exact component
+   * "this" or "the copied component" means, by its ID and the name it had when attached. The clipboard never reaches
+   * the AI otherwise. Absent when none is attached.
+   */
+  copiedComponent?: ChatCopiedComponent;
   /** Absent in messages sent before questions existed, which were all edits. */
   mode?: ChatMode;
   /** What the request is for, when the editor says: "component" builds a new project component (Create component). */
