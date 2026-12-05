@@ -1,10 +1,12 @@
-import type { ComponentCopy, HeldCopy } from '@shared/api';
+import type { ComponentCopy, HeldCopy, ThemeOrigin } from '@shared/api';
 import type { ComponentPackage } from '@shared/component-package';
-import type { ProjectState } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
 import type { PackageCollection } from '@engine/component-package';
 import { originOf } from '@shared/component-lineage';
 import { definitionRole } from '@engine/insert-role';
 import { newId } from '@shared/ids';
+import { definitionHash } from '@shared/definition-hash';
+import { findTheme } from '@catalogue/index';
 
 /**
  * What Copy component captured of one of a project's own components for a Paste into another project (#3475), kept
@@ -62,11 +64,36 @@ export function componentCopy(state: ProjectState, dir: string, definitionId: st
   const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
   if (!def) return { ok: false, message: 'That component is no longer in this project.' };
   if (def.category === 'shell') return { ok: false, message: `The ${def.name.toLowerCase()} is shared by the pages that show it, so it isn’t copied.` };
-  // Installed from a theme and unchanged: the theme's original, which a later paste into another project installs.
-  const theme = def.owner === 'theme' && def.componentId ? { packId: def.provenance?.pack ?? state.site.themeId, componentId: def.componentId } : undefined;
+  // Installed from a theme: the theme's original, which a paste into another project using that theme places as that
+  // project's own version of it (#3480).
+  const theme = def.owner === 'theme' && def.componentId ? themeOrigin(state, def, def.componentId) : undefined;
   const origin = originOf(def, state.manifest.projectId);
   return {
     ok: true,
-    copy: { kind: 'component', id: newId('cp', 12), dir, projectId: state.manifest.projectId, definitionId: def.id, label: def.name, role: definitionRole(state, def.id), ...(origin ? { origin } : {}), ...(theme ? { theme } : {}) }
+    copy: {
+      kind: 'component',
+      id: newId('cp', 12),
+      dir,
+      projectId: state.manifest.projectId,
+      definitionId: def.id,
+      label: def.name,
+      role: definitionRole(state, def.id),
+      ...(origin ? { origin } : {}),
+      ...(theme ? { theme: theme.origin } : {}),
+      ...(theme?.stays ? { stays: theme.stays } : {})
+    }
   };
+}
+
+/**
+ * Where the theme component `def` came from, as a copy of it names it (#3480), and why it can't go into another
+ * project when its definition was changed outside the theme (as theme updates tell it): it is no longer the theme's
+ * original, and a paste elsewhere would place that project's own version, not this one.
+ */
+function themeOrigin(state: ProjectState, def: ComponentDefinition, componentId: string): { origin: ThemeOrigin; stays?: string } {
+  const packId = def.provenance?.pack ?? state.site.themeId;
+  const lock = Object.hasOwn(state.themeLock.components, def.id) ? state.themeLock.components[def.id] : undefined;
+  const hash = definitionHash(def);
+  const origin: ThemeOrigin = { packId, packName: findTheme(packId)?.name ?? packId, componentId, version: lock?.version ?? def.provenance?.packVersion ?? '', hash };
+  return lock?.hash === hash ? { origin } : { origin, stays: `Its design was changed outside the ${origin.packName} theme, so it is no longer the theme’s own ${def.name}.` };
 }

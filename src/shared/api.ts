@@ -700,16 +700,29 @@ export interface DuplicateProjectOptions {
  * both, Duplicate gives the copy a new projectId, and a copy of the folder made outside the app has another folder.
  * `element`: sections or elements copied from a page; the project that took them holds their content, for that
  * opening only. `component`: a component's design, by its definition ID, pasted as a fresh placement of that same
- * definition; `theme` is set for one installed from a theme, unchanged (owner 'theme'), with where it came from. One
- * of the project's own is captured as it was copied, with what it places, its styles and its pictures, which the app
+ * definition; `theme` is set for one installed from a theme (owner 'theme'), with where it came from: the theme's
+ * name, and the version the project had and its definitionHash, which a Paste into another project using that theme
+ * compares with the version it places there (#3480). One of the project's own is captured as it was copied, with what it places, its styles and its pictures, which the app
  * keeps for a Paste into another project (#3475): `id` names that capture, `role` how Insert places it there, and
  * `origin` where the component first came from (engine/component-package originOf), which a component it lands as there
  * shares. `stays` says why one can't go into another project, when it can't.
  */
 export type HeldCopy =
   | { kind: 'element'; dir: string; projectId: string }
-  | { kind: 'component'; id: string; dir: string; projectId: string; definitionId: string; label: string; role: 'section' | 'element'; origin?: string; stays?: string; theme?: { packId: string; componentId: string } };
+  | { kind: 'component'; id: string; dir: string; projectId: string; definitionId: string; label: string; role: 'section' | 'element'; origin?: string; stays?: string; theme?: ThemeOrigin };
 export type ComponentCopy = Extract<HeldCopy, { kind: 'component' }>;
+
+/** The theme a copied theme component comes with (#3480): the pack and component, and the version copied. */
+export interface ThemeOrigin {
+  packId: string;
+  /** The theme's name, as the author knows it. */
+  packName: string;
+  componentId: string;
+  /** The theme's version the copied project had the component from. */
+  version: string;
+  /** definitionHash of the component as the copied project had it. */
+  hash: string;
+}
 
 export type DuplicateProjectResult = { ok: true; dir: string; name: string } | { ok: false; field: 'name' | 'location' | 'form'; message: string };
 

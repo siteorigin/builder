@@ -17,7 +17,7 @@ import { formRoutingReview } from '@engine/form-routing';
 import { handoverPublicationOf } from '@shared/handover-note';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, HandoverPublication, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { WebServerHostReport } from '@shared/web-server-app';
-import type { AppSettings, ComponentCopy, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
+import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -290,7 +290,8 @@ import { sampleAssetId } from '@engine/theme-content';
 import { carryOver } from '@engine/redesign';
 import { codeBrought, collectionsRead, importedCode, missingFontNote, packagedDefinitions, planComponentPackage, reusedComponent, reusedDefinitions, updatableComponent, type ImportPlacement } from '@engine/component-package';
 import { lineageOf } from '@shared/component-lineage';
-import { definitionRole } from '@engine/insert-role';
+import { catalogueRole, definitionRole } from '@engine/insert-role';
+import { definitionHash } from '@shared/definition-hash';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, packComponent, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { BRIEF_FILE } from '@shared/brief';
@@ -5176,7 +5177,9 @@ export class Controller {
     const { copy, capture } = held;
     // Where it was copied, a paste places the component itself (the editor's own Paste), never a copy of it.
     if (copy.dir === s.dir && copy.projectId === s.state.manifest.projectId) return { ok: false, message: `${copy.label} was copied in this project. Paste it again to add another.` };
-    if (!capture) return { ok: false, message: `Nothing was pasted. ${copy.label} comes with the theme of the project it was copied in, and a theme’s component can only be pasted in that project for now.` };
+    if (copy.stays) return { ok: false, message: `Nothing was pasted. ${copy.label} can’t go into another project: ${copy.stays}` };
+    if (copy.theme) return this.pasteThemeComponent(s, copy, copy.theme, place, revision);
+    if (!capture) return { ok: false, message: `Nothing was pasted. ${copy.label} could not be copied for another project. Copy it again.` };
     if (!capture.ok) return { ok: false, message: `Nothing was pasted. ${copy.label} can’t go into another project: ${capture.message}` };
     // A design that lists a collection's entries needs that collection where it goes, which this project's own checks
     // then hold its query to: one this project doesn't have is said by the name it had where it was copied.
@@ -5193,6 +5196,46 @@ export class Controller {
     // Said where it lands: the links it had to its own site's pages went nowhere here.
     const n = capture.links;
     return { ...r, notes: [`${n === 1 ? 'A link' : `${n} links`} to pages or documents of the site it was copied from ${n === 1 ? 'was' : 'were'} left out.`, ...(r.notes ?? [])] };
+  }
+
+  /**
+   * Paste a theme's component copied in another project (#3480) into `s`, which must use that theme: it places this
+   * project's own version of it, the one installed here or, on first use, the version the theme here has, installed in
+   * the same change, so it stays the theme's original and keeps receiving the theme's updates. Never a copy of the
+   * definition it was copied with. Placed at `place`, worked out for this project's version of it, as Insert places one;
+   * a note says when that version differs from the one copied. One this project has changed outside the theme is no
+   * longer the theme's original, and is not placed.
+   */
+  private async pasteThemeComponent(s: ProjectSession, copy: ComponentCopy, theme: ThemeOrigin, place: SavedInsertPlace, revision: number): Promise<SavedInsertResult & LandingFailure> {
+    const state = s.state;
+    if (state.site.themeId !== theme.packId) return { ok: false, message: `Nothing was pasted. ${copy.label} comes with the ${theme.packName} theme, which this project doesn’t use.` };
+    const source = findTheme(theme.packId)?.components.find((c) => c.componentId === theme.componentId);
+    if (!source) return { ok: false, message: `Nothing was pasted. The ${theme.packName} theme in this app has no ${copy.label}.` };
+    const here = Object.hasOwn(state.components, source.id) ? state.components[source.id] : undefined;
+    const lock = here && Object.hasOwn(state.themeLock.components, here.id) ? state.themeLock.components[here.id] : undefined;
+    if (here && (here.owner !== 'theme' || lock?.hash !== definitionHash(here))) return { ok: false, message: `Nothing was pasted. This project’s ${here.name} was changed outside the ${theme.packName} theme, so it is no longer the theme’s own ${copy.label}.` };
+    const def = here ?? source;
+    const nodeId = newId('n');
+    const what = here ? { definitionId: here.id } : { componentId: theme.componentId };
+    // An element going straight onto a page goes in a new section of its own, as Insert puts one (renderer insertOps).
+    const loose = catalogueRole(state, theme.componentId) === 'element' && place.owner.kind === 'page' && !place.parentId;
+    const sectionId = newId('n');
+    const operations: EditOperation[] = loose
+      ? [
+          { type: 'node.insert', newNodeId: sectionId, owner: place.owner, parentId: null, index: place.index, componentId: 'layout.section' },
+          { type: 'node.insert', newNodeId: nodeId, owner: place.owner, parentId: sectionId, slot: 'content', ...what }
+        ]
+      : [{ type: 'node.insert', newNodeId: nodeId, owner: place.owner, parentId: place.parentId, ...(place.slot !== undefined ? { slot: place.slot } : {}), ...(place.index !== undefined ? { index: place.index } : {}), ...what }];
+    const r = await s.apply({ operations, expectedRevision: revision }, { label: `Paste ${def.name}`, source: 'user' });
+    if (!r.ok) {
+      if (r.error?.code === 'STALE_REVISION') return { ok: false, stale: true, message: STALE_PASTE };
+      return { ok: false, message: `“${def.name}” was not pasted: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+    }
+    // The version placed is this project's; what differs from the one copied is said, as it may look different.
+    const version = lock?.version ?? def.provenance?.packVersion ?? '';
+    const versions = version && theme.version && version !== theme.version ? `, from ${theme.packName} ${version}. The copy was from ${theme.packName} ${theme.version}.` : ', which differs from the one copied.';
+    const notes = definitionHash(def) === theme.hash ? [] : [`Placed this project’s version of ${def.name}${versions}`];
+    return { ok: true, definitionId: def.id, name: def.name, nodeId, entryId: r.entryId, revision: r.revision, ...(notes.length ? { notes } : {}) };
   }
 
   /** Save the site as it is now as a named version (issue 260), in the opening `key` only. */

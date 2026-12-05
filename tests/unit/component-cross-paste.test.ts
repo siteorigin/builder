@@ -55,6 +55,10 @@ const { importAsset, stopMediaWorker } = await import('../../src/main/project/as
 const { collectionsRead } = await import('@engine/component-package');
 const { Controller } = await import('../../src/main/controller');
 const { updateSettings } = await import('../../src/main/settings');
+const { installComponent } = await import('@engine/install');
+const { themeUpdates } = await import('@engine/theme-updates');
+const { findTheme } = await import('@catalogue/index');
+const { definitionHash } = await import('@shared/definition-hash');
 
 type Session = InstanceType<typeof ProjectSession>;
 type Ctl = InstanceType<typeof Controller>;
@@ -235,17 +239,10 @@ describe('pasting a copied component into another project (#3475)', () => {
     expect(s.revision).toBe(at);
   });
 
-  it('says why one the theme brought, or one that can’t travel, pastes only where it was copied', async () => {
+  it('says why one that can’t travel pastes only where it was copied', async () => {
     env.userData = tmp('so-cross-paste-userdata-');
-    const source = await projectFolder('Source', async (s) => {
-      await pricingCard(s);
-      ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'layout.section' }] }, { label: 'Section' }));
-    });
+    const source = await projectFolder('Source', pricingCard);
     const c = await opened(source);
-    const section = Object.values(c.session!.state.components).find((d) => d.owner === 'theme' && d.componentId === 'layout.section')!;
-    const theme = await copy(c, section.name);
-    expect(theme.copy.theme).toBeDefined();
-    expect(theme.capture).toBeUndefined();
     // The card's picture is gone from the folder: the copy still pastes here, and says why it can't go elsewhere.
     const card = named(c.session!, 'Pricing card')[0];
     const image = Object.values(c.session!.state.assets.assets).find((a) => a.kind === 'image')!;
@@ -255,11 +252,9 @@ describe('pasting a copied component into another project (#3475)', () => {
     expect(stuck.capture).toMatchObject({ ok: false, message: expect.stringMatching(/Waves/) });
     // The editor is told why, at Copy; a copy that travels says nothing of the kind.
     expect(stuck.copy.stays).toBe((stuck.capture as { message: string }).message);
-    expect(theme.copy.stays).toBeUndefined();
     expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
     const s = c.session!;
     const at = s.revision;
-    expect(await c.pasteComponent(theme, atEnd(s), c.openingKey!, at)).toMatchObject({ ok: false, message: expect.stringMatching(/^Nothing was pasted\. .* comes with the theme/) });
     expect(await c.pasteComponent(stuck, atEnd(s), c.openingKey!, at)).toMatchObject({ ok: false, message: expect.stringMatching(/^Nothing was pasted\. Pricing card can’t go into another project: The image “Waves/) });
     expect(s.revision).toBe(at);
   });
@@ -319,6 +314,170 @@ describe('pasting a copied component into another project (#3475)', () => {
     expect(r).toMatchObject({ ok: true, name: 'Badge' });
     expect(s.state.components[r.definitionId!]).toMatchObject({ kind: 'code', owner: 'project' });
     expect(steps(s).at(-1)?.label).toBe('Paste Badge');
+  });
+});
+
+/** A project folder made from a blank site of the theme `themeId` (the default theme when not named), with `edit` made to its state first. */
+async function projectFrom(name: string, themeId?: string, edit?: (state: Session['state']) => void): Promise<string> {
+  const dir = tmp('so-cross-paste-');
+  const state = createStarterState('blank', name, false, themeId);
+  edit?.(state);
+  const s = await ProjectSession.create(dir, state);
+  await s.close();
+  return dir;
+}
+
+/** The theme's Pricing placed on the home page of a blank Foundation site, as Insert places it. */
+const withPricing = async (s: Session) => void ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'pricing.plans' }] }, { label: 'Insert' }));
+const PRICING = 'foundation.pricing.plans';
+
+describe('pasting a theme’s component into another project (#3480)', () => {
+  it('places the theme’s own version where the project uses the theme, installing it on first use, as one step', async () => {
+    env.userData = tmp('so-cross-paste-userdata-');
+    const c = await opened(await projectFolder('Source', withPricing));
+    const source = c.session!.state.components[PRICING];
+    expect(source).toMatchObject({ owner: 'theme', name: 'Pricing' });
+    const held = await copy(c, 'Pricing');
+    const version = c.session!.state.themeLock.components[PRICING].version;
+    expect(held.copy.theme).toEqual({ packId: 'foundation', packName: 'Foundation', componentId: 'pricing.plans', version, hash: definitionHash(source) });
+    expect(held.copy.stays).toBeUndefined();
+    // Nothing of the project's own is captured: the theme has it.
+    expect(held.capture).toBeUndefined();
+
+    expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
+    const s = c.session!;
+    expect(Object.hasOwn(s.state.components, PRICING)).toBe(false);
+    const before = Object.keys(s.state.components).length;
+    const n = steps(s).length;
+    const first = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
+    // The same version: placed, with nothing to say.
+    expect(first).toMatchObject({ ok: true, definitionId: PRICING, name: 'Pricing' });
+    expect(first.notes).toBeUndefined();
+    // Installed from the theme, as Insert installs it: the theme's original, locked to its version, never a project copy.
+    expect(s.state.components[PRICING]).toEqual(source);
+    expect(s.state.themeLock.components[PRICING]).toMatchObject({ componentId: 'pricing.plans', version, hash: definitionHash(source) });
+    expect(Object.values(s.state.components).filter((d) => d.owner === 'project')).toEqual([]);
+    expect(Object.keys(s.state.components)).toHaveLength(before + 1);
+    expect(s.state.pages[home(s).id].nodes[first.nodeId!]).toMatchObject({ kind: 'instance', definitionId: PRICING });
+    expect(s.state.pages[home(s).id].rootIds.at(-1)).toBe(first.nodeId);
+    expect(steps(s)).toHaveLength(n + 1);
+    expect(steps(s).at(-1)?.label).toBe('Paste Pricing');
+    expect(validateState(s.state).filter((d) => d.severity === 'error')).toEqual([]);
+    // One Undo takes back the placement and the install.
+    ok(await s.undo());
+    expect(Object.hasOwn(s.state.components, PRICING)).toBe(false);
+    expect(Object.hasOwn(s.state.themeLock.components, PRICING)).toBe(false);
+    ok(await s.redo());
+    // Installed now: another paste places the one here again, at the start this time.
+    const again = await c.pasteComponent(held, { owner: home(s), parentId: null, index: 0 }, c.openingKey!, s.revision);
+    expect(again).toMatchObject({ ok: true, definitionId: PRICING });
+    expect(s.state.pages[home(s).id].rootIds[0]).toBe(again.nodeId);
+    expect(Object.keys(s.state.components)).toHaveLength(before + 1);
+    // A project changed since the place was worked out refuses it, as any paste does.
+    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision - 1)).toMatchObject({ ok: false, stale: true });
+  });
+
+  it('places a block straight onto a page in a section of its own, as Insert does', async () => {
+    env.userData = tmp('so-cross-paste-userdata-');
+    const c = await opened(
+      await projectFolder('Source', async (s) => {
+        const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'layout.section' }] }, { label: 'Section' })).results![0].nodeId as string;
+        ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: section, slot: 'content', componentId: 'block.callout' }] }, { label: 'Callout' }));
+      })
+    );
+    const held = await copy(c, 'Callout box');
+    expect(held.copy).toMatchObject({ role: 'element', theme: { componentId: 'block.callout' } });
+    expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
+    const s = c.session!;
+    const r = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
+    expect(r).toMatchObject({ ok: true, definitionId: 'foundation.block.callout' });
+    const nodes = s.state.pages[home(s).id].nodes;
+    const wrapper = nodes[s.state.pages[home(s).id].rootIds.at(-1)!];
+    expect(wrapper).toMatchObject({ kind: 'instance', definitionId: 'foundation.layout.section', slots: { content: [r.nodeId] } });
+    expect(validateState(s.state).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('places the version this project has, saying it differs, and that version keeps receiving the theme’s updates', async () => {
+    env.userData = tmp('so-cross-paste-userdata-');
+    const c = await opened(await projectFolder('Source', withPricing));
+    const held = await copy(c, 'Pricing');
+    // The target has Pricing from an earlier release of the theme, which a theme update would bring up to date.
+    const target = await projectFrom('Target', undefined, (state) => {
+      installComponent(state, 'pricing.plans');
+      const def = state.components[PRICING];
+      def.provenance = { ...def.provenance!, packVersion: '0.0.9' };
+      state.themeLock.components[PRICING] = { ...state.themeLock.components[PRICING], version: '0.0.9', hash: definitionHash(def) };
+    });
+    expect((await c.trustAndOpen(target)).ok).toBe(true);
+    const s = c.session!;
+    const older = structuredClone(s.state.components[PRICING]);
+    expect(themeUpdates(s.state).available).toEqual([{ id: PRICING, name: 'Pricing' }]);
+    const before = Object.keys(s.state.components).length;
+    const r = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
+    expect(r).toMatchObject({ ok: true, definitionId: PRICING, notes: [`Placed this project’s version of Pricing, from Foundation 0.0.9. The copy was from Foundation ${held.copy.theme!.version}.`] });
+    // Its own version, unchanged by the paste, and still the theme's: the update is still on offer.
+    expect(s.state.components[PRICING]).toEqual(older);
+    expect(Object.keys(s.state.components)).toHaveLength(before);
+    expect(themeUpdates(s.state).available).toEqual([{ id: PRICING, name: 'Pricing' }]);
+    expect(s.state.pages[home(s).id].nodes[r.nodeId!]).toMatchObject({ kind: 'instance', definitionId: PRICING });
+  });
+
+  it('refuses where the project doesn’t use the theme, or has changed its version outside the theme', async () => {
+    env.userData = tmp('so-cross-paste-userdata-');
+    const c = await opened(await projectFolder('Source', withPricing));
+    const held = await copy(c, 'Pricing');
+    // Another theme, which has a Pricing of its own: not this one, so nothing is placed.
+    expect(findTheme('foundation-alt')?.components.some((d) => d.componentId === 'pricing.plans')).toBe(true);
+    expect((await c.trustAndOpen(await projectFrom('Elsewhere', 'foundation-alt'))).ok).toBe(true);
+    let s = c.session!;
+    let at = s.revision;
+    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({ ok: false, message: 'Nothing was pasted. Pricing comes with the Foundation theme, which this project doesn’t use.' });
+    expect(s.revision).toBe(at);
+    expect(Object.values(s.state.components).some((d) => d.componentId === 'pricing.plans')).toBe(false);
+    // The theme's Pricing here was changed outside the theme: it is no longer the original, and isn't placed as one.
+    const changed = await projectFrom('Changed', undefined, (state) => {
+      installComponent(state, 'pricing.plans');
+      state.components[PRICING].description = 'Edited by hand.';
+    });
+    expect((await c.trustAndOpen(changed)).ok).toBe(true);
+    s = c.session!;
+    at = s.revision;
+    expect(await c.pasteComponent(held, atEnd(s), c.openingKey!, at)).toEqual({ ok: false, message: 'Nothing was pasted. This project’s Pricing was changed outside the Foundation theme, so it is no longer the theme’s own Pricing.' });
+    expect(s.revision).toBe(at);
+    // Copied from there, it pastes in its own project only, and says why at Copy.
+    const stuck = await copy(c, 'Pricing');
+    expect(stuck.copy.stays).toBe('Its design was changed outside the Foundation theme, so it is no longer the theme’s own Pricing.');
+    expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
+    s = c.session!;
+    at = s.revision;
+    expect(await c.pasteComponent(stuck, atEnd(s), c.openingKey!, at)).toEqual({ ok: false, message: `Nothing was pasted. Pricing can’t go into another project: ${stuck.copy.stays}` });
+    expect(s.revision).toBe(at);
+  });
+
+  it('pastes the author’s own version of a theme component as a component of the project’s own, never the theme original', async () => {
+    env.userData = tmp('so-cross-paste-userdata-');
+    await updateSettings({ developerMode: true });
+    const c = await opened(
+      await projectFolder('Source', async (s) => {
+        await withPricing(s);
+        ok(await s.apply({ operations: [{ type: 'component.duplicate', definitionId: PRICING, name: 'Our pricing' }] }, { label: 'Duplicate', codeAllowed: true }));
+      })
+    );
+    const mine = named(c.session!, 'Our pricing')[0];
+    expect(mine).toMatchObject({ owner: 'project' });
+    const held = await copy(c, 'Our pricing');
+    expect(held.copy.theme).toBeUndefined();
+    expect(held.capture).toMatchObject({ ok: true });
+    expect((await c.trustAndOpen(await projectFolder('Target'))).ok).toBe(true);
+    const s = c.session!;
+    env.answers = [1];
+    const r = await c.pasteComponent(held, atEnd(s), c.openingKey!, s.revision);
+    expect(r).toMatchObject({ ok: true, name: 'Our pricing' });
+    expect(r.definitionId).not.toBe(PRICING);
+    expect(s.state.components[r.definitionId!]).toMatchObject({ owner: 'project', name: 'Our pricing', provenance: { importedFrom: mine.id } });
+    // The theme's original isn't what landed, nor installed for it.
+    expect(Object.hasOwn(s.state.components, PRICING)).toBe(false);
+    expect(steps(s).at(-1)?.label).toBe('Paste Our pricing');
   });
 });
 
