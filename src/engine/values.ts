@@ -35,6 +35,8 @@ export interface LinkScope {
   article?: boolean;
   /** Whether a link may download a library document: a table cell's can, where text elsewhere cannot yet. */
   documents?: boolean;
+  /** The link as it is stored, while an edit changes it: a count sent back as it was is read for what it can say. */
+  was?: unknown;
 }
 
 /**
@@ -72,8 +74,9 @@ function collectionTerm(c: Collection, raw: unknown, label: string): { taxonomy:
  * Whether a link is counted, and under what name: `count` as a value, or as the text form says it (`"count"`,
  * `"count=Name"`). What an edit writes is checked, so a name that cannot be used is refused, saying why, never cut
  * short or swapped for the link's words. A link an edit leaves as it was is not written again (normalizeScalar keeps an
- * unchanged one); the links of rich text, which every edit of its words sends back, are read as a rel is, for what they
- * can say (readCount). Whether the link can be counted at all is its kind's to say (withCount).
+ * unchanged one), a count sent back as it was while the edit changes the rest of its link (LinkScope.was) and the links
+ * of rich text, which every edit of its words sends back, are read as a rel is, for what they can say (readCount).
+ * Whether the link can be counted at all is its kind's to say (withCount).
  */
 function linkCountOf(raw: unknown, label: string): LinkCount | undefined {
   if (raw === undefined || raw === null || raw === false) return undefined;
@@ -127,7 +130,8 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   }
   if (typeof v !== 'object') fail(`${label}: expected a link object.`);
   const l = v as Partial<LinkValue>;
-  const count = linkCountOf(l.count, label);
+  const kept = !!scope.was && typeof scope.was === 'object' && l.count !== undefined && JSON.stringify(l.count) === JSON.stringify((scope.was as LinkValue).count);
+  const count = kept ? readCount(l.count) : linkCountOf(l.count, label);
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
   // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
@@ -661,7 +665,7 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       // A link or image whose page or asset has gone missing stays while it is not being changed, so editing
       // another field of the same item never fails on it.
       if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
-      return schema.type === 'link' ? normalizeLink(v, state, label) : normalizeImage(v, state, label, storedAlt(stored));
+      return schema.type === 'link' ? normalizeLink(v, state, label, { was: stored }) : normalizeImage(v, state, label, storedAlt(stored));
     case 'video':
       // A library video that has gone stays while it is not being changed, as a missing picture does.
       if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;

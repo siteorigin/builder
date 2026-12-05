@@ -80,7 +80,7 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 		return t.length > MAX ? t.slice(0, MAX).replace(/[\\ud800-\\udbff]$/, '').trim() : t;
 	};
 	// The same link drawn again beside this one, past the page's markers and the spaces between: in text, one link
-	// whose words are partly bold or italic is an anchor for each part, set differently from the part beside it. A
+	// whose words are partly bold, italic or code is an anchor for each part, set differently from the part beside it. A
 	// link anywhere else (another tab, another name, another file), or set as this one is (a button beside a button),
 	// is another link.
 	const same = (a) => JSON.stringify(['href', 'target', 'rel', 'download', ATTR].map((k) => a.getAttribute(k)));
@@ -89,8 +89,8 @@ export function linkEventsScript(site: Pick<SiteDoc, 'integrations' | 'privacyCo
 		const w = d.createTreeWalker(a, 4);
 		for (let t = w.nextNode(); t; t = w.nextNode()) {
 			if (!t.nodeValue.trim()) continue;
-			const b = t.parentElement.closest('strong, b'), i = t.parentElement.closest('em, i');
-			kinds.add((b && a.contains(b) ? 'S' : '') + (i && a.contains(i) ? 'E' : ''));
+			const b = t.parentElement.closest('strong, b'), i = t.parentElement.closest('em, i'), c = t.parentElement.closest('code');
+			kinds.add((b && a.contains(b) ? 'S' : '') + (i && a.contains(i) ? 'E' : '') + (c && a.contains(c) ? 'C' : ''));
 		}
 		return [...kinds].sort().join();
 	};

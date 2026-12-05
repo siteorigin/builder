@@ -47,6 +47,7 @@ const LINKS = `<p><a id="named" href="${AWAY}/book" data-siteorigin-event="Book 
 <a id="host" href="${AWAY}/x" data-siteorigin-event=""><img alt="" src="${PIXEL}" width="20" height="20"></a>
 <a id="aria" href="${AWAY}/y" data-siteorigin-event="" aria-label="Instagram"><svg width="20" height="20"><rect width="20" height="20"/></svg></a></p>
 <p><a id="two-a" href="${AWAY}/two" data-siteorigin-event="">Book</a> <a id="two-b" href="${AWAY}/two" target="_blank" data-siteorigin-event="">Shop</a></p>
+<p>See <a id="code-a" href="${AWAY}/code" data-siteorigin-event="">Read </a><a id="code-b" href="${AWAY}/code" data-siteorigin-event=""><code>guide</code></a> now</p>
 <p><a id="btn-a" class="btn" href="${AWAY}/btn" data-siteorigin-event="">Call</a> <a id="btn-b" class="btn" href="${AWAY}/btn" data-siteorigin-event="">Visit</a></p>
 <p>${['2024 report', 'click', '€ €', 'view complete', 'Café menu', 'A very long name for an event that runs past forty'].map((name, i) => `<a id="ga-${i}" href="${AWAY}/ga" data-siteorigin-event="${name}">${i}</a>`).join(' ')}</p>
 <p><a id="plain" href="${AWAY}/plain">Plain</a> <a id="tab" href="${AWAY}/tab" target="_blank" data-siteorigin-event="New tab">Tab</a></p>
@@ -132,12 +133,13 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     ]);
   });
 
-  it('names a link with no name of its own by its words as a visitor reads them, all of them when bold or italic split it', async () => {
+  it('names a link with no name of its own by its words as a visitor reads them, all of them when bold, italic or code split it', async () => {
     await open(site());
     await ready();
     expect(await clicked('#words')).toEqual(['Read the guide']);
     expect(await clicked('#split-b')).toEqual(['Big deal']);
     expect(await clicked('#split-a')).toEqual(['Big deal']);
+    expect(await clicked('#code-b')).toEqual(['Read guide']);
     expect(await clicked('#spaced-b')).toEqual(['Lunch menu']);
     expect(await clicked('#other')).toEqual(['Other']);
     // A link with no words: what names it, its picture's description, the file it downloads, the site it goes to.
@@ -146,7 +148,7 @@ describe.skipIf(!browserInstalled)('counted links on the published website', { t
     expect(await clicked('#file')).toEqual(['menu.pdf']);
     expect(await clicked('#host')).toEqual(['away.test']);
     // Google Analytics takes a name of its own kind.
-    expect(named('ga')).toEqual(['Read_the_guide', 'Big_deal', 'Big_deal', 'Lunch_menu', 'Other', 'Instagram', 'Our_menu', 'menu_pdf', 'away_test']);
+    expect(named('ga')).toEqual(['Read_the_guide', 'Big_deal', 'Big_deal', 'Read_guide', 'Lunch_menu', 'Other', 'Instagram', 'Our_menu', 'menu_pdf', 'away_test']);
   });
 
   it('keeps a link or button beside another to the same address apart, and gives Google Analytics a name it takes', async () => {
@@ -261,6 +263,7 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
       <a id="p1" href="https://shop.example/" data-siteorigin-event=""><strong>Big</strong></a> <a id="p2" href="https://shop.example/" data-siteorigin-event=""><em>deal</em></a><a id="p3" href="https://shop.example/" data-siteorigin-event="">now</a>
       <a id="o1" href="https://shop.example/" data-siteorigin-event="Other"><em>other</em></a>
       <a id="n1" href="https://shop.example/"><strong>No</strong></a><a id="n2" href="https://shop.example/" data-siteorigin-event=""><em>count</em></a>
+      <a id="c1" href="https://code.example/"><b>Read</b></a><a id="c2" href="https://code.example/"><code>guide</code></a>
     </p></div><script>${script}</script>`);
     const parts = (id: string) => tab.evaluate<string[]>(`postDom.linkParts(document.getElementById('${id}')).map((a) => a.id)`);
     expect(await parts('p2')).toEqual(['p1', 'p3']);
@@ -278,6 +281,7 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
         return postDom.heldLink(document.getElementById('body'), r)?.id ?? null;
       })()`);
     expect(await held('p1', 'p2')).toBe('p1');
+    expect(await held('c1', 'c2')).toBe('c1');
     expect(await held('p2', 'o1')).toBe(null);
   });
 
@@ -308,6 +312,26 @@ describe.skipIf(!browserInstalled)('counted links in the Posts writer', { timeou
     expect(await run('<p><a href="https://shop.example/">Shop now</a> today</p>', ['0/0', 5], ['1', 6])).toEqual([
       ['Shop ', null],
       ['now today', 'New']
+    ]);
+    // A range whose ends sit on the anchor itself, between its children: the words before and after keep theirs.
+    expect(
+      await tab.evaluate<[Array<[string, string | null]>, string]>(`(() => {
+        const body = document.getElementById('body');
+        body.innerHTML = '<p><a href="https://shop.example/"><strong>Old</strong><em>Chosen</em><b>Tail</b></a></p>';
+        const a = body.querySelector('a');
+        const r = document.createRange();
+        r.setStart(a, 1);
+        r.setEnd(a, 2);
+        for (const b of postDom.linkedWords(body, r, 'https://shop.example/')) b.setAttribute('data-siteorigin-event', 'New');
+        return [[...body.querySelectorAll('a')].map((x) => [x.textContent, x.getAttribute('data-siteorigin-event')]), r.toString()];
+      })()`)
+    ).toEqual([
+      [
+        ['Old', null],
+        ['Chosen', 'New'],
+        ['Tail', null]
+      ],
+      'Chosen'
     ]);
   });
 
