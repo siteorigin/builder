@@ -81,6 +81,7 @@ describe('which changed code the motion check loads (#3512)', () => {
     expect(animates(code('a', `<p class="x">Hi</p>\n<style>\n\t.x { transition: transform 0.2s; }\n</style>\n`))).toBe(true);
     expect(animates(code('a', `<p style="opacity: 0">Hi</p>\n`))).toBe(true);
     expect(animates(code('a', `<section data-appear="lift"><p>Hi</p></section>\n`))).toBe(true);
+    expect(animates(code('a', `<script>\n\tconst css = 'opacity: 0; transition: opacity 0.2s';\n</script>\n<p style={css}>Hi</p>\n`))).toBe(true);
     expect(animates(code('a', `<p>Our transition: the next steps, and its animation: none at all.</p>\n`))).toBe(false);
     expect(animates(code('a', `<p>Hi</p>\n<style>\n\tp { color: red; }\n</style>\n`))).toBe(false);
   });

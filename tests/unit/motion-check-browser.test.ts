@@ -176,6 +176,10 @@ describe('what the two loads of the page found (#3512)', () => {
     expect(compareMotion([item('a', true), picture('moving')], [item('a', true), picture('still')])).toEqual({ status: 'shown', count: 2 });
     // One with nothing in its place is missing.
     expect(compareMotion([item('a', true), picture('moving')], [item('a', true)])).toEqual({ status: 'hidden', moving: [], reduced: ['“moving”'] });
+    // A still picture stands in for one moving picture, not for every one.
+    expect(compareMotion([item('a', true), picture('one'), picture('two')], [item('a', true), picture('still')])).toEqual({ status: 'hidden', moving: [], reduced: ['“two”'] });
+    // Nor does a moving picture the check never reached stand in for one.
+    expect(compareMotion([item('a', true), { ...picture('far'), waiting: true }], [item('a', true), picture('still'), picture('near')])).toEqual({ status: 'hidden', moving: ['“still”', '“near”'], reduced: [] });
   });
 
   it('counts content hidden in both as hidden by design, unless nothing shows at all', () => {
@@ -188,5 +192,8 @@ describe('what the two loads of the page found (#3512)', () => {
     // Hidden in both, never judged with motion: by design, as any content hidden in both is.
     expect(compareMotion([item('a', true), item('b', false, true)], [item('a', true), item('b', false)])).toEqual({ status: 'shown', count: 1 });
     expect(compareMotion([], [])).toMatchObject({ status: 'unchecked' });
+    // With nothing reached with motion, what reduced motion hides is still found; with nothing hidden there, it is unchecked.
+    expect(compareMotion([item('a', false, true)], [item('a', false)])).toEqual({ status: 'hidden', moving: [], reduced: ['“a”'] });
+    expect(compareMotion([item('a', false, true)], [item('a', true)])).toMatchObject({ status: 'unchecked' });
   });
 });

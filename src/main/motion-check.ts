@@ -246,16 +246,16 @@ export function compareMotion(moving: MotionItem[], reduced: MotionItem[]): Moti
   const inMoving = new Map(moving.map((i) => [i.key, i]));
   const inReduced = new Map(reduced.map((i) => [i.key, i]));
   if (!judged.length && !reduced.length) return { status: 'unchecked', why: 'The component showed no text or pictures to look at.' };
-  if (moving.length && !judged.length) return { status: 'unchecked', why: 'The check did not reach its content with motion allowed.' };
   const showsMoving = judged.some((i) => i.shown);
   const showsReduced = reduced.some((i) => i.shown);
   // What one pass shows that the other never renders is hidden there too; a picture only one pass draws is not when the
   // other draws one of its own in its place (a still one for reduced motion).
   const onlyIn = (a: MotionItem[], other: Map<string, MotionItem>) => a.filter((i) => i.shown && !other.has(i.key));
-  const standsIn = (a: MotionItem[], b: MotionItem[]) => onlyIn(a, new Map(b.map((i) => [i.key, i]))).some((i) => i.picture);
-  const missing = (a: MotionItem[], other: Map<string, MotionItem>, swapped: boolean) => onlyIn(a, other).filter((i) => !(i.picture && swapped));
-  const hiddenMoving = [...judged.filter((i) => !i.shown && (!showsMoving || inReduced.get(i.key)?.shown)), ...missing(reduced, inMoving, standsIn(moving, reduced))];
+  const standsIn = (a: MotionItem[], b: MotionItem[]) => onlyIn(a, new Map(b.map((i) => [i.key, i]))).filter((i) => i.picture).length;
+  const missing = (a: MotionItem[], other: Map<string, MotionItem>, spare: number) => onlyIn(a, other).filter((i) => !(i.picture && spare-- > 0));
+  const hiddenMoving = [...judged.filter((i) => !i.shown && (!showsMoving || inReduced.get(i.key)?.shown)), ...missing(reduced, inMoving, standsIn(judged, reduced))];
   const hiddenReduced = [...reduced.filter((i) => !i.shown && (!showsReduced || inMoving.get(i.key)?.shown)), ...missing(judged, inReduced, standsIn(reduced, moving))];
+  if (moving.length && !judged.length && !hiddenReduced.length) return { status: 'unchecked', why: 'The check did not reach its content with motion allowed.' };
   if (hiddenMoving.length || hiddenReduced.length) return { status: 'hidden', moving: named(hiddenMoving), reduced: named(hiddenReduced) };
   return { status: 'shown', count: Math.max(judged.filter((i) => i.shown).length, reduced.filter((i) => i.shown).length) };
 }

@@ -151,9 +151,9 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   const readsReduced = (n: Node, ancestors: Node[]) => n.type === 'Identifier' && motionImports.get(String(n.name)) === 'prefersReducedMotion' && ancestors.at(-1)?.type !== 'ImportSpecifier';
   for (const s of scripts)
     walk(s, (n, ancestors) => {
-      if (!readsReduced(n, ancestors)) return;
-      const made = ancestors.findLast((a) => a.type === 'VariableDeclarator');
-      if (made && nameOf(made.id)) reducedVars.add(nameOf(made.id)!);
+      if (!readsReduced(n, ancestors) && !(n.type === 'Literal' && REDUCED.test(String(n.value)))) return;
+      const made = ancestors.findLast((a) => a.type === 'VariableDeclarator' || a.type === 'AssignmentExpression');
+      if (made && nameOf(made.id ?? made.left)) reducedVars.add(nameOf(made.id ?? made.left)!);
     });
   /** Whether a read in the markup decides a class, a style or a block. */
   const switches = (n: Node, ancestors: Node[]) =>
@@ -218,10 +218,10 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   const rules = cssRules(ast.css as Node | null, source);
   // A rule for reduced motion stops the kind of motion it names (or everything, with `*`); one that only recolours it,
   // or undoes a transform an animation does not use, stops nothing. Motion declared for reduced motion has no path.
-  const reduceRules = rules.filter((r) => r.media.some((m) => REDUCE.test(m)));
+  const reduceRules = rules.filter((r) => r.media.some((m) => REDUCE.test(m) && !/\bprint\b/.test(m)));
   const covered = (r: CssRule, property: string) => {
     const stop = /^animation/.test(property) ? STOPS_ANIMATION : STOPS_TRANSITION;
-    return r.media.some(onlyNoPreference) || reduceRules.some((g) => g !== r && g.declarations.some((d) => stop.test(d.property) && STOP_VALUE.test(d.value)) && g.selectors.some((s) => s.includes('*') || r.selectors.includes(s)));
+    return r.media.some(onlyNoPreference) || reduceRules.some((g) => g !== r && g.declarations.some((d) => stop.test(d.property) && d.value.split(',').every((v) => STOP_VALUE.test(v.trim()))) && g.selectors.some((s) => s.includes('*') || r.selectors.includes(s)));
   };
   // `transition: all` moves something only where a rule moves it.
   const moved = rules.some((r) => r.declarations.some((d) => ['transform', 'translate', 'rotate', 'scale'].includes(d.property)));
@@ -241,7 +241,7 @@ export function motionWarnings(ast: Node, source: string): MotionWarning[] {
   let hidden: number | undefined = mountGated ? (mountGated as Node).start : undefined;
   if (hidden === undefined) {
     // Hidden for a visitor who welcomes motion counts too: without JavaScript, they see nothing there either.
-    const hiddenRules = rules.filter((r) => !r.media.some((m) => REDUCE.test(m)) && !INTERACTION.test(r.selector) && r.declarations.some(hides));
+    const hiddenRules = rules.filter((r) => !INTERACTION.test(r.selector) && r.declarations.some(hides));
     const shownRules = rules.filter((r) => !INTERACTION.test(r.selector) && r.declarations.some(shows));
     // The classes a script adds once it runs: those a mount's flag sets, and any class or attribute when an observer runs.
     const toggled = new Set(classDirectives.filter((c) => c.flag).map((c) => c.name));

@@ -21,7 +21,7 @@ export const MAX_MOTION_CHECKS = 2;
  * a transform, or, in its stylesheet or style attributes, an animation, a transition or content made transparent or
  * invisible. Code with none of these shows as it renders, and is not loaded for the check.
  */
-const SCRIPT_MOVES = /\s(?:transition|in|out|animate):[\w$]|svelte\/(?:transition|animate|motion)|\.animate\(|IntersectionObserver|\bdata-appear\b|\bstyle:(?:opacity|transform|translate|scale|rotate|visibility)\b/;
+const SCRIPT_MOVES = /\s(?:transition|in|out|animate):[\w$]|svelte\/(?:transition|animate|motion)|\.animate\(|IntersectionObserver|\bdata-appear\b|\bstyle:(?:opacity|transform|translate|scale|rotate|visibility)\b|\sstyle=\{/;
 const CSS_MOVES = /@keyframes|\banimation(?:-name)?\s*:|\btransition(?:-property)?\s*:|\bopacity\s*:\s*0(?![.\d]*[1-9])|visibility\s*:\s*hidden/;
 /** A stylesheet's text, and every style attribute's. */
 const styles = (source: string) => [...source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>|\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|\{([^}]*)\})/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4] ?? '').join('\n');

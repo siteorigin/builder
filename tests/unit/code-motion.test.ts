@@ -83,6 +83,9 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     // Undoing a transform stops no animation, and an animation written for reduced motion is no path at all.
     expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .card { transform: none; } }'))).toEqual(['MOTION_UNGUARDED']);
     expect(await codes(rule('@media (prefers-reduced-motion: reduce) { .card { animation: rise 0.6s ease both; } }'))).toEqual(['MOTION_UNGUARDED']);
+    // A stop only on paper, or for only one of its animations, leaves the screen moving.
+    expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media print and (prefers-reduced-motion: reduce) { .card { animation: none; } }'))).toEqual(['MOTION_UNGUARDED']);
+    expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .card { animation-name: none, rise; } }'))).toEqual(['MOTION_UNGUARDED']);
     // A reduced-motion rule that only recolours it stops nothing, nor does a query any wide screen also meets.
     expect(await codes(rule('.card { animation: rise 0.6s ease both; }\n@media (prefers-reduced-motion: reduce) { .card { color: gray; } }'))).toEqual(['MOTION_UNGUARDED']);
     expect(await codes(rule('@media (prefers-reduced-motion: no-preference), (min-width: 600px) { .card { animation: rise 0.6s ease both; } }'))).toEqual(['MOTION_UNGUARDED']);
@@ -94,6 +97,11 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     expect(await codes(guarded('<p class="card" class:still={prefersReducedMotion.current}>Hi</p>'))).toEqual([]);
     expect(await codes(guarded('<p class="card" class:still>Hi</p>'))).toEqual([]);
     expect(await codes(guarded('{#if !still}<p class="card">Hi</p>{:else}<p>Hi</p>{/if}'))).toEqual([]);
+    // So is a class set from a matchMedia query once the page mounts.
+    const queried = guarded('<p class="card" class:still>Hi</p>').replace("import { prefersReducedMotion } from 'svelte/motion';\n\tconst still = $derived(prefersReducedMotion.current);", "import { onMount } from 'svelte';\n\tlet still = $state(false);\n\tonMount(() => {\n\t\tstill = matchMedia('(prefers-reduced-motion: reduce)').matches;\n\t});");
+    expect(queried).toContain('matchMedia');
+    expect(await codes(queried)).toEqual([]);
+    expect(await codes(queried.replace('class:still', ''))).toEqual(['MOTION_UNGUARDED']);
     // A fade of colour or opacity on hover moves nothing; nor does `all` where nothing moves.
     expect(await codes(rule('.card { transition: opacity 0.2s, color 0.2s; }\n.card:hover { opacity: 0.8; }'))).toEqual([]);
     expect(await codes(`<p class="card">Hi</p>\n<style>\n.card { transition: all 0.2s; }\n.card:hover { color: red; }\n</style>\n`)).toEqual([]);
@@ -116,7 +124,8 @@ describe('motion warnings for the assistant’s code (#3512)', () => {
     expect(await codes(toggled)).toEqual([]);
     const classed = `<script>\n\tlet ready = $state(false);\n\t$effect(() => {\n\t\tready = true;\n\t});\n</script>\n<div class="intro" class:ready>Hello</div>\n<style>\n.intro { opacity: 0; }\n.intro.ready { opacity: 1; }\n</style>\n`;
     expect(await codes(classed)).toEqual(['MOTION_HIDDEN']);
-    // Hidden only for those who welcome motion is still hidden without JavaScript.
+    // Hidden only for those who ask for reduced motion, or only for those who welcome it, is still hidden without JavaScript.
+    expect(await codes(classed.replace('.intro { opacity: 0; }', '@media (prefers-reduced-motion: reduce) { .intro { opacity: 0; } }'))).toEqual(['MOTION_HIDDEN']);
     expect(await codes(classed.replace('.intro { opacity: 0; }', '@media (prefers-reduced-motion: no-preference) { .intro { opacity: 0; } }'))).toEqual(['MOTION_HIDDEN']);
     // Hidden only once the script has added its class: without JavaScript it shows.
     const armed = classed
