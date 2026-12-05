@@ -1243,7 +1243,7 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
         label: 'Open code',
         run: () => {
           const now = getState().snapshot;
-          if (now?.workspaceKey === openedIn && Object.hasOwn(now.state.components, made)) setState({ modal: { kind: 'source', definitionId: made } });
+          if (now?.workspaceKey === openedIn && now && Object.hasOwn(now.state.components, made)) setState({ modal: { kind: 'source', definitionId: made } });
           else toast(`${op.name} is no longer in this project.`, 'info');
         }
       });
