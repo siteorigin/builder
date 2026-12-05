@@ -41,7 +41,7 @@ type Fault = { kind: 'timeout' | 'network' | 'throttled'; commit: boolean };
  * A country's market in the store: the currency it is priced in, the prices that differ from PRICES, what is not sold
  * there, and what it has none of, which Shopify keeps in a cart at quantity 0 with a warning (#3556).
  */
-type Market = { currency: string; prices?: Record<string, string>; unavailable?: string[]; soldOut?: string[] };
+type Market = { currency: string; prices?: Record<string, string>; unavailable?: string[]; soldOut?: string[]; soldOutCode?: string };
 
 /**
  * A Shopify store in memory, with what a test needs to break: a request can wait for `release()`, fail before or after
@@ -110,7 +110,7 @@ function memoryShop(opts: { checkoutUrl?: string; primaryDomain?: string | null;
     if (!c) return [];
     const none = c.lines.filter((l) => marketOf(c.country).soldOut?.includes(l.merchandiseId));
     for (const l of none) l.quantity = 0;
-    return none.map((l) => ({ code: 'MERCHANDISE_OUT_OF_STOCK', message: `The product 'Candle - Variant ${l.merchandiseId.slice(-4)}' is already sold out.`, target: l.id }));
+    return none.map((l) => ({ code: marketOf(c.country).soldOutCode ?? 'MERCHANDISE_OUT_OF_STOCK', message: `The product 'Candle - Variant ${l.merchandiseId.slice(-4)}' is already sold out.`, target: l.id }));
   }
   const result = (id: string, userErrors: CartMutationResult['userErrors'] = []): CartMutationResult => {
     const warnings = soldOut(id);
@@ -603,6 +603,31 @@ describe('the buyer’s market (#3223)', () => {
     expect(quantities(cart.state)).toEqual({ [B]: 1, [C]: 2 });
     expect(cart.state.notice).toEqual({ kind: 'updated' });
     expect(cart.state.unsold).toEqual({});
+  });
+
+  it('drops a notice of lines that can’t be bought once a fresh reading holds none, and reads a line Shopify doesn’t sell where the buyer is as not sold there (#3556)', async () => {
+    const markets: Record<string, Market> = { US: { currency: 'USD' }, CA: { currency: 'CAD', soldOut: [A] } };
+    const { cart, run } = setup({ markets, country: () => 'US' });
+    await cart.restore();
+    await cart.add(A);
+    await cart.add(C);
+    await cart.changeCountry('CA');
+    const a = cart.state.cart!.lines.find((l) => l.merchandiseId === A)!.id;
+    expect(cart.state.notice).toMatchObject({ kind: 'market', unavailable: [name(A)] });
+    // Kept by a reading while the line is still at none.
+    await cart.refresh();
+    expect(cart.state.notice).toMatchObject({ kind: 'market', unavailable: [name(A)] });
+    // Another tab takes it out: the next reading drops what was said of it.
+    await run({ type: 'remove', lineIds: [a] });
+    await cart.refresh();
+    expect(cart.state.notice).toBeNull();
+    expect(cart.state.unsold).toEqual({});
+    // Shopify's warning that it doesn't sell B in Canada: B reads as not sold there, Shopify's words said for the add.
+    markets.CA.soldOut = [B];
+    markets.CA.soldOutCode = 'PRODUCT_UNAVAILABLE_IN_BUYER_LOCATION';
+    expect((await cart.add(B)).warnings).toEqual(["The product 'Candle - Variant 1002' is already sold out."]);
+    const b = cart.state.cart!.lines.find((l) => l.merchandiseId === B)!.id;
+    expect(cart.state.unsold).toEqual({ [b]: 'CA' });
   });
 
   it('never checks out a cart holding only lines at none, and keeps no line as not sold in a country the cart left (#3556)', async () => {

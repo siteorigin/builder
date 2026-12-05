@@ -541,7 +541,7 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       // Said in the site's words, once: Shopify's own sentences about the lines are not repeated.
       await expect.poll(() => drawer.locator('.so-cart__notice').textContent()).toBe('Your cart is now priced in CAD. Candle (Sand) can’t be bought in your new country. Candle (Ash) can’t be bought in your new country.');
       const apart = drawer.locator('.so-cart__unavailable');
-      await expect.poll(() => apart.locator('.so-cart__note').textContent()).toBe('Some items in your cart can’t be bought right now. Remove them, or check out without them.');
+      await expect.poll(() => apart.locator('.so-cart__note').textContent()).toBe('These items can’t be bought right now.');
       expect(await apart.locator('.so-cart__status').allTextContents()).toEqual(['Not sold in Canada', 'Not sold in Canada']);
       // No price, no quantity to change, nothing among the lines to buy, and nothing to check out.
       expect(await drawer.locator('.so-cart__price, .so-cart__quantity').count()).toBe(0);
@@ -553,6 +553,13 @@ describe.skipIf(!browserInstalled)('the cart, for a buyer in a browser', () => {
       await settled(page, 0);
       expect(await apart.locator('.so-cart__status').allTextContents()).toEqual(['Not sold in Canada']);
       expect(await drawer.locator('.so-cart__notice').textContent()).toBe('Removed from your cart.');
+      // A reload no longer knows the move left it unsold: it reads as sold out, still apart, with Remove.
+      await page.reload();
+      await expect.poll(() => page.evaluate('window.mounted === true')).toBe(true);
+      await settled(page, 0);
+      await page.locator('.so-cart-button').click();
+      await expect.poll(() => apart.locator('.so-cart__status').allTextContents()).toEqual(['Sold out']);
+      expect(await drawer.locator('.so-cart__price, .so-cart__quantity').count()).toBe(0);
       // With the last of them gone, so is the note.
       await apart.getByRole('button', { name: 'Remove Candle (Ash)' }).click();
       await expect.poll(() => drawer.locator('.so-cart__empty').textContent()).toBe('Your cart is empty.');

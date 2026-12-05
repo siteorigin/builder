@@ -678,7 +678,7 @@ export function cartContentsSvelte(): string {
 		{#if unavailable.length}
 			<div class="so-cart__unavailable">
 				<p id="so-cart-unavailable{page ? '-page' : ''}" class="so-cart__note">{text().cartUnavailableNote}</p>
-				<ul class="so-cart__lines" aria-labelledby="so-cart-unavailable{page ? '-page' : ''}">
+				<ul class="so-cart__lines" role="list" aria-labelledby="so-cart-unavailable{page ? '-page' : ''}">
 					{#each unavailable as line (line.id)}
 						<li class="so-cart__line so-cart__line--unavailable">
 							{#if line.image}
