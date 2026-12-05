@@ -3,7 +3,7 @@
  * for its package, version and content, so macOS checks it once for every project. Hard links behave alike on Linux,
  * where CI runs these.
  */
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, promises as fsp, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -96,13 +96,14 @@ describe('sharing a project’s native binaries', () => {
   it('stores a different version apart, even with the same bytes, and different bytes apart', async () => {
     const a = project('a');
     const b = project('b', { version: '1.0.0-beta.10' });
-    const c = project('c', { bytes: 'rebuilt rolldown native code' });
+    // Bytes of the same length, so only their hash tells them apart.
+    const c = project('c', { bytes: 'rolldown native cod3' });
     await shareNatives(a, store);
     expect((await shareNatives(b, store)).added).toEqual([BINDING]);
     expect((await shareNatives(c, store)).added).toEqual([BINDING]);
     expect(new Set([a, b, c].map((p) => ino(join(p, BINDING)))).size).toBe(3);
     expect(readFileSync(join(b, BINDING), 'utf8')).toBe('rolldown native code');
-    expect(readFileSync(join(c, BINDING), 'utf8')).toBe('rebuilt rolldown native code');
+    expect(readFileSync(join(c, BINDING), 'utf8')).toBe('rolldown native cod3');
     expect(stored()).toHaveLength(4);
     // The file watcher is the same in all three.
     expect(new Set([a, b, c].map((p) => ino(join(p, WATCHER)))).size).toBe(1);
@@ -190,6 +191,33 @@ describe('sharing a project’s native binaries', () => {
     expect(readdirSync(dirname(join(b, BINDING))).sort()).toEqual(['package.json', 'rolldown-binding.darwin-arm64.node']);
   });
 
+  it('never stores a copy whose bytes are not the binary’s', async () => {
+    const a = project('a');
+    const copy = fsp.copyFile.bind(fsp);
+    vi.spyOn(fsp, 'copyFile').mockImplementation(async (from, to, mode) => {
+      await copy(from, to, mode);
+      // A copy that came out wrong (a disk error, or the file changing as it was read).
+      if (String(from) === join(a, BINDING)) writeFileSync(to, 'rolldown native cod3');
+    });
+    const shared = await shareNatives(a, store);
+    expect(shared.own).toEqual([BINDING]);
+    expect(stored().filter((p) => p.includes('rolldown'))).toEqual([]);
+    expect(readdirSync(store).sort()).toEqual(stored());
+    expect(readFileSync(join(a, BINDING), 'utf8')).toBe('rolldown native code');
+  });
+
+  it('puts nothing in a project it may no longer write to, asking before each binary', async () => {
+    await shareNatives(project('a'), store);
+    const b = project('b');
+    const before = [BINDING, WATCHER].map((f) => ino(join(b, f)));
+    const asked: number[] = [];
+    // Yes for the first, then no: the project taken over meanwhile.
+    expect(await shareNatives(b, store, async () => (asked.push(asked.length), asked.length === 1))).toEqual({ linked: [BINDING], added: [], own: [WATCHER] });
+    expect(asked).toHaveLength(2);
+    expect(ino(join(b, WATCHER))).toBe(before[1]);
+    expect(readdirSync(dirname(join(b, WATCHER))).sort()).toEqual(['fsevents.node', 'package.json']);
+  });
+
   it('uses a stored binary made writable but unchanged, and makes it read-only again', async () => {
     await shareNatives(project('a'), store);
     chmodSync(storedBinding(), 0o644);
@@ -215,6 +243,10 @@ describe('sharing a project’s native binaries', () => {
     const a = project('a');
     write(join(a, 'node_modules', 'loose', 'loose.node'), 'loose native code');
     write(join(a, 'node_modules', 'unversioned', 'package.json'), JSON.stringify({ name: 'unversioned' }));
+    // A damaged package.json names nothing, and the walk does not go on past it to a package above.
+    write(join(a, 'node_modules', 'outer', 'package.json'), JSON.stringify({ name: 'outer', version: '1.0.0' }));
+    write(join(a, 'node_modules', 'outer', 'inner', 'package.json'), '{ not json');
+    write(join(a, 'node_modules', 'outer', 'inner', 'inner.node'), 'inner native code');
     write(join(a, 'node_modules', 'unversioned', 'unversioned.node'), 'unversioned native code');
     // A folder's own settings name no package: the package above them does.
     write(join(a, 'node_modules', 'deep', 'package.json'), JSON.stringify({ name: 'deep', version: '3.0.0' }));
@@ -224,9 +256,9 @@ describe('sharing a project’s native binaries', () => {
     const shared = await shareNatives(a, store);
     const deep = join('node_modules', 'deep', 'build', 'Release', 'deep.node');
     expect(shared.added).toEqual([BINDING, deep, WATCHER]);
-    expect(shared.own).toEqual([join('node_modules', 'fsevents', 'linked.node'), join('node_modules', 'loose', 'loose.node'), join('node_modules', 'unversioned', 'unversioned.node')]);
+    expect(shared.own).toEqual([join('node_modules', 'fsevents', 'linked.node'), join('node_modules', 'loose', 'loose.node'), join('node_modules', 'outer', 'inner', 'inner.node'), join('node_modules', 'unversioned', 'unversioned.node')]);
     expect(stored().some((p) => p.startsWith('deep@3.0.0.'))).toBe(true);
-    expect(stored().some((p) => /loose|unversioned/.test(p))).toBe(false);
+    expect(stored().some((p) => /loose|unversioned|outer|inner/.test(p))).toBe(false);
     expect(lstatSync(join(a, 'node_modules', 'fsevents', 'linked.node')).isSymbolicLink()).toBe(true);
   });
 
@@ -241,17 +273,54 @@ describe('sharing a project’s native binaries', () => {
     write(join(a, 'node_modules', 'upper', 'cased.node'), 'same native code');
     write(join(a, 'node_modules', 'lower', 'package.json'), JSON.stringify({ name: 'cased', version: '1.0.0-beta.a' }));
     write(join(a, 'node_modules', 'lower', 'cased.node'), 'same native code');
+    // Two names one label stands for.
+    write(join(a, 'node_modules', 'scoped', 'package.json'), JSON.stringify({ name: '@x/y', version: '1.0.0' }));
+    write(join(a, 'node_modules', 'scoped', 'xy.node'), 'same native code');
+    write(join(a, 'node_modules', 'plus', 'package.json'), JSON.stringify({ name: '@x+y', version: '1.0.0' }));
+    write(join(a, 'node_modules', 'plus', 'xy.node'), 'same native code');
     const shared = await shareNatives(a, store);
     expect(shared.own).toEqual([]);
-    expect(stored()).toHaveLength(6);
+    expect(stored()).toHaveLength(8);
     for (const p of stored()) {
       expect(p).not.toMatch(/[/\\]/);
       expect(Buffer.byteLength(p)).toBeLessThan(255);
       expect(p.toLowerCase()).toMatch(/\.[0-9a-f]{64}\.node$/);
     }
-    expect(new Set(stored().map((p) => p.toLowerCase())).size).toBe(6);
+    expect(new Set(stored().map((p) => p.toLowerCase())).size).toBe(8);
     expect(ino(join(a, 'node_modules', 'upper', 'cased.node'))).not.toBe(ino(join(a, 'node_modules', 'lower', 'cased.node')));
+    expect(ino(join(a, 'node_modules', 'scoped', 'xy.node'))).not.toBe(ino(join(a, 'node_modules', 'plus', 'xy.node')));
     expect(readdirSync(root).sort()).toEqual(['a', 'userData']);
+  });
+
+  it('never looks in a package npm linked to a folder of the author’s own, nor changes its binary', async () => {
+    const a = project('a');
+    // `file:../addon`: npm links the package to where it is.
+    const addon = join(root, 'addon');
+    write(join(addon, 'package.json'), JSON.stringify({ name: 'addon', version: '1.0.0' }));
+    write(join(addon, 'build', 'Release', 'addon.node'), 'addon native code');
+    symlinkSync(join('..', '..', 'addon'), join(a, 'node_modules', 'addon'), 'dir');
+    const before = lstatSync(join(addon, 'build', 'Release', 'addon.node'));
+    expect(await nativeModules(a)).toEqual([BINDING, WATCHER]);
+    expect(await shareNatives(a, store)).toEqual({ linked: [], added: [BINDING, WATCHER], own: [] });
+    const after = lstatSync(join(addon, 'build', 'Release', 'addon.node'));
+    expect([after.ino, after.mode, after.nlink]).toEqual([before.ino, before.mode, before.nlink]);
+    expect(stored().some((p) => p.startsWith('addon@'))).toBe(false);
+  });
+
+  it('never links a project to what a link in the store leads to', async () => {
+    await shareNatives(project('a'), store);
+    const entry = storedBinding();
+    // The stored file swapped for a link to a file of the same bytes elsewhere.
+    const elsewhere = join(root, 'elsewhere.node');
+    writeFileSync(elsewhere, 'rolldown native code');
+    rmSync(entry);
+    symlinkSync(elsewhere, entry);
+    const b = project('b');
+    const own = ino(join(b, BINDING));
+    expect(await shareNatives(b, store)).toEqual({ linked: [WATCHER], added: [], own: [BINDING] });
+    expect(ino(join(b, BINDING))).toBe(own);
+    expect(statSync(elsewhere).nlink).toBe(1);
+    expect(statSync(elsewhere).mode & 0o200).toBe(0o200);
   });
 
   it('shares nothing through a link: tools or a store that lead elsewhere are left alone', async () => {
@@ -288,12 +357,15 @@ describe('sharing a project’s native binaries', () => {
       // npm, or anything, writing the file again while it is being stored.
       if (String(from) === join(a, BINDING)) {
         rmSync(join(a, BINDING));
-        writeFileSync(join(a, BINDING), 'changed native code');
+        // As long as it was, and possibly in the same millisecond: only the file itself tells.
+        writeFileSync(join(a, BINDING), 'rolldown native cod3');
+        utimesSync(join(a, BINDING), was.atime, was.mtime);
       }
     });
+    const was = statSync(join(a, BINDING));
     const shared = await shareNatives(a, store);
     expect(shared.own).toEqual([BINDING]);
-    expect(readFileSync(join(a, BINDING), 'utf8')).toBe('changed native code');
+    expect(readFileSync(join(a, BINDING), 'utf8')).toBe('rolldown native cod3');
     expect(statSync(join(a, BINDING)).nlink).toBe(1);
     expect(readdirSync(dirname(join(a, BINDING))).sort()).toEqual(['package.json', 'rolldown-binding.darwin-arm64.node']);
   });

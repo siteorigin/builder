@@ -352,6 +352,7 @@ describe('a read-only preview’s copy of the website tools (#3436)', () => {
     expect(ino(join(fresh, 'node_modules/vite/dist/node/index.js'))).not.toBe(ino(join(p, 'node_modules/vite/dist/node/index.js')));
     // Removing the copy takes its link only: the project's binary is as it was.
     await removePreviewStage(fresh);
+    expect(existsSync(fresh)).toBe(false);
     expect(ino(join(p, NATIVE))).toBe(shared);
     expect(readFileSync(join(p, NATIVE), 'utf8')).toBe('native module bytes');
     // The build's own copy is still a file of its own.
@@ -374,6 +375,8 @@ describe('a read-only preview’s copy of the website tools (#3436)', () => {
     expect(lstatSync(join(fresh, NATIVE)).nlink).toBe(2);
     expect(readdirSync(natives)).toHaveLength(1);
     expect(ino(join(natives, readdirSync(natives)[0]))).toBe(ino(join(fresh, NATIVE)));
+    // Read-only, as every stored binary is.
+    expect(lstatSync(join(fresh, NATIVE)).mode & 0o222).toBe(0);
   });
 
   it('copies them as before without a store (other systems)', async () => {

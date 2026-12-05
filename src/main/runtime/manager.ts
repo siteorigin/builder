@@ -236,10 +236,12 @@ const CACHE_PROBLEMS = new Set(['ENOTCACHED', 'EINTEGRITY']);
  * already in the cache npm runs offline, so it cannot download; otherwise it says so before it downloads. A download
  * that cannot reach the registry fails with a `ToolsDownloadError`.
  *
- * `mayWrite` is asked before each step that writes into the project (each npm run, the marker), so a project taken
- * over meanwhile gets nothing more.
+ * `mayWrite` is asked before each step that writes into the project (each npm run, the sharing of its native modules,
+ * the marker), so a project taken over meanwhile gets nothing more. `mayLoad` is asked once the tools are marked set up
+ * for the package files they were installed from: whether those are the ones the user trusted, so the native modules
+ * may be loaded once in the background now (startWarmer), which runs their code. By default they are not.
  */
-export async function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true): Promise<void> {
+export async function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true, mayLoad: () => Promise<boolean> = async () => false): Promise<void> {
   const stillMine = ownership(signal, mayWrite);
   // npm never writes the package files here: changed while it ran (#1480), or since what is installed was compared with
   // them, they may not be the ones it installed, so the tools are marked set up only when they are as they were before
@@ -250,7 +252,7 @@ export async function prepareDependencies(dir: string, onLine: (line: string) =>
   // Tools npm leaves part done (it failed, the app quit) must never pass for set up, nor be kept by the next setup, so
   // they are unmarked first, and marked again only once they are set up (#1395).
   await unmarkTools(dir, stillMine);
-  await installInPlace(dir, onLine, signal, stillMine, keep);
+  const natives = await installTools(dir, onLine, signal, stillMine, keep);
   // npm's record as the install left it, read before anything else can write it again.
   const record = await readRecord(dir);
   if (began !== null && (await lockHash(dir)) !== began) {
@@ -261,6 +263,7 @@ export async function prepareDependencies(dir: string, onLine: (line: string) =>
     return;
   }
   await markTools(dir, stillMine, began, record);
+  if (natives.length && (await mayLoad())) warmInPlace(dir, natives, signal);
 }
 
 /** npm's own record of what it installed in `dir`, which it writes only once an install has finished. */
@@ -392,13 +395,12 @@ async function keepable(dir: string): Promise<boolean> {
 }
 
 /**
- * installTools run in the project itself, with its native modules loaded once in the background as soon as they are in
- * place (startWarmer), before its preview needs them.
+ * Load the native modules an install in the project left (`natives`, relative to `dir`) once in the background
+ * (startWarmer), before its preview needs them: only those of package files the user trusted, since loading one runs
+ * its code. Started once the install is done, so however long npm took, none of the process's time has gone.
  */
-async function installInPlace(dir: string, onLine: (line: string) => void, signal: AbortSignal | undefined, stillMine: () => Promise<void>, keep = false): Promise<void> {
-  const natives = await installTools(dir, onLine, signal, stillMine, keep);
-  // Started once there is something to load, so however long npm took, none of the process's time has gone.
-  const warmer = natives.length ? startWarmer(signal ?? new AbortController().signal) : null;
+function warmInPlace(dir: string, natives: string[], signal: AbortSignal | undefined): void {
+  const warmer = startWarmer(signal ?? new AbortController().signal);
   warmer?.load(dir, natives);
   warmer?.done();
 }
@@ -508,19 +510,19 @@ async function installTools(dir: string, onLine: (line: string) => void, signal:
     await download();
   }
   await stillMine();
-  return shareToolNatives(dir);
+  return shareToolNatives(dir, () => stillMine().then(() => true, () => false));
 }
 
 /**
  * On macOS, each native module in `dir`'s tools made a link to the one copy of it every project shares
- * (native-store.ts), so macOS checks it once for them all. Gives back every native module, relative to `dir`, to load
- * once; on other platforms, none.
+ * (native-store.ts), so macOS checks it once for them all, `mayWrite` asked before each is put in place. Gives back
+ * every native module, relative to `dir`, to load once; on other platforms, none.
  */
-async function shareToolNatives(dir: string): Promise<string[]> {
+async function shareToolNatives(dir: string, mayWrite: () => Promise<boolean>): Promise<string[]> {
   const store = nativeStore(app.getPath('userData'));
   if (!store) return [];
   const sharing = perf.span('tools.shareNatives');
-  const { linked, added, own } = await shareNatives(dir, store);
+  const { linked, added, own } = await shareNatives(dir, store, mayWrite);
   sharing({ linked: linked.length, added: added.length, own: own.length });
   return [...linked, ...added, ...own].sort();
 }
@@ -760,8 +762,10 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
           const stillMine = ownership(signal, () => owner.mayWrite());
           // What is where its node_modules go is set up from nothing, and never kept if stopped part way.
           await unmarkTools(dir, stillMine);
-          await installInPlace(dir, lines, signal, stillMine);
+          const natives = await installTools(dir, lines, signal, stillMine);
           await markTools(dir, stillMine, null, await readRecord(dir));
+          // Loaded only when installed from the package files the app wrote, the ones the new project is trusted with.
+          if (natives.length && (await lockHash(dir)) === hash) warmInPlace(dir, natives, signal);
         }
       } catch (e) {
         // A project opened without its tools (a download that failed) has nothing of this running on.
@@ -819,8 +823,9 @@ interface Warmer {
  * (native-store.ts), which load at once; loading them all also covers a stored copy whose first load was cut short (the
  * install discarded, the app quit). A staged install's process starts with the install and waits for it (`load`), so
  * its own start is not waited for too, and loads from the stage, and from the project only once the app has moved that
- * install there itself (`moved`); an install in the project starts it once done, to load from there (`done`). Failing or
- * slow, it is only time not saved. Null where there is nothing to gain.
+ * install there itself (`moved`); an install in the project starts it once done and its package files are known to be
+ * the ones the user trusted (loading a module runs its code), to load from there (`done`). Failing or slow, it is only
+ * time not saved. Null where there is nothing to gain.
  *
  * A load waiting on that check (syspolicyd busy) can hold off SIGTERM, so one asked to end is killed outright a moment
  * later, and the app kills any still running as it quits (stopWarmers). One whose app crashed stops before its next load.

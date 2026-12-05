@@ -2149,7 +2149,7 @@ export class Controller {
         const setUp = (line: string) => progress({ step: 'dependencies', message: 'Setting up website tools…', detail: line.slice(0, 160) });
         const installed = tools as StagedDependencies | null;
         if (installed) await installed.adopt(setUp, { mayWrite: () => staged.stillOwner(), whileOwner: (fn) => staged.whileOwner(fn) }).finally(() => settingUp?.());
-        else await timed('create.dependencies', () => prepareDependencies(dir, setUp, signal, () => staged.stillOwner()))();
+        else await timed('create.dependencies', () => prepareDependencies(dir, setUp, signal, () => staged.stillOwner(), async () => isTrusted(dir, await configHash(dir))))();
       } catch (e) {
         // The tools needed a download and the registry could not be reached (offline, say). The project itself is
         // complete and this app's, so it opens for editing, its preview saying what is missing, with Try again. A
@@ -3380,7 +3380,15 @@ export class Controller {
       const abort = (this.prepareAbort = new AbortController());
       const done = this.changingTools();
       try {
-        await prepareDependencies(session.dir, (line) => this.status({ state: 'preparing', message: line.slice(0, 120) }), abort.signal, async () => this.session === session && (await session.stillOwner()));
+        await prepareDependencies(
+          session.dir,
+          (line) => this.status({ state: 'preparing', message: line.slice(0, 120) }),
+          abort.signal,
+          async () => this.session === session && (await session.stillOwner()),
+          // Their native modules are loaded once in the background (which runs their code) only while the package
+          // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
+          async () => isTrusted(session.dir, await configHash(session.dir))
+        );
       } catch (e) {
         // Taken over by another app or closed: a restart already queued previews it from a copy instead.
         if (abort.signal.aborted) return;

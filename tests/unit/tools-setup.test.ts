@@ -31,9 +31,9 @@ vi.mock('electron', () => ({
  * A stand-in for the process that loads native modules: what it was told, the signals it was sent, whether it ended.
  * `npm.warmMode` sets how it ends: `stuck` is one waiting inside a native load, which ignores SIGTERM and its input
  * ending and goes only on SIGKILL; `termFails` cannot be sent SIGTERM (the process emits 'error') and goes on SIGKILL;
- * `unkillable` never goes; `spawnFails` never starts.
+ * `unkillable` never goes; `spawnFails` never starts; `spawnThrows` cannot even be asked to (spawn throws).
  */
-type WarmMode = 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails';
+type WarmMode = 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails' | 'spawnThrows';
 const warmProcess = vi.hoisted(() => (mode: WarmMode) => {
   const { EventEmitter } = require('node:events') as typeof import('node:events');
   const record = { args: [] as string[], messages: [] as Array<{ root: string; files?: string[] }>, signals: [] as string[], killed: false, exited: false };
@@ -75,7 +75,7 @@ const npm = vi.hoisted(() => ({
   envs: [] as Array<Record<string, string> | undefined>,
   warmers: [] as Array<{ args: string[]; messages: Array<{ root: string; files?: string[] }>; signals: string[]; killed: boolean; exited: boolean }>,
   /** How the next warming processes end (warmProcess). */
-  warmMode: 'normal' as 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails',
+  warmMode: 'normal' as 'normal' | 'stuck' | 'termFails' | 'unkillable' | 'spawnFails' | 'spawnThrows',
   trace: [] as string[],
   results: [] as Array<{ code: number; stderr?: string }>,
   /** How the next of npm's checks of a lock that write nothing (`--dry-run=true`) end: each passes by default. */
@@ -94,6 +94,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       // The process that loads a new project's native modules once (macOS): it reads what to load, line by line, and
       // ends when its input does, or a moment after it is killed.
       if (args[0] === '-e') {
+        if (npm.warmMode === 'spawnThrows') throw Object.assign(new Error('spawn EAGAIN'), { code: 'EAGAIN' });
         const warm: ReturnType<typeof warmProcess> = warmProcess(npm.warmMode);
         warm.record.args = args;
         npm.warmers.push(warm.record);
@@ -1285,6 +1286,19 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       }
     });
 
+    it('still installs beside the project when it cannot be started at all, as on every other system', async () => {
+      npm.warmMode = 'spawnThrows';
+      const staged = stage();
+      await installed();
+      expect(npm.cwds[0].startsWith(stages())).toBe(true);
+      await staged.adopt(() => undefined, owner());
+      expect(npm.runs).toHaveLength(1);
+      expect(npm.cwds).toEqual([npm.cwds[0]]);
+      expect(npm.cwds[0]).not.toBe(project);
+      expect(await dependenciesReady(project)).toBe(true);
+      expect(npm.warmers).toEqual([]);
+    });
+
     it('sets the tools up without it when it cannot be started, and has nothing of it to end or wait for', async () => {
       const limits = { ...WARMER_LIMITS };
       Object.assign(WARMER_LIMITS, { killMs: 5_000, giveUpMs: 5_000 });
@@ -1321,6 +1335,8 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       const bindings = () => mac.filter((p) => p.native).map((p) => join(p.location, 'binding.node')).sort();
       const store = () => join(env.userData, 'native-binaries');
       const ino = (dir: string, file: string) => statSync(join(dir, file)).ino;
+      /** Set up in place at open, its package files the ones the user trusted unless `trusted` says otherwise. */
+      const setUp = (dir: string, trusted = async () => true) => prepareDependencies(dir, () => undefined, undefined, undefined, trusted);
       /** Another project made from the same starter, beside the first. */
       const second = () => {
         const dir = join(root, 'harbour-cafe');
@@ -1334,9 +1350,9 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       });
 
       it('links two projects set up from the same lock to one stored copy of each, and loads each project’s once', async () => {
-        await install();
+        await setUp(project);
         const other = second();
-        await prepareDependencies(other, () => undefined);
+        await setUp(other);
         for (const f of bindings()) {
           expect(ino(other, f)).toBe(ino(project, f));
           expect(statSync(join(project, f)).nlink).toBe(3);
@@ -1358,23 +1374,23 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         // Linked in the stage, and moved in with the rest: the process loading them loads the stored copies.
         expect(npm.warmers[0].messages).toEqual([{ root: npm.cwds[0], files: bindings() }, { root: project }]);
         const other = second();
-        await prepareDependencies(other, () => undefined);
+        await setUp(other);
         expect(bindings().map((f) => ino(other, f))).toEqual(shared);
         // Set up again (a reinstall, or a repair, which removes the tools first): npm writes every file anew.
-        await prepareDependencies(project, () => undefined);
+        await setUp(project);
         rmSync(join(other, 'node_modules'), { recursive: true, force: true });
-        await prepareDependencies(other, () => undefined);
+        await setUp(other);
         expect(bindings().map((f) => ino(project, f))).toEqual(shared);
         expect(bindings().map((f) => ino(other, f))).toEqual(shared);
         expect(readdirSync(store())).toHaveLength(bindings().length);
       });
 
       it('gives a project with another version of a native package its own stored copy', async () => {
-        await install();
+        await setUp(project);
         const [bumped] = mac.filter((p) => p.native).map((p) => p.location.replace(/^.*node_modules\//, ''));
         npm.install = named((name) => (name === bumped ? '1.0.1' : '1.0.0'));
         const other = second();
-        await prepareDependencies(other, () => undefined);
+        await setUp(other);
         for (const f of bindings()) {
           if (f.includes(bumped)) expect(ino(other, f)).not.toBe(ino(project, f));
           else expect(ino(other, f)).toBe(ino(project, f));
@@ -1384,10 +1400,10 @@ describe('a new project’s tools, installed beside it while it is made', () => 
       });
 
       it('leaves a project where no link can be made its own copies, and still sets it up', async () => {
-        await install();
+        await setUp(project);
         const other = second();
         vi.spyOn(fsp, 'link').mockRejectedValue(Object.assign(new Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' }));
-        await prepareDependencies(other, () => undefined);
+        await setUp(other);
         for (const f of bindings()) {
           expect(ino(other, f)).not.toBe(ino(project, f));
           expect(statSync(join(other, f)).nlink).toBe(1);
@@ -1403,11 +1419,67 @@ describe('a new project’s tools, installed beside it while it is made', () => 
         expect(npm.warmers).toEqual([]);
         fill(userCache(), mac);
         npm.warmMode = 'spawnFails';
-        await install();
+        await setUp(project);
         expect(await dependenciesReady(project)).toBe(true);
         expect(npm.warmers).toHaveLength(1);
+        // Once its failure to start is known (an error event, a moment later), nothing of it is left to kill.
+        await new Promise((r) => setTimeout(r, 20));
         stopWarmers();
         expect(npm.warmers[0].signals).toEqual([]);
+      });
+
+      it('loads nothing set up in place unless its package files are the ones the user trusted, and only once marked', async () => {
+        // Loading a native module runs its code. By default, nothing is loaded.
+        await prepareDependencies(project, () => undefined);
+        expect(npm.warmers).toEqual([]);
+        // Not trusted (changed since they were): linked, marked set up, and not loaded.
+        await setUp(second(), async () => false);
+        expect(npm.warmers).toEqual([]);
+        // Asked only once the tools are marked set up.
+        let marked: boolean | null = null;
+        await setUp(project, async () => ((marked = existsSync(marker())), true));
+        expect(marked).toBe(true);
+        expect(npm.warmers.map((w) => w.messages)).toEqual([[{ root: project, files: bindings() }]]);
+      });
+
+      it('loads nothing when the package files changed while npm ran', async () => {
+        const install0 = npm.install!;
+        npm.install = (dir) => {
+          install0(dir);
+          writeFileSync(join(dir, 'package-lock.json'), readFileSync(join(dir, 'package-lock.json'), 'utf8').replace('"lockfileVersion"', '"name2": "x",\n  "lockfileVersion"'));
+        };
+        let asked = false;
+        await setUp(project, async () => (asked = true));
+        expect(existsSync(marker())).toBe(false);
+        expect(asked).toBe(false);
+        expect(npm.warmers).toEqual([]);
+      });
+
+      it('loads nothing a new project set up in place instead was not made with, when its package files changed', async () => {
+        const staged = stage();
+        await installed();
+        // The package files the app wrote are changed before the install moves in: it is made in place, from them.
+        writeFileSync(join(project, 'package.json'), readFileSync(join(project, 'package.json'), 'utf8').replace('"private": true', '"private": true, "description": "changed"'));
+        await staged.adopt(() => undefined, owner());
+        expect(npm.cwds.at(-1)).toBe(project);
+        expect(npm.warmers).toHaveLength(1);
+        expect(npm.warmers[0].messages).toEqual([{ root: npm.cwds[0], files: bindings() }]);
+        // Its native modules are still shared.
+        for (const f of bindings()) expect(statSync(join(project, f)).nlink).toBe(2);
+      });
+
+      it('shares nothing more once the project is no longer this app’s', async () => {
+        await setUp(project);
+        const other = second();
+        let mine = true;
+        // Taken over as npm finished: nothing is put in its tools after that.
+        const install0 = npm.install!;
+        npm.install = (dir) => {
+          install0(dir);
+          mine = false;
+        };
+        await expect(prepareDependencies(other, () => undefined, undefined, async () => mine, async () => true)).rejects.toThrow('Canceled');
+        for (const f of bindings()) expect(statSync(join(other, f)).nlink).toBe(1);
       });
     });
   });

@@ -25,14 +25,28 @@ export function nativeStore(userData: string, platform: NodeJS.Platform = proces
 
 /**
  * Every native module npm wrote into `dir`'s node_modules, relative to `dir`, in the order of their paths, as the lock
- * lists packages (a scoped build tool's binding before the file watcher's).
+ * lists packages (a scoped build tool's binding before the file watcher's). Only its own folders are looked in, never
+ * one a link leads to: npm links a package of the author's own (`file:../addon`) to where it is, which is not the
+ * tools'. A walk a level at a time, a few folders at once, which on a large node_modules takes a fifth of the time a
+ * recursive listing does.
  */
 export async function nativeModules(dir: string): Promise<string[]> {
-  const names = await fs.readdir(join(dir, 'node_modules'), { recursive: true }).catch(() => [] as string[]);
-  return names
-    .filter((n) => n.endsWith('.node'))
-    .map((n) => join('node_modules', n))
-    .sort();
+  const found: string[] = [];
+  for (let level = ['node_modules']; level.length; ) {
+    const next: string[] = [];
+    for (let i = 0; i < level.length; i += 32)
+      await Promise.all(
+        level.slice(i, i + 32).map(async (rel) => {
+          for (const e of await fs.readdir(join(dir, rel), { withFileTypes: true }).catch(() => [])) {
+            const r = join(rel, e.name);
+            if (e.isDirectory()) next.push(r);
+            else if (e.name.endsWith('.node')) found.push(r);
+          }
+        })
+      );
+    level = next;
+  }
+  return found.sort();
 }
 
 /** What became of each native module, relative to the project: linked to a stored copy (`added` when it was stored now), or left as npm wrote it. */
@@ -45,9 +59,10 @@ export interface SharedNatives {
 /**
  * Link each native module in `dir`'s node_modules to its copy in `store`, storing a copy of the ones the store does not
  * have yet. A module stays as npm wrote it when it cannot be shared: `dir` is on another volume than the store, it has no
- * package to name it by, the stored copy is not what its name says, or a link cannot be made. Never throws.
+ * package to name it by, the stored copy is not what its name says, a link cannot be made, or `mayWrite`, asked before
+ * each is put in place, says no (the project taken over, or its setup called off). Never throws.
  */
-export async function shareNatives(dir: string, store: string): Promise<SharedNatives> {
+export async function shareNatives(dir: string, store: string, mayWrite: () => Promise<boolean> = async () => true): Promise<SharedNatives> {
   const shared: SharedNatives = { linked: [], added: [], own: [] };
   const files = await nativeModules(dir);
   if (!files.length) return shared;
@@ -60,13 +75,13 @@ export async function shareNatives(dir: string, store: string): Promise<SharedNa
     // A hard link cannot cross volumes.
     return (await fs.stat(store)).dev === (await fs.stat(tools)).dev;
   })().catch(() => false);
-  for (const rel of files) shared[usable ? await share(join(dir, rel), tools, store).catch((): Outcome => 'own') : 'own'].push(rel);
+  for (const rel of files) shared[usable ? await share(join(dir, rel), tools, store, mayWrite).catch((): Outcome => 'own') : 'own'].push(rel);
   return shared;
 }
 
 type Outcome = keyof SharedNatives;
 
-async function share(file: string, tools: string, store: string): Promise<Outcome> {
+async function share(file: string, tools: string, store: string, mayWrite: () => Promise<boolean>): Promise<Outcome> {
   if (!(await fs.lstat(file)).isFile()) return 'own';
   const pkg = await packageOf(file, tools);
   if (!pkg) return 'own';
@@ -74,8 +89,10 @@ async function share(file: string, tools: string, store: string): Promise<Outcom
   const entry = join(store, entryName(pkg, hash));
   const held = await fs.lstat(entry).catch(() => null);
   if (held && held.dev === stat.dev && held.ino === stat.ino) return 'linked';
+  // Not a file of the store's own (a link, which macOS would follow): the project keeps its own.
+  if (held && !held.isFile()) return 'own';
   const added = !held && (await storeCopy(file, entry, hash, stat.size));
-  return (await linkFrom(entry, file, hash, stat)) ? (added ? 'added' : 'linked') : 'own';
+  return (await linkFrom(entry, file, hash, stat, mayWrite)) ? (added ? 'added' : 'linked') : 'own';
 }
 
 /**
@@ -105,16 +122,19 @@ async function storeCopy(file: string, entry: string, hash: string, size: number
  * says and `file` is still the one that was read (`was`): the project has its own file or the stored one, never neither,
  * and never one that changed under it.
  */
-async function linkFrom(entry: string, file: string, hash: string, was: Stats): Promise<boolean> {
+async function linkFrom(entry: string, file: string, hash: string, was: Stats, mayWrite: () => Promise<boolean>): Promise<boolean> {
   const next = join(dirname(file), `.${basename(file)}-${randomBytes(6).toString('hex')}`);
   try {
+    const held = await fs.lstat(entry);
+    if (!held.isFile()) return false;
     await fs.link(entry, next);
     const linked = await fingerprint(next);
-    if (!linked.stat.isFile() || linked.hash !== hash || linked.stat.size !== was.size) return false;
+    // The stored file itself, never what a link put in its place meanwhile leads to.
+    if (linked.stat.ino !== held.ino || linked.hash !== hash || linked.stat.size !== was.size) return false;
     // Made writable since it was stored: nothing changed in it (its bytes are checked), and it is read-only again.
     if (linked.stat.mode & 0o222) await fs.chmod(next, readOnly(linked.stat.mode));
     const now = await fs.lstat(file);
-    if (now.ino !== was.ino || now.size !== was.size || now.mtimeMs !== was.mtimeMs) return false;
+    if (now.ino !== was.ino || now.size !== was.size || now.mtimeMs !== was.mtimeMs || !(await mayWrite())) return false;
     await fs.rename(next, file);
     return true;
   } catch {
