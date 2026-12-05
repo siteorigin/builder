@@ -2952,6 +2952,22 @@ function appearPlumbing(state: ProjectState): boolean {
 }
 
 /**
+ * The key an item of a staggered list enters by (see generator/appear.ts): the list, then a space, then the item. The
+ * list is the placement (\`$props.id()\`), the repeat and the item of each list around it, so two placements of one
+ * design, two lists in one section and the copies of a list inside each item of another all count their own steps.
+ */
+function staggerKey(ctx: EmitCtx): string {
+  // A page or layout (an archive layout given whole can hold a staggered list) is shown once per page, with no
+  // placement to tell apart and no \`uid\`: its keys start with a dot, which no placement's \`uid\` leaves empty.
+  if (ctx.def) ctx.usesUid = true;
+  const items = ctx.items;
+  const outer = items.slice(0, -1);
+  if (outer.length) useImport(ctx, '{ itemKey }', `${RUNTIME_DIR}/util.js`);
+  const repeat = (ctx.repeats?.at(-1) ?? '').replace(/[^A-Za-z0-9_-]/g, '_');
+  return `{\`${ctx.def ? '${uid}' : ''}.${repeat}${outer.map((v) => `.\${itemKey(${v}.id)}`).join('')} \${${items[items.length - 1]}.id}\`}`;
+}
+
+/**
  * The entrance as data attributes (see generator/appear.ts): the container's own preset, and, for an item of a
  * staggered list, the item it belongs to. A definition's root takes what its placement gives it first; `none` there
  * turns the design's own entrance off.
@@ -2967,7 +2983,7 @@ function appearAttrs(ctx: EmitCtx, node: GraphNode): string {
   } else if (isDefRoot(ctx, node)) {
     out = ` data-appear={so_appear === 'none' ? undefined : so_appear${own ? ` ?? ${js(own)}` : ''}} data-appear-stagger={so_stagger}`;
   } else if (own) out = ` data-appear=${js(own)}`;
-  if (own && ctx.staggered?.has(node.id)) out += ` data-appear-stagger={${ctx.items[ctx.items.length - 1]}.id}`;
+  if (own && ctx.staggered?.has(node.id)) out += ` data-appear-stagger=${staggerKey(ctx)}`;
   return out;
 }
 
@@ -4157,7 +4173,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     if (isDefRoot(ctx, node)) attrs.push(own ? `so_appear={so_appear ?? ${js(own)}}` : 'so_appear={so_appear}', 'so_stagger={so_stagger}');
     else {
       if (own) attrs.push(`so_appear=${attrJs(own)}`);
-      if (ctx.staggered?.has(node.id)) attrs.push(`so_stagger={${ctx.items[ctx.items.length - 1]}.id}`);
+      if (ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
     }
   } else if (code && (ctx.standalone || appearPlumbing(ctx.state)) && entranceCapable(ctx.state, def)) {
     // Code that places data-appear={so_appear} takes a preset only: it has no entrance of its own for `none` to turn
@@ -4173,7 +4189,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       if (staggers) attrs.push('so_stagger={so_stagger}');
     } else {
       if (own) attrs.push(`so_appear=${attrJs(own)}`);
-      if (staggers && ctx.staggered?.has(node.id)) attrs.push(`so_stagger={${ctx.items[ctx.items.length - 1]}.id}`);
+      if (staggers && ctx.staggered?.has(node.id)) attrs.push(`so_stagger=${staggerKey(ctx)}`);
     }
   }
   // A design with a computed list somewhere inside gets the page's rows: worked out here for a page (or, in the

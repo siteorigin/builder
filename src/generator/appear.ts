@@ -63,7 +63,8 @@ export function appearJs(instrument = false): string {
  * starts comes in the first time it scrolls into view. Everything shows without this script, in print and for
  * visitors who ask for reduced motion: the site's stylesheet only animates what this script arms (data-appear-state),
  * and only on screens where motion is welcome. Items of a list marked data-appear-stagger (with the item's ID) that
- * come into view together start one after another.
+ * come into view together start one after another, each list counting its own. The attribute names the list, then
+ * after a space the item.
  */
 const PRESETS = ['fade', 'lift', 'scale-subtle'];
 
@@ -87,7 +88,8 @@ export function observeAppear() {
 	const io = new IntersectionObserver((entries) => {
 		const entering = entries.filter((e) => e.isIntersecting && marked.has(e.target) && e.target.getAttribute('data-appear-state') === 'waiting').map((e) => e.target);
 		entering.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-		const items = [];
+		// Each list counts its own steps: a key names its list, then (after a space) its item.
+		const lists = new Map();
 		for (const el of entering) {
 			io.unobserve(el);
 			// Something inside has keyboard focus: it shows at once.
@@ -95,9 +97,17 @@ export function observeAppear() {
 				clear(el);
 				continue;
 			}
-			const item = el.getAttribute('data-appear-stagger');
-			if (item !== null && !items.includes(item)) items.push(item);
-			const step = item === null ? 0 : Math.min(items.indexOf(item), ${MAX_STEP});
+			const key = el.getAttribute('data-appear-stagger');
+			let step = 0;
+			if (key !== null) {
+				const at = key.indexOf(' ');
+				const list = at < 0 ? key : key.slice(0, at);
+				const item = at < 0 ? '' : key.slice(at + 1);
+				const items = lists.get(list) ?? [];
+				lists.set(list, items);
+				if (!items.includes(item)) items.push(item);
+				step = Math.min(items.indexOf(item), ${MAX_STEP});
+			}
 			if (step) el.setAttribute('data-appear-step', String(step));
 			el.setAttribute('data-appear-state', 'running');
 		}
