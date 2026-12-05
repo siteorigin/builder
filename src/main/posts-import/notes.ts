@@ -25,11 +25,12 @@ export function reportNotes(r: HtmlReport): string[] {
   if (empty) out.push(`Left out ${empty === 1 ? 'a gallery' : `${empty} galleries`}: the export lists no pictures for ${empty === 1 ? 'it' : 'them'}.`);
   const short = r.galleries.filter((g) => g.missing);
   if (short.length) {
-    const missing = short.reduce((n, g) => n + g.missing, 0);
+    // Each picture once, however many of the galleries show it.
+    const missing = new Set(short.flatMap((g) => g.lost)).size;
     const { pictures, missing: one } = short[0];
     const what =
       short.length > 1
-        ? `${missing} pictures of ${short.length} galleries (${short.map((g) => `${g.missing} of ${g.pictures}`).join(', ')})`
+        ? `${missing === 1 ? 'a picture' : `${missing} pictures`} of ${short.length} galleries (${short.map((g) => `${g.missing} of ${g.pictures}`).join(', ')})`
         : one === pictures
           ? pictures === 1
             ? 'a gallery’s picture'

@@ -5,7 +5,10 @@ import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
 const pictures = (plan: PostImportPlan) => new Set(plan.media.map((m) => m.path)).size;
-const missing = (plan: PostImportPlan) => plan.missing.map(({ post, ref, problem }) => ({ post, ref, problem }));
+/** How many pictures `rows` are of: one that several places show is one picture. */
+const distinct = (rows: PostImportPlan['missing']) => new Set(rows.map((m) => m.picture)).size;
+/** The places the missing pictures go, and how many pictures they are. */
+const missing = (plan: PostImportPlan) => ({ missing: plan.missing.map(({ post, ref, problem }) => ({ post, ref, problem })), missingCount: distinct(plan.missing) });
 
 /** The addresses `plan`'s missing pictures may be downloaded from (#2131), each once. */
 export function offeredDownloads(plan: PostImportPlan): string[] {
@@ -22,8 +25,7 @@ function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
   }
   const hosts = [...byHost].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([h]) => h);
   const downloaded = new Set(plan.media.flatMap((m) => (m.downloaded ? [m.path] : []))).size;
-  // Each picture once, however many posts show it.
-  const failed = new Set(plan.missing.flatMap((m) => (m.downloadFailed ? [m.ref] : []))).size;
+  const failed = distinct(plan.missing.filter((m) => m.downloadFailed));
   // Whether the pictures offered are shown by posts, pages or both, for the review to say which (#2783).
   const pageKeys = new Set(plan.pages.map((p) => p.key));
   const offering = plan.missing.filter((m) => m.download);
@@ -108,7 +110,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),
-    missing: missing(skip),
+    ...missing(skip),
     ...(downloads(skip) ? { downloads: downloads(skip) } : {}),
     newTerms: newTerms(skip),
     // The new posts': one already here keeps a new old address only when it is updated.
@@ -124,7 +126,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
     ...(update
-      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, addresses: updatedAddresses(update.posts.filter((p) => p.existing)), pictures: pictures(update), missing: missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
+      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, addresses: updatedAddresses(update.posts.filter((p) => p.existing)), pictures: pictures(update), ...missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
       : {})
   };
 }

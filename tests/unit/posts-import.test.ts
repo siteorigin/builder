@@ -128,7 +128,7 @@ describe('reading a WordPress export', () => {
       { key: 'm1', ref: 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg', path: join(dir, 'uploads/2019/03/loaf.jpg') },
       { key: 'm2', ref: 'https://riverside.example/wp-content/uploads/2019/03/snow.jpg', path: join(dir, 'uploads/2019/03/snow.jpg') },
       { key: 'm3', ref: 'https://riverside.example/wp-content/uploads/2019/04/tart.png', path: join(dir, 'uploads/2019/04/tart.png') },
-      { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }
+      { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }
     ]);
     expect(winter.featured).toBe('m2');
     expect(source.skipped).toEqual(['1 page (“About us”): pages come in only when posts are imported into Posts.', '1 post (“Old post”) in the trash or never started.']);
@@ -450,7 +450,7 @@ describe('planning an import', () => {
     ]);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
     // The draft's missing picture is left out and said.
-    expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
+    expect(plan.missing).toEqual([{ post: 'Summer plans', key: 'wp:14', picture: 'url:https://riverside.example/wp-content/uploads/2019/05/missing.jpg', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg' }]);
     const preview = postImportPreview('r1', plan);
     // Offered for downloading, from the old site alone (#2131).
     expect(preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 });
@@ -1782,6 +1782,12 @@ describe('reading a WordPress export: galleries (#1513)', () => {
     const [post] = (await readWordPress(path, {})).posts;
     expect(text(post.body)).toEqual(['[m1]']);
     expect(post.notes).toEqual(['Left out 4 pictures of 2 galleries (1 of 2, 3 of 3): the export does not include them. Export All content to bring pictures’ details along.']);
+  });
+
+  it('counts a picture two galleries go without once (#3647)', async () => {
+    const path = withUploads(wxr([item(1, published, '[gallery ids="7,8"]\n\n[gallery ids="8"]')]), []);
+    const [post] = (await readWordPress(path, {})).posts;
+    expect(post.notes).toEqual(['Left out 2 pictures of 2 galleries (2 of 2, 1 of 1): the export does not include them. Export All content to bring pictures’ details along.']);
   });
 
   it('shows a gallery that names no pictures with the pictures attached to its post, in their order', async () => {
@@ -3562,7 +3568,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       expect(visit.sections.map((x) => text(x))).toEqual([['Intro.'], ['[m1]', '[m2]'], ['Middle.', 'End.']]);
       expect([visit.draft, visit.notes]).toEqual([false, ['A picture it shows was not found in the chosen folder, so it was left out.']]);
       // Offered for downloading from the old site, as a post's is (#2131).
-      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', ref: upload('gone.jpg'), problem: NOT_IN_FOLDER, download: upload('gone.jpg') }]);
+      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', picture: `url:${upload('gone.jpg')}`, ref: upload('gone.jpg'), problem: NOT_IN_FOLDER, download: upload('gone.jpg') }]);
       const sections = pageAt(after, '/visit/');
       expect(sections.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
       // The gallery shows no words of its own, as the text sections don't.
@@ -3833,8 +3839,40 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
     const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', [1, 2, 3, 4, 5, 5].map((n) => `![w](https://host${n}.example/w.jpg)`).join('\n\n')) });
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     expect(plan.posts[0].notes).toHaveLength(4);
-    expect(plan.posts[0].notes[3]).toBe('3 more pictures it shows were left out for other reasons.');
+    expect(plan.posts[0].notes[3]).toBe('2 more pictures it shows were left out for other reasons.');
     expect(plan.missing).toHaveLength(6);
+  });
+
+  it('counts a missing picture once, however many places show it, and lists every place (#3647)', async () => {
+    const dir = mdFolder({
+      'one.md': post('title: One\ndate: 2020-01-01', '![a](gone.jpg)\n\n![a](./gone.jpg)\n\n![s](diagram.svg)'),
+      'two.md': post('title: Two\ndate: 2020-01-02', '![a](gone.jpg)\n\n![s](./diagram.svg)'),
+      // The same words from another folder name another file.
+      'other/three.md': post('title: Three\ndate: 2020-01-03', '![b](gone.jpg)'),
+      'diagram.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>'
+    });
+    const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
+    const preview = postImportPreview('r', plan);
+    expect(preview.missing).toHaveLength(6);
+    expect(preview.missingCount).toBe(3);
+    expect(plan.posts.find((p) => p.title === 'One')!.notes).toEqual([
+      'A picture it shows was not found in the chosen folder, so it was left out.',
+      'A picture it shows (diagram.svg) was left out: it is an SVG drawing, which is added in Assets rather than with posts.'
+    ]);
+  });
+
+  it('tells missing files and inline pictures apart by what each names (#3647)', async () => {
+    const dir = mdFolder({
+      'a/one.md': post('title: One\ndate: 2020-01-01', '![s](/wp-content/uploads/a-300x200.jpg)\n\n![g](/images/gone.jpg)'),
+      'b/two.md': post('title: Two\ndate: 2020-01-02', '![l](/wp-content/uploads/a-600x400.jpg)\n\n![g](../images/gone.jpg)')
+    });
+    const preview = postImportPreview('r', planPostImport(site(), await readMarkdownFolder(dir, {})));
+    // Each resized file for itself, and one file once however its path is written.
+    expect([preview.missing.length, preview.missingCount]).toEqual([4, 3]);
+    const inline = '![i](data:image/png;base64,AAAA)';
+    const data = mdFolder({ 'a/one.md': post('title: One\ndate: 2020-01-01', inline), 'b/two.md': post('title: Two\ndate: 2020-01-02', inline) });
+    const alike = postImportPreview('r', planPostImport(site(), await readMarkdownFolder(data, {})));
+    expect([alike.missing.length, alike.missingCount]).toEqual([2, 1]);
   });
 
   it('counts pictures left out for the same reason together', async () => {

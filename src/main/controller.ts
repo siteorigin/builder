@@ -6563,19 +6563,29 @@ export class Controller {
         const createdAt = new Date().toISOString();
         const assetIds = new Map<string, string>();
         const byFile = new Map<string, string>();
+        /** The note of each file that could not be added and the keys that name it, so it is said once. */
+        const refused = new Map<string, { note: NonNullable<PostImportResult['notes']>[number]; keys: Set<string> }>();
         const added: AssetRecord[] = [];
         const notes: NonNullable<PostImportResult['notes']> = [];
         // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
-        const shownIn = (key: string) => [
-          ...plan.posts.filter((p) => p.featured === key || p.body.some((b) => isImageBlock(b) && b.assetId === key)).map((p) => p.title),
-          ...plan.pages.filter((p) => !p.existing && (p.socialImage === key || p.sections.some((x) => x.some((b) => isImageBlock(b) && b.assetId === key)) || widgetPictures(p).includes(key))).map((p) => p.title)
-        ];
+        const shownIn = (keys: Set<string>) => {
+          const is = (key: string | undefined) => key !== undefined && keys.has(key);
+          return [
+            ...plan.posts.filter((p) => is(p.featured) || p.body.some((b) => isImageBlock(b) && is(b.assetId))).map((p) => p.title),
+            ...plan.pages.filter((p) => !p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))).map((p) => p.title)
+          ];
+        };
         for (const m of plan.media) {
           if (!open()) return closed;
           if (!m.path) continue;
           const already = byFile.get(m.path);
           if (already) {
             assetIds.set(m.key, already);
+            continue;
+          }
+          const failed = refused.get(m.path);
+          if (failed) {
+            failed.keys.add(m.key);
             continue;
           }
           const ext = extname(m.path).toLowerCase();
@@ -6608,9 +6618,14 @@ export class Controller {
             // The library's messages begin "{its name} was not imported because …" (or ": …"), the name as it spelled it.
             const said = /^.*? was not imported(?::| because)\s*/.exec(message);
             const reason = said ? message.slice(said[0].length) : message;
-            notes.push({ file, posts: shownIn(m.key), reason });
+            // Where it goes is filled in once every reference naming the file is known.
+            const note = { file, posts: [] as string[], reason };
+            refused.set(m.path, { note, keys: new Set([m.key]) });
+            notes.push(note);
           }
         }
+        // One pass over the plan for each file, however many references name it.
+        for (const { note, keys } of refused.values()) note.posts = shownIn(keys);
         if (!open()) return closed;
         if (this.aiBusy()) return busy;
         const updated = plan.posts.filter((p) => p.existing).length;

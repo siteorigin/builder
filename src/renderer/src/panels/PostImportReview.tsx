@@ -436,6 +436,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length;
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
   const missing = chosen.missing;
+  // The rows are the places a picture goes; every total counts each picture once (#3647).
+  const lostCount = chosen.missingCount;
   // Missing pictures the old site may still have, offered to download only when the author asks (#2131).
   const offered = chosen.downloads?.offered ?? 0;
   const hosts = chosen.downloads?.hosts ?? [];
@@ -531,7 +533,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     // with what to do about it above its text.
     if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening)
       setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
-    const leftOut = missing.length ? `${plural(missing.length, 'picture was', 'pictures were')} left out, as the review said.` : '';
+    const leftOut = lostCount ? `${plural(lostCount, 'picture was', 'pictures were')} left out, as the review said.` : '';
     if (!r.notes?.length && !notDownloaded) toast([importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates), leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
   };
 
@@ -546,8 +548,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     const allMissing = missing.every((m) => m.problem === NOT_IN_FOLDER);
     // The posts and pages the pictures belong in, each counted once.
     const affected = new Set([...notes.flatMap((note) => note.posts), ...missing.map((m) => m.post)]).size;
-    const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + missing.length === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without them`);
-    const dlSaid = downloadFailed ? `, ${downloadFailed === missing.length ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : '';
+    const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + lostCount === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without ${notes.length + lostCount === 1 ? 'it' : 'them'}`);
+    const dlSaid = downloadFailed ? `, ${downloadFailed === lostCount ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : '';
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
     const menuSaid = done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? blogMenuSaid(done, offer) : '';
     // The list of what to put back outlives the dialog: copied as plain lines, a file to a line.
@@ -599,8 +601,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       >
         <p className="import-result-lead" ref={resultRef} tabIndex={-1} data-testid="post-import-result-lead">
           {notes.length
-            ? `The ${noun} is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${missing.length > 0 ? ` and ${missing.length.toLocaleString()} ${allMissing ? `${missing.length === 1 ? 'was' : 'were'} missing` : `more ${missing.length === 1 ? 'was' : 'were'} left out during review`}${dlSaid}` : ''}, so ${without(affected)}.`
-            : `The ${noun} is done, but ${allMissing ? plural(missing.length, 'missing picture was', 'missing pictures were') : plural(missing.length, 'picture was', 'pictures were')} left out${allMissing ? '' : ' during review'}${dlSaid}, so ${without(affected)}.`}
+            ? `The ${noun} is done, but ${plural(notes.length, 'picture', 'pictures')} could not be added${lostCount > 0 ? ` and ${lostCount.toLocaleString()} ${allMissing ? `${lostCount === 1 ? 'was' : 'were'} missing` : `more ${lostCount === 1 ? 'was' : 'were'} left out during review`}${dlSaid}` : ''}, so ${without(affected)}.`
+            : `The ${noun} is done, but ${allMissing ? plural(lostCount, 'missing picture was', 'missing pictures were') : plural(lostCount, 'picture was', 'pictures were')} left out${allMissing ? '' : ' during review'}${dlSaid}, so ${without(affected)}.`}
           {undo ? ` Undo ${noun} takes the whole ${noun} back.` : ''}
         </p>
         {notes.length > 0 && (
@@ -631,9 +633,9 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           // What the review already said would be left out stays on the list of what to put back.
           <section className="import-review-group" aria-labelledby="post-import-left-out">
             <ReviewHeading id="post-import-left-out">
-              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {allMissing ? `${plural(missing.length, 'missing picture', 'missing pictures')} left out` : `${plural(missing.length, 'picture', 'pictures')} left out during review`}
+              <TriangleAlert className="import-review-warn" aria-hidden="true" /> {allMissing ? `${plural(lostCount, 'missing picture', 'missing pictures')} left out` : `${plural(lostCount, 'picture', 'pictures')} left out during review`}
             </ReviewHeading>
-            <p className="import-result-steps">{missing.length === 1 ? `Find the picture, add it to Assets, then place it in ${itsHome}.` : `Find each picture, add it to Assets, then place it in the ${withPagesDone ? 'post or page' : 'post'} it names.`}</p>
+            <p className="import-result-steps">{missing.length === 1 ? `Find the picture, add it to Assets, then place it in ${itsHome}.` : lostCount === 1 ? `Find the picture, add it to Assets, then place it in each ${withPagesDone ? 'post or page' : 'post'} it names.` : `Find each picture, add it to Assets, then place it in the ${withPagesDone ? 'post or page' : 'post'} it names.`}</p>
             {/* The same rows as the pictures not added: the file, where it goes, what is wrong, then where it was. */}
             <ul className="import-review post-import-checks">
               {missing.map((m, i) => (
@@ -664,7 +666,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const newTerms = [chosen.newTerms.categories.length ? `${chosen.newTerms.categories.length === 1 ? 'Category' : 'Categories'}: ${someOf(chosen.newTerms.categories)}` : '', chosen.newTerms.tags.length ? `${chosen.newTerms.tags.length === 1 ? 'Tag' : 'Tags'}: ${someOf(chosen.newTerms.tags)}` : ''].filter(Boolean);
   // Reasons naming many items keep the summary to their counts; every name is in the list under it.
   const skippedLong = preview.skipped.join(' ').length > 240;
-  const missingLabel = `${plural(missing.length, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
+  const missingLabel = `${plural(lostCount, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
   const unread = already.filter((p) => p.unread).length;
   const fromSource = preview.kind === 'markdown' ? 'the folder' : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
@@ -958,14 +960,14 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           {[downloaded ? `${plural(downloaded, 'picture was', 'pictures were')} downloaded, and ${downloaded === 1 ? 'is' : 'are'} added to Assets when you ${!n && !newPages.length ? 'update' : 'import'}.` : '', downloadFailed ? `${plural(downloadFailed, 'picture', 'pictures')} could not be downloaded: ${downloadFailed === 1 ? 'it is' : 'they are'} listed below, with why.` : ''].filter(Boolean).join(' ')}
         </p>
       )}
-      {missing.length > 0 && (missing.length <= 3 ? missingList : <ReviewDisclosure className="post-import-missing-all" summary={`Show the ${plural(missing.length, 'picture', 'pictures')}`}>{missingList}</ReviewDisclosure>)}
+      {missing.length > 0 && (missing.length <= 3 ? missingList : <ReviewDisclosure className="post-import-missing-all" summary={lostCount === 1 ? 'Show where the picture goes' : `Show the ${plural(lostCount, 'picture', 'pictures')}`}>{missingList}</ReviewDisclosure>)}
       {downloads && offered > 0 && (
         <div className="post-import-download-apply">
           <button className="btn btn-sm" ref={downloadRef} data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || typesChanged}>
             <Download aria-hidden="true" /> {downloading ? 'Downloading…' : `Download ${plural(offered, 'picture', 'pictures')}`}
           </button>
           <span className="post-import-download-what">
-            {offered === missing.length ? (offered === 1 ? 'It may still be' : 'They may still be') : `${plural(offered, 'of them', 'of them')} may still be`} on {hosts.join(', ')}. Downloading asks {hosts.length === 1 ? 'that site' : 'those sites'} for {offered === 1 ? 'this picture' : 'these pictures'} only, over a secure connection, and adds {offered === 1 ? 'it' : 'them'} to Assets when you {!n && !newPages.length ? 'update' : 'import'}.
+            {offered === lostCount ? (offered === 1 ? 'It may still be' : 'They may still be') : `${plural(offered, 'of them', 'of them')} may still be`} on {hosts.join(', ')}. Downloading asks {hosts.length === 1 ? 'that site' : 'those sites'} for {offered === 1 ? 'this picture' : 'these pictures'} only, over a secure connection, and adds {offered === 1 ? 'it' : 'them'} to Assets when you {!n && !newPages.length ? 'update' : 'import'}.
           </span>
         </div>
       )}
@@ -1118,12 +1120,12 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                 <>
                   <span className="import-summary-loss">
                     {'\u00a0· '}
-                    {jump('post-import-missing', `${missing.length.toLocaleString()} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}`, `${plural(missing.length, 'picture', 'pictures')} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}: go to the list`)}
+                    {jump('post-import-missing', `${lostCount.toLocaleString()} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}`, `${plural(lostCount, 'picture', 'pictures')} ${missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}: go to the list`)}
                   </span>
                   {offered > 0 && !blocked && (
                     <>
                       {' · '}
-                      {jump('post-import-missing', `${offered === missing.length ? (offered === 1 ? 'it' : 'all') : offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`, `${plural(offered, 'picture', 'pictures')} may be downloaded from ${hosts.join(', ')}: go to Download`)}
+                      {jump('post-import-missing', `${offered === lostCount ? (offered === 1 ? 'it' : 'all') : offered.toLocaleString()} may be downloaded from ${hosts.join(', ')}`, `${plural(offered, 'picture', 'pictures')} may be downloaded from ${hosts.join(', ')}: go to Download`)}
                     </>
                   )}
                 </>

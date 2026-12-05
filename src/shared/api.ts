@@ -1908,6 +1908,8 @@ export interface PostImportPreview {
   pictures: number;
   /** Pictures the posts show that are left out, with why: not in the chosen folder, or not one an import takes. */
   missing: Array<{ post: string; ref: string; problem: string }>;
+  /** How many pictures `missing` is of: it has a row for each place one goes. */
+  missingCount: number;
   /** Of those, the ones the old site may still have, and what came of downloading them (#2131). */
   downloads?: PostImportDownloads;
   newTerms: { categories: string[]; tags: string[] };
@@ -1938,7 +1940,7 @@ export interface PostImportPreview {
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
-  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+  update?: { posts: number; pages: number; addresses: { kept: number; pending: number; lost: number }; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; missingCount: number; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
 }
 
 /**
