@@ -1,7 +1,7 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, Settings, ShieldCheck, SquareDashed } from 'lucide-react';
+import { Check, Component, LockOpen, MessageCircleQuestion, NotebookPen, Settings, ShieldCheck, Sparkles, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { templateKindOf } from '@engine/storefront-templates';
 import { openDialogs, openMenus, useMenu, useWindowWidth, type MenuItem } from './components/ui';
@@ -62,7 +62,7 @@ import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { REDESIGN_EVENT } from './lib/redesign';
-import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
+import { askAiAbout, askAiAboutComponent, deleteLayers, duplicateLayers, leaveLayout, leaveStudioToEdit, moveLayers, openComponentStudio, planLayers, setMode, setStudioView, ungroupLayers, wrapLayers } from './lib/actions';
 import { StudioControls } from './panels/StudioControls';
 import { copySelection, pasteCopy, restoreHeldCopy } from './lib/clipboard';
 import { clipKeyIsEditors, deleteKeyIsEditors } from './lib/clip-keys';
@@ -77,7 +77,7 @@ import { askAiHint, isAskAiKey } from './lib/ask-ai-key';
 import { contentMode, setContentMode } from './lib/content-mode';
 import { publishChanges } from './lib/publish-changes';
 import { aiFeaturesOn } from './lib/ai-features';
-import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, aiChatOffered, remoteAiOffered, remoteLeftTabs, remoteRightTabs, showsRemote } from './lib/remote-session';
+import { admittedRemote, confirmLeaveLive, guestViewRefused, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, aiChatOffered, editWithAiOffered, remoteAiOffered, remoteLeftTabs, remoteRightTabs, showsRemote } from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
@@ -1026,6 +1026,8 @@ export function Editor() {
   const defInfo = defName ? { name: defName, uses: defUses, places: defPlaces, template: defTemplate } : null;
   // Component Studio shows the component on its own (see lib/studio); a project component edited on a page can open there.
   const studio = useStore((s) => !!s.definitionMode?.studio);
+  // Edit with AI from the studio's band (#3471), as from the component's card: the chat, ready for a request about all of it.
+  const askComponent = useStore(editWithAiOffered);
   const doneRef = useRef<HTMLButtonElement>(null);
   const studied = useStore((s) => (s.definitionMode && s.snapshot && Object.hasOwn(s.snapshot.state.components, s.definitionMode.definitionId) ? s.snapshot.state.components[s.definitionMode.definitionId] : undefined));
   // Entering and leaving the mode is announced from a region that is always mounted, so it is heard.
@@ -1094,6 +1096,14 @@ export function Editor() {
               >
                 <SquareDashed aria-hidden="true" />
                 Open in Component Studio
+              </button>
+            </Tooltip>
+          )}
+          {studio && studied?.owner === 'project' && askComponent && (
+            <Tooltip state="Ask the AI to change this component, wherever it is used">
+              <button className="btn btn-sm mode-band-ai" data-mode-band-ai onClick={() => askAiAboutComponent(studied.id)}>
+                <Sparkles aria-hidden="true" />
+                Edit with AI
               </button>
             </Tooltip>
           )}

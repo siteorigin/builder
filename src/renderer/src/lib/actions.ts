@@ -1807,21 +1807,36 @@ export function showStudioVariant(definitionId: string, axis: string, option: st
 }
 
 /**
- * Edit with AI for the component open in Component Studio as a whole: the chat opens in Edit with nothing inside the
+ * Edit with AI for a component as a whole (#3471: its card in Components, the studio's band and its Overview): the
+ * component opens in Component Studio unless it is already there, the chat opens in Edit with nothing inside the
  * component selected (so the request is about all of it, see chatTarget's composerScope) and never site-wide, and its
- * message box takes focus.
+ * message box takes focus once it shows (Chat's `chatFocus`), keeping whatever is already written there. True once the
+ * chat is asked for.
  */
-export function askAiAboutComponent(definitionId: string) {
+export function askAiAboutComponent(definitionId: string): boolean {
   const s = getState();
-  if (s.definitionMode?.definitionId !== definitionId || !s.definitionMode.studio) return;
-  if (!aiChatOffered(s) && !aiChatUnavailable(s)) return;
+  if (!aiChatOffered(s) && !aiChatUnavailable(s)) return false;
   const unavailable = aiChatUnavailable(s);
-  if (unavailable) return void toast(unavailable, 'info');
+  if (unavailable) return (toast(unavailable, 'info'), false);
+  const there = s.definitionMode?.definitionId === definitionId && !!s.definitionMode.studio;
+  if (!there && !openComponentStudio(definitionId)) return false;
+  const now = getState();
+  if (!now.snapshot || now.definitionMode?.definitionId !== definitionId) return false;
   // Asked from the studio's Preview, what Edit would select again is let go too: back in Edit, the request stays about
-  // the whole component rather than the part selected before Preview.
-  setState({ aiOpen: true, selection: null, layerSet: null, chatMode: 'edit', chatTargetSite: null, chatContextEnabled: { page: true, scope: 'selection' }, ...(s.mode === 'preview' ? { previewReturn: null } : {}) });
+  // the whole component rather than the part selected before Preview. The focus request names the page the studio
+  // returns to, which is the page the chat reads while the studio shows.
+  setState({
+    aiOpen: true,
+    selection: null,
+    layerSet: null,
+    chatMode: 'edit',
+    chatTargetSite: null,
+    chatContextEnabled: { page: true, scope: 'selection' },
+    ...(now.mode === 'preview' ? { previewReturn: null } : {}),
+    ...(now.pageId ? { chatFocus: { workspaceKey: now.snapshot.workspaceKey, pageId: now.pageId, at: Date.now() } } : {})
+  });
   saveLocal({ chatMode: 'edit' });
-  setTimeout(() => (document.querySelector<HTMLElement>('#editor-ai .composer textarea') ?? document.querySelector<HTMLElement>('#editor-ai .ai-column-title'))?.focus(), 50);
+  return true;
 }
 
 /** A selection made without being scrolled to (see setMode and selectOnPage). */

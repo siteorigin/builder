@@ -408,6 +408,10 @@
      element's name gives way first. */
   .composer-target .scope-chip:is(.shared, .def) .scope-where { flex: none; min-width: auto; }
   .composer-target .scope-chip:is(.shared, .def) .scope-label { flex: 0 1 auto; min-width: 3ch; }
+  /* A component's reach (#3471: "5 placements on 3 pages") is longer: the name gives way first, then the reach, which
+     the chip's tooltip and name still give whole. */
+  .composer-target .scope-chip.def .scope-label { flex: 0 1000000 auto; }
+  .composer-target .scope-chip.def .scope-where { flex: 0 1 auto; min-width: 5ch; }
   .turn-foot .turn-retry { color: var(--text-2); }
   .turn-foot .turn-retry:hover { color: var(--text); }
   /* A reach that is shown, not chosen (a question's subject, an edit with only one reach) is the same tag without the

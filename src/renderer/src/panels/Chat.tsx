@@ -18,6 +18,7 @@ import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/
 import { carryPick, chatAi, chatModelFor, defaultChatModel, defaultPatch, pickFor, sameChatModel, storedPick, storePick, type ChatModel } from '../lib/chatModel';
 import { newId } from '@shared/ids';
 import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
+import { componentReachText } from '../lib/component-reach';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
@@ -1011,6 +1012,8 @@ export function Chat() {
     template: workspace ? null : templateMode
   });
   const { page, component } = scope;
+  // How far a change to the component open reaches (#3471): "5 placements on 3 pages", "every page".
+  const componentReach = component ? componentReachText(st, component.id) : '';
   // Whole site, chosen for the post, layout or component design open now (#1961): never for another, nor a question.
   const openKey = targetKey(scope);
   const wide = !askMode && !!openKey && targetSite === openKey;
@@ -1272,7 +1275,8 @@ export function Chat() {
     : component
     ? [
         ...(selLabel ? [{ value: 'selection' as const, label: selLabel, description: more ? 'Only these layers' : 'Only this element', icon: <MousePointerClick />, title: askMode ? `${groupWho}, in ${component.name}` : `Only ${groupWho}, in ${component.name} everywhere it is used`, chip: selLabel, where: `${component.name} everywhere` }] : []),
-        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: 'everywhere' },
+        // The chip says how far a change to the design reaches, as the studio's band does (#3471).
+        { value: 'site' as const, label: `All of ${component.name}`, description: 'Everywhere it is used', icon: <Component />, title: askMode ? `${component.name}, the component you are editing everywhere` : `All of ${component.name}, everywhere it is used`, chip: component.name, where: componentReach },
         ...wholeFrom
       ]
     : page

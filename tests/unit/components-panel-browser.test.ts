@@ -1,7 +1,8 @@
 /**
  * The Components tab (#3469), in a real browser with the editor's stylesheets: its four groups, search, each filter
  * (Code only in Developer mode), both empty states, and selecting a card, which selects nothing on the page but lists
- * where it is used, each a way there. A live session's guest browses it read-only (#3472).
+ * where it is used, each a way there. Edit with AI on one of the author's own designs opens it in Component Studio with
+ * the chat ready for the request (#3471). A live session's guest browses it read-only (#3472).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -217,6 +218,43 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('offers Edit with AI on the author’s own designs, which opens the studio with the chat ready and the draft kept (#3471)', async () => {
+    await load(withComponents());
+    const ai = () => page.locator('.cmp-row').evaluateAll((rows) => rows.filter((r) => r.querySelector('.cmp-ai')).map((r) => r.querySelector('.cmp-card strong')?.textContent));
+    // Managed designs of the project's own only: never a code one outside Developer mode, the theme's or a saved one.
+    await expect.poll(ai).toEqual(['Hero band', 'Promo']);
+    const promo = page.getByRole('button', { name: 'Edit Promo with AI', exact: true });
+    // Reachable by Tab though it shows only for the card pointed at or focused.
+    await promo.focus();
+    await expect.poll(() => promo.evaluate((b) => getComputedStyle(b).opacity)).toBe('1');
+    const def = await page.evaluate<string>('Object.values(window.store.getState().snapshot.state.components).find((d) => d.name === "Promo").id');
+    // A draft already written, and the chat last left in Ask on the whole site.
+    await page.evaluate('window.store.setState({ chatDrafts: { c1: "Make it warmer" }, chatMode: "ask", chatTargetSite: "x", aiOpen: false })');
+    const before = Date.now();
+    await promo.click();
+    const s = await page.evaluate<Record<string, any>>('(() => { const s = window.store.getState(); return { definitionMode: s.definitionMode, aiOpen: s.aiOpen, chatMode: s.chatMode, chatTargetSite: s.chatTargetSite, chatContextEnabled: s.chatContextEnabled, selection: s.selection, chatFocus: s.chatFocus, chatDrafts: s.chatDrafts, pageId: s.pageId }; })()');
+    expect(s.definitionMode).toMatchObject({ definitionId: def });
+    expect(s.definitionMode.studio).toBeTruthy();
+    expect(s).toMatchObject({ aiOpen: true, chatMode: 'edit', chatTargetSite: null, chatContextEnabled: { page: true, scope: 'selection' }, selection: null, chatDrafts: { c1: 'Make it warmer' } });
+    expect(s.chatFocus).toMatchObject({ workspaceKey: 'w1', pageId: s.pageId });
+    expect(s.chatFocus.at).toBeGreaterThanOrEqual(before);
+    await page.context().close();
+
+    // Code too, in Developer mode; and a read-only project offers it, unavailable.
+    await load(withComponents(), { dev: true });
+    await expect.poll(ai).toEqual(['Badge', 'Hero band', 'Promo']);
+    await page.evaluate('window.store.setState({ snapshot: { ...window.store.getState().snapshot, readOnly: { reason: "test" } } })');
+    await expect.poll(() => page.getByRole('button', { name: 'Edit Promo with AI', exact: true }).getAttribute('aria-disabled')).toBe('true');
+    await page.getByRole('button', { name: 'Edit Promo with AI', exact: true }).click({ force: true });
+    expect(await page.evaluate('window.store.getState().definitionMode')).toBeNull();
+    await page.context().close();
+
+    // Not offered with AI features off.
+    await load(withComponents());
+    await page.evaluate('window.store.setState({ settings: { ...window.store.getState().settings, ai: { enabled: false } } })');
+    await expect.poll(() => page.locator('.cmp-ai').count()).toBe(0);
+  });
+
   it('offers New component and Ask the AI when the site has none of its own', async () => {
     await load(createStarterState('business', 'Acme', false), { saved: [] });
     const empty = page.locator('.cmp-group[data-group="own"] .cmp-empty');
@@ -275,9 +313,10 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     const code = places('Promo').getByRole('button', { name: 'In the code of Badge', exact: true });
     expect(await code.getAttribute('aria-description')).toBe(guest ? STUDIO : 'Open Badge in Component Studio');
     expect(await code.getAttribute('aria-disabled')).toBe(guest ? 'true' : null);
-    // The selected card's row holds the card and its places, and nothing else to act on.
+    // The selected card's row holds the card, the host's Edit with AI (#3471) and its places, and nothing else to act on.
     const row = page.locator('.cmp-row', { has: promoCard() });
-    expect(await row.getByRole('button').count()).toBe(1 + (await places('Promo').getByRole('button').count()));
+    expect(await row.locator('.cmp-ai').count()).toBe(guest ? 0 : 1);
+    expect(await row.getByRole('button').count()).toBe((guest ? 1 : 2) + (await places('Promo').getByRole('button').count()));
     expect(await places('Promo').getByRole('button').count()).toBe(3);
     if (guest) {
       // Still reached from the keyboard, to hear why.
@@ -325,8 +364,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await filter('In use').click();
     await expect.poll(() => cards('Your components')).toEqual(['Promo']);
     await filter('All').click();
-    // Nothing that makes or changes a definition.
-    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
+    // Nothing that makes or changes a definition: not Edit with AI either, though AI is on here (#3471).
+    expect(await page.locator('.cmp-ai').count()).toBe(0);
+    expect(await page.locator('.components-panel').getByRole('button', { name: /^(New component|Ask the AI to build one|Copy|Copy component|Edit with AI|Edit .+ with AI…?|Make an editable copy…?|Rename…?|Delete component…?|Duplicate…)$/ }).count()).toBe(0);
   });
 
   it('tells a guest the site has none of its own, and offers nothing to make one (#3472)', async () => {
