@@ -26,6 +26,7 @@ import { applyOperations, assetUsages } from '@engine/apply';
 import { developerModeReason } from '@engine/developer-mode';
 import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
+import { tableOccurrences } from '@generator/table-content';
 import { styleToCss, validateStyleValue } from '@shared/styles';
 import { ICONS } from '@shared/icons';
 import { diagnosticKey, validateState, type Diagnostic } from '@engine/validate';
@@ -5840,6 +5841,71 @@ describe('building a new component from Create component (#172)', () => {
     expect(env.session.state.components[made.definitionId]).toBeUndefined();
     expect(env.session.state.pages[home].rootIds).not.toContain(made.placed.nodeId);
   });
+
+  // A table, asked for from Create component, at the window sizes that get the full and the focused tool (#3456).
+  for (const [label, capabilities] of [
+    ['a model with a large window', { contextWindowTokens: 200_000, maxOutputTokens: 4096 }],
+    ['a native model with a small window', { contextWindowTokens: 32_000, maxOutputTokens: 4096 }],
+    ['a small constrained model', { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_768, maxOutputTokens: 4096 }]
+  ] as const) {
+    it(`builds a comparison table on the theme's Table block from its blueprint, installed and bound, then edits one cell by ID, for ${label} (#3456)`, async () => {
+      const blueprint = COMPONENT_BLUEPRINTS.find((b) => b.id === 'table')!;
+      const TABLE = 'foundation.block.table';
+      let context = '';
+      let shown = '';
+      let made: { definitionId?: string; placed?: { nodeId: string }; repairHint?: string } = {};
+      const env = await setup(
+        [
+          (req) => {
+            context = JSON.stringify(req.items[0]);
+            return [call('m1', 'upsert_managed_component', { ...blueprint.args, placeOnPage: { pageId: '/' } })];
+          },
+          (req) => {
+            made = lastTool(req);
+            return finish('Made Comparison table and put it on the home page.');
+          },
+          (req) => {
+            shown = JSON.stringify(req.items);
+            expect(req.tools.map((t) => t.name)).toContain('edit_selected_table');
+            const [occ] = tableOccurrences(env.session.state).filter((o) => o.nodeId === made.placed!.nodeId);
+            return [call('t1', 'edit_selected_table', { prop: 'comparison', action: 'setCell', rowId: occ.value.rows[1].id, columnId: occ.value.columns[2].id, value: '1 TB' })];
+          },
+          () => finish('Changed the Plus storage to 1 TB.')
+        ],
+        { codeEnabled: false, capabilities }
+      );
+      expect(env.session.state.components[TABLE]).toBeUndefined();
+      const home = env.session.state.site.homePageId;
+      const { result } = await env.run('Create a comparison table like the Features section and put it on the home page.', task);
+      expect(result?.status).toBe('completed');
+      // The table blueprint is the one shown first, ahead of the card grid "Features" also matches.
+      expect(context).toContain('componentBlueprints');
+      expect(context).toContain('block.table');
+      if (context.includes('Feature cards')) expect(context.indexOf('Comparison table')).toBeLessThan(context.indexOf('Feature cards'));
+      // Built as it is: the block installed with it and bound to the design's table property, with nothing to repair.
+      expect(made.repairHint).toBeUndefined();
+      const def = env.session.state.components[made.definitionId!];
+      expect(def.tree!.nodes.table).toMatchObject({ kind: 'instance', definitionId: TABLE, props: { table: { $prop: 'comparison' } } });
+      expect(env.session.state.components[TABLE]).toBeDefined();
+      const nodeId = made.placed!.nodeId;
+      const [before] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
+      expect(before.rendersAt.map((r) => [r.definitionId, r.prop])).toEqual([[TABLE, 'table']]);
+
+      // A follow-up with the placement selected changes one cell, by its row and column IDs, which the run was shown.
+      const row = before.value.rows[1].id;
+      const col = before.value.columns[2].id;
+      await env.run('Make Plus storage 1 TB', { pageId: home, selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId }, selectionLabel: 'Comparison table' });
+      expect(shown).toContain(row);
+      expect(shown).toContain(col);
+      const [after] = tableOccurrences(env.session.state).filter((o) => o.nodeId === nodeId);
+      expect(after.value.rows[1].cells[col]).toEqual([{ text: '1 TB' }]);
+      expect(after.value.columns).toEqual(before.value.columns);
+      expect(after.value.rows.map((r) => r.id)).toEqual(before.value.rows.map((r) => r.id));
+      expect(after.value.rows.filter((r) => r.id !== row)).toEqual(before.value.rows.filter((r) => r.id !== row));
+      expect(env.session.state.components[def.id].properties.comparison).toEqual(def.properties.comparison);
+    });
+  }
+
 });
 
 describe('values the assistant commonly gets wrong', () => {

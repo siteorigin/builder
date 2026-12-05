@@ -17,6 +17,7 @@ import { PROJECT_SECTIONS } from '@agent/budget';
 import { SELECTION_BRIEFS, SELECTION_DESCRIPTIONS } from '@agent/selection';
 import { DEFINITION_DESCRIPTIONS } from '@agent/definition';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
+import { MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, MANAGED_COMPONENT_FOCUSED_DESCRIPTION, TABLE_BLOCK_NOTE } from '@agent/managed-component';
 import { UPSERT_BRIEF, UPSERT_DESCRIPTION } from '@agent/macros';
 import { STATE_STYLE_PROPS, STYLE_PROP_MAP } from '@shared/styles';
 import { ProjectSession } from '../../src/main/project/session';
@@ -162,6 +163,26 @@ describe('agent instructions match the tool definitions (#815)', () => {
     });
     expect(runs[0].system).toContain('Making a new reusable component');
     expect(runs[2].system).toContain('Checking a component');
+  });
+
+  it('tells every run offered upsert_managed_component that a table is shown by the theme\'s Table block, never built from divs (#3456)', async () => {
+    const runs = await Promise.all([
+      firstRequest('Add a team page'),
+      firstRequest('Make a comparison table component', () => ({ task: 'component' })),
+      firstRequest('Make a comparison table component', () => ({ task: 'component' }), true, 'constrained-json'),
+      firstRequest('Rewrite this page', (s) => ({ pageId: s.site.homePageId, scope: 'page' }))
+    ]);
+    const offered = runs.map((req) => req.tools.find((t) => t.name === 'upsert_managed_component'));
+    expect(offered.map(Boolean)).toEqual([true, true, true, false]);
+    // In the tool's own description (native) or the short signature a constrained model reads, whichever it gets.
+    for (const tool of offered.filter(Boolean)) expect(JSON.stringify(tool)).toContain('componentId \\"block.table\\"');
+    for (const d of [MANAGED_COMPONENT_DESCRIPTION, MANAGED_COMPONENT_FOCUSED_DESCRIPTION, MANAGED_COMPONENT_BRIEF]) {
+      expect(d).toContain(TABLE_BLOCK_NOTE);
+      expect(d).toMatch(/never build a table from divs/);
+    }
+    // And in the guidance for building a component, which a component run reads.
+    expect(runs[1].system).toContain("placing the theme's Table block bound to it");
+    expect(runs[1].system).toContain('Never build a table from divs');
   });
 
   it('states the Svelte 5 runes contract before the first draft, to every run offered component.createCode (#1113)', async () => {
