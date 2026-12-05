@@ -4865,8 +4865,10 @@ function findingList(kind, worse, within = null) {
  * (::after). What that layer paints, read as the box's own background, or null where the box paints its own.
  */
 function movingPicture(el) {
-  const layer = el.firstElementChild;
-  if (!el.classList?.contains('so-px') || !layer?.classList.contains('so-px-layer') || getComputedStyle(layer).display === 'none') return null;
+  // Through Element's own methods: a form's controls can shadow its properties (a field named classList).
+  if (!Element.prototype.matches.call(el, '.so-px')) return null;
+  const layer = Element.prototype.querySelector.call(el, ':scope > .so-px-layer:first-child');
+  if (!layer || getComputedStyle(layer).display === 'none') return null;
   const picture = getComputedStyle(layer, '::before');
   const scrim = getComputedStyle(layer, '::after');
   const image = [scrim.backgroundImage, picture.backgroundImage].filter((v) => v && v !== 'none').join(', ');

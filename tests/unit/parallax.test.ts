@@ -231,6 +231,12 @@ describe('the stylesheet', () => {
     expect(css).toMatch(/@media \(min-width: 1024px\) \{\n(?:\t[^\n]*\n)*?\t\.so-n-n_band \{\n\t\tposition: sticky;\n\t\}/);
     // A box without parallax keeps Normal everywhere.
     expect(generateSiteCss(style(studio(), 'n_box', 'position', 'static'))).not.toContain('inset: auto');
+    // Normal at every size, an offset kept from another position stays idle where the picture moves too.
+    let normal = style(studio(), 'n_band', 'backgroundImage', { assetId: 'a_hero' });
+    normal = style(normal, 'n_band', 'parallax', 'subtle');
+    normal = style(normal, 'n_band', 'position', 'static');
+    normal = style(normal, 'n_band', 'inset', '24px');
+    expect(generateSiteCss(normal)).toContain(whereMoving(`${band} {\n\tposition: relative;\n\tinset: auto;\n}`));
   });
 
   it('leaves the files of a site with parallax as they were when an edit frames nothing new', () => {
@@ -293,6 +299,18 @@ describe('the markup', () => {
     const files = generateProject(s);
     expect(files.get(defFile(def))).toMatch(/<SoImage image=\{[^\n]*\} frame class=/);
     expect(generateSiteCss(s)).toContain(PARALLAX_CSS);
+    // Hidden in the design and shown again by a placement, the frame is laid out as the flex box it is, never a block.
+    const shownCss = (px: boolean) => {
+      let t = structuredClone(s);
+      t.components[def.id].tree!.nodes.photo.styles = { base: { hidden: true, aspectRatio: '16/9' } };
+      t = apply(t, [{ type: 'node.setStyle', owner: owner(t), nodeId: inst.id, partId: 'photo', scope: 'tablet', property: 'hidden', value: false }]);
+      if (!px) t = apply(t, [{ type: 'node.setStyle', owner: owner(t), nodeId: inst.id, partId: 'photo', scope: 'desktop', property: 'parallax', value: null }]);
+      return [...generateProject(t)].filter(([k]) => k.endsWith('.css')).map(([, v]) => v).join('\n');
+    };
+    const shownAgain = /\{\n\t*display: (block|flex);\n\t*\}/g;
+    expect([...shownCss(false).matchAll(shownAgain)].map((m) => m[1])).toContain('block');
+    expect([...shownCss(true).matchAll(shownAgain)].map((m) => m[1])).toContain('flex');
+    expect([...shownCss(true).matchAll(shownAgain)].map((m) => m[1])).not.toContain('block');
     // The design's own rules write the frame's Auto width as its picture's.
     s.components[def.id].tree!.nodes.photo.styles = { base: { width: 'auto' } };
     expect(generateProject(s).get('src/lib/siteorigin/components.css') ?? [...generateProject(s)].find(([k]) => k.endsWith('components.css'))?.[1]).toContain(`.${nodeClass(def, 'photo')} {\n\twidth: fit-content;`);

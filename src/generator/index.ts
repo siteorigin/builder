@@ -1190,11 +1190,21 @@ function framedDecls(frame: ParallaxFrame | undefined, decls: string[]): string[
 
 /**
  * A box set to Normal position that carries a moving picture is positioned only where the picture moves, so its layer
- * stays inside it there. Its offsets and layer are left alone: they are what a later size's Sticky or Absolute, or a
- * flex or grid parent, uses. Anywhere else (print, reduced motion, an older browser) it is Normal, as the author set it.
+ * stays inside it there. Offsets kept from another position stay as idle as Normal leaves them, unless some size (or a
+ * weaker layer) places the box another way, which may need them. Its layer (z-index) is left alone: a flex or grid
+ * parent honours it at Normal. Anywhere else (print, reduced motion, an older browser) it is Normal, as the author set it.
  */
-const MOVING_NORMAL = ['position: relative'];
 const movesNormal = (frame: ParallaxFrame | undefined, decls: string[]) => frame === 'box' && decls.includes('position: static');
+function movingNormal(input: ResponsiveStyles, opts: RuleOpts): string[] {
+  const placed = [input, ...(opts.under ?? [])].some((layer) => Object.values(layer ?? {}).some((p) => !!p && typeof p === 'object' && p.position !== undefined && p.position !== 'static'));
+  return placed ? ['position: relative'] : ['position: relative', 'inset: auto'];
+}
+
+/** A framed image is its frame, a flex box (see SoImage): shown again, it is laid out as one. */
+const framedUnhide = (unhide: NonNullable<RuleOpts['unhide']>): NonNullable<RuleOpts['unhide']> => (scope) => {
+  const d = unhide(scope);
+  return d === 'block' ? 'flex' : d;
+};
 
 /** Each declaration once, at its last place in the rule: for the generated declarations the builder writes itself. */
 const lastCopies = (decls: string[]) => decls.filter((d, i) => decls.lastIndexOf(d) === i);
@@ -1205,6 +1215,7 @@ const oneStartLine = (decls: string[]) => decls.filter((d, i) => d !== COLUMN_ST
 
 function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefined, opts: RuleOpts = {}) {
   if (!input) return;
+  if (opts.frame === 'image' && opts.unhide) opts = { ...opts, unhide: framedUnhide(opts.unhide) };
   const wrap = opts.wrap ?? ((sel: string) => sel);
   const selector = wrap(raw);
   // Starting values for the element itself at zero specificity, which every rule naming it overrides.
@@ -1252,7 +1263,7 @@ function addRules(rules: RuleSet, raw: string, input: ResponsiveStyles | undefin
     }
     if (fallback.length) rules[scope].push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.length) rules[scope].push(rule(oneStartLine(oneTranslate(decls))));
-    if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(MOVING_NORMAL)));
+    if (movesNormal(opts.frame, decls)) rules[scope].push(whereMoving(rule(movingNormal(input, opts))));
     // The hide right after the rule it came from, per size, so it keeps its place in the cascade.
     if (gated && scope === 'base') for (const size of ['phone', 'tablet', 'desktop'] as const) rules.base.push(`@media ${MEDIA_QUERIES[size]} {\n\t${wrap(shownGate(raw, size, opts.gateHides!))} {\n\t\tdisplay: none;\n\t}\n}`);
     else if (gated && scope !== 'base') rules[scope].push(`${wrap(shownGate(raw, scope, opts.gateHides!))} {\n\tdisplay: none;\n}`);
@@ -1314,7 +1325,7 @@ function addContainerRules(rules: RuleSet, raw: string, styles: ResponsiveStyles
     const list = rules.container[scope];
     if (fallback.length) list.push(`${quiet} {\n${lastCopies(fallback).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.length) list.push(`${selector} {\n${oneStartLine(oneTranslate(decls)).map((d) => `\t${mark(d)};`).join('\n')}\n}`);
-    if (movesNormal(opts.frame, decls)) list.push(whereMoving(`${selector} {\n${MOVING_NORMAL.map((d) => `\t${mark(d)};`).join('\n')}\n}`));
+    if (movesNormal(opts.frame, decls)) list.push(whereMoving(`${selector} {\n${movingNormal(input, opts).map((d) => `\t${mark(d)};`).join('\n')}\n}`));
     if (reduced.length) rules.reduced.push(`${opts.important ? selector : quiet} {\n${lastCopies(reduced).map((d) => `\t${d};`).join('\n')}\n}`);
     if (decls.some((d) => /^display\s*:/i.test(d))) {
       // Hidden at a screen size by this layer's own rules there: hidden in every container too. A stronger layer's

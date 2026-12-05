@@ -103,7 +103,12 @@ export function imageSvelte(settle = false, parallax = false): string {
      parallax
        ? `
 	 * An image whose picture drifts as the page scrolls (\`frame\`, see generator/parallax.ts) sits in the same frame,
-	 * marked \`so-px-frame\`, which the site's parallax rules move the picture inside.`
+	 * marked \`so-px-frame\`, which the site's parallax rules move the picture inside.${
+     settle
+       ? ` One that also settles in gives
+	 * its entrance to the frame, which fades in, so the picture inside drifts all the while and never jumps.`
+       : ''
+   }`
        : ''
    }
 	 */
@@ -156,7 +161,7 @@ export function imageSvelte(settle = false, parallax = false): string {
 		loading={eager ? 'eager' : 'lazy'}
 		fetchpriority={eager ? 'high' : undefined}
 		decoding={eager ? undefined : 'async'}
-		${framing ? `class={cls}${settle ? '\n\t\t{...entrance}' : ''}\n\t\t{...attrs}` : "class={['so-img', className]}\n\t\t{...rest}"}
+		${framing ? `class={cls}${settle ? (parallax ? '\n\t\t{...(frame ? {} : entrance)}' : '\n\t\t{...entrance}') : ''}\n\t\t{...attrs}` : "class={['so-img', className]}\n\t\t{...rest}"}
 	/>
 {/snippet}
 
@@ -164,7 +169,7 @@ export function imageSvelte(settle = false, parallax = false): string {
     framing
       ? `
 	{#if framed}
-		<picture class={['so-img', 'so-img-frame', ${parallax ? "frame && 'so-px-frame', " : ''}className]} {...frameAttrs}>
+		<picture class={['so-img', 'so-img-frame', ${parallax ? "frame && 'so-px-frame', " : ''}className]} {...frameAttrs}${settle && parallax ? ' {...(frame ? entrance : {})}' : ''}>
 			{#each sources as source (source.type)}
 				<source type={source.type} srcset={source.srcset} {sizes} />
 			{/each}

@@ -28,7 +28,7 @@ const HERO: AssetRecord = { id: 'a_hero', name: 'Harbour', file: 'static/assets/
 /**
  * A home page with only these: a tall spacer, a band 480px tall, set to Overflow Hidden, whose filling photograph (with
  * a dark scrim, under a white heading) moves at Subtle, a spacer, a 16:9 photograph 800px wide that moves at Standard,
- * and a tall spacer, so each frame crosses the whole screen; then a centered stack with two 4:3 photographs of no width
+ * (and settles in), and a tall spacer, so each frame crosses the whole screen; then a centered stack with two 4:3 photographs of no width
  * of their own, one moving and one bare.
  */
 function site(): ProjectState {
@@ -52,7 +52,8 @@ function site(): ProjectState {
     id: 'n_pic',
     kind: 'image',
     image: { assetId: 'a_hero', alt: 'The harbour' },
-    styles: { base: { width: '800px', aspectRatio: '16/9', objectFit: 'cover', radius: '12px', parallax: 'standard' } }
+    styles: { base: { width: '800px', aspectRatio: '16/9', objectFit: 'cover', radius: '12px', parallax: 'standard' } },
+    appear: 'settle'
   } as ImageNode;
   const loose = (id: string, parallax?: string): ImageNode => ({ id, kind: 'image', image: { assetId: 'a_hero', alt: 'The harbour' }, styles: { base: { aspectRatio: '4/3', objectFit: 'cover', ...(parallax ? { parallax } : {}) } } }) as ImageNode;
   home.nodes.n_loose = loose('n_loose', 'subtle');
@@ -200,7 +201,8 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
   }
 
   it('renders the framed image and the band’s layer, with no script on the page', () => {
-    expect(body).toMatch(/<picture class="so-img so-img-frame so-px-frame so-n-n_pic[^"]*"[^>]*>\s*(?:<source [^>]*>\s*)*<img /);
+    // The picture also settles in: its frame takes the entrance (a fade), so the picture inside never stops drifting.
+    expect(body).toMatch(/<picture class="so-img so-img-frame so-px-frame so-n-n_pic[^"]*"[^>]*data-appear="settle"[^>]*>\s*(?:<source [^>]*>\s*)*<img (?![^>]*data-appear)/);
     expect(body).toMatch(/<section class="so-n-n_band so-px"[^>]*><span class="so-px-layer" aria-hidden="true"><\/span>/);
     expect(body).not.toContain('<script');
   });
