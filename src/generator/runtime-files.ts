@@ -1628,7 +1628,7 @@ export const PAGE_CHANGES_JS = `/**
  * a reload (a link, Back, Forward, a search), once it is in place and its title set, the window hears
  * "${PAGE_CHANGE_EVENT}" with the address as the visitor sees it and the page's title, for the tags of those services
  * (Site settings > Integrations), which listen only once they may run: on a site that asks, once the visitor accepts.
- * The first page is never told, as each service's own script counts it, nor a navigation that ends where it began.
+ * The first page is never told, as each service's own tags count it, nor a navigation that ends where it began.
  */
 import { afterNavigate } from '$app/navigation';
 

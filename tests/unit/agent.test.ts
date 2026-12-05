@@ -7096,7 +7096,8 @@ describe('search and AI-agent settings (#598)', () => {
                 crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: [{ token: 'GPTBot', access: 'allow' }], disallowPaths: ['/drafts/'] },
                 // Settings, not code: the whole tag the author pasted, of which the code is kept, and an integration.
                 verification: { google: '<meta name="google-site-verification" content="gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2" />', bing: '0123456789ABCDEF0123456789ABCDEF' },
-                fathomSiteId: 'ABCDEFGH'
+                fathomSiteId: 'ABCDEFGH',
+                goatcounterSite: 'riverside'
               })
             ];
           },
@@ -7126,7 +7127,7 @@ describe('search and AI-agent settings (#598)', () => {
       expect(site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Bakery Pty Ltd', logo: photo.id, sameAs: ['https://www.wikidata.org/wiki/Q42'], telephone: '+61 2 5550 1234', openingHours: ['Mo-Fr 07:00-15:00'], geo: { latitude: -33.86, longitude: 151.2 } });
       expect(site.crawlerPolicy).toMatchObject({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/drafts/'] });
       expect(site.verification).toEqual({ google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2', bing: '0123456789ABCDEF0123456789ABCDEF' });
-      expect(site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
+      expect(site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' }, goatcounter: { site: 'riverside' } });
       // The whole request is one step of history, and one undo takes all of it back.
       expect(env.session.historyInfo().entries.length).toBe(steps + 1);
       expect((await env.session.undoGroup(runId)).ok).toBe(true);
@@ -7173,7 +7174,7 @@ describe('search and AI-agent settings (#598)', () => {
       () => [call('c4', 'update_site_seo', { identity: { kind: '' } })],
       () => {
         look();
-        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null, verification: { google: '' }, fathomSiteId: '' })];
+        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null, verification: { google: '' }, fathomSiteId: '', goatcounterSite: '' })];
       },
       () => finish('Cleared.')
     ]);

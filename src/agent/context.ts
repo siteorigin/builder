@@ -438,7 +438,7 @@ function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string
 
 /**
  * The site's integrations and search engine verification codes as the website uses them, each only while it has some,
- * in the shape site.update takes them (update_site_seo takes Fathom's as fathomSiteId).
+ * in the shape site.update takes them (update_site_seo takes Fathom's as fathomSiteId, GoatCounter's as goatcounterSite).
  */
 function integrationsSummary(site: ProjectState['site']): { integrations?: Record<string, unknown>; privacyConsent?: true; verification?: Record<string, string> } {
   const integrations = usableIntegrations(site);

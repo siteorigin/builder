@@ -337,6 +337,8 @@ export function consentScript(key: string, policy: string, cookies: string, deni
 	};
 	addEventListener('storage', (e) => (e.key === KEY || e.key === null) && follow());
 	addEventListener('pageshow', (e) => e.persisted && follow());
+	// A tab coming into view may not have heard another's storage yet: read it before anything held for then is sent.
+	d.addEventListener('visibilitychange', () => d.visibilityState === 'visible' && follow());
 })();</script>`;
 }
 

@@ -1109,6 +1109,7 @@ export const OPERATION_SCHEMAS = {
         pirsch: integrationOp('pirsch', { code: 'Pirsch identification code (32 letters and digits).' }).describe('Pirsch (no cookies).'),
         umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.', script: 'Its script\'s full address for a proxy or renamed script: https://… or a site path ("/stats/script.js"); "" for the host\'s /script.js.', collector: 'Where it sends visits, ending /api/send: https://… or a site path ("/stats/api/send"); "" for the host\'s, or beside the script.' }).describe('Umami (no cookies).'),
         rybbit: integrationOp('rybbit', { siteId: 'Rybbit site ID (12 hex digits, or an older site\'s number).', host: 'https:// origin of a self-hosted Rybbit; "" for Rybbit Cloud.' }).describe('Rybbit (no cookies).'),
+        goatcounter: integrationOp('goatcounter', { site: 'Code, or a self-hosted https://…/count.' }).describe('GoatCounter (no cookies).'),
         cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
         clarity: integrationOp('clarity', { projectId: 'Clarity project ID, e.g. "abcde12345".' }).describe('Microsoft Clarity: heatmaps and session recordings (sets cookies).'),
         googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).'),

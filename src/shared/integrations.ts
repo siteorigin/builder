@@ -29,6 +29,9 @@
  * - Rybbit: its script with the site's ID, from Rybbit Cloud or the author's own Rybbit, as
  *   https://rybbit.com/docs/script describes. It fetches the site's tracking settings as it loads, then reports there.
  *   It follows page changes made without a reload itself, unless that is turned off in the site's Rybbit settings.
+ * - GoatCounter: count.js with the collector it reports to: the account's code's (https://<code>.goatcounter.com/count),
+ *   or the full address of the author's own instance, as https://www.goatcounter.com/help/js describes. It counts only
+ *   the first page, so Builder counts every page through a queue of its own (GOATCOUNTER_QUEUE).
  * - Cloudflare Web Analytics: its beacon with the site's token, as
  *   https://developers.cloudflare.com/web-analytics/get-started/ describes.
  * - Microsoft Clarity: its tag with the project ID, as https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-setup
@@ -61,8 +64,8 @@
  *
  * While the site asks visitors for consent, every integration waits for theirs, cookieless ones included.
  *
- * A published website moves between its pages without reloading (SvelteKit's router). Every service above follows
- * that itself; one that counts only the page a visitor first opens asks to hear of each page after it
+ * A published website moves between its pages without reloading (SvelteKit's router). Every service above but
+ * GoatCounter follows that itself; one that counts only the page a visitor first opens asks to hear of each page after it
  * (Integration.pageChanges), and the website's layout then tells it (PAGE_CHANGE_EVENT).
  *
  * Every one but Cloudflare's (and Google Ads' without a conversion label) also counts the forms the website sends (#3613): `formEvent` is its call for one, which
@@ -73,7 +76,7 @@
 import type { SiteDoc, SiteIntegrations } from './types';
 
 /** The integrations' keys under `site.integrations`, in the order Site settings lists them. */
-export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'cloudflare', 'clarity', 'googleAnalytics', 'googleAds', 'posthog', 'matomo'] as const;
+export const INTEGRATION_IDS = ['fathom', 'plausible', 'simpleAnalytics', 'pirsch', 'umami', 'rybbit', 'goatcounter', 'cloudflare', 'clarity', 'googleAnalytics', 'googleAds', 'posthog', 'matomo'] as const;
 export type IntegrationId = (typeof INTEGRATION_IDS)[number];
 
 /** One setting an integration asks for, as Site settings shows it and the site keeps it. */
@@ -317,6 +320,12 @@ function requestField(key: 'script' | 'collector', info: string, placeholder: st
 /** The address's directory: everything up to its last slash, without it. */
 const directory = (address: string): string => address.slice(0, address.lastIndexOf('/'));
 
+/**
+ * The attribute on <html> that says what a visitor of a site that asks for consent chose ("accept" or "reject"; none
+ * while they have not), as the consent script sets it (generator/privacy-consent.ts).
+ */
+export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
+
 /** Where Fathom's script is served from. */
 export const FATHOM_SCRIPT = 'https://cdn.usefathom.com/script.js';
 /** The longest site ID kept. Fathom's are eight letters (its dashboard's "Site ID"). */
@@ -335,6 +344,12 @@ const rybbitSiteId = (v: string): boolean => /^[0-9a-f]{12}$/.test(v) || (/^[1-9
 /** Umami Cloud's script, and where it reports visits. */
 export const UMAMI_HOST = 'https://cloud.umami.is';
 const UMAMI_REPORTS = ['https://gateway.umami.is', 'https://api-gateway.umami.dev'];
+/** GoatCounter's script, which a self-hosted instance's visits are counted with too. */
+export const GOATCOUNTER_SCRIPT = 'https://gc.zgo.at/count.js';
+/** Where GoatCounter's own accounts are, each at its code's subdomain. */
+const GOATCOUNTER_DOMAIN = 'goatcounter.com';
+/** An account's code: the subdomain its dashboard and collector are at. */
+const GOATCOUNTER_CODE = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])$/;
 /** Cloudflare's beacon, and where it reports visits. */
 export const CLOUDFLARE_BEACON = 'https://static.cloudflareinsights.com/beacon.min.js';
 const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
@@ -411,6 +426,98 @@ function plausibleSiteText(v: unknown): string {
   if (PLAUSIBLE_ID.test(t)) return t;
   return plausibleScript(t)?.id ?? hostText(t);
 }
+
+/**
+ * What is typed for GoatCounter, as kept: an account's code (also read from its dashboard's or collector's address),
+ * or a self-hosted collector's address (requestText). Anything else is kept as typed, for its check to say why.
+ */
+function goatcounterText(v: unknown): string {
+  const t = trimmed(v);
+  const code = /^(?:(?:https?:)?\/\/)?([a-z0-9-]+)\.goatcounter\.com\.?(?:\/(?:count\/?)?)?$/i.exec(t)?.[1] ?? t;
+  if (GOATCOUNTER_CODE.test(code.toLowerCase())) return code.toLowerCase();
+  return t.includes('/') ? requestText(t.replace(/^\/\//, 'https://')).replace(/(?<=[^/])\/$/, '') : t;
+}
+/** Where GoatCounter's visits are reported: the self-hosted collector, else the account's. */
+const goatcounterCollector = (code: string): string => (GOATCOUNTER_CODE.test(code) ? `https://${code}.${GOATCOUNTER_DOMAIN}/count` : code);
+/** Why a GoatCounter setting cannot be used, or null when it can. */
+function goatcounterProblem(v: string): string | null {
+  if (GOATCOUNTER_CODE.test(v)) return null;
+  const problem = 'Enter your GoatCounter code (mycode, from mycode.goatcounter.com), or your own instance’s full collector address, such as https://stats.example.com/count.';
+  return v.startsWith('https://') ? requestProblem(v, problem) : problem;
+}
+
+/**
+ * GoatCounter counts only the page it first runs on, and keeps nothing it is told before then, so Builder counts every
+ * page itself, through one queue, with count.js's own count turned off (https://www.goatcounter.com/help/spa). This sets
+ * the queue up, ahead of GoatCounter's tags: `start`, which those tags call, queues the page they run on, and each page
+ * after it is queued as the layout tells of it. A page's path is its canonical link's on the same host, else its
+ * address's, as count.js reads it, taken as the page is queued. What waits is counted once count.js has loaded, the page
+ * has been read and is in view; on a site that asks for consent, a yes taken back meanwhile drops it. A whole page
+ * brought back by Back or Forward (the back-forward cache) runs nothing again, so it is queued here.
+ */
+const GOATCOUNTER_QUEUE = `(() => {
+	const root = document.documentElement;
+	const waiting = [];
+	let started = false, asked = false, wrapped = false, reading = false, away = false;
+	const refused = () => asked && root.getAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)}) !== 'accept';
+	const view = (url, title) => {
+		let at = new URL(url);
+		const link = document.querySelector('link[rel="canonical"][href]');
+		const canonical = link && new URL(link.href);
+		const host = (u) => u.hostname.replace(/^www\\./, '');
+		if (canonical && host(canonical) === host(at)) at = canonical;
+		return { path: at.pathname + at.search, title };
+	};
+	const send = () => {
+		const gc = window.goatcounter;
+		if (refused()) waiting.length = 0;
+		// A page in the back-forward cache sends nothing until its consent has been read again (pageshow).
+		if (!gc?.count || reading || away || document.visibilityState !== 'visible') return;
+		if (!wrapped) {
+			wrapped = true;
+			// Click events count through goatcounter.count() themselves: they too stop with a yes taken back.
+			const count = gc.count;
+			gc.count = (vars) => (refused() ? undefined : count(vars));
+			gc.bind_events?.();
+		}
+		while (waiting.length) gc.count(waiting.shift());
+	};
+	document.addEventListener('load', (e) => e.target?.dataset?.goatcounter && send(), true);
+	document.addEventListener('visibilitychange', send);
+	// What waits is dropped as the yes is taken back, so a later yes never sends it.
+	new MutationObserver(send).observe(root, { attributes: true, attributeFilter: [${JSON.stringify(CONSENT_CHOICE_ATTR)}] });
+	addEventListener('pagehide', (e) => (away = e.persisted));
+	addEventListener('pageshow', (e) => {
+		if (!e.persisted) return;
+		away = false;
+		if (started) waiting.push({ ...view(location.href, document.title), referrer: '' });
+		send();
+	});
+	window.soGoatCounter = {
+		start() {
+			started = true;
+			asked = root.hasAttribute(${JSON.stringify(CONSENT_CHOICE_ATTR)});
+			// A page already told of is the one these tags run on.
+			if (waiting.length) return send();
+			const first = view(location.href, document.title);
+			waiting.push(first);
+			if (document.readyState !== 'loading') return send();
+			// The title and the canonical link may come after these tags.
+			reading = true;
+			document.addEventListener('DOMContentLoaded', () => {
+				reading = false;
+				// Only while it is still the page in view: one moved to meanwhile has its own place in the queue.
+				if (waiting.length === 1 && waiting[0] === first) Object.assign(first, view(location.href, document.title));
+				send();
+			});
+		}
+	};
+	return ({ url, title }) => {
+		// No referrer: it would be the first page's again.
+		waiting.push({ ...view(url, title), referrer: '' });
+		send();
+	};
+})()`;
 
 /** Where a script or collector of the author's own Umami reports visits: its tracker adds this to the host it is given. */
 const UMAMI_SEND = '/api/send';
@@ -507,12 +614,6 @@ function posthogProxyProblem(v: string): string | null {
 }
 /** PostHog's region as kept, US for any other. */
 const posthogRegion = (s: Readonly<Record<string, string>>) => (s.region === 'eu' ? POSTHOG_REGIONS.eu : POSTHOG_REGIONS.us);
-
-/**
- * The attribute on <html> that says what a visitor of a site that asks for consent chose ("accept" or "reject"; none
- * while they have not), as the consent script sets it (generator/privacy-consent.ts).
- */
-export const CONSENT_CHOICE_ATTR = 'data-so-consent-choice';
 
 /** A Matomo Cloud instance's host: its own name under matomo.cloud, or innocraft.cloud as Matomo Cloud was called before. */
 const MATOMO_CLOUD = /^(?!cdn\.)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:matomo|innocraft)\.cloud$/;
@@ -786,6 +887,32 @@ export const INTEGRATIONS: readonly Integration[] = [
         : [],
     // rybbit.event queues until the site's tracking settings arrive, then sends: https://rybbit.com/docs/track-events
     formEvent: () => ({ ready: 'window.rybbit?.event', send: `(form) => window.rybbit.event(${JSON.stringify(FORM_EVENT_NAME)}, { form })` })
+  },
+  {
+    id: 'goatcounter',
+    name: 'GoatCounter',
+    summary: 'Open-source visit counts, without cookies. Free for non-commercial sites.',
+    links: { service: 'https://www.goatcounter.com/', setting: 'https://www.goatcounter.com/help/js' },
+    fields: [
+      {
+        key: 'site',
+        label: 'Code or collector address',
+        info: 'Your account’s code (mycode, from mycode.goatcounter.com). For GoatCounter you host yourself, its full collector address, such as https://stats.example.com/count.',
+        placeholder: 'mycode',
+        max: ADDRESS_MAX,
+        missing: 'Enter your GoatCounter code, or your own instance’s collector address.',
+        takesAddress: true,
+        text: goatcounterText,
+        problem: goatcounterProblem
+      }
+    ],
+    // A code is letters, digits and dashes, and an address an origin and a path of unreserved characters: neither needs escaping.
+    tags: (s) => `<script>window.soGoatCounter?.start();</script>\n<script data-goatcounter="${goatcounterCollector(s.site)}" data-goatcounter-settings='{"no_onload": true}' async src="${GOATCOUNTER_SCRIPT}"></script>`,
+    pageChanges: () => GOATCOUNTER_QUEUE,
+    origins: [new URL(GOATCOUNTER_SCRIPT).origin],
+    ownRequests: (s) => (GOATCOUNTER_CODE.test(s.site) ? [] : [s.site]),
+    // An event is a count of its own path (https://www.goatcounter.com/help/events).
+    formEvent: () => ({ ready: 'window.goatcounter?.count', send: `(form) => window.goatcounter.count({ path: ${JSON.stringify(`${FORM_EVENT_NAME}: `)} + form, title: ${JSON.stringify(FORM_EVENT_NAME)}, referrer: '', event: true })` })
   },
   {
     id: 'cloudflare',
@@ -1207,7 +1334,7 @@ const ownPaths = new Set<string>();
 const thisComputer = (hostname: string): boolean => hostname === '127.0.0.1' || hostname === '[::1]' || hostname === 'localhost' || hostname.endsWith('.localhost');
 
 /**
- * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami or Rybbit at the author's own address, a PostHog proxy),
+ * Remembers the addresses of a site's self-hosted integrations (a Plausible, Umami, Rybbit or GoatCounter at the author's own address, a PostHog proxy),
  * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
  * checking its pages, a review edition). Kept while the project is open, so rechecking an earlier build of the site,
  * made before its address changed, is quiet too. Only those exact addresses: anything else served from the same host
@@ -1237,11 +1364,14 @@ export function forgetOwnIntegrations(): void {
   ownPaths.clear();
 }
 
+/** Whether a host is a GoatCounter account's (its collector and dashboard), not GoatCounter's own website. */
+const goatcounterAccount = (hostname: string): boolean => hostname.endsWith(`.${GOATCOUNTER_DOMAIN}`) && hostname !== `www.${GOATCOUNTER_DOMAIN}`;
+
 /** Whether a request is for an integration's code, reports to one, or loads Turnstile: none goes out from Builder's own hidden windows. */
 export function integrationRequest(url: string): boolean {
   try {
     const at = new URL(url);
-    return INTEGRATION_ORIGINS.includes(at.origin) || ownRequests.has(`${at.origin}${at.pathname}`) || (thisComputer(at.hostname) && ownPaths.has(at.pathname));
+    return INTEGRATION_ORIGINS.includes(at.origin) || goatcounterAccount(at.hostname) || ownRequests.has(`${at.origin}${at.pathname}`) || (thisComputer(at.hostname) && ownPaths.has(at.pathname));
   } catch {
     return false;
   }
@@ -1265,7 +1395,7 @@ export function posthogScript(url: string, resourceType: string): boolean {
 export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url) || posthogScript(url, resourceType);
 
 /**
- * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami or Rybbit, a PostHog proxy): code from an
+ * The tags of the integrations served from the author's own address (a self-hosted Plausible, Umami, Rybbit or GoatCounter, a PostHog proxy): code from an
  * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
  * (engine/head-code-review.ts).
  */

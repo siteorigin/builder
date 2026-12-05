@@ -22,7 +22,7 @@ import { applyOperations } from '@engine/apply';
 import { publishedHead } from '@generator/index';
 import { PAGE_CHANGES_JS } from '@generator/runtime-files';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS } from '@generator/privacy-consent';
-import { integration, integrationHead } from '@shared/integrations';
+import { GOATCOUNTER_SCRIPT, integration, integrationHead } from '@shared/integrations';
 import { builtInVisitorText } from '@shared/visitor-text';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -106,6 +106,37 @@ function site(...ops: EditOperation[]): ProjectState {
   return applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' } } }, ...ops]).state;
 }
 
+/**
+ * A stand-in for GoatCounter's count.js (https://github.com/arp242/goatcounter/blob/master/public/count.js) as far as
+ * what it counts goes: a count's path and title are those given, else the settings', a setting that is a function being
+ * handed what would have been sent (the canonical link's path, else the address's); it keeps what it was told nowhere
+ * before it has run, and counts the page it finds once the body is there.
+ */
+const COUNT_JS = `
+const gc = (window.goatcounter = window.goatcounter || {});
+gc.count = (vars = {}) => {
+  let title = vars.title === undefined ? gc.title : vars.title;
+  let path = vars.path === undefined ? gc.path : vars.path;
+  const titled = typeof title === 'function' && title, pathed = typeof path === 'function' && path;
+  if (title == null || titled) title = document.title;
+  if (path == null || pathed) {
+    const link = document.querySelector('link[rel="canonical"][href]');
+    const at = link ? new URL(link.href) : location;
+    path = at.pathname + at.search;
+  }
+  if (titled) title = titled(title);
+  if (pathed) path = pathed(path);
+  window.counts.push({ path, title, referrer: vars.referrer });
+};
+const settings = JSON.parse(document.querySelector('script[data-goatcounter]').dataset.goatcounterSettings || '{}');
+// A click event counts through goatcounter.count() itself.
+gc.bind_events = () => {
+  window.bound = (window.bound || 0) + 1;
+  document.getElementById('more').addEventListener('click', () => gc.count({ path: 'event', title: 'event' }));
+};
+if (!settings.no_onload) gc.count();
+`;
+
 type View = { url: string; title: string };
 const at = (path: string): View => ({ url: `${SITE}${path}`, title: TITLES[new URL(path, SITE).pathname] });
 
@@ -119,6 +150,8 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
   let hold: Promise<void> | null;
   let release: (() => void) | null;
   let reached: () => void = () => {};
+  /** Holds a deferred script of the site's own, and with it DOMContentLoaded. */
+  let slow: Promise<void> = Promise.resolve();
 
   beforeAll(async () => {
     browser = await chromium.launch({ headless: true });
@@ -133,6 +166,7 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
     errors = [];
     hold = null;
     release = null;
+    slow = Promise.resolve();
   });
   afterEach(async () => {
     stub.tags = ownTags;
@@ -150,6 +184,7 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
     await context.route(`${SITE}/**`, (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname === '/navigation.js') return route.fulfill({ contentType: 'text/javascript', body: NAVIGATION });
+      if (pathname === '/slow.js') return slow.then(() => route.fulfill({ contentType: 'text/javascript', body: '' }));
       if (pathname === '/page-changes.js') return route.fulfill({ contentType: 'text/javascript', body: PAGE_CHANGES_JS });
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html(head, pathname) });
     });
@@ -161,8 +196,16 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
       }
       await route.fulfill({ contentType: 'text/javascript', body: 'window.counts.push(window.started);' });
     });
+    await context.route(GOATCOUNTER_SCRIPT, async (route) => {
+      requests.push(route.request().url());
+      if (hold) {
+        reached();
+        await hold;
+      }
+      await route.fulfill({ contentType: 'text/javascript', body: COUNT_JS });
+    });
     await tab.goto(`${SITE}${path}`, { waitUntil: 'load' });
-    await tab.waitForFunction('window.routed === true');
+    if (path !== PLAIN) await tab.waitForFunction('window.routed === true');
   };
   const counts = () => tab.evaluate<View[]>('window.counts');
   const views = () => tab.evaluate<View[]>('window.views');
@@ -224,6 +267,123 @@ describe.skipIf(!browserInstalled)('telling a service of each page a visitor mov
     await follow('about');
     await follow('contact');
     expect(await views()).toEqual([at('/about/'), at('/contact/')]);
+  });
+
+  describe('GoatCounter (#3621)', () => {
+    const counted = (...ops: EditOperation[]) =>
+      publishedHead(applyOperations(createStarterState('blank', 'Riverside Studio', false), [{ type: 'site.update', integrations: { goatcounter: { site: 'riverside' } } }, ...ops]).state);
+    const view = (path: string) => ({ path, title: TITLES[new URL(path, SITE).pathname] });
+    const sent = () => tab.evaluate<Array<{ path: string; title: string }>>('window.counts');
+
+    it('counts each page seen once: the first, those moved to, Back and Forward', async () => {
+      await open(counted());
+      await tab.waitForFunction('window.counts.length === 1');
+      await follow('about');
+      await follow('query');
+      await route(() => tab.goBack());
+      await route(() => tab.goForward());
+      expect(await sent()).toMatchObject([view('/'), view('/about/'), view('/about/?page=2'), view('/about/'), view('/about/?page=2')]);
+      // No page moved to is credited to where the visitor first came from.
+      expect((await tab.evaluate<Array<{ referrer?: string }>>('window.counts')).map((c) => c.referrer)).toEqual([undefined, '', '', '', '']);
+    });
+
+    it('counts a page served without SvelteKit’s client once', async () => {
+      await open(counted(), PLAIN);
+      await tab.waitForFunction('window.counts.length > 0');
+      expect(await sent()).toMatchObject([view(PLAIN)]);
+    });
+
+    it('sends nothing before the visitor accepts, and counts both pages when they move on before count.js has loaded', async () => {
+      await open(counted({ type: 'site.update', privacyConsent: true }));
+      await follow('about');
+      expect(requests).toEqual([]);
+      const held = new Promise<void>((done) => (reached = done));
+      hold = new Promise((done) => (release = done));
+      await tab.click('[data-so-consent="accept"]');
+      await held;
+      await follow('contact');
+      await follow('home');
+      release!();
+      await tab.waitForFunction('window.counts.length === 3');
+      // The page accepted on first, as it was then, then each after it.
+      expect(await sent()).toMatchObject([view('/about/'), view('/contact/'), view('/')]);
+      await follow('about');
+      expect(await sent()).toHaveLength(4);
+      expect(await tab.evaluate('window.bound')).toBe(1);
+    });
+
+    it('drops what waits when the yes is taken back before count.js has loaded', async () => {
+      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`);
+      const held = new Promise<void>((done) => (reached = done));
+      hold = new Promise((done) => (release = done));
+      await tab.click('[data-so-consent="accept"]');
+      await held;
+      await follow('about');
+      const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
+      await tab.click('[data-so-consent="settings"]');
+      await tab.click('[data-so-consent="reject"]');
+      await stayed;
+      release!();
+      await tab.waitForFunction('typeof window.goatcounter?.count === "function"');
+      await tab.waitForTimeout(100);
+      expect(await sent()).toEqual([]);
+    });
+
+    it('counts no click once the yes is taken back, though the page stays', async () => {
+      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`);
+      await tab.click('[data-so-consent="accept"]');
+      await tab.waitForFunction('window.counts.length === 1');
+      await tab.click('#more');
+      await tab.waitForFunction('window.counts.length === 2');
+      const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
+      await tab.click('[data-so-consent="settings"]');
+      await tab.click('[data-so-consent="reject"]');
+      await stayed;
+      await tab.click('#more');
+      expect(await sent()).toHaveLength(2);
+    });
+
+    it('takes a page’s path from its canonical link on the same host, and its title from after the tags', async () => {
+      await open(`${counted()}\n<link rel="canonical" href="${SITE}/canonical/"><title>Later</title>`, PLAIN);
+      await tab.waitForFunction('window.counts.length > 0');
+      expect(await sent()).toMatchObject([{ path: '/canonical/' }]);
+    });
+
+    it('keeps the first page as it was when the visitor moves on before the page has been read', async () => {
+      let done!: () => void;
+      slow = new Promise((resolve) => (done = resolve));
+      const opened = open(`${counted()}\n<script defer src="/slow.js"></script>`, PLAIN);
+      await expect.poll(() => tab?.evaluate('typeof window.goatcounter?.count').catch(() => '')).toBe('function');
+      await tab.evaluate(`history.pushState({}, '', '/about/'); dispatchEvent(new CustomEvent('siteorigin:pageview', { detail: { url: location.href, title: 'About' } }))`);
+      done();
+      await opened;
+      await tab.waitForFunction('window.counts.length === 2');
+      expect(await sent()).toMatchObject([{ path: PLAIN }, { path: '/about/' }]);
+    });
+
+    it('sends nothing held once another tab has said no, before this one hears of it', async () => {
+      await open(`<script>addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>\n${counted({ type: 'site.update', privacyConsent: true })}`);
+      const held = new Promise<void>((done) => (reached = done));
+      hold = new Promise((done) => (release = done));
+      await tab.click('[data-so-consent="accept"]');
+      await held;
+      const stayed = tab.waitForEvent('dialog').then((dialog) => dialog.dismiss());
+      // As another tab saves it: this document hears no storage event for its own write.
+      await tab.evaluate(`for (const key of Object.keys(localStorage)) localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), choice: 'reject' }));
+        setTimeout(() => document.dispatchEvent(new Event('visibilitychange')));`);
+      await stayed;
+      release!();
+      await tab.waitForFunction('typeof window.goatcounter?.count === "function"');
+      await tab.waitForTimeout(100);
+      expect(await sent()).toEqual([]);
+    });
+
+    it('counts a whole page Back or Forward brings out of the back-forward cache', async () => {
+      await open(counted(), PLAIN);
+      await tab.waitForFunction('window.counts.length === 1');
+      await tab.evaluate('dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))');
+      expect(await sent()).toMatchObject([view(PLAIN), view(PLAIN)]);
+    });
   });
 
   describe('on a site that asks for consent', () => {
