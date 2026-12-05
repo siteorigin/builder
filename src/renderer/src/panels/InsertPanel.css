@@ -214,6 +214,11 @@
   .insert-lib-opt { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--plum-soft); color: var(--plum); }
   .insert-lib-opt svg { width: 13px; height: 13px; }
   .insert-lib-opt.done { background: var(--accent-fill); color: var(--on-accent); }
+  /* An option's own picture (#3464), smaller than its component's, in the row's 16:10 frame; its swatch fills the frame until it draws. */
+  .insert-lib-pic.opt { width: 40px; height: 25px; }
+  .insert-lib-pic.opt .insert-lib-opt { width: 100%; height: 100%; border-radius: inherit; }
+  .insert-lib-pic.opt .insert-lib-mark { width: 15px; height: 15px; }
+  .insert-lib-pic.opt .insert-lib-mark svg { width: 9px; height: 9px; }
   .insert-tile.project.option strong { -webkit-line-clamp: 1; }
   /* The kind mark on a component's caption line, shown only where its picture is not (the narrowest width). */
   .insert-lib-kind { display: none; flex: none; align-self: center; margin-right: 4px; color: var(--plum); }

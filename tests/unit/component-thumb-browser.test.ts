@@ -29,9 +29,11 @@ const ENTRY = [
   '}',
   "const root = createRoot(document.getElementById('root'));",
   "const savedRoot = createRoot(document.getElementById('saved'));",
+  "const variantRoot = createRoot(document.getElementById('variants'));",
   'window.so = {',
   '  saved: (open, tiles) => flushSync(() => savedRoot.render(h("div", null, tiles.map(([id, thumb]) => h(SavedComponentThumb, { key: id, id, thumb, active: open, fallback: sketch }))))),',
   '  render: (open) => flushSync(() => root.render(h(App, { open }))),',
+  '  variants: (tiles) => flushSync(() => variantRoot.render(h("div", null, tiles.map((variants, i) => h(ComponentThumb, { key: i, definitionId: "v", variants, active: true, fallback: sketch }))))),',
   "  revision: (revision, opening = 'opening-1') => flushSync(() => useStore.setState({ snapshot: { workspaceKey: opening, revision }, runtime: { state: 'ready' } })),",
   '  runtime: (state) => flushSync(() => useStore.setState({ runtime: { state } })),',
   '};'
@@ -51,9 +53,9 @@ const BRIDGE = `
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: () => any('')
   });
-  const componentThumb = (id, opening, have) => {
-    window.asked.push({ id, have: have ?? null });
-    const key = id + '@' + window.look;
+  const componentThumb = (id, opening, have, variants) => {
+    window.asked.push(variants === undefined ? { id, have: have ?? null } : { id, have: have ?? null, variants });
+    const key = id + (variants ? JSON.stringify(variants) : '') + '@' + window.look;
     if (window.failing.has(id)) return Promise.resolve({ state: 'failed', key, message: 'Boom' });
     return Promise.resolve(have === key ? { state: 'ready', key } : { state: 'ready', key, url: window.pic(window.look) });
   };
@@ -104,7 +106,7 @@ describe.skipIf(!browserInstalled)('component thumbnails in Insert', { timeout: 
     await page.route(`${SITE}/**`, (route) =>
       new URL(route.request().url()).pathname === '/app.js'
         ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
-        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>.component-thumb { display: block; height: 80px; }</style><body style="margin:0"><div id="root"></div><div id="saved"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>.component-thumb { display: block; height: 80px; }</style><body style="margin:0"><div id="root"></div><div id="saved"></div><div id="variants"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
   }, 120_000);
@@ -218,5 +220,31 @@ describe.skipIf(!browserInstalled)('component thumbnails in Insert', { timeout: 
     await settle();
     expect((await savedAsked()).sort()).toEqual(['s0.bbb', 's1.cccc']);
     expect([await savedSrc('s0'), await savedSrc('s1')]).toEqual([await pic(3), await pic(4)]);
+  });
+
+  it('asks for each variant selection’s own picture, and shows each its own (#3464)', async () => {
+    await page.evaluate("so.render(false); so.saved(false, []); document.getElementById('root').style.display = 'none'");
+    await page.evaluate('window.look = 7');
+    await page.evaluate("so.revision(40, 'opening-variants')");
+    await asked();
+    await page.evaluate("so.variants([undefined, { tone: 'dark' }, { layout: 'wide', tone: 'dark' }])");
+    await settle();
+    // The default look asks as a component's tile always has; each selection asks with its options, named in one order.
+    expect(await asked()).toEqual([
+      { id: 'v', have: null },
+      { id: 'v', have: null, variants: { tone: 'dark' } },
+      { id: 'v', have: null, variants: { layout: 'wide', tone: 'dark' } }
+    ]);
+    const srcs = await page.locator('[data-definition-id="v"] img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')));
+    expect(srcs).toHaveLength(3);
+    expect(await page.locator('[data-definition-id="v"]').evaluateAll((tiles) => tiles.map((t) => t.getAttribute('data-variants')))).toEqual([null, '[["tone","dark"]]', '[["layout","wide"],["tone","dark"]]']);
+    // After a change, each asks again with the key of its own picture.
+    await page.evaluate("so.revision(41, 'opening-variants')");
+    await settle();
+    expect(await asked()).toEqual([
+      { id: 'v', have: 'v@7' },
+      { id: 'v', have: 'v{"tone":"dark"}@7', variants: { tone: 'dark' } },
+      { id: 'v', have: 'v{"layout":"wide","tone":"dark"}@7', variants: { layout: 'wide', tone: 'dark' } }
+    ]);
   });
 });

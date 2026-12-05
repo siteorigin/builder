@@ -1362,15 +1362,15 @@ export class Controller {
     prepare: (definitionId, variants) => this.prepareComponentPreview(Object.keys(variants).length ? { definitionId, variants } : { definitionId }),
     release: (key) => void this.releaseComponentPreview(key),
     capture: (server, path) => (this.thumbCapture ? this.thumbCapture(server, path) : Promise.resolve({ ok: false, message: 'Thumbnails cannot be drawn here.', transient: true })),
-    persist: async (root, key, png) => {
+    persist: async (root, key, png, spare) => {
       const s = this.session;
       if (!s || s.readOnly || s.dir !== root) return;
-      await s.whileOwner(() => writeThumb(root, key, png));
+      await s.whileOwner(() => writeThumb(root, key, png, undefined, spare));
     },
-    persistReads: async (root, base, reads) => {
+    persistReads: async (root, base, reads, spare) => {
       const s = this.session;
       if (!s || s.readOnly || s.dir !== root) return;
-      await s.whileOwner(() => writeThumbReads(root, base, reads));
+      await s.whileOwner(() => writeThumbReads(root, base, reads, undefined, spare));
     },
     // A token, base or Custom CSS stylesheet edited outside the app is what the preview shows, and no key says what is
     // in it; nor does one for the private copy a project this app may not write to is previewed from.

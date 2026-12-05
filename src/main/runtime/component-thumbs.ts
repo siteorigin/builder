@@ -43,9 +43,8 @@ const RECIPE = `component-thumb-v5 ${THUMB_VIEW.width}x${THUMB_VIEW.height} ${TH
 /** A key: SHA-256, in hex. */
 const THUMB_KEY = /^[0-9a-f]{64}$/;
 /**
- * The thumbnails a project's cache keeps: the least recently used beyond this are removed after each new one. Each
- * variant a component offers has its own (#3464), and a picture read from the cache counts as used, so the ones on
- * screen are never the ones removed.
+ * The thumbnails a project's cache keeps: the oldest beyond this are removed after each new one, sparing those the
+ * editor is showing (see ComponentThumbs). Each variant a component offers has its own (#3464).
  */
 export const THUMBS_KEPT = 1000;
 /** A thumbnail file larger than this is not one the editor wrote. */
@@ -258,11 +257,8 @@ async function thumbsFolder(root: string): Promise<string | null> {
   return at;
 }
 
-/**
- * A cached thumbnail's picture, or null when there is none (or what is there is not one the editor wrote). With
- * `touch` (a project this app writes to), the picture is marked as just used, so pruning keeps it (see pruneThumbs).
- */
-export async function readThumb(root: string, key: string, touch = false): Promise<Buffer | null> {
+/** A cached thumbnail's picture, or null when there is none (or what is there is not one the editor wrote). */
+export async function readThumb(root: string, key: string): Promise<Buffer | null> {
   if (!THUMB_KEY.test(key)) return null;
   const dir = await thumbsFolder(root);
   if (!dir) return null;
@@ -270,21 +266,16 @@ export async function readThumb(root: string, key: string, touch = false): Promi
   const st = await fs.lstat(file).catch(() => null);
   if (!st || !st.isFile() || st.size > MAX_THUMB_BYTES || st.size < 8) return null;
   const bytes = await fs.readFile(file).catch(() => null);
-  if (!bytes || !isPng(bytes)) return null;
-  if (touch) {
-    const now = new Date();
-    await fs.utimes(file, now, now).catch(() => undefined);
-  }
-  return bytes;
+  return bytes && isPng(bytes) ? bytes : null;
 }
 
-/** Keep a thumbnail in the project's cache, then remove the oldest beyond THUMBS_KEPT. */
-export async function writeThumb(root: string, key: string, png: Buffer, kept = THUMBS_KEPT): Promise<void> {
+/** Keep a thumbnail in the project's cache, then remove the oldest beyond `kept`, except those under the keys `spare`. */
+export async function writeThumb(root: string, key: string, png: Buffer, kept = THUMBS_KEPT, spare?: ReadonlySet<string>): Promise<void> {
   if (!THUMB_KEY.test(key) || !isPng(png)) return;
   const dir = await thumbsFolder(root);
   if (!dir) return;
   await atomicWrite(join(dir, `${key}.png`), png, { durable: false });
-  await pruneThumbs(dir, kept);
+  await pruneThumbs(dir, kept, 'png', spare);
 }
 
 /** The largest file of what a component's page reads that the editor wrote. */
@@ -294,9 +285,9 @@ const MAX_READS_BYTES = 256 * 1024;
  * What a component's page was found to read when last photographed (see thumb-reads), under the key it has with every
  * colour left out (`base`): how to find its picture, once colours change, in a later launch. Null when there is none,
  * or what is there is not one the editor wrote. Whatever it says, a picture is only found under a key that holds the
- * colours its own page read. With `touch`, it is marked as just used, as readThumb marks a picture.
+ * colours its own page read.
  */
-export async function readThumbReads(root: string, base: string, touch = false): Promise<string[] | null> {
+export async function readThumbReads(root: string, base: string): Promise<string[] | null> {
   if (!THUMB_KEY.test(base)) return null;
   const dir = await thumbsFolder(root);
   if (!dir) return null;
@@ -304,38 +295,36 @@ export async function readThumbReads(root: string, base: string, touch = false):
   const st = await fs.lstat(file).catch(() => null);
   if (!st || !st.isFile() || st.size > MAX_READS_BYTES) return null;
   try {
-    const reads = parseReads(JSON.parse(await fs.readFile(file, 'utf8')));
-    if (reads && touch) {
-      const now = new Date();
-      await fs.utimes(file, now, now).catch(() => undefined);
-    }
-    return reads;
+    return parseReads(JSON.parse(await fs.readFile(file, 'utf8')));
   } catch {
     return null;
   }
 }
 
-/** Keep what a component's page reads beside its thumbnails, then remove the oldest beyond `kept`. */
-export async function writeThumbReads(root: string, base: string, reads: readonly string[], kept = THUMBS_KEPT): Promise<void> {
+/** Keep what a component's page reads beside its thumbnails, then remove the oldest beyond `kept`, except those under the keys `spare`. */
+export async function writeThumbReads(root: string, base: string, reads: readonly string[], kept = THUMBS_KEPT, spare?: ReadonlySet<string>): Promise<void> {
   const text = JSON.stringify({ reads });
   if (!THUMB_KEY.test(base) || !parseReads({ reads }) || Buffer.byteLength(text) > MAX_READS_BYTES) return;
   const dir = await thumbsFolder(root);
   if (!dir) return;
   await atomicWrite(join(dir, `${base}.json`), text, { durable: false });
-  await pruneThumbs(dir, kept, 'json');
+  await pruneThumbs(dir, kept, 'json', spare);
 }
 
 /**
- * Remove the least recently used thumbnails (or files of what pages read) beyond `kept`, by when each was last written
- * or read (readThumb marks a picture it reads). Only the editor's own files are touched.
+ * Remove the oldest thumbnails (or files of what pages read) beyond `kept`, never one under a key in `spare` (what the
+ * editor is showing now, however long ago it was written). Only the editor's own files are touched.
  */
-async function pruneThumbs(dir: string, kept: number, ext: 'png' | 'json' = 'png'): Promise<void> {
+async function pruneThumbs(dir: string, kept: number, ext: 'png' | 'json' = 'png', spare?: ReadonlySet<string>): Promise<void> {
   const own = new RegExp(`^[0-9a-f]{64}\\.${ext}$`);
   const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => own.test(n));
   if (names.length <= kept) return;
   const dated = await Promise.all(names.map(async (n) => ({ n, st: await fs.lstat(join(dir, n)).catch(() => null) })));
   const files = dated.filter((d) => d.st?.isFile()).sort((a, b) => b.st!.mtimeMs - a.st!.mtimeMs);
-  await Promise.all(files.slice(kept).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
+  // The ones spared count towards what is kept, so the cache stays at `kept` while it holds fewer than that of them.
+  const spared = spare ? files.filter((d) => spare.has(d.n.slice(0, -ext.length - 1))).length : 0;
+  const others = spare ? files.filter((d) => !spare.has(d.n.slice(0, -ext.length - 1))) : files;
+  await Promise.all(others.slice(Math.max(0, kept - spared)).map((d) => fs.rm(join(dir, d.n), { force: true }).catch(() => undefined)));
 }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -361,10 +350,13 @@ export interface ThumbHost {
   release(key: string): void;
   /** Photograph the prepared preview at `path` on the preview server at `server`. */
   capture(server: string, path: string): Promise<CaptureResult>;
-  /** Keep a new thumbnail in the project's cache, while the project is still this app's to write. */
-  persist(root: string, key: string, png: Buffer): Promise<void>;
-  /** Keep what a component's page was found to read (see writeThumbReads), while the project is still this app's. */
-  persistReads(root: string, base: string, reads: readonly string[]): Promise<void>;
+  /**
+   * Keep a new thumbnail in the project's cache, while the project is still this app's to write, sparing the pictures
+   * under the keys `spare` (those the editor shows now) when older ones are removed.
+   */
+  persist(root: string, key: string, png: Buffer, spare: ReadonlySet<string>): Promise<void>;
+  /** Keep what a component's page was found to read (see writeThumbReads), while the project is still this app's, sparing `spare`. */
+  persistReads(root: string, base: string, reads: readonly string[], spare: ReadonlySet<string>): Promise<void>;
   /**
    * Whether the stylesheets every preview loads from the project (its tokens, the theme's base styles and the site's
    * Custom CSS) are, as
@@ -387,6 +379,12 @@ const MEMORY_KEPT = 200;
 const FAILURES_KEPT = 500;
 /** What components' pages read, kept in memory for the opening. */
 const HINTS_KEPT = 500;
+/**
+ * The pictures last handed to the editor in the opening, by key: what it may be showing, spared when the cache makes
+ * room. Far more than Insert shows at once, and more than MEMORY_KEPT, since the editor shows a picture it already
+ * has without asking again.
+ */
+const ANSWERED_KEPT = 500;
 
 /** Keep `key` → `value` as the newest of `map`, dropping the oldest beyond `kept`. */
 function keep<V>(map: Map<string, V>, key: string, value: V, kept: number) {
@@ -439,6 +437,8 @@ export class ComponentThumbs {
    * the colours its own page read, so a hint that is out of date finds nothing.
    */
   private hints = new Map<string, string[] | null>();
+  /** The keys of the pictures last handed to the editor in this opening (see ANSWERED_KEPT). */
+  private answered = new Map<string, true>();
   /** How many thumbnails were photographed, for tests. */
   captures = 0;
   /** How many times the site's brand was worked out, for tests. */
@@ -521,12 +521,12 @@ export class ComponentThumbs {
   }
 
   /** The key to look for the component's picture under: by the colours its page read, when that is known, else its version. */
-  private async pictureOf(now: { state: ProjectState; readRoot: string; cacheRoot: string | null }, definitionId: string, variants: ThumbVariants, key: string, opening: string): Promise<string> {
+  private async pictureOf(now: { state: ProjectState; readRoot: string }, definitionId: string, variants: ThumbVariants, key: string, opening: string): Promise<string> {
     if (!this.eligible(now.state, definitionId)) return key;
     const base = this.pictureKeyOf(now.state, definitionId, variants, [])!;
     let reads = this.hints.get(base);
     if (reads === undefined) {
-      const found = await readThumbReads(now.readRoot, base, now.cacheRoot === now.readRoot).catch(() => null);
+      const found = await readThumbReads(now.readRoot, base).catch(() => null);
       // Another opening (or none) meanwhile: nothing of this one is kept for it.
       if (this.opening !== opening) return key;
       // A photograph that finished meanwhile knows better.
@@ -546,6 +546,7 @@ export class ComponentThumbs {
     this.running.clear();
     this.retried.clear();
     this.hints.clear();
+    this.answered.clear();
   }
 
   /** Forget every thumbnail and failure kept in memory (the project closed): nothing under way may keep one. */
@@ -557,6 +558,7 @@ export class ComponentThumbs {
     this.running.clear();
     this.retried.clear();
     this.hints.clear();
+    this.answered.clear();
   }
 
   /** Keep a picture of version `key` in memory, under its picture key. */
@@ -581,7 +583,11 @@ export class ComponentThumbs {
     if (!key) return { state: 'unavailable' };
     const picture = await this.pictureOf(now, definitionId, chosen, key, opening);
     if (this.opening !== opening) return { state: 'unavailable' };
-    const answer = (at: string, url: string): ComponentThumb => (have === at ? { state: 'ready', key: at } : { state: 'ready', key: at, url });
+    // Each picture handed over is one the editor may show from then on: it is spared when the cache makes room.
+    const answer = (at: string, url: string): ComponentThumb => {
+      keep(this.answered, at, true, ANSWERED_KEPT);
+      return have === at ? { state: 'ready', key: at } : { state: 'ready', key: at, url };
+    };
     const known = this.memory.get(picture);
     if (known) return answer(picture, known);
     // Photographed as this very version when its page could not tell what it read: kept by the version.
@@ -594,7 +600,7 @@ export class ComponentThumbs {
     } else if (failure) return { state: 'failed', key, message: failure.message };
     let run = this.running.get(key);
     if (!run) {
-      run = this.make(definitionId, chosen, opening, key, picture, now.readRoot, now.cacheRoot === now.readRoot).finally(() => {
+      run = this.make(definitionId, chosen, opening, key, picture, now.readRoot).finally(() => {
         if (this.running.get(key) === run) this.running.delete(key);
       });
       this.running.set(key, run);
@@ -604,13 +610,10 @@ export class ComponentThumbs {
     return got.state === 'ready' && got.url ? answer(got.key, got.url) : got;
   }
 
-  /**
-   * The thumbnail from the project's cache, else a new photograph. `touch`: the cache is the project's own to write,
-   * and a picture read from it is marked as used.
-   */
-  private async make(definitionId: string, variants: ThumbVariants, opening: string, key: string, picture: string, readRoot: string, touch: boolean): Promise<ComponentThumb> {
+  /** The thumbnail from the project's cache, else a new photograph. */
+  private async make(definitionId: string, variants: ThumbVariants, opening: string, key: string, picture: string, readRoot: string): Promise<ComponentThumb> {
     for (const at of picture === key ? [key] : [picture, key]) {
-      const cached = await readThumb(readRoot, at, touch).catch(() => null);
+      const cached = await readThumb(readRoot, at).catch(() => null);
       if (!cached) continue;
       if (this.opening !== opening) return { state: 'unavailable' };
       const url = dataUrl(cached);
@@ -691,8 +694,9 @@ export class ComponentThumbs {
     const root = now.cacheRoot;
     if (root) {
       // The picture first, then where to find it.
-      await this.host.persist(root, picture, shot.png).catch(() => undefined);
-      if (reads && base) await this.host.persistReads(root, base, reads).catch(() => undefined);
+      // What the editor may be showing (handed to it lately, or about to be) is never what makes room.
+      await this.host.persist(root, picture, shot.png, new Set([...this.answered.keys(), ...this.memory.keys()])).catch(() => undefined);
+      if (reads && base) await this.host.persistReads(root, base, reads, new Set(this.hints.keys())).catch(() => undefined);
     }
     return { state: 'ready', key: picture, url };
   }
