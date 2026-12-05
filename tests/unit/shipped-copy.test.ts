@@ -46,7 +46,7 @@ const REVIEWED: Readonly<Record<string, Readonly<Record<string, readonly string[
   },
   'contact.form': {
     // The form is named by the heading's ID (`aria-labelledby`): rewording the heading renames the form, nothing more.
-    heading: [1, 3, 4, 5, 6, 2].map((level, i) => `“heading” at line ${424 + i} is inside <h${level}>, which has an ID.`)
+    heading: [1, 3, 4, 5, 6, 2].map((level, i) => `“heading” at line ${451 + i} is inside <h${level}>, which has an ID.`)
   },
   'blog.posts': {
     // The Read more cue is the same words under every entry, hidden from screen readers: rewording it changes only them.
