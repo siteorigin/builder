@@ -1639,6 +1639,12 @@ export interface SiteIntegrations {
   clarity?: { projectId: string };
   /** Google Analytics 4, by the measurement ID of the site's web data stream. */
   googleAnalytics?: { measurementId: string };
+  /**
+   * PostHog, by the project API key: `region` its Cloud region (absent: us), `host` the author's own reverse proxy in its
+   * place. `storage` cookies keeps an ID in the visitor's browser (absent: memory, nothing kept); `recordings` and
+   * `autocapture` on let the project's own settings record sessions and clicks (absent: off).
+   */
+  posthog?: { apiKey: string; region?: 'us' | 'eu'; host?: string; storage?: 'memory' | 'cookies'; recordings?: 'off' | 'on'; autocapture?: 'off' | 'on' };
 }
 
 /**

@@ -57,6 +57,10 @@ const SCRIPTS: Record<string, string> = {
   'https://www.clarity.ms/tag/abcde12345': `const queued = window.clarity.q || [];
 window.clarity = (...a) => { if (a[0] === 'event') calls.push(['clarity', a[1]]); };
 for (const a of queued) window.clarity(...a);`,
+  // PostHog's code takes over the queue its snippet set up (each call a method's name and its arguments).
+  'https://us-assets.i.posthog.com/static/array.js': `const queued = [...window.posthog];
+window.posthog = { capture: (name, properties) => calls.push(['posthog', name, properties]) };
+for (const [method, ...a] of queued) if (method === 'capture') window.posthog.capture(...a);`,
   'https://www.googletagmanager.com/gtag/js?id=G-TEST1234': `const run = (a) => { if (a[0] !== 'event') return; const { event_callback, ...params } = a[2]; calls.push(['ga', a[1], params]); setTimeout(event_callback, 10); };
 for (const a of dataLayer) run(a);
 dataLayer.push = (a) => run(a);`
@@ -89,13 +93,13 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     tab = await context.newPage();
     tab.on('pageerror', (e) => errors.push(e.message));
     await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(head) }));
-    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms)\//, async (route) => {
+    await context.route(/^https:\/\/(?:cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)\//, async (route) => {
       if (delay) await new Promise((done) => setTimeout(done, delay));
       const body = SCRIPTS[route.request().url()];
       await (body === undefined ? route.abort() : route.fulfill({ contentType: 'text/javascript', body }));
     });
     // Anything the stand-ins do not answer (a report) never leaves.
-    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms)/, (route) => route.abort());
+    await context.route(/^https:\/\/(?!cdn\.usefathom\.com|plausible\.io|scripts\.simpleanalyticscdn\.com|api\.pirsch\.io|cloud\.umami\.is|app\.rybbit\.io|static\.cloudflareinsights\.com|www\.googletagmanager\.com|www\.clarity\.ms|us-assets\.i\.posthog\.com)/, (route) => route.abort());
     await tab.goto(`${SITE}/`, { waitUntil: 'load' });
   };
 
@@ -139,6 +143,12 @@ describe.skipIf(!browserInstalled)('counting sent forms in the site’s analytic
     await open(publishedHead(site({ clarity: { projectId: 'abcde12345' } })), 300);
     expect(await sent('contact')).toBe(1);
     await expect.poll(calls).toEqual([['clarity', 'Form submitted: contact']]);
+  });
+
+  it('records a sent form as a PostHog event with the form’s name, queued until its code has loaded (#3611)', async () => {
+    await open(publishedHead(site({ posthog: { apiKey: 'phc_AbCdEf0123456789' } })), 300);
+    expect(await sent('contact')).toBe(1);
+    await expect.poll(calls).toEqual([['posthog', 'Form submitted', { form: 'contact' }]]);
   });
 
   it('waits for a service whose script is still loading, and calls nothing once consent is withdrawn meanwhile', async () => {

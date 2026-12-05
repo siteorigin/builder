@@ -1196,9 +1196,9 @@ export function Segmented<T extends string>({ value, options, onChange, full, la
  * radio group, so one tab stop and the arrow keys) and the hint describes it. Use it wherever a Segmented answers a
  * question the surrounding form does not already ask.
  */
-export function ChoiceField<T extends string>({ label, hint, info, value, options, onChange, full }: { label: ReactNode; hint?: ReactNode; info?: ReactNode; value: T; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean }) {
+export function ChoiceField<T extends string>({ label, hint, info, error, value, options, onChange, full }: { label: ReactNode; hint?: ReactNode; info?: ReactNode; /** Why the saved value cannot be used, said in the hint's place; with none chosen, `value` is null. */ error?: ReactNode; value: T | null; options: Array<SegmentedOption<T>>; onChange: (v: T) => void; full?: boolean }) {
   const id = useId();
-  const describedBy = [hint ? `${id}-hint` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined;
+  const describedBy = [error ? `${id}-error` : hint ? `${id}-hint` : '', info ? `${id}-info` : ''].filter(Boolean).join(' ') || undefined;
   const name = (
     <div className="field-label" id={`${id}-label`}>
       {label}
@@ -1215,10 +1215,16 @@ export function ChoiceField<T extends string>({ label, hint, info, value, option
         name
       )}
       <Segmented radio full={full} labelledBy={`${id}-label`} describedBy={describedBy} value={value} options={options} onChange={onChange} />
-      {hint && (
-        <div className="field-hint" id={`${id}-hint`}>
-          {hint}
+      {error ? (
+        <div className="field-error" id={`${id}-error`}>
+          {error}
         </div>
+      ) : (
+        hint && (
+          <div className="field-hint" id={`${id}-hint`}>
+            {hint}
+          </div>
+        )
       )}
       {info && <InfoText id={`${id}-info`}>{info}</InfoText>}
     </div>

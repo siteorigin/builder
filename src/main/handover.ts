@@ -13,7 +13,7 @@ import { isFormContract, turnstileOn } from '@shared/form-contract';
 import { isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { MAP_PROVIDERS, isMapContract, readMap } from '@shared/map';
 import { VIDEO_PROVIDERS, isVideoContract, parseVideoUrl, videoAddress } from '@shared/video';
-import { asksConsent, usableIntegrations } from '@shared/integrations';
+import { asksConsent, setsCookies, usableIntegrations } from '@shared/integrations';
 import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
 import { SOURCE_ADAPTERS, sourceSecretNames } from '@shared/sources';
 import { secretEnvName } from './sources/standalone';
@@ -180,9 +180,9 @@ export function projectHandover(state: ProjectState, trees: ReadonlyArray<{ tree
   lines.push('### Analytics and verification', '');
   if (!analytics.length && !verified.length) lines.push('No analytics or search engine verification is set up.');
   else {
-    for (const { integration } of analytics) {
+    for (const { integration, settings } of analytics) {
       // A site that asks holds every integration for the visitor's yes (publishedHeadParts), cookieless ones included.
-      const held = asksConsent(site) ? `; it sets ${integration.cookies ? '' : 'no '}cookies, and loads only after a visitor agrees` : '';
+      const held = asksConsent(site) ? `; it sets ${setsCookies(integration, settings) ? '' : 'no '}cookies, and loads only after a visitor agrees` : '';
       lines.push(`- ${integration.name}: the service’s own account holds the data${integration.handover ? `; ${integration.handover}` : ''}${held}`);
     }
     for (const name of verified) lines.push(`- ${name}: verification tag on every page; the site is verified under the account that set it up`);
