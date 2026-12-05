@@ -1407,7 +1407,7 @@ function registerIpc() {
   handle('project:retryPreview', (attempt?: unknown) => controller.retryPreview(attempt));
   handle('project:prepareComponentPreview', (spec: unknown) => controller.prepareComponentPreview(spec));
   handle('project:releaseComponentPreview', (key: unknown) => controller.releaseComponentPreview(key));
-  handle('project:componentThumb', (definitionId: unknown, opening: unknown, have?: unknown) => controller.componentThumb(definitionId, opening, have));
+  handle('project:componentThumb', (definitionId: unknown, opening: unknown, have?: unknown, variants?: unknown) => controller.componentThumb(definitionId, opening, have, variants));
   handle('project:repairDependencies', () => controller.repairDependencies());
   handle('project:packages', () => controller.projectPackages());
   handle('project:changePackage', (change: unknown, opening: unknown) => controller.changeProjectPackage(change, opening));
