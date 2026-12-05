@@ -128,7 +128,7 @@ async function serviceScripts(): Promise<Record<Source, Buffer>> {
 /** The site with one service added, asking visitors for consent or not. */
 function site(service: IntegrationId, consent: boolean): ProjectState {
   const s0 = createStarterState('business', 'Riverside Studio', false);
-  const [home, about, contact] = s0.site.pageOrder;
+  const contact = s0.site.pageOrder[2];
   const ops: EditOperation[] = [
     { type: 'site.update', baseUrl: ORIGIN, integrations: { [service]: SETTINGS[service] }, ...(consent ? { privacyConsent: true } : {}) },
     { type: 'page.update', pageId: contact, preferStaticHtml: true }
@@ -139,7 +139,6 @@ function site(service: IntegrationId, consent: boolean): ProjectState {
     ['/', '/about/', '/contact/'],
     'the starter’s pages'
   );
-  assert.ok(home && about);
   assert.equal(staticHtmlVerdict(s, contact).static, true, 'Contact is served as plain HTML');
   return s;
 }
@@ -156,6 +155,7 @@ function writeSite(state: ProjectState): void {
   }
   // The PNG icons and favicon.ico are pictures the editor draws (src/main/project/site-icons.ts): the build only needs
   // them to be there.
+  mkdirSync(join(SITE, 'static'), { recursive: true });
   for (const file of DRAWN_ICON_FILES) writeFileSync(join(SITE, 'static', file), '');
 }
 
@@ -222,9 +222,8 @@ const json = (request: Request): Record<string, unknown> => JSON.parse(request.p
  * Each service: the hosts its script and reports use, whether a request is for its script, and the pageviews a report
  * carries. `source`: the script it is answered with. `query`: whether its pages tell queries apart. `replaces`: whether
  * its own script counts an address changed in place. `anchors`: whether it counts a jump to an anchor on the same page
- * (see the file's comment). `titled`: whether it sends the
- * page's title. `quiet`: how long after its last request nothing more is expected (Google's tag sends its events a
- * few at a time, seconds apart).
+ * (see the file's comment). `titled`: whether it sends the page's title. `quiet`: how long after its last request
+ * nothing more is expected (Google's tag sends its events a few at a time, seconds apart).
  */
 interface Service {
   hosts: readonly string[];
