@@ -6314,9 +6314,13 @@ function setForced(next) {
 
 const REPLAY_PRESETS = ['fade', 'lift', 'scale-subtle', 'settle'];
 /** The site's stagger (generator/appear.ts): later items that enter together start with the last of these steps. */
-const REPLAY_MAX_STEP = 4;
-const REPLAY_STEP_MS = 90;
-const REPLAY_MS = 600;
+const REPLAY_MAX_STAGGER = 4;
+/** The longest an entrance waits (data-appear-delay), in steps, and the most it waits in all, its stagger included. */
+const REPLAY_MAX_DELAY = 3;
+const REPLAY_MAX_STEP = 6;
+/** The site's slowest speed (generator/appear.ts, APPEAR_TIMING): a replay lets go by then, whatever its speed. */
+const REPLAY_MS = 800;
+const REPLAY_STEP_MS = 120;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 /** The replay playing: the elements it marked (held, so a re-render that detaches them still lets go), and its timer. */
 let replay = null;
@@ -6354,6 +6358,12 @@ function replayTargetOf(host, fallback) {
   return target;
 }
 
+/** How many steps an entrance waits before it starts (data-appear-delay), as the site counts them. */
+function replayWaits(el) {
+  const n = Number(el.getAttribute('data-appear-delay'));
+  return Number.isInteger(n) && n > 0 ? Math.min(n, REPLAY_MAX_DELAY) : 0;
+}
+
 /** The list a staggered item's key names (the key names its list, then after a space its item), or null. */
 function staggerParts(el) {
   const key = el.getAttribute('data-appear-stagger');
@@ -6386,7 +6396,8 @@ function startReplay(desc, fallback) {
   for (const el of members) {
     const item = own ? staggerParts(el)?.item ?? '' : '';
     if (!items.includes(item)) items.push(item);
-    steps.set(el, Math.min(items.indexOf(item), REPLAY_MAX_STEP));
+    // An entrance that waits starts that much after its place in a list, all told no more than the longest wait.
+    steps.set(el, Math.min(Math.min(items.indexOf(item), REPLAY_MAX_STAGGER) + replayWaits(el), REPLAY_MAX_STEP));
   }
   const els = members.filter((el) => presetOf(el));
   // Played afresh even when pressed again before the last one ended: the old marks go, and the page sees them gone.
@@ -7092,15 +7103,16 @@ style.textContent =
   // Edit shows every section as designed: an entrance the site's observer armed (it arms nothing in Edit) never hides one.
   ' html[data-so-editing] [data-appear-state]:not(#so-editor), html[data-so-editing] [data-appear-state] [data-so-word]:not(#so-editor) { animation: none !important; }' +
   // An entrance the Inspector replays (startReplay), in Edit and Preview alike: the site's keyframes and timing
-  // (generator/appear.ts) under names of the editor's own, only on screens without reduced motion. The fade's
-  // backwards fill holds each staggered item out of sight until its turn.
-  ' @keyframes so-replay-fade { from { opacity: 0; } } @keyframes so-replay-lift { from { transform: translateY(1.25rem); } } @keyframes so-replay-scale { from { transform: scale(0.96); } } @keyframes so-replay-settle { from { transform: scale(1.03); } }' +
+  // (generator/appear.ts, at the site's speed and with a lift's direction) under names of the editor's own, only on
+  // screens without reduced motion. The fade's backwards fill holds each staggered or waiting item out of sight until its turn.
+  ' @keyframes so-replay-fade { from { opacity: 0; } } @keyframes so-replay-lift { from { transform: translateY(1.25rem); } } @keyframes so-replay-drop { from { transform: translateY(-1.25rem); } } @keyframes so-replay-scale { from { transform: scale(0.96); } } @keyframes so-replay-settle { from { transform: scale(1.03); } }' +
   ' @media screen and (prefers-reduced-motion: no-preference) {' +
-  ' [data-so-replay]:not(#so-editor) { animation: so-replay-fade 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }' +
+  ' [data-so-replay]:not(#so-editor) { animation: so-replay-fade var(--so-appear-duration, 0.6s) cubic-bezier(0.22, 1, 0.36, 1) backwards !important; }' +
   ' [data-so-replay="lift"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-lift !important; }' +
+  ' [data-so-replay="lift"][data-appear-from="above"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-drop !important; }' +
   ' [data-so-replay="scale-subtle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-scale !important; }' +
   ' .so-img-frame > [data-so-replay="settle"]:not(#so-editor) { animation-name: so-replay-fade, so-replay-settle !important; }' +
-  [1, 2, 3, 4].map((i) => ` [data-so-replay][data-so-replay-step="${i}"]:not(#so-editor) { animation-delay: ${i * 90}ms !important; }`).join('') +
+  [1, 2, 3, 4, 5, 6].map((i) => ` [data-so-replay][data-so-replay-step="${i}"]:not(#so-editor) { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}) !important; }`).join('') +
   ' }' +
   // A component's dialog or drawer in Edit: hidden in its place until the author shows it with the button beside it,
   // then framed, so it reads as content visitors see over the page.

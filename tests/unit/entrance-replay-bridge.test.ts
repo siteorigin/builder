@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { APPEAR_CSS, appearJs } from '@generator/appear';
+import { appearCss, appearJs } from '@generator/appear';
 // Imported, not read from disk, so a change to the bridge alone still selects this test on a pull request. The
 // site's hot updates are played by the test: `window.applyRevision(n)` is a batch's revision arriving.
 import bridgeSource from '../../src/runtime/bridge.client.js?raw';
@@ -19,7 +19,7 @@ const HOST = 'http://host.test';
 const SITE = 'http://bridge.test';
 const item = (list: string, id: string) => `<li data-so-ctx="component:card" data-so-node="item" data-so-items="${list}-${id}" data-appear="fade" data-appear-stagger="${list} ${id}">${id}</li>`;
 const IDS = ['a', 'b', 'c', 'd', 'e', 'f'];
-const FRAME = `<!doctype html><html><head><style>${APPEAR_CSS} body { margin: 0 } section { height: 120px } li { height: 16px } .tall { height: 1600px }</style></head><body>
+const FRAME = `<!doctype html><html><head><style>${appearCss()} body { margin: 0 } section { height: 120px } li { height: 16px } .tall { height: 1600px }</style></head><body>
 <script>
   // Every element the replay marks, as it is marked: what played, however briefly.
   window.played = [];
@@ -43,6 +43,7 @@ const FRAME = `<!doctype html><html><head><style>${APPEAR_CSS} body { margin: 0 
     <section id="code-inner" data-appear="scale-subtle">Code</section></div></div>
   <div style="display: contents" data-so-ctx="page:p" data-so-node="code-site" data-so-code="true"><section id="code-site-root">Theme section</section></div>
   <picture class="so-img-frame" style="display: block; overflow: hidden; width: 40px; height: 20px"><img id="pic" data-so-ctx="page:p" data-so-node="pic" data-appear="settle" style="display: block; width: 40px; height: 20px" alt=""></picture>
+  <section id="drop" data-so-ctx="page:p" data-so-node="drop" data-appear="lift" data-appear-from="above" data-appear-delay="2">Drop</section>
   <div class="tall"></div>
   <section id="below" data-so-ctx="page:p" data-so-node="below" data-appear="fade">Below</section>
 </main>
@@ -128,6 +129,25 @@ describe.skipIf(!browserInstalled)('replaying the selected element’s entrance 
     expect(await animations('[data-so-items="L2-f"]')).toEqual(['so-replay-fade+360']);
     expect(await animations('[data-so-items="L1-b"]')).toEqual([]);
     await expect.poll(replaying, { timeout: 3000 }).toEqual([]);
+  });
+
+  it('plays a lift from above downwards, after its delay, at the site’s speed', async () => {
+    await select(desc('drop'));
+    await replay(desc('drop'));
+    await expect.poll(replaying).toEqual(['drop=lift@2']);
+    expect((await animations('#drop')).sort()).toEqual(['so-replay-drop+180', 'so-replay-fade+180']);
+    await expect.poll(replaying, { timeout: 3000 }).toEqual([]);
+    // A brisker site: its step and its duration.
+    await frame.evaluate(`document.documentElement.style.setProperty('--so-appear-step', '60ms'); document.documentElement.style.setProperty('--so-appear-duration', '400ms')`);
+    try {
+      await replay(desc('drop'));
+      await expect.poll(replaying).toEqual(['drop=lift@2']);
+      expect((await animations('#drop')).sort()).toEqual(['so-replay-drop+120', 'so-replay-fade+120']);
+      expect(await frame.evaluate(`document.getElementById('drop').getAnimations().map((a) => a.effect.getTiming().duration)`)).toEqual([400, 400]);
+      await expect.poll(replaying, { timeout: 3000 }).toEqual([]);
+    } finally {
+      await frame.evaluate(`document.documentElement.style.removeProperty('--so-appear-step'); document.documentElement.style.removeProperty('--so-appear-duration')`);
+    }
   });
 
   it('counts an item whose only entrance is its heading’s words towards the steps, as the site does, and plays the rest', async () => {
