@@ -87,10 +87,13 @@ const STATE = z.discriminatedUnion('type', [
     })
     .strict()
 ]);
+const SCOPE_HELP = `Screen size; "base" (the default) is every size. ${CONTAINER_SCOPE_HELP}`;
+/** The scopes in the words a focused run's prompt gives style_selected_element: a small window has no room for the rest. */
+const FOCUSED_SCOPE_HELP = 'Screen size; "base" (the default) is every size. "cq-narrow", "cq-medium" or "cq-wide": the width of the column it sits in (a box with containerType "inline-size" around it).';
 const STYLE_FIELDS = {
   property: z.string().describe('A style property such as layout, gap, columns, paddingBlock, background, color, textStyle, radius.'),
   value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF]),
-  scope: z.enum(SCOPES).optional().describe(`Screen size; "base" (the default) is every size. ${CONTAINER_SCOPE_HELP}`),
+  scope: z.enum(SCOPES).optional().describe(SCOPE_HELP),
   state: z.enum(STATES).optional()
 };
 const STYLES = z.array(z.object(STYLE_FIELDS).strict()).max(80).optional();
@@ -225,11 +228,19 @@ const INSTANCE_NODE = z
   })
   .strict();
 const NODE = z.discriminatedUnion('kind', [...DESIGN_NODES, INSTANCE_NODE]);
+const [ELEMENT_NODE, TEXT_NODE, IMAGE_NODE, ...OTHER_NODES] = DESIGN_NODES;
 /**
- * A focused model's placement: a component the site has, styled as a whole. A theme block by componentId and its part
- * styles take room a small window does not have, so only the general tools offer them.
+ * A focused model's nodes: a heading without its word reveal and an image without its settle entrance, and a placement
+ * of a component the site has, styled as a whole. Those entrances, a theme block by componentId and its part styles
+ * take room a small window does not have, so only the general tools offer them.
  */
-const FOCUSED_NODE = z.discriminatedUnion('kind', [...DESIGN_NODES, INSTANCE_NODE.omit({ componentId: true }).extend({ definitionId: PLACED_ID.describe(PLACED_HELP), styles: STYLES.describe('Styles of the placement as a whole.') }).strict()]);
+const FOCUSED_NODE = z.discriminatedUnion('kind', [
+  ELEMENT_NODE,
+  TEXT_NODE.omit({ appear: true }).strict(),
+  IMAGE_NODE.omit({ appear: true }).strict(),
+  ...OTHER_NODES,
+  INSTANCE_NODE.omit({ componentId: true }).extend({ definitionId: PLACED_ID.describe(PLACED_HELP), styles: STYLES.describe('Styles of the placement as a whole.') }).strict()
+]);
 
 const PROP_HEAD = {
   name: NAME.describe('camelCase, such as "heading".'),
@@ -371,7 +382,7 @@ type PropertyArgs = NonNullable<ManagedComponentArgs['properties']>[number];
 type FieldArgs = z.infer<typeof FIELD>;
 type StyleRow = { property: string; value: unknown; scope?: (typeof SCOPES)[number]; state?: (typeof STATES)[number] };
 
-/** The arguments a focused model is offered: the same, with its placements as FOCUSED_NODE gives them. */
+/** The arguments a focused model is offered: the same, with its nodes as FOCUSED_NODE gives them. */
 const FOCUSED_ARGS = MANAGED_COMPONENT_ARGS.extend({ nodes: z.array(FOCUSED_NODE).min(1).max(300).optional().describe(NODES_HELP) }).strict();
 
 /** The tool's parameter schema: closed and finite, with no map or open value anywhere. */
@@ -380,7 +391,8 @@ export function managedComponentSchema(focused = false): JsonSchema {
   // strict form resolves every reference and a grammar sees one finite tree.
   const schema = z.toJSONSchema(focused ? FOCUSED_ARGS : MANAGED_COMPONENT_ARGS, { io: 'input', reused: 'ref' }) as JsonSchema;
   delete schema.$schema;
-  return schema;
+  // A focused model's style rows say what the scopes are in fewer words (FOCUSED_SCOPE_HELP).
+  return focused ? (JSON.parse(JSON.stringify(schema).replaceAll(JSON.stringify(SCOPE_HELP), JSON.stringify(FOCUSED_SCOPE_HELP))) as JsonSchema) : schema;
 }
 
 const THEME_BLOCKS = ' A theme block goes in by componentId, installed with it; a style row may name one of its parts.';
