@@ -435,7 +435,7 @@ describe('tools a cloud drive left in the cloud only (macOS)', () => {
   });
 
   it('marks every generated folder the project has, again each time, and none of its sources', async () => {
-    const generated = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1'];
+    const generated = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1', '.wrangler/deploy'];
     for (const d of [...generated, 'siteorigin', 'src', 'static', '.siteorigin/history', '.wrangler/state']) mkdirSync(join(project, d), { recursive: true });
     await keepGeneratedLocal(project);
     expect([...drive.kept].sort()).toEqual(generated.map((d) => join(project, d)).sort());

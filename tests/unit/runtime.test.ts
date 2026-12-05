@@ -26,12 +26,15 @@ class FakeWorker extends EventEmitter {
 }
 const workers: FakeWorker[] = [];
 /** The options each worker was forked with, in order. */
-const forked: Array<{ env?: Record<string, string>; execArgv?: string[]; serviceName?: string }> = [];
+/** Run as each worker is forked, with the options it was forked with. */
+let atFork: ((cwd?: string) => void) | null = null;
+const forked: Array<{ cwd?: string; env?: Record<string, string>; execArgv?: string[]; serviceName?: string }> = [];
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => '/tmp', getVersion: () => '0.0.0' },
   utilityProcess: {
     fork: (_path: string, _args: string[], opts: (typeof forked)[number]) => {
       forked.push(opts);
+      atFork?.(opts.cwd);
       const w = new FakeWorker();
       workers.push(w);
       return w;
@@ -921,13 +924,16 @@ describe('the generated folders and a cloud drive (#3414)', () => {
     setCloudFiles({ cloudOnly: async () => false, keepLocal: async (...dirs) => (kept.push(...dirs), true) });
     const dir = mkdtempSync(join(tmpdir(), 'so-generated-'));
     try {
+      const there: boolean[] = [];
+      atFork = (cwd) => there.push(existsSync(join(cwd!, '.svelte-kit')));
       const dev = new DevServer(dir);
       void dev.start().catch(() => undefined);
       // There already as the process is forked.
-      expect(existsSync(join(dir, '.svelte-kit'))).toBe(true);
+      expect(there).toEqual([true]);
       await vi.waitFor(() => expect(kept).toEqual([join(dir, '.svelte-kit')]));
-      workers[0].emit('exit', 1);
     } finally {
+      atFork = null;
+      workers[0]?.emit('exit', 1);
       setCloudFiles(null);
       rmSync(dir, { recursive: true, force: true });
     }

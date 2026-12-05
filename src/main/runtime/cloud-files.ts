@@ -44,10 +44,10 @@ let current: CloudFiles = process.platform === 'darwin' ? darwin : elsewhere;
 export const cloudFiles = (): CloudFiles => current;
 
 /**
- * The folders of a project the app generates and can make again. Not `.wrangler`: beside what a build writes there,
- * it holds the local data of the project's Cloudflare bindings.
+ * The folders of a project the app generates and can make again. Of `.wrangler` only what a build writes: the rest holds
+ * the local data of the project's Cloudflare bindings.
  */
-export const GENERATED_FOLDERS = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1'];
+export const GENERATED_FOLDERS = ['node_modules', '.svelte-kit', '.siteorigin/cache', 'build', '.vercel/output', '.netlify/v1', '.wrangler/deploy'];
 
 /** Whether `path`, under `dir`, is there as a folder with no link on the way to it. */
 async function realFolder(dir: string, path: string): Promise<boolean> {
