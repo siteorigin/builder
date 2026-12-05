@@ -126,11 +126,15 @@ describe.skipIf(!browserInstalled)('where an entrance comes from, in the Inspect
   /** What the field shows: the entrance in effect, the choice, and each option. */
   const field = async (state: ProjectState, nodeId: string) => {
     await show(state, nodeId);
-    return select().evaluate((el: HTMLSelectElement) => ({
-      effective: document.getElementById(el.getAttribute('aria-describedby')!.split(' ')[0])!.firstChild!.textContent,
-      chosen: el.value,
-      options: [...el.options].map((o) => o.textContent)
-    }));
+    return (await select().elementHandle())!.evaluate((el) => {
+      // Run in the page: the DOM's types are not this program's.
+      const box = el as unknown as { value: string; options: ArrayLike<{ textContent: string }>; getAttribute(n: string): string; ownerDocument: { getElementById(id: string): { firstChild: { textContent: string } } } };
+      return {
+        effective: box.ownerDocument.getElementById(box.getAttribute('aria-describedby').split(' ')[0]).firstChild.textContent,
+        chosen: box.value,
+        options: Array.from(box.options, (o) => o.textContent)
+      };
+    });
   };
   const options = (follow: string) => [`Follow (${follow})`, 'None', 'Fade', 'Lift', 'Subtle scale'];
   /** The summary line a closed Advanced section shows, as part of its button's name. */
