@@ -90,10 +90,12 @@ function buildVersion(day, catalog) {
 // published when it is built, at most CATALOG_LIMIT of each, asked with the store's public token. It is built into the
 // server code as `__SO_CATALOG__`. SvelteKit reads this file again in the workers that make the pages: they are given
 // the digest alone, so every part of one build has one version, whatever changes in the store meanwhile. A store that does not answer stops nothing: those pages are then made in
-// the visitor's browser, as every product added later is until the site is built again.
+// the visitor's browser, as every product added later is until the site is built again. With them goes the market the
+// build asks in: the site's own, else the store's default, which a visitor's browser holds its own market up to before
+// it shows what the build was answered (null when the store does not say).
 const CATALOG_LIMIT = 500;
 async function storeCatalog(settings) {
-	const none = { products: [], collections: [], digest: '' };
+	const none = { products: [], collections: [], market: null, digest: '' };
 	const { endpoint, token, market } = settings.deployTarget === 'node' ? {} : (settings.storefront ?? {});
 	if (typeof endpoint !== 'string') return none;
 	if (!isMainThread && process.env.SITEORIGIN_CATALOG !== undefined) return { ...none, digest: process.env.SITEORIGIN_CATALOG };
@@ -133,9 +135,29 @@ async function storeCatalog(settings) {
 			found[field] = [];
 			console.warn(`The Shopify store did not give its ${field} (${e.message}), so no ${field} pages are built ahead: each is made in the visitor’s browser.`);
 		}
-	const digest = found.products.length || found.collections.length ? hash.digest('hex') : '';
+	const built = found.products.length || found.collections.length;
+	const asked = built ? (market ?? (await defaultMarket(endpoint, token))) : null;
+	if (asked) hash.update(`market\0${asked.country}\0${asked.language}\0`);
+	const digest = built ? hash.digest('hex') : '';
 	process.env.SITEORIGIN_CATALOG = digest;
-	return { ...found, digest };
+	return { ...found, market: asked ? { country: asked.country, language: asked.language } : null, digest };
+}
+
+// The market a store answers in when none is asked for (its default country and language), or null when it does not say.
+async function defaultMarket(endpoint, token) {
+	try {
+		const response = await answered(endpoint, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', ...(token ? { 'x-shopify-storefront-access-token': token } : {}) },
+			body: JSON.stringify({ query: '{ localization { country { isoCode } language { isoCode } } }' }),
+			redirect: 'error'
+		});
+		const { country, language } = response.data?.localization ?? {};
+		const market = { country: country?.isoCode, language: language?.isoCode };
+		return /^[A-Z]{2}$/.test(market.country ?? '') && /^[A-Z]{2,3}(?:_[A-Z]{2})?$/.test(market.language ?? '') ? market : null;
+	} catch {
+		return null;
+	}
 }
 
 // The store's answer, asked for again after a moment when it fails in a way that can pass: a busy store says so with HTTP
@@ -170,8 +192,9 @@ function notAhead(base) {
 	};
 }
 
-// The routes a build may find no page of: the store had no product or no collection, or did not answer.
-const CATALOG_ROUTES = ['/products/[handle]', '/collections/[handle]'];
+// The routes a build may find no page of: the store had no product or no collection, or did not answer. Each page's
+// built.json is written only with the page.
+const CATALOG_ROUTES = ['/products/[handle]', '/collections/[handle]', '/products/[handle]/built.json', '/collections/[handle]/built.json'];
 function unseenRoutes({ routes, message }) {
 	if (!routes.every((id) => CATALOG_ROUTES.includes(id))) throw new Error(message);
 }
@@ -371,12 +394,12 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	// from the preview's, which may be running at the same time.
 	const testing = mode === 'test';
 	const day = buildDay();
-	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], digest: '' };
+	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], market: null, digest: '' };
 	return {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },
-		define: { __SO_BUILD_DAY__: JSON.stringify(day), ...(settings.storefront ? { __SO_CATALOG__: JSON.stringify({ products: catalog.products, collections: catalog.collections }) } : {}) },
+		define: { __SO_BUILD_DAY__: JSON.stringify(day), ...(settings.storefront ? { __SO_CATALOG__: JSON.stringify({ products: catalog.products, collections: catalog.collections, market: catalog.market }) } : {}) },
 		plugins: [
 			sveltekit({
 				compilerOptions: {

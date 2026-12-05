@@ -114,11 +114,22 @@ async function built<T>(state: ProjectState, entry: string, stubs: Record<string
 
 const KIT = 'export const json = (data, init = {}) => new Response(JSON.stringify(data), { status: init.status ?? 200, headers: { "content-type": "application/json", ...(init.headers ?? {}) } });\nexport function error(status, message) { throw Object.assign(new Error(message), { status }); }\n';
 
-/** Shopify's Storefront API answering each request in the market it asks in: a price in each country's currency. */
-function storefront(opts: { missing?: Record<string, string[]>; empty?: boolean } = {}) {
+/**
+ * Shopify's Storefront API answering each request in the market it asks in: a price in each country's currency. `down`
+ * fails every request to it, as a browser that cannot reach it does. A request with no body is for a file the host
+ * serves: one of `files` by its path, else its not-found page.
+ */
+function storefront(opts: { missing?: Record<string, string[]>; empty?: boolean; down?: boolean; files?: Record<string, unknown> } = {}) {
   const sent: Array<{ op: string; variables: Record<string, unknown>; headers: Record<string, string>; query: string }> = [];
-  const PRICES: Record<string, { amount: string; currencyCode: string }> = { US: { amount: '25.0', currencyCode: 'USD' }, CA: { amount: '34.0', currencyCode: 'CAD' }, GB: { amount: '20.0', currencyCode: 'GBP' } };
-  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+  const read: string[] = [];
+  const PRICES: Record<string, { amount: string; currencyCode: string }> = { US: { amount: '25.0', currencyCode: 'USD' }, CA: { amount: '34.0', currencyCode: 'CAD' }, GB: { amount: '20.0', currencyCode: 'GBP' }, ZA: { amount: '450.0', currencyCode: 'ZAR' } };
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (!init?.body) {
+      read.push(String(url));
+      const file = opts.files?.[String(url)];
+      return file === undefined ? new Response('<!doctype html><title>Not found</title>', { status: 404, headers: { 'content-type': 'text/html' } }) : typeof file === 'string' ? new Response(file, { status: 200, headers: { 'content-type': 'text/html' } }) : Response.json(file);
+    }
+    if (opts.down) throw new TypeError('Failed to fetch');
     const body = JSON.parse(String(init.body)) as { query: string; variables: Record<string, any> };
     const op = operationName(body.query);
     sent.push({ op, variables: body.variables, headers: Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>)), query: body.query });
@@ -145,7 +156,7 @@ function storefront(opts: { missing?: Record<string, string[]>; empty?: boolean 
     else data = { errors: [{ message: `not here: ${op}` }] };
     return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } });
   });
-  return sent;
+  return Object.assign(sent, { read });
 }
 
 /** A request as a SvelteKit load or endpoint sees it, with the buyer's cookies. */
@@ -266,14 +277,24 @@ describe('a website with a server', () => {
 
 describe('a static website', () => {
   type Answer = { product: { title: string; priceRange: { minVariantPrice: { currencyCode: string } } } };
-  type Ask = { page: (kind: string, e: unknown) => Promise<{ storefront: Answer | null; foreign?: boolean }>; ask: (kind: string, o: unknown) => Promise<Answer | null> };
+  type Data = { storefront: Answer | null; foreign?: boolean; failed?: boolean; held?: Answer | null };
+  type Built = { kind: string; handle: string; market: { country: string; language: string } | null; storefront: Answer | null };
+  type Ask = { page: (kind: string, e: unknown) => Promise<Data>; ask: (kind: string, o: unknown) => Promise<Answer | null>; built: (kind: string, e: unknown) => Promise<Built> };
   const s = site();
+  const own = site({ shopify: { ...LIVE, market: undefined } });
+  const BUILT = '/products/candle/built.json';
 
   /** ask.js in a visitor's browser that arrived at `arrived`, a page the build made, with the buyer's market in its cookie. */
   async function browser(arrived: string, market: string | null, state = s) {
     const prelude = `globalThis.document = { cookie: ${JSON.stringify(market ? `theme=dark; ${marketCookieName(state)}=${market}` : 'theme=dark')}, querySelector: () => ({}) };\nglobalThis.location = { pathname: ${JSON.stringify(arrived)} };\n`;
-    return built<Ask>(state, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = false;', '@sveltejs/kit': KIT }, { prelude });
+    return built<Ask>(state, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = false;\nexport const dev = false;', '@sveltejs/kit': KIT }, { prelude });
   }
+
+  /** ask.js while the build makes the pages of `catalog`'s handles, in the market `catalog` says the store answered in. */
+  const building = (state: ProjectState, catalog: { products: string[]; collections: string[]; market: { country: string; language: string } | null }) =>
+    built<Ask>(state, `${STOREFRONT_DIR}/ask.js`, { '$app/env': 'export const building = true;\nexport const dev = false;', '@sveltejs/kit': KIT }, { prelude: `globalThis.__SO_CATALOG__ = ${JSON.stringify(catalog)};\n` });
+  /** A request for `path`, the page of `handle` or the file beside it. */
+  const answer = (path: string, handle = 'candle') => ({ ...event(path), params: { handle }, fetch: globalThis.fetch });
   const load = (ask: Ask, path: string) => {
     const e = event(path);
     return ask.page('product', { ...e, fetch: globalThis.fetch }).then((data) => ({ data, e }));
@@ -336,5 +357,63 @@ describe('a static website', () => {
       [undefined, undefined],
       ['ZA', 'EN']
     ]);
+  });
+
+  it('writes what the build was answered beside each page it makes, asked once, with the market the store answered in (#3625)', async () => {
+    const make = await building(own, { products: ['candle'], collections: [], market: { country: 'ZA', language: 'EN' } });
+    const sent = storefront();
+    // The file beside the page: the store asked with no market, as the site has none, and the market it answered in.
+    const file = await make.built('product', answer(BUILT));
+    expect(file).toMatchObject({ kind: 'product', handle: 'candle', market: { country: 'ZA', language: 'EN' }, storefront: { product: { title: 'Candle' } } });
+    expect(sent.map((x) => [x.variables.country, x.variables.language])).toEqual([[undefined, undefined]]);
+    // The page asks for the file, which is what its HTML holds: no question of its own to the store.
+    storefront({ files: { [BUILT]: file } });
+    const made = await make.page('product', answer('/products/candle/'));
+    expect(made.storefront?.product.title).toBe('Candle');
+    // Only the handles the build makes pages of.
+    await expect(make.built('product', answer('/products/lamp/built.json', 'lamp'))).rejects.toMatchObject({ status: 404 });
+    // A store that does not answer while it is built leaves the file with nothing in it, never a broken build.
+    storefront({ down: true });
+    expect((await make.built('product', answer(BUILT))).storefront).toBeNull();
+  });
+
+  it('starts the page the visitor arrived at from the file the build wrote beside it, asking the store nothing, whatever the buyer’s cookie says (#3625)', async () => {
+    const file: Built = { kind: 'product', handle: 'candle', market: { country: 'ZA', language: 'EN' }, storefront: { product: { title: 'Candle', priceRange: { minVariantPrice: { currencyCode: 'ZAR' } } } } };
+    // A buyer who chose the market the build was answered in: theirs, so it stays should asking again fail.
+    const same = await browser('/products/candle/', 'ZA-EN', own);
+    const sent = storefront({ files: { [BUILT]: file } });
+    const first = await load(same, '/products/candle/');
+    expect(first.data).toEqual({ storefront: file.storefront, foreign: false });
+    expect(sent.read).toEqual([BUILT]);
+    expect(sent.length).toBe(0);
+    // One who chose another: not theirs, never left on screen.
+    const other = await browser('/products/candle/', 'CA-FR', own);
+    expect((await load(other, '/products/candle/')).data).toEqual({ storefront: file.storefront, foreign: true });
+    // A build that could not say what the store's default market is: theirs only for a buyer who chose none.
+    const unsure = { ...file, market: null };
+    storefront({ files: { [BUILT]: unsure } });
+    expect((await load(await browser('/products/candle/', 'ZA-EN', own), '/products/candle/')).data.foreign).toBe(true);
+    expect((await load(await browser('/products/candle/', null, own), '/products/candle/')).data.foreign).toBe(false);
+  });
+
+  it('keeps showing a product the build made when a link to it finds the store down, in the buyer’s market alone, and keeps its title in any other (#3625)', async () => {
+    const file: Built = { kind: 'product', handle: 'candle', market: { country: 'US', language: 'EN' }, storefront: { product: { title: 'Candle', priceRange: { minVariantPrice: { currencyCode: 'USD' } } } } };
+    // The visitor arrived at another page, then followed a link to this one: each browser holds its buyer's cookie.
+    const visit = (market: string | null) => browser('/', market);
+    const sent = storefront({ down: true, files: { [BUILT]: file } });
+    expect((await load(await visit('US-EN'), '/products/candle/')).data).toEqual({ storefront: file.storefront });
+    expect(sent.read).toEqual([BUILT]);
+    expect((await load(await visit(null), '/products/candle/')).data).toEqual({ storefront: file.storefront });
+    // Another market's prices are never shown: the page says the store could not be reached, under the product's title.
+    expect((await load(await visit('CA-FR'), '/products/candle/')).data).toEqual({ storefront: null, failed: true, held: file.storefront });
+    // A product the build made no page of: the host's not-found page is no answer.
+    expect((await load(await visit('US-EN'), '/products/lamp/')).data).toEqual({ storefront: null, failed: true, held: null });
+    // A host that answers every address with a page of its own.
+    storefront({ down: true, files: { [BUILT]: '<!doctype html><title>Shop</title>' } });
+    expect((await load(await visit('US-EN'), '/products/candle/')).data).toEqual({ storefront: null, failed: true, held: null });
+    // A store that answers is asked alone: the file is not read.
+    const up = storefront({ files: { [BUILT]: file } });
+    expect((await load(await visit('US-EN'), '/products/candle/')).data.storefront?.product.title).toBe('Candle');
+    expect(up.read).toEqual([]);
   });
 });

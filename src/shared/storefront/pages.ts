@@ -223,12 +223,13 @@ function summary(text: string, limit = 160): string {
 /**
  * What a storefront page says about itself: Shopify's own search title and description, then the product's or
  * collection's, then the site's. Its address is the one its handle gives, without a query, so a filtered, paged or
- * variant address names the same page. Null data (a page built while the store did not answer) asks not to be listed.
+ * variant address names the same page. Null data (a page built while the store did not answer) asks not to be listed;
+ * `held` is the title it keeps of a product or collection it cannot show, which it is still named by.
  */
-export function storefrontHead(data: StorefrontData | null, site: StorefrontSite, words: StorefrontWords): StorefrontHead {
+export function storefrontHead(data: StorefrontData | null, site: StorefrontSite, words: StorefrontWords, held = ''): StorefrontHead {
   const subject = data?.kind === 'product' ? data.product : data?.kind === 'collection' ? data.collection : null;
   const name = data?.kind === 'search' ? words.searchButton : words.storeShop;
-  const own = oneLine(subject?.seo?.title) || oneLine(subject?.title) || name;
+  const own = oneLine(subject?.seo?.title) || oneLine(subject?.title) || (data ? '' : oneLine(held)) || name;
   const title = site.name && own !== site.name ? `${own} · ${site.name}` : own;
   const description = summary(oneLine(subject?.seo?.description) || oneLine(subject?.description) || oneLine(site.description));
   const path = !data ? null : data.kind === 'product' ? cataloguePath('product', data.product.handle) : data.kind === 'collection' ? cataloguePath('collection', data.collection.handle) : storefrontPath(data.kind);

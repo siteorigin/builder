@@ -27,6 +27,8 @@ import { MARKET_DEPENDENCY } from './shopify-market';
 export const STOREFRONT_DIR = 'src/lib/siteorigin/storefront';
 /** The storefront's own sitemap, beside the site's: its addresses are the store's, known only once it is asked. */
 export const STOREFRONT_SITEMAP = 'sitemap-shop.xml';
+/** The file beside each product's and collection's page a static website's build makes, with what the store answered for it. */
+export const BUILT_FILE = 'built.json';
 /** The variable a host gives the store's private Storefront API token in. */
 export const PRIVATE_TOKEN_VARIABLE = 'SHOPIFY_STOREFRONT_PRIVATE_TOKEN';
 /** The pages of the visitor's text the storefront says, dropped from a site without one. */
@@ -73,9 +75,10 @@ const HEAD_SVELTE = `${PAGE_NOTE}<script>
 	import { storefrontHead } from './pages';
 	import { visitorText } from '../runtime/visitor-text.js';
 
-	let { data } = $props();
+	// \`title\`: what a page that cannot show its product or collection keeps of it.
+	let { data, title = '' } = $props();
 	const text = visitorText();
-	const head = $derived(storefrontHead(data, SITE, text()));
+	const head = $derived(storefrontHead(data, SITE, text(), title));
 	// The structured data as a script of its own: storefrontHead writes it so that no product's text can end it.
 	const graph = $derived(head.graph ? \`<script type="application/ld+json">\${head.graph}<\${'/'}script>\` : '');
 </script>
@@ -115,13 +118,13 @@ const HEAD_SVELTE = `${PAGE_NOTE}<script>
 /** One storefront page: its data as the route's loader gave it, and on a static website what the store says now. */
 const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script>
 	import { onMount, setContext } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import NotFound from '../runtime/NotFound.svelte';
 	import Product from '../${product}';
 	import List from '../${collection}';
 	import Head from './Head.svelte';
-	import { SITE } from './config.js';
+	import { MARKET_DEPENDENCY, SITE } from './config.js';
 	import { cataloguePath, listProps, productProps } from './index';
 	import { visitorText } from '../runtime/visitor-text.js';
 
@@ -135,6 +138,11 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 	const shown = $derived(asked && asked.of === data ? asked.now : data.storefront);
 	const missing = $derived(!!asked && asked.of === data && asked.now === null && !asked.failed);
 	const failed = $derived(!shown && (data.failed || (!!asked && asked.of === data && asked.failed)));
+	// What a page that cannot show its product keeps of it, whatever market it was answered in: its title, above the note.
+	const held = $derived.by(() => {
+		const kept = failed ? (data.held ?? data.storefront) : null;
+		return kept?.kind === 'product' ? kept.product : kept?.kind === 'collection' ? kept.collection : null;
+	});
 	// A Product details left unchosen in the template starts with this page's product, so the first answer has it. Not
 	// one built in another market than the buyer's, which it asks for in theirs instead.
 	setContext(Symbol.for('siteorigin.storefront-product'), {
@@ -145,6 +153,16 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 
 	const stop = new AbortController();
 	onMount(() => () => stop.abort());
+	// Asks the store again, as the page's address does, in the buyer's market.
+	let trying = $state(false);
+	async function retry() {
+		trying = true;
+		try {
+			await invalidate(MARKET_DEPENDENCY);
+		} finally {
+			trying = false;
+		}
+	}
 	// Only the page a visitor arrives at was built earlier: one they go on to has just asked.
 	afterNavigate(({ type }) => {
 		if (!again || type !== 'enter') return;
@@ -162,11 +180,14 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 {#if missing}
 	<NotFound />
 {:else}
-	<Head data={shown} />
+	<Head data={shown} title={held?.seo?.title || held?.title || ''} />
 	{#if !shown}
-		<section class="so-container so-store" aria-live="polite" aria-busy={!failed}>
-			<h1>{text().storeShop}</h1>
-			{#if failed}<p>{text().storeFailed}</p>{/if}
+		<section class="so-container so-store" aria-live="polite" aria-busy={!failed || trying}>
+			<h1>{held?.title || text().storeShop}</h1>
+			{#if failed}
+				<p>{text().storeFailed}</p>
+				<button type="button" class="so-btn so-btn--secondary" disabled={trying} onclick={retry}>{text().browseRetry}</button>
+			{/if}
 		</section>
 	{:else if shown.kind === 'product'}
 		{#key shown.product.id}<Product {...productProps(shown, SITE, text())} so_eager />{/key}
@@ -218,14 +239,14 @@ const pageSvelte = (product: string, collection: string) => `${PAGE_NOTE}<script
 `;
 
 /** A static website's loaders: the same questions, asked with the public token while it is built and by the browser. */
-const ASK_JS = `${NOTE}import { building } from '$app/env';
+const ASK_JS = `${NOTE}import { building, dev } from '$app/env';
 import { error } from '@sveltejs/kit';
 import { createStorefrontClient } from '../shopify/client';
 import { marketFromCookies, sameMarket } from '../shopify/market';
 import { CONNECTION, MARKET_COOKIE, MARKET_DEPENDENCY } from './config.js';
 import { loadCollection, loadProduct, loadSearch, loadShop } from './pages';
 
-// The handles the build makes pages of, in the build alone: a browser's code never holds them.
+// The handles the build makes pages of, and the market it asks in, in the build alone: a browser's code never holds them.
 const LISTED = import.meta.env.SSR && typeof __SO_CATALOG__ !== 'undefined' ? __SO_CATALOG__ : null;
 
 /**
@@ -237,12 +258,15 @@ export const replayed = !building && typeof document !== 'undefined' && !!docume
 /** The page the visitor arrived at, which the build made in the site's own market. */
 let arrived = replayed ? location.pathname : null;
 
-/** The market a page asks in: the site's own while it is built, else the buyer's when they chose one (runtime/shopify-market.svelte.js). */
-const marketNow = () => (building || typeof document === 'undefined' ? CONNECTION.market : (marketFromCookies(document.cookie, MARKET_COOKIE) ?? CONNECTION.market));
+/** The market the buyer chose (runtime/shopify-market.svelte.js), or null while they chose none. Never while it is built. */
+const chosenMarket = () => (building || typeof document === 'undefined' ? null : marketFromCookies(document.cookie, MARKET_COOKIE));
 
-/** What the store says of one page now, in \`market\` (the buyer's), or null for a product or collection it does not have. */
-export function ask(kind, { handle, url, fetch, signal, market = marketNow() }) {
-	const client = createStorefrontClient(CONNECTION, { fetch, market });
+/**
+ * What the store says of one page now, or null for a product or collection it does not have: in the buyer's market, or
+ * with \`own\` in the site's own, set or not, as the build asks.
+ */
+export function ask(kind, { handle, url, fetch, signal, own = false }) {
+	const client = createStorefrontClient(CONNECTION, { fetch, market: own ? CONNECTION.market : (chosenMarket() ?? CONNECTION.market) });
 	// While it is built, a page has no query: the browser reads its own.
 	const query = building ? new URLSearchParams() : url.searchParams;
 	const list = { after: query.get('after'), signal };
@@ -253,6 +277,38 @@ export function ask(kind, { handle, url, fetch, signal, market = marketNow() }) 
 }
 
 /**
+ * What the build was answered for one product's or collection's page, written beside it (${BUILT_FILE}/+server.js), with
+ * the market it asked in: the site's own, else the store's default as the build found it, else null for one unknown.
+ */
+export async function built(kind, { params, url, fetch }) {
+	if (!LISTED?.[kind + 's'].includes(params.handle)) error(404, 'Not built ahead');
+	const storefront = await ask(kind, { handle: params.handle, url, fetch, own: true }).catch(() => null);
+	return { kind, handle: params.handle, market: CONNECTION.market ?? LISTED.market ?? null, storefront };
+}
+
+/** Where a product's or collection's page keeps what the build was answered: beside it, whatever the site's path. */
+const builtAt = (url) => url.pathname.replace(/\\/?$/, '/') + ${js(BUILT_FILE)};
+
+/** What the build was answered for this page, or null: no page of it was built, or the host answered with something else. */
+async function builtFor(kind, handle, url, fetch) {
+	// While a site is developed, nothing is built ahead; a collection's later products are not in its first answer.
+	if (dev || (kind !== 'product' && kind !== 'collection') || (kind === 'collection' && url.searchParams.has('after'))) return null;
+	try {
+		const response = await fetch(builtAt(url));
+		const answer = response.ok ? await response.json() : null;
+		return answer?.kind === kind && answer.handle === handle && 'storefront' in answer ? answer : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Whether what the build was answered is in the market the buyer asks in: theirs when they chose none. */
+const theirs = (answer) => {
+	const chosen = chosenMarket();
+	return !chosen || sameMarket(chosen, answer.market);
+};
+
+/**
  * A page's data. One the store does not answer for while the site is built is left for the browser to ask: the build
  * goes on without the store.
  */
@@ -260,24 +316,35 @@ export async function page(kind, { params, url, fetch, depends }) {
 	depends(MARKET_DEPENDENCY);
 	const about = { handle: params.handle, url, fetch };
 	if (building) {
-		// Only the pages the build was told to make, whatever links to others: those are made in the visitor's browser.
-		if ((kind === 'product' || kind === 'collection') && !LISTED?.[kind + 's'].includes(params.handle)) error(404, 'Not built ahead');
-		return { storefront: await ask(kind, about).catch(() => null) };
+		if (kind === 'product' || kind === 'collection') {
+			// Only the pages the build was told to make, whatever links to others: those are made in the visitor's browser.
+			if (!LISTED?.[kind + 's'].includes(params.handle)) error(404, 'Not built ahead');
+			// Asked through the file beside the page, which the build writes, so a visit that cannot reach the store reads it too.
+			return { storefront: (await builtFor(kind, params.handle, url, fetch))?.storefront ?? null };
+		}
+		return { storefront: await ask(kind, { ...about, own: true }).catch(() => null) };
 	}
 	// The page the visitor arrived at starts with what the build was answered, in the site's own market, as its HTML
 	// shows it; once it has started it asks again in the buyer's (StorefrontPage's \`again\`). Every later page asks in theirs.
 	const replay = arrived !== null && url.pathname === arrived;
 	if (replay) arrived = null;
-	const buyer = marketNow();
-	const market = replay ? CONNECTION.market : buyer;
-	const storefront = await ask(kind, { ...about, market }).catch(() => undefined);
-	if (storefront === undefined) return { storefront: null, failed: true };
+	const kept = replay ? await builtFor(kind, params.handle, url, fetch) : null;
+	// Whether what this page shows first is another market's than the buyer's: never left on screen should asking again fail.
+	if (kept) return kept.storefront ? { storefront: kept.storefront, foreign: !theirs(kept) } : { storefront: null };
+	const storefront = await ask(kind, { ...about, own: replay }).catch(() => undefined);
+	if (storefront === undefined) {
+		// The store did not answer: a page the build made shows what it was answered then, in the buyer's market alone, and
+		// keeps its title in any other.
+		const answer = await builtFor(kind, params.handle, url, fetch);
+		if (answer?.storefront && theirs(answer)) return { storefront: answer.storefront };
+		return { storefront: null, failed: true, held: answer?.storefront ?? null };
+	}
 	// A page built while the store had no such product starts as its HTML does; once it has started it asks again, in the
 	// buyer's market (which may sell what the site's own does not), and the store's word then is the last one.
 	if (storefront === null && replay) return { storefront: null };
 	if (storefront === null) error(404, 'Not found');
-	// Whether what this page shows first is another market's than the buyer's: never left on screen should asking again fail.
-	return { storefront, foreign: replay && market !== buyer && !sameMarket(market, buyer) };
+	const chosen = chosenMarket();
+	return { storefront, foreign: replay && !!chosen && !sameMarket(CONNECTION.market, chosen) };
 }
 `;
 
@@ -425,11 +492,27 @@ const routePage = (kind: RouteKind, node: boolean) =>
 <StorefrontPage {data} {again} />
 `;
 
+/**
+ * What the build was answered for a page, written as a file beside it once the page asks for it while it is made: one
+ * question to the store for both, and what a visit that cannot reach the store reads (ask.js).
+ */
+const builtRoute = (kind: CatalogueKind) => `${NOTE}import { json } from '@sveltejs/kit';
+import { built } from 'LIB/ask.js';
+
+export const prerender = true;
+export const trailingSlash = 'never';
+
+export const GET = async (event) => json(await built(${js(kind)}, event));
+`;
+
 function routeModules(kind: RouteKind, node: boolean): Array<[file: string, source: string]> {
   if (node) return [['+page.server.js', `${NOTE}import { page } from 'LIB/storefront.server.js';\n\nexport const prerender = false;\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
   const out: Array<[string, string]> = [['+page.js', `${NOTE}import { page } from 'LIB/ask.js';\n\nexport const load = (event) => page(${js(kind)}, event);\n`]];
-  // The handles are the build's alone: in a module of their own, they are never sent to a browser.
-  if (kind === 'product' || kind === 'collection') out.push(['+page.server.js', `${NOTE}import { CATALOG } from 'LIB/catalog.server.js';\n\n// The pages this build makes.\nexport const prerender = true;\n\nexport const entries = () => CATALOG.${kind}s.map((handle) => ({ handle }));\n`]);
+  if (kind === 'product' || kind === 'collection') {
+    // The handles are the build's alone: in a module of their own, they are never sent to a browser.
+    out.push(['+page.server.js', `${NOTE}import { CATALOG } from 'LIB/catalog.server.js';\n\n// The pages this build makes.\nexport const prerender = true;\n\nexport const entries = () => CATALOG.${kind}s.map((handle) => ({ handle }));\n`]);
+    out.push([`${BUILT_FILE}/+server.js`, builtRoute(kind)]);
+  }
   return out;
 }
 
@@ -466,7 +549,7 @@ export function addStorefront(state: ProjectState, files: Map<string, string>, f
   }
   for (const { kind, dir } of ROUTES) {
     if (kind in STOREFRONT_PAGES && files.has(parts.pageFile(STOREFRONT_PAGES[kind as keyof typeof STOREFRONT_PAGES]))) continue;
-    const route = (name: string, source: string) => files.set(`${dir}/${name}`, fromRoute(dir, source));
+    const route = (name: string, source: string) => files.set(`${dir}/${name}`, fromRoute(`${dir}/${name}`.replace(/\/[^/]+$/, ''), source));
     route('+page.svelte', routePage(kind, node));
     for (const [name, source] of routeModules(kind, node)) route(name, source);
   }
