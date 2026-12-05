@@ -762,7 +762,7 @@ export function typedText(op: EditOperation): string | null {
       const typed = typedIntegration(op);
       if (!typed) return null;
       const given = (o.integrations as Record<string, Record<string, unknown> | null>)[typed.id];
-      return given === null ? '' : shownValue(given?.[typed.key]);
+      return given === null ? '' : settingsText(typed, given ?? {});
     }
     // One custom field's value.
     if (key === 'values') {
@@ -779,16 +779,22 @@ export function typedText(op: EditOperation): string | null {
 }
 
 /**
- * The one integration setting an edit of the integrations types: the setting it gives, or its first (the one it is
- * added by) when it gives several or removes it. None when it changes more than one integration.
+ * The integration settings an edit of the integrations types: those it gives (a script address gives two), or its first
+ * (the one it is added by) when it removes it. None when it changes more than one integration.
  */
-function typedIntegration(op: EditOperation): { id: IntegrationId; key: string } | null {
+function typedIntegration(op: EditOperation): { id: IntegrationId; keys: string[] } | null {
   if (op.type !== 'site.update' || !op.integrations) return null;
   const ids = Object.keys(op.integrations).filter((k) => (op.integrations as Record<string, unknown>)[k] !== undefined);
   const id = ids.length === 1 ? ids[0] : undefined;
   if (!isIntegrationId(id)) return null;
   const given = Object.keys(op.integrations[id] ?? {}).filter((k) => (op.integrations![id] as Record<string, unknown>)[k] !== undefined);
-  return { id, key: given.length === 1 ? given[0] : integration(id).fields[0].key };
+  return { id, keys: given.length ? given : [integration(id).fields[0].key] };
+}
+
+/** Those settings' values as one text, the empty ones left out. */
+function settingsText({ keys }: { keys: string[] }, settings: unknown): string | null {
+  const values = keys.map((key) => shownValue((settings as Record<string, unknown>)[key]));
+  return values.every((v) => v === null) ? null : values.filter(Boolean).join(', ');
 }
 
 /** What the field `op` writes holds, as read by `readField`, as text to show the author ("" when empty). */
@@ -805,11 +811,11 @@ export function shownField(op: EditOperation, read: unknown): string | null {
     }
   }
   else if (op.type === 'site.update' && op.integrations) {
-    // An integration is shown by the setting typed for it, or nothing once it was removed.
+    // An integration is shown by the settings typed for it, or nothing once it was removed.
     const typed = typedIntegration(op);
     const own = (o.integrations && typeof o.integrations === 'object' ? o.integrations : {}) as Record<string, unknown>;
     const settings = typed ? own[typed.id] : undefined;
-    v = typed && settings && typeof settings === 'object' ? (settings as Record<string, unknown>)[typed.key] : undefined;
+    v = typed && settings && typeof settings === 'object' ? (settingsText(typed, settings) ?? undefined) : undefined;
   } else if (op.type === 'site.update' && op.crawlerPolicy) {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);

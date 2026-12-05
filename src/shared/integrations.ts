@@ -42,6 +42,10 @@ export interface IntegrationField {
   missing?: string;
   /** It may be the site's own domain, which Site settings suggests. */
   siteDomain?: true;
+  /** An address can be pasted here and is reduced to what is kept, so only that, never what is typed, has to fit `max`. */
+  takesAddress?: true;
+  /** The other settings a value pasted here names, by their keys ("" for one to be left empty), or null for none. */
+  fills?(v: unknown): Record<string, string> | null;
   /** The value as it is kept: without the space around it, in the form the service uses. */
   text(v: unknown): string;
   /** Why a value (as `text` keeps it, and not empty) cannot be used, or null when it can. */
@@ -131,21 +135,29 @@ const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://r
 /** A Plausible script ID: its site's own script is …/js/pa-<id>.js. Opaque, so its case is kept. */
 const PLAUSIBLE_ID = /^pa-[A-Za-z0-9_-]{6,64}$/;
 /**
+ * A Plausible script's address (…/js/pa-<id>.js, https:// added when it was left out): its ID, and the origin it is
+ * served from, "" for plausible.io's own. Null for anything else.
+ */
+function plausibleScript(v: unknown): { id: string; host: string } | null {
+  const t = trimmed(v);
+  try {
+    const url = new URL(/^https?:\/\//i.test(t) ? t : `https://${t.replace(/^\/\//, '')}`);
+    const id = /^\/js\/(pa-[A-Za-z0-9_-]+)(?:\.js)?$/.exec(url.pathname)?.[1];
+    if (!id) return null;
+    url.hostname = url.hostname.replace(/\.$/, '');
+    return { id, host: url.origin === PLAUSIBLE_HOST || url.hostname === new URL(PLAUSIBLE_HOST).hostname ? '' : url.origin };
+  } catch {
+    return null;
+  }
+}
+/**
  * What is typed for Plausible's site, as kept: a script ID as it is (one pasted as its script's address reduced to the
- * ID), anything else a domain (hostText).
+ * ID, the address's host going to the custom domain), anything else a domain (hostText).
  */
 function plausibleSiteText(v: unknown): string {
   const t = trimmed(v);
   if (PLAUSIBLE_ID.test(t)) return t;
-  if (/^https?:\/\//i.test(t)) {
-    try {
-      const id = /^\/js\/(pa-[A-Za-z0-9_-]+)(?:\.js)?$/.exec(new URL(t).pathname)?.[1];
-      if (id) return id;
-    } catch {
-      // Not an address: read as a domain below.
-    }
-  }
-  return hostText(t);
+  return plausibleScript(t)?.id ?? hostText(t);
 }
 
 /** The integrations Builder offers, in the order Site settings lists them. */
@@ -185,6 +197,12 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: 'example.com',
         max: 253,
         missing: 'Enter the site’s domain as you added it in Plausible, or the script ID from its snippet.',
+        takesAddress: true,
+        // Only a whole script ID's address says where the script is served from.
+        fills: (v) => {
+          const script = plausibleScript(v);
+          return script && PLAUSIBLE_ID.test(script.id) ? { host: script.host } : null;
+        },
         text: plausibleSiteText,
         problem: (v) => (PLAUSIBLE_ID.test(v) || (HOST.test(v) && v.includes('.')) ? null : 'Enter the domain as Plausible knows the site (example.com), or the script ID from its snippet (pa-…).')
       },
@@ -195,6 +213,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: PLAUSIBLE_HOST,
         max: ADDRESS_MAX,
         optional: true,
+        takesAddress: true,
         text: addressText,
         problem: (v) => addressProblem(v, 'Plausible')
       }
@@ -233,6 +252,7 @@ export const INTEGRATIONS: readonly Integration[] = [
         placeholder: UMAMI_HOST,
         max: ADDRESS_MAX,
         optional: true,
+        takesAddress: true,
         text: addressText,
         problem: (v) => addressProblem(v, 'Umami')
       }
