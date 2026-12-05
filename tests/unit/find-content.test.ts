@@ -512,7 +512,7 @@ describe('what replacing keeps safe', () => {
     expect(unique.components[(unique.pages[contact.id].nodes[formId] as InstanceNode).definitionId].owner).toBe('project');
     // The project keeps submission keys only for the theme's own form, so nothing in a copy changes from here.
     expect(findContent(added.state, 'enquiries')).toEqual([]);
-    expect(findContent(unique, 'enquiries').map((m) => [m.field.label, !!m.blocked])).toEqual([['Netlify form name', true]]);
+    expect(findContent(unique, 'enquiries').map((m) => [m.field.label, !!m.blocked])).toEqual([['Form name', true]]);
     const send = findContent(unique, 'Send message');
     expect(send.map((m) => [m.field.label, !!m.blocked])).toEqual([['Button label', true]]);
     expect(planReplace(unique, send, 'Book')).toMatchObject({ operations: [], skipped: 1 });
