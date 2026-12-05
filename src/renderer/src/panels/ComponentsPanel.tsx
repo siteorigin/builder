@@ -150,9 +150,9 @@ export function ComponentsPanel() {
           In use
         </button>
       );
-      // Narrowed by a search or filter to nothing, the group goes, unless its own toggle is on: it stays to be turned off.
-      if (!g.rows.length && searched && !themeInUse) return null;
-      return section(g, g.rows.length ? list(g) : <p className="cmp-note">{searched ? 'None of the theme’s components in use match.' : 'None of the theme’s components are in use on this site.'}</p>, toggle);
+      // Kept even when nothing in it matches, so its toggle never goes from under the keyboard: it says so instead.
+      const none = !searched ? 'None of the theme’s components are in use on this site.' : themeInUse ? 'None of the theme’s components in use match.' : 'None of the theme’s components match.';
+      return section(g, g.rows.length ? list(g) : <p className="cmp-note">{none}</p>, toggle);
     }
     return g.rows.length ? section(g, list(g)) : null;
   };
@@ -197,22 +197,19 @@ export function ComponentsPanel() {
         ))}
       </div>
       <div className="panel-body cmp-body">
-        {nothingFound ? (
-          <>
-            <div className="cmp-empty" data-empty="search" role="status">
-              <p>No components match{q.trim() ? ` “${q.trim()}”` : ''}.</p>
-              <div className="cmp-empty-actions">
-                <button className="btn btn-sm" onClick={clear}>
-                  Clear
-                </button>
-              </div>
+        {nothingFound && (
+          <div className="cmp-empty" data-empty="search" role="status">
+            <p>No components match{q.trim() ? ` “${q.trim()}”` : ''}.</p>
+            <div className="cmp-empty-actions">
+              <button className="btn btn-sm" onClick={clear}>
+                Clear
+              </button>
             </div>
-            {/* The theme's own toggle stays to be turned off on its own, without clearing the search. */}
-            {themeInUse && groups.filter((g) => g.id === 'theme').map(group)}
-          </>
-        ) : (
-          groups.map(group)
+          </div>
         )}
+        {/* Drawn whether or not anything matched: a group with nothing to show draws nothing, but the theme's, whose
+            toggle stays where it was (keeping focus). */}
+        {groups.map(group)}
       </div>
     </div>
   );

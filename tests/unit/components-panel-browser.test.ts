@@ -147,13 +147,13 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
   it('searches names, descriptions, tags and categories, the personal library’s included', async () => {
     await load(withComponents());
     await search().fill('promo');
-    await expect.poll(groupNames).toEqual(['Your components']);
+    await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
     expect(await cards('Your components')).toEqual(['Promo']);
     await search().fill('opening band');
-    await expect.poll(groupNames).toEqual(['Your components']);
+    await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
     expect(await cards('Your components')).toEqual(['Hero band']);
     await search().fill('zebrine');
-    await expect.poll(groupNames).toEqual(['Saved across projects']);
+    await expect.poll(groupNames).toEqual(['Theme components', 'Saved across projects']);
     expect(await cards('Saved across projects')).toEqual(['Zebra band']);
     // Its category, by the word the editor shows for it (commerce is Shop).
     await search().fill('shop');
@@ -172,8 +172,9 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await expect.poll(() => cards('Your components')).toEqual(['Badge', 'Hero band']);
     expect(await cards('Saved across projects')).toEqual(['Zebra band']);
     await filter('Made with AI').click();
-    await expect.poll(groupNames).toEqual(['Your components']);
+    await expect.poll(groupNames).toEqual(['Your components', 'Theme components']);
     expect(await cards('Your components')).toEqual(['Hero band']);
+    expect(await page.locator('.cmp-group[data-group="theme"] .cmp-note').textContent()).toBe('None of the theme’s components match.');
     await filter('All').click();
     await expect.poll(groupNames).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
     await page.context().close();
@@ -253,8 +254,14 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     await themeToggle().click();
     await search().fill('nothing like this');
     await expect.poll(groupNames).toEqual(['Theme components']);
-    await themeToggle().click();
-    await expect.poll(groupNames).toEqual([]);
+    await themeToggle().focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => themeToggle().getAttribute('aria-pressed')).toBe('false');
     expect(await search().inputValue()).toBe('nothing like this');
+    expect(await page.locator('.cmp-empty[data-empty="search"]').count()).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => themeToggle().getAttribute('aria-pressed')).toBe('true');
+    // The toggle keeps focus throughout, never dropping it to the page (where Delete would act on the canvas).
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('In use');
   });
 });
