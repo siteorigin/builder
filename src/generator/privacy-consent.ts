@@ -21,7 +21,7 @@ import { CONSENT_CHOICE_ATTR, CONSENT_CHOICE_EVENT, TURNSTILE_BOX_ATTR, showsTur
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
  * remembered for 180 days under the project's own key (and its published path), with a fingerprint of what waits: adding an analytics service,
  * or changing one, asks again. Opened again from its button, the banner shows the choice in force and closes without
- * changing it. Withdrawing consent expires Google Analytics' cookies and reloads the page, so what loaded stops. The editor's preview has
+ * changing it. Withdrawing consent tells Microsoft Clarity no, expires Google Analytics' and Clarity's cookies, and reloads the page, so what loaded stops. The editor's preview has
  * none of it, as it has no integrations or head code.
  */
 
@@ -122,10 +122,15 @@ export function consentScript(key: string, policy: string): string {
 			if (value === 'reject') cookie(NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax');
 		}
 	};
-	// Google Analytics' cookies: a withdrawal expires those this page can see wherever they may have been set, on the
-	// host or a domain above it, at the root or along the page's path, so none is sent once the page reloads.
-	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/;
+	// Google Analytics' and Microsoft Clarity's cookies: a withdrawal expires those this page can see wherever they may
+	// have been set, on the host or a domain above it, at the root or along the page's path, so none is sent once the
+	// page reloads.
+	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?|_clck|_clsk)$/;
 	const forget = () => {
+		// Clarity, loaded on this page, hears the no first (its Consent API v2), so it stops keeping the visitor's session.
+		try {
+			if (typeof window.clarity === 'function') window.clarity('consentv2', { ad_Storage: 'denied', analytics_Storage: 'denied' });
+		} catch {}
 		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n)));
 		if (!names.size) return;
 		const paths = ['/'], domains = [''], parts = location.hostname.split('.');

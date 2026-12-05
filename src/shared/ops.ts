@@ -1106,6 +1106,7 @@ export const OPERATION_SCHEMAS = {
         plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.' }).describe('Plausible Analytics (no cookies).'),
         umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.' }).describe('Umami (no cookies).'),
         cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
+        clarity: integrationOp('clarity', { projectId: 'Clarity project ID, e.g. "abcde12345".' }).describe('Microsoft Clarity: heatmaps and session recordings (sets cookies).'),
         googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).')
       })
       .strict()
