@@ -809,9 +809,10 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await page.locator('.cw-preview-what', { hasText: 'with its saved defaults' }).waitFor();
     const prepared = (await calls()).filter((c) => c[0] === 'prepare');
     expect(prepared.slice(-2)).toEqual([['prepare', def.id, { assumedMinutes: 8 }], ['prepare', def.id]]);
-    // The preview is shown, not an error in its place.
+    // The preview is shown, not an error in its place. (What the stub page throws once loaded is said over the frame,
+    // in the overlay, which is not one.)
     await page.waitForFunction(`document.querySelector('.cw-preview iframe')?.getAttribute('src') === ${json(`${PREVIEW}/__preview/${def.id}`)}`);
-    expect(await page.locator('.cw-preview [role="alert"]').count()).toBe(0);
+    expect(await page.locator('.cw-preview [role="alert"]:not(.over)').count()).toBe(0);
   });
 
   it('keeps property labels, code names and component names whole in the Properties tab (#3154)', async () => {
