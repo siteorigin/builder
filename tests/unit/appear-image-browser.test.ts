@@ -1,17 +1,18 @@
 /**
- * Images settling in (#3493) in real headless browsers: a page with settling images, prerendered as the exported site
+ * Images settling in (#3493) and revealing (#3501) in real headless browsers: a page with settling images, prerendered as the exported site
  * renders it, with its generated stylesheets and observer, served from its own origin so each picture's response can
  * be held or fail. An image on screen at load shows at once; one below waits until it is in view and its picture has
  * loaded, then fades in while it eases to its size inside a frame that never moves; one that fails shows at once.
  * The frame takes the box the image has without an entrance, and nothing is hidden without JavaScript or for a
- * visitor who asks for reduced motion.
+ * visitor who asks for reduced motion. A revealing image uncovers from its edge while the photo and its frame hold
+ * still.
  */
 import { existsSync } from 'node:fs';
 import { crc32, deflateSync } from 'node:zlib';
 import { chromium, webkit, type Browser, type BrowserContextOptions, type BrowserType, type Page, type Route } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
-import type { AssetRecord, ComponentDefinition, ImageNode, InstanceNode, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ImageAppearPreset, ImageNode, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
 import { P, prop } from '@catalogue/dsl';
@@ -49,12 +50,12 @@ const picture = (id: string): AssetRecord => ({ id, name: id, file: `static/asse
 /**
  * A blank site whose Home shows a lead section as tall as the screen with a photo on it, then three photo cards far
  * below, each in a framed card style (full width, 4:3, cropped, rounded): one whose picture the test holds, one
- * whose picture fails, and one that loads as usual. With `settle`, every photo settles in.
+ * whose picture fails, and one that loads as usual. Every photo takes `preset` (none without one), but the wide one,
+ * which takes `wide`.
  */
-function site(settle: boolean): ProjectState {
+function site(preset: ImageAppearPreset | null, wide: ImageAppearPreset | null = preset): ProjectState {
   const s = createStarterState('blank', 'Settle Studio', false);
   for (const id of ['lead', 'held', 'broken', 'plain', 'capped', 'wide', 'stalled']) s.assets.assets[id] = picture(id);
-  const appear = settle ? { appear: 'settle' as const } : {};
   const lead = projectDesign(s, {
     componentId: 'project.lead',
     name: 'Lead',
@@ -77,8 +78,8 @@ function site(settle: boolean): ProjectState {
   // bottom; and a ratio other than its picture's own.
   const card = cardOf('framed', { width: 'fill', aspectRatio: '4 / 3', objectPosition: '20% 50%' });
   const capped = cardOf('capped', { width: '400px', maxHeight: '240px', objectPosition: '50% 100%' });
-  const wide = cardOf('wide', { width: 'fill', aspectRatio: '16 / 9' });
-  for (const def of [lead, card, capped, wide]) Object.assign(def.tree!.nodes.photo as ImageNode, appear);
+  const wideCard = cardOf('wide', { width: 'fill', aspectRatio: '16 / 9' });
+  for (const [def, appear] of [[lead, preset], [card, preset], [capped, preset], [wideCard, wide]] as const) if (appear) (def.tree!.nodes.photo as ImageNode).appear = appear;
   const home = s.pages[s.site.homePageId];
   const place = (def: ComponentDefinition, asset: string) => {
     const placed: InstanceNode = makeInstance(def, { photo: { assetId: asset, alt: `${asset} photo` } });
@@ -90,14 +91,14 @@ function site(settle: boolean): ProjectState {
   place(card, 'broken');
   place(card, 'plain');
   place(capped, 'capped');
-  place(wide, 'wide');
+  place(wideCard, 'wide');
   place(card, 'stalled');
   return s;
 }
 
 /** The page as visitors get it, and its stylesheets. */
-async function page(settle: boolean): Promise<{ body: string; css: string }> {
-  const s = site(settle);
+async function page(preset: ImageAppearPreset | null, wide?: ImageAppearPreset | null): Promise<{ body: string; css: string }> {
+  const s = site(preset, wide);
   const files = generateProject(s);
   // The site's stylesheets, and the generated components' own styles, as SvelteKit bundles them.
   const own = [...files].filter(([path]) => path.endsWith('.svelte')).map(([path, source]) => compile(source, { filename: path, generate: 'client', css: 'external' }).css?.code ?? '');
@@ -107,14 +108,15 @@ async function page(settle: boolean): Promise<{ body: string; css: string }> {
 
 let settled = { body: '', css: '' };
 let still = { body: '', css: '' };
+let revealed = { body: '', css: '' };
 
 beforeAll(async () => {
-  [settled, still] = await Promise.all([page(true), page(false)]);
+  [settled, still, revealed] = await Promise.all([page('settle'), page(null), page('reveal', 'reveal-left-settle')]);
 }, 60_000);
 
 describe('a settling image, prerendered', () => {
   it('sits in a frame that is the image to the page, with the preset on the picture inside it', () => {
-    const frames = settled.body.match(/<picture class="so-img so-img-frame [^"]*"[^>]*>\s*<img [^>]*>/g) ?? [];
+    const frames = settled.body.match(/<span class="so-img so-img-frame [^"]*"[^>]*>(?:\s|<!--[^>]*-->)*<picture class="so-img-mask[^"]*">(?:\s|<!--[^>]*-->)*<img [^>]*>/g) ?? [];
     expect(frames).toHaveLength(7);
     for (const frame of frames) {
       expect(frame).toMatch(/<img [^>]*data-appear="settle"/);
@@ -126,19 +128,21 @@ describe('a settling image, prerendered', () => {
     expect(frames.slice(1).every((f) => /loading="lazy"/.test(f))).toBe(true);
     expect(still.body).not.toContain('so-img-frame');
     expect(still.body).not.toContain('data-appear');
+    expect(revealed.body.match(/<img [^>]*data-appear="reveal"/g)).toHaveLength(6);
+    expect(revealed.body).toMatch(/<img [^>]*alt="wide photo"[^>]*data-appear="reveal-left-settle"|<img [^>]*data-appear="reveal-left-settle"[^>]*alt="wide photo"/);
   });
 });
 
-if (!ENGINES.length) describe.skip('settling images in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
+if (!ENGINES.length) describe.skip('entering images in a browser (needs Chromium or WebKit)', () => it('runs in a browser', () => {}));
 
-type Read = { state: string | null; opacity: string; animation: string; transform: string; frame: number[]; image: number[]; overflow: string; fit: string };
+type Read = { state: string | null; opacity: string; animation: string; transform: string; frame: number[]; mask: number[]; maskTransform: string; image: number[]; overflow: string; fit: string };
 const img = (asset: string) => `document.querySelector('img[alt="${asset} photo"]')`;
 /** The image's entrance state, opacity, animation and scale, and its frame's box and its own (left, top, width, height). */
 const READ = (asset: string) =>
-  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); return { state: el.getAttribute('data-appear-state'), opacity: cs.opacity, animation: cs.animationName, transform: cs.transform, frame: box(el.parentElement.getBoundingClientRect()), image: box(el.getBoundingClientRect()), overflow: getComputedStyle(el.parentElement).overflow, fit: cs.objectFit + ' ' + cs.objectPosition }; })()`;
+  `(() => { const el = ${img(asset)}; const cs = getComputedStyle(el); const box = (r) => [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); const frame = el.closest('.so-img-frame') ?? el; return { state: el.getAttribute('data-appear-state'), opacity: cs.opacity, animation: cs.animationName, transform: cs.transform, frame: box(frame.getBoundingClientRect()), mask: box(el.parentElement.getBoundingClientRect()), maskTransform: getComputedStyle(el.parentElement).transform, image: box(el.getBoundingClientRect()), overflow: getComputedStyle(frame).overflow, fit: cs.objectFit + ' ' + cs.objectPosition }; })()`;
 const stateOf = (asset: string) => `${img(asset)}.getAttribute('data-appear-state')`;
 
-describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, engine) => {
+describe.each(ENGINES)('entering images in %s', { timeout: 20_000 }, (_name, engine) => {
   let browser: Browser;
 
   beforeAll(async () => {
@@ -176,9 +180,9 @@ describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, eng
   }
   const read = (page: Page, asset: string) => page.evaluate<Read>(READ(asset));
 
-  it('gives the frame the box the image has without an entrance', async () => {
+  it.each([['settling', () => settled], ['revealing', () => revealed]])('gives the frame of a %s image the box the image has without an entrance', async (_kind, which) => {
     const plain = await open({ which: still, script: false });
-    const framed = await open({ script: false });
+    const framed = await open({ which: which(), script: false });
     try {
       for (const asset of ['lead', 'held', 'plain', 'capped', 'wide']) {
         const box = await plain.page.evaluate<number[]>(`(() => { const r = ${img(asset)}.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((n) => Math.round(n * 10) / 10); })()`);
@@ -186,6 +190,7 @@ describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, eng
         expect(now.frame, asset).toEqual(box);
         // The picture fills its frame, which clips it, so its fit and focus crop it as they crop the bare image.
         expect(now.image, asset).toEqual(box);
+        expect(now.mask, asset).toEqual(box);
         expect(now.fit, asset).toEqual(await plain.page.evaluate<string>(`(() => { const cs = getComputedStyle(${img(asset)}); return cs.objectFit + ' ' + cs.objectPosition; })()`));
         expect(now.overflow).toBe('clip');
       }
@@ -198,9 +203,112 @@ describe.each(ENGINES)('settling images in %s', { timeout: 20_000 }, (_name, eng
   });
 
   it('shows every image without JavaScript', async () => {
-    const { page, release, close } = await open({ script: false });
+    for (const which of [settled, revealed]) {
+      const { page, release, close } = await open({ which, script: false });
+      try {
+        for (const asset of ['lead', 'held', 'plain', 'wide']) expect(await read(page, asset)).toMatchObject({ state: null, opacity: '1', animation: 'none', transform: 'none', maskTransform: 'none' });
+      } finally {
+        release();
+        await close();
+      }
+    }
+  });
+
+  it('shows every image in print, where nothing is armed to move', async () => {
+    const { page, release, close } = await open({ which: revealed });
     try {
-      for (const asset of ['lead', 'held', 'plain']) expect(await read(page, asset)).toMatchObject({ state: null, opacity: '1', animation: 'none', transform: 'none' });
+      await page.emulateMedia({ media: 'print' });
+      for (const asset of ['held', 'plain', 'wide']) expect(await read(page, asset)).toMatchObject({ opacity: '1', animation: 'none', transform: 'none', maskTransform: 'none' });
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  /** The image's and its <picture>'s entrances held at `ms` into their run, so both are read at one moment. */
+  const holdAt = (page: Page, asset: string, ms: number) =>
+    page.evaluate(`(() => { const el = ${img(asset)}; for (const a of document.getAnimations()) if (a.effect && (a.effect.target === el || a.effect.target === el.parentElement)) { a.pause(); a.currentTime = ${ms}; } })()`);
+  /** What is drawn at a point inside the image's frame, `x` and `y` of its width and height from its top left. */
+  const drawnAt = (page: Page, asset: string, x: number, y: number) =>
+    page.evaluate<string>(`(() => { const el = ${img(asset)}; el.closest('.so-img-frame').scrollIntoView({ block: 'center', behavior: 'instant' }); const r = el.closest('.so-img-frame').getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width * ${x}, r.top + r.height * ${y}); return hit === el ? 'image' : hit ? hit.tagName.toLowerCase() : 'nothing'; })()`);
+
+  it('reveals an image from its bottom edge once it is in view and loaded, while the photo and its frame hold still', async () => {
+    const { page, release, close } = await open({ which: revealed });
+    try {
+      expect(await read(page, 'lead')).toMatchObject({ state: null, opacity: '1', animation: 'none', maskTransform: 'none' });
+      const before = await read(page, 'held');
+      expect(before).toMatchObject({ state: 'waiting', opacity: '0' });
+      await page.evaluate(`${img('held')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForTimeout(300);
+      expect((await read(page, 'held')).state).toBe('waiting');
+      release();
+      await page.waitForFunction(`${stateOf('held')} === 'running'`);
+      const start = await read(page, 'held');
+      await holdAt(page, 'held', 300);
+      const now = await read(page, 'held');
+      // No fade: what shows is drawn at full strength, and the <picture> still covering starts its stagger with it.
+      expect(now).toMatchObject({ state: 'running', opacity: '1', animation: 'so-appear-reveal-bottom' });
+      const [frame, mask, image] = [now.frame, now.mask, now.image];
+      expect(frame).toEqual(before.frame);
+      expect(start.frame).toEqual(before.frame);
+      // The <picture> has come part of the way up; the photo inside it sits exactly where the frame is.
+      expect(mask[1]).toBeGreaterThan(frame[1] + 1);
+      expect(mask[1]).toBeLessThan(frame[1] + frame[3] - 1);
+      expect(mask[0]).toBe(frame[0]);
+      for (const i of [0, 1, 2, 3]) expect(Math.abs(image[i] - frame[i]), `image ${i}`).toBeLessThanOrEqual(0.5);
+      // The bottom shows; the top is still covered.
+      expect(await drawnAt(page, 'held', 0.5, 0.95)).toBe('image');
+      expect(await drawnAt(page, 'held', 0.5, 0.05)).not.toBe('image');
+      await page.evaluate(`(() => { for (const a of document.getAnimations()) a.play(); })()`);
+      await page.waitForFunction(`${stateOf('held')} === null`, undefined, { timeout: 5_000 });
+      const after = await read(page, 'held');
+      expect(after).toMatchObject({ state: null, opacity: '1', animation: 'none', transform: 'none', maskTransform: 'none' });
+      expect(after.frame).toEqual(before.frame);
+      expect(after.mask).toEqual(before.frame);
+      expect(after.image).toEqual(before.frame);
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('reveals from the left, settling in as it uncovers', async () => {
+    const { page, release, close } = await open({ which: revealed });
+    try {
+      release();
+      const before = await read(page, 'wide');
+      await page.evaluate(`${img('wide')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForFunction(`${stateOf('wide')} === 'running'`);
+      await holdAt(page, 'wide', 300);
+      const now = await read(page, 'wide');
+      expect(now).toMatchObject({ opacity: '1', animation: 'so-appear-reveal-left-settle' });
+      expect(now.frame).toEqual(before.frame);
+      // The <picture> comes in from the left; the photo inside, larger than its frame, eases towards it.
+      expect(now.mask[0]).toBeLessThan(now.frame[0] - 1);
+      expect(now.mask[1]).toBe(now.frame[1]);
+      expect(now.image[2]).toBeGreaterThan(now.frame[2]);
+      expect(Math.abs(now.image[0] + now.image[2] / 2 - (now.frame[0] + now.frame[2] / 2))).toBeLessThanOrEqual(0.5);
+      expect(await drawnAt(page, 'wide', 0.05, 0.5)).toBe('image');
+      expect(await drawnAt(page, 'wide', 0.95, 0.5)).not.toBe('image');
+    } finally {
+      release();
+      await close();
+    }
+  });
+
+  it('shows a revealing image at once when its picture fails, and arms none for reduced motion', async () => {
+    const reduced = await open({ which: revealed, reducedMotion: 'reduce' });
+    try {
+      for (const asset of ['held', 'plain', 'wide']) expect(await read(reduced.page, asset)).toMatchObject({ state: null, opacity: '1', animation: 'none', maskTransform: 'none' });
+    } finally {
+      reduced.release();
+      await reduced.close();
+    }
+    const { page, release, close } = await open({ which: revealed });
+    try {
+      await page.evaluate(`${img('broken')}.scrollIntoView({ block: 'center' })`);
+      await page.waitForFunction(`${stateOf('broken')} === null`, undefined, { timeout: 5_000 });
+      expect(await read(page, 'broken')).toMatchObject({ opacity: '1', animation: 'none', maskTransform: 'none' });
     } finally {
       release();
       await close();

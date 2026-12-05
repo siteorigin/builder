@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElementRef, ImageNode, InstanceNode, ProjectState } from '@shared/types';
+import { IMAGE_APPEAR_PRESETS } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { executeTool, FOCUSED_WINDOW_TOKENS, toolsForRun, type ToolHost } from '@agent/tools';
@@ -190,7 +191,7 @@ describe('choosing the definition tools', () => {
   it('sets and clears the settle-in entrance of an image in the design (#3493)', async () => {
     const { session, id } = await hero();
     const image = Object.values(session.state.components[id].tree!.nodes).find((n) => n.kind === 'image')!;
-    expect(prop(tool(definitionTools(session.state, { definitionId: id, nodeId: image.id })!, 'edit_definition_node'), 'content', 'appear').enum).toEqual(['', 'settle']);
+    expect(prop(tool(definitionTools(session.state, { definitionId: id, nodeId: image.id })!, 'edit_definition_node'), 'content', 'appear').enum).toEqual(['', ...IMAGE_APPEAR_PRESETS]);
     const host = hostFor(session, authorityOf(session.state, id, null));
     const nodeNow = () => session.state.components[id].tree!.nodes[image.id] as ImageNode;
     expect((await run(host, 'edit_definition_node', { nodeId: image.id, content: { appear: 'settle' } })).ok).toBe(true);
