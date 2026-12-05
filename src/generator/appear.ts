@@ -33,10 +33,10 @@ const IMAGE_WAIT_MS = 2500;
 const FONT_WAIT_MS = 2500;
 
 /** The longest stagger, in steps: later items that enter together start with the last of them. */
-const MAX_STAGGER = 4;
+export const MAX_STAGGER = 4;
 /** The longest an entrance waits (`data-appear-delay`), in steps, and the most it waits in all, its stagger included. */
 export const MAX_DELAY = 3;
-const MAX_STEP = 6;
+export const MAX_STEP = 6;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;

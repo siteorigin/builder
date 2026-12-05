@@ -52,6 +52,7 @@ const made = {
 	ticker: marquee(document.getElementById('ticker'), window.__tickerOptions ?? { paused: false })
 };
 window.__made = made;
+window.__motion = { reveal, revealWords };
 // The heading's text node, as the component holds it to update it (Svelte's set_text).
 window.__text = document.getElementById('heading').firstChild;
 window.__ready = true;`;
@@ -208,6 +209,43 @@ describe.each(ENGINES)('the motion helpers in %s', { timeout: 20_000 }, (name, e
       expect(await named(page, 'Kitchens that work')).toBe(1);
       expect((await traces(page)).words).toBe(0);
       expect(await read(page, '#heading')).toMatchObject({ opacity: '1', animation: 'none' });
+    } finally {
+      await close();
+    }
+  });
+
+  it('takes the entrances’ direction, delay and effect names, waiting no longer than they do', async () => {
+    // Each below the screen, called as a component's use: would be, with its options.
+    const { page, close } = await open({
+      before: `for (const id of ['down', 'subtle', 'late', 'capped', 'slow']) document.getElementById('seen').after(Object.assign(document.createElement(id === 'slow' ? 'h3' : 'div'), { id, className: 'box', textContent: id === 'slow' ? 'Words that wait their turn' : id, style: 'position: absolute; top: 1500px; left: 0' }));`
+    });
+    try {
+      await page.evaluate(`(() => {
+	const { reveal, revealWords } = window.__motion;
+	window.__extra = [
+		reveal(document.getElementById('down'), { from: 'above' }),
+		reveal(document.getElementById('subtle'), { effect: 'scale-subtle', delay: 1 }),
+		reveal(document.getElementById('late'), { effect: 'fade', from: 'above', delay: 2 }),
+		reveal(document.getElementById('capped'), { delay: 9 }),
+		revealWords(document.getElementById('slow'), { delay: 2 })
+	];
+})()`);
+      await page.waitForFunction(`['down', 'subtle', 'late', 'capped', 'slow'].every((id) => document.getElementById(id).getAttribute('data-so-reveal') === 'waiting')`);
+      expect(await read(page, '#down')).toMatchObject({ effect: 'lift', opacity: '0' });
+      expect(await read(page, '#subtle')).toMatchObject({ effect: 'scale' });
+      expect(await page.evaluate(`[document.getElementById('down').getAttribute('data-so-reveal-from'), document.getElementById('late').getAttribute('data-so-reveal-from')]`)).toEqual(['above', 'above']);
+      await page.evaluate('scrollTo(0, 1300)');
+      await page.waitForFunction(`['down', 'subtle', 'late', 'capped', 'slow'].every((id) => document.getElementById(id).getAttribute('data-so-reveal') === 'running')`);
+      // A lift from above comes down; the others keep their own effect.
+      expect(await read(page, '#down')).toMatchObject({ animation: 'so-motion-fade, so-motion-drop', step: null });
+      expect(await read(page, '#subtle')).toMatchObject({ animation: 'so-motion-fade, so-motion-scale' });
+      expect(await read(page, '#late')).toMatchObject({ animation: 'so-motion-fade' });
+      // Each waits its own steps (one element each, so no place in a list), never more than three.
+      expect(await page.evaluate(`['down', 'subtle', 'late', 'capped'].map((id) => document.getElementById(id).getAttribute('data-so-reveal-step'))`)).toEqual([null, '1', '2', '3']);
+      expect(await page.evaluate(`getComputedStyle(document.getElementById('late')).animationDelay`)).toBe('0.18s');
+      // A heading's words wait out its delay too.
+      expect(await page.evaluate(`parseFloat(document.querySelector('#slow [data-so-word]').style.getPropertyValue('--so-word-delay'))`)).toBe(180);
+      await page.waitForFunction(`!document.querySelector('[data-so-reveal-from], #slow[data-so-reveal]')`, undefined, { timeout: 5000 });
     } finally {
       await close();
     }

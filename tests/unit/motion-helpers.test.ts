@@ -111,7 +111,11 @@ describe('the motion helpers module', () => {
     }
     expect(inside).toContain('[data-so-marquee="moving"] > * { animation: so-motion-marquee');
     expect(inside).toContain('animation: so-motion-fade var(--so-appear-duration, 600ms) cubic-bezier(0.22, 1, 0.36, 1) backwards;');
-    for (let i = 1; i <= 4; i++) expect(inside).toContain(`[data-so-reveal-step="${i}"] { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}); }`);
+    // As many steps as the site's own entrances take, a list's place and a delay together.
+    for (let i = 1; i <= 6; i++) expect(inside).toContain(`[data-so-reveal-step="${i}"] { animation-delay: calc(var(--so-appear-step, 90ms) * ${i}); }`);
+    expect(inside).not.toContain('[data-so-reveal-step="7"]');
+    // A lift from above comes down, as the entrances' own does.
+    expect(inside).toContain('[data-so-reveal="running"][data-so-reveal-effect="lift"][data-so-reveal-from="above"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-drop; }');
     // Opacity and transforms only.
     for (const frames of css.match(/@keyframes [^{]+\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g)!) expect(frames.replace(/@keyframes [\w-]+|var\(--so-marquee-shift, 0px\)|opacity|transform|from|to|translateY|translateX|scale|rem|[\s{}:;,.()\d-]/g, ''), frames).toBe('');
   });

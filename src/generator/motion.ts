@@ -1,5 +1,5 @@
 import type { ComponentDefinition, MotionSpeed, ProjectState } from '@shared/types';
-import { APPEAR_TIMING, HEADING_WORDS_JS, appearTimingCss, siteMotionSpeed } from './appear';
+import { APPEAR_TIMING, HEADING_WORDS_JS, MAX_DELAY, MAX_STAGGER, MAX_STEP, appearTimingCss, siteMotionSpeed } from './appear';
 import { derived, isTracked } from './cache';
 import { perRun } from './structured-data';
 
@@ -50,8 +50,6 @@ export function motionHelpers(state: ProjectState): boolean {
   return isTracked(state) ? derived(state, 'usesMotion', usesMotion) : perRun(state, 'usesMotion', usesMotion);
 }
 
-/** The longest stagger, in steps: later items that enter together start with the last of them. */
-const MAX_STEP = 4;
 /** A heading's words: the most time between one word and the next, and the most from its first word to its last, at standard speed. */
 const WORD_GAP_MS = 70;
 const WORD_SPREAD_MS = 350;
@@ -63,8 +61,9 @@ const MARQUEE_PACE = 40;
  * too): the site's speed variables first, the same values the entrance rules set, then rules that each apply only to what an action has armed, and only on
  * a screen whose visitor has not asked for reduced motion, so in print, with reduced motion and before the actions run
  * nothing here matches. Waiting holds an element transparent with a paused animation (so no rule of the component's own
- * can show it early) without moving the box the observer watches; coming in fades it in, lifted or scaled as asked,
- * after its place in a staggered list. Keyboard focus inside shows it at once. The marquee's row and its copy move by
+ * can show it early) without moving the box the observer watches; coming in fades it in, lifted (up from below, or down
+ * from above) or scaled as asked, after its place in a staggered list and its own delay, the entrances' own steps
+ * (appear.ts). Keyboard focus inside shows it at once. The marquee's row and its copy move by
  * exactly one row and its gap, and hold still while pointed at or paused.
  */
 export function motionCss(speed: MotionSpeed = 'standard'): string {
@@ -74,6 +73,7 @@ ${appearTimingCss(speed)}
 @keyframes so-motion-wait { from, to { opacity: 0; } }
 @keyframes so-motion-fade { from { opacity: 0; } }
 @keyframes so-motion-lift { from { transform: translateY(0.75rem); } }
+@keyframes so-motion-drop { from { transform: translateY(-0.75rem); } }
 @keyframes so-motion-scale { from { transform: scale(0.96); } }
 @keyframes so-motion-word { from { opacity: 0; transform: translateY(0.75rem); } }
 @keyframes so-motion-marquee { to { transform: translateX(var(--so-marquee-shift, 0px)); } }
@@ -81,6 +81,7 @@ ${appearTimingCss(speed)}
   [data-so-reveal="waiting"]:not(:focus-within) { animation: so-motion-wait 1s paused both; }
   [data-so-reveal="running"]:not(:focus-within) { animation: so-motion-fade var(--so-appear-duration, ${APPEAR_TIMING.standard.duration}ms) ${ease} backwards; }
   [data-so-reveal="running"][data-so-reveal-effect="lift"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-lift; }
+  [data-so-reveal="running"][data-so-reveal-effect="lift"][data-so-reveal-from="above"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-drop; }
   [data-so-reveal="running"][data-so-reveal-effect="scale"]:not(:focus-within) { animation-name: so-motion-fade, so-motion-scale; }
 ${Array.from({ length: MAX_STEP }, (_, i) => `  [data-so-reveal="running"][data-so-reveal-step="${i + 1}"] { animation-delay: calc(var(--so-appear-step, ${APPEAR_TIMING.standard.step}ms) * ${i + 1}); }`).join('\n')}
   [data-so-reveal-words][data-so-reveal] [data-so-word] { display: inline-block; }
@@ -123,11 +124,14 @@ export function motionJs(instrument = false): string {
  *
  * - \`use:reveal\`: the element comes in the first time it scrolls into view, if it was still below the screen when it
  *   arrived (anything already in view stays as it is). \`use:reveal={{ effect: 'fade' | 'lift' | 'scale' }}\` chooses
- *   how (lift by default); \`use:reveal={{ stagger: true }}\` brings in the element's children instead, those that come
- *   into view together one after another.
- * - \`use:revealWords\`: a heading of plain text comes in word by word, the same way. Its words stay its own text, so
- *   its name to assistive technology is unchanged, and it is whole again once they are in. A heading whose words would
- *   move if split (a word broken across lines, text that mixes directions) comes in whole.
+ *   how (lift by default; 'scale-subtle', the entrances' own name, is scale), and \`from: 'above'\` brings a lift down
+ *   rather than up; \`use:reveal={{ stagger: true }}\` brings in the element's children instead, those that come into
+ *   view together one after another (up to ${MAX_STAGGER} steps apart); \`delay: 1\` to \`${MAX_DELAY}\` waits that many steps more,
+ *   all told no more than ${MAX_STEP}, as the site's own entrances do.
+ * - \`use:revealWords\`: a heading of plain text comes in word by word, the same way (\`use:revealWords={{ delay }}\`
+ *   waits as reveal's does). Its words stay its own text, so its name to assistive technology is unchanged, and it is
+ *   whole again once they are in. A heading whose words would move if split (a word broken across lines, text that
+ *   mixes directions) comes in whole.
  * - \`use:scrollProgress\`: the element's --so-scroll-progress goes from 0, as its top reaches the bottom of the screen,
  *   to 1, as its bottom leaves the top. It is unset when motion is not welcome, so use it on a child's opacity or
  *   transform (\`translate: 0 calc(var(--so-scroll-progress) * -3rem)\`), which then simply stays put.
@@ -140,6 +144,14 @@ export function motionJs(instrument = false): string {
  */
 const MOTION = 'screen and (prefers-reduced-motion: no-preference)';
 const EFFECTS = ['fade', 'lift', 'scale'];
+
+/** The effect an entrance asks for (lift by default; the entrances' 'scale-subtle' is scale). */
+const effectOf = (opts) => (opts.effect === 'scale-subtle' ? 'scale' : EFFECTS.includes(opts.effect) ? opts.effect : 'lift');
+/** How many steps an entrance waits before it starts (\`delay\`, 1 to ${MAX_DELAY}): none for anything else. */
+function waits(opts) {
+	const n = Number(opts.delay);
+	return Number.isInteger(n) && n > 0 ? Math.min(n, ${MAX_DELAY}) : 0;
+}
 
 /**
  * Calls \`change(true)\` while motion is welcome (a screen, no wish for reduced motion) and \`change(false)\` once it
@@ -308,6 +320,7 @@ function entrance(node, options, words) {
 		}
 		el.removeAttribute('data-so-reveal');
 		el.removeAttribute('data-so-reveal-effect');
+		el.removeAttribute('data-so-reveal-from');
 		el.removeAttribute('data-so-reveal-step');
 	};
 	// A heading laid out afresh while its words come in (the window made wider or narrower) shows whole.
@@ -324,7 +337,8 @@ function entrance(node, options, words) {
 				clear(el);
 				continue;
 			}
-			const at = Math.min(place++, ${MAX_STEP});
+			// Its place in a list, then its own wait, all told no more than the longest wait.
+			const at = Math.min(Math.min(place++, ${MAX_STAGGER}) + waits(opts), ${MAX_STEP});
 			if (at) el.setAttribute('data-so-reveal-step', String(at));
 			let end = duration() + at * unit;
 			if (words) {
@@ -349,7 +363,8 @@ function entrance(node, options, words) {
 			return below(el);
 		});
 		for (const el of fresh) {
-			el.setAttribute('data-so-reveal-effect', words ? 'fade' : EFFECTS.includes(opts.effect) ? opts.effect : 'lift');
+			el.setAttribute('data-so-reveal-effect', words ? 'fade' : effectOf(opts));
+			if (!words && opts.from === 'above') el.setAttribute('data-so-reveal-from', 'above');
 			el.setAttribute('data-so-reveal', 'waiting');
 			marked.add(el);
 			io.observe(el);
@@ -417,14 +432,14 @@ function entrance(node, options, words) {
 	};
 }
 
-/** \`use:reveal\`, \`use:reveal={{ effect, stagger }}\`: see the top of this file. */
+/** \`use:reveal\`, \`use:reveal={{ effect, from, stagger, delay }}\`: see the top of this file. */
 export function reveal(node, options) {
 	return entrance(node, options, false);
 }
 
-/** \`use:revealWords\` on a heading: see the top of this file. */
-export function revealWords(node) {
-	return entrance(node, {}, true);
+/** \`use:revealWords\`, \`use:revealWords={{ delay }}\` on a heading: see the top of this file. */
+export function revealWords(node, options) {
+	return entrance(node, { delay: options?.delay }, true);
 }
 
 /** \`use:scrollProgress\`: see the top of this file. */
