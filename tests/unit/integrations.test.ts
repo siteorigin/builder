@@ -4,7 +4,7 @@
  * keeps and refuses, the tags the published website gets, what Builder's hidden windows leave out, and the consent
  * banner a site can ask with: what waits for it, and where the layout puts it.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -152,6 +152,11 @@ describe('the analytics services', () => {
     expect(tag('umami', { websiteId: UUID, script: '/stats/script.js', collector: '/stats/api/send' })).toBe(`<script defer src="/stats/script.js" data-website-id="${UUID}" data-host-url="/stats"></script>`);
     expect(tag('umami', { websiteId: UUID, script: '/stats/script.js' })).toContain('data-host-url="/stats"');
     expect(tag('umami', { websiteId: UUID, script: '/u.js', collector: '/api/send' })).toContain('data-host-url="/"');
+    // A collector given wins over the one beside the script, and a custom domain over the script's folder.
+    expect(tag('umami', { websiteId: UUID, script: '/assets/u.js', collector: '/reports/api/send' })).toBe(`<script defer src="/assets/u.js" data-website-id="${UUID}" data-host-url="/reports"></script>`);
+    expect(tag('umami', { websiteId: UUID, script: '/assets/u.js', host: 'https://umami.example.com' })).toBe(`<script defer src="/assets/u.js" data-website-id="${UUID}" data-host-url="https://umami.example.com"></script>`);
+    // A percent escape is kept as typed.
+    expect(tag('plausible', { site: 'example.com', script: '/stats/s%2D1.js' })).toContain('src="/stats/s%2D1.js"');
     expect(tag('umami', { websiteId: UUID, host: 'https://umami.example.com', collector: 'https://collect.example.com/api/send' })).toBe(`<script defer src="https://umami.example.com/script.js" data-website-id="${UUID}" data-host-url="https://collect.example.com"></script>`);
     // An origin alone keeps the tag it always had.
     expect(tag('plausible', { site: 'example.com', host: 'https://stats.example.com' })).toBe('<script defer data-domain="example.com" src="https://stats.example.com/js/script.js"></script>');
@@ -164,6 +169,10 @@ describe('the analytics services', () => {
       [{ plausible: { site: 'example.com', script: 'https://user:pw@stats.example.com/s.js' } }, /Enter the script’s https/],
       [{ plausible: { site: 'example.com', script: '/stats/../s.js' } }, /Enter the script’s https/],
       [{ plausible: { site: 'example.com', script: '/stats/%2E%2e/s.js' } }, /Enter the script’s https/],
+      [{ plausible: { site: 'example.com', script: '/stats/./s.js' } }, /Enter the script’s https/],
+      [{ plausible: { site: 'example.com', script: 'https://stats.example.com/a/%2e/s.js' } }, /Enter the script’s https/],
+      [{ plausible: { site: 'example.com', script: '/stats/a%2Fb.js' } }, /Enter the script’s https/],
+      [{ plausible: { site: 'example.com', script: '/stats/a%5cb.js' } }, /Enter the script’s https/],
       [{ plausible: { site: 'example.com', script: '//evil.example/s.js' } }, /Enter the script’s https/],
       [{ plausible: { site: 'example.com', script: 'https://stats.example.com' } }, /Enter the script’s https/],
       [{ plausible: { site: 'example.com', script: '/s.js" onload="x' } }, /Enter the script’s https/],
@@ -205,6 +214,15 @@ describe('the analytics services', () => {
     expect(s.site.integrations?.plausible).toEqual({ site: 'pa-AbC123xyz', host: 'https://stats.example.com' });
     s = run(s, integrations({ plausible: { host: '' } }));
     expect(s.site.integrations?.plausible).toEqual({ site: 'pa-AbC123xyz' });
+    // Either proxied address clears on its own, and what it said falls back to the other's, or the service's own.
+    const proxied = run(fresh(), integrations({ plausible: { site: 'example.com', script: '/stats/js/script.js', collector: '/reports/event' } }));
+    const noCollector = run(proxied, integrations({ plausible: { collector: '' } }));
+    expect(noCollector.site.integrations?.plausible).toEqual({ site: 'example.com', script: '/stats/js/script.js' });
+    expect(integrationHead(noCollector.site)).toBe('<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>');
+    const noScript = run(proxied, integrations({ plausible: { script: '' } }));
+    expect(noScript.site.integrations?.plausible).toEqual({ site: 'example.com', collector: '/reports/event' });
+    expect(integrationHead(noScript.site)).toBe('<script defer data-domain="example.com" data-api="/reports/event" src="https://plausible.io/js/script.js"></script>');
+    expect(integrationHead(run(noScript, integrations({ plausible: { collector: '' } })).site)).toBe('<script defer data-domain="example.com" src="https://plausible.io/js/script.js"></script>');
     // Removing one leaves the others.
     s = run(s, integrations({ fathom: { siteId: 'ABCD' } }), integrations({ plausible: null }));
     expect(s.site.integrations).toEqual({ fathom: { siteId: 'ABCD' } });
@@ -242,6 +260,14 @@ describe('the analytics services', () => {
     expect(found[1].message).toBe('Google Analytics has settings it cannot use, so the website is built without it. Measurement ID: it is not text. Correct it in Site settings.');
     expect(integrationHead(s.site)).toBe(`<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${TOKEN}"}'></script>`);
     expect(found.map((d) => d.severity)).toEqual(['warning', 'warning']);
+    // A proxied address a hand edit left unusable is reported by its setting, and the service is left out.
+    const proxied = fresh();
+    proxied.site.integrations = { plausible: { site: 'example.com', script: 'http://stats.example.com/s.js' }, umami: { websiteId: UUID, collector: '/stats/collect' } };
+    expect(validateState(proxied).filter((d) => d.code === 'INTEGRATION_INVALID').map((d) => [d.site, d.message])).toEqual([
+      ['integrations.plausible', expect.stringContaining('Script address: Enter the script’s https://')],
+      ['integrations.umami', expect.stringContaining('Collector address: Umami’s script sends visits to an address ending /api/send')]
+    ]);
+    expect(integrationHead(proxied.site)).toBe('');
     // A misspelt setting is never guessed at, nor an integration Builder does not have.
     const typo = fresh();
     typo.site.integrations = { umami: { websiteId: UUID, hots: 'https://umami.example.com' }, ummami: { websiteId: UUID } } as never;
@@ -292,8 +318,15 @@ describe('the analytics services', () => {
     // A script or collector address of the author's own is asked about as a custom domain is, and so is a change to one.
     const proxied = run(s, integrations({ plausible: { host: '', script: '/stats/js/script.js' } }));
     expect(headCodeChange(s, proxied)?.after).toBe('<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>');
-    expect(headCodeChange(proxied, run(proxied, integrations({ plausible: { collector: '/elsewhere/api/event' } })))?.after).toContain('data-api="/elsewhere/api/event"');
+    expect(headCodeChange(proxied, run(proxied, integrations({ plausible: { collector: '/elsewhere/api/event' } })))).toMatchObject({
+      before: '<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>',
+      after: '<script defer data-domain="example.com" data-api="/elsewhere/api/event" src="/stats/js/script.js"></script>'
+    });
     expect(headCodeChange(s, run(s, integrations({ umami: { websiteId: UUID, collector: '/stats/api/send' } })))?.after).toContain('data-host-url="/stats"');
+    expect(headCodeChange(s, run(s, integrations({ umami: { websiteId: UUID, script: '/u/script.js' } })))?.after).toContain(`<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>`);
+    // A collector alone, with plausible.io's script, is the author's own address too.
+    const cloud = run(fresh(), integrations({ plausible: { site: 'example.com' } }));
+    expect(headCodeChange(cloud, run(cloud, integrations({ plausible: { collector: '/stats/api/event' } })))?.after).toBe('<script defer data-domain="example.com" data-api="/stats/api/event" src="https://plausible.io/js/script.js"></script>');
     expect(headCodeChange(s, run(s, integrations({ plausible: { host: '' } })))).toBeNull();
     const coded = run(s, { type: 'site.update', headCode: '<meta name="a" content="b">' });
     expect(headCodeChange(coded, run(coded, { type: 'site.update', headCode: '' }))).toBeNull();
@@ -302,6 +335,9 @@ describe('the analytics services', () => {
 });
 
 describe('Builder’s hidden windows', () => {
+  beforeEach(forgetOwnIntegrations);
+  afterEach(forgetOwnIntegrations);
+
   it('send nothing to any service’s own servers', () => {
     for (const url of [
       'https://plausible.io/js/pa-AbC123xyz.js',
@@ -335,16 +371,36 @@ describe('Builder’s hidden windows', () => {
   });
 
   it('send nothing to a proxy on the site’s own domain, on this computer or at its Public URL, and leave other websites alone', () => {
-    const s = run(fresh(), { type: 'site.update', baseUrl: 'https://riverside-proxy.example/' } as EditOperation, integrations({ plausible: { site: 'example.com', script: '/stats/js/script.js' }, umami: { websiteId: UUID, script: 'https://u.quiet-proxy.example/u.js', collector: '/um/api/send' } }));
+    const s = run(fresh(), { type: 'site.update', baseUrl: 'https://riverside-proxy.example/studio/' } as EditOperation, integrations({ plausible: { site: 'example.com', script: '/stats/js/script.js' }, umami: { websiteId: UUID, script: 'https://u.quiet-proxy.example/u.js', collector: '/um/api/send' } }));
     expect(quietRequest('http://127.0.0.1:4173/stats/api/event', 'xhr')).toBe(false);
     rememberOwnIntegrations(s.site);
-    for (const url of ['http://127.0.0.1:4173/stats/js/script.js', 'http://127.0.0.1:4173/stats/api/event', 'http://localhost:5173/stats/api/event?x=1', 'https://riverside-proxy.example/stats/js/script.js', 'https://u.quiet-proxy.example/u.js', 'http://127.0.0.1:4173/um/api/send'])
-      expect(quietRequest(url, 'script'), url).toBe(true);
-    for (const url of ['http://127.0.0.1:4173/stats/js/other.js', 'https://another-site.example/stats/api/event', 'https://riverside-proxy.example/stats/'])
-      expect(quietRequest(url, 'document'), url).toBe(false);
+    for (const [url, type] of [
+      ['http://127.0.0.1:4173/stats/js/script.js', 'script'],
+      ['http://127.0.0.1:4173/stats/api/event', 'xhr'],
+      ['http://localhost:5173/stats/api/event?x=1', 'fetch'],
+      ['http://[::1]:4173/stats/api/event', 'xhr'],
+      ['http://preview.localhost:8787/um/api/send', 'fetch'],
+      // A path on the site's domain is from its root, wherever under it the site is published.
+      ['https://riverside-proxy.example/stats/js/script.js', 'script'],
+      ['https://u.quiet-proxy.example/u.js', 'script']
+    ])
+      expect(quietRequest(url, type), url).toBe(true);
+    for (const [url, type] of [
+      ['http://127.0.0.1:4173/stats/js/other.js', 'script'],
+      ['https://another-site.example/stats/api/event', 'xhr'],
+      ['https://riverside-proxy.example/studio/stats/js/script.js', 'script'],
+      ['https://riverside-proxy.example/stats/', 'mainFrame']
+    ])
+      expect(quietRequest(url, type), url).toBe(false);
+    // A site without a Public URL still has its paths left out on this computer, beside the ones remembered before.
+    rememberOwnIntegrations(run(fresh(), integrations({ plausible: { site: 'example.com', collector: '/other/api/event' } })).site);
+    expect(quietRequest('http://127.0.0.1:4173/other/api/event', 'xhr')).toBe(true);
+    expect(quietRequest('http://127.0.0.1:4173/stats/js/script.js', 'script')).toBe(true);
     forgetOwnIntegrations();
-    expect(quietRequest('http://127.0.0.1:4173/stats/js/script.js', 'script')).toBe(false);
+    for (const url of ['http://127.0.0.1:4173/stats/js/script.js', 'https://riverside-proxy.example/stats/js/script.js', 'https://u.quiet-proxy.example/u.js'])
+      expect(quietRequest(url, 'script'), url).toBe(false);
   });
+
 });
 
 describe('asking visitors for consent', () => {
@@ -499,6 +555,18 @@ describe('asking visitors for consent', () => {
     const dev = generateProject(s, { instrument: true }).get(LAYOUT)!;
     expect(dev).not.toContain('so-consent');
     expect(dev).not.toContain('googletagmanager');
+  });
+
+  it('holds back a proxied service’s tags with the rest while visitors are asked (#3618)', () => {
+    const s = run(
+      fresh(),
+      integrations({ plausible: { site: 'example.com', script: '/stats/js/script.js' }, umami: { websiteId: UUID, script: '/u/script.js', collector: '/u/api/send' } }),
+      { type: 'site.update', privacyConsent: true }
+    );
+    expect(publishedHeadParts(s.site)).toEqual({
+      now: '',
+      waits: `<script defer data-domain="example.com" data-api="/stats/api/event" src="/stats/js/script.js"></script>\n<script defer src="/u/script.js" data-website-id="${UUID}" data-host-url="/u"></script>`
+    });
   });
 
   it('asks nothing while nothing waits, and leaves the banner’s words and styles out of a site that never shows it', () => {

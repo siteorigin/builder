@@ -266,7 +266,9 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('textbox', { name: 'Collector address (optional)' }).fill('/stats/api/event?x=1');
     await page.locator('#elsewhere').click();
     expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the collector’s https:\/\/ address, or its path on the site’s own domain/);
-    expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { script: '/stats/js/script.js' } } });
+    await page.getByRole('textbox', { name: 'Collector address (optional)' }).fill('Stats.Riverside.example/p/api/event');
+    await page.locator('#elsewhere').click();
+    expect(await patches()).toEqual([{ integrations: { plausible: { script: '/stats/js/script.js' } } }, { integrations: { plausible: { collector: 'https://stats.riverside.example/p/api/event' } } }]);
   });
 
   it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
