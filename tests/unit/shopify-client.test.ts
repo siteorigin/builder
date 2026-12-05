@@ -522,6 +522,40 @@ describe('failures', () => {
     }
   });
 
+  it('knows a password-protected store’s locked storefront by its HTTP 400 answer, and any other 400 as a failure (#3551)', async () => {
+    const LOCKED = { errors: [{ message: 'Online Store channel is locked.', extensions: { code: 'BAD_REQUEST' } }] };
+    const locked = client([json(LOCKED, 400), json(LOCKED, 400)], LIVE);
+    const e = await failure(locked.c.listProducts());
+    expect([e.kind, e.retryable, e.status]).toEqual(['storefront-locked', false, 400]);
+    expect(e.message).toMatch(/password-protected/);
+    // Never tried again: the store stays locked until it launches.
+    expect(locked.calls()).toBe(1);
+    // Any other 400, an unreadable one, and Mock.shop's are the plain failure.
+    for (const [answer, conn] of [
+      [json({ errors: [{ message: 'Bad request', extensions: { code: 'BAD_REQUEST' } }] }, 400), LIVE],
+      [new Response('nope', { status: 400 }), LIVE],
+      [json({ errors: [{ message: `${'x'.repeat(5000)} Online Store channel is locked.` }] }, 400), LIVE],
+      [json(LOCKED, 400), MOCK]
+    ] as const) {
+      const other = await failure(client([answer], conn, { retries: 0 }).c.listProducts());
+      expect([other.kind, other.status]).toEqual(['http', 400]);
+    }
+    // Longer than the little read: the plain failure, whatever its words.
+    const long = await failure(client([json({ errors: [{ message: 'Online Store channel is locked.' }], padding: 'x'.repeat(5000) }, 400)], LIVE, { retries: 0 }).c.listProducts());
+    expect(long.kind).toBe('http');
+  });
+
+  it('never lets a 400’s stalled body hold its failure up to the attempt’s deadline', async () => {
+    const stalled = () => new Response(new ReadableStream({ start: (c) => c.enqueue(new TextEncoder().encode('{"errors":[')) }), { status: 400 });
+    const started = Date.now();
+    const e = await failure(client([stalled()], LIVE, { retries: 0, timeoutMs: 60_000 }).c.listProducts());
+    expect([e.kind, e.status]).toEqual(['http', 400]);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    // Cut short by the attempt's own deadline, it is still the failure its status says, never a timeout.
+    const short = await failure(client([stalled()], LIVE, { retries: 0, timeoutMs: 30 }).c.listProducts());
+    expect([short.kind, short.status]).toEqual(['http', 400]);
+  });
+
   it('classes GraphQL errors on HTTP 200', async () => {
     const run = async (body: unknown) => failure(client([json(body)], MOCK, { retries: 0 }).c.listProducts());
     const unknown = await run(undefinedField);

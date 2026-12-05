@@ -34,6 +34,11 @@ export type StorefrontErrorKind =
   | 'unauthorized'
   /** The store cannot serve: frozen, unpaid or locked (HTTP 402, 423). */
   | 'shop-unavailable'
+  /**
+   * The store's online store still has its password page, so Shopify turns away a request without a token (HTTP 400,
+   * "Online Store channel is locked."): it needs the store's public token until the store launches.
+   */
+  | 'storefront-locked'
   /** No store at this address (HTTP 404). */
   | 'not-found'
   /** Shopify's own failure (HTTP 5xx, or an INTERNAL_SERVER_ERROR error). */
@@ -104,6 +109,60 @@ const MAX_RETRIES = 3;
 const MAX_WAIT = 5_000;
 const MAX_ERRORS = 10;
 const MAX_TEXT = 300;
+/** How much of a failure's answer is read to tell what it is, and for how long: past either, its status alone says it. */
+const MAX_FAILURE_BODY = 4096;
+const FAILURE_BODY_MS = 1000;
+/** Shopify's whole message for a password-protected store's storefront asked without a token. */
+const LOCKED = /^online store channel is locked\.?$/i;
+
+/**
+ * Up to `max` bytes of a body as text, and null when it is longer or cannot be read. Stops reading (and lets the rest
+ * go) as soon as it has more than `max`, or `signal` aborts.
+ */
+async function readCapped(res: Response, max: number, signal: AbortSignal): Promise<string | null> {
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const stop = () => void reader.cancel().catch(() => undefined);
+  signal.addEventListener('abort', stop, { once: true });
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        stop();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+  // Cut short: what came is only part of it.
+  if (signal.aborted) return null;
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+/** Whether a failure's answer is Shopify saying the store's storefront is locked behind its password page. */
+function lockedAnswer(text: string | null): boolean {
+  if (!text) return false;
+  try {
+    const errors = (JSON.parse(text) as { errors?: unknown })?.errors;
+    return Array.isArray(errors) && errors.some((e) => !!e && typeof e === 'object' && typeof (e as { message?: unknown }).message === 'string' && LOCKED.test((e as { message: string }).message.trim()));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Whether this code runs in a browser page or worker, where a private token must never be: a page has a document, a
@@ -245,8 +304,26 @@ export function storefrontTransport(connection: ShopifyConnection, auth: Storefr
       // A failure is known by its status and headers alone, so a body that stalls never turns it into a timeout (and a
       // refusal into something tried again).
       if (!res.ok) {
-        discard(res);
         const status = res.status;
+        // A 400 is read a little, briefly: a password-protected store's storefront answers one, and only its words say so.
+        if (status === 400 && connection.mode === 'live') {
+          const quick = new AbortController();
+          const quit = () => quick.abort();
+          const timer = setTimeout(quit, FAILURE_BODY_MS);
+          controller.signal.addEventListener('abort', quit, { once: true });
+          let text: string | null = null;
+          try {
+            // Raced against the deadline too, so a body that ignores being let go never holds the answer up.
+            text = await Promise.race([readCapped(res, MAX_FAILURE_BODY, quick.signal), new Promise<null>((resolve) => quick.signal.addEventListener('abort', () => resolve(null), { once: true }))]);
+          } finally {
+            clearTimeout(timer);
+            controller.signal.removeEventListener('abort', quit);
+          }
+          if (request.signal?.aborted) return fail('aborted', 'the request was canceled.');
+          if (lockedAnswer(text)) return fail('storefront-locked', 'the store is password-protected, and its storefront needs its public token (HTTP 400).', { status });
+          return fail('http', `the request failed (HTTP ${status}).`, { status });
+        }
+        discard(res);
         const retryAfter = retryAfterMs(res.headers.get('retry-after'));
         if (status === 429) return fail('throttled', 'too many requests (HTTP 429).', { status }, retryAfter);
         if (status === 430) return fail('security-rejection', 'Shopify refused the request as a possible security risk (HTTP 430).', { status });

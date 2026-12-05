@@ -65,6 +65,7 @@ function failed(e: unknown): Response {
   if (e instanceof StorefrontError) {
     if (e.kind === 'throttled') return refuse(429, 'The store is busy. Try again in a moment.');
     if (e.kind === 'unauthorized') return refuse(503, 'The store refused this site’s access token.');
+    if (e.kind === 'storefront-locked') return refuse(503, 'The store is password-protected and not open yet.');
     if (e.kind === 'aborted') return refuse(499, 'The request was canceled.');
   }
   return refuse(502, 'The store could not be reached.');

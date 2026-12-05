@@ -148,6 +148,7 @@ function CheckResult({ check, mode, domain, draft, note, id, tokenRemedy }: { ch
           <ShopifyLink url={admin}>Open Shopify admin</ShopifyLink>
         </p>
       )}
+      {check.checkoutNotice && <p className="shopify-result-text shopify-checkout-notice">{check.checkoutNotice}</p>}
       {note && <p className="shopify-result-text shopify-result-note">{note}</p>}
     </div>
   );
@@ -370,7 +371,7 @@ function ConnectForm({ opening, current, currentName, purpose, onDone, onCancel,
   const nothingYet = purpose === 'token' ? 'The saved token stays until you save this one.' : purpose === 'switch' ? `Nothing changes until you switch, and the published site not until you next publish. Then components showing products or collections from ${was} need them chosen again.` : 'Nothing changes on the site until you connect it.';
   const passNote = !shown?.check ? null : shown.check.state === 'empty-catalog' ? `You can ${verb} now and publish products later. ${nothingYet}` : passed ? nothingYet : null;
   const fieldSaid = (cleared && tokenError) || (sameStore && domainError) || (tried && (domainError ?? tokenError)) || '';
-  const announced = busy === 'test' ? 'Testing the store…' : busy === 'save' ? 'Saving…' : stopped ? 'Test stopped.' : fieldSaid ? fieldSaid : shown?.check && passed ? `${DRAFT_LABELS[shown.check.state]}: ${name}. ${passNote ?? ''}` : '';
+  const announced = busy === 'test' ? 'Testing the store…' : busy === 'save' ? 'Saving…' : stopped ? 'Test stopped.' : fieldSaid ? fieldSaid : shown?.check && passed ? [`${DRAFT_LABELS[shown.check.state]}: ${name}.`, shown.check.checkoutNotice, passNote].filter(Boolean).join(' ') : '';
   const resultId = `${id}-result`;
   const saving = busy === 'save';
   const gateId = `${id}-gate`;
@@ -823,7 +824,7 @@ export function ShopifySettings(): ReactNode {
     if (r.ok) {
       remember(tested, r.check);
       // A failure is said by its report's alert; anything else here, once.
-      setSaid(passes(r.check) ? `${savedLabel(r.check)}: ${storeName(connection.mode, connection.shopDomain, r.check.shop ?? (known?.key === tested ? known.shop : null))}.` : '');
+      setSaid(passes(r.check) ? [`${savedLabel(r.check)}: ${storeName(connection.mode, connection.shopDomain, r.check.shop ?? (known?.key === tested ? known.shop : null))}.`, r.check.checkoutNotice].filter(Boolean).join(' ') : '');
     } else if (!r.canceled) {
       setSaid('');
       toast(r.message, 'error');
@@ -952,6 +953,8 @@ export function ShopifySettings(): ReactNode {
             <li key={fact}>{fact}</li>
           ))}
         </ul>
+        {/* A working store that still has its password page: its checkout does too (#3551). A problem's report says it. */}
+        {!problem && shownCheck?.checkoutNotice && <p className="shopify-checkout-notice is-saved">{shownCheck.checkoutNotice}</p>}
         </div>
 
         {editing ? (

@@ -13,8 +13,8 @@ import { createStorefrontClient } from '@shared/shopify/client';
 import { createServerStorefrontClient } from '@shared/shopify/client.server';
 import { randomBytes } from 'node:crypto';
 import { isConnectionId, MOCK_SHOP_STORES, parseShopDomain, publicTokenProblem, SHOPIFY_API_VERSION, shopDomainMode, shopifyConnectionProblem, type ShopifyConnection } from '@shared/shopify/connection';
-import { StorefrontError, storefrontTransport, type StorefrontAuth } from '@shared/shopify/transport';
-import { catalogueCheck, failureCheck, type ShopifyDraft, type ShopifyShop, type ShopifyTestOutcome, SHOPIFY_TOKENS_PATH } from '@shared/shopify-setup';
+import { StorefrontError, storefrontTransport, type StorefrontAuth, type StorefrontTransportOptions } from '@shared/shopify/transport';
+import { catalogueCheck, CHECKOUT_LOCKED_NOTICE, failureCheck, type ShopifyDraft, type ShopifyShop, type ShopifyTestOutcome, SHOPIFY_TOKENS_PATH } from '@shared/shopify-setup';
 
 /** How many products and collections a test reads, to show. */
 export const SAMPLE_SIZE = 6;
@@ -103,6 +103,10 @@ export async function testShopifyConnection(connection: ShopifyConnection, opts:
     }
   }
 
+  // A live store read with its public token is asked once without it too, at the same time as its name: a store that
+  // still has its password page turns that away, and its checkout opens the same page until it launches (#3551).
+  const locked = connection.mode === 'live' && connection.publicToken ? passwordProtected(connection, { ...transportOptions, timeoutMs: Math.min(PROBE_TIMEOUT, opts.timeoutMs ?? PROBE_TIMEOUT) }, signal) : Promise.resolve(false);
+
   // The store's own name and currency, when Shopify says them: a store that answered the catalogue is working either way.
   try {
     const auth: StorefrontAuth = connection.publicToken ? { kind: 'public', token: connection.publicToken } : { kind: 'tokenless' };
@@ -114,7 +118,25 @@ export async function testShopifyConnection(connection: ShopifyConnection, opts:
   } catch {
     if (signal?.aborted) return { ok: false, message: 'The test was stopped.', canceled: true };
   }
-  return { ok: true, check: { ...catalogueCheck(connection.mode, shop), checkedAt: now() } };
+  const notice = await locked;
+  if (signal?.aborted) return { ok: false, message: 'The test was stopped.', canceled: true };
+  return { ok: true, check: { ...catalogueCheck(connection.mode, shop), ...(notice ? { checkoutNotice: CHECKOUT_LOCKED_NOTICE } : {}), checkedAt: now() } };
+}
+
+/** How long the tokenless question of a store read with its token may take: it only adds a note. */
+const PROBE_TIMEOUT = 5_000;
+
+/**
+ * Whether a live store answers a request without a token "Online Store channel is locked.": its online store still has
+ * its password page. Anything else (an answer, a refusal, no answer) says nothing of it. Never throws.
+ */
+async function passwordProtected(connection: ShopifyConnection, options: StorefrontTransportOptions, signal?: AbortSignal): Promise<boolean> {
+  try {
+    await storefrontTransport(connection, { kind: 'tokenless' }, { ...options, retries: 0 })({ document: SHOP_IDENTITY_QUERY, variables: {}, mutation: false, signal });
+    return false;
+  } catch (e) {
+    return e instanceof StorefrontError && e.kind === 'storefront-locked';
+  }
 }
 
 /**

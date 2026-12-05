@@ -6,9 +6,9 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { draftShopifyConnection, SAMPLE_SIZE, SHOP_IDENTITY_QUERY, testShopifyConnection } from '../../src/main/shopify-connect';
-import { catalogueCheck, failureCheck, isConnectedState, isShopifyOp, REMEDIES, shopifyAdminUrl, shopifyDeliveryStop, type ShopifyCheck } from '@shared/shopify-setup';
+import { catalogueCheck, CHECKOUT_LOCKED_NOTICE, failureCheck, isConnectedState, isShopifyOp, REMEDIES, shopifyAdminUrl, shopifyDeliveryStop, type ShopifyCheck } from '@shared/shopify-setup';
 import type { ShopifyConnection } from '@shared/shopify/connection';
-import { hang, json, requestProblems, shopifyFetch } from './shopify-fake';
+import { hang, json, requestProblems, shopifyFetch, type ShopifySent } from './shopify-fake';
 import productsPage1 from './fixtures/shopify/list-products.page-1.json';
 import listCollections from './fixtures/shopify/list-collections.json';
 
@@ -19,6 +19,8 @@ const PRIVATE_TOKEN = 'shpss_SENTINEL_PRIVATE_TOKEN_3218';
 const EMPTY = { data: { products: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } };
 const NO_COLLECTIONS = { data: { collections: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } };
 const IDENTITY = { data: { shop: { name: '  Harbour   Lane  ' }, localization: { country: { currency: { isoCode: 'NZD' } } } } };
+/** What a store whose online store still has its password page answers a request without a token, with HTTP 400. */
+const LOCKED = { errors: [{ message: 'Online Store channel is locked.', extensions: { code: 'BAD_REQUEST' } }] };
 const noWait = async () => {};
 
 /** A store that answers its catalogue and its identity. */
@@ -65,7 +67,13 @@ describe('a test of a store', () => {
     expect(check).toMatchObject({ state: 'connected-live', message: 'Connected to Harbour Lane.', remedies: [] });
     expect(check.shop!.name).toBe('Harbour Lane');
     expect(check.shop!.currency).toBe('NZD');
-    for (const s of f.sent) expect(s.headers['X-Shopify-Storefront-Access-Token']).toBe(LIVE.publicToken);
+    // Every read carries the token; only the one question of whether the store is password-protected goes without it.
+    const unsigned = f.sent.filter((s) => s.headers['X-Shopify-Storefront-Access-Token'] === undefined);
+    expect(unsigned.map((s) => s.op)).toEqual(['ShopIdentity']);
+    for (const s of f.sent.filter((s) => !unsigned.includes(s))) expect(s.headers['X-Shopify-Storefront-Access-Token']).toBe(LIVE.publicToken);
+    expect(Object.keys(unsigned[0].headers).filter((h) => /token/i.test(h))).toEqual([]);
+    // A store open to requests without a token has nothing to say of its checkout.
+    expect(check.checkoutNotice).toBeUndefined();
     expect(Date.parse(check.checkedAt)).not.toBeNaN();
   });
 
@@ -98,6 +106,53 @@ describe('a test of a store', () => {
     const check = await found(testShopifyConnection(TOKENLESS, { fetch: f.fetch, wait: noWait }));
     expect(check).toMatchObject({ state: 'invalid-credentials', remedies: ['token', 'headless-channel'] });
     expect(check.message).toMatch(/needs its public token/);
+  });
+
+  it('says a password-protected store tested without a token needs its public token, not to try again (#3551)', async () => {
+    const f = store({ ListProducts: json(LOCKED, 400), ListCollections: json(LOCKED, 400) });
+    const check = await found(testShopifyConnection(TOKENLESS, { fetch: f.fetch, wait: noWait }));
+    expect(check).toMatchObject({ state: 'invalid-credentials', remedies: ['token', 'headless-channel'] });
+    expect(check.message).toMatch(/password-protected/);
+    expect(check.message).toMatch(/needs its public token/);
+    // Asked once each: a locked storefront stays locked.
+    expect(f.ops().filter((o) => o === 'ListProducts')).toHaveLength(1);
+  });
+
+  it('passes a password-protected store read with its token, and says its checkout opens the password page (#3551)', async () => {
+    const tokenless = (s: ShopifySent) => s.headers['X-Shopify-Storefront-Access-Token'] === undefined;
+    const f = store({ ShopIdentity: (s: ShopifySent) => (tokenless(s) ? json(LOCKED, 400) : json(IDENTITY)) });
+    const check = await found(testShopifyConnection(LIVE, { fetch: f.fetch, wait: noWait }));
+    expect(check).toMatchObject({ state: 'connected-live', message: 'Connected to Harbour Lane.', remedies: [], checkoutNotice: CHECKOUT_LOCKED_NOTICE });
+    expect(check.checkoutNotice).toMatch(/password/);
+    // Asked once without the token, never again.
+    expect(f.sent.filter(tokenless)).toHaveLength(1);
+
+    // An empty storefront is said with the note too.
+    const empty = store({ ListProducts: EMPTY, ListCollections: NO_COLLECTIONS, ShopIdentity: (s: ShopifySent) => (tokenless(s) ? json(LOCKED, 400) : json(IDENTITY)) });
+    expect(await found(testShopifyConnection(LIVE, { fetch: empty.fetch, wait: noWait }))).toMatchObject({ state: 'empty-catalog', checkoutNotice: CHECKOUT_LOCKED_NOTICE });
+  });
+
+  it('says nothing of checkout when the tokenless question is refused, fails another way, or never answers', async () => {
+    const tokenless = (s: ShopifySent) => s.headers['X-Shopify-Storefront-Access-Token'] === undefined;
+    for (const other of [json({ errors: 'Unauthorized' }, 401), json({ errors: [{ message: 'Bad request', extensions: { code: 'BAD_REQUEST' } }] }, 400), json({}, 503)]) {
+      const f = store({ ShopIdentity: (s: ShopifySent) => (tokenless(s) ? other.clone() : json(IDENTITY)) });
+      const check = await found(testShopifyConnection(LIVE, { fetch: f.fetch, wait: noWait }));
+      expect(check.state, String(other.status)).toBe('connected-live');
+      expect(check.checkoutNotice, String(other.status)).toBeUndefined();
+    }
+    const slow = store({ ShopIdentity: (s: ShopifySent, signal: AbortSignal | undefined) => (tokenless(s) ? hang(s, signal) : json(IDENTITY)) });
+    const check = await found(testShopifyConnection(LIVE, { fetch: slow.fetch, wait: noWait, timeoutMs: 20 }));
+    expect(check.state).toBe('connected-live');
+    expect(check.checkoutNotice).toBeUndefined();
+  });
+
+  it('never asks a store tested without a token, or a demo store, the tokenless question again', async () => {
+    const f = store();
+    await found(testShopifyConnection(TOKENLESS, { fetch: f.fetch, wait: noWait }));
+    expect(f.ops().filter((o) => o === 'ShopIdentity')).toHaveLength(1);
+    const demo = store({ ShopIdentity: { data: { shop: { name: 'Mock.shop' }, localization: null } } });
+    await found(testShopifyConnection(CANDLES, { fetch: demo.fetch, wait: noWait }));
+    expect(demo.ops().filter((o) => o === 'ShopIdentity')).toHaveLength(1);
   });
 
   it('says there is no store at an address Shopify has none for', async () => {
@@ -173,6 +228,9 @@ describe('the states', () => {
   it('come from every failure a request can have, a canceled one aside', () => {
     expect(failureCheck('aborted', 'live')).toBeNull();
     for (const kind of ['throttled', 'security-rejection', 'server', 'http', 'graphql', 'invalid-response', 'unknown'] as const) expect(failureCheck(kind, 'live')?.state, kind).toBe('degraded');
+    // A password-protected store's storefront needs its public token: never a retry (#3551).
+    expect(failureCheck('storefront-locked', 'live')).toMatchObject({ state: 'invalid-credentials', remedies: ['token', 'headless-channel'] });
+    expect(failureCheck('storefront-locked', 'live', { publicToken: true })).toMatchObject({ state: 'invalid-credentials', remedies: ['token'] });
     for (const kind of ['timeout', 'network'] as const) expect(failureCheck(kind, 'mock')?.state).toBe('offline');
     // A demo store takes no credentials, so none of its refusals is the author's credentials.
     expect(failureCheck('unauthorized', 'mock')?.state).toBe('degraded');
